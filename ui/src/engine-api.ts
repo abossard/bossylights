@@ -382,7 +382,24 @@ runs: boolean,
  * Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
  * moves it (SONG-PERFORM).
  */
-perform: boolean, }, 
+perform: boolean, 
+/**
+ * The deck that the Playhead follows. `None` while PERFORM is off, and while no deck of
+ * VirtualDJ plays the open song.
+ */
+follows: { 
+/**
+ * The number of the deck, from 1.
+ */
+deck: number, 
+/**
+ * Its pitch, in millionths of the speed of the song file: 1 000 000 is 100 %.
+ */
+pitch: number, 
+/**
+ * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
+ */
+linked: boolean, } | null, }, 
 /**
  * The MIDI controller, and what it mirrors (Q37).
  */
@@ -490,6 +507,12 @@ load: {
  * so its count is the number of these frames (SONG-PLAYHEAD-LOAD, A 173).
  */
 playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * How far the calculated song time of the deck that has the open song was from each song
+ * time that the deck reported while it played (SONG-FOLLOW-LOAD). A jump of the deck counts
+ * too. These are times of the song, and not the work of a part.
+ */
+playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * The time of each audio hash that the engine made. An answer from the cache adds none.
  */
@@ -871,7 +894,24 @@ runs: boolean,
  * Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
  * moves it (SONG-PERFORM).
  */
-perform: boolean, } | null, 
+perform: boolean, 
+/**
+ * The deck that the Playhead follows. `None` while PERFORM is off, and while no deck of
+ * VirtualDJ plays the open song.
+ */
+follows: { 
+/**
+ * The number of the deck, from 1.
+ */
+deck: number, 
+/**
+ * Its pitch, in millionths of the speed of the song file: 1 000 000 is 100 %.
+ */
+pitch: number, 
+/**
+ * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
+ */
+linked: boolean, } | null, } | null, 
 /**
  * The MIDI controller, and what it mirrors, when they changed since the last message,
  * else `None` (Q37).
@@ -985,6 +1025,12 @@ load: {
  */
 playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
+ * How far the calculated song time of the deck that has the open song was from each song
+ * time that the deck reported while it played (SONG-FOLLOW-LOAD). A jump of the deck counts
+ * too. These are times of the song, and not the work of a part.
+ */
+playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
  * The time of each audio hash that the engine made. An answer from the cache adds none.
  */
 audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
@@ -1013,7 +1059,7 @@ refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | {
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */
-path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * The work of the audio input on each push of samples of the device.
  */
@@ -1560,4 +1606,4 @@ start: number,
  */
 levels: [number, number, number, number, number], };
 
-export const API_VERSION = 72;
+export const API_VERSION = 73;

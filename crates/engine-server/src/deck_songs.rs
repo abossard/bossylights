@@ -6,6 +6,7 @@
 //! thread "deck songs": each LOOK_EVERY, the file of each deck with a song --> its audio hash
 //!                      --> watch<DeckSongs> --> each picture: what the deck line says
 //!                                           --> `songs::keep_grids`: the VirtualDJ grid
+//!                      --> `VirtualDj::songs`: the deck that the Playhead follows (SONG-FOLLOW)
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads the file of a deck. A file that gives its
@@ -55,6 +56,17 @@ impl DeckSongs {
             }
         }
         found
+    }
+
+    /// The audio hash of the song of the list at each path, or `None` for a file that is no song of
+    /// the list. A file that the desk could not read now is not one of them: it can still be the
+    /// song that the deck plays.
+    fn hashes(&self) -> impl Iterator<Item = (Arc<str>, Option<[u8; 32]>)> {
+        self.songs.iter().filter_map(|(path, song)| match song {
+            Ok(hash) => Some((Arc::clone(path), Some(*hash))),
+            Err(NoSong::NotInList) => Some((Arc::clone(path), None)),
+            Err(NoSong::Unread) => None,
+        })
     }
 
     /// What the line of `deck` says about its song, with the place of the song in `list`. `None`
@@ -113,6 +125,8 @@ pub(crate) fn watch(
         let now = found.grids.clone();
         found.grids.retain(|grid| before.contains(grid));
         before = now;
+        // before the page says that the deck has the song, so that the Playhead follows it then
+        virtualdj.songs(found.hashes());
         Arc::new(found)
     })
 }

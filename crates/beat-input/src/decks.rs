@@ -1,16 +1,24 @@
-//! The mirror of the decks of VirtualDJ (VDJ-DECKS).
+//! The mirror of the decks of VirtualDJ (VDJ-DECKS), and the deck that the Playhead follows
+//! (SONG-FOLLOW).
 //!
 //! ```text
-//! the bytes of a connection --> Reports::take --> Reports::mixer --> Line::show --> VirtualDj --> each picture
+//! the bytes of a connection --> Reports::take --> Line::show --> the decks --> VirtualDj --> each picture
+//!                                                 the song time of each deck, `track.rs` --\
+//!                               the open song, and the song at the path of each deck -------> `followed` --> the tick
 //! the show, the operator ---------------------------> VirtualDj::report_every --> the link subscribes
 //! ```
 //!
 //! [`Reports`] keeps what VirtualDJ said last, and gives the decks as the desk shows them. The
-//! handle [`VirtualDj`] is the one place that the connection and the desk share.
+//! handle [`VirtualDj`] is the one place that the connection and the desk share. It tells the
+//! tick each change through a ring, so the tick takes no lock.
 
-use engine_core::{BeatGrid, ReportPeriod};
+use crate::track::Track;
+use engine_core::{BeatGrid, Follow, Followed, ReportPeriod};
+use measure::{Summary, Times};
 use os2l::{DeckReport, Report};
-use std::collections::BTreeMap;
+use rtrb::Producer;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The decks and the crossfader of VirtualDJ. A value that did not come is `None`.
@@ -41,6 +49,31 @@ pub struct Deck {
     pub remains: Option<f64>,
     /// The place in the song in beats, from its first beat.
     pub beat: Option<f64>,
+    pub motion: Motion,
+}
+
+/// How a deck moves through its song, other than by its pitch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    /// Whether the deck plays in a loop.
+    pub looping: bool,
+    /// The start of the loop in the song, in ms.
+    pub loop_in: Option<f64>,
+    /// The end of the loop in the song, in ms.
+    pub loop_out: Option<f64>,
+    /// Whether the deck plays back.
+    pub reverse: bool,
+    /// Whether a hand touches the jog wheel.
+    pub touched: bool,
+}
+
+impl Motion {
+    /// The start and the end of the loop that the deck plays in, in ns of the song.
+    pub(crate) fn wraps(self) -> Option<(i64, i64)> {
+        let nanos = |ms: f64| (ms * 1e6).round() as i64;
+        let ends = self.loop_in.zip(self.loop_out).filter(|_| self.looping);
+        ends.map(|(start, end)| (nanos(start), nanos(end)))
+    }
 }
 
 /// The song of a deck.
@@ -70,6 +103,11 @@ impl Deck {
             DeckReport::Playing(playing) => self.playing = playing,
             DeckReport::Loaded(loaded) => self.loaded = loaded,
             DeckReport::Master(master) => self.master = master,
+            DeckReport::Looping(looping) => self.motion.looping = looping,
+            DeckReport::LoopIn(ms) => self.motion.loop_in = Some(ms),
+            DeckReport::LoopOut(ms) => self.motion.loop_out = Some(ms),
+            DeckReport::Reverse(reverse) => self.motion.reverse = reverse,
+            DeckReport::Touched(touched) => self.motion.touched = touched,
         }
     }
 
@@ -117,6 +155,8 @@ pub(crate) struct Reports {
     said: Vec<Deck>,
     /// The decks as the desk showed them last.
     shown: Vec<Deck>,
+    /// The last song time that each deck told since [`Reports::timed`], in ms.
+    timed: Vec<Option<f64>>,
 }
 
 impl Reports {
@@ -128,17 +168,30 @@ impl Reports {
                 let number = usize::from(number);
                 if self.said.len() < number {
                     self.said.resize_with(number, Deck::default);
+                    self.timed.resize(number, None);
                 }
-                if let Some(deck) = number.checked_sub(1).and_then(|at| self.said.get_mut(at)) {
+                let Some(at) = number.checked_sub(1) else {
+                    return;
+                };
+                if let (DeckReport::Elapsed(ms), Some(timed)) = (&said, self.timed.get_mut(at)) {
+                    *timed = Some(*ms);
+                }
+                if let Some(deck) = self.said.get_mut(at) {
                     deck.take(said);
                 }
             }
         }
     }
 
+    /// The last song time that each deck told since the last call, in ms. In a burst at one time
+    /// only the last one counts (R35 of the song time).
+    fn timed(&mut self) -> Vec<Option<f64>> {
+        self.timed.iter_mut().map(Option::take).collect()
+    }
+
     /// The decks that VirtualDJ has, and the crossfader. A deck above their number is no deck:
     /// VirtualDJ answers for it with the values of another deck.
-    pub(crate) fn mixer(&mut self) -> Mixer {
+    fn mixer(&mut self) -> Mixer {
         let count = self.count.map_or(self.said.len(), usize::from);
         self.shown.resize_with(self.said.len(), Deck::default);
         for (last, said) in self.shown.iter_mut().zip(&self.said) {
@@ -159,8 +212,91 @@ pub struct VirtualDj(Arc<Mutex<Held>>);
 #[derive(Default)]
 struct Held {
     period: ReportPeriod,
+    /// How many connections there were: the number of the next one.
+    connected: u64,
     /// What each open connection said last. The newest one has the highest number.
     lines: BTreeMap<u64, Arc<Mixer>>,
+    /// The song time of each deck, from deck 1. It stays when the link ends: a deck that played
+    /// goes on.
+    tracks: Vec<Track>,
+    /// The connection whose reports `tracks` took last.
+    heard: Option<u64>,
+    /// The audio hash of the song of the list at each path that a deck had. `None` for a file
+    /// that is no song of the list.
+    songs: HashMap<Arc<str>, Option<[u8; 32]>>,
+    /// The audio hash of the open song.
+    open: Option<[u8; 32]>,
+    /// The way to the Playhead, and what it knows.
+    way: Option<Producer<Follow>>,
+    sent: Follow,
+    /// The error of the course of the followed deck at each song time that it reported.
+    errors: Times,
+}
+
+impl Held {
+    /// The newest connection, `line`, told `mixer` and `timed`, the song times of its last
+    /// reports, at the engine time `time` in nanoseconds. VirtualDJ has `count` decks, when it said
+    /// so: a deck above them is gone.
+    fn take(
+        &mut self,
+        line: u64,
+        count: Option<u8>,
+        mixer: &Mixer,
+        timed: &[Option<f64>],
+        time: i64,
+    ) {
+        let followed = self.sent.deck.map(|deck| deck.number);
+        if self.heard.replace(line) != Some(line) {
+            self.tracks.iter_mut().for_each(Track::reconnected);
+        }
+        if let Some(count) = count {
+            self.tracks.truncate(usize::from(count));
+        }
+        self.tracks
+            .resize_with(self.tracks.len().max(mixer.decks.len()), Track::default);
+        let told = (mixer.decks.iter()).zip(timed);
+        for ((number, track), (deck, timed)) in (1..).zip(&mut self.tracks).zip(told) {
+            let error = track.take(deck, *timed, time);
+            if let Some(error) = error.filter(|_| followed == Some(number)) {
+                self.errors.count(error);
+            }
+        }
+    }
+
+    /// Tells the Playhead what changed. While the way is full it knows less, and the next report
+    /// tells it.
+    fn tell(&mut self) {
+        let playing = (1..).zip(&self.tracks).filter(|(_, track)| {
+            let song = track.path().and_then(|path| self.songs.get(path));
+            self.open.is_some() && song.copied().flatten() == self.open
+        });
+        let follow = Follow {
+            song: self.open,
+            linked: !self.lines.is_empty(),
+            deck: followed(playing, self.sent.deck.map(|deck| deck.number)),
+        };
+        if let Some(way) = &mut self.way
+            && follow != self.sent
+            && way.push(follow).is_ok()
+        {
+            self.sent = follow;
+        }
+    }
+}
+
+/// The deck that the Playhead follows, of the decks `with_song` that have the open song, each with
+/// its number. One that plays comes first, then the master deck, then the deck `before` that it
+/// followed until now, then the lowest number.
+fn followed<'a>(
+    with_song: impl Iterator<Item = (u8, &'a Track)>,
+    before: Option<u8>,
+) -> Option<Followed> {
+    with_song
+        .filter_map(|(number, track)| Some((track.master, track.followed(number)?)))
+        .max_by_key(|&(master, Followed { number, plays, .. })| {
+            (plays, master, before == Some(number), Reverse(number))
+        })
+        .map(|(_, deck)| deck)
 }
 
 impl VirtualDj {
@@ -186,14 +322,45 @@ impl VirtualDj {
         self.held().period
     }
 
+    /// The Playhead takes what this VirtualDJ says from `way` (`Engine::follows`).
+    pub fn lead(&self, way: Producer<Follow>) {
+        self.change(|held| held.way = Some(way));
+    }
+
+    /// The song with the audio hash `open` is the open song, or no song is open.
+    pub fn open(&self, open: Option<[u8; 32]>) {
+        self.change(|held| held.open = open);
+    }
+
+    /// The songs at the paths of decks, each with its audio hash, or `None` for a file that is no
+    /// song of the list. A path that `found` does not have keeps its song: after a lost link no
+    /// deck has a path, and the deck that played goes on.
+    pub fn songs(&self, found: impl IntoIterator<Item = (Arc<str>, Option<[u8; 32]>)>) {
+        self.change(|held| held.songs.extend(found));
+    }
+
+    /// The load of the Playhead (SONG-FOLLOW-LOAD): how far the calculated song time of the
+    /// followed deck was from each song time that the deck reported. A jump of the deck counts
+    /// too. `None` until its first count.
+    pub fn error_load(&self) -> Option<Summary> {
+        self.held().errors.summary()
+    }
+
+    /// Makes `change`, and tells the Playhead.
+    fn change(&self, change: impl FnOnce(&mut Held)) {
+        let mut held = self.held();
+        change(&mut held);
+        held.tell();
+    }
+
     /// VirtualDJ is connected, and has sent no deck.
     pub(crate) fn connect(&self) -> Line {
-        let mut held = self.held();
-        let number = held
-            .lines
-            .last_key_value()
-            .map_or(0, |(newest, _)| newest + 1);
-        held.lines.insert(number, Arc::default());
+        let mut number = 0;
+        self.change(|held| {
+            number = held.connected;
+            held.connected += 1;
+            held.lines.insert(number, Arc::default());
+        });
         Line {
             virtualdj: self.clone(),
             number,
@@ -210,14 +377,23 @@ pub(crate) struct Line {
 }
 
 impl Line {
-    pub(crate) fn show(&self, mixer: Mixer) {
-        let mut held = self.virtualdj.held();
-        held.lines.insert(self.number, Arc::new(mixer));
+    /// Shows the decks after the reports that came at the engine time `time` in nanoseconds.
+    pub(crate) fn show(&self, reports: &mut Reports, time: i64) {
+        let (mixer, timed) = (reports.mixer(), reports.timed());
+        self.virtualdj.change(|held| {
+            let newest = held.lines.keys().next_back();
+            if newest == Some(&self.number) {
+                held.take(self.number, reports.count, &mixer, &timed, time);
+            }
+            held.lines.insert(self.number, Arc::new(mixer));
+        });
     }
 }
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.virtualdj.held().lines.remove(&self.number);
+        self.virtualdj.change(|held| {
+            held.lines.remove(&self.number);
+        });
     }
 }

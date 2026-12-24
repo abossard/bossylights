@@ -16,9 +16,13 @@ pub(super) struct SongShow {
 }
 
 impl SongShow {
-    /// `None` while the show of a song does not play.
+    /// `None` while the show of a song does not play, and before it gives light: PERFORM starts it
+    /// before a deck plays the song.
     pub(super) fn of(snapshot: &Snapshot, looks: &Looks, finds: &Finds) -> Option<Self> {
-        let play = snapshot.active_plays().find(|play| play.song)?;
+        let playhead = snapshot.performance().playhead();
+        let play = snapshot
+            .active_plays()
+            .find(|play| play.song && playhead.shows())?;
         let since = sample_of(snapshot, &play)?;
         let hash = finds.songs.0.get(finds.open? as usize)?.hash;
         let plan = looks.song_show(&hash, finds.facts.phases_of(&hash).as_ref());

@@ -7,10 +7,15 @@ import { readFileSync } from "node:fs";
 export const VIRTUALDJ_RECORDING = "e2e/recordings/virtualdj-os2l.tsv";
 
 /**
- * The recording of the eject of the real VirtualDJ (VDJ-DECKS): 2 loaded decks, deck 1 plays, an eject that sends an empty path, the same song again,
- * and a last eject that sends no path.
+ * The recordings of the real VirtualDJ with 2 loaded decks, in which deck 1 plays its song from 30 s (SONG-FOLLOW):
+ * `play` goes on for 20 s, `tempo-change` has 5 changes of the pitch, and `beat-jump` has 5 jumps. `late-reports` has 2 breaks of the link, and all late reports come at the end of each break.
+ * In `sync` deck 2 is the master, and the DJ presses Sync on deck 1 two times while it plays. At the second press VirtualDJ plays deck 1 at half speed for 0.5 s and does not change its pitch.
+ * `eject` has an eject that sends an empty path, the same song again, and a last eject that sends no path (VDJ-DECKS).
+ * `loop-in-out` has 2 loops of 1 bar, `reverse` plays 3 s back and then forward, and `scratch` has 2 times a touch of the jog wheel with movements.
+ * In `same-song-2-decks` both decks play the same song, and deck 2 becomes the master deck. `lost-link` has 2 breaks of the link, with a new connection after each, and 1 jump.
  */
-export const EJECT_RECORDING = "e2e/recordings/eject.tsv";
+export type DeckRecording = "play" | "tempo-change" | "sync" | "late-reports" | "beat-jump" | "eject" | "loop-in-out" | "reverse" | "scratch" | "same-song-2-decks" | "lost-link";
+export const recordingOf = (name: DeckRecording) => `e2e/recordings/${name}.tsv`;
 
 /**
  * One beat of the recording: the line of the file, the time in ms since 1970, and the fields of the beat: its tempo `bpm` in beats a minute, its place `pos` in the song,
@@ -75,6 +80,24 @@ export const withPaths = (lines: RecordedBytes[], paths: Record<string, string>)
       return field + JSON.stringify(paths[deck]);
     }),
   }));
+
+/** The times in ms since 1970 at which the link of VirtualDJ closed, from the commands of a recording (SONG-LINK-LOST). */
+export const linkClosesOf = (name: "lost-link") =>
+  readFileSync(`e2e/recordings/${name}.commands.tsv`, "utf8")
+    .split("\n")
+    .filter((row) => row.includes("\tlink: closed"))
+    .map((row) => Number(row.split("\t")[0]));
+
+/** A song time that a deck reports: the line of the recording, the time of the line, the song time in ms, and `started`: the deck plays at this line, or it played before. */
+export type SongTime = { line: number; time: number; ms: number; started: boolean };
+
+/** Each song time that the deck `deck` reports in `lines`, in their order (SONG-FOLLOW). One line can have more than one. */
+export function songTimesOf(lines: RecordedBytes[], deck = 1): SongTime[] {
+  const start = lines.findIndex(({ bytes }) => bytes.includes(`"trigger":"deck ${deck} play","value":"on"`));
+  return lines.flatMap(({ line, time, bytes }, at) =>
+    [...bytes.matchAll(new RegExp(`"trigger":"deck ${deck} get_time elapsed absolute","value":(\\d+)`, "g"))].map(([, ms]) => ({ line, time, ms: Number(ms), started: start !== -1 && at >= start })),
+  );
+}
 
 /** The bytes of the reports `values` of VirtualDJ, one `subscribed` message on each line: each trigger with its value, for example `{ "deck 1 play": "on" }` (VDJ-DECKS). */
 export const reports = (values: Record<string, string | number>): string =>

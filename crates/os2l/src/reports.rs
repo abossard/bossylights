@@ -33,6 +33,16 @@ pub enum DeckReport<'a> {
     /// Whether the deck has a song.
     Loaded(bool),
     Master(bool),
+    /// Whether the deck plays in a loop.
+    Looping(bool),
+    /// The start of the loop in the song, in ms.
+    LoopIn(f64),
+    /// The end of the loop in the song, in ms.
+    LoopOut(f64),
+    /// Whether the deck plays back.
+    Reverse(bool),
+    /// Whether a hand touches the jog wheel.
+    Touched(bool),
 }
 
 /// One `subscribed` message.
@@ -55,7 +65,7 @@ type ReadMixer = for<'a> fn(Value<'a>) -> Option<Report<'a>>;
 
 /// Each trigger of a deck, after its `deck 1 `. VirtualDJ answers a `subscribe` in this order.
 /// Later it sends each value that changed, and the BPM of a new song can come before its path.
-const OF_A_DECK: [(&str, ReadDeck); 13] = [
+const OF_A_DECK: [(&str, ReadDeck); 18] = [
     ("get_filepath", |value| value.text().map(DeckReport::Path)),
     ("loaded", |value| value.flag().map(DeckReport::Loaded)),
     ("play", |value| value.flag().map(DeckReport::Playing)),
@@ -71,6 +81,17 @@ const OF_A_DECK: [(&str, ReadDeck); 13] = [
     }),
     ("get_songlength", |value| {
         value.real().map(DeckReport::Length)
+    }),
+    ("loop", |value| value.flag().map(DeckReport::Looping)),
+    ("get_loop_in_time", |value| {
+        value.real().map(DeckReport::LoopIn)
+    }),
+    ("get_loop_out_time", |value| {
+        value.real().map(DeckReport::LoopOut)
+    }),
+    ("reverse", |value| value.flag().map(DeckReport::Reverse)),
+    ("touchwheel_touch", |value| {
+        value.flag().map(DeckReport::Touched)
     }),
     ("get_time elapsed absolute", |value| {
         value.real().map(DeckReport::Elapsed)

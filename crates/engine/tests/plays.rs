@@ -437,10 +437,11 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
     wakes.run();
 }
 
-/// A removal of a cue stack that the engine refuses changes nothing (SONG-SHOW): a cue stack
-/// that runs keeps its light. The cue stack is also the hit of This song. Without it the hit of
-/// the show file comes back in the show of the open song, and this hit is over the room of the
-/// cue stacks.
+/// A removal of a cue stack that the engine refuses changes nothing (SONG-SHOW): a cue
+/// stack that runs keeps its light. A song that the engine refuses to open changes nothing
+/// too. The cue stack is also the hit of This song. Without it the hit of the show file
+/// comes back in the show of the open song, and this hit is over the room of the cue
+/// stacks.
 #[test]
 fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     let (mut engine, mut sender, wakes) = wall(1);
@@ -499,6 +500,31 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     assert_eq!(frame(&mut engine), before);
     assert_eq!(sender.looks().all(), saved);
     assert_eq!(sender.sent(), tail);
+
+    // While PERFORM is on, a song that opens starts its show (SONG-FOLLOW). This song has no hit
+    // of its own, so its show is over the room too: the first song stays open and keeps its light.
+    sender.perform_song(true).unwrap();
+    let (phases, tail) = (sender.phases().cloned(), sender.sent());
+    let next = PhaseMap {
+        beat: Duration::from_millis(400),
+        ..phases.clone().unwrap()
+    };
+    assert_eq!(
+        sender.open_song([8; 32], Some(next.clone())),
+        Err(Refusal::WorkLimit)
+    );
+    assert_eq!(frame(&mut engine), before);
+    assert_eq!((sender.phases().cloned(), sender.sent()), (phases, tail));
+    // With fewer cue stacks its show fits, and only just. Another song with the same show then
+    // opens in its place: the show that ends gives its room.
+    let fits = (small + 1..small + 9).any(|look| {
+        sender.send(Command::RemoveLook { look }).unwrap();
+        frame(&mut engine);
+        sender.open_song([8; 32], Some(next.clone())).is_ok()
+    });
+    assert!(fits, "the show of the song fits with fewer cue stacks");
+    frame(&mut engine);
+    sender.open_song([9; 32], Some(next)).unwrap();
     wakes.run();
 }
 

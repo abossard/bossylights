@@ -31,6 +31,11 @@ pub struct Load {
     /// so its count is the number of these frames (SONG-PLAYHEAD-LOAD, A 173).
     #[cfg_attr(feature = "ts", ts(inline))]
     pub playhead: Option<Summary>,
+    /// How far the calculated song time of the deck that has the open song was from each song
+    /// time that the deck reported while it played (SONG-FOLLOW-LOAD). A jump of the deck counts
+    /// too. These are times of the song, and not the work of a part.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub playhead_error: Option<Summary>,
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,

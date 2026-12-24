@@ -27,6 +27,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use beat_input::VirtualDj;
 use engine_core::{BeatGrid, BeatGrids};
 use show_file::Song;
 use std::fmt;
@@ -70,19 +71,23 @@ pub(crate) enum Outcome {
 pub(crate) struct Songs {
     list: watch::Sender<Arc<[Song]>>,
     open: watch::Sender<Option<u32>>,
+    /// It finds the deck that has the open song (SONG-FOLLOW).
+    virtualdj: VirtualDj,
 }
 
 impl Songs {
-    pub(crate) fn new(songs: Vec<Song>) -> Self {
+    pub(crate) fn new(songs: Vec<Song>, virtualdj: VirtualDj) -> Self {
         Self {
             list: watch::channel(songs.into()).0,
             open: watch::channel(None).0,
+            virtualdj,
         }
     }
 
     /// A different show has its own Song list and no open song.
     pub(crate) fn replace(&self, list: Arc<[Song]>) {
         self.open.send_replace(None);
+        self.virtualdj.open(None);
         self.list.send_replace(list);
     }
 
@@ -118,6 +123,7 @@ impl Songs {
     pub(crate) fn open_at(&self, song: u32) {
         self.open
             .send_if_modified(|open| open.replace(song) != Some(song));
+        self.virtualdj.open(self.hash_at(song));
     }
 
     /// Adds each song of `found`, in order, that has an audio hash that no song of the list

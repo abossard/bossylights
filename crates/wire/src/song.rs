@@ -161,6 +161,22 @@ pub struct OpenSong {
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
     /// moves it (SONG-PERFORM).
     pub perform: bool,
+    /// The deck that the Playhead follows. `None` while PERFORM is off, and while no deck of
+    /// VirtualDJ plays the open song.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub follows: Option<Follows>,
+}
+
+/// A deck of VirtualDJ that plays the open song (SONG-FOLLOW).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Follows {
+    /// The number of the deck, from 1.
+    pub deck: u8,
+    /// Its pitch, in millionths of the speed of the song file: 1 000 000 is 100 %.
+    pub pitch: i32,
+    /// Whether VirtualDJ is connected. After a lost link the Playhead runs on.
+    pub linked: bool,
 }
 
 /// The cue stacks of the phases (SONG-SHOW): what the show file has for each label, and what

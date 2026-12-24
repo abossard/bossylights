@@ -108,9 +108,9 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, AudioInput, CueTime, HeldChannels, LabelStacks, Library, LinkLoad,
-    Load, OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
-    SongCues, SongStack,
+    API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
+    LinkLoad, Load, OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure,
+    ScopeStacks, SongCues, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -312,7 +312,10 @@ where
         Some(_) | None => None,
     };
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
-    let songs = songs::Songs::new(listed);
+    let songs = songs::Songs::new(listed, sources.virtualdj.clone());
+    if let Some(way) = engine.follows() {
+        sources.virtualdj.lead(way);
+    }
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
     let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
@@ -594,6 +597,8 @@ struct Picture {
     finds: Finds,
     /// The load of the Playhead, as its snapshot summarises it once for each picture.
     playhead: Option<Summary>,
+    /// The error of the Playhead at each song time of the deck that it follows.
+    playhead_error: Option<Summary>,
     /// The load of the link to VirtualDJ, summarised as the Playhead's.
     link: LinkLoad,
     project: Project,
@@ -646,6 +651,7 @@ impl Picture {
         Self {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
+            playhead_error: found.sources.virtualdj.error_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
                 work: snapshot.link_work_load(),
@@ -822,6 +828,7 @@ impl Picture {
     fn load(&self, audio_hash: Option<Summary>) -> Load {
         Load {
             playhead: self.playhead,
+            playhead_error: self.playhead_error,
             audio_hash,
             song_data: self.finds.facts.load,
             link: self.link,
@@ -2008,17 +2015,12 @@ fn worker(
                             Job::OpenSong(song) => {
                                 said(open_song(Arc::clone(&api), song, show_id, arrived))
                             }
-                            Job::PlaySong => {
-                                let shown = Arc::clone(&api);
-                                said(transport(
-                                    Arc::clone(&api),
-                                    show_id,
-                                    arrived,
-                                    move |sender| {
-                                        sender.play_song().inspect(|()| shown.offer.close())
-                                    },
-                                ))
-                            }
+                            Job::PlaySong => said(transport(
+                                Arc::clone(&api),
+                                show_id,
+                                arrived,
+                                Sender::play_song,
+                            )),
                             Job::PauseSong => said(transport(
                                 Arc::clone(&api),
                                 show_id,
@@ -2124,12 +2126,14 @@ async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static>
 /// The reply to `OpenSong`: `Accepted` when the Song list has a song at that place. Under the
 /// front, the show of the song before it ends, and the Playhead is at the start and holds
 /// (SONG-PLAY-RUN). Play then plays its show with the phases that its data gives now (SONG-SHOW).
+/// While PERFORM is on, the show starts now and follows the deck that has the song (SONG-FOLLOW).
 async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Duration) -> Reply<'static> {
     let opened = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
             sender.open_song(hash, api.facts.borrow().phases_of(&hash))?;
             api.songs.open_at(song);
+            api.song_begun(sender);
             Ok(Reply::Accepted)
         })
         .await;
@@ -2150,7 +2154,9 @@ async fn transport(
     let changed = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             api.songs.open().ok_or(Refusal::NotACommand)?;
-            press(sender).map(|()| Reply::Accepted)
+            press(sender)?;
+            api.song_begun(sender);
+            Ok(Reply::Accepted)
         })
         .await;
     changed.map_or(Reply::Stopping, replied)
@@ -2245,7 +2251,7 @@ fn song_cues_of(looks: &Looks) -> Arc<[SongCues]> {
 }
 
 /// The open song as the picture shows it: its place, and its Playhead from the engine state
-/// `state` (SONG-PLAY-RUN).
+/// `state` (SONG-PLAY-RUN), with the deck that it follows while the deck plays (SONG-FOLLOW).
 fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
     let playhead = state.playhead();
     OpenSong {
@@ -2253,6 +2259,11 @@ fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
         playhead: u32::try_from(playhead.at(state.now).as_millis()).unwrap_or(u32::MAX),
         runs: playhead.runs(),
         perform: playhead.perform(),
+        follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {
+            deck: deck.number,
+            pitch: deck.pitch,
+            linked: playhead.linked(),
+        }),
     }
 }
 
@@ -2449,6 +2460,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
     json(&Reply::Load {
         outputs: &outputs,
         playhead: load.playhead,
+        playhead_error: load.playhead_error,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
         song_data: load.song_data,
@@ -3102,6 +3114,13 @@ impl Api {
             self.offer.close();
         }
         begun
+    }
+
+    /// The show of a song that plays takes Play again from the desk too, in the turn of the press.
+    fn song_begun(&self, sender: &mut Sender) {
+        if sender.has_song_show() {
+            self.offer.close();
+        }
     }
 
     async fn show_base(&self) -> Result<engine::ShowBase, show::Trouble> {

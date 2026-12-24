@@ -20,8 +20,9 @@ use os2l::Subscribe;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 /// The TCP port of OS2L: VirtualDJ connects to it.
@@ -37,6 +38,19 @@ const LOOK: Duration = Duration::from_millis(100);
 /// The shell that runs `dns-sd`: `$0` is the name of the service and `$1` its port. It reads
 /// its input until the input closes, then ends `dns-sd`.
 const WATCH: &str = r#"dns-sd -R "$0" _os2l._tcp . "$1" >/dev/null & registered=$!; read -r line; kill "$registered""#;
+
+/// After a lost link VirtualDJ does not always connect again while the Bonjour record stays. So
+/// when no connection came for `AGAIN`, the record goes away for `AWAY` and comes back, as in the
+/// recordings of the real VirtualDJ.
+const AGAIN: Duration = Duration::from_secs(5);
+const AWAY: Duration = Duration::from_millis(500);
+
+/// What the announcement hears of the link.
+enum Change {
+    Connected,
+    Lost,
+    End,
+}
 
 /// What the link needs of the engine: its time, and its way to the clock.
 pub trait Sink: Send {
@@ -69,7 +83,8 @@ impl<S: Sink> Sink for Arc<Mutex<S>> {
 
 /// The link: a TCP port that listens and a Bonjour announcement. Dropping it ends the announcement.
 pub struct Link {
-    announcement: Child,
+    changes: Sender<Change>,
+    announcer: Option<JoinHandle<()>>,
 }
 
 impl Link {
@@ -84,19 +99,31 @@ impl Link {
         virtualdj: VirtualDj,
     ) -> io::Result<Self> {
         let listener = TcpListener::bind(address)?;
-        let announcement = announce(name, listener.local_addr()?.port())?;
+        let port = listener.local_addr()?.port();
+        let announcement = announce(name, port)?;
+        let (changes, heard) = mpsc::channel();
+        let name = name.to_owned();
+        let announcer = thread::Builder::new()
+            .name("os2l announcement".into())
+            .spawn(move || keep_announced(announcement, &name, port, &heard))?;
         let sink = Arc::new(Mutex::new(sink));
+        let link = Self {
+            changes: changes.clone(),
+            announcer: Some(announcer),
+        };
         thread::Builder::new()
             .name("os2l".into())
-            .spawn(move || accept(&listener, &sink, &virtualdj))?;
-        Ok(Self { announcement })
+            .spawn(move || accept(&listener, &sink, &virtualdj, &changes))?;
+        Ok(link)
     }
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        drop(self.announcement.stdin.take());
-        let _ = self.announcement.wait();
+        let _ = self.changes.send(Change::End);
+        if let Some(announcer) = self.announcer.take() {
+            let _ = announcer.join();
+        }
     }
 }
 
@@ -110,15 +137,60 @@ fn announce(name: &str, port: u16) -> io::Result<Child> {
         .spawn()
 }
 
+/// Ends the announcement and collects its shell.
+fn withdraw(mut announcement: Child) {
+    drop(announcement.stdin.take());
+    let _ = announcement.wait();
+}
+
+/// Holds the announcement until the link ends, and announces again while a lost link stays lost.
+fn keep_announced(announcement: Child, name: &str, port: u16, changes: &Receiver<Change>) {
+    let mut announcement = Some(announcement);
+    let mut open = 0_usize;
+    let mut lost = false;
+    loop {
+        let change = if lost && open == 0 {
+            changes.recv_timeout(AGAIN)
+        } else {
+            changes.recv().map_err(RecvTimeoutError::from)
+        };
+        match change {
+            Ok(Change::Connected) => open += 1,
+            Ok(Change::Lost) => {
+                open = open.saturating_sub(1);
+                lost = true;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                announcement.take().into_iter().for_each(withdraw);
+                thread::sleep(AWAY);
+                // With no `sh` the next round tries again.
+                announcement = announce(name, port).ok();
+            }
+            Ok(Change::End) | Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    announcement.into_iter().for_each(withdraw);
+}
+
 /// Takes each connection and reads it on a thread of its own.
-fn accept(listener: &TcpListener, sink: &Arc<Mutex<impl Sink + 'static>>, virtualdj: &VirtualDj) {
+fn accept(
+    listener: &TcpListener,
+    sink: &Arc<Mutex<impl Sink + 'static>>,
+    virtualdj: &VirtualDj,
+    changes: &Sender<Change>,
+) {
     for stream in listener.incoming().flatten() {
         let sink = Arc::clone(sink);
         let virtualdj = virtualdj.clone();
+        let changes = changes.clone();
         // A connection that finds no thread closes: VirtualDJ connects again.
         let _ = thread::Builder::new()
             .name("os2l connection".into())
-            .spawn(move || read(stream, &sink, &virtualdj));
+            .spawn(move || {
+                let _ = changes.send(Change::Connected);
+                read(stream, &sink, &virtualdj);
+                let _ = changes.send(Change::Lost);
+            });
     }
 }
 

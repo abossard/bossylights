@@ -50,7 +50,7 @@ impl Connection {
         });
         let decoded = decoded_load(read, begun.elapsed());
         if reported {
-            self.line.show(self.reports.mixer());
+            self.line.show(&mut self.reports, time);
         }
         decoded
     }

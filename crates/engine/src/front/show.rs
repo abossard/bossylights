@@ -322,7 +322,10 @@ impl ShowBase {
                 EngineCommand::Transport(Transport::Perform(false)),
                 Brings::Nothing,
             ),
-            (EngineCommand::Transport(Transport::Open), Brings::Nothing),
+            (
+                EngineCommand::Transport(Transport::Open(None)),
+                Brings::Nothing,
+            ),
         ];
         commands.extend(settings(&patch, &looks, group_masters));
         // Move the lanes we keep first. Each swap also moves the unused lane at the

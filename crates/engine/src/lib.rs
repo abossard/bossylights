@@ -37,11 +37,11 @@
 )]
 
 use engine_core::{
-    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, HeldPress, Levels,
-    MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
-    PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project, ProjectOutput, Property,
-    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span, State, Status, Stop, Text,
-    Universes, Use, Value, When, changes,
+    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, Follow, GrabId, HeldPress,
+    Levels, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
+    OutputNumber, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
+    ProjectOutput, Property, Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span,
+    State, Status, Stop, Text, Universes, Use, Value, When, changes,
 };
 use fixture_library::Fixture;
 use looks::Looks;
@@ -171,6 +171,8 @@ pub struct Engine {
     sends: Sends,
     /// Until [`Engine::beats`] takes it.
     beats: Option<Beats>,
+    /// Until [`Engine::follows`] takes it.
+    follows: Option<rtrb::Producer<Follow>>,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -299,6 +301,7 @@ impl Engine {
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
         let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
+        let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
@@ -320,6 +323,7 @@ impl Engine {
             commands: incoming,
             beats: heard,
             reads: decoded,
+            follows: led,
             retired: outgoing,
             hand,
             clock: clock.clone(),
@@ -365,6 +369,7 @@ impl Engine {
                 reads,
                 clock: stamps,
             }),
+            follows: Some(follows),
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,
@@ -404,6 +409,12 @@ impl Engine {
     /// later call gets `None`.
     pub fn beats(&mut self) -> Option<Beats> {
         self.beats.take()
+    }
+
+    /// The way of what VirtualDJ says about the open song to the Playhead (SONG-FOLLOW): the tick
+    /// takes it as it takes a beat. The first call takes the way, a later call gets `None`.
+    pub fn follows(&mut self) -> Option<rtrb::Producer<Follow>> {
+        self.follows.take()
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.

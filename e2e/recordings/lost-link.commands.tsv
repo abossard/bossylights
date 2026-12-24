@@ -1,0 +1,12 @@
+1797511934599	subscribe	10
+1797511935618	deck 1 play	true
+1797511938653	link: closed, port closed	4000
+1797511942665	link: port open	
+1797511943631	link: connected	
+1797511943633	subscribe	10
+1797511947633	deck 1 goto +16	true
+1797511950652	link: closed, port closed	2000
+1797511952664	link: port open	
+1797511953662	link: connected	
+1797511953663	subscribe	10
+1797511953663	deck 1 pause	true

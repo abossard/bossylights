@@ -2041,8 +2041,15 @@ impl Sender {
                 Begun::Queued
             }
             Change::ReleaseAll => {
-                self.push(EngineCommand::ReleaseAll, Brings::Nothing)?;
+                // the show of the song ends too, so PERFORM turns off (SONG-FOLLOW)
+                let off = EngineCommand::Transport(Transport::Perform(false));
+                let commands = std::iter::once(EngineCommand::ReleaseAll)
+                    .chain(self.perform.then_some(off))
+                    .map(|command| (command, Brings::Nothing))
+                    .collect();
+                self.push_all(commands, &[])?;
                 self.released_all();
+                self.perform = false;
                 Begun::Queued
             }
             Change::ReleaseProperty {
@@ -2225,12 +2232,16 @@ impl Sender {
         if when == When::Now && button.is_some_and(|button| button.start != When::Now) {
             commands.push((EngineCommand::CountOnBeat { play }, Brings::Nothing));
         }
-        // the show of a song starts with Play: from this frame it samples at the Playhead,
-        // which runs (SONG-PLAY-RUN)
+        // the show of a song starts with Play or PERFORM: from this frame it samples at the
+        // Playhead, which runs or follows the deck (SONG-PLAY-RUN, SONG-FOLLOW)
         if source == Source::Song {
             commands.push((EngineCommand::FollowPlayhead { play }, Brings::Nothing));
-            let play = EngineCommand::Transport(Transport::Play);
-            commands.push((play, Brings::Nothing));
+            let press = if self.perform {
+                Transport::Perform(true)
+            } else {
+                Transport::Play
+            };
+            commands.push((EngineCommand::Transport(press), Brings::Nothing));
         }
         commands.extend(long_press.map(|at| {
             let long = EngineCommand::LongPress { play, at: Some(at) };
@@ -2461,16 +2472,26 @@ impl Sender {
     pub fn play_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.require_no_perform()?;
-        self.reap();
-        if (self.plays.iter().flatten()).any(|live| live.source == Source::Song) {
+        if self.has_song_show() {
             return self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing);
         }
-        // the start runs the Playhead in its chunk
+        self.start_song_show(Source::Song.plan(&self.looks, self.song.as_ref())?)
+    }
+
+    /// Whether the show of the open song plays, or starts with the first run of the Playhead.
+    pub fn has_song_show(&mut self) -> bool {
+        self.reap();
+        self.song_shows().next().is_some()
+    }
+
+    /// Starts the show of the open song with `plan`. In the chunk of the start, the Playhead runs,
+    /// or it follows the deck while PERFORM is on.
+    fn start_song_show(&mut self, plan: Arc<Plan>) -> Result<(), Refusal> {
         self.start(
             (Source::Song, PriorityLevel::Normal),
             (When::Now, false, u8::MAX),
             Use::default(),
-            Source::Song.plan(&self.looks, self.song.as_ref())?,
+            plan,
             None,
             None,
         )
@@ -2546,18 +2567,28 @@ impl Sender {
         )
     }
 
-    /// PERFORM in the transport of the layout Song (SONG-PERFORM, A 175) turns `on` or off: the
-    /// Playhead of the open song holds at its place, and the show of the song keeps its cue
-    /// there. While PERFORM is on, Play, Pause and Jump are refused, so they move no Playhead
-    /// and change no output. Refused, nothing changes.
+    /// PERFORM in the transport of the layout Song (SONG-PERFORM, A 175) turns `on` or off. While
+    /// it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song
+    /// (SONG-FOLLOW). The show of the song starts now when it does not play, and gives light from
+    /// the first run of the Playhead. Play, Pause and Jump are refused, so they move no Playhead
+    /// and change no output. When PERFORM turns off, the Playhead holds at its place, and the show
+    /// keeps its cue there. Refused, nothing changes.
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        self.push(
-            EngineCommand::Transport(Transport::Perform(on)),
-            Brings::Nothing,
-        )?;
-        self.perform = on;
-        Ok(())
+        let before = std::mem::replace(&mut self.perform, on);
+        let changed = if on && !self.has_song_show() {
+            (Source::Song.plan(&self.looks, self.song.as_ref()))
+                .and_then(|plan| self.start_song_show(plan))
+        } else {
+            self.push(
+                EngineCommand::Transport(Transport::Perform(on)),
+                Brings::Nothing,
+            )
+        };
+        if changed.is_err() {
+            self.perform = before;
+        }
+        changed
     }
 
     /// Play, Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
@@ -2571,24 +2602,55 @@ impl Sender {
 
     /// The song with the audio hash `hash` and the phases `phases` opens (SONG-OPEN,
     /// SONG-PLAY-RUN): the show of the song that was open ends at once, and the Playhead is at the
-    /// start of the song and holds, in one chunk. Refused, nothing changes.
+    /// start of the song and holds, in one chunk. While PERFORM is on, the show of the song starts
+    /// then, and it follows the deck that has the song (SONG-FOLLOW). Refused, nothing changes.
     pub fn open_song(&mut self, hash: [u8; 32], phases: Option<PhaseMap>) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
-        let shows: Vec<PlayId> = (self.plays.iter().flatten())
-            .filter(|live| live.source == Source::Song)
-            .map(|live| live.play)
-            .collect();
+        let song = OpenSong { hash, phases };
+        // All the checks of the start come first, so the start after them is not refused.
+        let starts = (self.perform)
+            .then(|| self.next_song_show(&song))
+            .transpose()?;
+        let shows: Vec<PlayId> = self.song_shows().map(|live| live.play).collect();
         let commands = (shows.iter())
             .map(|&play| (EngineCommand::Release { play }, Brings::Nothing))
-            .chain([(EngineCommand::Transport(Transport::Open), Brings::Nothing)])
+            .chain([(
+                EngineCommand::Transport(Transport::Open(Some(hash))),
+                Brings::Nothing,
+            )])
             .collect();
         self.push_all(commands, &[])?;
         for play in shows {
             self.released(play);
         }
-        self.song = Some(OpenSong { hash, phases });
-        Ok(())
+        self.song = Some(song);
+        starts.map_or(Ok(()), |plan| self.start_song_show(plan))
+    }
+
+    /// The plays of the show of the open song.
+    fn song_shows(&self) -> impl Iterator<Item = &Live> {
+        (self.plays.iter().flatten()).filter(|live| live.source == Source::Song)
+    }
+
+    /// The plan of the show of `song`, which can start when the show of the open song ends.
+    /// Refused, when it has no room then.
+    fn next_song_show(&self, song: &OpenSong) -> Result<Arc<Plan>, Refusal> {
+        let plan = Source::Song.plan(&self.looks, Some(song))?;
+        let ends = self.song_shows().count();
+        if ends == 0 && self.plays.iter().all(Option::is_some) {
+            return Err(Refusal::PlayFull);
+        }
+        let ending: usize = self.song_shows().map(Live::wake_work).sum();
+        let playing = self.playing_work() - ending + looks::play_work(plan.work());
+        // The start adds its work after the end, so its show needs the room also when it is smaller.
+        self.check_play_room(playing, false)?;
+        self.check_work(playing, 0, false)?;
+        self.check_plan_bytes(plan.bytes() as u64)?;
+        // The end of each show and the song that opens, then the start, which follows the Playhead
+        // and turns PERFORM on.
+        self.room(ends + 1 + 3, 1)?;
+        Ok(plan)
     }
 
     /// The phases of the open song: `None` while no data gives them, and while no song is open.
@@ -2853,7 +2915,9 @@ impl Sender {
         extra_lights: usize,
         record: bool,
     ) -> Result<(), Refusal> {
-        let adds = playing > self.playing_work();
+        if playing > self.playing_work() {
+            self.check_play_room(playing, record)?;
+        }
         let mut lights = self.grabs.reserved() + extra_lights;
         for (_, work) in &self.prefix_work {
             match work {
@@ -2861,19 +2925,30 @@ impl Sender {
                 PrefixWork::Lights(visits) => lights += visits,
             }
         }
+        let remaining = looks::WORK_LIMIT
+            .checked_sub(playing)
+            .ok_or(Refusal::WorkLimit)?;
+        if lights > remaining.max(ONE_GRAB) {
+            return Err(Refusal::WorkLimit);
+        }
+        Ok(())
+    }
+
+    /// Checks that the plays, which book `playing`, keep in their room ([`Self::check_work`]).
+    fn check_play_room(&self, playing: usize, record: bool) -> Result<(), Refusal> {
+        let queued: usize = (self.prefix_work.iter())
+            .map(|(_, work)| match work {
+                PrefixWork::Plan(visits) => *visits,
+                PrefixWork::Lights(_) => 0,
+            })
+            .sum();
         let rig = self.patch.patched_lights();
         let records = if record {
             record_room(rig)
         } else {
             self.record_work().min(record_room(rig))
         };
-        if adds && playing > play_room(rig) + records {
-            return Err(Refusal::WorkLimit);
-        }
-        let remaining = looks::WORK_LIMIT
-            .checked_sub(playing)
-            .ok_or(Refusal::WorkLimit)?;
-        if lights > remaining.max(ONE_GRAB) {
+        if playing + queued > play_room(rig) + records {
             return Err(Refusal::WorkLimit);
         }
         Ok(())

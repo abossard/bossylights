@@ -9,12 +9,12 @@ import { isDeepStrictEqual } from "node:util";
 import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
-import { faderTo } from "../cue-stacks";
+import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
-import { EJECT_RECORDING, giveOs2l, readBytes, reports, withPaths } from "../virtualdj";
+import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -141,7 +141,7 @@ async function addFolder(engine: string, folder: string) {
 /** A time as the engine sends it: `{ secs, nanos }`. */
 type Span = { secs: number; nanos: number };
 
-/** What a running part reports as its load (LOAD-SUMMARY, A 184): the `Summary` of the crate `measure`. The test reads its count and the shape of its times, and no time value. */
+/** What a running part reports as its load (LOAD-SUMMARY, A 184): the `Summary` of the crate `measure`. The test reads its count and the shape of its times, and no time value. Only the worst Playhead error has a value to compare: it is a distance in the song. */
 type Summary = { count: number; mean: Span; median: Span; p95: Span; p99: Span; worst: Span };
 
 const isSpan = (span: unknown) => typeof span === "object" && span !== null && Number.isInteger((span as Span).secs) && Number.isInteger((span as Span).nanos);
@@ -159,8 +159,8 @@ function summaryOf(report: unknown, name: string): Summary | null {
 
 /** The load that the picture of the engine holds: the `Summary` of each part, `null` for a part that has not run. */
 async function loadPartsOf(engine: string) {
-  const load = (await query(engine)).load as unknown as { playhead?: unknown; audio_hash?: unknown } | undefined;
-  return { playhead: summaryOf(load?.playhead, "load.playhead"), audio_hash: summaryOf(load?.audio_hash, "load.audio_hash") };
+  const load = (await query(engine)).load as unknown as { playhead?: unknown; playhead_error?: unknown; audio_hash?: unknown } | undefined;
+  return { playhead: summaryOf(load?.playhead, "load.playhead"), playhead_error: summaryOf(load?.playhead_error, "load.playhead_error"), audio_hash: summaryOf(load?.audio_hash, "load.audio_hash") };
 }
 
 /** How many audio hashes the engine made until now. A hash from its cache is not one of them. */
@@ -270,12 +270,14 @@ const litAt = async (engine: string): Promise<Lit> => litOf((await sent(engine, 
 /** The output with the rate 60 sends 60 frames each second: the time between 2 frames, in ms. */
 const PERIOD = 1000 / 60;
 
+type SongCue = { time: number; light: number; count: number; intensity: number };
+
 /**
  * The 3 cues of the show of Purple Hat, each on other channels of universe 1. `time` is the song time of the cue in ms, and `light` and `count` are the lights of its fixture.
  * Cue 1 sets the Mover to 100%: 255 at its dimmers 1/6 and 1/14. Cue 2 sets the UV wash to 40%: 102 at 1/27. Cue 3 sets the Ball to 50%: 128 at its master dimmer 1/36.
  * `lit` is the output while the cue plays: a cue does not track (Q20), so each channel of the cue before it goes to the value below.
  */
-const SONG_CUES: { time: number; light: number; count: number; intensity: number; lit: Lit }[] = [
+const SONG_CUES: (SongCue & { lit: Lit })[] = [
   { time: 1000, light: 1, count: 3, intensity: 100, lit: { "1/6": 255, "1/14": 255, "1/21": 5 } },
   { time: 3000, light: 5, count: 1, intensity: 40, lit: { "1/21": 5, "1/27": 102 } },
   { time: 5000, light: 6, count: 1, intensity: 50, lit: { "1/21": 5, "1/36": 128 } },
@@ -291,9 +293,9 @@ const BETWEEN_2_AND_3 = (CUE_2.time + CUE_3.time) / 2;
 const NEAR_CUE_1 = (CUE_2.time - CUE_1.time) / 4;
 
 /** The show of the song with the audio hash `song`, as the show file keeps it (A 168): each cue with its song time, and the cue as a row of `looks` holds it. */
-const songShowOf = (song: string) => ({
+const songShowOf = (song: string, cues: SongCue[] = SONG_CUES) => ({
   song,
-  cues: SONG_CUES.map(({ time, light, count, intensity }) => ({
+  cues: cues.map(({ time, light, count, intensity }) => ({
     time,
     cue: { entries: [{ light, count, values: { intensity, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] } }], fade_in: 0, hold: 0, note: "" },
   })),
@@ -459,20 +461,21 @@ async function playheadLoadOf(engine: string): Promise<PlayheadLoad | null> {
 const loadOf = (page: Page) => openSongOf(page).getByLabel("Load", { exact: true });
 
 /** The count of each part of the Load line, `null` for a part that the line does not show. */
-type LoadCounts = { playhead: number | null; audio_hash: number | null };
+type LoadCounts = { playhead: number | null; playhead_error: number | null; audio_hash: number | null };
 
 /**
- * The Load that the layout Song shows (A 184): for each part that has run, its name ("Playhead", "Audio hash"), then Count, Median, 95th percentile and Worst in this order, each time as `<n> ns`.
+ * The Load that the layout Song shows (A 184): for each part that has run, its name ("Playhead", "Playhead error", "Audio hash"), then Count, Median, 95th percentile and Worst in this order, each time as `<n> ns`.
  * It gives the count of each part and reads no time. A part with no such text comes back as a text, so that the failure shows it.
  */
 async function shownLoad(page: Page): Promise<LoadCounts | string> {
   const text = (await loadOf(page).innerText()).trim();
   const parts = [
     { key: "playhead", name: "Playhead" },
+    { key: "playhead_error", name: "Playhead error" },
     { key: "audio_hash", name: "Audio hash" },
   ] as const;
-  const places = parts.map((part) => ({ ...part, at: text.search(new RegExp(`(?<!\\w)${part.name}(?!\\w)`)) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at);
-  const shown: LoadCounts = { playhead: null, audio_hash: null };
+  const places = parts.map((part) => ({ ...part, at: text.search(new RegExp(`(?<!\\w)${part.name}(?! error|\\w)`)) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at);
+  const shown: LoadCounts = { playhead: null, playhead_error: null, audio_hash: null };
   for (const [index, { key, name, at }] of places.entries()) {
     const part = text.slice(at, places[index + 1]?.at);
     const found = /Count\D*?(\d+)[^]*?Median\D*?\d+\s*ns(?![a-z])[^]*?95th percentile\D*?\d+\s*ns(?![a-z])[^]*?Worst\D*?\d+\s*ns(?![a-z])/i.exec(part);
@@ -499,7 +502,7 @@ async function checkLoadLine(page: Page, expected: LoadCounts, where: string) {
 }
 
 /**
- * The engine reports a load for the Playhead, and the part Open song shows the same count in its element "Load" (A 173, A 184), with the count of the audio hashes when the engine made some.
+ * The engine reports a load for the Playhead, and the part Open song shows the same count in its element "Load" (A 173, A 184), with the count of the audio hashes and of the errors of the Playhead when the engine has some.
  * The test fails at once when the engine reports none. It gives back the report. It reads no number of time or speed.
  */
 async function checkLoad(page: Page, engine: string, where: string): Promise<PlayheadLoad> {
@@ -507,12 +510,13 @@ async function checkLoad(page: Page, engine: string, where: string): Promise<Pla
   expect(report, `the engine reports a load for the Playhead ${where}`).not.toBeNull();
   const { count } = report!;
   expect(Number.isInteger(count) && count >= 0, `the report has a whole number for the count of the frames ${where}`).toBe(true);
-  await checkLoadLine(page, { playhead: count, audio_hash: (await loadPartsOf(engine)).audio_hash?.count ?? null }, where);
+  const { playhead_error, audio_hash } = await loadPartsOf(engine);
+  await checkLoadLine(page, { playhead: count, playhead_error: playhead_error?.count ?? null, audio_hash: audio_hash?.count ?? null }, where);
   return { count };
 }
 
 /**
- * The request `Load` on `/api` and `GET /load` answer the same JSON (A 185): `{ "Load": { outputs, playhead, audio_hash } }`. The Summary of the Playhead and of the audio hash have the counts of `expected`,
+ * The request `Load` on `/api` and `GET /load` answer the same JSON (A 185): `{ "Load": { outputs, playhead, playhead_error, audio_hash } }`. The Summary of the Playhead, of its error and of the audio hash have the counts of `expected`,
  * `null` for a part that has not run. The row of the output `OUTPUT` has its lateness and its press, each `null` or a Summary, and its lateness is a Summary when `running`: the output has sent frames.
  * The test reads counts and the shape of the times, and no time.
  */
@@ -521,9 +525,10 @@ async function checkApiLoad(engine: string, expected: LoadCounts, running: boole
   expect(answered.status, `GET /load answers 200 ${where}`).toBe(200);
   const answers = { "the request Load": (await request(engine, "Load" as unknown as Request)) as unknown, "GET /load": (await answered.json()) as unknown };
   for (const [name, answer] of Object.entries(answers)) {
-    const load = (answer as { Load?: { playhead?: unknown; audio_hash?: unknown; outputs?: Array<{ output?: number; lateness?: unknown; press?: unknown }> } } | null)?.Load;
+    const load = (answer as { Load?: { playhead?: unknown; playhead_error?: unknown; audio_hash?: unknown; outputs?: Array<{ output?: number; lateness?: unknown; press?: unknown }> } } | null)?.Load;
     expect(load, `${name} answers with the key Load ${where}: ${JSON.stringify(answer)}`).toBeDefined();
     expect(summaryOf(load!.playhead, `${name}: playhead`)?.count ?? null, `the count of the Playhead in ${name} ${where}`).toBe(expected.playhead);
+    expect(summaryOf(load!.playhead_error, `${name}: playhead_error`)?.count ?? null, `the count of the error of the Playhead in ${name} ${where}`).toBe(expected.playhead_error);
     expect(summaryOf(load!.audio_hash, `${name}: audio_hash`)?.count ?? null, `the count of the audio hash in ${name} ${where}`).toBe(expected.audio_hash);
     const row = load!.outputs?.find(({ output }) => output === OUTPUT);
     expect(row, `${name} has a row for the output ${OUTPUT} ${where}`).toBeDefined();
@@ -761,14 +766,14 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const hashesOpen = await hashesOf(fourth);
     expect(hashesOpen - hashesFourth, "the engine made the hashes of the dropped files").toBeGreaterThanOrEqual(1);
     expect(await playheadLoadOf(fourth), "the Playhead has not run in the fourth engine").toBeNull();
-    await checkLoadLine(page, { playhead: null, audio_hash: hashesOpen }, "in the fourth engine with a song open, before the Playhead ran");
+    await checkLoadLine(page, { playhead: null, playhead_error: null, audio_hash: hashesOpen }, "in the fourth engine with a song open, before the Playhead ran");
     await addFolder(fourth, other);
     await moverAtFull(fourth, "after Add folder of the other folder with a song open");
     expect((await hashesOf(fourth)) - hashesOpen, "the file of the other folder has a hash of its own").toBe(1);
-    await checkLoadLine(page, { playhead: null, audio_hash: hashesOpen + 1 }, "after Add folder of the other folder with a song open");
+    await checkLoadLine(page, { playhead: null, playhead_error: null, audio_hash: hashesOpen + 1 }, "after Add folder of the other folder with a song open");
     expect(await readSongs(page), "the copy of Cola with other tags adds no song").toEqual(after);
     // The request Load and GET /load answer the count of the Audio hash, no Playhead, and a row for the output of the show file.
-    await checkApiLoad(fourth, { playhead: null, audio_hash: hashesOpen + 1 }, false, "in the fourth engine");
+    await checkApiLoad(fourth, { playhead: null, playhead_error: null, audio_hash: hashesOpen + 1 }, false, "in the fourth engine");
 
     // The engine holds the open song: the desk page opens again and shows the same open song, with the Playhead at the start.
     await openSongs(page, fourth);
@@ -857,7 +862,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await checkLoad(page, fifth.engine, "after the engine time ran again while Pause holds the Playhead"), "a Playhead that holds adds no frame to its load").toEqual(heldLoad);
     // LOAD-SUMMARY: the request Load and GET /load answer the Summary of the Playhead with the count that the picture has, no Audio hash (the fifth engine opened a show file and made no hash),
     // and the lateness of the output that sent frames.
-    await checkApiLoad(fifth.engine, { playhead: heldLoad.count, audio_hash: null }, true, "in the fifth engine while Pause holds the Playhead");
+    await checkApiLoad(fifth.engine, { playhead: heldLoad.count, playhead_error: null, audio_hash: null }, true, "in the fifth engine while Pause holds the Playhead");
 
     // Play again: the Playhead runs on from its place, so Cue 3 follows Cue 2. Pause holds it again.
     const resumed = await fifth.clock.now();
@@ -1479,6 +1484,23 @@ async function deckSays(page: Page, deck: number, says: string, where: string) {
   for (const other of ON_DECK.filter((text) => text !== says)) await expect(line.getByText(other, { exact: true }), `${where}, Deck ${deck} does not say ${other}`).toHaveCount(0);
 }
 
+/** VirtualDJ sends the recording `lines` one frame after now. The result has the lines at the engine time, and `sendTo` sends them up to the line `line`. */
+async function playRecording(engine: string, clock: Clock, lines: RecordedBytes[]) {
+  const shift = (await clock.now()) + STEP - lines[0].time;
+  const placed = lines.map((line) => ({ ...line, time: line.time + shift }));
+  let given = 0;
+  const sendTo = async (line: number) => {
+    for (const { time, bytes } of placed.slice(given, line)) await giveOs2l(engine, bytes, time);
+    given = line;
+    await clock.advance(Math.ceil(placed[line - 1].time + STEP - (await clock.now())));
+  };
+  return { lines: placed, sendTo };
+}
+
+/** The controls of the transport of the open song: Play, Pause, PERFORM and Jump. */
+const transportOf = (page: Page) => [playOf(page), openSongOf(page).getByRole("button", { name: "Pause", exact: true }), performOf(page), openSongOf(page).getByRole("textbox", { name: "Jump", exact: true })];
+const transportPlaces = (page: Page) => Promise.all(transportOf(page).map(boxOf));
+
 /** VirtualDJ sends the values `values` of its decks, and the desk has them after 2 frames. */
 const deckReports = (engine: string, clock: Clock) => async (values: Record<string, string | number>) => {
   await giveOs2l(engine, reports(values), (await clock.now()) + STEP);
@@ -1622,6 +1644,112 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
     };
   };
   return { device, songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom };
+}
+
+/** The show of Purple Hat for SONG-FOLLOW: 100 cues of `CUE_SPAN` ms, the first at `FIRST_CUE` ms. Cue k sets the Mover to k %, so the output tells the cue. */
+const FIRST_CUE = 29_300;
+const CUE_SPAN = 500;
+const FOLLOW_CUES = Array.from({ length: 100 }, (_, at) => ({ time: FIRST_CUE + at * CUE_SPAN, light: 1, count: 3, intensity: at + 1 }));
+
+/** The place of the Playhead before PERFORM, in a cue: a show that gives light too early shows it. And a place in a later cue, where deck 1 plays after a recording. */
+const HELD_AT = 35_000;
+const PLAYS_AT = 60_000;
+
+/** The place of deck 2 in Cola, in ms: each recording of 2 decks loads it there and does not play it. */
+const COLA_AT = 30_718;
+
+/** The number of the cue at the song time `ms`: 0 before the first cue. */
+const cueAt = (ms: number) => Math.max(0, Math.floor((ms - FIRST_CUE) / CUE_SPAN) + 1);
+
+/** The output with the Mover at the level `level`: the 2 dimmers have it. The level 0 is the output at rest. */
+const moverAt = (level: number): Lit => (level === 0 ? REST : { ...REST, "1/6": level, "1/14": level });
+
+/** The number of the cue that the output `lit` shows, which is the level of the Mover in %: 0 at rest, and -1 for an output that no cue gives. */
+function cueIn(lit: Lit) {
+  const level = lit["1/6"] ?? 0;
+  return isDeepStrictEqual(lit, moverAt(level)) ? Math.round((100 * level) / 255) : -1;
+}
+
+/** `cues` with each run of one cue as one cue. */
+const runsOf = (cues: number[]) => cues.filter((cue, at) => cue !== cues[at - 1]);
+
+/** The cues that the output of `device` shows after the time `after`, in order. */
+const cuesAfter = (frames: Frame[], device: string, after: number) => changesAfter(frames, device, after).map(({ lit }) => cueIn(lit));
+
+/**
+ * From rest, the output of `device` after the time `from` shows the cues of the song times `reported`, in their order: no cue comes twice, and no cue between 2 places of a jump plays.
+ * A song time from before the deck plays gives no light: the show starts with the first run of the Playhead.
+ * And each frame shows the cue of the song times that the deck reported in the last 2 frames. A frame near the start or the end of a cue, and a frame at a jump, has more than one cue there: only the order counts.
+ */
+function checkCues(frames: Frame[], device: string, from: number, reported: SongTime[]) {
+  const cueOf = ({ ms, started }: SongTime, off = 0) => (started ? cueAt(ms + off) : 0);
+  expect(cuesAfter(frames, device, from), "the output shows the cues of the reported song times, each one time and in their order").toEqual(runsOf([0, ...reported.map((each) => cueOf(each))]));
+  const compared = frames
+    .filter((frame) => frame.device === device && timeOf(frame) > from)
+    .flatMap((frame) => {
+      const last = reported.filter(({ time }) => time <= timeOf(frame) && time > timeOf(frame) - 2 * PERIOD);
+      const cues = new Set(last.flatMap((each) => [cueOf(each, -CUE_SPAN / 5), cueOf(each, CUE_SPAN / 5)]));
+      return cues.size === 1 ? [{ line: last[0].line, cue: [...cues][0], shown: cueIn(litOf(frame.channels)) }] : [];
+    });
+  expect(compared.length, "frames inside a cue").toBeGreaterThan(0);
+  expect(compared.filter(({ cue, shown }) => cue !== shown), "the frames that do not show the cue of the reported song time").toEqual([]);
+}
+
+/** The cues from `first` to `last`, one by one. */
+const cuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => first + at);
+
+/** A loop of deck 1 of 1 bar, as the recording loop-in-out has it first: it starts in cue 6 and ends in cue 9. */
+const LOOP = { "deck 1 loop": "on", "deck 1 get_loop_in_time": 31_882, "deck 1 get_loop_out_time": 33_757 };
+const LOOP_CUES = cuesFrom(6, 9);
+
+/** `cues` go round the cues of `LOOP`, one cue at a time, for 2 passes or more: `step` is 1 forward and -1 in reverse. */
+function goesRound(cues: number[], step: 1 | -1) {
+  const first = LOOP_CUES.indexOf(cues[0]);
+  const round = (at: number) => LOOP_CUES[(((first + step * at) % LOOP_CUES.length) + LOOP_CUES.length) % LOOP_CUES.length];
+  expect(cues, `the output goes round the cues of the loop with the step ${step}`).toEqual(cues.map((_, at) => round(at)));
+  expect(cues.length, "the cues of 2 passes").toBeGreaterThan(2 * LOOP_CUES.length);
+}
+
+/** The state of the transport of the open song while PERFORM is on: one of 3 texts. */
+const WAITING = "Waiting for the song";
+const followOf = (page: Page) => openSongOf(page).getByText(/^(Waiting for the song|Follows deck \d+, [\d.]+ %|No link)$/);
+const followSays = (page: Page, says: string, where: string) => expect(followOf(page), `the state of the transport ${where}`).toHaveText(says);
+
+type FollowRig = { engine: string; page: Page; clock: Clock; network: Network };
+
+/**
+ * Purple Hat is the open song, at `purple` in the Song list beside Cola. PERFORM is off, and the Playhead holds at `HELD_AT`.
+ * `lines` is the recording `name`, in which deck 1 has the file of Purple Hat with other tags, and deck 2 has Cola, or with `sameSong` a second such file.
+ */
+async function openFollowed({ engine, page, network }: Omit<FollowRig, "clock">, testInfo: TestInfo, name: DeckRecording, sameSong = false) {
+  const [folder, decks] = ["songs", "decks"].map((each) => testInfo.outputPath(each));
+  for (const each of [folder, decks]) mkdirSync(each, { recursive: true });
+  for (const song of [PURPLE_HAT, COLA]) copyFileSync(join(MUSIC, song), join(folder, song));
+  copyWithOtherTags(PURPLE_HAT, decks, "one.mp3");
+  if (sameSong) copyWithOtherTags(PURPLE_HAT, decks, "two.mp3");
+  const device = await network.plug("Strip");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  await openSongs(page, engine);
+  await addFolder(engine, folder);
+  await expect(songsOf(page)).toHaveCount(2);
+  const songs = (await query(engine)).songs as unknown as { hash: string }[];
+  const purple = songs.findIndex((song) => song.hash === PURPLE_HASH);
+  await songsOf(page).nth(purple).click();
+  await expect(playOf(page)).toBeVisible();
+  await jumpTo(page, HELD_AT);
+  await afterEngine(() => playheadAt(engine)).toBe(HELD_AT);
+  return { device: device.name, purple, lines: withPaths(readBytes(recordingOf(name)), { 1: join(decks, "one.mp3"), 2: sameSong ? join(decks, "two.mp3") : join(folder, COLA) }) };
+}
+
+/** PERFORM is on, and VirtualDJ sent the first line of the recording `name`: deck 1 has the open song and does not play it. `from` is a time before both. */
+async function followRecording(rig: FollowRig, testInfo: TestInfo, name: DeckRecording, sameSong = false) {
+  const opened = await openFollowed(rig, testInfo, name, sameSong);
+  const from = await rig.clock.now();
+  await pressPerform(rig.page, true);
+  const deck = await playRecording(rig.engine, rig.clock, opened.lines);
+  await deck.sendTo(1);
+  await deckSays(rig.page, 1, "Open song", "at line 1");
+  return { ...opened, from, deck };
 }
 
 /** The 2 cue stacks 1 and 2, as a cell of the view Phases reads them. */
@@ -1952,9 +2080,9 @@ test.describe("the song data", () => {
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
-      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
         test.slow();
-        const { purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+        const { device, purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
         const phases = page.getByRole("region", { name: "Phases", exact: true });
         const cell = (name: string) => phases.getByRole("button", { name, exact: true });
         const stack = (look: number) => stackButtonOf(page, look);
@@ -2029,6 +2157,30 @@ test.describe("the song data", () => {
           await expect(cell("Show file, Drop")).toHaveText(text);
           await outputIs(lit, `after Undo gave the Drop of the show file its cue stacks from before: ${text}`);
         }
+
+        // UNDO with SONG-FOLLOW: Release all ends the show, and PERFORM starts it with no light. A change of Phases and its Undo then give no light too. While the show follows deck 1, both change the output, and no frame between them is dark.
+        await page.getByRole("region", { name: "Running", exact: true }).getByRole("button", { name: "Release all", exact: true }).click();
+        await outputIs(REST, "after Release all");
+        const silent = await clock.now();
+        await pressPerform(page, true);
+        const report = deckReports(engine, clock);
+        const inDrop = { "deck 1 get_filepath": testInfo.outputPath("songs", PURPLE_HAT), "deck 1 loaded": "on", "deck 1 get_pitch_value": 100, "deck 1 get_time elapsed absolute": DROP_START + 200 };
+        for (const [play, says, before, after] of [["off", WAITING, REST, REST], ["on", "Follows deck 1, 100.0 %", DROP_CUE_1, { ...REST, ...RED }]] as const) {
+          await report({ ...inDrop, "deck 1 play": play });
+          await followSays(page, says, `with play ${play} on deck 1`);
+          await outputIs(before, `with play ${play} on deck 1`);
+          await cell("Show file, Drop").click();
+          await give(2, "Show file, Drop", "Cue stack 2");
+          await outputIs(after, `with play ${play} on deck 1 and Cue stack 2 in the Drop`);
+          await page.keyboard.press("Escape");
+          await pressUndo(page);
+          await expect(cell("Show file, Drop")).toHaveText("Cue stack 1");
+          await outputIs(before, `with play ${play} on deck 1, after Undo`);
+        }
+        await clock.now(); // Each frame is in the log.
+        expect(changesAfter(frames(), device.name, silent).map(({ lit }) => lit), "the output while PERFORM is on").toEqual([REST, DROP_CUE_1, { ...REST, ...RED }, DROP_CUE_1]);
+        await report({ "deck 1 play": "off" });
+        await pressPerform(page, false);
 
         // The second Drop of this song only: the colour of Cue stack 2 over the intensity and the position of Cue stack 1.
         await jumpGives(10, DROP_CUE_1, "in the second Drop, as the show file has it");
@@ -2275,22 +2427,12 @@ test.describe("the song data", () => {
     await afterEngine(() => litAt(engine), { message: "Cue 2 at bar 2" }).toEqual(CUE_2.lit);
     const held = await clock.now();
 
-    const lines = withPaths(readBytes(EJECT_RECORDING), { 1: join(decks, "one.mp3"), 2: two });
-    const shift = held + STEP - lines[0].time;
-    let given = 0;
-    /** VirtualDJ sends the recording up to the line `line`. */
-    const sendTo = async (line: number) => {
-      for (const { time, bytes } of lines.slice(given, line)) await giveOs2l(engine, bytes, time + shift);
-      given = line;
-      await clock.advance(Math.ceil(lines[line - 1].time + shift + STEP - (await clock.now())));
-    };
-    const controls = [...["Play", "Pause", "PERFORM"].map((name) => openSongOf(page).getByRole("button", { name, exact: true })), openSongOf(page).getByRole("textbox", { name: "Jump", exact: true })];
-    const places = () => Promise.all(controls.map(boxOf));
-    const atFirst = await places();
+    const { lines, sendTo } = await playRecording(engine, clock, withPaths(readBytes(recordingOf("eject")), { 1: join(decks, "one.mp3"), 2: two }));
+    const atFirst = await transportPlaces(page);
     /** The operator reaches Play, Pause, PERFORM and Jump with no scroll, and the lines of the decks do not move them. */
     const controlsStay = async (where: string) => {
-      for (const control of controls) await expect(control, `the operator reaches the controls of the open song ${where}`).toBeInViewport({ ratio: 0.5 });
-      expect(await places(), `the controls of the open song stay at their place ${where}`).toEqual(atFirst);
+      for (const control of transportOf(page)) await expect(control, `the operator reaches the controls of the open song ${where}`).toBeInViewport({ ratio: 0.5 });
+      expect(await transportPlaces(page), `the controls of the open song stay at their place ${where}`).toEqual(atFirst);
     };
     await controlsStay("before VirtualDJ connects");
     /**
@@ -2373,6 +2515,326 @@ test.describe("the song data", () => {
     rmSync(late);
 
     expect(changesAfter(frames(), device.name, held).map(({ lit }) => lit), "each frame keeps Cue 2, from before the connection of VirtualDJ").toEqual([CUE_2.lit]);
+  });
+
+  // SONG-FOLLOW (owner, 2026-12-17; harness/out/waves/PLAN.md): while PERFORM is on and a deck of VirtualDJ plays the open song, the reports of the song time move the Playhead, and the show follows it.
+  // The show has a cue each half second, and the output tells which one plays. So the test compares the cue of each frame with the cue of the song time that the recording reports.
+  test.describe("the show follows the deck", () => {
+    test.use({
+      show: async ({}, use, testInfo) => {
+        const show = testInfo.outputPath("follow.bossylights");
+        writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), looks: PHASE_LOOKS, song_shows: [songShowOf(PURPLE_HASH, FOLLOW_CUES)] }));
+        // The engine before ended by a fault while Cue stack 4 played, so the desk offers Play again.
+        writeFileSync(`${show}.playing`, JSON.stringify({ stacks: [{ look: 4, level: 255, cues: [] }], master: 255 }));
+        await use(show);
+      },
+    });
+
+    test("@SONG-FOLLOW @SONG-FOLLOW-RUN @SONG-FOLLOW-LOAD PERFORM waits for the song with no light. Then the output shows the cue of each song time that deck 1 reports, Play and Jump move nothing, the Load line shows the Playhead error, and the show goes on after the link ends", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, lines } = await openFollowed({ engine, page, network }, testInfo, "play");
+      const from = await clock.now();
+      await expect(playAgain(page), "the desk offers Play again while no song started").toHaveCount(1);
+      await pressPerform(page, true);
+      await expect(playAgain(page), "PERFORM starts the show of the song, so Play again goes").toHaveCount(0);
+      await followSays(page, WAITING, "before VirtualDJ connects");
+      /** A press on Play and a time in Jump do nothing: the Playhead goes only where the deck goes, as the cues of all frames show at the end. */
+      const pressesDoNothing = async () => {
+        await expect(playOf(page), "Play shows Automatic while PERFORM is on").toContainText("Automatic");
+        await pressWhilePerform(page, "Play", 0);
+        await pressWhilePerform(page, "Jump", HELD_AT + 10 * CUE_SPAN);
+        await expect(reasonOf(page).first(), "the desk gives the reason").toBeVisible();
+      };
+      await pressesDoNothing();
+      // The reason of these presses shows above Open song from here on, and it can move the part.
+      const places = await transportPlaces(page);
+      await clock.advance(2 * CUE_SPAN);
+      expect(await playheadAt(engine), "the Playhead holds while no deck plays the song").toBe(HELD_AT);
+
+      const deck = await playRecording(engine, clock, lines);
+      await deck.sendTo(2);
+      await deckSays(page, 1, "Open song", "at line 2");
+      await followSays(page, WAITING, "while deck 1 has the song and does not play it");
+
+      await deck.sendTo(800);
+      await followSays(page, "Follows deck 1, 98.4 %", "while deck 1 plays the song");
+      expect(await transportPlaces(page), "Play, Pause, PERFORM and Jump stay at their places").toEqual(places);
+      await pressesDoNothing();
+      const early = (await loadPartsOf(engine)).playhead_error;
+      expect(early, "the engine reports the error of the Playhead").not.toBeNull();
+
+      await deck.sendTo(lines.length);
+      await followSays(page, WAITING, "after deck 1 stops");
+      const held = await playheadAt(engine);
+      const last = songTimesOf(deck.lines).at(-1)!;
+      near(held, last.ms, CUE_SPAN / 10, "the Playhead stands at the last song time of the deck");
+      await showsPlayheadNear(page, held, "the last song time of the deck");
+      await clock.advance(2 * CUE_SPAN);
+      expect(await playheadAt(engine), "the Playhead holds after deck 1 stops").toBe(held);
+      checkCues(frames(), device, from, songTimesOf(deck.lines));
+
+      // The Load line has the same counts as the engine, and the error of the Playhead has a value for each new report.
+      await checkLoad(page, engine, "after the recording play");
+      const { playhead, playhead_error, audio_hash } = await loadPartsOf(engine);
+      expect(playhead_error!.count, "the Count of the Playhead error grew with the reports").toBeGreaterThan(early!.count);
+      await checkApiLoad(engine, { playhead: playhead!.count, playhead_error: playhead_error!.count, audio_hash: audio_hash!.count }, true, "after the recording play");
+
+      // The link ends while deck 1 plays: the show goes on.
+      const report = deckReports(engine, clock);
+      await report({ "deck 1 play": "on", "deck 1 get_time elapsed absolute": PLAYS_AT });
+      await followSays(page, "Follows deck 1, 98.4 %", "after deck 1 plays again");
+      await giveOs2l(engine, "", (await clock.now()) + STEP);
+      await clock.advance(2 * CUE_SPAN);
+      await followSays(page, "No link", "after the link ends");
+      expect(await transportPlaces(page), "Play, Pause, PERFORM and Jump stay at their places with no link").toEqual(places);
+      expect(cueIn(await litAt(engine)), "the show goes on with no link").toBe(cueAt(PLAYS_AT) + 2);
+
+      // PERFORM off holds the Playhead, and Play runs it on the time of the desk.
+      await pressPerform(page, false);
+      await expect(followOf(page), "the transport shows no state while PERFORM is off").toHaveCount(0);
+      const left = await playheadAt(engine);
+      await clock.advance(2 * CUE_SPAN);
+      expect(await playheadAt(engine), "PERFORM off holds the Playhead").toBe(left);
+      await pressTransport(page, "Play");
+      await clock.advance(2 * CUE_SPAN);
+      await pressTransport(page, "Pause");
+      const ran = await playheadAt(engine);
+      expect(ran, "Play runs the Playhead").toBeGreaterThanOrEqual(left + 2 * CUE_SPAN);
+      expect(cueIn(await litAt(engine)), "the output shows the cue at the Playhead").toBe(cueAt(ran));
+    });
+
+    // In the recording sync, the DJ presses Sync while deck 1 plays: from line 1013 to line 1053 VirtualDJ plays the deck at half speed, and the pitch that it reports stays.
+    for (const { name, on, pitches } of [
+      { name: "tempo-change", on: 115, pitches: [[200, "98.4"], [400, "108.0"], [700, "94.0"], [950, "100.0"], [1060, "92.0"], [1600, "99.5"]] },
+      { name: "sync", on: 270, pitches: [[300, "98.4"], [1012, "106.0"], [1053, "106.0"], [1100, "106.0"], [1250, "106.0"]] },
+    ] as const) {
+      test(`@SONG-FOLLOW @SONG-FOLLOW-RUN PERFORM on while deck 1 plays the open song: the show follows at once, and it follows each change of the speed, from the recording ${name}`, async ({ engine, page, clock, frames, network }, testInfo) => {
+        test.slow();
+        const { device, lines } = await openFollowed({ engine, page, network }, testInfo, name);
+        const from = await clock.now();
+        const deck = await playRecording(engine, clock, lines);
+        await deck.sendTo(1);
+        await deckSays(page, 1, "Open song", "at line 1");
+        await deck.sendTo(on);
+        await expect(followOf(page), "the transport shows no state while PERFORM is off").toHaveCount(0);
+        expect(await playheadAt(engine), "the Playhead holds while PERFORM is off").toBe(HELD_AT);
+
+        await pressPerform(page, true);
+        await followSays(page, "Follows deck 1, 98.4 %", "with no new report");
+        await clock.advance(STEP);
+        const start = await clock.now();
+        expect(cueIn(await litAt(engine)), "the output shows the cue of the deck with no new report").toBe(cueAt(songTimesOf(lines.slice(0, on)).at(-1)!.ms));
+
+        for (const [line, pitch] of pitches) {
+          await deck.sendTo(line);
+          await followSays(page, `Follows deck 1, ${pitch} %`, `at line ${line}`);
+          near(await playheadAt(engine), songTimesOf(lines.slice(0, line)).at(-1)!.ms, CUE_SPAN / 10, `the Playhead is at the song time of line ${line}`);
+        }
+        await deck.sendTo(lines.length);
+        checkCues(frames(), device, from, songTimesOf(deck.lines).filter(({ time }) => time > start));
+      });
+    }
+
+    test("@SONG-FOLLOW @SONG-FOLLOW-RUN The show goes on while no report comes, and no cue comes twice when the late reports come, from the recording late-reports", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "late-reports");
+      // The break is between the lines 233 and 234. The first part of the late reports ends at line 278, and the desk shows it before the other part comes.
+      await deck.sendTo(278);
+      await deck.sendTo(deck.lines.length);
+      const outputs = frames();
+      checkCues(outputs, device, from, songTimesOf(deck.lines));
+      const inBreak = outputs.filter((frame) => timeOf(frame) < deck.lines[233].time);
+      expect(cuesAfter(inBreak, device, deck.lines[232].time + STEP), "the cues in the break are the cues of the late song times").toEqual(runsOf(songTimesOf(deck.lines.slice(232, 353)).map(({ ms }) => cueAt(ms))));
+    });
+
+    test("@SONG-FOLLOW @SONG-FOLLOW-JUMP @SONG-FOLLOW-LOAD Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, from the recording beat-jump", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "beat-jump");
+      await deck.sendTo(deck.lines.length);
+      const reported = songTimesOf(deck.lines);
+      checkCues(frames(), device, from, reported);
+      const played = reported.filter(({ started }) => started);
+      const jumps = played.slice(1).map(({ time, ms }, at) => Math.abs(ms - played[at].ms - (time - played[at].time)));
+      const { worst } = (await loadPartsOf(engine)).playhead_error!;
+      near(1000 * worst.secs + worst.nanos / 1e6, Math.max(...jumps), CUE_SPAN / 10, "the Worst of the Playhead error is the largest jump of the deck");
+    });
+
+    test("@SONG-FOLLOW @SONG-FOLLOW-JUMP An eject holds the Playhead and its cue, from the recording eject. The show follows only the open song: with PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck, purple } = await followRecording({ engine, page, clock, network }, testInfo, "eject");
+      const played = songTimesOf(deck.lines.slice(0, 243));
+      await deck.sendTo(243);
+      await followSays(page, "Follows deck 1, 98.4 %", "before the eject");
+      await deck.sendTo(245);
+      await followSays(page, WAITING, "after the eject");
+      const held = await playheadAt(engine);
+      near(held, played.at(-1)!.ms, CUE_SPAN / 10, "the Playhead stands at the last song time before the eject");
+      await clock.advance(2 * CUE_SPAN);
+      expect(await playheadAt(engine), "the Playhead holds after the eject").toBe(held);
+      checkCues(frames(), device, from, played);
+
+      // Cola is the open song, and it has no show. Deck 1 loads Purple Hat again and plays it.
+      await songsOf(page).nth(1 - purple).click();
+      await deck.sendTo(248);
+      await deckSays(page, 1, "In the Song list", "while Cola is the open song");
+      await deck.sendTo(330);
+      await followSays(page, WAITING, "while deck 1 plays another song");
+      expect(await playheadAt(engine), "the Playhead of Cola does not follow another song: it stands at the place of deck 2, which has Cola and does not play it").toBe(COLA_AT);
+      expect(await litAt(engine), "Cola has no show").toEqual(REST);
+
+      // Both decks play. The Timeline of Cola has no cues of 0.5 s that cover each other, so the check of the layout reads Open song with the text of the deck here.
+      const report = deckReports(engine, clock);
+      await report({ "deck 2 play": "on" });
+      await followSays(page, "Follows deck 2, 100.0 %", "after deck 2 plays Cola");
+      await checkLayout(page);
+      await report({ "deck 2 play": "off" });
+      await followSays(page, WAITING, "after deck 2 stops");
+
+      await songsOf(page).nth(purple).click();
+      await followSays(page, "Follows deck 1, 98.4 %", "after Purple Hat opens");
+      near(await playheadAt(engine), songTimesOf(deck.lines.slice(0, 330)).at(-1)!.ms, CUE_SPAN, "the Playhead is at the place of deck 1");
+      await report({ "deck 1 get_time elapsed absolute": PLAYS_AT });
+      expect(cueIn(await litAt(engine)), "the show of Purple Hat plays with no press on Play").toBe(cueAt(PLAYS_AT));
+
+      // Release all ends the show of the song, so it turns PERFORM off. PERFORM starts the show again at the place of the deck.
+      await page.getByRole("region", { name: "Running", exact: true }).getByRole("button", { name: "Release all", exact: true }).click();
+      await afterEngine(() => litAt(engine), { message: "the output after Release all" }).toEqual(REST);
+      await afterEngine(() => performState(page), { message: "PERFORM after Release all" }).toBe("false");
+      await expect(followOf(page), "the transport shows no state after Release all").toHaveCount(0);
+      await pressPerform(page, true);
+      await followSays(page, "Follows deck 1, 98.4 %", "after Release all and PERFORM");
+      await report({ "deck 1 get_time elapsed absolute": PLAYS_AT });
+      expect(cueIn(await litAt(engine)), "the show of Purple Hat plays after Release all and PERFORM").toBe(cueAt(PLAYS_AT));
+
+      // This eject sends no path.
+      await report({ "deck 1 loaded": "off" });
+      await followSays(page, WAITING, "after the eject that sends no path");
+      const place = await playheadAt(engine);
+      await clock.advance(2 * CUE_SPAN);
+      expect(await playheadAt(engine), "the Playhead holds after the eject that sends no path").toBe(place);
+      expect(cueIn(await litAt(engine)), "the output keeps the cue of the place").toBe(cueAt(place));
+    });
+
+    test("@SONG-FOLLOW-LOOP Each pass of a loop of deck 1 gives the same cues, from the recording loop-in-out. The loop goes round while no report comes, forward and in reverse", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "loop-in-out");
+      // The first loop of the recording. The second one, after the line 950, starts 12 ms before the end of cue 8, which can be shorter than a frame: cue 8 does not count there.
+      await deck.sendTo(950);
+      checkCues(frames(), device, from, songTimesOf(deck.lines.slice(0, 950)));
+      const second = await clock.now();
+      await deck.sendTo(deck.lines.length);
+      const without8 = (cues: number[]) => runsOf(cues.filter((cue) => cue !== 8));
+      const reported = songTimesOf(deck.lines).filter(({ line }) => line > 950);
+      expect(without8(cuesAfter(frames(), device, second)), "the output shows the cues of each pass of the second loop").toEqual(without8(reported.map(({ ms }) => cueAt(ms))));
+
+      // Deck 1 plays in a loop, near its end, and then no report comes.
+      const report = deckReports(engine, clock);
+      await report({ "deck 1 play": "on", ...LOOP, "deck 1 get_time elapsed absolute": 33_700 });
+      await clock.advance(CUE_SPAN / 2);
+      expect(cueIn(await litAt(engine)), "the loop goes round with no report").toBe(LOOP_CUES[0]);
+      // A late report from before the loop out point: the shorter way round the loop, the Playhead is past it.
+      await report({ "deck 1 get_time elapsed absolute": 33_720 });
+      expect(cueIn(await litAt(engine)), "a late report does not take the Playhead back before the loop out point").toBe(LOOP_CUES[0]);
+      const forward = await clock.now();
+      await clock.advance(10 * CUE_SPAN);
+      goesRound(cuesAfter(frames(), device, forward), 1);
+      await report({ "deck 1 reverse": "on" });
+      const backward = await clock.now();
+      await clock.advance(10 * CUE_SPAN);
+      goesRound(cuesAfter(frames(), device, backward), -1);
+    });
+
+    test("@SONG-FOLLOW-LOOP While deck 1 plays in reverse, the cues go down, and then up again, from the recording reverse. They go on down while no report comes", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "reverse");
+      await deck.sendTo(deck.lines.length);
+      checkCues(frames(), device, from, songTimesOf(deck.lines));
+
+      await deckReports(engine, clock)({ "deck 1 play": "on", "deck 1 reverse": "on", "deck 1 get_time elapsed absolute": 40_000 });
+      const before = await clock.now();
+      await clock.advance(4 * CUE_SPAN);
+      expect(cuesAfter(frames(), device, before), "the show goes back with no report").toEqual(cuesFrom(cueAt(40_000) - 4, cueAt(40_000)).reverse());
+    });
+
+    test("@SONG-FOLLOW-TOUCH While the jog wheel of deck 1 is touched, the Playhead is at the last song time that the deck reported and does not run on, and it runs on after the release, from the recording scratch", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "scratch");
+      // The jog wheel is touched from the line 238 to the line 260. The line after each of these 2 lines comes 100 ms or more later.
+      for (const [line, wait] of [[247, 100], [259, 80]]) {
+        await deck.sendTo(line);
+        const reported = songTimesOf(deck.lines.slice(0, line)).at(-1)!.ms;
+        await followSays(page, "Follows deck 1, 98.4 %", `at line ${line}, while the jog wheel is touched`);
+        expect(await playheadAt(engine), `the Playhead is at the song time of line ${line}`).toBe(reported);
+        await clock.advance(wait);
+        expect(await playheadAt(engine), `the Playhead does not run on after line ${line}`).toBe(reported);
+      }
+      await deck.sendTo(262);
+      expect(await playheadAt(engine), "the Playhead runs on after the release").toBeGreaterThan(songTimesOf(deck.lines.slice(0, 262)).at(-1)!.ms);
+      await deck.sendTo(deck.lines.length);
+      checkCues(frames(), device, from, songTimesOf(deck.lines));
+    });
+
+    test("@SONG-TWO-DECKS When 2 decks play the open song, the show follows the master deck, from the recording same-song-2-decks. It leaves a deck that VirtualDJ does not have any more", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "same-song-2-decks", true);
+      await deckSays(page, 2, "Open song", "at line 1");
+      await deck.sendTo(622);
+      await followSays(page, "Follows deck 1, 100.0 %", "while both decks play and deck 1 is the master");
+      // At the line 623 deck 2 becomes the master deck.
+      await deck.sendTo(624);
+      await followSays(page, "Follows deck 2, 100.0 %", "after deck 2 becomes the master");
+      await deck.sendTo(1016);
+      await followSays(page, "Follows deck 2, 100.0 %", "after deck 1 stops");
+      await deck.sendTo(deck.lines.length);
+      await followSays(page, WAITING, "after both decks stop");
+      const followed = [...songTimesOf(deck.lines).filter(({ line }) => line < 623), ...songTimesOf(deck.lines, 2).filter(({ line }) => line >= 623)];
+      checkCues(frames(), device, from, followed);
+
+      // VirtualDJ has 4 decks, and deck 3 plays the song as the master. Then it has 2 decks again, and deck 1 plays.
+      const report = deckReports(engine, clock);
+      const third = { "deck 3 loaded": "on", "deck 3 get_filepath": join(testInfo.outputPath("decks"), "two.mp3"), "deck 3 get_pitch_value": 100, "deck 3 get_time elapsed absolute": PLAYS_AT };
+      await report({ get_decks: 4, "deck 1 play": "on", "deck 1 get_time elapsed absolute": HELD_AT, "deck 2 masterdeck": "off", ...third, "deck 3 play": "on", "deck 3 masterdeck": "on" });
+      await followSays(page, "Follows deck 3, 100.0 %", "while deck 3 is the master");
+      await report({ get_decks: 2, "deck 1 masterdeck": "on", "deck 1 get_time elapsed absolute": HELD_AT });
+      await followSays(page, "Follows deck 1, 100.0 %", "after VirtualDJ has no deck 3");
+      near(await playheadAt(engine), HELD_AT, CUE_SPAN / 10, "the Playhead is at the place of deck 1");
+    });
+
+    test("@SONG-LINK-LOST While the link to VirtualDJ is lost, the show goes on and the transport says No link. After each new connection the cues go on in order, from the recording lost-link", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "lost-link");
+      const shift = deck.lines[0].time - readBytes(recordingOf("lost-link"))[0].time;
+      for (const closed of linkClosesOf("lost-link").map((time) => time + shift)) {
+        const last = deck.lines.filter(({ time }) => time <= closed).length;
+        await deck.sendTo(last);
+        await followSays(page, "Follows deck 1, 98.4 %", `at line ${last}, before the link closes`);
+        await giveOs2l(engine, "", closed);
+        // To the first line of the next connection.
+        await clock.advance(Math.floor(deck.lines[last].time - (await clock.now()) - STEP));
+        await followSays(page, "No link", `after the link closes at line ${last}`);
+        const next = songTimesOf(deck.lines).find(({ line }) => line > last)!.ms;
+        expect(cueIn(await litAt(engine)), `the show goes on with no link after line ${last}`).toBeGreaterThanOrEqual(cueAt(next) - 1);
+      }
+      // The only jump of the deck, at the line 537, goes from 41.809 s to 49.330 s.
+      const cues = cuesAfter(frames(), device, from);
+      expect(cues, "the cues go on one by one, also with no link, and only the jump skips cues").toEqual([0, ...cuesFrom(cueAt(30_007), cueAt(41_809)), ...cuesFrom(cueAt(49_330), cues.at(-1)!)]);
+      // With the second new connection the deck stands.
+      await deck.sendTo(deck.lines.length);
+      await followSays(page, WAITING, "with the second new connection, in which deck 1 does not play");
+      near(await playheadAt(engine), songTimesOf(deck.lines).at(-1)!.ms, CUE_SPAN / 10, "the Playhead stands at the song time of the deck");
+
+      // The link is lost while deck 1 plays. In the gap of 4 cues the DJ holds the deck for 3 cues and plays on: the first song time of the new connection is the place.
+      const report = deckReports(engine, clock);
+      await report({ "deck 1 play": "on", "deck 1 get_time elapsed absolute": PLAYS_AT });
+      await giveOs2l(engine, "", (await clock.now()) + STEP);
+      await clock.advance(4 * CUE_SPAN);
+      await followSays(page, "No link", "while the DJ holds the deck");
+      const snapshot = { "deck 1 loaded": "on", "deck 1 get_filepath": join(testInfo.outputPath("decks"), "one.mp3"), "deck 1 get_pitch_value": 98.435921, "deck 1 masterdeck": "on" };
+      await report({ ...snapshot, "deck 1 get_time elapsed absolute": PLAYS_AT + CUE_SPAN, "deck 1 play": "on" });
+      await followSays(page, "Follows deck 1, 98.4 %", "with the third new connection");
+      near(await playheadAt(engine), PLAYS_AT + CUE_SPAN, CUE_SPAN / 10, "the Playhead is at the first song time of the new connection");
+      expect(cueIn(await litAt(engine)), "the output shows the cue of the first song time").toBe(cueAt(PLAYS_AT) + 1);
+    });
   });
 
   test.describe("the sound of the song", () => {

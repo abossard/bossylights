@@ -55,6 +55,12 @@ pub struct Summary {
     pub worst: Duration,
 }
 
+impl Default for Times {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
 impl Times {
     pub const ZERO: Self = Self {
         buckets: [0; BUCKETS],

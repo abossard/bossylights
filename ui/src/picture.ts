@@ -334,10 +334,14 @@ const isLayouts = (layouts: unknown): boolean =>
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
 
-/** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, and PERFORM is on or off. */
+/** A deck of VirtualDJ that plays the open song has a number from 1, a pitch in millionths, and a link or a lost link. */
+const isFollows = (follows: unknown): boolean =>
+  follows === null || (isObject(follows) && between(follows.deck, 1, 255) && typeof follows.pitch === "number" && typeof follows.linked === "boolean");
+
+/** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
-  (open.perform === undefined || typeof open.perform === "boolean");
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows));
 
 /** A value of VirtualDJ that did not come is null. */
 const isTextOrNull = (text: unknown): boolean => text === null || typeof text === "string";
@@ -655,7 +659,7 @@ const RIG = {
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -741,7 +745,7 @@ const blank = (library: Library): Picture => ({
   mappings: [],
   song_cues: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, perform: false },
+  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
   virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,
@@ -753,7 +757,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   ddp: [],
   audio_input: { devices: [], chosen: null, state: "Off" },

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import { type Load, loadPart, type Song } from "./picture";
+import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
 import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { NO_SONG, PhaseList } from "./Phases";
@@ -27,9 +27,13 @@ const timeOf = (text: string): number => {
   return (minutes * 60 + seconds) * 1000;
 };
 
-/** The Load line: each part that has run, the Playhead first, then the Audio hash. `undefined` while no part has run. */
+/** The state of the transport while PERFORM is on: the deck that plays the open song with its pitch, and `No link` while the Playhead runs on after the link to VirtualDJ ended. */
+const followState = (follows: OpenSongState["follows"]): string =>
+  follows === null ? "Waiting for the song" : follows.linked ? `Follows deck ${follows.deck}, ${(follows.pitch / 10_000).toFixed(1)} %` : "No link";
+
+/** The Load line: each part that has run, the Playhead first, then the Playhead error and the Audio hash. `undefined` while no part has run. */
 function loadLine(load: Load): string | undefined {
-  const parts = [loadPart("Playhead", load.playhead), loadPart("Audio hash", load.audio_hash)].filter((part) => part !== undefined);
+  const parts = [loadPart("Playhead", load.playhead), loadPart("Playhead error", load.playhead_error), loadPart("Audio hash", load.audio_hash)].filter((part) => part !== undefined);
   return parts.length === 0 ? undefined : parts.join("; ");
 }
 
@@ -93,6 +97,8 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
   /** Whether PERFORM is on. */
   const perform = () => props.engine.picture()?.open_song.perform ?? false;
+  /** The deck of VirtualDJ that the Playhead follows. */
+  const follows = () => props.engine.picture()?.open_song.follows ?? null;
   /** Whether a press on Play in this page started the Playhead. Only then this page sounds, so 2 pages do not play the song twice. */
   const [played, setPlayed] = createSignal(false);
   /** Whether Play runs the Playhead, and not a deck of VirtualDJ. */
@@ -156,7 +162,7 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
                   {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
                 </Show>
                 <Show when={perform()}>
-                  <small class="label">Waiting for the song</small>
+                  <small class="label">{followState(follows())}</small>
                 </Show>
               </div>
               <PhaseList data={song().data} />

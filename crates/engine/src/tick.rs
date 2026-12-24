@@ -44,6 +44,8 @@ pub(crate) struct Ticker {
     beats: rtrb::Consumer<SourceBeat>,
     /// What the decoder of the link did with each read ([`crate::Beats::read_load`]).
     reads: rtrb::Consumer<Decoded>,
+    /// What VirtualDJ says about the open song ([`crate::Engine::follows`]).
+    follows: rtrb::Consumer<Follow>,
     retired: rtrb::Producer<Retired>,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
@@ -119,6 +121,7 @@ pub(crate) struct TickerStart {
     pub commands: rtrb::Consumer<Sent>,
     pub beats: rtrb::Consumer<SourceBeat>,
     pub reads: rtrb::Consumer<Decoded>,
+    pub follows: rtrb::Consumer<Follow>,
     pub retired: rtrb::Producer<Retired>,
     pub hand: Hand,
     pub clock: Clock,
@@ -471,6 +474,7 @@ impl Ticker {
             commands,
             beats,
             reads,
+            follows,
             retired,
             hand,
             clock,
@@ -483,6 +487,7 @@ impl Ticker {
             commands,
             beats,
             reads,
+            follows,
             retired,
             devices: std::array::from_fn(|_| None),
             switching: Box::new(std::array::from_fn(|_| None)),
@@ -539,6 +544,7 @@ impl Ticker {
             let published = self.commands.slots().min(QUEUE);
             let heard = self.beats.slots();
             let read = self.reads.slots();
+            let followed = self.follows.slots();
             let mut wake_actions = self.devices.each_ref().map(|lane| {
                 lane.as_ref()
                     .map_or(CutoverEffect::Nothing, |lane| lane.wake_action())
@@ -631,6 +637,13 @@ impl Ticker {
                     break;
                 };
                 self.link.read_load(decoded);
+            }
+            // The deck applies after the commands, so that a song that opens is open.
+            for _ in 0..followed {
+                let Ok(follow) = self.follows.pop() else {
+                    break;
+                };
+                self.state.hear(follow);
             }
             self.settle(now);
             if let Some(work) = self.frame() {

@@ -30,7 +30,8 @@
 //! computer times the decoder for its load (A 186), and no beat reads it.
 //!
 //! The reports of a connection are the mirror of the decks of VirtualDJ (VDJ-DECKS).
-//! [`VirtualDj`] gives it to the desk, and the [`Link`] asks VirtualDJ for the reports.
+//! [`VirtualDj`] gives it to the desk, and the [`Link`] asks VirtualDJ for the reports. It also
+//! tells the tick which deck has the open song, with its song time (SONG-FOLLOW).
 #![forbid(unsafe_code)]
 
 mod anchor;
@@ -40,10 +41,11 @@ mod input;
 mod link;
 mod place;
 mod system;
+mod track;
 mod virtualdj;
 
 pub use capture::Capture;
-pub use decks::{Deck, DeckSong, Mixer, VirtualDj};
+pub use decks::{Deck, DeckSong, Mixer, Motion, VirtualDj};
 pub use input::{Devices, Failed, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
 pub use place::Place;

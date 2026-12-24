@@ -50,6 +50,7 @@ pub use mix::{
 mod output;
 mod patch;
 mod playback;
+mod playhead;
 mod project;
 mod show;
 
@@ -90,9 +91,9 @@ pub use patch::{
 };
 pub use playback::{
     CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
-    LookCommand, PLAYS, Play, PlayId, PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop,
-    Transport, next_cue,
+    LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
 };
+pub use playhead::{Course, Follow, Followed, Playhead, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 
@@ -281,9 +282,14 @@ impl State {
         self.plays.iter()
     }
 
-    /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]).
+    /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]). The
+    /// show of the open song is one of them from the first run of the Playhead
+    /// ([`Playhead::shows`]).
     pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
-        self.plays.sounding()
+        let shows = self.song.shows();
+        self.plays
+            .sounding()
+            .filter(move |play| shows || !play.song)
     }
 
     /// The play currently occupying `slot`.
@@ -319,6 +325,11 @@ impl State {
     /// The Playhead of the open song (SONG-PLAY-RUN).
     pub const fn playhead(&self) -> Playhead {
         self.song
+    }
+
+    /// VirtualDJ said `follow`: while PERFORM is on, the Playhead follows it (SONG-FOLLOW).
+    pub fn hear(&mut self, follow: Follow) {
+        self.song = self.song.heard(follow, self.now);
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
@@ -1479,12 +1490,13 @@ pub enum EngineCommand {
         play: PlayId,
     },
     /// From this frame `play`, the show of the open song, samples at the Playhead
-    /// (SONG-PLAY-RUN). The front sends it with the `Start` of the play.
+    /// (SONG-PLAY-RUN), and it gives light when the Playhead runs. The front sends it with the
+    /// `Start` of the play.
     FollowPlayhead {
         play: PlayId,
     },
-    /// From this frame the Playhead of the open song runs, holds or stands at the start
-    /// (SONG-PLAY-RUN).
+    /// From this frame the Playhead of the open song runs, holds, stands at the start or
+    /// follows VirtualDJ (SONG-PLAY-RUN, SONG-FOLLOW).
     Transport(Transport),
     ReleaseTempo,
     Feed {
@@ -1682,7 +1694,10 @@ impl State {
             }
             EngineCommand::ShowCues { play, cues } => self.plays.show_cues(play, cues),
             EngineCommand::CountOnBeat { play } => self.plays.count_on_beat(play, &self.clock),
-            EngineCommand::FollowPlayhead { play } => self.plays.follow_playhead(play),
+            EngineCommand::FollowPlayhead { play } => {
+                self.plays.follow_playhead(play);
+                self.song = self.song.with_new_show();
+            }
             EngineCommand::Transport(transport) => {
                 self.song = self.song.after(transport, self.now);
             }
