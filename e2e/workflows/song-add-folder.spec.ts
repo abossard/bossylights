@@ -2189,6 +2189,8 @@ test.describe("the song data", () => {
         const inDrop = { "deck 1 get_filepath": testInfo.outputPath("songs", PURPLE_HAT), "deck 1 loaded": "on", "deck 1 get_pitch_value": 100, "deck 1 get_time elapsed absolute": DROP_START + 200 };
         for (const [play, says, before, after] of [["off", WAITING, REST, REST], ["on", "Follows deck 1, 100.0 %", DROP_CUE_1, { ...REST, ...RED }]] as const) {
           await report({ ...inDrop, "deck 1 play": play });
+          // The desk finds the song of the deck in real time, and the Playhead follows the deck from the next frame on. No frame comes after the report with play on, so the song is known before it.
+          await deckSays(page, 1, "Open song", `with play ${play} on deck 1`);
           await followSays(page, says, `with play ${play} on deck 1`);
           await outputIs(before, `with play ${play} on deck 1`);
           await cell("Show file, Drop").click();
