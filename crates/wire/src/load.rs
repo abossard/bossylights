@@ -1,7 +1,7 @@
 //! What the engine reports about the work of its running parts, and the audio hash that
 //! `AudioHash` answers.
 
-use core::fmt;
+use core::{fmt, time::Duration};
 use engine_core::{OutputNumber, health::OutputWait};
 use measure::Summary;
 use serde::{Serialize, Serializer};
@@ -76,4 +76,7 @@ pub struct OutputLoad {
     pub press: Option<Summary>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub wait: OutputWait,
+    /// The time from the arrival of the last press to its frame at the device (REAL-DELAY).
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number } | null"))]
+    pub last_press: Option<Duration>,
 }

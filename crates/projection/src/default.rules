@@ -1,0 +1,19 @@
+# A rule gives findings. It never changes the light.
+# "usual" is the middle value of the same part from before.
+# "for" is the number of readings. One reading is 0.1 s.
+
+rule Engine starts again  at engine                   when state is again          says "starts again"
+rule Not connected        at input output             when state is lost           says "not connected"
+rule Computer is busy     at engine                   when late > 20 x usual for 2 says "the computer is busy"
+rule Misses frames        at output                   when missed >= 1             says "misses frames"
+rule Slower               at input read frame output  when time > 6 x usual for 2  says "slower than usual"
+rule Nothing new          at input                    when gap > 4 x usual for 2   says "nothing new comes"
+rule Not steady           at tempo                    when jitter > 5 x usual for 3 says "not steady"
+rule Keeps the light      at light                    when state is held           says "keeps its last values"
+rule Two want one light   at light                    when flips >= 1 for 4        says "changes hands"
+rule Controls nothing     at play                     when control < 1 for 5       says "controls no light"
+
+# A view is one picture of the same data.
+view Signal   parts all         lines data     shows measure
+view Control  parts play light  lines control  shows control
+view Delay    parts all         lines press    shows press

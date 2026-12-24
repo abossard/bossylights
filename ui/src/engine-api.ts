@@ -1,7 +1,23 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | "Load" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | "Load" | { "Engine": { 
+/**
+ * The `as_of` of the answer before: the incidents that did not change after it stay out.
+ */
+since?: number, 
+/**
+ * The `as_of` of an answer from before: the engine gives the answer of that time.
+ */
+at?: number, 
+/**
+ * A picked part: the answer has its values of the last 2 minutes.
+ */
+part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, 
+/**
+ * Whether the answer has the text of the rules.
+ */
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -497,7 +513,7 @@ held_channels: Array<{ universe: number, address: number, count: number, }>,
 /**
  * The Record option of the programmer (A 126).
  */
-record_option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", health: Health, 
+record_option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", 
 /**
  * The work of the running parts of the engine.
  */
@@ -538,7 +554,12 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, }, } } | { "Health": { health: Health, events: Array<OutputHealthEvent>, missed: number, } } | { "Changed": { state: State, project: Project, library: Library, 
+refused: number, }, }, } } | { "Changed": { 
+/**
+ * The engine time at which the engine sent it, in ns since the engine started: `Drew`
+ * gives it back.
+ */
+at: number, state: State, project: Project, library: Library, 
 /**
  * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
  * in the order of their USB serial numbers.
@@ -1059,7 +1080,11 @@ refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | {
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */
-path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+/**
+ * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
+ */
+last_press: { secs: number, nanos: number } | null, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * The work of the audio input on each push of samples of the device.
  */
@@ -1077,7 +1102,180 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, } } | { "Controls": { fixture: number, cells: Array<Cell>, 
+refused: number, }, } } | { "Engine": { 
+/**
+ * The engine time at the question, in ms since the engine started.
+ */
+at: number, 
+/**
+ * The records that the engine lost in a full ring since it started.
+ */
+lost: number, 
+/**
+ * The text of the rules that count, when the question asks for it.
+ */
+text: string | null, 
+/**
+ * Whether the engine has a place for an own file of rules (`--engine-rules`).
+ */
+own: boolean, 
+/**
+ * All that happened before this time is in the answer.
+ */
+as_of: number, read: { records: number, 
+/**
+ * How often it compared a part with a rule.
+ */
+steps: number, }, errors: Array<{ 
+/**
+ * Counted from 1.
+ */
+line: number, why: string, }>, 
+/**
+ * The name of each rule that counts.
+ */
+rules: Array<string>, views: Array<{ name: string, 
+/**
+ * The kinds of parts that show.
+ */
+parts: Array<"engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group">, 
+/**
+ * `data`, `control` or `press`.
+ */
+lines: string, 
+/**
+ * `measure`, `control` or `press`.
+ */
+shows: string, }>, needs: Array<{ part: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, need: "needed" | "optional", connected: boolean, }>, 
+/**
+ * The number of each incident of the last 10 minutes, in the order of their starts.
+ */
+ids: Array<number>, 
+/**
+ * The incidents that changed since the time of the question, in the same order.
+ */
+incidents: Array<{ id: number, 
+/**
+ * 2 cue stacks or more take the same light from each other.
+ */
+cause: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, 
+/**
+ * The lights that the programmer holds, when it is the cause.
+ */
+held: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, 
+/**
+ * What the rule says of the cause.
+ */
+says: string, start: number, end: number, 
+/**
+ * It has a finding now.
+ */
+open: boolean, reaches: "desk" | "show" | "light", 
+/**
+ * In the order of their starts.
+ */
+findings: Array<{ part: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, rule: string, says: string, start: number, 
+/**
+ * The end of the last reading with the fault.
+ */
+end: number, 
+/**
+ * The worst value, and the usual value from before the finding, in ms. `None` for a rule
+ * that compares with no usual value.
+ */
+worst: number | null, usual: number | null, }>, }>, 
+/**
+ * The parts that the picture shows.
+ */
+parts: Array<{ 
+/**
+ * `absent`, `ok`, `held`, `lost` or `again`.
+ */
+state: string, 
+/**
+ * Whether it gives values: `false` for a cue stack that ended, and for the song and the
+ * Playhead while the song does not run.
+ */
+runs: boolean, 
+/**
+ * The newest value of what the engine measures there first, in ms or as a count. The time
+ * between data is the usual one.
+ */
+value: number | null, 
+/**
+ * The lights that it controls now. A light that cue stacks take from each other is of each one.
+ */
+controls: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, 
+/**
+ * Who controls it, for a light or a group that a part controls.
+ */
+holders: { intensity: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, colour: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, position: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, } | null, 
+/**
+ * The lights of a group that show as the group.
+ */
+lights: number, 
+/**
+ * What follows the handoff of an output. The server fills it in.
+ */
+after_handoff: AfterHandoff | null, kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, 
+/**
+ * The lines between them. `None` while they are as at the time of the question before.
+ */
+lines: Array<{ from: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, to: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, }> | null, 
+/**
+ * The cue stacks that do not show.
+ */
+hidden: number, 
+/**
+ * The last presses, the newest first.
+ */
+presses: Array<{ 
+/**
+ * When it arrived at the engine.
+ */
+at: number, 
+/**
+ * The input that gave it. `None` for a press that the engine gives itself.
+ */
+from: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, } | null, 
+/**
+ * The cue stack, the song or the programmer that it changes. `None` for another press, for
+ * example on the Master.
+ */
+play: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, } | null, 
+/**
+ * Until the engine took it.
+ */
+read: number, 
+/**
+ * Until the engine frame that has it started.
+ */
+wait: number, 
+/**
+ * The work of this engine frame.
+ */
+frame: number, 
+/**
+ * The last output that sends, and the time until it took a frame with the press. `None`
+ * while an output has not. An output that was never connected does not count.
+ */
+output: { part: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }, after: number, } | null, 
+/**
+ * The outputs that did not take it yet.
+ */
+waits: Array<{ kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "frame" | "output" | "light" | "group", number: number, }>, }>, 
+/**
+ * The values of the picked part.
+ */
+readings: Array<{ 
+/**
+ * The word of the measure in the rules.
+ */
+measure: string, now: number | null, usual: number | null, most: number | null, 
+/**
+ * The values of the first measure, each with the time of its reading in ms.
+ */
+values: Array<[number, number]>, }>, } } | { "Controls": { fixture: number, cells: Array<Cell>, 
 /**
  * Its channels with strobes or speeds, as the attribute Beam shows them.
  */
@@ -1087,33 +1285,11 @@ export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "Cann
 
 export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues", stack: number | null, cue: number | null, palette: string | null, } };
 
-export type Health = { window_ms: number, outputs: Array<OutputRow>, };
-
-export type OutputRow = { after_handoff: AfterHandoff, output: OutputNumber, generation: number, status: Status, state: OutputHealthState, measurement: OutputMeasurement, };
-
 export type AfterHandoff = Array<HandoffPart>;
 
 export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
-
-export type OutputHealth = { output: OutputNumber, generation: number, status: Status, state: OutputHealthState, measurement: OutputMeasurement, };
-
-export type OutputHealthState = "Measuring" | "Healthy" | { "Late": { reason: LateReason, } } | { "Recovering": { reason: LateReason, } };
-
-export type OutputMeasurement = "Measuring" | "ClockDiscontinuity" | { "Window": { end_ms: number, lateness: LatenessWindow | null, press_to_light: PressWindow | null, press_missing: number, dropped: number, failed: number, off_beat: number, frames_handed: number, } };
-
-export type LatenessWindow = { p99_us: number, worst_us: number, samples: number, };
-
-export type PressWindow = { p50_us: number, p95_us: number, worst_us: number, samples: number, };
-
-export type LateReason = "HandoffLateness" | "PressToLight" | "Both";
-
-export type RecoveredReason = "WithinTargets" | "OutputAvailable";
-
-export type OutputHealthEvent = { output: OutputNumber, generation: number, at_ms: number, event: HealthEvent, };
-
-export type HealthEvent = { "RunningLate": { reason: LateReason, } } | { "Recovered": { reason: RecoveredReason, } } | "OutputLost";
 
 export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform";
 
@@ -1219,7 +1395,7 @@ export type StackTiming = "Chase" | "Cue";
 
 export type LookTiming = { look: number, timing: StackTiming, };
 
-export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline";
+export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline" | "Engine";
 
 export type LayoutViews = Array<View>;
 
@@ -1606,4 +1782,4 @@ start: number,
  */
 levels: [number, number, number, number, number], };
 
-export const API_VERSION = 73;
+export const API_VERSION = 74;

@@ -126,10 +126,9 @@ async fn accepting_a_reroute_does_not_hide_the_adapters_existing_outage() {
     common::send(&mut writer, &json!("Stop")).await;
 
     let state = &after["Picture"]["state"]["outputs"][0]["status"];
-    let health = &after["Picture"]["health"]["outputs"][0]["status"];
     assert!(
-        state["Reconnecting"].is_object() && health["Reconnecting"].is_object(),
-        "rerouting the same lost adapter reported state={state}, health={health}"
+        state["Reconnecting"].is_object(),
+        "rerouting the same lost adapter reported state={state}"
     );
 }
 
@@ -422,12 +421,10 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
     common::send(&mut listener, &json!("Subscribe")).await;
     common::answer(&mut listener).await;
 
-    let mut events = Vec::new();
-    let lost = json!("OutputLost");
-    let returned = json!({"Recovered": {"reason": "OutputAvailable"}});
+    let mut statuses = Vec::new();
     adapter.plugged().store(false, Ordering::Release);
     tokio::task::block_in_place(|| end.stop());
-    health_event(&mut listener, &lost, &mut events).await;
+    status_until(&mut listener, "Reconnecting", &mut statuses).await;
     let before = output_picture(&mut desk, |out| {
         out["status"]["Reconnecting"]["failures"]
             .as_u64()
@@ -457,13 +454,13 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
         91
     );
     let end = Drain::start(end);
-    let report = health_event(&mut listener, &returned, &mut events).await;
+    status_until(&mut listener, "Running", &mut statuses).await;
+    let from = statuses.iter().position(|each| each == "Reconnecting").unwrap();
     assert_eq!(
-        report["Health"]["health"]["outputs"][0]["status"],
-        "Running"
+        statuses[from..],
+        ["Reconnecting", "Running"],
+        "one loss and one return"
     );
-    events.retain(|event| *event == lost || *event == returned);
-    assert_eq!(events, [lost, returned]);
     tokio::task::block_in_place(|| end.stop());
     common::send(&mut desk, &json!("Stop")).await;
 }

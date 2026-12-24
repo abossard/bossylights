@@ -57,7 +57,9 @@ impl Engine {
                 .name("free devices".into())
                 .spawn(move || free(retired, &shared))?
         };
+        let (records, _, _) = super::records::rings();
         let ticker = Ticker::new(TickerStart {
+            records,
             universes,
             shared: Arc::clone(&shared),
             commands: incoming,

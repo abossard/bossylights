@@ -31,7 +31,8 @@
 //! With `--midi` the engine opens the MIDI controller that it knows (`midi::Ports`). Without it,
 //! no code opens a MIDI port. An end-to-end test has a MIDI port of its own. With
 //! `--midi-profiles <folder>` a MIDI profile in the folder, a JSON file as those in
-//! `crates/midi/profiles`, replaces the built-in profile with its name.
+//! `crates/midi/profiles`, replaces the built-in profile with its name. While the file of
+//! `--engine-rules <file>` is there, its rules of the view Engine replace the default ones.
 //!
 //! A debug build started with `--clock virtual` runs the engine in virtual time
 //! (`clock.rs` of the library): no engine frame comes unless a command or the debug route
@@ -56,7 +57,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -86,6 +87,8 @@ struct Settings {
     midi: bool,
     /// The folder of the MIDI profiles of the operator.
     midi_profiles: Option<PathBuf>,
+    /// The own file of the rules of the view Engine.
+    engine_rules: Option<PathBuf>,
     /// A debug build only: the engine runs in virtual time.
     #[cfg(debug_assertions)]
     virtual_time: bool,
@@ -145,6 +148,7 @@ async fn run(settings: Settings) {
         song_data: settings.song_data,
         copies: settings.copies,
         fx_scripts: settings.fx_scripts,
+        engine_rules: settings.engine_rules,
     };
     let mut engine = Box::pin(engine_server::serve_with(
         listener,
@@ -277,6 +281,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         os2l_name: NAME.to_owned(),
         midi: false,
         midi_profiles: None,
+        engine_rules: None,
         #[cfg(debug_assertions)]
         virtual_time: false,
     };
@@ -323,6 +328,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
                     .map_err(|_| format!("not an address: {value}"))?;
             }
             "--midi-profiles" => settings.midi_profiles = Some(PathBuf::from(value)),
+            "--engine-rules" => settings.engine_rules = Some(PathBuf::from(value)),
             "--os2l-name" => settings.os2l_name.clone_from(value),
             #[cfg(debug_assertions)]
             "--clock" => {

@@ -467,6 +467,11 @@ main[data-edge="danger"]::after {
   gap: var(--sp-1);
 }
 
+/* Less space than in other buttons, so the 7 layouts of the desk and the 16 of the operator stay on 2 lines (BAR-ROW). */
+.bar-layouts .k-btn {
+  padding-inline: var(--sp-2);
+}
+
 /* The reason of Release goes on 2 lines, so the layout buttons keep their room (BAR-ROW). */
 .bar-release .k-btn:has(.k-reason) {
   padding-inline: var(--sp-2);
@@ -2312,4 +2317,727 @@ main[data-edge="danger"]::after {
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* ---- The view Engine (ENGINE-VIEW): the title line with the needs of the show, then the picture of the parts beside the findings, and below them the timeline or the rules. The colour says how far a fault goes: a light, the show, or only the desk. */
+.engine {
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  container-type: inline-size;
+}
+
+.engine > * {
+  flex: none;
+}
+
+.engine :is([data-reaches="light"], [data-level="light"]) { --c: var(--danger); }
+.engine :is([data-reaches="show"], [data-level="show"]) { --c: var(--warn); }
+.engine :is([data-reaches="desk"], [data-level="desk"]) { --c: var(--paper); }
+
+.engine :where(h3, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.engine-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) 28px;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 2 lines for the title and 2 for what it reaches, also while they need less: other words move no control. */
+.engine-says {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 440px;
+  justify-content: center;
+  height: calc(2 * 1.2 * var(--display-md) + 2 * 1.3em);
+  font-weight: 600;
+}
+
+.engine-says > * {
+  display: -webkit-box;
+  flex: none;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.engine-says h3 {
+  font: 800 var(--display-md) / 1.2 var(--font-display);
+  color: var(--c, var(--paper));
+  text-wrap: balance;
+}
+
+.engine-says p {
+  line-height: 1.3;
+}
+
+.engine-says p,
+.engine-data,
+.engine-none {
+  color: var(--mute);
+}
+
+.engine-needs {
+  display: grid;
+  gap: var(--sp-1) var(--sp-4);
+}
+
+.engine-needs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.engine-need,
+.engine-data {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: var(--tight);
+}
+
+.engine-need {
+  color: var(--mute);
+}
+
+.engine-lost {
+  color: var(--warn);
+}
+
+.engine-findings > :is(h3, p) {
+  padding: 6px var(--sp-4);
+}
+
+.engine-findings > h3 {
+  font: 800 var(--display-sm) / 1.2 var(--font-display);
+  color: var(--mute);
+}
+
+.engine-none {
+  padding: var(--sp-2) var(--sp-4);
+  font-weight: 600;
+}
+
+.engine-incident {
+  border-bottom: 1px solid var(--line);
+}
+
+.engine-card {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px var(--sp-4);
+  border: 0;
+  background: none;
+  color: var(--paper);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.engine-incident:has([aria-expanded="true"]),
+.engine-card:hover {
+  background: var(--s1);
+}
+
+.engine-card-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.engine-when,
+.engine-reach {
+  display: block;
+  padding-inline-start: 21px;
+  color: var(--mute);
+}
+
+.engine-when[data-open="true"] {
+  color: var(--c);
+}
+
+.engine-steps {
+  padding: 2px var(--sp-4) var(--sp-3) 37px;
+}
+
+.engine-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: 5px 0;
+  font-size: var(--text-sm);
+}
+
+/* The way of the fault: a dot for each step, and a line to the next one. */
+.engine-steps li::before,
+.engine-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  background: var(--c);
+}
+
+.engine-steps li::before {
+  inset: 11px auto auto -14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.engine-steps li:not(:last-child)::after {
+  inset: 19px auto -11px -11px;
+  width: 2px;
+}
+
+.engine-steps :is(b, small) {
+  display: block;
+}
+
+.engine-steps :is(small, .engine-after) {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: var(--tight);
+  color: var(--mute);
+}
+
+.engine-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+}
+
+/* It scrolls, so a card more moves no control. */
+.engine-side {
+  contain: size;
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--line);
+}
+
+.engine-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-4) var(--sp-1);
+}
+
+.engine-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-inline-start: auto;
+}
+
+/* It is beside the tabs, also with 2 lines, so its text moves nothing below it. */
+.engine .engine-key {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  line-height: 1.1;
+  margin-inline-start: var(--sp-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: var(--tight);
+  color: var(--mute);
+}
+
+.engine-key [data-reaches]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+/* The picture scrolls in its own room, so a part more moves nothing below it. */
+.engine-wrap {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* The picture of the parts: the script places each part and draws each line. */
+.engine-graph {
+  position: relative;
+}
+
+.engine-graph svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.engine-graph path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.engine-graph path[data-colour] {
+  stroke: var(--c);
+  stroke-width: 4;
+}
+
+.engine-graph[data-focus] path {
+  stroke: var(--s2);
+}
+
+.engine-graph path[data-level] {
+  stroke: var(--c);
+  stroke-width: 4;
+}
+
+.engine-graph path[data-through] {
+  stroke-width: 2.5;
+  stroke-dasharray: 3 5;
+}
+
+.engine-graph path[data-way] {
+  stroke: var(--paper);
+  stroke-width: 4;
+}
+
+.engine-graph h4 {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-stretch: var(--tight);
+  color: var(--mute);
+  text-align: center;
+}
+
+.engine-node {
+  box-sizing: border-box;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 6px;
+  background: var(--s1);
+  border: var(--rule) solid var(--line);
+  color: var(--paper);
+  font: inherit;
+  line-height: 1.18;
+  text-align: start;
+  cursor: pointer;
+}
+
+.engine-node:hover {
+  border-color: var(--mute);
+}
+
+/* A pixel panel gets the size of a disc, so each name has the same room. */
+.engine-node .k-live[data-kind] {
+  width: 20px;
+  height: 20px;
+}
+
+.engine-node-text {
+  min-width: 0;
+}
+
+.engine-node :is(b, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The name of a light has less room, because its picture is beside it. */
+.engine-node .k-live + .engine-node-text {
+  font-size: var(--text-sm);
+  font-stretch: 68%;
+}
+
+.engine-node small {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: 68%;
+  color: var(--mute);
+}
+
+.engine-node[data-idle] b,
+.engine-graph[data-focus] .engine-node:not([data-role]) b {
+  color: var(--mute);
+}
+
+.engine-node[data-role="cause"] {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--ink);
+}
+
+.engine-node[data-role="cause"] small {
+  color: var(--ink);
+}
+
+.engine-node[data-role="hit"] {
+  border-color: var(--c);
+  background: var(--bg);
+}
+
+.engine-node[data-role="hit"] small {
+  color: var(--c);
+}
+
+/* The way of the last press, and the output that it waits for. */
+.engine-node[data-role="way"] {
+  border-color: var(--paper);
+  background: var(--s2);
+}
+
+.engine-node[data-role="way"] small {
+  color: var(--paper);
+}
+
+.engine-node[data-role="waits"] {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--ink);
+}
+
+.engine-node[data-role="waits"] small {
+  color: var(--ink);
+}
+
+.engine-node[data-role="exposed"] {
+  border-style: dashed;
+  border-color: var(--edge);
+}
+
+.engine-node[aria-pressed="true"] {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+
+/* The panels beside the picture: the picked part, who has control, and the way of the presses. */
+.engine-side :is(.engine-part, .engine-who, .engine-delay) {
+  padding: 6px var(--sp-4) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.engine-side :is(.engine-who, .engine-delay) h3 {
+  font: 800 var(--display-sm) / 1.2 var(--font-display);
+  color: var(--mute);
+}
+
+.engine-part-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.engine-part-head h3 {
+  font: 800 var(--display-sm) / 1.2 var(--font-display);
+}
+
+.engine-side table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.engine-part :is(th, td) {
+  padding: 2px 0;
+  text-align: end;
+}
+
+.engine-part :is(th[scope="row"], td:first-child) {
+  text-align: start;
+}
+
+.engine-side .engine-who table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px;
+}
+
+.engine-who :is(th, td) {
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-stretch: var(--tight);
+}
+
+.engine-who th {
+  color: var(--mute);
+}
+
+.engine-who th:first-child {
+  width: 29%;
+}
+
+.engine-who td {
+  height: 30px;
+  padding: 0 6px;
+  background: var(--s1);
+  color: var(--mute);
+}
+
+.engine-who td[data-colour] {
+  background: var(--c);
+  color: var(--ink);
+}
+
+/* Cue stacks take it from each other. */
+.engine-who td[data-more] {
+  background: repeating-linear-gradient(115deg, var(--c) 0 14px, color-mix(in oklab, var(--c) 60%, var(--paper)) 14px 28px);
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.engine-spark {
+  display: block;
+  width: 100%;
+  height: 46px;
+  margin: var(--sp-1) 0 var(--sp-2);
+  background: var(--room);
+}
+
+.engine-spark path {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.engine-part dt {
+  color: var(--mute);
+}
+
+.engine-part dd {
+  margin: 0 0 var(--sp-1);
+  font-weight: 700;
+}
+
+.engine-delay li {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 62px;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: 3px 0;
+}
+
+.engine-delay li b {
+  text-align: end;
+}
+
+.engine-delay b[data-waits] {
+  color: var(--danger);
+}
+
+.engine-bar {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+}
+
+.engine-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
+  color: var(--mute);
+}
+
+.engine-stages i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-inline-end: 5px;
+}
+
+.engine-delay [data-stage="0"] { background: color-mix(in oklab, var(--layer-show) 20%, var(--paper)); }
+.engine-delay [data-stage="1"] { background: color-mix(in oklab, var(--layer-show) 55%, var(--paper)); }
+.engine-delay [data-stage="2"] { background: var(--layer-show); }
+.engine-delay [data-stage="3"] { background: color-mix(in oklab, var(--layer-show) 70%, var(--bg)); }
+.engine-delay [data-stage="4"] { background: color-mix(in oklab, var(--layer-show) 45%, var(--bg)); }
+
+.engine-low {
+  border-top: 1px solid var(--line);
+}
+
+/* The timeline: the names take 118 px and the right end 14 px (EngineTimeline.tsx). */
+.engine-timebox {
+  position: relative;
+}
+
+.engine .engine-readout {
+  position: absolute;
+  padding: 5px 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.engine-readout small {
+  display: block;
+  font-size: inherit;
+  font-weight: 600;
+  font-stretch: var(--tight);
+}
+
+.engine-time {
+  position: relative;
+  min-height: 90px;
+  padding-bottom: var(--sp-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.engine-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr) 14px;
+  align-items: center;
+  height: 21px;
+}
+
+.engine-row[data-picked] {
+  background: var(--s1);
+}
+
+.engine-row-name {
+  overflow: hidden;
+  padding-inline-start: var(--sp-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.engine-track {
+  position: relative;
+  height: 100%;
+  border-bottom: 1px solid var(--s2);
+}
+
+.engine-axis .engine-track span {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  color: var(--mute);
+}
+
+.engine-track i {
+  position: absolute;
+  inset-block: 3px;
+  min-width: 3px;
+  background: var(--c);
+  opacity: 0.7;
+}
+
+.engine-track i[data-cause] {
+  opacity: 1;
+}
+
+.engine .engine-others {
+  padding: var(--sp-1) var(--sp-3);
+  color: var(--mute);
+}
+
+.engine-join {
+  position: absolute;
+  width: 2px;
+  background: var(--c);
+}
+
+.engine-cursor {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: var(--paper);
+}
+
+.engine-rules {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-4) var(--sp-3);
+}
+
+.engine-rules textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 240px;
+  padding: var(--sp-2);
+  background: var(--room);
+  border: var(--rule) solid var(--edge);
+  color: var(--paper);
+  font: 500 var(--text-sm) / 1.55 var(--font-ui);
+  white-space: pre;
+  resize: vertical;
+}
+
+.engine-counts li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 3px 0;
+  border-bottom: 1px solid var(--s2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.engine-counts .engine-wrong {
+  color: var(--danger);
+}
+
+@container (max-width: 900px) {
+  .engine-mid,
+  .engine-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .engine-key {
+    display: none;
+  }
+
+  .engine-says {
+    flex-basis: 100%;
+  }
+
+  .engine-needs {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* The findings are below the timeline, so a card more moves no control. */
+  .engine-mid,
+  .engine-side {
+    display: contents;
+  }
+
+  .engine :is(.engine-graphbox, .engine-side > *) {
+    flex: none;
+  }
+
+  .engine-findings {
+    order: 1;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* A strip has room for the title and the needs. */
+.pane[data-size="strip"] :is(.engine-mid, .engine-low, .engine-says p) {
+  display: none;
 }

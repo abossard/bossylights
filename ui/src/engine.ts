@@ -2,10 +2,11 @@
 // The UI sees one port (port.ts), whichever engine is behind it.
 // What happens next is decided by the state machine in connection.ts; what the
 // engine reported is kept by picture.ts.
-import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { ChannelNumbers, Command, MappingAction, Reply, Request, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
+import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
 
@@ -26,6 +27,8 @@ export interface Engine {
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** One observation for all the output lines, while the view shows. */
   observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
+  /** What is not as usual in the engine, while the view Engine shows. */
+  observeEngine: (visible: Accessor<boolean>, question: Accessor<EngineAsks>) => Accessor<EngineAnswer | undefined>;
   /** The last bytes that the device of this output took. Counts outputs from 1. */
   sent: (output: number) => Promise<Reply | undefined>;
   /** The fixture types of the library that match a text. */
@@ -64,12 +67,18 @@ export interface Engine {
   select: (press: SelectPress) => Promise<Reply | undefined>;
   /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
   learn: (action: MappingAction | null) => Promise<Reply | undefined>;
+  /** Asks the view Engine once, for example about an earlier time. */
+  askEngine: (question: EngineAsks & { at?: number }) => Promise<EngineAnswer | undefined>;
+  /** Writes the own file of the rules of the view Engine, or removes it with `null`. */
+  writeRules: (text: string | null) => Promise<Reply | undefined>;
   close: () => void;
 }
 
 const RETRY_MS = 1000;
-// Use the Health display cadence, but on the browser clock, even without a picture.
+// The time between 2 questions of a view that shows, on the browser clock, even without a picture.
 const LOAD_MS = 500;
+/** The engine time between 2 messages on a picture that the page drew, at least. */
+const DREW_NS = 1e9;
 
 /** The engine's API. `?engine=ws://host:port/api` picks another engine; the desktop shell names its own. */
 export function engineAddress(): Address {
@@ -89,6 +98,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   let port: Port | undefined;
   let opened = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The engine time of the last picture that the page told the engine it drew. */
+  let drew = -DREW_NS;
 
   const request = (message: Request) => {
     if (opened) port?.send(message);
@@ -114,6 +125,13 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     effects.forEach(perform);
   };
 
+  /** Tells the engine that the page drew the picture of the engine time `at`, so the engine knows how late the page is. */
+  const drawn = (at: number) => {
+    if (!ready() || at - drew < DREW_NS) return;
+    drew = at;
+    void answered({ Drew: { at } });
+  };
+
   const perform = (effect: Effect) => {
     if (open === undefined) return;
     switch (effect) {
@@ -121,6 +139,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
         const current = open({
           opened: () => {
             opened = true;
+            // Another engine can answer: its time starts again.
+            drew = -DREW_NS;
             send("opened");
             request("Subscribe");
           },
@@ -141,7 +161,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
                 setPicture((before) => receive(before, reply));
                 if ("Picture" in reply) setReady(true);
               });
-            } else if (!(typeof reply === "object" && "Health" in reply)) {
+              if ("Changed" in reply) drawn(reply.Changed.at);
+            } else {
               pending.shift()?.(reply);
             }
           },
@@ -161,47 +182,68 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     }
   };
 
-  // A change of view or show can retire the observer before the port returns its reply.
-  // Keep the pending request with the connection, not with the view.
-  let loading = false;
-  const observeOutputs = (visible: Accessor<boolean>) => {
-    const [lines, show] = createSignal<ReadonlyMap<number, string>>();
-    const [foreground, setForeground] = createSignal(!document.hidden);
-    const changed = () => setForeground(!document.hidden);
-    document.addEventListener("visibilitychange", changed);
-    onCleanup(() => document.removeEventListener("visibilitychange", changed));
-    const watching = createMemo(() => ready() && foreground() && visible());
-    createEffect(() => {
-      if (!watching()) return;
-      let active = true;
-      const observe = () => {
-        if (loading) {
-          // Another observation is due, but the previous one did not arrive.
+  /** One observation for a view that shows: `ask` gets the last answer, or nothing at the start. */
+  const observer = <T,>(ask: (before: T | undefined) => Promise<T | undefined>) => {
+    // A change of view or show can retire the observer before the port returns its reply.
+    // Keep the pending request with the connection, not with the view.
+    let loading = false;
+    /** `question` changed while an observation was on its way: ask again when it arrives. */
+    let due = false;
+    return (visible: Accessor<boolean>, question?: Accessor<unknown>): Accessor<T | undefined> => {
+      const [answer, setAnswer] = createSignal<T>();
+      const show = (next: T | undefined) => void setAnswer(() => next);
+      const [foreground, setForeground] = createSignal(!document.hidden);
+      const changed = () => setForeground(!document.hidden);
+      document.addEventListener("visibilitychange", changed);
+      onCleanup(() => document.removeEventListener("visibilitychange", changed));
+      const watching = createMemo(() => ready() && foreground() && visible());
+      createEffect(() => {
+        if (!watching()) return;
+        let active = true;
+        const observe = () => {
+          if (loading) {
+            // Another observation is due, but the previous one did not arrive.
+            show(undefined);
+            return;
+          }
+          loading = true;
+          void ask(untrack(answer)).then((next) => {
+            loading = false;
+            if (active) show(next);
+            if (active && due) {
+              due = false;
+              observe();
+            }
+          });
+        };
+        observe();
+        // A new question does not wait for the next time.
+        createEffect(on(() => question?.(), () => (loading ? (due = true) : observe()), { defer: true }));
+        const timer = setInterval(observe, LOAD_MS);
+        onCleanup(() => {
+          active = false;
+          clearInterval(timer);
           show(undefined);
-          return;
-        }
-        loading = true;
-        void answered("Load").then((reply) => {
-          loading = false;
-          if (active) show(outputWaits(reply));
         });
-      };
-      observe();
-      const timer = setInterval(observe, LOAD_MS);
-      onCleanup(() => {
-        active = false;
-        clearInterval(timer);
-        show(undefined);
       });
-    });
-    return lines;
+      return answer;
+    };
+  };
+  const observeOutputs = observer<ReadonlyMap<number, string>>(() => answered("Load").then(outputWaits));
+  /** What the view Engine asks for, besides what changed. */
+  let asks: Accessor<EngineAsks> = () => ({ text: false });
+  const askEngine = (question: EngineAsks & { at?: number; since?: number }, before?: EngineAnswer) => answered({ Engine: question }).then((reply) => engineAnswer(reply, before));
+  const engineObserver = observer<EngineAnswer>((before) => askEngine({ since: before?.as_of, ...untrack(asks) }, before));
+  const observeEngine = (visible: Accessor<boolean>, question: Accessor<EngineAsks>) => {
+    asks = question;
+    return engineObserver(visible, question);
   };
 
   startEffects.forEach(perform);
   let steps = 0;
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready, observeOutputs,
+    picture, connection, ready, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     newStep: () => ++steps,
     save: (request) => {

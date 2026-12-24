@@ -155,11 +155,6 @@ const changes = (a, b, channels, held_lights) => [
 const totals = (last) =>
   last.outputs.flatMap((s, slot) => (s ? [`output ${slot + 1} total ${counters(s)} off_beat=${s.counters.off_beat}`] : []));
 
-const healthLines = (h) => [
-  ...h.events.map((e) => `health output=${e.output} ${word(e.event)}`),
-  ...(h.missed > 0 ? [`health missed=${h.missed} events`] : []),
-];
-
 /** A message between the MIDI controller and the engine: `dmx` is the first engine frame that has the command. */
 function midi(event) {
   const bytes = (message) => message.map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -203,6 +198,5 @@ export function step(state, event, time) {
     return { state: { ...state, last }, lines: changes(state.last, last, event.Changed.channels, event.Changed.lights).map(at), act: null };
   }
   if ((event?.MidiIn || event?.MidiOut || event?.MidiMissed) && state.name === "tracing") return { state, lines: [line(midi(event))], act: null };
-  if (event?.Health && known) return { state, lines: healthLines(event.Health).map(line), act: null };
   return stay;
 }

@@ -1390,10 +1390,12 @@ pub enum View {
     Phases,
     /// The time of the open song with its phases and its cues (TIMELINE-VIEW).
     Timeline,
+    /// What is not as usual in the engine (ENGINE-VIEW).
+    Engine,
 }
 
 impl View {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1407,6 +1409,7 @@ impl View {
         Self::FixtureSelection,
         Self::Phases,
         Self::Timeline,
+        Self::Engine,
     ];
 
     const fn bit(self) -> u16 {
@@ -1657,8 +1660,15 @@ impl StoredLayout {
     /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
     /// A stored layout with one of these names holds the regions that the operator stored in
     /// place for that layout (A 86). It is not one of the [`StoredLayout::MOST`] layouts.
-    pub const BUILT_IN: [&'static str; 6] =
-        ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song"];
+    pub const BUILT_IN: [&'static str; 7] = [
+        "Show",
+        "Programmer",
+        "Patch",
+        "Outputs",
+        "Stage",
+        "Song",
+        "Engine",
+    ];
 
     /// The most stored layouts of all kinds: the layouts of the operator, and the layouts of
     /// the desk that the operator stored in place.

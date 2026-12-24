@@ -1,7 +1,7 @@
 import type { StoredLayout, View } from "./engine-api";
 
 /** The layouts of the desk, in the order of their buttons in the bar. The desk starts in the first one (A 66). */
-export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song"] as const;
+export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine"] as const;
 
 /** A layout has 12 columns and 8 rows at first (A 78). */
 const COLUMNS = 12;
@@ -43,6 +43,7 @@ const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
     { view: "Execute", at: [8, 4, 5, 3] },
     { view: "Running", at: [8, 7, 5, 2] },
   ]),
+  Engine: desk("Engine", [{ view: "Engine", at: [1, 1, 12, 8] }]),
 };
 
 /** Whether `name` is the name of a layout of the desk. */
@@ -81,7 +82,7 @@ export const shownOf = (edited: StoredLayout | undefined, held: StoredLayout | u
 export const changedOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): boolean => edited !== undefined && held !== undefined && !sameLayout(edited, held);
 
 /** The views of the desk, in the order of the list "View in this region". */
-export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection", "Phases", "Timeline"];
+export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection", "Phases", "Timeline", "Engine"];
 
 /** A region with 1 row shows its view as a strip. */
 export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;

@@ -98,7 +98,7 @@ export function notRunning(status, counters) {
 }
 
 /**
- * The widget's answer to label 3, from the health row of output 1: `answered` once the engine read the widget's
+ * The widget's answer to label 3, from output 1 in the view Engine: `answered` once the engine read the widget's
  * settings (source `AdapterRead`), and the text for the owner. The span of `AdapterFrame` is one frame of the widget.
  */
 export function widget(row) {

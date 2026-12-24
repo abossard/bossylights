@@ -284,9 +284,7 @@ impl Snapshot {
         sample.at = self.state.now;
         sample.generation = health.generation;
         sample.lateness = health.lateness;
-        sample.lateness_under_target = health.lateness_under_target;
         sample.press = health.press;
-        sample.press_under_target = health.press_under_target;
         sample.press_missing = health.press_missing;
         sample.outages = health.outages;
         sample.prior_runs = health.prior_runs;
@@ -360,11 +358,9 @@ impl Snapshot {
 #[derive(Clone, Copy)]
 pub(crate) struct OutputHealth {
     pub lateness: Times,
-    pub lateness_under_target: u64,
     pub press: Times,
     pub generation: u64,
     pub handed: u64,
-    pub press_under_target: u64,
     pub press_missing: u64,
     pub outages: u64,
     pub prior_runs: u64,
@@ -374,11 +370,9 @@ pub(crate) struct OutputHealth {
 impl OutputHealth {
     pub(crate) const ZERO: Self = Self {
         lateness: Times::ZERO,
-        lateness_under_target: 0,
         press: Times::ZERO,
         generation: 0,
         handed: 0,
-        press_under_target: 0,
         press_missing: 0,
         outages: 0,
         prior_runs: 0,

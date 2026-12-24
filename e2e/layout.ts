@@ -349,7 +349,7 @@ export async function checkLayout(page: Page, where?: string) {
 }
 
 /** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. Then it reads the layout. */
-export async function showLayout(page: Page, layout: Layout | "Song") {
+export async function showLayout(page: Page, layout: Layout | "Song" | "Engine") {
   const button = barOf(page).getByRole("button", { name: layout, exact: true });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");

@@ -683,6 +683,10 @@ fn engine_args(
     if let Some(data) = data {
         args.extend(["--show-locator".into(), data.join("show-location").into()]);
         args.extend(["--midi-profiles".into(), data.join("midi-profiles").into()]);
+        args.extend([
+            "--engine-rules".into(),
+            data.join("engine-rules.txt").into(),
+        ]);
         args.extend(["--copies".into(), data.join("copies").into()]);
         args.extend(["--own-fx-scripts".into(), data.join("fx-scripts").into()]);
     }

@@ -239,6 +239,18 @@ export const afterAnswered = <T>(read: () => T | Promise<T>, option?: Option): M
     checkValue(await read(), option, name, args, negated);
   });
 
+/** Ends when the page has the places for the size of its window. The page places some parts in a `ResizeObserver`: the browser calls the observers in the order in which they started, so the observer of this wait comes last. */
+export const fitted = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        new ResizeObserver((_, own) => {
+          own.disconnect();
+          done();
+        }).observe(document.documentElement);
+      }),
+  );
+
 /** Ends when each animation and transition of the page ended (`Animation.finished`). The colours of the page change with a transition. A cancelled animation is ended. */
 export const transitioned = (page: Page): Promise<void> =>
   page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.then(() => undefined, () => undefined))).then(() => undefined));

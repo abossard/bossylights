@@ -217,9 +217,11 @@ impl Hearing {
 
     /// Reads each block of the sounds that ends by the engine time `until`, in nanoseconds,
     /// writes its `Values` to the place, and adds the beat of each kick event to `beats`, in
-    /// order. Calls to this function must have a rising `until`.
-    pub fn hear(&mut self, until: i64, beats: &mut Vec<SourceBeat>) {
+    /// order. Calls to this function must have a rising `until`. Gives the end of the last block
+    /// that it read.
+    pub fn hear(&mut self, until: i64, beats: &mut Vec<SourceBeat>) -> Option<i64> {
         let Self { analysis, sounds } = self;
+        let mut last = None;
         while let Some(sound) = sounds.front_mut() {
             let Some(block) = sound.samples.as_chunks::<HOP>().0.get(sound.read) else {
                 sounds.pop_front();
@@ -231,6 +233,8 @@ impl Hearing {
             }
             sound.read += 1;
             analysis.push(end, block, beats);
+            last = Some(end);
         }
+        last
     }
 }

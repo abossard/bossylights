@@ -41,8 +41,8 @@ const BREAK_REFERENCE = "crates/audio/reference/break_174.json";
 /** The drums of a bar, as `Drums` of the crate: House has a kick on each beat and a bass note, Break has a kick on beat 1 and between beat 2 and 3. */
 type Drums = "House" | "Break";
 
-/** The sound while it is made, with `bpm` beats a minute and the drums `drums`. Each voice adds its samples, and the noise has a fixed start, so the sound has no random part. */
-function mix(bpm: number, drums: Drums): Float64Array {
+/** The sound while it is made, with `bpm` beats a minute and the drums `drums`. The beat `n` comes `late(n)` ms after its place in the tempo. Each voice adds its samples, and the noise has a fixed start, so the sound has no random part. */
+function mix(bpm: number, drums: Drums, late: (n: number) => number = () => 0): Float64Array {
   const samples = new Float64Array(SECONDS * RATE);
   let state = 0x2545f491;
   const noise = () => {
@@ -84,7 +84,7 @@ function mix(bpm: number, drums: Drums): Float64Array {
   const step = (60.0 / bpm) * RATE;
   const from = Math.trunc((FIRST_CLICK_MS / 1000) * RATE);
   for (let count = 0; from + Math.round(count * step) < samples.length; count += 1) {
-    const at = from + Math.round(count * step);
+    const at = from + Math.round(count * step + (late(count) / 1000) * RATE);
     const half = at + Math.trunc(beat / 2);
     const quarter = Math.trunc(beat / 4);
     if (drums === "House") {
@@ -124,6 +124,12 @@ export function clickTrack(): Uint8Array<ArrayBuffer> {
   made = bytes;
   return bytes;
 }
+
+/** The beats of the sound of `unevenClicks` that do not come in time: from the first one to the last one, each one early or late by so many ms. */
+export const UNEVEN = { from: 24, to: 39, by: 60 };
+
+/** The samples of click_120 as the bytes of the debug route, but each beat of `UNEVEN` comes early or late, one after the other. The tempo stays 120 beats a minute. */
+export const unevenClicks = (): Uint8Array<ArrayBuffer> => bytesOf(mix(BPM, "House", (n) => (n < UNEVEN.from || n > UNEVEN.to ? 0 : n % 2 === 0 ? UNEVEN.by : -UNEVEN.by)));
 
 let breakMade: Uint8Array<ArrayBuffer> | undefined;
 

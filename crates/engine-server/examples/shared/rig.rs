@@ -1,5 +1,5 @@
-//! The benchmark rig: each workload's strips, groups and looks, as `send_to_frame` and
-//! `delay_agreement` set them up.
+//! The benchmark rig: each workload's strips, groups and looks, as `send_to_frame` sets them
+//! up.
 
 use engine::{Begun, Sender};
 use engine_core::{

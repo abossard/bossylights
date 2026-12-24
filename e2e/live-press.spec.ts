@@ -398,8 +398,7 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
   expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
 });
 
-test("a refused press is shown without moving the button, and a health push cannot take the reply of the next command", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
-  const health: Reply = { Health: { health: (await query(engine)).health, events: [], missed: 0 } };
+test("a refused press is shown without moving the button, and a push of the engine cannot take the reply of the next command", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   const refused: Reply = { Refused: { reason: "QueueFull" } };
   /** The test sets it before a click: the next command of the page, the press of the button, gets the refusal QueueFull and does not go to the engine. */
   let refuseNext = false;
@@ -414,16 +413,18 @@ test("a refused press is shown without moving the button, and a health push cann
       }
       server.send(message);
     });
+    /** The newest change that the engine pushed. */
+    let change: string | Buffer | undefined;
     server.onMessage((message) => {
       const reply: Reply = JSON.parse(String(message));
-      const pushed = typeof reply === "object" && ("Picture" in reply || "Changed" in reply || "Health" in reply);
-      if (!pushed) client.send(JSON.stringify(health)); // A subscription push between each Send and its ordered reply.
+      if (typeof reply === "object" && "Changed" in reply) change = message;
+      else if (!(typeof reply === "object" && "Picture" in reply) && change !== undefined) client.send(change); // A subscription push between each Send and its ordered reply.
       client.send(message);
     });
   });
 
   await openDesk(engine, page);
-  // Record started the cue stack, and the press on its button stopped it, with a health push before each reply.
+  // Record started the cue stack, and the press on its button stopped it, with a push before each reply.
   await recordBlueCue(page, rig);
 
   const before = await stack(page).boundingBox();

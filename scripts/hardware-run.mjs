@@ -109,7 +109,6 @@ function connect(address) {
       const message = JSON.parse(String(event.data));
       if (message.Picture) engine.picture = message.Picture;
       else if (message.Changed) update(engine.picture, message.Changed);
-      else if (message.Health) engine.picture.health = message.Health.health;
       else replies.shift()?.(message);
       changed();
     };
@@ -153,10 +152,16 @@ async function running(engine) {
 
 async function adapter(engine) {
   const universe = await running(engine);
-  const row = (picture) => picture.health.outputs.find((r) => r.output === 1);
-  const seen = await engine.until((picture) => (widget(row(picture)).answered ? "answered" : "wait"));
-  if (seen === "closed") stop("The engine is gone");
-  const answer = widget(row(engine.picture));
+  // The view Engine has what follows the handoff of an output, with what its device read.
+  const guard = engine.until(() => "wait");
+  let answer = widget(undefined);
+  while (!answer.answered) {
+    const reply = await Promise.race([engine.ask({ Engine: {} }), guard]);
+    if (reply === "closed" || reply === "Closed") stop("The engine is gone");
+    if (reply === "guard") break;
+    answer = widget(reply.Engine.parts.find(({ kind, number }) => kind === "output" && number === 1));
+    if (!answer.answered) await new Promise((next) => setTimeout(next, 500));
+  }
   if (!answer.answered) stop(`Output 1 runs, but the widget ${answer.text}`);
   console.log(adapterReport(universe, answer.text));
 }

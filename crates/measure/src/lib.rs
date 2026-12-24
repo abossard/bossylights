@@ -16,12 +16,21 @@ use core::time::Duration;
 
 /// The first bucket holds the times under 2^LOWEST ns: 128 ns.
 const LOWEST: u32 = 7;
-/// Buckets for each power of 2 are 2^SPLIT: 16, so a bucket is at most 1/16 (6.25%) wide.
+/// Buckets of [`Times`] for each power of 2 are 2^SPLIT: 16, so a bucket is at most 1/16
+/// (6.25%) wide.
 const SPLIT: u32 = 4;
+/// Buckets of [`Usual`] for each power of 2 are 2^USUAL_SPLIT: 8, so a bucket is at most 1/8
+/// (12.5%) wide.
+const USUAL_SPLIT: u32 = 3;
 /// Powers of 2 with buckets, from 2^LOWEST ns to 2^(LOWEST + POWERS) ns: about 68 s.
 const POWERS: u32 = 29;
-/// The first bucket, and 16 for each power of 2. The last holds everything later.
-const BUCKETS: usize = 1 + (POWERS as usize) * (1 << SPLIT);
+const BUCKETS: usize = buckets(SPLIT);
+const USUAL_BUCKETS: usize = buckets(USUAL_SPLIT);
+
+/// The first bucket, and 2^split for each power of 2. The last holds everything later.
+const fn buckets(split: u32) -> usize {
+    1 + (POWERS as usize) * (1 << split)
+}
 
 /// How many times fell into each log bucket, the time of the slowest, and their sum.
 ///
@@ -72,7 +81,7 @@ impl Times {
     /// Counts one `time`.
     pub fn count(&mut self, time: Duration) {
         let nanos = nanos(time);
-        if let Some(bucket) = self.buckets.get_mut(bucket(nanos)) {
+        if let Some(bucket) = self.buckets.get_mut(bucket(nanos, SPLIT)) {
             *bucket = bucket.wrapping_add(1);
         }
         self.count = self.count.wrapping_add(1);
@@ -143,38 +152,94 @@ impl Times {
     }
 }
 
+/// The middle of the times counted: what is usual for a part. An old time counts less with each
+/// [`Usual::HALVE`] new ones, so the middle follows what is usual now.
+#[derive(Clone, Debug)]
+pub struct Usual {
+    buckets: [u16; USUAL_BUCKETS],
+    count: u16,
+}
+
+impl Usual {
+    pub const NONE: Self = Self {
+        buckets: [0; USUAL_BUCKETS],
+        count: 0,
+    };
+
+    /// Fewer times say nothing about what is usual.
+    const LEAST: u16 = 5;
+    /// At this count each bucket keeps half of its times.
+    const HALVE: u16 = 1_200;
+
+    /// Counts one `time`.
+    pub fn count(&mut self, time: Duration) {
+        if let Some(bucket) = self.buckets.get_mut(bucket(nanos(time), USUAL_SPLIT)) {
+            *bucket += 1;
+            self.count += 1;
+        }
+        if self.count >= Self::HALVE {
+            self.count = 0;
+            for bucket in &mut self.buckets {
+                *bucket /= 2;
+                self.count += *bucket;
+            }
+        }
+    }
+
+    /// The upper edge of the bucket with the middle time: at most 12.5% over the true value, and
+    /// 128 ns or more. `None` before 5 times.
+    pub fn middle(&self) -> Option<Duration> {
+        if self.count < Self::LEAST {
+            return None;
+        }
+        let rank = self.count.div_ceil(2);
+        let mut seen = 0;
+        let middle = self.buckets.iter().position(|&count| {
+            seen += count;
+            seen >= rank
+        })?;
+        Some(edge(middle, USUAL_SPLIT))
+    }
+}
+
 fn nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
 }
 
-/// The bucket of `nanos`: the first for under 2^LOWEST ns, then 16 for each power of 2 by
-/// the 4 bits after its top bit. The last bucket holds everything later.
-fn bucket(nanos: u64) -> usize {
+/// The bucket of `nanos`: the first for under 2^LOWEST ns, then 2^split for each power of 2 by
+/// the bits after its top bit. The last bucket holds everything later.
+fn bucket(nanos: u64, split: u32) -> usize {
+    let last = buckets(split) - 1;
     if nanos < 1 << LOWEST {
         return 0;
     }
     let power = u64::BITS - 1 - nanos.leading_zeros();
-    let part = (nanos >> (power - SPLIT)) & ((1 << SPLIT) - 1);
-    let bucket = 1 + (u64::from(power - LOWEST) << SPLIT) + part;
-    usize::try_from(bucket).map_or(BUCKETS - 1, |bucket| bucket.min(BUCKETS - 1))
+    let part = (nanos >> (power - split)) & ((1 << split) - 1);
+    let bucket = 1 + (u64::from(power - LOWEST) << split) + part;
+    usize::try_from(bucket).map_or(last, |bucket| bucket.min(last))
 }
 
-/// The upper edge of `bucket`, never past `worst`. The last bucket holds everything later:
-/// `worst`.
-fn bound(bucket: usize, worst: Duration) -> Duration {
-    if bucket + 1 >= BUCKETS {
-        return worst;
-    }
+/// The upper edge of `bucket`.
+fn edge(bucket: usize, split: u32) -> Duration {
     let edge = match u32::try_from(bucket)
         .ok()
         .and_then(|bucket| bucket.checked_sub(1))
     {
         None => 1 << LOWEST,
         Some(below) => {
-            let power = LOWEST + (below >> SPLIT);
-            let part = below & ((1 << SPLIT) - 1);
-            u64::from((1 << SPLIT) + part + 1) << (power - SPLIT)
+            let power = LOWEST + (below >> split);
+            let part = below & ((1 << split) - 1);
+            u64::from((1 << split) + part + 1) << (power - split)
         }
     };
-    Duration::from_nanos(edge).min(worst)
+    Duration::from_nanos(edge)
+}
+
+/// The upper edge of `bucket` of [`Times`], never past `worst`. The last bucket holds everything
+/// later: `worst`.
+fn bound(bucket: usize, worst: Duration) -> Duration {
+    if bucket + 1 >= BUCKETS {
+        return worst;
+    }
+    edge(bucket, SPLIT).min(worst)
 }

@@ -45,25 +45,32 @@ impl Drop for Drain {
     }
 }
 
-async fn health_event(
-    watch: &mut common::Socket,
-    wanted: &Value,
-    events: &mut Vec<Value>,
-) -> Value {
-    use futures_util::StreamExt;
+/// The kind of a status of an output, for example "Running" or "Reconnecting".
+fn kind(status: &Value) -> String {
+    let named = status.as_object().and_then(|object| object.keys().next());
+    let name = status.as_str().or(named.map(String::as_str));
+    name.unwrap_or_default().into()
+}
 
+/// Reads the subscription of `watch` until output 1 has a status of the kind `wanted`.
+/// `statuses` gets each kind that is not the one before.
+async fn status_until(
+    watch: &mut common::Socket,
+    wanted: &str,
+    statuses: &mut Vec<String>,
+) -> Value {
     loop {
-        let message = watch.next().await.unwrap().unwrap();
-        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-        if let Some(rows) = reply["Health"]["events"].as_array() {
-            events.extend(
-                rows.iter()
-                    .filter(|e| e["output"] == 1)
-                    .map(|e| e["event"].clone()),
-            );
-            if events.contains(wanted) {
-                return reply;
-            }
+        let reply = common::message(watch).await;
+        let changed = reply.get("Changed").or_else(|| reply.get("Picture"));
+        let Some(status) = changed.map(|it| &it["state"]["outputs"][0]["status"]) else {
+            continue;
+        };
+        let now = kind(status);
+        if statuses.last() != Some(&now) {
+            statuses.push(now.clone());
+        }
+        if now == wanted {
+            return status.clone();
         }
     }
 }
@@ -149,15 +156,9 @@ async fn check_recovery(ever_sent: bool) {
     );
     wakes.run();
     tokio::task::block_in_place(|| retrying.recv()).unwrap();
-    let mut events = Vec::new();
-    let lost = json!("OutputLost");
-    let report = health_event(&mut watch, &lost, &mut events).await;
-    assert!(
-        report["Health"]["health"]["outputs"][0]["status"]["Reconnecting"]["failures"]
-            .as_u64()
-            .unwrap()
-            >= 1
-    );
+    let mut statuses = Vec::new();
+    let status = status_until(&mut watch, "Reconnecting", &mut statuses).await;
+    assert!(status["Reconnecting"]["failures"].as_u64().unwrap() >= 1);
 
     // This press reaches the front while the retry worker waits for the port.
     let press = json!({"SetChannel": {"channel": {"universe": 2, "address": 510}, "value": 73}});
@@ -171,13 +172,9 @@ async fn check_recovery(ever_sent: bool) {
             }
         }
     });
-    let recovered = json!({"Recovered": {"reason": "OutputAvailable"}});
-    let report = health_event(&mut watch, &recovered, &mut events).await;
-    assert_eq!(
-        report["Health"]["health"]["outputs"][0]["status"],
-        "Running"
-    );
-    assert_eq!(events.iter().filter(|event| **event == lost).count(), 1);
+    status_until(&mut watch, "Running", &mut statuses).await;
+    let lost = statuses.iter().filter(|each| *each == "Reconnecting");
+    assert_eq!(lost.count(), 1, "one loss: {statuses:?}");
     common::send(&mut writer, &json!("Stop")).await;
 }
 

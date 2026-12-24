@@ -120,6 +120,11 @@ impl SourceTag {
         Self::of(crate::PLAYS + entry.index())
     }
 
+    /// Whether it names the programmer: one of its values, or a raw hold.
+    pub(crate) fn is_programmer(self) -> bool {
+        self == Self::RAW || self.is_grab()
+    }
+
     /// Whether it names a grab: a value of the programmer.
     fn is_grab(self) -> bool {
         self.entry()

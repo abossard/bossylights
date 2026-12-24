@@ -62,6 +62,9 @@ pub trait Sink: Send {
     /// (A 186). The link calls it after it sends the beats of that read. A sink that reports
     /// no load keeps this body: nothing.
     fn decoded_load(&mut self, _decoded: Decoded) {}
+    /// Tells the reader of the records that the audio input brought sound up to the engine time
+    /// `until`. A sink with no such reader keeps this body: nothing.
+    fn sound(&mut self, _until: i64) {}
 }
 
 /// More than one input can give its beats to the same sink.
@@ -78,6 +81,11 @@ impl<S: Sink> Sink for Arc<Mutex<S>> {
     fn decoded_load(&mut self, decoded: Decoded) {
         let mut sink = self.lock().unwrap_or_else(PoisonError::into_inner);
         sink.decoded_load(decoded);
+    }
+
+    fn sound(&mut self, until: i64) {
+        let mut sink = self.lock().unwrap_or_else(PoisonError::into_inner);
+        sink.sound(until);
     }
 }
 

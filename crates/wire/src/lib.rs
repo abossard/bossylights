@@ -6,8 +6,8 @@
 //! | Client sends | Engine answers |
 //! |---|---|
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
-//! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
-//! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
+//! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
+//! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
@@ -16,6 +16,9 @@
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file` and `name`, and each file that it cannot load, with its `path` and `why` |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
+//! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
+//! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
+//! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
@@ -51,7 +54,7 @@ use core::net::SocketAddrV4;
 
 mod controller;
 mod controls;
-mod health;
+mod engine_view;
 mod library;
 mod load;
 mod lowering;
@@ -65,10 +68,7 @@ pub use controls::{
     Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, SpeedChannel,
     SpeedFader, Ties, Turn,
 };
-pub use health::{
-    Health, HealthEvent, LateReason, LatenessWindow, OutputHealth, OutputHealthEvent,
-    OutputHealthState, OutputMeasurement, OutputRow, PressWindow, RecoveredReason,
-};
+pub use engine_view::EngineView;
 pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
     ModeSize, NamedChannel, Why, function,
@@ -90,11 +90,12 @@ use engine_core::{
     RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
+use projection::Question;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 73;
+pub const API_VERSION: u16 = 74;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -190,6 +191,16 @@ pub enum Request {
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
+    /// What is not as usual in the engine (ENGINE-VIEW).
+    Engine(#[cfg_attr(feature = "ts", ts(inline))] Question),
+    /// Writes `text` as the own file of the rules of the view Engine, which counts at the next
+    /// question. `None` removes the file, so the default rules count.
+    EngineRules { text: Option<String> },
+    /// The desk window drew the changes that the engine sent at `at` ([`Reply::Changed`]).
+    Drew {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        at: u64,
+    },
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
@@ -422,20 +433,17 @@ pub enum Reply<'a> {
         /// The Record option of the programmer (A 126).
         #[cfg_attr(feature = "ts", ts(inline))]
         record_option: RecordOption,
-        health: Health<'a>,
         /// The work of the running parts of the engine.
         #[cfg_attr(feature = "ts", ts(inline))]
         load: Load,
     },
-    /// Current rows and the events since this subscriber's last health delivery.
-    Health {
-        health: Health<'a>,
-        events: &'a [OutputHealthEvent],
-        missed: u32,
-    },
     /// A new frame: the state, its bytes, and the channels and the lights whose held
     /// values changed since the last message.
     Changed {
+        /// The engine time at which the engine sent it, in ns since the engine started: `Drew`
+        /// gives it back.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        at: u64,
         state: State,
         project: Project,
         library: Library,
@@ -616,6 +624,8 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         link: LinkLoad,
     },
+    /// The answer to `Engine`.
+    Engine(#[cfg_attr(feature = "ts", ts(inline))] &'a EngineView),
     /// The answer to `Controls`: the fixture's own cell first, then its cells in order.
     Controls {
         fixture: u16,

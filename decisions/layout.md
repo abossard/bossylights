@@ -49,3 +49,4 @@ These decisions are for features that open items build or name. The standing rul
 - The options of a fixture stay in the view Patch, as A 224 says, and not at the right edge. (D3, UI-SYSTEM)
 - In a window narrower than 52rem the layout buttons have a row of their own, with 2 lines at most, and then they scroll. The rule of the bar was that it can be read and takes no room from the views (owner, 2026-12-15). (D3, UI-SYSTEM)
 - The app window opens at 1280 x 800. At 640 x 420, the size before, the bar took almost the whole window, and the layout Song showed no Play. (D3, 2026-12-24)
+- The view Engine keeps the CSS and the classes from its own package, so the numbers in `scripts/ui-baseline.json` rose by them only: UI-EXECUTE gives the view Engine its frame. (D3, ENGINE-VIEW)

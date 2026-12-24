@@ -8,7 +8,6 @@
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
 //! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
 //! | Load counts a press from the arrival of its bytes at the engine, and an edit from its admission | `arrival`, `Api::pressing` |
-//! | health goes to a subscriber at most once per 500 ms of engine time | `HealthPacing` |
 //! | at most 64 connections are open; the last place is kept for an app window | `PLACES`, `place`, `Place` |
 //! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
 //! | at a `Stop`, each WebSocket reply has its own 1 s wait, and close gets one try | `end`, `drain` |
@@ -40,14 +39,16 @@ mod controller;
 mod copies;
 mod deck_songs;
 mod end;
+mod engine_history;
+mod engine_view;
 mod found;
 mod fx_scripts;
 mod hashes;
-mod health;
 mod library;
 mod played;
 mod programmer;
 mod report_line;
+mod rules_file;
 pub mod show;
 mod song_facts;
 mod song_show;
@@ -68,13 +69,17 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, ORIGIN};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
-use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snapshot, TickStatus};
+use engine::{
+    Arrived, Begun, Engine, Hand, OutputWaits, ProjectView, Readings, Sender, Sends, Snapshot,
+    TickStatus,
+};
 use engine_core::health::HealthSample;
+use engine_core::record::PartKind;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, Definition,
     ExecuteControl, ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
@@ -87,6 +92,7 @@ use library::Shelf;
 use looks::{Looks, Plan};
 use measure::Summary;
 use programmer::Programmer;
+use projection::Question;
 use rig::Patch;
 use song_facts::SongFacts;
 use song_show::SongShow;
@@ -109,8 +115,8 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
-    LinkLoad, Load, OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure,
-    ScopeStacks, SongCues, SongStack,
+    LinkLoad, Load, OpenSong, OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
+    SongCues, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -158,6 +164,7 @@ pub async fn serve_on(
         song_data: None,
         copies: None,
         fx_scripts: FxFolders::default(),
+        engine_rules: None,
     };
     let sources = Sources::default();
     serve_with(listener, engine, sender, clock, sources, files, None).await
@@ -192,6 +199,9 @@ pub struct Files {
     /// The folder that keeps the copies of each show (`copies.rs`). `None`: no copies.
     pub copies: Option<PathBuf>,
     pub fx_scripts: FxFolders,
+    /// The own file of the rules of the view Engine. `None`: the desk has the default rules and
+    /// writes none.
+    pub engine_rules: Option<PathBuf>,
 }
 
 /// [`serve_on`], with the `sources` of the beats, with the folders of the song
@@ -242,6 +252,7 @@ pub async fn serve_waiting(
         song_data: None,
         copies: None,
         fx_scripts: FxFolders::default(),
+        engine_rules: None,
     };
     let sources = Sources::default();
     run(
@@ -282,6 +293,7 @@ where
         song_data,
         copies,
         fx_scripts,
+        engine_rules,
     } = files;
     let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
@@ -311,6 +323,8 @@ where
         Some(Ok(path)) if opened.saves() => played::read(path),
         Some(_) | None => None,
     };
+    let again = played.is_some();
+    let (questions, asked) = mpsc::unbounded_channel();
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
     if let Some(way) = engine.follows() {
@@ -346,11 +360,9 @@ where
         kept,
         keeper_stop.clone(),
     );
-    let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender, show_id);
     found.sources.follow(&first.looks);
     // A snapshot of a wake after every command queued so far: taken under `first`.
-    let requested_at = Instant::now();
     let (mut ticking, asks) = clock.map(|clock| clock.parts(&sources)).unzip();
     let fresh = match &mut ticking {
         Some(ticking) => ticking.fresh(&mut engine, &first.project),
@@ -360,16 +372,7 @@ where
         Ok(snapshot) => snapshot,
         Err(_) => return Err(failed_engine(engine, sender)),
     };
-    health.observe(|output, sample| snapshot.health_sample(output, sample));
-    let published = health.publish();
-    let picture = Picture::of(
-        snapshot.clone(),
-        requested_at,
-        &first,
-        &shelf,
-        &found,
-        published,
-    );
+    let picture = Picture::of(snapshot.clone(), &first, &shelf, &found);
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
@@ -377,11 +380,6 @@ where
         found,
         moments: taken,
         kept: VecDeque::from([first]),
-    };
-    let seen = Seen {
-        frame: picture.snapshot.frame(),
-        requested_at: picture.requested_at,
-        next_request: Instant::now(),
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
     let playing = tokio::spawn(played::keep(
@@ -416,6 +414,8 @@ where
         song_data,
         offer,
         place,
+        engine_view: questions,
+        readings: engine.readings(),
         trace,
         life,
         reply_wait,
@@ -429,15 +429,20 @@ where
         turns_waiting: watch::channel(0).0,
     });
     let keeper = tokio::spawn(keeper);
+    let engine_view = tokio::spawn(engine_view::run(
+        Arc::clone(&api),
+        engine.records(),
+        asked,
+        again,
+        engine_rules,
+    ));
     let (finish_reader, finished) = oneshot::channel();
     let reader = tokio::spawn(read(
         Reading {
             engine,
             front,
-            health,
             painted,
             api: Arc::clone(&api),
-            seen,
         },
         ticking,
         finished,
@@ -449,6 +454,7 @@ where
     let routes = Router::new()
         .route("/health", get(health_status))
         .route("/load", get(load_status))
+        .route("/engine/projection", get(engine_projection))
         .route("/controller", get(trace_controller))
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
@@ -478,6 +484,7 @@ where
     let _ = controller.await;
     let _ = facts.await;
     let _ = grids.await;
+    let _ = engine_view.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
@@ -564,6 +571,10 @@ struct Api {
     offer: played::Offer,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
+    /// What the connections tell the view Engine.
+    engine_view: mpsc::UnboundedSender<engine_view::Said>,
+    /// What each open device read about itself, for what follows the handoff of an output.
+    readings: Readings,
     /// The messages of the MIDI controller, for each trace that runs.
     trace: broadcast::Sender<Utf8Bytes>,
     life: watch::Sender<ServerLife>,
@@ -574,7 +585,7 @@ struct Api {
     connections: watch::Sender<()>,
     /// The connections that hold a place ([`PLACES`]).
     places: AtomicU16,
-    /// The newest frame and its output health, shared by every connection.
+    /// The newest frame, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
@@ -591,9 +602,6 @@ struct Api {
 struct Picture {
     show_id: u32,
     snapshot: Snapshot,
-    /// Host-clock lower bound on when the reader requested this snapshot.
-    requested_at: Instant,
-    health: health::View,
     finds: Finds,
     /// The load of the Playhead, as its snapshot summarises it once for each picture.
     playhead: Option<Summary>,
@@ -638,11 +646,9 @@ struct Picture {
 impl Picture {
     fn of(
         snapshot: Snapshot,
-        requested_at: Instant,
         moment: &Moment,
         shelf: &watch::Receiver<Arc<Shelf>>,
         found: &found::Found,
-        health: health::View,
     ) -> Self {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
@@ -658,8 +664,6 @@ impl Picture {
                 refused: snapshot.link_refused_load(),
             },
             snapshot,
-            requested_at,
-            health,
             finds,
             song_stacks,
             project,
@@ -834,18 +838,6 @@ impl Picture {
             link: self.link,
         }
     }
-
-    /// Each output's health row, with what follows its handoff: for its kind, over its
-    /// patched channels, both as they were at this snapshot.
-    fn health_rows(&self) -> Vec<OutputRow> {
-        self.health
-            .rows(|output| match self.project.output(output) {
-                Some(ProjectOutput::Kind { kind, universes }) => {
-                    (Some(kind), self.patch.patched_in(universes))
-                }
-                Some(ProjectOutput::Attached { .. }) | None => (None, None),
-            })
-    }
 }
 
 /// A revision covers every completed FIFO prefix from `sent` through `through`.
@@ -1002,22 +994,15 @@ struct Front {
 impl Front {
     /// `snapshot` with the project and the patch it was taken under. `None` when that
     /// moment is not known yet.
-    fn picture(
-        &mut self,
-        snapshot: &Snapshot,
-        requested_at: Instant,
-        health: health::View,
-    ) -> Option<Picture> {
+    fn picture(&mut self, snapshot: &Snapshot) -> Option<Picture> {
         self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
         self.found.sources.follow(&moment.looks);
         Some(Picture::of(
             snapshot.clone(),
-            requested_at,
             moment,
             &self.shelf,
             &self.found,
-            health,
         ))
     }
 
@@ -1033,25 +1018,13 @@ impl Front {
 pub(crate) struct Reading {
     engine: Engine,
     front: Front,
-    health: health::Reader,
     painted: watch::Sender<Arc<Picture>>,
     api: Arc<Api>,
-    seen: Seen,
-}
-
-/// The last frame the reader observed, and when it asked for the pictures.
-struct Seen {
-    frame: u64,
-    /// When the reader asked for the picture of `frame`.
-    requested_at: Instant,
-    /// When it asked for the next one.
-    next_request: Instant,
 }
 
 impl Reading {
-    /// Takes the newest picture and asks for the next one. Observes the health of each
-    /// frame once. Gives the project that the picture was taken under, `None` when that
-    /// moment is not known yet.
+    /// Takes the newest picture and asks for the next one. Gives the project that the picture
+    /// was taken under, `None` when that moment is not known yet.
     #[cfg_attr(
         not(debug_assertions),
         expect(
@@ -1060,7 +1033,7 @@ impl Reading {
         )
     )]
     pub(crate) fn take(&mut self) -> Option<Project> {
-        let snapshot = observe(&mut self.engine, &mut self.health, &mut self.seen);
+        let snapshot = self.engine.latest();
         self.front.receive();
         under(
             &mut self.front.kept,
@@ -1070,23 +1043,21 @@ impl Reading {
         .map(|moment| moment.project.at(snapshot))
     }
 
-    /// [`Reading::take`], then publishes the picture when its frame, its health or the
-    /// finds changed, as soon as the matching project is available.
+    /// [`Reading::take`], then publishes the picture when its frame or the finds changed, as
+    /// soon as the matching project is available.
     pub(crate) fn look(&mut self) {
         // After Stop this poll still wakes sockets if their drain loses the tick.
         if !self.api.running() {
             return;
         }
-        let snapshot = observe(&mut self.engine, &mut self.health, &mut self.seen);
-        let health = self.health.publish();
+        let snapshot = self.engine.latest();
         let changed = {
             let last = self.painted.borrow();
             snapshot.frame() != last.snapshot.frame()
-                || health.revision() != last.health.revision()
                 || Finds::of(&self.front.shelf, &self.front.found) != last.finds
         };
         if changed
-            && let Some(picture) = self.front.picture(snapshot, self.seen.requested_at, health)
+            && let Some(picture) = self.front.picture(snapshot)
             && self.api.running()
         {
             self.painted.send_replace(Arc::new(picture));
@@ -1094,27 +1065,7 @@ impl Reading {
     }
 }
 
-/// The newest picture of `engine`, which asks for the next one. Observes its health once
-/// for each new frame.
-fn observe<'e>(
-    engine: &'e mut Engine,
-    health: &mut health::Reader,
-    seen: &mut Seen,
-) -> &'e Snapshot {
-    let asked = Instant::now();
-    let snapshot = engine.latest();
-    // The front may need another poll to find this frame's project.
-    if snapshot.frame() != seen.frame {
-        // latest takes the previous request's snapshot and asks for the next.
-        seen.requested_at = std::mem::replace(&mut seen.next_request, asked);
-        health.observe(|output, sample| snapshot.health_sample(output, sample));
-        seen.frame = snapshot.frame();
-    }
-    snapshot
-}
-
-/// Poll twice a beat. Observe each frame once and publish the frame and health together
-/// as soon as the matching project is available. In virtual time, also run the engine
+/// Poll twice a beat. Publish each frame as soon as the matching project is available. In virtual time, also run the engine
 /// frames that the commands and the debug route ask for.
 async fn read(
     mut reading: Reading,
@@ -1258,7 +1209,42 @@ async fn health_status(State(api): State<Arc<Api>>) -> Response {
 
 async fn load_status(State(api): State<Arc<Api>>) -> Response {
     let now = Arc::clone(&api.pictures.borrow());
-    match load_report(&api, &now).filter(|_| api.running()) {
+    report(&api, load_report(&api, &now))
+}
+
+/// `GET /engine/projection?since=<ms>&at=<ms>`: the answer to `Engine`, for a test and for each
+/// other program.
+async fn engine_projection(State(api): State<Arc<Api>>, uri: Uri) -> Response {
+    let time = |key| query(&uri, key).map(str::parse).transpose();
+    let (Ok(since), Ok(at)) = (time("since="), time("at=")) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "since and at are each the as_of of an answer, in milliseconds",
+        )
+            .into_response();
+    };
+    let question = Question {
+        since,
+        at,
+        ..Question::default()
+    };
+    let answer = engine_view::ask(&api, question).await;
+    report(
+        &api,
+        answer.and_then(|answer| serde_json::to_string(&answer).ok()),
+    )
+}
+
+/// The value after `key` in the query of `uri`.
+fn query<'a>(uri: &'a Uri, key: &str) -> Option<&'a str> {
+    uri.query()?
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(key))
+}
+
+/// What a program reads of the engine, as JSON. `None` when the engine does not answer.
+fn report(api: &Api, report: Option<String>) -> Response {
+    match report.filter(|_| api.running()) {
         Some(report) => (
             StatusCode::OK,
             [
@@ -1549,19 +1535,9 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
         while let Next::Reply(reply, times) =
             waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription))
         {
-            if !deliver_times(&api, &mut socket, reply, times, &mut subscription).await {
+            if !deliver_times(&api, &mut socket, reply, times).await {
                 return; // this socket cannot finish its replies
             }
-        }
-        let health = subscription.as_mut().and_then(|sub| {
-            let now = Arc::clone(&pictures.borrow());
-            sub.health(&now)
-        });
-        if health.is_some() {
-            if !deliver(&api, &mut socket, health, &mut subscription).await {
-                return;
-            }
-            continue;
         }
         tokio::select! {
             () = async { let _ = stopped.wait_for(|life| life.ending()).await; } => {
@@ -1570,7 +1546,10 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
             }
             message = socket.recv() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    let arrived = arrival.last(&api.waits);
+                    let arrived = Arrived {
+                        at: arrival.last(&api.waits),
+                        from: Some(PartKind::Window),
+                    };
                     // only a full connection parses the text twice
                     let heard = if waiting.full() && stops(&text) { Heard::Stop } else { Heard::Text };
                     let slot = match on_message(waiting.full(), api.running(), heard) {
@@ -1607,8 +1586,11 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                 let now = Arc::clone(&pictures.borrow_and_update());
                 let show = *shown.borrow_and_update();
                 let files = Arc::clone(&named.borrow_and_update());
-                let changed = subscription.as_mut().and_then(|sub| sub.changed(now, show, files));
-                if !deliver(&api, &mut socket, changed, &mut subscription).await {
+                let at = api.waits.now();
+                let changed = subscription
+                    .as_mut()
+                    .and_then(|sub| sub.changed(at, now, show, files));
+                if !deliver(&api, &mut socket, changed).await {
                     return;
                 }
             }
@@ -1628,7 +1610,7 @@ async fn drain(
     loop {
         match waiting.next(|later| answer(api, later, &mut pictures, &mut subscription)) {
             Next::Reply(reply, times) => {
-                if !deliver_times(api, socket, reply, times, &mut subscription).await {
+                if !deliver_times(api, socket, reply, times).await {
                     return;
                 }
             }
@@ -1702,10 +1684,9 @@ async fn deliver_times(
     socket: &mut impl SocketWrite,
     reply: Option<String>,
     times: NonZeroU64,
-    subscription: &mut Option<Subscription>,
 ) -> bool {
     for _ in 0..times.get() {
-        if !deliver(api, socket, reply.clone(), subscription).await {
+        if !deliver(api, socket, reply.clone()).await {
             return false;
         }
     }
@@ -1713,31 +1694,19 @@ async fn deliver_times(
 }
 
 /// Sends `reply`, if any. `false` once a write fails or is cut.
-async fn deliver(
-    api: &Api,
-    socket: &mut impl SocketWrite,
-    reply: Option<String>,
-    subscription: &mut Option<Subscription>,
-) -> bool {
+async fn deliver(api: &Api, socket: &mut impl SocketWrite, reply: Option<String>) -> bool {
     if api.tick_failed() {
         return false;
     }
     let Some(reply) = reply else {
         return true;
     };
-    if !end::sent(
+    end::sent(
         socket.write(Message::text(reply)),
         &api.life,
         api.reply_wait,
     )
     .await
-    {
-        return false;
-    }
-    if let Some(sub) = subscription {
-        sub.sent();
-    }
-    true
 }
 
 /// The requests of one socket on its worker share a FIFO. A save following an edit
@@ -1756,6 +1725,9 @@ enum Job {
     AudioHash(String),
     /// The FX scripts of the script folders.
     FxScripts,
+    /// What is not as usual in the engine.
+    Engine(Question),
+    EngineRules(Option<String>),
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// The song at this place of the Song list opens.
@@ -1783,6 +1755,8 @@ impl Job {
             Self::Save(_) => true,
             Self::AudioHash(_)
             | Self::FxScripts
+            | Self::Engine(_)
+            | Self::EngineRules(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::PlaySong
@@ -1799,7 +1773,7 @@ impl Job {
 /// request delays the worker.
 struct Work {
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
     job: Job,
 }
 
@@ -1837,7 +1811,7 @@ fn stops(text: &str) -> bool {
 /// requests. `Stop` stops the engine at once.
 async fn take(
     api: &Arc<Api>,
-    (text, arrived): (&str, Duration),
+    (text, arrived): (&str, Arrived),
     jobs: &mpsc::UnboundedSender<Work>,
     hand: Hand,
     subscribed: Option<u32>,
@@ -1915,6 +1889,12 @@ async fn take(
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts, None),
+        Request::Engine(question) => enqueue(Job::Engine(question), None),
+        Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
+        Request::Drew { at } => {
+            engine_view::drew(api, Duration::from_nanos(at), arrived.at);
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
@@ -2009,6 +1989,12 @@ fn worker(
                             Job::Save(target) => said(api.begin_save(target, show_id).await),
                             Job::AudioHash(path) => said(audio_hash(Arc::clone(&api), path)),
                             Job::FxScripts => Box::pin(fx_scripts(Arc::clone(&api))),
+                            Job::Engine(question) => {
+                                Box::pin(engine_view(Arc::clone(&api), question))
+                            }
+                            Job::EngineRules(text) => {
+                                Box::pin(engine_rules(Arc::clone(&api), text))
+                            }
                             Job::AddFolder(path) => {
                                 said(add_folder(Arc::clone(&api), path, show_id))
                             }
@@ -2096,6 +2082,22 @@ async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
     }
 }
 
+/// The reply to `Engine`, from the thread "records".
+async fn engine_view(api: Arc<Api>, question: Question) -> Option<String> {
+    match engine_view::ask(&api, question).await {
+        Some(view) => json(&Reply::Engine(&view)),
+        None => json(&Reply::Failed),
+    }
+}
+
+async fn engine_rules(api: Arc<Api>, text: Option<String>) -> Option<String> {
+    if engine_view::write(&api, text).await {
+        json(&Reply::Accepted)
+    } else {
+        json(&Reply::Failed)
+    }
+}
+
 /// The reply to `FxScripts`: the folders are read and each script loads on the blocking pool
 /// ([`fx_scripts::read`]). A script must not leave its thread.
 async fn fx_scripts(api: Arc<Api>) -> Option<String> {
@@ -2127,7 +2129,7 @@ async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static>
 /// front, the show of the song before it ends, and the Playhead is at the start and holds
 /// (SONG-PLAY-RUN). Play then plays its show with the phases that its data gives now (SONG-SHOW).
 /// While PERFORM is on, the show starts now and follows the deck that has the song (SONG-FOLLOW).
-async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Duration) -> Reply<'static> {
+async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> Reply<'static> {
     let opened = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
@@ -2148,7 +2150,7 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Duration) ->
 async fn transport(
     api: Arc<Api>,
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
     press: impl FnOnce(&mut Sender) -> Result<(), Refusal>,
 ) -> Reply<'static> {
     let changed = api
@@ -2164,7 +2166,7 @@ async fn transport(
 
 /// The reply to `PlayAgain`: under the front, the cue stacks of the Offer start again (A 213).
 /// Refused with `NotACommand` while there is none.
-async fn play_again(api: Arc<Api>, show_id: u32, arrived: Duration) -> Reply<'static> {
+async fn play_again(api: Arc<Api>, show_id: u32, arrived: Arrived) -> Reply<'static> {
     let started = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             let offer = api.offer.now().ok_or(Refusal::NotACommand)?;
@@ -2436,11 +2438,11 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
     let mut sample = Box::new(HealthSample::new(Duration::ZERO, 0, Status::NotFound));
     let mut outputs = Vec::new();
     for (slot, row) in api.waits.read().into_iter().enumerate() {
-        let (Some(output), Some((generation, wait))) = (OutputNumber::from_slot(slot), row) else {
+        let (Some(output), Some(row)) = (OutputNumber::from_slot(slot), row) else {
             continue;
         };
         let current =
-            now.snapshot.health_sample(output, &mut sample) && sample.generation == generation;
+            now.snapshot.health_sample(output, &mut sample) && sample.generation == row.generation;
         outputs.push(OutputLoad {
             output,
             lateness: if current {
@@ -2453,7 +2455,8 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
             } else {
                 None
             },
-            wait,
+            wait: row.wait,
+            last_press: row.last_press,
         });
     }
     let load = now.load(api.hashes.made_load());
@@ -2698,7 +2701,7 @@ async fn send(
     command: Command,
     hand: Hand,
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
 ) -> Result<Reply<'static>, Refusal> {
     begin(api, (command, None), hand, show_id, arrived)
         .await
@@ -2716,7 +2719,7 @@ async fn begin(
     (command, step): (Command, Option<u32>),
     hand: Hand,
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
 ) -> Rest<Result<Reply<'static>, Refusal>> {
     let mut credit = None;
     let begun = if is_edit(&command) {
@@ -2783,7 +2786,7 @@ async fn press(
     command: Command,
     hand: Hand,
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
 ) -> Option<Result<(Begun, Option<u64>), Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
     let mut credit = match Press::of(&command).credit(api) {
@@ -2810,7 +2813,7 @@ async fn hold(
     api: &Api,
     values: &[(Target, Value)],
     show_id: u32,
-    arrived: Duration,
+    arrived: Arrived,
 ) -> Option<Result<Option<u64>, Refusal>> {
     let mut credit = match Press::Holds.credit(api) {
         Ok(credit) => credit,
@@ -3054,10 +3057,10 @@ impl Api {
         Some(changed)
     }
 
-    /// [`Api::changing`] for a press that arrived at `arrived`: Load counts it from there.
+    /// [`Api::changing`] for a press that `arrived`: Load counts it from there.
     async fn pressing<T>(
         &self,
-        arrived: Duration,
+        arrived: Arrived,
         show_id: Option<u32>,
         credit: &mut Option<OwnedSemaphorePermit>,
         press: impl FnOnce(&mut Sender) -> Result<T, Refusal>,
@@ -3282,10 +3285,8 @@ fn picture(
     open: Option<u32>,
     files: &show::Files,
 ) -> Option<String> {
-    let rows = now.health_rows();
     json(&Reply::Picture {
         state: now.snapshot.performance(),
-        health: health::health(&rows),
         project: now.project,
         library: now.finds.library,
         adapters: now.finds.adapters,
@@ -3343,85 +3344,12 @@ fn picture(
     })
 }
 
-/// Each subscriber tracks frame deltas and health deliveries independently.
+/// Each subscriber tracks its frame deltas.
 struct Subscription {
     /// The files that the client knows, of the show that it knows.
     files: Option<Arc<show::Files>>,
     last: Arc<Picture>,
     show: ShowFile,
-    revision: u64,
-    cursor: u64,
-    pacing: HealthPacing,
-}
-
-/// When a subscriber gets health (docs/engine.md, "at most once per 500 ms"). A
-/// message may finish sending long after the wake it pictures; a snapshot requested
-/// after the send gives an upper bound on the engine time of the send. The host clock
-/// only orders sends and snapshot requests.
-///
-/// | Pacing \ event | a message went out | a picture requested after that send | a picture: health changed, 500 ms of engine time since |
-/// |---|---|---|---|
-/// | `Sending` | `AwaitingSample(send time)` | same | same |
-/// | `AwaitingSample` | same | `Since(that picture's engine time)` | same |
-/// | `Since` | same | same | send health, `Sending` |
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HealthPacing {
-    Sending,
-    AwaitingSample(Instant),
-    Since(Duration),
-}
-
-#[derive(Clone, Copy, Debug)]
-enum PacingEvent {
-    /// Any message went out to the subscriber at `at` on the host clock.
-    Sent { at: Instant },
-    /// A new picture: when its snapshot was requested, its engine time, and whether its
-    /// health differs from the last health this subscriber got.
-    Picture {
-        requested_at: Instant,
-        now: Duration,
-        changed: Changed,
-    },
-}
-
-/// Whether a picture's health differs from the last one a subscriber got.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Changed {
-    Yes,
-    No,
-}
-
-/// Send the health now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SendHealth;
-
-impl HealthPacing {
-    /// The table above, as one calculation.
-    fn next(self, event: PacingEvent) -> (Self, Option<SendHealth>) {
-        const MOST_OFTEN: Duration = Duration::from_millis(500);
-        match (self, event) {
-            (Self::Sending, PacingEvent::Sent { at }) => (Self::AwaitingSample(at), None),
-            (
-                Self::AwaitingSample(sent),
-                PacingEvent::Picture {
-                    requested_at, now, ..
-                },
-            ) if requested_at > sent => (Self::Since(now), None),
-            (
-                Self::Since(sent),
-                PacingEvent::Picture {
-                    now,
-                    changed: Changed::Yes,
-                    ..
-                },
-            ) if now.saturating_sub(sent) >= MOST_OFTEN => (Self::Sending, Some(SendHealth)),
-            (Self::AwaitingSample(_) | Self::Since(_), PacingEvent::Sent { .. })
-            | (
-                Self::Sending | Self::AwaitingSample(_) | Self::Since(_),
-                PacingEvent::Picture { .. },
-            ) => (self, None),
-        }
-    }
 }
 
 impl Subscription {
@@ -3429,44 +3357,14 @@ impl Subscription {
         Self {
             files: Some(files).filter(|files| files.show_id == picture.show_id),
             show,
-            revision: picture.health.revision(),
-            cursor: picture.health.end(),
             last: picture,
-            pacing: HealthPacing::Sending,
         }
     }
 
-    fn sent(&mut self) {
-        self.pacing = self.pacing.next(PacingEvent::Sent { at: Instant::now() }).0;
-    }
-
-    fn health(&mut self, picture: &Picture) -> Option<String> {
-        let view = &picture.health;
-        let changed = if self.revision == view.revision() {
-            Changed::No
-        } else {
-            Changed::Yes
-        };
-        let (pacing, send) = self.pacing.next(PacingEvent::Picture {
-            requested_at: picture.requested_at,
-            now: picture.snapshot.now(),
-            changed,
-        });
-        self.pacing = pacing;
-        send?;
-        let (events, missed) = view.events_since(self.cursor);
-        self.cursor = view.end();
-        self.revision = view.revision();
-        let rows = picture.health_rows();
-        json(&Reply::Health {
-            health: health::health(&rows),
-            events: &events,
-            missed,
-        })
-    }
-
+    /// What changed since the last message, for a message that goes out `at` this engine time.
     fn changed(
         &mut self,
+        at: Duration,
         now: Arc<Picture>,
         show: ShowFile,
         files: Arc<show::Files>,
@@ -3485,12 +3383,13 @@ impl Subscription {
         {
             return None;
         }
-        changed(&last, &self.last, show, new.then_some(&files))
+        changed(at, &last, &self.last, show, new.then_some(&files))
     }
 }
 
 /// The channels and lights that differ from this connection's last frame.
 fn changed(
+    at: Duration,
     last: &Picture,
     now: &Picture,
     show: ShowFile,
@@ -3542,6 +3441,7 @@ fn changed(
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     json(&Reply::Changed {
+        at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
         state: now.snapshot.performance(),
         project: now.project,
         library: now.finds.library,

@@ -330,11 +330,6 @@ impl Output {
         Self { due, ..self }
     }
 
-    /// Whether `latency` met this output's press target.
-    pub fn press_met(self, latency: Duration) -> bool {
-        crate::health::press_is_under_target(latency, self.rate)
-    }
-
     /// Copies the device state and counters into a health sample.
     pub fn record_health(self, sample: &mut crate::health::HealthSample) {
         sample.status = self.status;

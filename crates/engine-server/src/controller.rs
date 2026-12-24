@@ -13,7 +13,8 @@
 use crate::programmer::{self, Change, Programmer};
 use crate::{Api, Picture, ServerLife, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
-use engine::Hand;
+use engine::{Arrived, Hand};
+use engine_core::record::PartKind;
 use engine_core::{
     CellControl, Command, ExecuteControl, GridCell, LONG_PRESS, Level, Mapping, MappingAction,
     PageSize, Play, PlayState, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout,
@@ -425,6 +426,14 @@ struct Held {
     latched: bool,
 }
 
+/// A press on the controller, which arrived at the engine at `at`.
+fn by_controller(at: Duration) -> Arrived {
+    Arrived {
+        at,
+        from: Some(PartKind::Controller),
+    }
+}
+
 /// A level that the controller sets.
 #[derive(Clone, Copy)]
 struct Set {
@@ -554,7 +563,9 @@ impl Plugged {
     ) {
         trace.gave(at, command, None);
         let (api, hand) = (Arc::clone(api), self.hand);
-        tokio::spawn(async move { send(&api, command, hand, show_id, arrived).await });
+        tokio::spawn(
+            async move { send(&api, command, hand, show_id, by_controller(arrived)).await },
+        );
     }
 
     /// Whether the controller uses the control `at` for itself now.
@@ -842,7 +853,7 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
-        let pressed = press(api, command, self.hand, show_id, arrived).await;
+        let pressed = press(api, command, self.hand, show_id, by_controller(arrived)).await;
         let sent = pressed.and_then(|pressed| pressed.ok()?.1);
         trace.gave(at, command, sent);
         trace.look(&api.pictures.borrow());
@@ -859,7 +870,9 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
-        let sent = hold(api, values, show_id, arrived).await?.ok()?;
+        let sent = hold(api, values, show_id, by_controller(arrived))
+            .await?
+            .ok()?;
         for &(target, value) in values {
             trace.gave(at, Command::SetProperty { target, value }, sent);
         }

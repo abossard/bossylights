@@ -1444,6 +1444,29 @@ impl Clock {
         }
     }
 
+    /// How far `beat` is from the nearest beat of the grid, before the clock follows it, in ns:
+    /// above 0 when it comes late. `None` for a source that is not selected, for a tempo with no
+    /// beat, and for a beat more than 1/4 beat off: the sound can have one between 2 beats, and
+    /// the clock does not follow it.
+    pub fn off(&self, beat: &SourceBeat) -> Option<i32> {
+        if beat.source != self.selected || !matches!(beat.mark, Mark::Beat { .. }) {
+            return None;
+        }
+        let Tempo { beats, .. } = self.origin.tempo;
+        let (_, before) = self.origin.nearest(self.time_of(beat));
+        let near = 4 * before.abs() <= self.origin.tempo.beat();
+        near.then(|| i32::try_from(-before / (i128::from(ONE) * i128::from(beats))).ok())?
+    }
+
+    /// The time at which `beat` counts for the grid: the grid of Audio is `offset` later than
+    /// rule E gives it.
+    fn time_of(&self, beat: &SourceBeat) -> i64 {
+        match beat.source {
+            TempoSource::Audio => beat.time.saturating_add(self.offset.nanos()),
+            TempoSource::Number | TempoSource::VirtualDJ => beat.time,
+        }
+    }
+
     /// Whether the selected source is not Number and sends no beat (BEAT-MARKS): none since
     /// the operator selected it, or none in the last 2 s.
     fn no_beat(&self) -> bool {
@@ -1487,8 +1510,7 @@ impl Clock {
     fn heard(self, beat: SourceBeat) -> Self {
         let unit = beat.tempo.map(|tempo| self.bpm_range.of(tempo));
         let (heard, tempo) = self.heard.gap(beat.time, unit);
-        // The grid is `offset` later than rule E gives it: the beat counts that much later.
-        let time = beat.time.saturating_add(self.offset.nanos());
+        let time = self.time_of(&beat);
         let (nearest, off) = self.origin.nearest(time);
         let (heard, moved) = heard.moved(off, self.origin.tempo.beat());
         let tempo = tempo.unwrap_or(self.origin.tempo);

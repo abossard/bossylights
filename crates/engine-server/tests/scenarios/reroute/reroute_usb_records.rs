@@ -1,9 +1,10 @@
-//! A health reader that samples before the reroute and after the same USB port returns.
+//! A reader of the records across a reroute, until the same USB port returns.
 
 use crate::output_common as usb;
 
-use engine::{Begun, Engine, Event, Wakes};
-use engine_core::health::{HealthEvent, HealthSample, RecoveredReason, status_events};
+use engine::{Begun, Engine, Event, Records, Wakes};
+use engine_core::health::HealthSample;
+use engine_core::record::{Condition, Part, What};
 use engine_core::{
     Adapter, ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Status,
     Universes,
@@ -19,13 +20,29 @@ fn output() -> OutputNumber {
     OutputNumber::try_from(1).unwrap()
 }
 
-fn health_until(
+/// Each state of the output in the records that are new. A test takes them often, so the
+/// ring loses none.
+fn take(records: &mut Records, states: &mut Vec<Condition>) {
+    let lost = records.take(|record| {
+        if let What::State { part, state } = record.what
+            && part == Part::output(output())
+        {
+            states.push(state);
+        }
+    });
+    assert_eq!(lost, 0, "the ring lost records");
+}
+
+fn status_until(
     engine: &mut Engine,
+    records: &mut Records,
+    states: &mut Vec<Condition>,
     wakes: &Wakes,
     at: Duration,
     ready: impl Fn(Status) -> bool,
 ) -> HealthSample {
     loop {
+        take(records, states);
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
         if engine.latest().health_sample(output(), &mut sample) && ready(sample.status) {
             return sample;
@@ -54,7 +71,7 @@ fn frame_with(wakes: &mut Wakes, mut at: Duration, expected: Outcome) -> Duratio
 
 // proves: f-health
 #[test]
-fn health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage() {
+fn the_records_tell_the_loss_and_the_return_of_a_usb_output_across_a_reroute() {
     let (find, mut fake) = usb::Fake::new(true);
     let mut find = Some(find);
     let (mut engine, mut sender, mut wakes) = Engine::start_stepped(
@@ -66,6 +83,8 @@ fn health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage() {
         }),
     )
     .unwrap();
+    let mut records = engine.records().expect("the first call gets the ring");
+    let mut states = Vec::new();
     wakes.hold().unwrap();
     let set = |first| Command::SetOutput {
         output: output(),
@@ -90,16 +109,26 @@ fn health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage() {
     let mut port = fake.next_end();
     let at = wakes.wake().unwrap();
     assert_eq!(usb::read_message(&mut port)[5], 11);
-    health_until(&mut engine, &wakes, at, |status| {
-        status == Status::Connecting
-    });
+    status_until(
+        &mut engine,
+        &mut records,
+        &mut states,
+        &wakes,
+        at,
+        |status| status == Status::Connecting,
+    );
 
     fake.plugged().store(false, Ordering::Release);
     drop(port);
     let at = frame_with(&mut wakes, at, Outcome::Failed);
-    let before = health_until(&mut engine, &wakes, at, |status| {
-        matches!(status, Status::Reconnecting { .. })
-    });
+    status_until(
+        &mut engine,
+        &mut records,
+        &mut states,
+        &wakes,
+        at,
+        |status| matches!(status, Status::Reconnecting { .. }),
+    );
     // Finish the outstanding reader request on the old route. All the wakes until
     // the port is writing again happen before the reader can ask for another sample.
     let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
@@ -114,15 +143,17 @@ fn health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage() {
         at = frame_with(&mut wakes, at, Outcome::Accepted);
         assert_eq!(usb::read_message(&mut port)[5], 91);
     }
-    let after = health_until(&mut engine, &wakes, at, |status| status == Status::Running);
-    assert_eq!(
-        status_events(Some(&before), Some(&after)),
-        [
-            Some(HealthEvent::Recovered(RecoveredReason::OutputAvailable)),
-            None
-        ],
-        "same adapter returned on the wire across generation {} -> {}",
-        before.generation,
-        after.generation,
+    status_until(
+        &mut engine,
+        &mut records,
+        &mut states,
+        &wakes,
+        at,
+        |status| status == Status::Running,
     );
+    take(&mut records, &mut states);
+    let lost = states.iter().position(|state| *state == Condition::Lost);
+    let lost = lost.unwrap_or_else(|| panic!("no loss in {states:?}"));
+    assert_eq!(states.last(), Some(&Condition::Ok), "{states:?}");
+    assert!(lost < states.len() - 1, "{states:?}");
 }

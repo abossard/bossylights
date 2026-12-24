@@ -21,4 +21,8 @@ impl Sink for Way {
     fn decoded_load(&mut self, decoded: Decoded) {
         self.0.read_load(decoded);
     }
+
+    fn sound(&mut self, until: i64) {
+        self.0.sound(until);
+    }
 }

@@ -867,6 +867,11 @@ impl Offers<'_> {
         &self.channels.value
     }
 
+    /// Who has each channel after the offers so far.
+    pub fn sources(&self) -> &[SourceTag; CHANNELS] {
+        self.channels.sources()
+    }
+
     /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
         self.offer(PLAYS + entry.index(), at, word, (fade, None));

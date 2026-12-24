@@ -337,8 +337,10 @@ fn hear<D: Devices>(input: &Input, devices: &D, mut sink: impl Sink) {
                 // The callback writes the samples before their stamp, so they are all there.
                 let _ = open.samples.pop_entire_slice(&mut samples);
                 let begun = Instant::now();
-                capture.push(at.saturating_add(ahead), &samples, &mut beats);
+                let at = at.saturating_add(ahead);
+                capture.push(at, &samples, &mut beats);
                 input.worked(begun.elapsed());
+                sink.sound(at);
                 for beat in beats.drain(..) {
                     sink.send(beat);
                 }

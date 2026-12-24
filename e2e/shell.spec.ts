@@ -358,7 +358,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   }
 });
 
-test("the engine the shell starts reads the fixtures and the FX scripts shipped with the app and the MIDI profiles and the FX scripts of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI", "@HUE-SCRIPTS-RUN"] }, async () => {
+test("the engine the shell starts reads the fixtures and the FX scripts shipped with the app and the MIDI profiles and the FX scripts of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI", "@HUE-SCRIPTS-RUN", "@ENGINE-VIEW", "@ENGINE-PROJECTION"] }, async () => {
   const udp = createSocket("udp4");
   udp.on("message", packet);
   let bytes: number[] = [];
@@ -387,6 +387,8 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
   [firstKey.address, lastKey.address] = [lastKey.address, firstKey.address];
   for (const file of ["changed.json", "copy.json"]) await writeFile(join(profiles, file), JSON.stringify(profile));
   await writeFile(join(profiles, "other.json"), JSON.stringify({ ...profile, name: "Another controller" }));
+  // The operator has his own file of rules for the view Engine. Its only line is wrong.
+  await writeFile(join(data, "engine-rules.txt"), 'rule Broken at nothing when state is lost says "x"\n');
   const patched = async () =>
     (await query(ADDRESS)).patch.filter(({ name }) => name === "Wash").map(({ name, universe, address }) => ({ name, universe, address }));
   try {
@@ -404,6 +406,8 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     expect(added).toHaveProperty("FxScripts.scripts.length", 71);
     expect(added).toHaveProperty("FxScripts.failures", []);
     expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own) } });
+    const projection = await fetch(`http://${ADDRESS}/engine/projection`);
+    expect(await projection.json(), "the app gives the engine the own file of rules").toMatchObject({ errors: [{ line: 1 }] });
     // No show-location yet: the engine keeps Show.bossylights beside it (docs/history/process/plans/398-slice-3.md, row B1).
     expect((await query(ADDRESS)).show).toBe("Kept");
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };

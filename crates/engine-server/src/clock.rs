@@ -41,6 +41,10 @@
 //! that they hold, and each tempo of a song, goes to the clock as the beats above do
 //! ([`beat_input::Replay`]). In virtual time no code opens a socket.
 //!
+//! `POST /test/late` runs no engine frame either. Its body is a time in milliseconds: from now on
+//! each engine frame, of an advance or of a command, comes so much later than the engine asked
+//! for, as on a computer that is busy. 0 ends it.
+//!
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
 //! link and drops no frame ([`outputs::open_virtual`]). The reply of an advance is JSON:
@@ -67,7 +71,7 @@ pub(crate) use off::{Asks, Ticking, answer, asked, routes};
 
 #[cfg(debug_assertions)]
 mod on {
-    use crate::{Api, Reading, Sources};
+    use crate::{Api, Reading, Sources, query};
     use axum::Router;
     use axum::body::Bytes;
     use axum::extract::{DefaultBodyLimit, State};
@@ -120,6 +124,7 @@ mod on {
                     input: sources.input.clone(),
                     device: None,
                     replay: Replay::of(&sources.virtualdj),
+                    late: Duration::ZERO,
                     asks: asked,
                     got: Vec::new(),
                 },
@@ -149,6 +154,8 @@ mod on {
         /// The bytes of an OS2L connection, and the engine time in nanoseconds at which
         /// they arrive: they wait for their frame.
         Os2l(i64, Bytes, oneshot::Sender<()>),
+        /// Each engine frame comes so much later than the engine asked for.
+        Late(Duration, oneshot::Sender<()>),
     }
 
     /// What an advance ran.
@@ -227,6 +234,16 @@ mod on {
                 .map_err(|_| io::Error::other("the engine stopped"))
         }
 
+        async fn late(&self, by: Duration) -> io::Result<()> {
+            let (done, taken) = oneshot::channel();
+            self.0
+                .send(Ask::Late(by, done))
+                .map_err(|_| io::Error::other("the engine stopped"))?;
+            taken
+                .await
+                .map_err(|_| io::Error::other("the engine stopped"))
+        }
+
         async fn beats(&self, beats: Vec<SourceBeat>) -> io::Result<()> {
             let (done, taken) = oneshot::channel();
             self.0
@@ -253,6 +270,8 @@ mod on {
         device: Option<Text>,
         /// The bytes of the OS2L connections that wait, and the beats that they give.
         replay: Replay,
+        /// How much later than the engine asks for its frames come.
+        late: Duration,
         asks: mpsc::UnboundedReceiver<Ask>,
         /// The frames of each output and device since the last advance answered, in the
         /// order of their first frame.
@@ -273,12 +292,19 @@ mod on {
             Ok(engine.latest())
         }
 
-        /// Lets 1 engine frame through, at the time the engine asked for, after the clock
+        /// The time of the next engine frame.
+        fn next_at(&self) -> io::Result<Duration> {
+            Ok(self.wakes.next_at()?.saturating_add(self.late))
+        }
+
+        /// Lets 1 engine frame through, at [`Ticking::next_at`], after the clock
         /// got each waiting beat up to that time. Returns once each output wrote each frame
         /// that it got. `project` gives the project of the snapshot of this engine frame:
         /// it names the device of each frame.
         fn frame(&mut self, project: impl FnOnce() -> Option<Project>) -> io::Result<()> {
-            self.give(self.wakes.next_at()?);
+            let at = self.next_at()?;
+            self.give(at);
+            self.wakes.set_time(at);
             self.wakes.wake()?;
             self.wakes.written()?;
             let project = project();
@@ -337,7 +363,9 @@ mod on {
                 self.device = None;
                 self.hearing.stop();
             }
-            self.hearing.hear(at, &mut self.waiting);
+            if let Some(until) = self.hearing.hear(at, &mut self.waiting) {
+                self.beats.sound(until);
+            }
             self.input
                 .heard(self.device.is_some() && self.hearing.sounds(at));
             let mut full = false;
@@ -376,7 +404,7 @@ mod on {
         async fn advance(&mut self, span: Duration, reading: &mut Reading) -> io::Result<Advanced> {
             let end = self.wakes.now().saturating_add(span);
             let mut frames = 0;
-            while self.wakes.next_at()? <= end {
+            while self.next_at()? <= end {
                 self.frame(|| reading.take())?;
                 frames += 1;
                 // The other tasks of the server run between 2 engine frames.
@@ -431,6 +459,10 @@ mod on {
                 ticking.replay.give(time, &bytes);
                 let _ = done.send(());
             }
+            Ask::Late(by, done) => {
+                ticking.late = by;
+                let _ = done.send(());
+            }
         }
     }
 
@@ -441,6 +473,7 @@ mod on {
                 .route("/test/advance", post(advance))
                 .route("/test/beats", post(beats))
                 .route("/test/inputs", post(inputs))
+                .route("/test/late", post(late))
                 .route("/test/os2l", post(os2l))
                 .route(
                     "/test/samples",
@@ -527,6 +560,24 @@ mod on {
         }
     }
 
+    /// `POST /test/late`: the body is a time in milliseconds, as the top of this file says.
+    async fn late(State(api): State<Arc<Api>>, body: String) -> Response {
+        let Some(asks) = &api.clock else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Ok(by) = body.trim().parse::<u64>() else {
+            return (
+                StatusCode::BAD_REQUEST,
+                "the body is a time in milliseconds",
+            )
+                .into_response();
+        };
+        match asks.late(Duration::from_millis(by)).await {
+            Ok(()) => StatusCode::OK.into_response(),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        }
+    }
+
     /// `POST /test/samples?time=<ms>`: the body is the samples, as the top of this file says.
     async fn samples(State(api): State<Arc<Api>>, uri: Uri, body: Bytes) -> Response {
         let Some(asks) = &api.clock else {
@@ -563,13 +614,6 @@ mod on {
             Ok(()) => StatusCode::OK.into_response(),
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
         }
-    }
-
-    /// The value after `key` in the query.
-    fn query<'a>(uri: &'a Uri, key: &str) -> Option<&'a str> {
-        uri.query()?
-            .split('&')
-            .find_map(|pair| pair.strip_prefix(key))
     }
 
     /// An engine time in nanoseconds: `time` of the query, in milliseconds.

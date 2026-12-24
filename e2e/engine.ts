@@ -37,14 +37,15 @@ export type Clock = {
    * after them comes from a press or a close during the span, after the reply of the engine: the next advance gives it its engine time.
    * The browser clock runs by the span in one step, after the engine frames of the full span: a test that needs a timer of the UI
    * to fire before an engine frame inside the span splits the advance at the time of the timer.
+   * With `gone`, the advance goes on without the frames of that device, which the test unplugged: its name as the error of an advance gives it, for example "DMX USB Pro 1, not plugged".
    * With the real-time clock it waits `ms` milliseconds.
    */
-  advance: (ms: number) => Promise<void>;
+  advance: (ms: number, gone?: string) => Promise<void>;
   /**
    * The time of the last engine frame, in the time of the frames (`timeOf` of `checks.ts`). In virtual time it is the engine time, and
-   * each frame until then is in the frame log with its engine time. With the real-time clock it is the time now since 1970.
+   * each frame until then is in the frame log with its engine time. With the real-time clock it is the time now since 1970. `gone` is as in `advance`.
    */
-  now: () => Promise<number>;
+  now: (gone?: string) => Promise<number>;
 };
 
 /** The patch and the outputs of the engine of a test at each mark, for the checks over time (`checks.ts`). */
@@ -116,7 +117,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   /** For each device: how many of its frames have their engine time, or came from another engine. */
   const timed = new Map(before);
   const counted = frameCounter(log);
-  const run = async (ms: number) => {
+  const run = async (ms: number, gone?: string) => {
     const reply = await waited("answer", () => fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) }));
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
     const { now, outputs }: Advanced = await reply.json();
@@ -129,6 +130,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
       const to = sent.get(device.name) ?? { plugged: device.plugged, outputs: [], times: [] };
       sent.set(device.name, { plugged: device.plugged, outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });
     }
+    if (gone !== undefined) sent.delete(gone);
     /**
      * Each device with fewer new frames in the frame log than the engine sent to it. A device gets the frames of the engine in order. A new frame
      * after these is the frame of a press or a close that came after the reply: the next part gives it its engine time.
@@ -155,11 +157,11 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     return now;
   };
   return {
-    advance: async (ms) => {
-      await run(ms);
+    advance: async (ms, gone) => {
+      await run(ms, gone);
     },
     // An advance of 0 ms runs no engine frame. It gives the frames since the last advance, and the engine time.
-    now: () => run(0),
+    now: (gone) => run(0, gone),
   };
 }
 
@@ -234,12 +236,13 @@ function endedDark(log: string, devices: string[]): boolean {
 /**
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
+ * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
@@ -271,13 +274,14 @@ export const test = base.extend<
     os2lName: string;
     show: string;
     songData: string | undefined;
+    engineRules: string | undefined;
     engine: string;
     openShow: (show: string) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
     midi: Midi;
-    own: { address: string; startAgain: (midiProfiles?: string) => Promise<void> };
+    own: { address: string; end: () => Promise<void>; startAgain: (midiProfiles?: string) => Promise<void> };
     frames: Frames;
     clock: Clock;
     recording: Recorder;
@@ -353,13 +357,16 @@ export const test = base.extend<
   },
   /** The folder that the engine of the test reads the song data below (`--song-data`, SONG-DATA). By default it has none. */
   songData: async ({}, use) => use(undefined),
-  /** This test's engine. After the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData }, use) => {
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData });
+  /** The own file of the rules of the view Engine. By default the engine has none. */
+  engineRules: async ({}, use) => use(undefined),
+  /** This test's engine. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules });
     let running = await launch();
     const { address } = running;
     await use({
       address,
+      end: () => running.stop(),
       startAgain: async (midiProfiles) => {
         await running.ended;
         running = await launch(address, midiProfiles);

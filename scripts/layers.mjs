@@ -24,13 +24,13 @@ export const CRATES = {
   rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
-  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "measure", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
+  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe of a release build: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "output-orders": { kind: "action", deps: [] }, // tests: every order of events from a press to the frame that a device takes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
-  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "fx-script", "looks", "measure", "midi", "outputs", "rig", "rt-thread", "show-file", "song-data", "song-fingerprint", "wire"] }, // reads the fixture folder, loads the FX scripts of the script folders, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
+  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "fx-script", "looks", "measure", "midi", "outputs", "projection", "rig", "rt-thread", "show-file", "song-data", "song-fingerprint", "wire"] }, // reads the fixture folder, loads the FX scripts of the script folders, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
   "song-data": { kind: "action", deps: ["serde", "serde_json"] }, // reads the analysis and the corrections of a song that another program made, and writes nothing
   "beat-input": { kind: "action", deps: ["audio", "cpal", "engine-core", "measure", "os2l", "rtrb", "rubato"] }, // the samples of a sound, or of the input device that the operator chose, through the audio analysis, each kick event a beat of the source Audio for the clock; the OS2L bytes of VirtualDJ, beats of the source VirtualDJ, from a TCP port with a Bonjour announcement. In virtual time it reads no device and no socket, and its only clock times the decoder for its load
   midi: { kind: "action", deps: ["core-foundation", "coremidi", "engine-core", "serde", "serde_json"] }, // the MIDI controllers: a profile as data, the bytes of a port to presses, the states of the desk to LEDs. Opens a port of the system only with the flag of the engine
@@ -41,6 +41,7 @@ export const CRATES = {
   "fx-2d": { kind: "calc", deps: ["matrix-preview"] }, // the frame of a script on the cells of a group: turn, mirror, beat effect of the fork
   "fx-move": { kind: "core", deps: [] }, // the pan and tilt offset of each head of a movement FX: no heap, a fixed amount of work
   os2l: { kind: "core", deps: [] }, // VirtualDJ over OS2L: bytes of one connection in, beats and the tempo of the song out. No socket, no time
+  projection: { kind: "calc", deps: ["engine-core", "measure", "serde", "ts-rs"] }, // the records of the engine, the rules and the graph of the show give the incidents of the view Engine. No clock, no thread, no file. ts-rs: optional, feature `ts`, as in engine-core
   measure: { kind: "calc", deps: ["serde", "ts-rs"] }, // the counts of times in log buckets and their summary: count, mean, median, p95, p99, worst. No heap, no clock, no thread. serde and ts-rs: optional, serde and feature `ts`, only a crate that sends a Summary turns them on
   "song-fingerprint": { kind: "core", deps: ["sha2"] }, // the audio hash: the bytes of an MP3 file in, the SHA-256 of its audio frames out. No file, no heap; not on the tick thread
 };
@@ -83,6 +84,10 @@ export const UI_FILES = {
   "mapping.ts": "calc", // the names of the mappings of the MIDI controller
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "Why.tsx": "view",
+  "incidents.ts": "calc", // the words of the view Engine: what an incident is, and what came from it
+  "enginePicture.ts": "calc", // where each part of the picture of the view Engine stands, and what a fault marks
+  "EngineView.tsx": "view",
+  "EngineTimeline.tsx": "view",
   "stay.ts": "view", // what the desk keeps in the window for its next load after a fault
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)
   "connection.test.mjs": "test",

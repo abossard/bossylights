@@ -945,6 +945,21 @@ impl Patch {
         })
     }
 
+    /// The property of a light that each channel shows, counted from 0 over the whole space, up to
+    /// the last one that shows any.
+    pub fn properties(&self) -> Vec<Option<Property>> {
+        let mut properties = Vec::new();
+        let lights = self.fixtures.iter().flat_map(|e| &e.fields);
+        for (at, property) in lights.flat_map(LightFields::properties) {
+            let at = at as usize;
+            properties.resize(properties.len().max(at + 1), None);
+            if let Some(shown) = properties.get_mut(at) {
+                *shown = Some(property);
+            }
+        }
+        properties
+    }
+
     /// This patch with `quantity` fixtures of `mode` added, and their numbers: the first at
     /// `at`, each other one after the one before it ([`following`]), under the lowest free
     /// number and on the first free lights. All or none: the first that does not fit

@@ -297,7 +297,7 @@ const dataOf = (name: string, regions: Regions) => ({ name, columns: COLUMNS, ro
 const dataIn = (entry: Entry) => ({ name: entry.name, columns: entry.columns, rows: entry.rows, regions: linesOf(entry.regions) });
 
 /** The layout buttons of the desk in the bar, in order: the five layouts above, then Song (SONG-ADD-FOLDER). The tests arrange the five. Song has no region in them. */
-const BAR = [...LAYOUTS, "Song"] as const;
+const BAR = [...LAYOUTS, "Song", "Engine"] as const;
 
 /** The stored layouts of the operator in the show file `file`: the entries that are not a layout of the desk. The show file may also keep a layout of the desk that the operator stored in place (STORE-AGAIN, A 86). */
 const ownIn = (file: string) => entriesIn(file).filter((entry) => !(BAR as readonly string[]).includes(entry.name));
@@ -628,7 +628,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     /** True when a layout button is after the layout button before it: at its right in the same row, or in a row below. */
     const follows = (at: Rect, before: Rect) => at.top >= before.bottom || (at.bottom > before.top && at.left >= before.right);
-    /** Each layout button is one button on the screen, in this order: the five layouts of the desk, Song, then each stored layout in the order of storing. */
+    /** Each layout button is one button on the screen, in this order: the five layouts of the desk, Song, Engine, then each stored layout in the order of storing. */
     const expectButtons = async () => {
       let before: Rect | undefined;
       for (const name of [...BAR, ...stored.map((each) => each.name)]) {
@@ -845,7 +845,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
       await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
       await expectShown(page, REGIONS[from], `the new layout ${name}, added from ${from}`);
     };
-    /** The bar has one button for each of the five layouts of the desk and Song, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
+    /** The bar has one button for each of the five layouts of the desk, Song and Engine, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
     const expectButtons = async (own: string[]) => {
       await expect(layoutButtons, "the layout buttons").toHaveText([...BAR, ...own]);
       for (const name of [...BAR, ...own]) await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
@@ -1051,7 +1051,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     const fileNames = ["Strip", ...OLD_LISTS.map((old) => old.name)];
-    await expect(layoutButtons, "the layout buttons: the five layouts of the desk, Song, then each layout of the show file in its order").toHaveText([...BAR, ...fileNames]);
+    await expect(layoutButtons, "the layout buttons: the five layouts of the desk, Song, Engine, then each layout of the show file in its order").toHaveText([...BAR, ...fileNames]);
 
     /** A press on the layout button `name` shows the views `shows` and no other view. The page does not scroll, and the output has the Mover at full on `engine`: a press changes no value. */
     const press = async (name: string, shows: DataView[], engine: string) => {
@@ -2547,7 +2547,7 @@ const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], R
 const STAGE_NARROW: Regions = { Execute: [1, 1, 8, 8], Running: [10, 1, 3, 8] };
 
 const MOST_STORED = "The desk has at most 16 stored layouts.";
-/** A name that is wide: with it the 22 layout buttons are wider than the window, so 1 line is too short for them. */
+/** A name that is wide: with it the 23 layout buttons are wider than the window, so 1 line is too short for them. */
 const LONG_NAME = "A layout of the operator with a long name";
 
 /**
@@ -2928,7 +2928,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
       await expectDesk(name, desk[from], false, `${name}, added from ${from}`);
     }
     expect(own.length, "the operator has 16 stored layouts").toBe(16);
-    // The last layout gets a long name with Rename. Its layout button is wider, so the 22 layout buttons are wider than the window: they are on 2 lines.
+    // The last layout gets a long name with Rename. Its layout button is wider, so the 23 layout buttons are wider than the window: they are on 2 lines.
     await arrange(true);
     await renameOf(page).fill(LONG_NAME);
     await renameOf(page).press("Enter");
@@ -3043,14 +3043,14 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await moverToFull();
     await expectDesk(withProgrammer.name, withProgrammer.regions, false, `${withProgrammer.name} with the Mover at full`, 2);
 
-    // BAR-ROW: with 22 layouts and a long layout name, Blackout, the Grand Master and Release work in the bar in each layout of the desk, and the output has the exact value after each press.
-    expect(names().length, "the desk has 22 layouts").toBe(22);
+    // BAR-ROW: with 23 layouts and a long layout name, Blackout, the Grand Master and Release work in the bar in each layout of the desk, and the output has the exact value after each press.
+    expect(names().length, "the desk has 23 layouts").toBe(23);
     expect(names(), "one of the layouts has the long name").toContain(LONG_NAME);
     for (const { layout, control, act, mover: level, why } of BAR_ROWS) {
       await showLayout(page, layout);
       await act(bar);
       mover = level;
-      await output(`${control} in ${layout} with 22 layouts and a long layout name: ${why}`);
+      await output(`${control} in ${layout} with 23 layouts and a long layout name: ${why}`);
     }
   } finally {
     udp.close();

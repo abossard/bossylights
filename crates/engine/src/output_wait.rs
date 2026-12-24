@@ -54,11 +54,13 @@ impl Point {
 }
 
 /// The last acceptance (or the start of a new attachment). `next` follows the actual
-/// schedule. `unpaid` excludes whole periods already reported during catch-up.
+/// schedule. `pressed` is when the device took the first frame with the last press of the prefix,
+/// 0 before the first press. `unpaid` excludes whole periods already reported during catch-up.
 #[derive(Clone, Copy, Default)]
 struct Progress {
     prefix: Prefix,
     next: Duration,
+    pressed: u64,
     period: u64,
     unpaid: u64,
     gap: u64,
@@ -73,9 +75,15 @@ impl Progress {
         } else {
             self.unpaid
         };
+        let pressed = if prefix.presses == self.prefix.presses {
+            self.pressed
+        } else {
+            nanos(at)
+        };
         Self {
             prefix,
             next,
+            pressed,
             unpaid: nanos(next).max(through),
             gap: if missed { late } else { self.gap },
             ..self
@@ -97,6 +105,7 @@ impl Progress {
 #[derive(Default)]
 struct Record {
     point: Point,
+    pressed: AtomicU64,
     period: AtomicU64,
     unpaid: AtomicU64,
     gap: AtomicU64,
@@ -127,6 +136,7 @@ impl Published {
         // sees any of these stores must also see that its turn changed.
         fence(Ordering::Release);
         record.point.write(progress.prefix, progress.next);
+        record.pressed.store(progress.pressed, Ordering::Relaxed);
         record.period.store(progress.period, Ordering::Relaxed);
         record.unpaid.store(progress.unpaid, Ordering::Relaxed);
         record.gap.store(progress.gap, Ordering::Relaxed);
@@ -147,6 +157,7 @@ impl Published {
         let progress = Progress {
             prefix,
             next,
+            pressed: record.pressed.load(Ordering::Relaxed),
             period: record.period.load(Ordering::Relaxed),
             unpaid: record.unpaid.load(Ordering::Relaxed),
             gap: record.gap.load(Ordering::Relaxed),
@@ -170,6 +181,7 @@ impl Receipts {
         self.start.write(Progress {
             prefix,
             next: output.deadline(),
+            pressed: 0,
             period: nanos(output.period()),
             unpaid: nanos(output.deadline()),
             gap: 0,
@@ -214,8 +226,8 @@ impl Receipts {
     }
 }
 
-/// The front retains the recent FIFO and one stamp after each prefix that can still
-/// matter. A device can stall for arbitrarily many admissions, even inside a write.
+/// The front retains the recent FIFO, and the last stamp of each prefix that can still
+/// matter and the one after it. A device can stall for arbitrarily many admissions, even inside a write.
 #[derive(Default)]
 struct History {
     lanes: Vec<Weak<Receipts>>,
@@ -227,18 +239,39 @@ impl History {
     fn trim(&mut self) {
         // One wake can be applying a full queue while the front fills the next.
         let recent = self.total.saturating_sub(2 * QUEUE as u64);
-        let mut keep = Vec::new();
+        let mut prefixes = Vec::new();
         for lane in self.lanes.iter().filter_map(Weak::upgrade) {
             // Read the boxes first. Before the tick can reuse a box the worker has
             // published its receipt, so even a concurrent acceptance is covered.
-            keep.extend(lane.pending.iter().map(|p| p.load(Ordering::Acquire)));
-            keep.push(lane.start.presses());
-            keep.push(lane.taken.presses());
+            prefixes.extend(lane.pending.iter().map(|p| p.load(Ordering::Acquire)));
+            prefixes.push(lane.start.presses());
+            prefixes.push(lane.taken.presses());
         }
+        let stamps = |prefix: u64| [prefix.wrapping_sub(1), prefix];
+        let mut keep: Vec<u64> = prefixes.into_iter().flat_map(stamps).collect();
         keep.sort_unstable();
         self.presses
             .retain(|(number, _)| *number >= recent || keep.binary_search(number).is_ok());
     }
+
+    /// The press `number` and the later ones, from the oldest.
+    fn from(&self, number: u64) -> Option<&[(u64, Duration)]> {
+        let place = self
+            .presses
+            .binary_search_by_key(&number, |(number, _)| *number);
+        self.presses.get(place.ok()?..)
+    }
+}
+
+/// What Load shows of one output, without the tick.
+#[derive(Clone, Copy)]
+pub struct OutputReading {
+    /// Which picture can supply its completed summaries.
+    pub generation: u64,
+    pub wait: OutputWait,
+    /// The time from the arrival of the last press to its frame at the device. `None` until the
+    /// device took a press.
+    pub last_press: Option<Duration>,
 }
 
 /// A read handle for Load. Only the front, opening workers and readers use the history.
@@ -296,9 +329,9 @@ impl OutputWaits {
         }
     }
 
-    /// Sample all outputs on one engine clock. The generation identifies which picture
-    /// can supply completed summaries. A detached output has no row, even in an old picture.
-    pub fn read(&self) -> [Option<(u64, OutputWait)>; MAX_OUTPUTS] {
+    /// Sample all outputs on one engine clock. A detached output has no row, even in an old
+    /// picture.
+    pub fn read(&self) -> [Option<OutputReading>; MAX_OUTPUTS] {
         let mut rows = [None; MAX_OUTPUTS];
         let history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
         let now = self.clock.now();
@@ -315,15 +348,23 @@ impl OutputWaits {
             {
                 continue;
             }
+            let presses = progress.prefix.presses;
             let press = history
-                .presses
-                .binary_search_by_key(&progress.prefix.presses, |(number, _)| *number)
-                .ok()
-                .and_then(|i| history.presses.get(i..))
+                .from(presses)
                 // A press behind an edit of its desk can enter after a press that arrived later.
                 .and_then(|waiting| waiting.iter().map(|&(_, arrived)| arrived).min());
+            let last_press = (progress.pressed != 0)
+                .then(|| history.from(presses.wrapping_sub(1))?.first())
+                .flatten()
+                .map(|&(_, arrived)| {
+                    Duration::from_nanos(progress.pressed).saturating_sub(arrived)
+                });
             if let Some(row) = rows.get_mut(slot) {
-                *row = Some((generation, progress.wait(now, press)));
+                *row = Some(OutputReading {
+                    generation,
+                    wait: progress.wait(now, press),
+                    last_press,
+                });
             }
         }
         rows

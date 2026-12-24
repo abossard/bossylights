@@ -52,6 +52,7 @@ mod patch;
 mod playback;
 mod playhead;
 mod project;
+pub mod record;
 mod show;
 
 pub use api::{
@@ -310,6 +311,11 @@ impl State {
     /// The tempo and the place in the beat, as the picture shows them.
     pub fn tempo(&self) -> Reading {
         self.clock.reading()
+    }
+
+    /// The beat clock, settled to the time of the frame.
+    pub fn clock(&self) -> &Clock {
+        &self.clock
     }
 
     /// The settled beat count now.

@@ -315,7 +315,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true, Engine: true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -454,9 +454,11 @@ export function outputWaits(reply: Reply | undefined): ReadonlyMap<number, strin
   if (typeof reply !== "object" || !("Load" in reply) || !isObject(reply.Load) || !Array.isArray(reply.Load.outputs)) return lines;
   for (const row of reply.Load.outputs) {
     if (!isObject(row) || !positive(row.output) || !isWait(row.wait)) continue;
+    const { last_press: taken } = row;
+    if (!(taken === null || isSpan(taken))) continue;
     const { overdue, press, last_gap: gap } = row.wait;
     const last = gap === null ? "none" : `${waitTime(gap.duration)} (${gap.missed} ${gap.missed === 1 ? "period" : "periods"} missed)`;
-    lines.set(row.output, `Output late: ${waitTime(overdue)} · Oldest press: ${press === null ? "none" : waitTime(press)} · Last gap: ${last}`);
+    lines.set(row.output, `Output late: ${waitTime(overdue)} · Oldest press: ${press === null ? "none" : waitTime(press)} · Last gap: ${last} · Last press: ${taken === null ? "none" : waitTime(taken)}`);
   }
   return lines;
 }

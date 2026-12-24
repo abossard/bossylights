@@ -541,7 +541,7 @@ async function storeAs(page: Page, field: "Group name" | "Palette name", store: 
  * The rig for each part. The Mover holds Red and its Pan at the end, and the operator stores them as the colour palette Warm and the position palette Center.
  * Cue stack 1 plays the Mover at full intensity with Warm. The groups Back (the UV wash) and Front (the Mover and the UV wash) have a grid, and Front has a group master.
  * The Mover holds Red and Pan again, and the group Front is selected, so its grid shows. Patch shows channel 1/6 with the options of the Mover, and Why shows it.
- * The stored layout 7 is in the bar. In the Programmer, Used by shows the list of Warm.
+ * The stored layout 8 is in the bar. In the Programmer, Used by shows the list of Warm.
  */
 async function rig(page: Page) {
   await useLayout(page, "Programmer");
@@ -587,7 +587,7 @@ async function rig(page: Page) {
 
   await useLayout(page, "Show");
   await barOf(page).getByRole("button", { name: "+", exact: true }).click();
-  await expect(barOf(page).getByRole("button", { name: "7", exact: true })).toHaveCount(1);
+  await expect(barOf(page).getByRole("button", { name: "8", exact: true })).toHaveCount(1);
   await useLayout(page, "Show");
 
   await showAttribute(page, "Palettes");
@@ -725,9 +725,9 @@ const GOOD = {
     press: async (page) => {
       await useLayout(page, "Show");
       await barOf(page).getByRole("button", { name: "+", exact: true }).click();
-      await expect(barOf(page).getByRole("button", { name: "8", exact: true })).toHaveCount(1);
+      await expect(barOf(page).getByRole("button", { name: "9", exact: true })).toHaveCount(1);
     },
-    after: (before) => ({ ...before, bar: [...before.bar, "8"] }),
+    after: (before) => ({ ...before, bar: [...before.bar, "9"] }),
   },
 } satisfies Record<string, Good>;
 
@@ -800,7 +800,7 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
       expect(before.programmer.faders.find((fader) => fader.startsWith("Red")), "Red is at full").toBe("Red 100");
       expect(before.show, "Execute, Running and Masters before the bad part").toMatchObject({ buttons: [{ name: "Cue stack 1", pressed: "true" }], running: ["Cue stack 1"], masters: ["Group master of Front 100"], groups: ["Back", "Front"] });
       expect(before.why, "Why shows channel 1/6").toEqual(expect.arrayContaining(["Channel", "1/6", "Fixture", "Mover", "Cue stack", "Cue stack 1"]));
-      expect(before.bar, "the bar has the layout 7").toContain("7");
+      expect(before.bar, "the bar has the layout 8").toContain("8");
 
       // A bad part: a reply with the Grand Master at 90% brings it, or a `Picture` reply comes before the next reply.
       const bad = value(await query(ENGINE));
@@ -908,7 +908,7 @@ async function accepts(engine: string, command: Command) {
 /**
  * The show that the engine has before the first desk opens, made with the commands that a second operator sends. Each part has a value that is not the value of a new show:
  * the output 12 on a DDP device, the groups Back and Front, the group master of Front, the colour palette Warm, the position palette Center, Cue stack 1 with the Mover at full and Warm,
- * the Mover that holds Red and its Pan, the stored layout 7, and the Grand Master at 90%. `more(look)` adds the commands of one part, with `look` the number of Cue stack 1. It gives `look`.
+ * the Mover that holds Red and its Pan, the stored layout 8, and the Grand Master at 90%. `more(look)` adds the commands of one part, with `look` the number of Cue stack 1. It gives `look`.
  */
 async function showOf(engine: string, address: string, more: (look: number) => Command[]) {
   const mover = { Fixture: { fixture: 1 } };
@@ -929,7 +929,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
   const look = (await query(engine)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
   expect(look, "Record made Cue stack 1").toBeGreaterThan(0);
   for (const command of [
-    { StoreLayout: { name: "7", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } },
+    { StoreLayout: { name: "8", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } },
     ...more(look),
     { SetColour: { target: mover, red: 65535, green: 0, blue: 0 } },
     { SetProperty: { target: mover, value: { Position: { pan: 32768, tilt: 0 } } } },
@@ -1113,7 +1113,7 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   lights: { main: "faders", seen: () => ["Intensity 0", "Pan 270", "Tilt 0", "Red 100", "Green 0", "Blue 0"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
   held_channels: { seed: () => [{ SetChannel: { channel: { universe: 1, address: 30 }, value: 1 } }], main: "held", seen: () => ["Mover", "UV wash"], again: [{ SetChannel: { channel: { universe: 1, address: 29 }, value: 1 } }] },
   looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
-  layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "7"], again: LOOKS_AGAIN },
+  layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine", "8"], again: LOOKS_AGAIN },
 };
 
 for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {

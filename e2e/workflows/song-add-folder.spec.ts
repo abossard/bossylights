@@ -12,7 +12,7 @@ import { timeOf } from "../checks";
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, tempoControlsOf, useLayout } from "../layout";
+import { barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showLayout, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
@@ -1715,6 +1715,28 @@ const WAITING = "Waiting for the song";
 const followOf = (page: Page) => openSongOf(page).getByText(/^(Waiting for the song|Follows deck \d+, [\d.]+ %|No link)$/);
 const followSays = (page: Page, says: string, where: string) => expect(followOf(page), `the state of the transport ${where}`).toHaveText(says);
 
+/**
+ * The layout Engine while PERFORM is on: the show plays with VirtualDJ, which is there or not (`linked`). It leads the Playhead and not the Tempo, which is a number, and the cues of the song control the Mover.
+ * Then the layout Song shows again.
+ */
+async function engineShowsFollow(page: Page, linked: boolean) {
+  await showLayout(page, "Engine");
+  const view = page.getByRole("region", { name: "Engine", exact: true });
+  await expect(view.getByRole("list", { name: "Needs of the show", exact: true }).getByRole("listitem").filter({ hasText: "VirtualDJ" }), "the show plays with VirtualDJ").toHaveText(linked ? /^VirtualDJ\W*optional$/ : /^VirtualDJ\W*optional\W*not connected$/);
+  const lines = view.locator('path[data-from="VirtualDJ"]');
+  await expect(lines, "VirtualDJ leads one part").toHaveCount(1);
+  await expect(lines).toHaveAttribute("data-to", "Playhead");
+  const findings = view.getByRole("complementary", { name: "Findings", exact: true });
+  await expect(findings.getByRole("button", { name: /^VirtualDJ: not connected/ }), "the end of the link is a finding").toHaveCount(linked ? 0 : 1);
+  await view.getByRole("button", { name: "Control", exact: true }).click();
+  const mover = view.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Mover", exact: true }) });
+  await expect(mover.getByRole("cell"), "the cues of the song control the Mover").toHaveText(["Song", "", ""]);
+  await view.getByRole("button", { name: "Signal", exact: true }).click();
+  const song = barOf(page).getByRole("button", { name: "Song", exact: true });
+  await song.click();
+  await expect(song).toHaveAttribute("aria-pressed", "true");
+}
+
 type FollowRig = { engine: string; page: Page; clock: Clock; network: Network };
 
 /**
@@ -2583,11 +2605,15 @@ test.describe("the song data", () => {
       const report = deckReports(engine, clock);
       await report({ "deck 1 play": "on", "deck 1 get_time elapsed absolute": PLAYS_AT });
       await followSays(page, "Follows deck 1, 98.4 %", "after deck 1 plays again");
+      await engineShowsFollow(page, true);
       await giveOs2l(engine, "", (await clock.now()) + STEP);
       await clock.advance(2 * CUE_SPAN);
       await followSays(page, "No link", "after the link ends");
       expect(await transportPlaces(page), "Play, Pause, PERFORM and Jump stay at their places with no link").toEqual(places);
       expect(cueIn(await litAt(engine)), "the show goes on with no link").toBe(cueAt(PLAYS_AT) + 2);
+      // The view Engine shows a reading of 0.1 s after its end.
+      await clock.advance(CUE_SPAN);
+      await engineShowsFollow(page, false);
 
       // PERFORM off holds the Playhead, and Play runs it on the time of the desk.
       await pressPerform(page, false);

@@ -7,7 +7,7 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, programmerOf, selectFixture, showFader, toolsOf, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from "../settled";
+import { afterEmitted, afterEngine, afterPicture, afterRequests, fitted, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -15,7 +15,7 @@ import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from 
 // OUTPUT-WAIT: Load on the line of an output shows how late the output is, the age of its oldest press and its last gap, while its device takes no frame and after it takes frames again.
 // REPLUG-ALWAYS: the desk looks again and again for a DMX USB Pro that does not answer it, so the output comes back when the cable is right.
 // REPLUG-FRESH: the first frame that a DMX USB Pro gets after its return is the newest one, not a frame from before the unplug.
-// FAULT-LINE (owner, 2026-12-22): while an output has a fault, or the desk has no engine, one line names it in each layout, also in the layout 7 of the operator and in Arrange. A new output that is not found before its first frame, or that connects, is no fault.
+// FAULT-LINE (owner, 2026-12-22): while an output has a fault, or the desk has no engine, one line names it in each layout, also in the layout 8 of the operator and in Arrange. A new output that is not found before its first frame, or that connects, is no fault.
 // No control moves when the line comes or goes: the operator can have a finger on a button. A press on the line shows the layout Outputs.
 // The garage rig sends only the Mover at rest: 5 at 1/21. With the Mover at full intensity it sends 255 at 1/6 and at 1/14. Cue stack 1 is the UV wash at full: 255 at 1/27.
 const AT_REST = { first: 1, full: true, spot: 0, wash: 0, at21: 5, lit: 1 };
@@ -25,8 +25,8 @@ const UV = 27;
 const RETRY_MS = 1000;
 /** The window of the app as it opens (`shell/src/main.rs`). */
 const APP_WINDOW = { width: 640, height: 420 };
-/** Each layout of the desk: Song and the layout 7 of the operator too. */
-const DESK_LAYOUTS = [...LAYOUTS, "Song", "7"];
+/** Each layout of the desk: Song, Engine and the layout 8 of the operator too. */
+const DESK_LAYOUTS = [...LAYOUTS, "Song", "Engine", "8"];
 
 /** The channels of a frame from address 1 of universe `first`: the Mover channels at 1/6 and 1/14, the colour macro at 1/21, and the number of channels that are not 0. */
 const levelsOf = (bytes: number[], first = 1) => ({ first, full: bytes.length >= 512, spot: bytes[5], wash: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length });
@@ -82,11 +82,11 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expect(status).toHaveText("connected");
     await expectStatusColour(status, "neutral", "connected");
 
-    // The operator records Cue stack 1, stops it, and adds the layout 7.
+    // The operator records Cue stack 1, stops it, and adds the layout 8.
     await record(page, show, "UV wash", 100, 1);
     await toggle(page, 1, false);
     await barOf(page).getByRole("button", { name: "+", exact: true }).click();
-    const own = barOf(page).getByRole("button", { name: "7", exact: true });
+    const own = barOf(page).getByRole("button", { name: "8", exact: true });
     await expect(own).toHaveAttribute("aria-pressed", "true");
     const fault = page.getByTestId("fault-line");
 
@@ -178,11 +178,13 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     if (clockMode === "virtual") expect(await waits(), "both devices took each frame").toEqual({ ddp: onTime, usb: onTime });
 
     // Both outputs run, so the desk has no fault line. The test keeps the place of each control of each layout in the window of the test and in the window of the app, and of the finger of the operator on Cue stack 1.
-    // The views of the layout Outputs tell the state of each output and which adapters are found, so their words and choices change with the fault. There the test keeps the bar and the tools.
+    // The views of the layout Outputs tell the state of each output and which adapters are found, so their words and choices change with the fault. There the test keeps the bar and the tools. The view Engine has one card for each fault, so the test keeps each control there but the cards. A part of its picture keeps its place and its name, and says what it does under the name. The timeline gets one row more for each part with a finding, so its lower edge can move: no control is below it.
     const showIn = async (layout: string) => {
       const button = barOf(page).getByRole("button", { name: layout, exact: true });
       await button.click();
       await expect(button).toHaveAttribute("aria-pressed", "true");
+      // The view Engine has its parts with the first answer of the engine. With no engine it keeps its last answer, and no question has an answer.
+      if (!cut) await settled(page);
     };
     const places = async () => {
       const now = page.viewportSize()!;
@@ -192,17 +194,17 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
         const parts = ["bar", "tools", ...(layout === "Outputs" ? [] : ["layout"])];
         for (const size of [APP_WINDOW, now]) {
           await page.setViewportSize(size);
-          found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll(async (controls) => {
-            // The page scrolls the picked tab of a strip that got another width in the next frame, before it draws.
-            await new Promise<void>((drawn) => {
-              const frame = new ResizeObserver(() => (frame.disconnect(), drawn()));
-              frame.observe(document.body);
-            });
-            return controls
-              .filter((control) => control.checkVisibility())
-              .map((control) => ({ name: control.getAttribute("aria-label") ?? control.textContent, at: control.getBoundingClientRect() }))
-              .map(({ name, at }) => `${name}: ${[at.left, at.top, at.right, at.bottom].join(", ")}`);
-          });
+          await fitted(page);
+          found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll((controls) =>
+            controls
+              .filter((control) => control.checkVisibility() && !control.closest('[aria-label="Findings"]'))
+              .map((control) => {
+                const part = control.closest('[aria-label="Graph"]') === null ? null : control.querySelector("b");
+                const { left, top, right, bottom } = control.getBoundingClientRect();
+                const timeline = control.matches('[role="slider"][aria-label="Time"]');
+                return `${control.getAttribute("aria-label") ?? (part ?? control).textContent}: ${[left, top, right, ...(timeline ? [] : [bottom])].join(", ")}`;
+              }),
+          );
         }
       }
       await useLayout(page, "Show");
@@ -236,7 +238,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expectLamp(usb, false, "a DMX USB Pro that reconnects");
     await expectLamp(ddp, true, "the DDP output next to a DMX USB Pro that reconnects");
 
-    // One line names the DMX USB Pro and its state in each layout of the desk, in the layout 7 of the operator and in Arrange. It has the red of a refusal. No control moved. A press on the line shows Outputs.
+    // One line names the DMX USB Pro and its state in each layout of the desk, in the layout 8 of the operator and in Arrange. It has the red of a refusal. No control moved. A press on the line shows Outputs.
     const reconnects = "DMX USB Pro, reconnecting";
     const expectFault = async (words: string, where: string) => {
       await expect(fault, `the fault line ${where}`).toHaveText(words);
@@ -261,7 +263,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       await useLayout(page, layout);
       await expectFault(reconnects, `in ${layout}`);
     }
-    await expectFaultIn(["Song", "7"], reconnects);
+    await expectFaultIn(["Song", "Engine", "8"], reconnects);
     await setArrange(true);
     await expectFault(reconnects, "in Arrange");
     await setArrange(false);
@@ -559,7 +561,7 @@ test.describe("Output Load with the engine clock held between frames", () => {
     },
   });
 
-  test("Pause holds the Playhead. Outputs shows the press until each device takes Red on LED Matrix line 1. A lost Load answer does not stop DMX or supply a new reading after reconnection", { tag: ["@OUTPUT-WAIT"] }, async ({ page, engine, network, frames, clock }) => {
+  test("Pause holds the Playhead. Outputs shows the press until each device takes Red on LED Matrix line 1, and then how long this press took. A lost Load answer does not stop DMX or supply a new reading after reconnection", { tag: ["@OUTPUT-WAIT", "@REAL-DELAY"] }, async ({ page, engine, network, frames, clock }) => {
     const probe = await observeLoad(page);
     const strip = await network.plug("LED Matrix line 1");
     const [slowDevice] = network.names();
@@ -600,6 +602,16 @@ test.describe("Output Load with the engine clock held between frames", () => {
     const red = dark.map((_, at) => at < 80 * 4 && at % 4 === 0 ? 255 : 0);
     expect(strip.last()?.channels).toEqual(dark);
     expect(other()).toEqual(dark);
+    // Move only the browser clock by the connection retry interval, not the output clock.
+    const retry = 1000;
+    await page.clock.runFor(retry);
+    await settled(page);
+    const ddpLoad = ddp.getByRole("group", { name: "Load", exact: true });
+    const slowerLoad = slower.getByRole("group", { name: "Load", exact: true });
+    const lastPress = async (load: Locator) => /Last press: (.*)$/.exec(await load.innerText())?.[1];
+    expect(await lastPress(ddpLoad), "the new output took no press").toBe("none");
+    const pressBefore = await lastPress(slowerLoad);
+    expect(pressBefore, "Load has the last press of the other output").toBeDefined();
 
     await useLayout(page, "Programmer");
     const hidden = await probe.count();
@@ -614,8 +626,6 @@ test.describe("Output Load with the engine clock held between frames", () => {
     expect(Math.round((now - admitted) * 1e6)).toBe(fast);
     expect(strip.last()).toEqual({ type: 0x1b, channels: red });
     expect(other()).toEqual(dark);
-    // Move only the browser clock by the connection retry interval, not the output clock.
-    const retry = 1000;
     await page.clock.runFor(retry);
     expect(await probe.count(), "no Load request with Outputs hidden").toBe(hidden);
     await useLayout(page, "Outputs");
@@ -630,8 +640,6 @@ test.describe("Output Load with the engine clock held between frames", () => {
       { output: 1, wait: { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null } },
       { output: second, wait: { overdue: { secs: 0, nanos: 0 }, press: { secs: 0, nanos: fast }, last_gap: null } },
     ]);
-    const ddpLoad = ddp.getByRole("group", { name: "Load", exact: true });
-    const slowerLoad = slower.getByRole("group", { name: "Load", exact: true });
     for (const load of [ddpLoad, slowerLoad]) {
       expect(await load.isVisible()).toBe(true);
       shownMs(await load.innerText(), "Output", 0);
@@ -640,6 +648,8 @@ test.describe("Output Load with the engine clock held between frames", () => {
     const accepted = /Press\s*:?\s*(none|—)/i;
     expect(await ddpLoad.innerText()).toMatch(accepted);
     shownMs(await slowerLoad.innerText(), "Press", now - admitted);
+    shownMs(await ddpLoad.innerText(), "Last press", now - admitted);
+    expect(await lastPress(slowerLoad), "the other output did not take Red").toBe(pressBefore);
     const count = await probe.count();
     await page.clock.runFor(retry);
     await settled(page);
@@ -682,6 +692,8 @@ test.describe("Output Load with the engine clock held between frames", () => {
     await settled(page);
     expect(await slowerLoad.innerText()).toMatch(accepted);
     expect(await slowerLoad.innerText()).not.toMatch(unknown);
+    shownMs(await ddpLoad.innerText(), "Last press", now - admitted);
+    shownMs(await slowerLoad.innerText(), "Last press", slow / 1e6);
     expect(await slower.locator(pixel).getAttribute("data-value")).toBe("255");
     const resumed = await outputLoad(engine);
     expect(resumed.map(({ output }) => output)).toEqual([1, second]);

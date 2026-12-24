@@ -10,6 +10,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Add to cue | The list in the Update list with the active cues. The cue that you select takes the values that no cue controls. | none |
 | Address | The first channel of a fixture in its universe. | Address |
+| All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
@@ -30,6 +31,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
 | Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
 | Changes are unsaved | In the line at the bottom of the desk, the state of a show that has no show file, or that the desk cannot save. Show file has the reason. | none |
+| Changes hands | In the view Engine, 2 cue stacks take the same light from each other again and again, for example a chase and a cue stack that holds the light. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Channels | The attribute with one fader for each channel of the selected fixture. A channel value goes to each selected fixture of the same fixture type, and it has priority over each other value. | Simple Desk |
@@ -38,7 +40,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
-| Control | In Running, for a cue stack of the show of a song: how many of the channels that have a source it holds now, in percent. | none |
+| Control | In Running, for a cue stack of the show of a song: how many of the channels that have a source it holds now, in percent. In the view Engine, the tab that shows which parts control each light. | none |
+| Controls no light | In the view Engine, the programmer holds each light of a cue stack that plays. | none |
 | Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Each program has its own file. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
 | Copies | The list in Show file of the last 10 different saved states of the show, the newest first, each with its date and time. Press one and choose a new file to open it. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Playhead error, it is the number of song times that the deck reported while it played the open song. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
@@ -47,33 +50,43 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
+| Data old | In the view Engine, the time between the newest data in the view and now, for example "Data 0.1 s old". | none |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
 | Deck | A deck of VirtualDJ. Its line in Decks shows Plays, Stopped or No song, then the title, the artist, the BPM with the pitch, the time that passed and the length of the song, Remains, and Beat, the count of the beats from the first beat of the song. While the deck has a song file, the line also says what the desk found for this file: "Open song" (the audio of the open song), "In the Song list", "Not in the Song list", "The desk cannot read the song file" or "Reading the song file". The desk finds a song by the audio of the file, not by its name or its tags. | none |
 | Decks | The part at the bottom of the Song list with one line for each deck of VirtualDJ, the Crossfader and the Report period. "VirtualDJ is not connected" shows while no VirtualDJ is connected to the desk. | none |
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
+| Default rules | In the view Engine, the rules that the desk has at first. The button removes the own file of rules of the operator. | none |
+| Delay | In the view Engine, the tab that shows the way of the last presses to the light, with the time of each step: Read, Wait for the next frame, Engine frame, Wait for the output and DMX cable. A press that an output has not taken shows "waits". The Graph marks the way of the last press: "press" at the part that gave it, then the time of each step. An output that has not taken the press shows "still waits here", and its lights show "not there yet". | none |
+| Desk window | In the view Engine, the window with the desk. It is slower than usual when it shows a picture late. The output does not wait for it. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Drawing | In the Load line of the Timeline: the drawing of the waveform. It reports how many times the desk drew the waveform since the window opened, and the times of the last 1000 draws. | none |
 | Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. | none |
+| Engine view | The view and the layout Engine: if all parts of the engine run as usual, what the show needs, and each finding with its cause and what it reaches. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%. | Slider |
+| Finding | In the view Engine, a fault or a part that is not as usual, for example "DMX USB Pro: not connected". A press on it shows what came first and what came from it. Red reaches a light, orange reaches the show, and white reaches only the desk. A finding stays for 10 minutes after its end. | none |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
 | Fixture options | The settings of one fixture: its name, mode, fixture type, exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. While they are open, they show the fixture that you select on the universe grid. | none |
 | Fixture selection | The view with one button for each group and each fixture. A press selects it for the programmer. The button shows the colour and the intensity at the output, and a mark while the programmer holds a value. | Fixture Manager |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. It has the number of the deck and its pitch, for example "Follows deck 1, 98.4 %". The Playhead follows the song time of the deck. When 2 decks play the song, it follows the master deck. | none |
+| For this show | In the view Engine, the line of a picked part that says if the show needs it. | none |
 | From the function | The first value of the setting Colour of a mapping. The LED has the colour of the cue stack that the control plays, or white. | none |
 | From the profile | The first value of the settings Press, Ready LED and Running LED of a mapping: the MIDI profile gives the value. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
+| Gets its data from | In the view Engine, the line of a picked part that names the parts that give it data. | none |
+| Gives its data to | In the view Engine, the line of a picked part that names the parts that get its data. | none |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
+| Graph | In the view Engine, the picture of the parts and of the lines between them, in the columns Comes in, Reads, Plays, Frame, Goes out and Lights. | none |
 | Grid confidence | In Open song: how sure the analysis is of the beat grid, in percent. It does not show for a grid that a person corrected. | none |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. | none |
@@ -91,6 +104,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
 | Last gap | In Outputs, the last time the output was late by one whole frame period or more when the device took a frame. Load shows this time in ms and the number of frame periods the output missed. | none |
+| Last press | In Outputs, how long the last press took from its arrival at the engine until the device took its frame, in ms. "none" means that the output took no press since it is there. | none |
 | Later | The button of a cue in the Cue stack options that moves the cue one place toward the last cue. The active cue stays active, and its light does not change. The last cue has no Later. | Down |
 | Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs, Stage or Song. | none |
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
@@ -99,7 +113,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Level | In Why and Running, where a value of the show of a song comes from: Show file, This song, This song, Whole song, This song, This phase only, Hit or Cues (the cues of the song). Why shows it as a line, and no Playback. | none |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
-| Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press and Last gap for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Playhead error, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The Timeline shows the line Load with the Drawing after it drew the waveform. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
+| Live | In the view Engine, the button of the timeline that shows the time of now again. | none |
+| Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press, Last gap and Last press for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Playhead error, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The Timeline shows the line Load with the Drawing after it drew the waveform. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
@@ -112,6 +127,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
 | Name | The text that shows for a cue stack or a fixture in each view, and for a page on its tab. You type the name of a cue stack in the field Name in the Cue stack options, and the name of a page in the field Name in the Page options. With an empty name the tab shows the number of the page, for example "Page 2". You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
+| Needed | In the view Engine, a part without which a light of the show does not follow the desk: each output. | none |
+| Needs of the show | In the view Engine, the list of the outputs and the inputs that the show uses, each with Needed or Optional, and "not connected" while it is gone. | none |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | New cue stack | The line beside Record that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. The line goes when the programmer holds a value again. | none |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
@@ -125,14 +142,18 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
+| Not steady | In the view Engine, the beats of the Tempo source are farther from the beats of the tempo than usual. FX and cue stacks with the Time unit Beats can move with them. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
+| Nothing new comes | In the view Engine, an input that sent data sends none for longer than usual, for example VirtualDJ while its deck holds. The tempo goes on. | none |
 | Number only | The text on Tap while the Tempo source is not Number. A press on Tap then has no effect. Select Number to use Tap. | none |
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Open | The button in Show file that opens an existing show in place of the current show. The desk saves changes to the selected file. | Open |
 | Open copy | The button that opens a copy of the Copies list in a new file in place of the current show. The show file from before and the copy stay. | none |
 | Open song | The song that the layout Song shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
+| Optional | In the view Engine, a part without which the show plays: the MIDI controller, the Audio input and VirtualDJ. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
+| Other cue stacks | In the view Engine, the number of the cue stacks that do not show, because they give no value, have no finding and are not on the way of the last press. | none |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Output late | In Outputs, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
 | Pad | A control on a MIDI controller. | none |
@@ -154,6 +175,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Playhead error | In the Load line: the time between the place that the desk calculated for the deck and the song time that the deck reported, in whole ns. A jump of the deck counts too. The desk counts it while the deck that has the open song plays, also while PERFORM is off. It is a report and not a limit. | none |
 | Position | The attribute with the pan and the tilt of a fixture, in degrees. | Position |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
+| Presses | In the view Engine, the commands that come from the desk and from the MIDI controller. | none |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
@@ -163,6 +185,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
 | Reconnecting | In Outputs and in the line at the bottom of the desk, the state of an output that lost its device. The desk tries to connect again by itself. | none |
+| Records lost | In the view Engine, the number of records of the engine that nobody read in time. The output does not wait for a reader, so it goes on. | none |
 | Refer to cue stack | The list of the other cue stacks in the options of a cue stack. Pick one to add a cue that plays it. | Add |
 | Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
@@ -186,6 +209,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
+| Rules | In the view Engine, the tab with the text of the rules and the views. A rule says when a part is not as usual. A change of the text counts at the next reading. A wrong line shows its number. | none |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
 | Running LED | The setting of a mapping for its LED while its function is on: Bright, or Blink on the beat. | none |
 | Saved | In the line at the bottom of the desk, the state of a show file that the desk keeps. The desk saves each change by itself. | none |
@@ -195,6 +219,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
+| Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
@@ -214,7 +239,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | This song | The column of the view Phases with what the open song has in place of or over the show file: cue stacks and hits for the Whole song, for each phase with a label, or for one phase. | none |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Time unit | The setting of a cue stack: Seconds or Beats. It gives the unit of the Fade in and the Hold of its cues. With Beats, the cue stack follows the tempo. Seconds is the first value. | none |
-| Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. | none |
+| Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. In the view Engine, Timeline is the tab with one row for each part with a finding over the last 30 s or 2 min: a press on a row shows the desk at that time, and Live shows the time of now again. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
@@ -222,11 +247,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
+| Usual | In the view Engine, the middle value of the same part from before. It stays as it was while the part has a finding. | none |
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds, at the place of the deck when a deck has the song. | none |
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
 | Waveform | The row of the Timeline that shows how loud the open song is over its time, in the colours of its stems, with a line at each bar and, when there is room, at each beat. A part of a bar with no stem level is grey. | none |
+| Who has control | In the view Engine, the list that names for each light the parts that control its intensity, its colour and its position now. | none |
 | Whole song | The first row of the Timeline: the whole open song, with a frame at the part that the other rows show. A press moves this part there. The button Whole song, or the key F, shows the whole song on the other rows, and a second press shows the part from before. Whole song is also the row of the view Phases for the cue stacks of This song that play in each phase of the open song. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |

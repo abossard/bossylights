@@ -24,14 +24,14 @@ mod fog_and_haze;
 mod front_on_the_wire;
 #[path = "scenarios/wire/hardware_checks.rs"]
 mod hardware_checks;
-#[path = "scenarios/wire/health_on_the_wire.rs"]
-mod health_on_the_wire;
 #[path = "scenarios/wire/last_pixel.rs"]
 mod last_pixel;
 #[path = "scenarios/wire/message_size.rs"]
 mod message_size;
 #[path = "scenarios/wire/mover_cue_on_the_wire.rs"]
 mod mover_cue_on_the_wire;
+#[path = "scenarios/wire/outputs_on_the_wire.rs"]
+mod outputs_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
 mod pixels;
 #[path = "scenarios/wire/press_behind_an_edit.rs"]
@@ -42,8 +42,8 @@ mod reroute_drain_seen_by_a_second_client;
 mod reroute_keeps_a_due_press;
 #[path = "scenarios/reroute/reroute_keeps_reported_failures.rs"]
 mod reroute_keeps_reported_failures;
-#[path = "scenarios/reroute/reroute_usb_health.rs"]
-mod reroute_usb_health;
+#[path = "scenarios/reroute/reroute_usb_records.rs"]
+mod reroute_usb_records;
 #[path = "scenarios/wire/shared_channel.rs"]
 mod shared_channel;
 #[path = "scenarios/wire/show_outputs.rs"]

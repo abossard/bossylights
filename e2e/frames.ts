@@ -21,9 +21,9 @@ export const now = (): number => performance.timeOrigin + performance.now();
 /** For each frame log: the checks that wait for a new frame in it. */
 const waiting = new Map<string, Set<() => void>>();
 
-/** Gives the function that writes each frame of the device `device` into the frame log `log`. */
+/** Gives the function that writes each frame of the device `device` into the frame log `log`. A device that comes back goes on after its last frame. */
 export function recordFrames(log: string, device: string): (frame: { seq?: number; received: number; channels: number[] }) => void {
-  let n = 0;
+  let n = readFrames(log).filter((frame) => frame.device === device).length;
   let before: number[] = [];
   return ({ seq, received, channels }) => {
     n += 1;

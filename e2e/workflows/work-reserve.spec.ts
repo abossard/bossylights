@@ -189,15 +189,21 @@ async function execute(page: Page) {
 
 /**
  * The answer of the engine to each command of the page, in the order of arrival, for example "Accepted", "Grabbed", "Started" or "Refused WorkLimit".
- * The page gets these answers on its connection to the engine. Call it before the page opens the UI.
+ * The page gets these answers on its connection to the engine. The answer to `Drew`, with which the page tells the engine that it drew a picture (REAL-DELAY), is not one of them. Call it before the page opens the UI.
  */
 type Answers = string[] & { arrived: EventEmitter };
 
 function answersOf(page: Page): Answers {
   const answers = Object.assign([] as string[], { arrived: new EventEmitter() });
   const commandAnswers = ["Accepted", "Patched", "Started", "Grabbed", "Stopping", "Failed"];
-  page.on("websocket", (socket) =>
+  page.on("websocket", (socket) => {
+    /** For each request with no answer yet, in their order: whether it is `Drew`. A `Subscribe` has no answer. */
+    const asked: boolean[] = [];
+    socket.on("framesent", ({ payload }) => {
+      if (String(payload) !== '"Subscribe"') asked.push(String(payload).startsWith('{"Drew"'));
+    });
     socket.on("framereceived", ({ payload }) => {
+      if (/^\{"(?:Picture|Changed|Health)"/.test(String(payload)) || asked.shift() === true) return;
       let reply: unknown;
       try {
         reply = JSON.parse(String(payload));
@@ -213,8 +219,8 @@ function answersOf(page: Page): Answers {
         } else if (commandAnswers.includes(kind)) answers.push(kind);
       }
       answers.arrived.emit("answer");
-    }),
-  );
+    });
+  });
   return answers;
 }
 

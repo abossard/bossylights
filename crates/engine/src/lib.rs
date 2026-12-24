@@ -16,6 +16,7 @@
 //!                       <-- the box, filled -- queue <-- one wake's picture
 //! Beats::send ----- a beat of a tempo source --> queue --> tick thread: the clock, at the next wake
 //! Beats::read_load - what the decoder of the link did with a read --> its own queue --> the load of the link
+//! Records::take <--- what the tick did, 24 bytes each --- queue <-- tick thread
 //! ```
 //!
 //! The tick thread does five things less (`docs/coding.md`, rule 7). Each has a check:
@@ -41,7 +42,7 @@ use engine_core::{
     Levels, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
     OutputNumber, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
     ProjectOutput, Property, Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span,
-    State, Status, Stop, Text, Universes, Use, Value, When, changes,
+    State, Status, Stop, TempoSource, Text, Universes, Use, Value, When, changes,
 };
 use fixture_library::Fixture;
 use looks::Looks;
@@ -52,22 +53,26 @@ const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
     why: OpenFailure::Device { with: None },
 };
 
+use engine_core::record::{Part, PartKind};
 use engine_core::{EngineCommand, GROUP_MASTERS, Watch, due, update, wait};
 mod before;
 mod blackout;
 mod front;
 mod grabs;
 mod output_wait;
-pub use output_wait::OutputWaits;
+pub use output_wait::{OutputReading, OutputWaits};
 mod publication;
+mod records;
+use records::Arrivals;
+pub use records::Records;
 mod snapshot;
 mod tick;
 #[cfg(feature = "test-support")]
 mod timing;
 
 pub use front::{
-    Base, Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Replacement, Sender,
-    ShowBase, ShowHandoff, Unsent, play_room,
+    Arrived, Base, Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Replacement,
+    Sender, ShowBase, ShowHandoff, Unsent, play_room,
 };
 use front::{free, recover};
 use tick::{Ticker, TickerStart};
@@ -133,6 +138,8 @@ pub struct Beats {
     /// What the decoder of the link to VirtualDJ did with each read of bytes (A 186). It has
     /// its own way, so that it takes no room from a beat.
     reads: rtrb::Producer<Decoded>,
+    /// What came, for the reader of the records (ENGINE-RECORDS).
+    arrivals: Arrivals,
     /// The engine time: the stamp of a beat that comes now.
     clock: Clock,
 }
@@ -141,7 +148,17 @@ impl Beats {
     /// Sends `beat` to the clock: it applies it at the next wake. [`Refusal::QueueFull`] while
     /// [`QUEUE`] beats wait.
     pub fn send(&mut self, beat: SourceBeat) -> Result<(), Refusal> {
-        self.way.push(beat).map_err(|_| Refusal::QueueFull)
+        self.way.push(beat).map_err(|_| Refusal::QueueFull)?;
+        if beat.source() == TempoSource::VirtualDJ {
+            let part = Part::only(PartKind::VirtualDj);
+            self.arrivals.came(part, beat.time());
+        }
+        Ok(())
+    }
+
+    /// The Audio input brought sound, up to the engine time `until` in nanoseconds.
+    pub fn sound(&mut self, until: i64) {
+        self.arrivals.came(Part::only(PartKind::Audio), until);
     }
 
     /// Tells the tick what the decoder of the link did with a read of bytes, for the load of
@@ -173,6 +190,8 @@ pub struct Engine {
     beats: Option<Beats>,
     /// Until [`Engine::follows`] takes it.
     follows: Option<rtrb::Producer<Follow>>,
+    /// Until [`Engine::records`] takes it.
+    records: Option<Records>,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -303,6 +322,7 @@ impl Engine {
         let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
+        let (writer, arrivals, records) = records::rings();
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
             let shared = Arc::clone(&shared);
@@ -328,6 +348,7 @@ impl Engine {
             hand,
             clock: clock.clone(),
             trace,
+            records: writer,
             #[cfg(feature = "test-support")]
             timings,
         })?);
@@ -367,9 +388,11 @@ impl Engine {
             beats: Some(Beats {
                 way: beats,
                 reads,
+                arrivals,
                 clock: stamps,
             }),
             follows: Some(follows),
+            records: Some(records),
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,
@@ -386,7 +409,7 @@ impl Engine {
         }
     }
 
-    /// What each open device read about itself, for the Health reply. Off the tick.
+    /// What each open device read about itself, for the view Engine. Off the tick.
     pub fn readings(&self) -> Readings {
         self.readings.clone()
     }
@@ -415,6 +438,12 @@ impl Engine {
     /// takes it as it takes a beat. The first call takes the way, a later call gets `None`.
     pub fn follows(&mut self) -> Option<rtrb::Producer<Follow>> {
         self.follows.take()
+    }
+
+    /// What the tick does, as records: the first call takes the reader's end, a later call gets
+    /// `None`. The engine does not need a reader.
+    pub fn records(&mut self) -> Option<Records> {
+        self.records.take()
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.

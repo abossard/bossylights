@@ -131,6 +131,7 @@ mod engine_src {
     pub mod life;
     pub mod output_wait;
     pub mod publication;
+    pub mod records;
     pub mod recovery;
     pub mod shared;
     pub mod snapshot;
@@ -148,8 +149,8 @@ use engine_core::{
     changes, due, stops, unkept, update, wait,
 };
 use engine_src::{
-    before, blackout, cutover, front, grabs, lane, life, output_wait, publication, recovery,
-    shared, snapshot, tick, wake,
+    before, blackout, cutover, front, grabs, lane, life, output_wait, publication, records,
+    recovery, shared, snapshot, tick, wake,
 };
 use fixture_library::Fixture;
 use front::{

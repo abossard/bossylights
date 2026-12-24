@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, ErrorBoundary, For, Index, on, 
 import { Portal, render } from "solid-js/web";
 import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar, ShowButtons } from "./Bar";
+import { EngineView } from "./EngineView";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { outputError, Patch, Pixels, removeOutputError, universeFault } from "./Patch";
@@ -235,9 +236,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const held = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
   /** The layout that shows, with the changes of the operator that are not stored. */
   const shown = () => shownOf(edited(), held());
-  /** The light of each fixture at the output, for the 2D preview and the Fixture selection. */
+  /** The light of each fixture at the output, for the 2D preview, the Fixture selection and the picture of the view Engine. */
   const shows = (view: View) => regionOf(shown(), view) !== undefined;
-  const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection"));
+  const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || shows("Engine"));
   /** Each view that the Programmer needs and that the layout does not show. */
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
   /** Undo (A 91, A 92). It turns Learn off, because the control that Learn waits for can be another one after it. */
@@ -406,6 +407,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           </Pane>
           <Pane view="Timeline">
             <Timeline engine={engine} />
+          </Pane>
+          <Pane view="Engine">
+            <EngineView engine={engine} shows={() => shows("Engine")} lights={lights} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} />

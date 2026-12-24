@@ -1,0 +1,20 @@
+[package]
+name = "projection"
+description = "The projection of the view Engine: the records of the engine, the rules and the graph of the show give findings, and findings give incidents. No clock, no thread, no file."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-core = { path = "../engine-core" }
+measure = { path = "../measure" } # what is usual for a part
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc", "rc"] }
+ts-rs = { version = "12.0.1", optional = true } # only the generator test of wire turns it on
+
+[features]
+# The TypeScript types of the answer. No product build has it.
+ts = ["dep:ts-rs", "engine-core/ts"]

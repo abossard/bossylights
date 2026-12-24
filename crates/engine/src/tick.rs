@@ -1,16 +1,17 @@
 //! The mutable tick state, scheduler, and cutover accounting. Nothing in this module
 //! waits for the front: commands arrive through one-way queues.
 
-use crate::front::{Brings, Retired, Sent, Version};
+use crate::front::{Arrived, Brings, Retired, Sent, Version};
 use crate::lane::{Lane, Prefix};
 use crate::publication::Hand;
+use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
-use engine_core::health::lateness_is_under_target;
+use engine_core::record::{News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number};
 use engine_core::{
-    AtPress, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, GRABS, GrabChange,
-    GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange, Since, SongPart,
-    SourceTag, TimeUnit,
+    AtPress, CHANNELS, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, GRABS,
+    GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange,
+    Since, SongPart, SourceTag, TimeUnit,
 };
 use looks::CueMove;
 use measure::Times;
@@ -34,6 +35,125 @@ fn starts() -> Box<GrabStarts> {
 #[inline(never)]
 fn leaves() -> Box<Leaves> {
     Box::new(Leaves::NONE)
+}
+
+/// A reader of the records that knows nothing, on the heap, in its own frame as [`channels`].
+#[inline(never)]
+fn told() -> Box<Told> {
+    Box::new(Told::NOTHING)
+}
+
+/// What gave values in the last frame, for the records (ENGINE-RECORDS).
+struct Sounded {
+    /// Each cue stack, also those of the show of the open song. It never grows past [`SOUNDS`].
+    cue_stacks: Vec<Sound>,
+    /// The time that the engine took for each play, by slot.
+    took: [Option<Duration>; PLAYS],
+    /// The time until the engine knew the place in the song, while its Playhead runs.
+    playhead: Option<Duration>,
+    /// The play that each channel has while the programmer does not hold it.
+    plays: Box<[SourceTag; CHANNELS]>,
+}
+
+impl Sounded {
+    fn new() -> Self {
+        Self {
+            cue_stacks: Vec::with_capacity(SOUNDS),
+            took: [None; PLAYS],
+            playhead: None,
+            plays: Box::new([SourceTag::REST; CHANNELS]),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.cue_stacks.clear();
+        self.took = [None; PLAYS];
+        self.playhead = None;
+    }
+
+    /// The cue stack `look` gave values from the entry `entry` of the source table. `None` is for
+    /// the cues of a song: their entry says it.
+    fn cue_stack(&mut self, entry: usize, look: Option<u16>) {
+        if let (Ok(entry), Some(look)) = (u16::try_from(entry), look)
+            && self.cue_stacks.len() < SOUNDS
+        {
+            self.cue_stacks.push(Sound { entry, look });
+        }
+    }
+
+    fn took(&mut self, slot: usize, time: Duration) {
+        if let Some(took) = self.took.get_mut(slot) {
+            *took = Some(took.unwrap_or_default() + time);
+        }
+    }
+}
+
+/// `play` in the records: its cue stack, or the show of the open song.
+fn part_of(play: &Play) -> Part {
+    if play.song {
+        Part::only(PartKind::Song)
+    } else {
+        Part::cue_stack(play.look)
+    }
+}
+
+/// What the press `command` changes: a cue stack, the show of the open song or the programmer.
+/// `None` for another press, for example on the Master.
+fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
+    let of = |play: PlayId| {
+        let now = state.play_at(play.slot());
+        now.filter(|now| now.play == play).map(|now| part_of(&now))
+    };
+    match *command {
+        // The show of the open song starts with the look 0 ([`Play::song`]).
+        EngineCommand::Start { look: 0, .. } | EngineCommand::Transport(_) => {
+            Some(Part::only(PartKind::Song))
+        }
+        EngineCommand::Start { look, .. } | EngineCommand::Priority { look, .. } => {
+            Some(Part::cue_stack(look))
+        }
+        EngineCommand::Grab { .. }
+        | EngineCommand::Grabs
+        | EngineCommand::Raw(_)
+        | EngineCommand::SetChannel { .. }
+        | EngineCommand::ReleaseChannel { .. }
+        | EngineCommand::ReleaseChannels
+        | EngineCommand::ReleaseAll => Some(Part::only(PartKind::Programmer)),
+        EngineCommand::Keep { play }
+        | EngineCommand::Plan { play }
+        | EngineCommand::EndFadeIn { play }
+        | EngineCommand::LongPress { play, .. }
+        | EngineCommand::Level { play, .. }
+        | EngineCommand::Go { play, .. }
+        | EngineCommand::Back { play, .. }
+        | EngineCommand::FadeOut { play, .. }
+        | EngineCommand::Release { play }
+        | EngineCommand::StopOnLaunch { launch: play, .. }
+        | EngineCommand::ShowCues { play, .. }
+        | EngineCommand::CountOnBeat { play }
+        | EngineCommand::FollowPlayhead { play } => of(play),
+        EngineCommand::Tick { .. }
+        | EngineCommand::Handed { .. }
+        | EngineCommand::Sent { .. }
+        | EngineCommand::Blackout { .. }
+        | EngineCommand::Master { .. }
+        | EngineCommand::GroupMasters { .. }
+        | EngineCommand::Lock { .. }
+        | EngineCommand::RecordOption { .. }
+        | EngineCommand::Attach { .. }
+        | EngineCommand::RemoveOutput { .. }
+        | EngineCommand::Fields
+        | EngineCommand::Rules { .. }
+        | EngineCommand::Settle { .. }
+        | EngineCommand::Tap
+        | EngineCommand::ReleaseTempo
+        | EngineCommand::Feed { .. }
+        | EngineCommand::Select { .. }
+        | EngineCommand::Offset { .. }
+        | EngineCommand::StartOnAudio { .. }
+        | EngineCommand::BpmRange { .. }
+        | EngineCommand::Beat(_) => None,
+    }
 }
 
 /// What the tick thread owns. Every buffer is made before it starts.
@@ -111,6 +231,10 @@ pub(crate) struct Ticker {
     staged: Box<[Option<Accepted>; (lane::BOXES + 1) * MAX_OUTPUTS]>,
     clock: Clock,
     trace: Trace,
+    /// What this thread does, for a reader (ENGINE-RECORDS), and what the reader knows.
+    records: Writer,
+    told: Box<Told>,
+    sounded: Sounded,
     #[cfg(feature = "test-support")]
     timings: Option<timing::TimingWriter>,
 }
@@ -126,6 +250,7 @@ pub(crate) struct TickerStart {
     pub hand: Hand,
     pub clock: Clock,
     pub trace: Trace,
+    pub records: Writer,
     #[cfg(feature = "test-support")]
     pub timings: Option<timing::TimingWriter>,
 }
@@ -139,7 +264,6 @@ struct Switch {
     presses: u64,
     handed: u64,
     lateness: Times,
-    lateness_under_target: u64,
 }
 
 impl Ticker {
@@ -211,13 +335,79 @@ impl Ticker {
         }
     }
 
+    /// A frame of `output` that was due at `due` came to its end at `at`: counts it, and tells
+    /// the reader of the records.
+    fn finished(
+        &mut self,
+        output: OutputNumber,
+        (outcome, watch): (Outcome, Watch),
+        due: Duration,
+        at: Duration,
+        prefix: lane::Prefix,
+    ) {
+        let late = at.saturating_sub(due);
+        self.late(output.slot(), late);
+        self.sent(output, (outcome, watch), at, prefix);
+        let sent = What::Sent {
+            output,
+            outcome,
+            late: nanos(late),
+        };
+        self.records
+            .write(Record::new(at, number(prefix.presses), sent));
+    }
+
+    /// Tells the reader of the records what changed in the wake at `now`, then the engine frame
+    /// itself. The wake was to come at `target`, if an output needs it.
+    fn note(&mut self, now: Duration, target: Option<Duration>) {
+        let cause = number(self.carried.presses.total);
+        if self.records.recovered() {
+            self.told.forget();
+        }
+        let Self {
+            told,
+            records,
+            sounded,
+            state,
+            channels,
+            ..
+        } = self;
+        let mut write = |what| records.write(Record::new(now, cause, what));
+        let count = usize::from(self.universes.count());
+        let sources = channels.sources();
+        let news = News {
+            revision: number(self.revision),
+            outputs: |output| state.attached_output(output),
+            sounds: &sounded.cue_stacks,
+            plays: sounded.plays.get(..count * ADDRESSES).unwrap_or_default(),
+            sources: sources.get(..count * ADDRESSES).unwrap_or_default(),
+        };
+        told.news(&news, &mut write);
+        if let Some(took) = sounded.playhead {
+            write(What::Took {
+                part: Part::only(PartKind::Playhead),
+                ns: nanos(took),
+            });
+        }
+        for (slot, took) in sounded.took.iter().enumerate() {
+            let (Some(took), Some(play)) = (took, state.play_at(slot)) else {
+                continue;
+            };
+            write(What::Took {
+                part: part_of(&play),
+                ns: nanos(*took),
+            });
+        }
+        let frame = What::Frame {
+            late: nanos(target.map_or(Duration::ZERO, |target| now.saturating_sub(target))),
+            work: nanos(self.clock.now().saturating_sub(now)),
+        };
+        self.records.write(Record::new(now, cause, frame));
+    }
+
     fn late(&mut self, output: usize, time: Duration) {
         if let Some(health) = self.health.get_mut(output) {
-            count_late(
-                &mut health.lateness,
-                &mut health.lateness_under_target,
-                time,
-            );
+            health.lateness.count(time);
         }
     }
 
@@ -257,14 +447,7 @@ impl Ticker {
         }
     }
 
-    fn cutover(
-        &mut self,
-        output: usize,
-        reuse: bool,
-        handed: u64,
-        lateness: &Times,
-        lateness_under_target: u64,
-    ) {
+    fn cutover(&mut self, output: usize, reuse: bool, handed: u64, lateness: &Times) {
         let prior = self.health.get(output).filter(|_| reuse).map(|old| {
             (
                 old.prior_runs.wrapping_add(1),
@@ -276,7 +459,6 @@ impl Ticker {
             (health.prior_runs, health.prior_outages) = prior.unwrap_or_default();
             health.handed = handed;
             health.lateness = *lateness;
-            health.lateness_under_target = lateness_under_target;
         }
     }
 
@@ -287,35 +469,21 @@ impl Ticker {
     }
 
     fn count_accepted(&mut self, frame: Accepted) {
-        let output = self.state.attached_output(frame.output);
+        let attached = self.state.has_output(frame.output);
         let (carried, health) = (&mut self.carried, &mut self.health);
-        carried.accepted(frame, output, |counted| match counted {
+        carried.accepted(frame, attached, |counted| match counted {
             Counted::Missing { output, count } => {
                 if let Some(health) = health.get_mut(output) {
                     health.press_missing = health.press_missing.wrapping_add(count);
                 }
             }
-            Counted::Pressed {
-                output,
-                latency,
-                schedule,
-            } => {
+            Counted::Pressed { output, latency } => {
                 if let Some(health) = health.get_mut(output) {
                     health.press.count(latency);
-                    health.press_under_target = health
-                        .press_under_target
-                        .wrapping_add(u64::from(schedule.press_met(latency)));
                 }
             }
         });
     }
-}
-
-/// Counts one lateness, and exactly whether it met its target: the target can fall inside a
-/// bucket of `times`.
-fn count_late(times: &mut Times, under_target: &mut u64, lateness: Duration) {
-    times.count(lateness);
-    *under_target = under_target.wrapping_add(u64::from(lateness_is_under_target(lateness)));
 }
 
 /// Capacity of each send-time history. Overwritten press stamps count as missing.
@@ -329,15 +497,8 @@ struct Accepted {
 }
 
 enum Counted {
-    Missing {
-        output: usize,
-        count: u64,
-    },
-    Pressed {
-        output: usize,
-        latency: Duration,
-        schedule: Output,
-    },
+    Missing { output: usize, count: u64 },
+    Pressed { output: usize, latency: Duration },
 }
 
 /// Send times indexed by the number of events recorded in this history.
@@ -407,9 +568,9 @@ impl Carried {
 
     /// Count through this frame's prefix at the time its device took it. Commands
     /// applied after the frame can already have overwritten some of its stamps.
-    fn accepted(&mut self, frame: Accepted, output: Option<Output>, mut each: impl FnMut(Counted)) {
+    fn accepted(&mut self, frame: Accepted, attached: bool, mut each: impl FnMut(Counted)) {
         let slot = frame.output.slot();
-        let (Some(previous), Some(output)) = (self.last_accepted.get_mut(slot), output) else {
+        let Some(previous) = self.last_accepted.get_mut(slot).filter(|_| attached) else {
             return;
         };
         let through = frame.prefix.presses;
@@ -425,7 +586,6 @@ impl Carried {
                 each(Counted::Pressed {
                     output: slot,
                     latency: frame.at.saturating_sub(sent),
-                    schedule: output,
                 });
             }
         }
@@ -479,6 +639,7 @@ impl Ticker {
             hand,
             clock,
             trace,
+            records,
             #[cfg(feature = "test-support")]
             timings,
         } = start;
@@ -521,6 +682,9 @@ impl Ticker {
             staged: Box::new([None; (lane::BOXES + 1) * MAX_OUTPUTS]),
             clock,
             trace,
+            records,
+            told: told(),
+            sounded: Sounded::new(),
             #[cfg(feature = "test-support")]
             timings,
         })
@@ -611,8 +775,17 @@ impl Ticker {
                         .and_then(Option::as_ref)
                         .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
                 }
-                self.carried.applied(&sent.command, sent.at, sent.arrived);
+                let play = changed_by(&sent.command, &self.state);
+                self.carried
+                    .applied(&sent.command, sent.at, sent.arrived.at);
                 self.applied_one();
+                if output_wait::is_press(&sent.command) {
+                    let Arrived { at, from } = sent.arrived;
+                    let read = nanos(sent.at.saturating_sub(at));
+                    let cause = number(self.carried.presses.total);
+                    let press = What::Press { read, from, play };
+                    self.records.write(Record::new(at, cause, press));
+                }
                 #[cfg(feature = "test-support")]
                 {
                     let applied = self.applied;
@@ -629,6 +802,11 @@ impl Ticker {
                 let Ok(beat) = self.beats.pop() else {
                     break;
                 };
+                if let Some(off) = self.state.clock().off(&beat) {
+                    let cause = number(self.carried.presses.total);
+                    self.records
+                        .write(Record::new(now, cause, What::Beat { off }));
+                }
                 self.apply(EngineCommand::Beat(beat));
                 self.link.latency_load(&beat, now);
             }
@@ -664,6 +842,7 @@ impl Ticker {
                 let (carried, latency) = (&mut self.carried, &mut self.latency);
                 carried.handed(number.slot(), handed, |time| latency.count(time));
             }
+            self.note(now, spin);
             self.shared.wake.fetch_add(1, Ordering::Release);
             // Each lane returns frames in order. Across its accepted prefixes this
             // wake, at most CARRY surviving send times can be visited.
@@ -1018,7 +1197,6 @@ impl Ticker {
                         presses: self.carried.presses.total,
                         handed: 0,
                         lateness: Times::ZERO,
-                        lateness_under_target: 0,
                     });
                 } else {
                     let _ = self.retired.push(Retired::Device(next));
@@ -1190,13 +1368,7 @@ impl Ticker {
                     self.state
                         .commit_output_schedule(number, switch.schedule, switch.reuse);
             }
-            self.cutover(
-                slot,
-                switch.reuse,
-                switch.handed,
-                &switch.lateness,
-                switch.lateness_under_target,
-            );
+            self.cutover(slot, switch.reuse, switch.handed, &switch.lateness);
             self.carried.cutover(slot, switch.presses);
             if let Some(new) = self.devices.get(slot).and_then(Option::as_ref) {
                 // T9 commits: the serving lane number moves to the new lane. Stopped since
@@ -1289,14 +1461,9 @@ impl Ticker {
             }
             if let Some(Some(switch)) = self.switching.get_mut(slot) {
                 switch.schedule = switch.schedule.sent(outcome, Watch::Unwatched, at);
-                count_late(
-                    &mut switch.lateness,
-                    &mut switch.lateness_under_target,
-                    at.saturating_sub(due),
-                );
+                switch.lateness.count(at.saturating_sub(due));
             } else {
-                self.late(slot, at.saturating_sub(due));
-                self.sent(number, (outcome, Watch::Unwatched), at, prefix);
+                self.finished(number, (outcome, Watch::Unwatched), due, at, prefix);
             }
         }
     }
@@ -1332,10 +1499,15 @@ impl Ticker {
                         outcome: sent.outcome,
                     });
                 }
-                self.late(slot, sent.at.saturating_sub(sent.due));
                 // A watched lane's failed frame is a lost device, even if it had only
                 // dropped frames before (core's Status::after).
-                self.sent(output, (sent.outcome, watch), sent.at, sent.prefix);
+                self.finished(
+                    output,
+                    (sent.outcome, watch),
+                    sent.due,
+                    sent.at,
+                    sent.prefix,
+                );
             }
         }
     }
@@ -1463,8 +1635,11 @@ impl Ticker {
             unclaimed,
             table,
             channels,
+            clock,
+            sounded,
             ..
         } = self;
+        sounded.clear();
         let count = usize::from(universes.count());
         let (patch, targets, scratch) = table.parts();
         let raw = (
@@ -1512,6 +1687,7 @@ impl Ticker {
             for &intensities in passes {
                 for play in state.sounding_plays() {
                     let slot = play.play.slot();
+                    let mut start = clock.now();
                     let began = (runs && play.song).then(Instant::now);
                     // the moment it samples, the time and the beats since its start, and its Fade out
                     let at = match play.state {
@@ -1535,12 +1711,20 @@ impl Ticker {
                         )),
                         PlayState::Waiting { .. } => None,
                     };
+                    if began.is_some() {
+                        let found = clock.now();
+                        *sounded.playhead.get_or_insert_default() += found.saturating_sub(start);
+                        start = found;
+                    }
                     if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
                         (at, plans.get(slot), pressed.get(slot))
                     {
                         // the play itself, or each part of the show of the open song
                         for sounding in version.plan.sounding(since) {
                             let entry = sounding.part.map_or(slot, SongPart::entry);
+                            if intensities != Some(true) {
+                                sounded.cue_stack(entry, sounding.plan.look());
+                            }
                             let since = sounding.since;
                             let fade_out = fade_out.or(sounding.fade_out);
                             sounding.plan.offer(
@@ -1564,6 +1748,7 @@ impl Ticker {
                                 );
                             }
                         }
+                        sounded.took(slot, clock.now().saturating_sub(start));
                     }
                     if let Some(began) = began {
                         work += began.elapsed();
@@ -1579,6 +1764,10 @@ impl Ticker {
             let lights = usize::from(MAX_UNIVERSES);
             for (row, value) in played.iter_mut().zip(after).skip(lights) {
                 *row = *value;
+            }
+            let plays = sounded.plays.iter_mut().zip(offers.sources());
+            for (play, source) in plays.take(count * ADDRESSES) {
+                *play = *source;
             }
             offers.dim(targets.dimmed());
             grab_words(offers, false);

@@ -77,6 +77,19 @@ impl LightFields {
         self.feeds.iter().map(|&(at, _)| at)
     }
 
+    /// The channels of its fields, counted from 0 over the space, each with the property that
+    /// its field shows.
+    pub(crate) fn properties(&self) -> impl Iterator<Item = (u32, Property)> + '_ {
+        self.feeds.iter().flat_map(|(field, feed)| {
+            let (first, fine) = match *field {
+                Field::Byte(at) => (at, None),
+                Field::Word(pair) => (pair.coarse, Some(pair.fine)),
+            };
+            let channels = [Some(first), fine].into_iter().flatten();
+            channels.filter_map(|at| Some((at, feed.property()?)))
+        })
+    }
+
     /// The property that the field on channel `at`, counted from 0 over the space, shows.
     /// `None` when no field of this light is on `at`.
     pub fn property_on(&self, at: u32) -> Option<Property> {

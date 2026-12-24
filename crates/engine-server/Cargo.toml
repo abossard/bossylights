@@ -35,6 +35,7 @@ outputs = { path = "../outputs" } # the adapters and the DDP devices that output
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
 fx-script = { path = "../fx-script" } # loads each FX script that `FxScripts` lists
+projection = { path = "../projection" } # what the records of the engine say, for the view Engine
 rig = { path = "../rig" }
 rt-thread = { path = "../rt-thread" } # the thread that gives each press its arrival at the engine
 show-file = { path = "../show-file" }
@@ -64,4 +65,4 @@ serialport = { version = "4.10.1", default-features = false } # a fake serial po
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio-tungstenite = "0.29.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] } # one test runs on threads; the table of `end.rs` pauses the clock
-nix = { version = "0.26.4", default-features = false, features = ["net", "uio"] } # delay_agreement reads the system's receive stamp
+nix = { version = "0.26.4", default-features = false, features = ["net", "uio"] } # the tests read sockets and pseudo terminals
