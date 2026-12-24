@@ -4,16 +4,17 @@
 //! It keeps no message: it keeps the key and the value of the member that is open,
 //! and gives each member of the top level when its value ends.
 
+use core::str::FromStr;
+
 /// The most levels of nesting in one message. A deeper message is an error.
 const MAX_DEPTH: u8 = 64;
 
-/// The most bytes of a key that the scan keeps. The longest key that the decoder reads is `change`.
-const KEY_BYTES: usize = 6;
+/// The most bytes of a key that the scan keeps. The longest key that the decoder reads is `trigger`.
+const KEY_BYTES: usize = 7;
 
-/// The most bytes of a string or a number value that the scan keeps.
-/// The longest `i64` has 20 characters, and the digits that an `f32` holds are fewer.
-/// A longer value is `Value::Other`.
-const VALUE_BYTES: usize = 32;
+/// The most bytes of a string or a number value that the scan keeps: the path of a song file
+/// on macOS has at most 1,024 bytes. A longer value is `Value::Other`.
+const VALUE_BYTES: usize = 1024;
 
 /// What one byte is for the message.
 pub(crate) enum Step {
@@ -28,8 +29,9 @@ pub(crate) enum Step {
 }
 
 /// One value of the top level, as the scan gives it.
+#[derive(Clone, Copy)]
 pub(crate) enum Value<'a> {
-    /// A string with its escapes decoded. A character that is not ASCII is the byte 0xFF.
+    /// A string with its escapes decoded. Half of a pair of `\u` is U+FFFD.
     Str(&'a [u8]),
     /// A number, as its text in the message.
     Num(&'a str),
@@ -38,11 +40,47 @@ pub(crate) enum Value<'a> {
     Other,
 }
 
+impl<'a> Value<'a> {
+    /// The text of a string that is UTF-8.
+    pub(crate) fn text(self) -> Option<&'a str> {
+        match self {
+            Value::Str(text) => core::str::from_utf8(text).ok(),
+            Value::Num(_) | Value::Bool(_) | Value::Other => None,
+        }
+    }
+
+    /// A number with an integer value.
+    pub(crate) fn integer(self) -> Option<i64> {
+        self.number().and_then(integer)
+    }
+
+    /// A finite number, as an `f32` or an `f64`.
+    pub(crate) fn real<Real: FromStr + Copy + Into<f64>>(self) -> Option<Real> {
+        let real: Real = self.number()?.parse().ok()?;
+        real.into().is_finite().then_some(real)
+    }
+
+    /// True for `true` and for `"on"`, as VirtualDJ writes it.
+    pub(crate) fn flag(self) -> Option<bool> {
+        match self {
+            Value::Bool(flag) => Some(flag),
+            Value::Str(text) => Some(text == b"on"),
+            Value::Num(_) | Value::Other => None,
+        }
+    }
+
+    fn number(self) -> Option<&'a str> {
+        match self {
+            Value::Num(text) => Some(text),
+            Value::Str(_) | Value::Bool(_) | Value::Other => None,
+        }
+    }
+}
+
 /// Takes each member of the top level: its key, with the escapes decoded, and its value.
 pub(crate) type Member<'m> = dyn FnMut(&[u8], Value<'_>) + 'm;
 
 /// The first bytes of a key or a value. `len` counts on past `N`, so a longer text shows.
-#[derive(Clone, Copy)]
 struct Text<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -54,6 +92,11 @@ impl<const N: usize> Text<N> {
             bytes: [0; N],
             len: 0,
         }
+    }
+
+    /// Forgets the text. The bytes stay, so that a new text costs only its own bytes.
+    fn clear(&mut self) {
+        self.len = 0;
     }
 
     fn push(&mut self, byte: u8) {
@@ -69,7 +112,7 @@ impl<const N: usize> Text<N> {
     }
 }
 
-/// The kind of the open value of the top level.
+/// The kind of a value.
 #[derive(Clone, Copy)]
 enum Kind {
     Str,
@@ -77,6 +120,55 @@ enum Kind {
     True,
     False,
     Other,
+}
+
+/// One value that stays after its bytes: its kind, and the text of a string or a number.
+pub(crate) struct Kept {
+    kind: Kind,
+    text: Text<VALUE_BYTES>,
+}
+
+impl Kept {
+    pub(crate) const fn new() -> Self {
+        Kept {
+            kind: Kind::Other,
+            text: Text::new(),
+        }
+    }
+
+    /// Starts a value of the kind `kind`, with no text.
+    fn start(&mut self, kind: Kind) {
+        self.kind = kind;
+        self.text.clear();
+    }
+
+    pub(crate) fn keep(&mut self, value: Value<'_>) {
+        let (kind, text) = match value {
+            Value::Str(text) => (Kind::Str, text),
+            Value::Num(text) => (Kind::Num, text.as_bytes()),
+            Value::Bool(true) => (Kind::True, &[][..]),
+            Value::Bool(false) => (Kind::False, &[][..]),
+            Value::Other => (Kind::Other, &[][..]),
+        };
+        self.start(kind);
+        for &byte in text {
+            self.text.push(byte);
+        }
+    }
+
+    pub(crate) fn value(&self) -> Value<'_> {
+        match self.kind {
+            Kind::Str => self.text.get().map_or(Value::Other, Value::Str),
+            Kind::Num => self
+                .text
+                .get()
+                .and_then(|text| core::str::from_utf8(text).ok())
+                .map_or(Value::Other, Value::Num),
+            Kind::True => Value::Bool(true),
+            Kind::False => Value::Bool(false),
+            Kind::Other => Value::Other,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -134,10 +226,8 @@ pub(crate) struct Scan {
     depth: u8,
     /// The key of the open member of the top level, with its escapes decoded.
     key: Text<KEY_BYTES>,
-    /// The kind of the open value of the top level.
-    kind: Kind,
     /// The open value of the top level: a string with its escapes decoded, or the text of a number.
-    value: Text<VALUE_BYTES>,
+    value: Kept,
     /// How many messages the grammar stopped, counted from the start of the scan (A 186).
     refused: u32,
 }
@@ -149,8 +239,7 @@ impl Scan {
             kinds: 0,
             depth: 0,
             key: Text::new(),
-            kind: Kind::Other,
-            value: Text::new(),
+            value: Kept::new(),
             refused: 0,
         }
     }
@@ -181,9 +270,10 @@ impl Scan {
                 Step::Inside
             }
         } else {
-            let refused = self.refused.saturating_add(1);
-            *self = Scan::new();
-            self.refused = refused;
+            self.refused = self.refused.saturating_add(1);
+            self.state = State::Outside;
+            self.kinds = 0;
+            self.depth = 0;
             self.step(byte, member)
         }
     }
@@ -256,8 +346,12 @@ impl Scan {
                         code,
                     })
                 } else {
-                    let ascii = u8::try_from(code).ok().filter(u8::is_ascii);
-                    self.text(key, ascii.unwrap_or(0xff)) && self.go(State::Str { key })
+                    let decoded =
+                        char::from_u32(code.into()).unwrap_or(char::REPLACEMENT_CHARACTER);
+                    for &byte in decoded.encode_utf8(&mut [0; 4]).as_bytes() {
+                        self.text(key, byte);
+                    }
+                    self.go(State::Str { key })
                 }
             }
             State::Number(number) => self.number(number, byte, member),
@@ -272,7 +366,7 @@ impl Scan {
     /// The opening quote of a key.
     fn key(&mut self) -> bool {
         if self.depth == 1 {
-            self.key = Text::new();
+            self.key.clear();
         }
         self.go(State::Str { key: true })
     }
@@ -340,7 +434,7 @@ impl Scan {
             if key {
                 self.key.push(byte);
             } else {
-                self.value.push(byte);
+                self.value.text.push(byte);
             }
         }
         true
@@ -349,8 +443,7 @@ impl Scan {
     /// A value starts. In the top level, the scan keeps its kind and its text.
     fn start(&mut self, kind: Kind) -> bool {
         if self.depth == 1 {
-            self.kind = kind;
-            self.value = Text::new();
+            self.value.start(kind);
         }
         true
     }
@@ -360,18 +453,7 @@ impl Scan {
         if self.depth == 1
             && let Some(key) = self.key.get()
         {
-            let value = match self.kind {
-                Kind::Str => self.value.get().map_or(Value::Other, Value::Str),
-                Kind::Num => self
-                    .value
-                    .get()
-                    .and_then(|text| core::str::from_utf8(text).ok())
-                    .map_or(Value::Other, Value::Num),
-                Kind::True => Value::Bool(true),
-                Kind::False => Value::Bool(false),
-                Kind::Other => Value::Other,
-            };
-            member(key, value);
+            member(key, self.value.value());
         }
         self.go(State::AfterValue)
     }
@@ -405,16 +487,11 @@ impl Scan {
 }
 
 /// The number as an integer, if it has an integer value.
-pub(crate) fn integer(text: &str) -> Option<i64> {
+fn integer(text: &str) -> Option<i64> {
     if !text.contains(['.', 'e', 'E']) {
         return text.parse().ok();
     }
     let real: f64 = text.parse().ok()?;
     let whole = real as i64;
     (whole as f64 == real && real.abs() < 9.2e18).then_some(whole)
-}
-
-/// The number as a finite `f32`.
-pub(crate) fn real(text: &str) -> Option<f32> {
-    text.parse::<f32>().ok().filter(|real| real.is_finite())
 }

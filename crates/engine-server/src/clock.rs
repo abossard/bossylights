@@ -67,7 +67,7 @@ pub(crate) use off::{Asks, Ticking, answer, asked, routes};
 
 #[cfg(debug_assertions)]
 mod on {
-    use crate::{Api, Reading};
+    use crate::{Api, Reading, Sources};
     use axum::Router;
     use axum::body::Bytes;
     use axum::extract::{DefaultBodyLimit, State};
@@ -109,7 +109,7 @@ mod on {
         }
 
         /// The reader's end and the end of the commands and the route.
-        pub(crate) fn parts(self, input: Input) -> (Ticking, Asks) {
+        pub(crate) fn parts(self, sources: &Sources) -> (Ticking, Asks) {
             let (asks, asked) = mpsc::unbounded_channel();
             (
                 Ticking {
@@ -117,9 +117,9 @@ mod on {
                     beats: self.beats,
                     waiting: Vec::new(),
                     hearing: Hearing::new(),
-                    input,
+                    input: sources.input.clone(),
                     device: None,
-                    replay: Replay::new(),
+                    replay: Replay::of(&sources.virtualdj),
                     asks: asked,
                     got: Vec::new(),
                 },
@@ -251,7 +251,7 @@ mod on {
         /// `hearing` come from. `None` for sounds with no device.
         input: Input,
         device: Option<Text>,
-        /// The bytes of the OS2L connection that wait, and the beats that they give.
+        /// The bytes of the OS2L connections that wait, and the beats that they give.
         replay: Replay,
         asks: mpsc::UnboundedReceiver<Ask>,
         /// The frames of each output and device since the last advance answered, in the
@@ -626,9 +626,8 @@ mod on {
 
 #[cfg(not(debug_assertions))]
 mod off {
-    use crate::{Api, Reading};
+    use crate::{Api, Reading, Sources};
     use axum::Router;
-    use beat_input::Input;
     use engine::{Engine, ProjectView, Snapshot, TickFailed};
     use std::sync::Arc;
 
@@ -642,7 +641,7 @@ mod off {
     pub(crate) enum Ticking {}
 
     impl Virtual {
-        pub(crate) fn parts(self, _: Input) -> (Ticking, Asks) {
+        pub(crate) fn parts(self, _: &Sources) -> (Ticking, Asks) {
             match self {}
         }
     }

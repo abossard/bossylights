@@ -1,4 +1,5 @@
 import { createSignal, Index, onCleanup, onMount, Show } from "solid-js";
+import { Decks } from "./Decks";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
 import { Button, Field, Item, offWith } from "./kit/index";
@@ -29,6 +30,7 @@ export function openError(reply: Reply | undefined): string | undefined {
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
+ * The decks of VirtualDJ are below the songs, and the songs scroll above them (VDJ-DECKS).
  */
 export function SongList(props: { engine: Engine; shows: () => boolean }) {
   /** Whether the field for the folder is open. */
@@ -58,25 +60,28 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   onCleanup(() => window.removeEventListener("bossylights-drop", drop));
   return (
     <section aria-label="Song list" class="song-list">
-      <Button label="Add folder" {...offWith(off())} onPress={() => setFolder(true)} />
-      <Show when={folder()}>
-        <Field kind="text" label="Folder on the engine" value="" saves="enter" {...offWith(off())} onText={(path) => void add([path]).then((added) => setFolder(!added))} />
-        <small class="label">Type the full path of a folder, then press Enter.</small>
-      </Show>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Unread engine={props.engine} place="Song list" />
-      <OpenSong engine={props.engine} song={openSongOf(props.engine.picture())} say={setReason} />
-      <ul class="song-titles">
-        {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
-        <Index each={songs()}>
-          {(song, place) => (
-            <li>
-              <Item kind="row" title={`${song().title} ${songLength(song().length)}`} {...offWith(off())} onPress={() => void open(place)} />
-              <PhaseStrip data={song().data} />
-            </li>
-          )}
-        </Index>
-      </ul>
+      <div class="song-list-songs">
+        <Button label="Add folder" {...offWith(off())} onPress={() => setFolder(true)} />
+        <Show when={folder()}>
+          <Field kind="text" label="Folder on the engine" value="" saves="enter" {...offWith(off())} onText={(path) => void add([path]).then((added) => setFolder(!added))} />
+          <small class="label">Type the full path of a folder, then press Enter.</small>
+        </Show>
+        <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+        <Unread engine={props.engine} place="Song list" />
+        <OpenSong engine={props.engine} song={openSongOf(props.engine.picture())} say={setReason} />
+        <ul class="song-titles">
+          {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
+          <Index each={songs()}>
+            {(song, place) => (
+              <li>
+                <Item kind="row" title={`${song().title} ${songLength(song().length)}`} {...offWith(off())} onPress={() => void open(place)} />
+                <PhaseStrip data={song().data} />
+              </li>
+            )}
+          </Index>
+        </ul>
+      </div>
+      <Decks engine={props.engine} say={setReason} />
     </section>
   );
 }

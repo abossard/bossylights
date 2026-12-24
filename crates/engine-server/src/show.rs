@@ -324,10 +324,16 @@ impl Kept {
         self.same_front(other) && self.songs == other.songs
     }
 
-    /// Whether the work of the operator is the same. The level of a group master is no part
-    /// of it: the show file keeps the level, but its move is no edit.
+    /// Whether the work of the operator is the same. The level of a group master and the
+    /// VirtualDJ grid of a song are no part of it: the show file keeps them, but a move of the
+    /// master is no edit, and a deck gives the grid.
     fn same_work(&self, other: &Self) -> bool {
-        self.same_edit(other) && self.songs == other.songs
+        let work = |song: &Song| {
+            let mut song = song.clone();
+            song.grids.virtualdj = None;
+            song
+        };
+        self.same_edit(other) && self.songs.iter().map(work).eq(other.songs.iter().map(work))
     }
 
     /// Takes the outputs, the patch, the looks and the group master levels of `sender`

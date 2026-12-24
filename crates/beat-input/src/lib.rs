@@ -28,10 +28,14 @@
 //! service `_os2l._tcp`, and gives each connection its bytes. In virtual time a [`Replay`]
 //! holds the bytes until their engine time, and no code opens a socket. The clock of the
 //! computer times the decoder for its load (A 186), and no beat reads it.
+//!
+//! The reports of a connection are the mirror of the decks of VirtualDJ (VDJ-DECKS).
+//! [`VirtualDj`] gives it to the desk, and the [`Link`] asks VirtualDJ for the reports.
 #![forbid(unsafe_code)]
 
 mod anchor;
 mod capture;
+mod decks;
 mod input;
 mod link;
 mod place;
@@ -39,6 +43,7 @@ mod system;
 mod virtualdj;
 
 pub use capture::Capture;
+pub use decks::{Deck, DeckSong, Mixer, VirtualDj};
 pub use input::{Devices, Failed, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
 pub use place::Place;

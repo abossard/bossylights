@@ -1,6 +1,6 @@
 [package]
 name = "os2l"
-description = "Finds the beats that VirtualDJ sends with OS2L in the bytes of one connection. A core crate: no std, no alloc."
+description = "Finds the beats and the reports of the decks that VirtualDJ sends with OS2L in the bytes of one connection, and writes the message that asks for the reports. A core crate: no std, no alloc."
 version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-only"

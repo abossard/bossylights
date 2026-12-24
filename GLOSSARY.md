@@ -19,7 +19,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. The Timeline shows it for the selected phase or cue. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beam | The attribute with the zoom, the strobes, the speeds and the gobos of a fixture. | none |
-| Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the grid of its song data: a correction of Bossylights, then of Musicky, then the grid of VirtualDJ, then the grid of the analysis of Musicky. With no song data, it is the first one in the order VirtualDJ, the analysis, the BPM tag. The operator can select another later. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
+| Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the grid of its song data: a correction of Bossylights, then of Musicky, then the grid of VirtualDJ, then the grid of the analysis of Musicky. With no song data, it is the first one in the order VirtualDJ, the analysis, the BPM tag. The grid of VirtualDJ comes when a deck of VirtualDJ loads a song of the Song list. The operator can select another later. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
 | Beat marks | The 4 marks beside Tap, one for each beat of a bar. The mark of the current beat is lit. They follow the beat of the tempo from each Tempo source. | none |
 | Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset of the controls of the tempo, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
@@ -42,11 +42,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Each program has its own file. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
 | Copies | The list in Show file of the last 10 different saved states of the show, the newest first, each with its date and time. Press one and choose a new file to open it. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
+| Crossfader | The crossfader of VirtualDJ, as Decks shows it: 0 % is all the way to the first deck of the mix, and 100 % is all the way to the second. The desk shows it and does not move it. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
+| Deck | A deck of VirtualDJ. Its line in Decks shows Plays, Stopped or No song, then the title, the artist, the BPM with the pitch, the time that passed and the length of the song, Remains, and Beat, the count of the beats from the first beat of the song. While the deck has a song file, the line also says what the desk found for this file: "Open song" (the audio of the open song), "In the Song list", "Not in the Song list", "The desk cannot read the song file" or "Reading the song file". The desk finds a song by the audio of the file, not by its name or its tags. | none |
+| Decks | The part at the bottom of the Song list with one line for each deck of VirtualDJ, the Crossfader and the Report period. "VirtualDJ is not connected" shows while no VirtualDJ is connected to the desk. | none |
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
@@ -100,6 +103,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
+| Master deck | The deck that VirtualDJ takes its tempo from. Decks shows Master deck in the line of that deck. | none |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
@@ -116,6 +120,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No input | The first value of the Audio input: the desk opens no device and hears no sound. | none |
 | No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
+| No song | The state of a deck with no song, for example after an eject. The line of the deck keeps the values of its last song. | none |
 | No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
@@ -161,6 +166,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
 | Release channels | The button in Channels that removes the values of the selected channels from the programmer, with the Fade. | Reset |
+| Remains | The time to the end of the song on a deck, at the pitch of the deck. | none |
 | Remove | Take a cue stack and its cues out of the show: press Remove in Execute, then the button of the cue stack. Its Speed cell goes too. Press Remove, then a control that is not a cue stack, to take the control off its cell: the cell is free, the output stays the same, and a group master stays in Masters. | Delete |
 | Remove cue | The button Remove of each cue in the Cue stack options takes the cue out of the cue stack. The first press shows the number of the cue. The second press removes it, and the cues after it move up. When the cue plays, the next cue starts with its Fade in. A press on another place cancels it. A cue stack keeps its last cue. | Delete |
 | Remove fixture | The button in Patch that takes the selected fixture out of the show and out of each cue. The first press shows the name of the fixture and the number of its cues. The second press removes it. A press on another place cancels it. | Remove fixture |
@@ -174,6 +180,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rename group | The field at the grid of a group in the Programmer: type the new name, then press Enter. Each cue, group master and cell of the group shows the new name, and the output stays the same. | none |
 | Rename palette | The field in the Used by list of a palette: type the new name, then press Enter. Each cue keeps the palette, and the output stays the same. | none |
 | Replace | The name of a store button in the programmer while the name that you typed is in use, for example "Replace Red, in 6 cues". A press stores the new values under the same name. | none |
+| Report period | The time in ms between two reports of the decks that the desk asks VirtualDJ for. You type it in Decks, from 1 to 1000. Its first value is 10 ms. A shorter time gives a position that is more exact, and more work. The Show file keeps it. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |

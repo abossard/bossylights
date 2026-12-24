@@ -20,7 +20,17 @@ These decisions are for features that open items build or name. The standing rul
 - (D3) AUDIO-INPUT-DEVICE: the show file keeps the name of the device, also while the desk does not find the device. A show that opens on another computer shows "Input lost", and the desk opens the device when it comes.
 - (D3) AUDIO-INPUT-DEVICE: the desk hears the selected device with each Tempo source, so the text "No sound" shows before the operator selects Audio, and the tempo of Audio is there at once.
 - (D3) AUDIO-INPUT-DEVICE: after a loss the beat goes on at the last tempo, as it does with "No beat". The analysis starts new when the device comes back.
-- (D3) AUDIO-INPUT-DEVICE: the show file has the key `audio_input` for the name of the device, and the key `vdj_report_period` for the time between two reports of a deck of VirtualDJ, from 1 to 1000 ms, 10 ms at first (owner, `song-mode/OPEN.md`). The report period has no command and no control yet: VDJ-DECKS makes them.
+- (D3) AUDIO-INPUT-DEVICE: the show file has the key `audio_input` for the name of the device, and the key `vdj_report_period` for the time between two reports of a deck of VirtualDJ, from 1 to 1000 ms, 10 ms at first (owner, `song-mode/OPEN.md`). The command `SetReportPeriod` and the field Report period in Decks set it (VDJ-DECKS).
+- (D3) VDJ-DECKS: the desk subscribes at each connection of VirtualDJ, also while PERFORM is off, because the operator sees the decks before he turns PERFORM on.
+- (D3) VDJ-DECKS: the desk asks for 4 decks, as the QLC+ fork does, and shows the number of decks that VirtualDJ gives. Until that number comes, it shows each deck that VirtualDJ sent.
+- (D3) VDJ-DECKS: with 2 connections at the same time, the newest one counts. When it ends, the one before it counts again, with all that it reported. With no connection the desk shows no line of a deck, because it does not know the state of the decks.
+- (D3) VDJ-DECKS: a deck with no song keeps the values of its last song and shows "No song". The master deck still follows VirtualDJ.
+- (D3) VDJ-DECKS: Remains is the time at the pitch, as VirtualDJ sends it. The time that passed is the time in the song file.
+- (D3) VDJ-DECKS: Decks is at the bottom of the view Song list and scrolls on its own, so new lines of decks move no song. A region that is too low for the controls of the open song and the decks scrolls as a whole: the controls keep their room at the top, and the decks come after them. The layout Song at 1280 x 720 is such a region.
+- (D3) VDJ-DECKS: a VirtualDJ grid can give a phase another first bar. The Timeline keeps its selected phase by the label and the number of the phase, as This phase only does.
+- (D3) VDJ-DECKS: a connection looks each 100 ms whether the operator changed the Report period, and then subscribes again. VirtualDJ takes a second `subscribe` on the same connection.
+- (D3) VDJ-DECKS: the first deck with a song gives the song its VirtualDJ grid. Another grid is one whose bar 1 differs 0.5 ms or more, or whose beat period differs 0.0015 ms or more, so the small changes with the pitch do not save the show.
+- (D3) VDJ-DECKS: a song file of a deck that is no MP3 file is not read and is not in the Song list. A deck with no path says nothing about its file.
 - Ported: capture, tempo and onset, mel banks, and the audio values for the scripts. (M28, follow-up)
 - These parts stay in the fork: the OSC source for Synesthesia, the diagnostics, the upstream beat tracker, more than one audio profile, the audio triggers. (M28, follow-up)
 - Audio comes from input devices only. A loopback driver such as BlackHole is an input device. The desk has no capture of its own for the sound of the laptop. (M27, note)

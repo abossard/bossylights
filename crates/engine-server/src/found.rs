@@ -4,19 +4,22 @@
 //! ```text
 //! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
+//!         --> thread "deck songs" (`deck_songs.rs`): the song on each deck ------> watch<DeckSongs>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
-//!         the audio inputs come from the threads of `beat_input::listen`, or from a debug route
-//!         the audio hashes, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
+//!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
+//!         the audio hashes of the list, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
 //! for its devices. A thread stops when no picture reads what it finds any more.
 
+use crate::Sources;
 use crate::controller::Place;
+use crate::deck_songs::{self, DeckSongs};
+use crate::hashes::Hashes;
 use crate::played::Played;
 use crate::song_facts::SongFacts;
-use beat_input::Input;
 use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -53,29 +56,32 @@ pub(crate) struct Found {
     pub offer: watch::Receiver<Option<Arc<Played>>>,
     /// What the MIDI controller mirrors. A request and the controller change it (`controller.rs`).
     pub place: watch::Receiver<Place>,
-    /// The audio inputs, and the one that the operator selected. Each picture gives it the
-    /// choice of the show.
-    pub input: Input,
+    /// The audio inputs and the decks of VirtualDJ. Each picture gives them the choices of the
+    /// show.
+    pub sources: Sources,
+    /// The song of the list on each deck, from its own thread (`deck_songs.rs`).
+    pub deck_songs: watch::Receiver<Arc<DeckSongs>>,
 }
 
-/// Starts both threads. A thread that cannot start finds nothing.
+/// Starts the threads of this file and of `deck_songs.rs`. A thread that cannot start finds nothing.
 pub(crate) fn start(
-    load: watch::Receiver<Option<Summary>>,
+    hashes: Arc<Hashes>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     facts: watch::Receiver<SongFacts>,
     open: watch::Receiver<Option<u32>>,
     offer: watch::Receiver<Option<Arc<Played>>>,
     place: watch::Receiver<Place>,
-    input: Input,
+    sources: Sources,
 ) -> Found {
     Found {
-        load,
+        load: hashes.load(),
+        deck_songs: deck_songs::watch(sources.virtualdj.clone(), songs.clone(), hashes),
         songs,
         facts,
         open,
         offer,
         place,
-        input,
+        sources,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

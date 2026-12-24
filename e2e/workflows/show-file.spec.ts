@@ -10,6 +10,7 @@ import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
 import { attributesOf, barOf, expectGreen, LAYOUTS, programmerOf, selectFixture, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
+import { giveOs2l, reports } from "../virtualdj";
 
 const garage: {
   patch: { mode: string; at: { universe: number; address: number } }[];
@@ -606,7 +607,7 @@ function withoutLog(program: string, file: string) {
   return file;
 }
 
-test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
+test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;
   const root = info.outputPath("copies");
   const history = join(root, show);
@@ -659,8 +660,11 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await edited();
   await record(page, show, "Mover", 100, 1);
   await edited();
+  // Each Drop of a song plays Cue stack 1 (SONG-SHOW): that is an edit too.
+  expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 1, alone: true } })).toBe("Accepted");
+  await edited();
   await takes([1, 2, 3, 4, 5, 6, 7, 8, 7], edited);
-  expect(kept, "the desk has 15 saved states and keeps 10").toHaveLength(10);
+  expect(kept, "the desk has 16 saved states and keeps 10").toHaveLength(10);
   expect(kept[0], "the name from before is the newest state, and it has one copy").toContain(`"Cue stack 1 Take 7"`);
   expect(await request(engine, "RetrySave")).toBe("Accepted");
   await keeps();
@@ -705,6 +709,22 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await faderTo(page.getByRole("region", { name: "Masters", exact: true }).getByRole("slider", { name: "Group master of Stage", exact: true }), 60);
   await afterFile(show, () => JSON.parse(contents(show)).group_masters).toEqual([{ group: "Stage", level: 153 }]);
   text = contents(show);
+  expect(await request(engine, "RetrySave")).toBe("Accepted");
+  await keeps();
+
+  // VDJ-DECKS: a deck of VirtualDJ gives the song of the show its grid. That is no edit too: the show file keeps the grid, and the copies stay.
+  // Then the deck loads a file that is not in the Song list, so it gives the song of an opened copy no grid.
+  const deckLoads = async (path: string) => {
+    const frame = Math.ceil(await framePeriod(engine));
+    await giveOs2l(engine, reports({ "deck 1 get_filepath": path, "deck 1 loaded": "on", "deck 1 get_firstbeat": 8, "deck 1 get_bpm": 125, "deck 1 get_pitch_value": 100 }), (await clock.now()) + frame);
+    await clock.advance(2 * frame);
+  };
+  await deckLoads(resolve(".music", PURPLE_HAT));
+  await afterFile(show, () => JSON.parse(contents(show)).songs[0].grids?.virtualdj).toEqual({ bar_1_ms: 8, period_ms: 480 });
+  text = contents(show);
+  await deckLoads("/Music/video.mp4");
+  await showLayout(page, "Song");
+  await expect(page.getByRole("region", { name: "Song list", exact: true }).getByText("Not in the Song list", { exact: true })).toBeVisible();
   expect(await request(engine, "RetrySave")).toBe("Accepted");
   await keeps();
 
@@ -782,12 +802,13 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await useLayout(page, "Outputs");
   await expect(copies).toHaveCount(1);
 
-  // The copy brings back its Song list and its audio input. No song is open, and the sound of the song from before ends.
+  // The copy brings back its Song list, its audio input and the cue stacks of the phases. No song is open, and the sound of the song from before ends.
   await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
   await expect(songs).toHaveCount(1);
   await expect(page.getByLabel("Open song", { exact: true }).getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
   expect(await silent(), "the page plays no sound").toBe(true);
-  const { audio_input, open_song, programmer } = await query(engine);
+  const { audio_input, open_song, programmer, phase_stacks } = await query(engine);
+  expect(phase_stacks.show, "Remove took Cue stack 1 out of the phases").toEqual([{ label: "Drop", cue_stacks: [1], hit: [] }]);
   expect(programmer, "the show of the copy has no selection").toMatchObject({ fixtures: [], group: null, attribute: "Intensity" });
   expect(audio_input.chosen).toBe("BlackHole 2ch");
   expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false });

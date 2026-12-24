@@ -1143,6 +1143,9 @@ impl Base {
             LookCommand::SetAudioInput { input } => Change::Options {
                 looks: self.looks.with_audio_input(input),
             },
+            LookCommand::SetReportPeriod { period } => Change::Options {
+                looks: self.looks.with_vdj_report_period(period),
+            },
             LookCommand::StoreLayout(layout) => Change::Layout {
                 looks: self.unlocked()?.with_layout(layout)?,
             },

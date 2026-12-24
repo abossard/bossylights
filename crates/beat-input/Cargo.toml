@@ -1,6 +1,6 @@
 [package]
 name = "beat-input"
-description = "The beats that the engine hears: the samples of a sound go through the audio analysis, and each kick event becomes a beat of the tempo source Audio. The samples come with an engine time, or from the input device that the operator chose. The OS2L bytes of VirtualDJ become beats of the tempo source VirtualDJ."
+description = "The beats that the engine hears: the samples of a sound go through the audio analysis, and each kick event becomes a beat of the tempo source Audio. The samples come with an engine time, or from the input device that the operator chose. The OS2L bytes of VirtualDJ become beats of the tempo source VirtualDJ and the mirror of its decks."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

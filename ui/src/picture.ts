@@ -23,6 +23,10 @@ export const openSongOf = (picture: Picture | undefined): Song | undefined => {
 };
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 
+/** The link to VirtualDJ: the time between two reports in ms, and the decks with the crossfader, `null` while VirtualDJ is not connected (VDJ-DECKS). */
+export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
+export type Deck = NonNullable<VirtualDj["mixer"]>["decks"][number];
+
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
 /** The programmer before the first picture. */
@@ -112,6 +116,8 @@ export interface Picture {
   open_song: OpenSong;
   /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
   controller: Controller;
+  /** The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS). */
+  virtualdj: VirtualDj;
   /** The attribute that the Programmer shows, and the selection. */
   programmer: Programmed;
   /** Every patched fixture, by number. */
@@ -329,6 +335,25 @@ const isLayouts = (layouts: unknown): boolean =>
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
   (open.perform === undefined || typeof open.perform === "boolean");
+
+/** A value of VirtualDJ that did not come is null. */
+const isTextOrNull = (text: unknown): boolean => text === null || typeof text === "string";
+const isNumberOrNull = (number: unknown): boolean => number === null || typeof number === "number";
+
+const isDeck = (deck: unknown): boolean =>
+  isObject(deck) &&
+  [deck.loaded, deck.playing, deck.master].every((flag) => typeof flag === "boolean") &&
+  [deck.title, deck.artist].every(isTextOrNull) &&
+  [deck.length, deck.bpm, deck.elapsed, deck.remains, deck.beat].every(isNumberOrNull) &&
+  isOnDeck(deck.song);
+
+const isOnDeck = (song: unknown): boolean =>
+  song === null || song === "Reading" || song === "Unread" || song === "NotInList" || (isObject(song) && isObject(song.InList) && unsigned(song.InList.song, 0xffff_ffff));
+
+/** The decks show each value of the link to VirtualDJ. */
+const isVirtualDj = (virtualdj: unknown): boolean =>
+  isObject(virtualdj) && positive(virtualdj.report_period) &&
+  (virtualdj.mixer === null || (isObject(virtualdj.mixer) && isNumberOrNull(virtualdj.mixer.crossfader) && Array.isArray(virtualdj.mixer.decks) && virtualdj.mixer.decks.every(isDeck)));
 
 /** The level of a mapping: Grand Master, or the cue stack or the group of its fader. */
 const isMappedLevel = (level: unknown): boolean =>
@@ -623,6 +648,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
+  virtualdj: isVirtualDj,
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
@@ -665,6 +691,7 @@ const READERS: Record<Part, Place[]> = {
   songs: ["Song list", "Timeline"],
   open_song: ["Song list", "Timeline"],
   controller: [],
+  virtualdj: ["Song list"],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
   load: [],
@@ -712,6 +739,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
+  virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,
   patch: [],
   groups: [],

@@ -1,0 +1,118 @@
+//! Which song of the Song list each deck of VirtualDJ has, and the beat grid that the deck gives
+//! it (VDJ-DECKS). Only this module knows that the path of a deck is a file on this computer:
+//! VirtualDJ runs on the same computer for now, and later on the same network.
+//!
+//! ```text
+//! thread "deck songs": each LOOK_EVERY, the file of each deck with a song --> its audio hash
+//!                      --> watch<DeckSongs> --> each picture: what the deck line says
+//!                                           --> `songs::keep_grids`: the VirtualDJ grid
+//! ```
+//!
+//! Neither the tick thread nor the API thread reads the file of a deck. A file that gives its
+//! bytes late holds only this thread, and the engine does not wait for it when it ends.
+
+use crate::found::{LOOK_EVERY, look};
+use crate::hashes::Hashes;
+use crate::songs::is_mp3;
+use beat_input::{Deck, DeckSong, VirtualDj};
+use engine_core::BeatGrid;
+use show_file::Song;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::watch;
+use wire::OnDeck;
+
+/// Why the file of a deck gives no song.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NoSong {
+    /// No song of the list has its audio.
+    NotInList,
+    /// The desk cannot read it.
+    Unread,
+}
+
+/// What one look at the files of the decks gave.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct DeckSongs {
+    /// The audio hash of the song of the list at each path of a deck.
+    songs: HashMap<Arc<str>, Result<[u8; 32], NoSong>>,
+    /// The beat grid that each deck with a song of the list gives, from deck 1.
+    pub(crate) grids: Vec<([u8; 32], BeatGrid)>,
+}
+
+impl DeckSongs {
+    fn of(decks: &[Deck], list: &[Song], hashes: &Hashes) -> Self {
+        let mut found = Self::default();
+        for deck in decks {
+            let Some(path) = path_of(deck) else { continue };
+            let song = *found
+                .songs
+                .entry(Arc::clone(path))
+                .or_insert_with(|| song_of(&deck.song, list, hashes));
+            if let (Ok(hash), Some(grid)) = (song, deck.grid()) {
+                found.grids.push((hash, grid));
+            }
+        }
+        found
+    }
+
+    /// What the line of `deck` says about its song, with the place of the song in `list`. `None`
+    /// while the deck has no song or no path.
+    pub(crate) fn on_deck(&self, deck: &Deck, list: &[Song]) -> Option<OnDeck> {
+        let found = self.songs.get(path_of(deck)?);
+        Some(match found {
+            None => OnDeck::Reading,
+            Some(Err(NoSong::Unread)) => OnDeck::Unread,
+            Some(Err(NoSong::NotInList)) => OnDeck::NotInList,
+            Some(Ok(hash)) => (0..)
+                .zip(list)
+                .find(|(_, song)| song.hash == *hash)
+                .map_or(OnDeck::NotInList, |(song, _)| OnDeck::InList { song }),
+        })
+    }
+}
+
+/// The path of the song of `deck`, while it has a song.
+fn path_of(deck: &Deck) -> Option<&Arc<str>> {
+    deck.song.path.as_ref().filter(|_| deck.loaded)
+}
+
+/// The audio hash of the song of `list` that has the audio of the file of `song`. A file that is
+/// no MP3 file is not read. Blocks.
+fn song_of(song: &DeckSong, list: &[Song], hashes: &Hashes) -> Result<[u8; 32], NoSong> {
+    let path = song.path.as_deref().ok_or(NoSong::Unread)?;
+    if !is_mp3(Path::new(path)) {
+        return Err(NoSong::NotInList);
+    }
+    let hash = hashes.of(path).map_err(|_| NoSong::Unread)?.hash;
+    list.iter()
+        .any(|song| song.hash == hash)
+        .then_some(hash)
+        .ok_or(NoSong::NotInList)
+}
+
+/// Looks at the files of the decks of `virtualdj` for each song of `songs`. A file that comes
+/// later is found at the next look.
+///
+/// VirtualDJ sends the values of a new song in more than one piece, so a look can see the path
+/// of one song with the BPM of another. A grid counts only when 2 looks in a row have it. With
+/// a Report period above [`LOOK_EVERY`], 2 looks can still fall between the same pieces.
+pub(crate) fn watch(
+    virtualdj: VirtualDj,
+    songs: watch::Receiver<Arc<[Song]>>,
+    hashes: Arc<Hashes>,
+) -> watch::Receiver<Arc<DeckSongs>> {
+    let mut before = Vec::new();
+    look("deck songs", LOOK_EVERY, Arc::default(), move || {
+        // No borrow of the list while the files are read.
+        let list = Arc::clone(&songs.borrow());
+        let mut found = virtualdj.view().map_or_else(DeckSongs::default, |mixer| {
+            DeckSongs::of(&mixer.decks, &list, &hashes)
+        });
+        let now = found.grids.clone();
+        found.grids.retain(|grid| before.contains(grid));
+        before = now;
+        Arc::new(found)
+    })
+}

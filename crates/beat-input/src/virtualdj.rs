@@ -1,5 +1,5 @@
 //! The bytes of one OS2L connection of VirtualDJ become beats of the source VirtualDJ
-//! (VDJ-OS2L-LINK).
+//! (VDJ-OS2L-LINK), and its reports become the mirror of the decks (VDJ-DECKS, `decks.rs`).
 //!
 //! The decoder of the crate `os2l` finds the events in the bytes. A beat message is a beat of
 //! the source VirtualDJ with the stamp of its bytes as its own time, its `bpm` as its tempo,
@@ -11,39 +11,48 @@
 //! read to their end, the messages that the grammar stopped, and the time it took (A 186). The
 //! clock of the computer times the decoder only, and no beat reads it.
 
+use crate::decks::{Line, Reports, VirtualDj};
 use engine_core::{Decoded, SourceBeat, TempoSource};
-use os2l::{Beat, Decoder, Event};
+use os2l::{Beat, Decoder, Event, Message};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// The bytes of one connection of VirtualDJ.
+/// The bytes of one connection of VirtualDJ. Dropping it ends the connection.
 pub struct Connection {
     decoder: Decoder,
-}
-
-impl Default for Connection {
-    fn default() -> Self {
-        Self::new()
-    }
+    reports: Reports,
+    line: Line,
 }
 
 impl Connection {
-    /// A connection that has sent no bytes yet.
-    pub const fn new() -> Self {
+    /// A connection of `virtualdj` that has sent no bytes yet.
+    pub fn of(virtualdj: &VirtualDj) -> Self {
         Self {
             decoder: Decoder::new(),
+            reports: Reports::default(),
+            line: virtualdj.connect(),
         }
     }
 
     /// Takes the next bytes of the connection, which arrived at the engine time `time` in
     /// nanoseconds since the engine started, in pieces of any size. Adds the beat of each
-    /// event that they complete to `beats`, in order. Says what the decoder did with the bytes.
+    /// event that they complete to `beats`, in order, and shows the decks after their last
+    /// report. Says what the decoder did with the bytes.
     pub fn push(&mut self, time: i64, bytes: &[u8], beats: &mut Vec<SourceBeat>) -> Decoded {
+        let mut reported = false;
         let begun = Instant::now();
-        let read = self.decoder.push(bytes, &mut |event| {
-            beats.extend(beat_of(event, time));
+        let read = self.decoder.read(bytes, &mut |message| match message {
+            Message::Event(event) => beats.extend(beat_of(event, time)),
+            Message::Report(report) => {
+                self.reports.take(report);
+                reported = true;
+            }
         });
-        decoded_load(read, begun.elapsed())
+        let decoded = decoded_load(read, begun.elapsed());
+        if reported {
+            self.line.show(self.reports.mixer());
+        }
+        decoded
     }
 }
 
@@ -83,9 +92,11 @@ fn milli(bpm: f32) -> u32 {
     (f64::from(bpm) * 1000.0).round() as u32
 }
 
-/// The bytes of a connection in virtual time: each piece waits for its engine time.
+/// The bytes of the connections in virtual time: each piece waits for its engine time. The first
+/// piece starts a connection, and an empty piece ends it.
 pub struct Replay {
-    connection: Connection,
+    virtualdj: VirtualDj,
+    connection: Option<Connection>,
     /// The engine time of each piece in nanoseconds, and its bytes, in the order they came.
     waiting: VecDeque<(i64, Vec<u8>)>,
 }
@@ -97,10 +108,16 @@ impl Default for Replay {
 }
 
 impl Replay {
-    /// A connection with no bytes.
-    pub const fn new() -> Self {
+    /// The connections of a VirtualDJ that no desk shows, with no bytes.
+    pub fn new() -> Self {
+        Self::of(&VirtualDj::default())
+    }
+
+    /// The connections of `virtualdj`, with no bytes.
+    pub fn of(virtualdj: &VirtualDj) -> Self {
         Self {
-            connection: Connection::new(),
+            virtualdj: virtualdj.clone(),
+            connection: None,
             waiting: VecDeque::new(),
         }
     }
@@ -118,7 +135,14 @@ impl Replay {
     pub fn arrive(&mut self, until: i64, beats: &mut Vec<SourceBeat>) -> Decoded {
         let mut decoded = Decoded::default();
         while let Some((time, bytes)) = self.waiting.front().filter(|(time, _)| *time <= until) {
-            decoded = joined_load(decoded, self.connection.push(*time, bytes, beats));
+            if bytes.is_empty() {
+                self.connection = None;
+            } else {
+                let connection = self
+                    .connection
+                    .get_or_insert_with(|| Connection::of(&self.virtualdj));
+                decoded = joined_load(decoded, connection.push(*time, bytes, beats));
+            }
             self.waiting.pop_front();
         }
         decoded

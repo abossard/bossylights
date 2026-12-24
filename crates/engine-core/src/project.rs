@@ -815,6 +815,9 @@ impl Project {
                     Command::SetAudioInput { input } => {
                         ProjectEffect::Look(LookCommand::SetAudioInput { input })
                     }
+                    Command::SetReportPeriod { period } => {
+                        ProjectEffect::Look(LookCommand::SetReportPeriod { period })
+                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
                     Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
                     Command::StopLook { play } => {

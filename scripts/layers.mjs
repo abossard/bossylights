@@ -62,6 +62,7 @@ export const UI_FILES = {
   "Timeline.tsx": "view", // the open song on one time scale (TIMELINE-VIEW)
   "SongCues.tsx": "view", // the cues of a song on the Timeline
   "Waveform.tsx": "view", // the waveform of the open song on the Timeline, in the colours of its stems
+  "Decks.tsx": "view", // the decks of VirtualDJ in the Song list (VDJ-DECKS)
   "SearchAll.tsx": "view", // the search box over the screen, in each view (SEARCH-ALL)
   "OpenSong.tsx": "view",
   "Phases.tsx": "view",

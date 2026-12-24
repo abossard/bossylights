@@ -8,12 +8,16 @@
 //!                                                                          --> the show file
 //! ```
 //!
+//! A deck of VirtualDJ that loads a song of the list gives the song its VirtualDJ beat grid
+//! ([`keep_grids`], VDJ-DECKS).
+//!
 //! The list is outside `engine-core`. Neither the tick thread nor the API thread reads a folder
 //! or a file. The audio files are MP3 files: the audio hash reads only these.
 //!
 //! `GET /song/<audio hash>` gives a page the file of a song, so that the page plays its sound
 //! (SONG-PLAY-AUDIO). The engine itself plays no sound.
 
+use crate::deck_songs::DeckSongs;
 use crate::hashes::Hashes;
 use crate::song_facts::{self, Facts};
 use crate::{Api, Turn};
@@ -23,7 +27,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use engine_core::BeatGrids;
+use engine_core::{BeatGrid, BeatGrids};
 use show_file::Song;
 use std::fmt;
 use std::fs;
@@ -132,6 +136,64 @@ impl Songs {
             }
             changed
         })
+    }
+
+    /// Takes the VirtualDJ grids of `grids`, as [`with_grids`] says. Whether the list changed.
+    fn take_grids(&self, grids: &[([u8; 32], BeatGrid)]) -> bool {
+        self.list
+            .send_if_modified(|list| with_grids(list, grids).map(|next| *list = next).is_some())
+    }
+}
+
+/// The least differences of bar 1 and of the beat period, in ms, that make another grid: the
+/// small changes that come with the pitch of a deck do not save the show again.
+const OTHER_BAR_1_MS: f64 = 0.5;
+const OTHER_PERIOD_MS: f64 = 0.0015;
+
+/// `list` with the VirtualDJ grid that `grids` has for a song, by its audio hash: the first grid
+/// of a hash counts. `None` when no song gets another grid.
+fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song]>> {
+    let mut next: Option<Vec<Song>> = None;
+    for (at, song) in list.iter().enumerate() {
+        let Some((_, grid)) = grids.iter().find(|(hash, _)| *hash == song.hash) else {
+            continue;
+        };
+        let kept = song.grids.virtualdj.is_some_and(|kept| {
+            (kept.bar_1_ms - grid.bar_1_ms).abs() < OTHER_BAR_1_MS
+                && (kept.period_ms - grid.period_ms).abs() < OTHER_PERIOD_MS
+        });
+        if !kept {
+            next.get_or_insert_with(|| list.to_vec())[at]
+                .grids
+                .virtualdj = Some(*grid);
+        }
+    }
+    next.map(Into::into)
+}
+
+/// Gives the songs of the list the grids of `decks`, after each change of the decks or of the
+/// list, until the engine of `api` ends. The list changes under an edit turn, as in
+/// [`add_folder`].
+pub(crate) async fn keep_grids(api: Arc<Api>, mut decks: watch::Receiver<Arc<DeckSongs>>) {
+    let mut list = api.songs.watch();
+    let mut life = api.life.subscribe();
+    loop {
+        let found = Arc::clone(&decks.borrow_and_update());
+        if with_grids(&list.borrow_and_update(), &found.grids).is_some() {
+            let _turn = api.turn(Turn::Edit).await;
+            if !api.running() {
+                break;
+            }
+            if api.songs.take_grids(&found.grids) {
+                let songs = api.songs.all();
+                api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
+            }
+        }
+        tokio::select! {
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
+            changed = decks.changed() => if changed.is_err() { break },
+            changed = list.changed() => if changed.is_err() { break },
+        }
     }
 }
 
@@ -302,10 +364,13 @@ fn read_path(hashes: &Hashes, path: &Path) -> (Vec<Song>, Option<Unread>) {
 
 /// Whether the file is an audio file that the desk knows: an MP3 file.
 fn is_audio(file: &Path) -> bool {
-    file.is_file()
-        && file
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
+    file.is_file() && is_mp3(file)
+}
+
+/// Whether the name of `file` is the one of an MP3 file.
+pub(crate) fn is_mp3(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
 }
 
 /// The songs as the picture sends them.

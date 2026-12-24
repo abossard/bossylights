@@ -6,24 +6,33 @@
 //! at which the bytes arrived. The sink also gets what the decoder did with each read, after
 //! the beats of that read (A 186).
 //!
+//! The desk asks VirtualDJ for the reports of the decks at the start of each connection, and
+//! again when the operator changes the time between two reports (VDJ-DECKS).
+//!
 //! The system announces the service for as long as a `dns-sd` process runs. A small shell
 //! watches the pipe of the link: when the pipe closes, the shell ends `dns-sd`. The pipe also
 //! closes when the engine process ends with no chance to clean up, for example at a signal.
 //! The threads of the link end with the process.
 
-use crate::Connection;
+use crate::{Connection, VirtualDj};
 use engine_core::{Decoded, SourceBeat};
-use std::io::{self, ErrorKind, Read};
+use os2l::Subscribe;
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 /// The TCP port of OS2L: VirtualDJ connects to it.
 pub const PORT: u16 = 9996;
 
 /// The name of the Bonjour service of the desk. The QLC+ fork announces its own name.
 pub const NAME: &str = "Bossylights";
+
+/// How long a connection waits for bytes before it looks whether the operator changed the time
+/// between two reports.
+const LOOK: Duration = Duration::from_millis(100);
 
 /// The shell that runs `dns-sd`: `$0` is the name of the service and `$1` its port. It reads
 /// its input until the input closes, then ends `dns-sd`.
@@ -66,14 +75,20 @@ pub struct Link {
 impl Link {
     /// Listens on `address`, and announces the service `name` with the port that it got: port
     /// 0 is a free port that the system gives. VirtualDJ can run on another computer of the
-    /// network when `address` is on all interfaces.
-    pub fn open(address: SocketAddr, name: &str, sink: impl Sink + 'static) -> io::Result<Self> {
+    /// network when `address` is on all interfaces. `virtualdj` shows the decks of the newest
+    /// connection.
+    pub fn open(
+        address: SocketAddr,
+        name: &str,
+        sink: impl Sink + 'static,
+        virtualdj: VirtualDj,
+    ) -> io::Result<Self> {
         let listener = TcpListener::bind(address)?;
         let announcement = announce(name, listener.local_addr()?.port())?;
         let sink = Arc::new(Mutex::new(sink));
         thread::Builder::new()
             .name("os2l".into())
-            .spawn(move || accept(&listener, &sink))?;
+            .spawn(move || accept(&listener, &sink, &virtualdj))?;
         Ok(Self { announcement })
     }
 }
@@ -96,26 +111,47 @@ fn announce(name: &str, port: u16) -> io::Result<Child> {
 }
 
 /// Takes each connection and reads it on a thread of its own.
-fn accept(listener: &TcpListener, sink: &Arc<Mutex<impl Sink + 'static>>) {
+fn accept(listener: &TcpListener, sink: &Arc<Mutex<impl Sink + 'static>>, virtualdj: &VirtualDj) {
     for stream in listener.incoming().flatten() {
         let sink = Arc::clone(sink);
+        let virtualdj = virtualdj.clone();
         // A connection that finds no thread closes: VirtualDJ connects again.
         let _ = thread::Builder::new()
             .name("os2l connection".into())
-            .spawn(move || read(stream, &sink));
+            .spawn(move || read(stream, &sink, &virtualdj));
     }
 }
 
-/// Reads `stream` until it closes. Each read is one piece of bytes that arrives now.
-fn read(mut stream: TcpStream, sink: &Mutex<impl Sink>) {
-    let mut connection = Connection::new();
-    let mut bytes = [0_u8; 1024];
+/// Subscribes on `stream` with the period of `virtualdj`, and reads it until it closes. Each
+/// read is one piece of bytes that arrives now.
+fn read(mut stream: TcpStream, sink: &Mutex<impl Sink>, virtualdj: &VirtualDj) {
+    if stream.set_read_timeout(Some(LOOK)).is_err() {
+        return;
+    }
+    let mut connection = Connection::of(virtualdj);
+    let mut asked = None;
+    let mut bytes = [0_u8; 16 * 1024];
     let mut beats = Vec::new();
     loop {
+        let period = virtualdj.period();
+        if asked != Some(period) {
+            let message = format!("{}\n", Subscribe(period.ms()));
+            if stream.write_all(message.as_bytes()).is_err() {
+                return;
+            }
+            asked = Some(period);
+        }
         let count = match stream.read(&mut bytes) {
             Ok(0) => return,
             Ok(count) => count,
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut
+                ) =>
+            {
+                continue;
+            }
             Err(_) => return,
         };
         let Some(arrived) = bytes.get(..count) else {

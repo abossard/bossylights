@@ -28,6 +28,7 @@ These decisions are for features that open items build or name. The standing rul
 - The app keeps the copies in its data folder. An engine without `--copies` keeps none. (D3, SHOW-COPIES)
 - A copy opens only in a new file, which gets its own list. (D3, SHOW-COPIES)
 - A move of a group master alone makes no copy, because it is no edit of the show. The next copy has the new level, and a start of the desk also keeps it. (D3, SHOW-COPIES)
+- A VirtualDJ grid that a deck gives a song makes no copy, because it is no work of the operator. The show file keeps the grid. (D3, VDJ-DECKS)
 - The chooser of the app has the same words as the form, with the date and time of the copy, because a save can move the list before the press. (D3, SHOW-COPIES)
 - After a refused name, the operator can give another name for the same copy, also when the save of the last change is done. (D3, SHOW-COPIES)
 - A copy comes after the save is complete and never delays the next save. A state that a later save replaces before its copy has no copy. When New, Open or Open copy first saves the last change, the copy of that change comes only after the new show opens, because it can take the place of the chosen copy. After a refusal it comes with the next save or start. (D3, SHOW-COPIES)

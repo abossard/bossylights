@@ -12,6 +12,7 @@ type Data = Song["data"];
 type Parts = Extract<Data, { Read: unknown }>["Read"];
 type Phase = Parts["phases"][number];
 type LeftOut = Parts["left_out"][number];
+type Label = Phase["label"];
 
 const partsOf = (data: Data) => (typeof data === "object" ? data.Read : undefined);
 
@@ -38,11 +39,14 @@ function phaseText(phase: Phase): string {
   return `${phase.label}, bar ${phase.start_bar + 1}${source ? `, ${source[0].toLowerCase()} ${source[1]}` : ""}`;
 }
 
-/** The phases of a song on the Timeline. */
+/** The phases with the label `label`. The number of a phase is its place in this list, from 1. */
+const phasesWith = (phases: Phase[], label: Label): Phase[] => phases.filter((each) => each.label === label);
+
+/** The phases of a song on the Timeline. A phase keeps its key with another beat grid, which can give it another first bar. */
 export const phasePlaces = (data: Data): Placed[] =>
-  (partsOf(data)?.phases ?? []).map((phase) => {
+  (partsOf(data)?.phases ?? []).map((phase, _, phases) => {
     const source = phaseSource(phase);
-    return { key: `phase ${phase.start_bar}`, name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
+    return { key: `phase ${phase.label} ${phasesWith(phases, phase.label).indexOf(phase) + 1}`, name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
   });
 
 /** The phases of a song as one strip on the time of the whole song: the last phase ends with the song. The words come from CSS, so a list item reads only its title and its length. */
@@ -88,7 +92,6 @@ export const LEVEL_TEXT: Record<SongStack["level"], string> = {
 const INSTEAD = "Instead of the show file";
 const NO_HIT = "No hit in this song";
 
-type Label = Phase["label"];
 /** The labels of the phases, in the order of the rows of the view Phases. */
 const LABELS: readonly Label[] = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"];
 
@@ -125,9 +128,6 @@ export function giveStack(tool: PhaseTool, stacks: PhaseStacks, look: number): C
   const { cell } = tool;
   return tool.adds && listOf(stacks, cell).includes(look) ? { RemovePhaseStack: { cell, look } } : { PutPhaseStack: { cell, look, alone: !tool.adds } };
 }
-
-/** The phases with the label `label`. The number of a phase is its place in this list, from 1. */
-const phasesWith = (phases: Phase[], label: Label): Phase[] => phases.filter((each) => each.label === label);
 
 /**
  * The tool with This song for one phase while `only`, else for each phase with the label. The phase is the one that the operator pressed, else the one at the Playhead, else the first of the label. A cell of the show file and the Whole song stay as they are.

@@ -39,11 +39,11 @@
 
 #![forbid(unsafe_code)]
 
-use beat_input::{Input, Link, NAME, PORT, System, listen};
+use beat_input::{Link, NAME, PORT, System, listen};
 use engine::{Engine, Lateness, TickFailed};
 use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::show::Source;
-use engine_server::{Virtual, Way};
+use engine_server::{Sources, Virtual, Way};
 use std::fs::{self, File, TryLockError};
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -132,8 +132,8 @@ async fn run(settings: Settings) {
         exit(1);
     });
     // In virtual time the clock of the route has the beats: no socket and no device opens.
-    let input = Input::default();
-    let _link = open_sources(&mut engine, settings.os2l, &settings.os2l_name, &input);
+    let sources = Sources::default();
+    let _link = open_sources(&mut engine, settings.os2l, &settings.os2l_name, &sources);
     println!(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
@@ -151,7 +151,7 @@ async fn run(settings: Settings) {
         engine,
         sender,
         clock,
-        input,
+        sources,
         files,
         midi::Ports::new(settings.midi, settings.midi_profiles),
     ))
@@ -186,20 +186,20 @@ fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option
     Engine::start(settings.universes).map(|(engine, sender)| (engine, sender, None))
 }
 
-/// The sources of the beats, when the engine runs in real time: the audio `input` hears the
+/// Opens the `sources` of the beats, when the engine runs in real time: the audio input hears the
 /// devices of the system, and the link to VirtualDJ opens. The desk works without them: it says
 /// why on stderr.
 fn open_sources(
     engine: &mut Engine,
     address: SocketAddr,
     name: &str,
-    input: &Input,
+    sources: &Sources,
 ) -> Option<Link> {
     let way = Arc::new(Mutex::new(Way(engine.beats()?)));
-    if let Err(error) = listen(input.clone(), System, Arc::clone(&way)) {
+    if let Err(error) = listen(sources.input.clone(), System, Arc::clone(&way)) {
         eprintln!("bossylights-engine: no audio input: {error}");
     }
-    Link::open(address, name, way)
+    Link::open(address, name, way, sources.virtualdj.clone())
         .map_err(|error| {
             eprintln!("bossylights-engine: no link to VirtualDJ on {address}: {error}")
         })

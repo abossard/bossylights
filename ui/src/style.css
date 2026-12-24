@@ -774,14 +774,93 @@ main[data-edge="danger"]::after {
   text-align: start;
 }
 
-/* The view Song list: Add folder, then one line for each song. A long title goes on the next line and is never cut: the list is as wide as its region, also when the strip of a song needs more. */
+/* The view Song list: the songs, and the decks of VirtualDJ at the bottom. Each part scrolls on its own, so new decks move no song. A region that is too low for both scrolls as a whole: the controls of the open song keep their room, and the decks come after them. */
 .song-list {
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+}
+
+/* Add folder, then one line for each song. A long title goes on the next line and is never cut: the list is as wide as its region, also when the strip of a song needs more. */
+.song-list-songs {
+  flex: 1 0 0;
+  min-height: min(100%, 22rem);
+  box-sizing: border-box;
+  overflow: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--sp-2);
   justify-items: start;
   padding-block: var(--sp-2);
-  text-align: start;
+}
+
+/* The part Decks: one line for each deck, then the crossfader and the Report period. */
+.decks {
+  flex: none;
+  max-height: max(50%, 20rem);
+  overflow: auto;
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+  border-top: var(--rule) solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.deck,
+.deck-state,
+.deck-song,
+.deck-times,
+.deck-mixer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.deck {
+  overflow-wrap: anywhere;
+}
+
+/* The state and the times keep their room, so a new state or a new time moves no text beside it. */
+.deck-state {
+  flex: 0 0 26ch;
+}
+
+.deck-song {
+  flex: 1 1 24ch;
+}
+
+.deck-times {
+  flex: 0 1 44ch;
+}
+
+.deck-mixer {
+  align-items: end;
+}
+
+.crossfader {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* The mark stands at the place of the crossfader: deck 1 is at the left end. */
+.crossfader-track {
+  position: relative;
+  width: 10rem;
+  height: var(--sp-2);
+  border: var(--rule) solid var(--line);
+}
+
+.crossfader-track::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--place) - var(--rule));
+  width: calc(var(--rule) * 2);
+  background: var(--paper);
 }
 
 /* The part Open song of the view Song list: the title, the length and the Playhead of the open song, one under the other. */

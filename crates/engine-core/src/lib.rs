@@ -1143,6 +1143,12 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string | null"))]
         input: Option<Text>,
     },
+    /// Ask VirtualDJ for a report of each deck every `period` ms, from 1 to 1000 (VDJ-DECKS).
+    /// The show file keeps it.
+    SetReportPeriod {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        period: ReportPeriod,
+    },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -1248,6 +1254,7 @@ impl Command {
             | Self::SetStartOnAudio { .. }
             | Self::SetBpmRange { .. }
             | Self::SetAudioInput { .. }
+            | Self::SetReportPeriod { .. }
             | Self::AddGroupMaster { .. }
             | Self::RemoveGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }

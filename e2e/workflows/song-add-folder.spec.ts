@@ -3,6 +3,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { open, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Request } from "../../ui/src/engine-api.ts";
@@ -13,6 +14,7 @@ import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { barControls, barOf, checkLayout, openTempo, programmerOf, selectFixture, tempoControlsOf, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
+import { EJECT_RECORDING, giveOs2l, readBytes, reports, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -1464,6 +1466,25 @@ const phasesOf = (page: Page) => openSongOf(page).getByRole("group", { name: "Ph
 const NEW_FORM = "No phases. The song data has a new form. Update Bossylights.";
 const UNREAD = "No phases. The desk cannot read the song data.";
 
+// VDJ-DECKS (owner, 2026-12-23): the desk finds the song of a deck of VirtualDJ by the audio hash of the file of the deck, and the deck line in the Song list says what it found.
+// A deck that has a song of the list gives the song its VirtualDJ grid, which wins over the grid of the song data. The test writes the song files, and `withPaths` puts their paths into the recording `eject`.
+
+/** What a deck line says about its song. */
+const ON_DECK = ["Open song", "In the Song list", "Not in the Song list", "The desk cannot read the song file", "Reading the song file", "No song"];
+
+/** The line of the deck `deck` says `says` about its song, and no other text of ON_DECK. */
+async function deckSays(page: Page, deck: number, says: string, where: string) {
+  const line = songListOf(page).getByRole("group", { name: `Deck ${deck}`, exact: true });
+  await expect(line.getByText(says, { exact: true }), `${where}, Deck ${deck} says ${says}`).toBeVisible();
+  for (const other of ON_DECK.filter((text) => text !== says)) await expect(line.getByText(other, { exact: true }), `${where}, Deck ${deck} does not say ${other}`).toHaveCount(0);
+}
+
+/** VirtualDJ sends the values `values` of its decks, and the desk has them after 2 frames. */
+const deckReports = (engine: string, clock: Clock) => async (values: Record<string, string | number>) => {
+  await giveOs2l(engine, reports(values), (await clock.now()) + STEP);
+  await clock.advance(2 * STEP);
+};
+
 // SONG-PLAY-AUDIO (owner answer orch19-p11, 2026-12-19): while PERFORM is off, Play also plays the file of the open song, so the operator edits by ear. The page plays it, from
 // `GET /song/<audio hash>` of the engine, with one `audio` that stays in each layout. The Playhead of the engine leads. Only the page whose press on Play started the Playhead sounds, until the Playhead holds.
 
@@ -1600,7 +1621,7 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
       reached = to;
     };
   };
-  return { songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom };
+  return { device, songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom };
 }
 
 /** The 2 cue stacks 1 and 2, as a cell of the view Phases reads them. */
@@ -1766,9 +1787,9 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases.bossylights"), [4], { priorities: [{ look: 4, priority: "Low" }], fade_outs: [{ look: 5, seconds: FADE_OUT }], phases: PHASE_ROWS, song_shows: SONG_STACKS })),
     });
 
-    test("@SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData }, testInfo) => {
+    test("@SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
       test.slow();
-      const { purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const { device, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
 
       // Purple Hat and Deep Control have cue stacks for their phases and no cues of their own.
       expect((await query(engine)).song_cues, "a song with no cues has no row of cues in the picture").toEqual([]);
@@ -1796,6 +1817,44 @@ test.describe("the song data", () => {
       await jumpGives(8, REST, "in the Breakdown, which has no cue stack");
       await jumpGives(9, dimmed(DROP_CUE_1, 102), "at the start of the second Drop, where Cue stack 1 and the hit start again");
       await jumpGives(10, DROP_CUE_1, "in the second Drop");
+
+      // VDJ-DECKS: a deck gives Cola a VirtualDJ grid with 2 bars for each bar of the analysis, while the show of the song plays. The operator selected the Outro on the Timeline.
+      const outro = blockOf(rowOf(page, "Phases"), "Outro");
+      await outro.click();
+      const report = deckReports(engine, clock);
+      /** The deck gives the grid with its first beat at `first_beat` ms: then each phase starts at its time of `starts`, on its bar, and the Outro stays selected. */
+      const deckGives = async (first_beat: number, starts: number[], facts: string[]) => {
+        await report({ "deck 1 get_filepath": testInfo.outputPath("songs", COLA), "deck 1 loaded": "on", "deck 1 get_firstbeat": first_beat, "deck 1 get_bpm": 240, "deck 1 get_pitch_value": 100 });
+        const phases = (picture: unknown) => (dataIn(picture, cola) as { Read: { phases: { start: number; start_bar: number }[] } }).Read.phases.map(({ start, start_bar }) => [start, start_bar]);
+        await afterPicture(engine, phases).toEqual(PHASES.map(([, bar], at) => [starts[at], 2 * bar]));
+        await expect(outro, "the Outro stays selected with the grid of the deck").toHaveAttribute("aria-current", "true");
+        for (const text of facts) await expect(timelineOf(page).getByText(text, { exact: true }), `the Timeline shows ${text} for the Outro`).toBeVisible();
+      };
+      // Each phase keeps its time, so the show goes on: Cue 2 of Cue stack 1 still starts 2 s after the start of the Drop, and the hit does not play again.
+      const second = 9000 + MIDDLE - DROP_START;
+      const runThrough = await playFrom(10_000);
+      await runThrough(10_500);
+      const plays = await clock.now();
+      await deckGives(1000, [0, 3000, 7000, 9000, 13_000], ["Time 0:13.00", "Bar . Beat 13.1"]);
+      expect(changesAfter(frames(), device.name, plays).map(({ lit }) => lit), "the output stays while the deck gives its grid").toEqual([DROP_CUE_1]);
+      await runThrough(second + TO_PAUSE - 2 * STEP);
+      await pressTransport(page, "Pause");
+      const went = { playhead: await playheadAt(engine), lit: await litAt(engine) };
+      await jumpGives(second / 1000, DROP_MIDDLE, "in the middle of the Fade in of Cue 2, with the grid of the deck");
+      await pressTransport(page, "Play");
+      // The new phases took one engine frame of the run, as a press does.
+      await clock.advance(TO_PAUSE + STEP);
+      await pressTransport(page, "Pause");
+      expect({ playhead: await playheadAt(engine), lit: await litAt(engine) }, "the run with the new grid gives the same light").toEqual(went);
+      // Bar 1 moves by a quarter of a second, and each phase with it. The light, the phases, the bars and Bar . Beat follow, and the output changes one time: the place is now in Cue 2 of the hit.
+      await jumpGives(10, DROP_CUE_1, "in the second Drop again");
+      const holds = await clock.now();
+      await deckGives(1250, [0, 3250, 7250, 9250, 13_250], ["Time 0:13.25", "Bar . Beat 13.1"]);
+      await outputIs(dimmed(DROP_CUE_1, 51), "after bar 1 moves");
+      await clock.now(); // Each frame is in the log.
+      expect(changesAfter(frames(), device.name, holds).map(({ lit }) => lit), "the output follows the grid in one step").toEqual([DROP_CUE_1, dimmed(DROP_CUE_1, 51)]);
+      await expect(barBeatOf(page)).toHaveText("9.4");
+      await expect(openSongOf(page).getByRole("timer", { name: "Phase", exact: true })).toHaveText("Drop, 4 bars to its end");
 
       // Deep Control has Cue stack 2 instead of the show file, for the second Drop only.
       await openHeld(deep);
@@ -2164,6 +2223,141 @@ test.describe("the song data", () => {
         await expect(readout("Tempo")).toHaveText("128, Number");
       });
     });
+  });
+
+  test("@VDJ-DECKS Each deck line says what the desk found for the song file of the deck, from the recording eject. Bar . Beat of the open song takes the grid of the deck, an ejected deck keeps its title, the show file keeps the grid, and the DMX values stay the same", async ({ engine, page, clock, frames, network, songData }, testInfo) => {
+    test.slow();
+    const analysisFolder = join(songData!, "QLC+", "edm-analysis");
+    const folder = testInfo.outputPath("songs");
+    const decks = testInfo.outputPath("decks");
+    mkdirSync(folder, { recursive: true });
+    mkdirSync(decks, { recursive: true });
+    for (const name of [PURPLE_HAT, COLA]) copyFileSync(join(MUSIC, name), join(folder, name));
+    // Deck 1 has a copy of Purple Hat with other tags. Deck 2 has a path with no file.
+    copyWithOtherTags(PURPLE_HAT, decks, "one.mp3");
+    copyFileSync(join(MUSIC, DEEP_CONTROL), join(decks, "deep-control.mp3"));
+    const two = join(decks, "two.mp3");
+
+    const device = await network.plug("Strip");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    await openSongs(page, engine);
+    await addFolder(engine, folder);
+    await expect(songsOf(page)).toHaveCount(2);
+    const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+    const purple = songs.findIndex((song) => song.hash === PURPLE_HASH);
+    const id = "0000000000000001";
+    writeNew(join(analysisFolder, "final", `${id}.json`), analysisOf(songs[purple].length / 1000));
+    writeNew(join(analysisFolder, "index.json"), JSON.stringify({ [id]: { path: join(folder, PURPLE_HAT), title: songs[purple].title, duration: songs[purple].length / 1000 } }));
+    await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(3);
+    await songsOf(page).nth(purple).click();
+    await expect(openSongOf(page).getByRole("button", { name: "Play", exact: true })).toBeVisible();
+
+    // The grid of the analysis gives Bar . Beat at the time of Cue 2.
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+    await jumpTo(page, CUE_2.time);
+    await expect(barBeatOf(page)).toHaveText("2.1");
+    await afterEngine(() => litAt(engine), { message: "Cue 2 at bar 2" }).toEqual(CUE_2.lit);
+    const held = await clock.now();
+
+    const lines = withPaths(readBytes(EJECT_RECORDING), { 1: join(decks, "one.mp3"), 2: two });
+    const shift = held + STEP - lines[0].time;
+    let given = 0;
+    /** VirtualDJ sends the recording up to the line `line`. */
+    const sendTo = async (line: number) => {
+      for (const { time, bytes } of lines.slice(given, line)) await giveOs2l(engine, bytes, time + shift);
+      given = line;
+      await clock.advance(Math.ceil(lines[line - 1].time + shift + STEP - (await clock.now())));
+    };
+    const controls = [...["Play", "Pause", "PERFORM"].map((name) => openSongOf(page).getByRole("button", { name, exact: true })), openSongOf(page).getByRole("textbox", { name: "Jump", exact: true })];
+    const places = () => Promise.all(controls.map(boxOf));
+    const atFirst = await places();
+    /** The operator reaches Play, Pause, PERFORM and Jump with no scroll, and the lines of the decks do not move them. */
+    const controlsStay = async (where: string) => {
+      for (const control of controls) await expect(control, `the operator reaches the controls of the open song ${where}`).toBeInViewport({ ratio: 0.5 });
+      expect(await places(), `the controls of the open song stay at their place ${where}`).toEqual(atFirst);
+    };
+    await controlsStay("before VirtualDJ connects");
+    /**
+     * Deck 1 says `says`, Bar . Beat reads the grid of the deck at the same Playhead, and the output keeps Cue 2.
+     * Bar 1 is the bar of the deck that is nearest to bar 1 of the analysis at 1 s: 0.008 s + 1 bar of 1.875 s = 1.883 s. So 3 s is 0.6 of bar 1.
+     */
+    const deckOne = async (says: string, where: string) => {
+      await deckSays(page, 1, says, where);
+      await controlsStay(where);
+      await expect(barBeatOf(page), `Bar . Beat ${where}`).toHaveText("1.3");
+      await afterEngine(() => litAt(engine), { message: `the DMX values stay ${where}` }).toEqual(CUE_2.lit);
+    };
+    const titleOfOne = songListOf(page).getByRole("group", { name: "Deck 1", exact: true }).getByText("Settle in the Sun (Original Mix)", { exact: true });
+
+    await sendTo(1);
+    await deckOne("Open song", "at line 1");
+    await deckSays(page, 2, "The desk cannot read the song file", "at line 1");
+
+    // The eject keeps the title of the song.
+    await sendTo(245);
+    await deckOne("No song", "after the eject");
+    await expect(titleOfOne).toBeVisible();
+
+    await sendTo(248);
+    await deckOne("Open song", "after the same song loads again");
+    // The last eject sends no path.
+    await sendTo(lines.length);
+    await deckOne("No song", "after the eject that sends no path");
+    await expect(titleOfOne).toBeVisible();
+
+    // Reports that the recording does not have. A file that is no MP3 file is not read, so also one that is not there is not in the Song list.
+    const report = deckReports(engine, clock);
+    for (const [path, says] of [
+      [join(folder, COLA), "In the Song list"],
+      [join(decks, "deep-control.mp3"), "Not in the Song list"],
+      [join(decks, "gone.mp3"), "The desk cannot read the song file"],
+      [join(decks, "video.mp4"), "Not in the Song list"],
+    ]) {
+      await report({ "deck 1 get_filepath": path, "deck 1 loaded": "on" });
+      await deckSays(page, 1, says, `with ${path}`);
+    }
+
+    // The file of deck 2 comes later, with no new report of VirtualDJ. It gets its name when it is complete.
+    copyFileSync(join(MUSIC, COLA), `${two}.part`);
+    renameSync(`${two}.part`, two);
+    await deckSays(page, 2, "In the Song list", "with the file that came");
+
+    // The show file keeps the VirtualDJ grid of Purple Hat: `get_firstbeat` is bar 1, and the period comes from `get_bpm`, which has the pitch in it.
+    const saved = testInfo.outputPath("deck-grid.bossylights");
+    await saveShowAs(page, saved, "virtualdj");
+    const gridOf = (song: number) => (JSON.parse(readFileSync(saved, "utf8")) as { songs: { grids?: { virtualdj?: Grid | null } }[] }).songs[song].grids?.virtualdj;
+    const kept = gridOf(purple);
+    expect(kept?.bar_1_ms, "bar 1 of the grid of the deck").toBeCloseTo(8.277, 2);
+    expect(kept?.period_ms, "the beat period of the grid of the deck").toBeCloseTo((60000 * 0.98435921) / 126.00013, 2);
+
+    await openSongs(page, engine);
+
+    // Cola loads over Purple Hat on deck 1. VirtualDJ sends the BPM of the new song before its path, as in the lines 247 and 248 of the recording, and the desk looks at the decks between the two:
+    // the file of deck 2 is a named pipe, which opens when the desk reads it, and this look ends with its bytes. The BPM of Cola is not the one of Purple Hat, so Purple Hat keeps its grid.
+    await report({ "deck 1 get_filepath": join(decks, "one.mp3"), "deck 1 get_firstbeat": 8.276999, "deck 1 get_bpm": 126.00013, "deck 1 get_pitch_value": 98.435921 });
+    await deckSays(page, 1, "Open song", "before the load over a song");
+    const between = join(decks, "between.mp3");
+    execFileSync("mkfifo", [between]);
+    await report({ "deck 1 get_bpm": 90, "deck 2 get_filepath": between });
+    const pipe = await open(between, "w");
+    await report({ "deck 1 get_filepath": join(folder, COLA), "deck 2 get_filepath": two });
+    await pipe.writeFile(readFileSync(join(MUSIC, COLA)));
+    await pipe.close();
+    await afterFile(saved, () => Math.round(gridOf(1 - purple)?.period_ms ?? 0), { message: "Cola gets the grid of deck 1" }).toBe(Math.round((60000 * 0.98435921) / 90));
+    expect(gridOf(purple), "Purple Hat keeps its grid").toEqual(kept);
+    await expect(barBeatOf(page), "Bar . Beat of Purple Hat after the load over it").toHaveText("1.3");
+
+    // A song file that gives its bytes late, as from a slow disk: a named pipe. The desk reads it until the bytes are there.
+    const late = join(decks, "late.mp3");
+    execFileSync("mkfifo", [late]);
+    await report({ "deck 2 get_filepath": late });
+    await deckSays(page, 2, "Reading the song file", "before the bytes of the file are there");
+    await writeFile(late, readFileSync(join(MUSIC, COLA)));
+    await deckSays(page, 2, "In the Song list", "with the bytes of the file");
+    rmSync(late);
+
+    expect(changesAfter(frames(), device.name, held).map(({ lit }) => lit), "each frame keeps Cue 2, from before the connection of VirtualDJ").toEqual([CUE_2.lit]);
   });
 
   test.describe("the sound of the song", () => {

@@ -57,6 +57,7 @@ mod load;
 mod lowering;
 mod programmer;
 mod song;
+mod virtualdj;
 
 pub use controller::Controller;
 pub use controls::{
@@ -79,6 +80,7 @@ pub use song::{
     BarStems, CueTime, LabelStacks, LeftOutCorrections, OpenSong, Phase, PhaseStacks, ScopeStacks,
     Song, SongCues, SongData, SongParts, SongSource, SongStack, Waveform,
 };
+pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
@@ -92,7 +94,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 70;
+pub const API_VERSION: u16 = 71;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -278,7 +280,7 @@ pub struct ShowCopies {
 }
 
 /// What the engine sends back.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Reply<'a> {
     /// The command is queued for the very next frame.
@@ -312,6 +314,9 @@ pub enum Reply<'a> {
         /// its state (AUDIO-INPUT-DEVICE).
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_input: AudioInput<'a>,
+        /// The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        virtualdj: VirtualDj<'a>,
         /// Every patched fixture, by number.
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
@@ -437,6 +442,10 @@ pub enum Reply<'a> {
         /// its state (AUDIO-INPUT-DEVICE).
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_input: AudioInput<'a>,
+        /// The decks of VirtualDJ, and the time between two of their reports, when they changed
+        /// since the last message, else `None` (VDJ-DECKS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        virtualdj: Option<VirtualDj<'a>>,
         /// The whole patch when it changed since the last message, else `None`.
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.

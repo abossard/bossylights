@@ -7,6 +7,12 @@ import { readFileSync } from "node:fs";
 export const VIRTUALDJ_RECORDING = "e2e/recordings/virtualdj-os2l.tsv";
 
 /**
+ * The recording of the eject of the real VirtualDJ (VDJ-DECKS): 2 loaded decks, deck 1 plays, an eject that sends an empty path, the same song again,
+ * and a last eject that sends no path.
+ */
+export const EJECT_RECORDING = "e2e/recordings/eject.tsv";
+
+/**
  * One beat of the recording: the line of the file, the time in ms since 1970, and the fields of the beat: its tempo `bpm` in beats a minute, its place `pos` in the song,
  * and `change`, which VirtualDJ sets on the first beat after a change of track or of tempo.
  */
@@ -58,8 +64,28 @@ export function readBytes(file = VIRTUALDJ_RECORDING): RecordedBytes[] {
 }
 
 /**
+ * The lines of a recording with the song files of the test (VDJ-DECKS): each `get_filepath` report of the deck N with a path gets `paths[N]`, so the desk opens no file
+ * that the recording names. An empty path, as an eject sends it, stays.
+ */
+export const withPaths = (lines: RecordedBytes[], paths: Record<string, string>): RecordedBytes[] =>
+  lines.map((line) => ({
+    ...line,
+    bytes: line.bytes.replace(/("trigger":"deck (\d+) get_filepath","value":)"(?:[^"\\]|\\.)+"/g, (_, field: string, deck: string) => {
+      if (!(deck in paths)) throw new Error(`line ${line.line} has a path of deck ${deck}, and the test has no file for it`);
+      return field + JSON.stringify(paths[deck]);
+    }),
+  }));
+
+/** The bytes of the reports `values` of VirtualDJ, one `subscribed` message on each line: each trigger with its value, for example `{ "deck 1 play": "on" }` (VDJ-DECKS). */
+export const reports = (values: Record<string, string | number>): string =>
+  Object.entries(values)
+    .map(([trigger, value]) => JSON.stringify({ evt: "subscribed", trigger, value }))
+    .join("\n");
+
+/**
  * Gives the engine the bytes `bytes` of an OS2L connection as VirtualDJ sends them (VDJ-OS2L-LINK): `POST /test/os2l?time=<ms>`, a debug route of virtual time, beside `POST /test/beats`.
  * The body is the bytes as UTF-8 text. `time` is the engine time in ms at which they arrive, with a fraction if it needs one. It is the stamp of each beat in them.
+ * The first bytes are the start of the connection, and empty bytes are its end (VDJ-DECKS).
  * The route runs no engine frame. Before each engine frame, of an advance or of a command, the engine gives the bytes up to the engine time of that frame to the decoder of the crate `os2l`, in the order they came.
  */
 export async function giveOs2l(engine: string, bytes: string, time: number) {

@@ -13,10 +13,11 @@ import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples,
 import { type Clock, expect, test } from "../engine";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, cellOf, expectNoBeat, expectNumberOnly, openTempo, programmerOf, putTapTempo, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, programmerOf, putTapTempo, showLayout, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
-import { giveOs2l, readBytes, readRecording } from "../virtualdj";
+import { giveOs2l, readBytes, readRecording, reports } from "../virtualdj";
+import { waited } from "../waits";
 
 // BEAT-CLICK-TRACK (FR5, DP5): the crate `beat-input` gives the clock the beats of the sound that the engine hears, with the tempo source Audio.
 // In virtual time no audio device is open. The test gives the engine the samples of the sound click_120 by engine time (`e2e/click-track.ts`): a kick on each beat of 120 beats a minute.
@@ -62,6 +63,13 @@ import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 // The work counts each message that the decoder read to its end, the 354 `subscribed` messages too. The recording has no broken message, so `refused` is 0. Then the test gives 2 broken messages, which the grammar of JSON stops:
 // `refused` is 2 and the other counts stay. Execute shows the line only while the Tempo source is VirtualDJ. The test asserts no time: in virtual time the latency is the timing that the test gives.
 // The second test, with the real-time clock, checks the same report for the path of the socket.
+//
+// VDJ-DECKS (owner, 2026-12-17): the desk asks VirtualDJ for the state of its decks with `subscribe`, and mirrors the `subscribed` messages. The view Song list of the layout Song has the region "Decks" at its bottom:
+// one group "Deck <n>" for each deck that VirtualDJ has, with the title, the artist, Plays, Stopped or No song, Master deck, the BPM, the time that passed and the length, the time that remains, and the Beat.
+// Below the decks are the meter "Crossfader", from 0 to 100, and the field "Report period" in ms, from 1 to 1000 and 10 at first. With no connection, Decks says "VirtualDJ is not connected" and shows no deck.
+// The first test gives the bytes of the recording by engine time. The recording has no artist, no time, no eject and no number of decks: the test adds these reports to its lines, and a deck 3 that repeats deck 1,
+// because VirtualDJ answers for a deck that it does not have with the values of another deck. The lights stay the same all the time.
+// The second test, with the real-time clock, reads the `subscribe` messages of the desk on the socket.
 
 const OUTPUT = 12;
 
@@ -1233,6 +1241,128 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await expectOutput(engine, debug, REST);
 });
 
+/** The part Decks of the Song list (VDJ-DECKS). */
+const decksOf = (page: Page) => page.getByRole("region", { name: "Song list", exact: true }).getByRole("region", { name: "Decks", exact: true });
+const reportPeriodOf = (page: Page) => decksOf(page).getByRole("spinbutton", { name: "Report period", exact: true });
+const NOT_CONNECTED = "VirtualDJ is not connected";
+const NO_DECK = "VirtualDJ is connected and sent no deck";
+
+/** The texts of a deck of which it shows some: what it does, and whether it is the master deck. */
+const DECK_STATES = ["Plays", "Stopped", "No song", "Master deck"];
+
+/** The operator opens the layout Song, which has the part Decks. */
+async function openDecks(page: Page) {
+  await showLayout(page, "Song");
+  expect(await decksOf(page).count(), "the Song list has the part Decks").toBe(1);
+}
+
+/** Decks has one line for each entry of `decks`, in this order, and says `says` when it has no line. The line of a deck shows its name and each text of its entry, and no other text of DECK_STATES. */
+async function expectDecks(page: Page, decks: string[][], says?: string) {
+  const lines = decksOf(page).getByRole("group", { name: /^Deck \d+$/ });
+  await expect(lines, "one line for each deck of VirtualDJ").toHaveCount(decks.length);
+  for (const text of [NOT_CONNECTED, NO_DECK]) await expect(decksOf(page).getByText(text, { exact: true }), text).toHaveCount(text === says ? 1 : 0);
+  for (const [at, texts] of decks.entries()) {
+    const line = decksOf(page).getByRole("group", { name: `Deck ${at + 1}`, exact: true });
+    for (const text of [`Deck ${at + 1}`, ...texts]) await expect(line.getByText(text, { exact: true }), `Deck ${at + 1} shows ${text}`).toBeVisible();
+    for (const text of DECK_STATES.filter((state) => !texts.includes(state))) await expect(line.getByText(text, { exact: true }), `Deck ${at + 1} does not show ${text}`).toHaveCount(0);
+  }
+}
+
+/** The meter Crossfader is at `percent`, and the operator reads it. */
+async function expectCrossfader(page: Page, percent: number) {
+  await expect(decksOf(page).getByRole("meter", { name: "Crossfader", exact: true })).toHaveAttribute("aria-valuenow", String(percent));
+  await expect(decksOf(page).getByText(`${percent} %`, { exact: true })).toBeVisible();
+}
+
+test("The Song list shows one line for each deck of VirtualDJ, from the OS2L bytes of the recording by engine time: the title, the artist, Plays or Stopped, the BPM, the position that grows, and the Master deck, with the crossfader at both ends. The lines follow the change of track and the change of tempo, a deck above the number of decks has no line, and an ejected deck keeps the values of its last song. With no connection the desk says so. The DMX values stay the same. The Report period is saved with the show and opens again", { tag: ["@VDJ-DECKS"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  const output = () => frames().filter((frame) => frame.device === device.name);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+
+  // The operator sets the UV wash to full. The decks change no light.
+  await useLayout(page, "Programmer");
+  await toggle(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }), true);
+  await intensityTo(page, 100);
+  await expectOutput(engine, debug, UV_FULL);
+  const lightsStay = (when: string) => afterEngine(() => litAt(engine), { message: `the DMX values stay ${when}` }).toEqual({ first: 1, full: true, lit: UV_FULL });
+
+  // VirtualDJ is not connected.
+  await openDecks(page);
+  await expectDecks(page, [], NOT_CONNECTED);
+  await expect(reportPeriodOf(page)).toHaveValue("10");
+  await expect(reportPeriodOf(page)).toHaveAttribute("min", "1");
+  await expect(reportPeriodOf(page)).toHaveAttribute("max", "1000");
+
+  // The reports that the recording does not have, by the line that they come with. VirtualDJ has 2 decks. The eject of deck 1 takes 2 reads: the path and the title go first, then the deck says that it is empty.
+  const lines = readBytes();
+  const LONG_TITLE = "The Block (Extended Mix)";
+  const TIME_REPORT = 143;
+  const EJECTS = [329, 332];
+  const added = new Map([
+    [1, [
+      reports({ get_decks: 2, "deck 1 get_artist": "Bob Marley", "deck 2 get_artist": "Prunk" }),
+      reports({ "deck 1 get_filepath": "/Music/Jamming.mp3", "deck 1 get_songlength": 406, "deck 1 get_time elapsed absolute": 0, "deck 1 get_time": 406000 }),
+      lines[0].bytes.split("\n").filter((report) => report.includes('"deck 1 ')).map((report) => report.replace("deck 1 ", "deck 3 ")).join("\n"),
+    ]],
+    [TIME_REPORT, [reports({ "deck 1 get_time elapsed absolute": 64000, "deck 1 get_time": 342000 })]],
+    [EJECTS[0], [reports({ "deck 1 get_filepath": "", "deck 1 get_title": "" })]],
+    [EJECTS[1], [reports({ "deck 1 loaded": "off", "deck 1 get_bpm": 120, "deck 1 get_title": "Drag a song on this deck to load it" })]],
+  ]);
+  expect(added.get(1)![2], "deck 3 repeats deck 1").toContain('"deck 3 get_title"');
+
+  // The connection starts with a message that is no report of a deck. Then VirtualDJ sends the recording, and the connection ends.
+  const start = (await clock.now()) + 500;
+  const shift = start + 500 - lines[0].time;
+  const end = lines.at(-1)!.time + shift + 500;
+  await giveOs2l(engine, songMessage(126), start);
+  for (const { line, time, bytes } of lines) await giveOs2l(engine, [bytes, ...(added.get(line) ?? [])].join("\n"), time + shift);
+  await giveOs2l(engine, "", end);
+  await toTime(clock, start + LOCKED_MS);
+  await expectDecks(page, [], NO_DECK);
+
+  // What the operator sees after a line of the recording: the crossfader in %, and the texts of deck 1 and of deck 2.
+  const JAMMING = ["Jamming", "Bob Marley"];
+  const BLOCK = [LONG_TITLE, "Prunk"];
+  const seen: Array<[string, number, number, string[], string[]]> = [
+    ["both decks are stopped", 1, 50, [...JAMMING, "Stopped", "Master deck", "126.00 BPM", "0:00 / 6:46", "Remains 6:46", "Beat 0"], [...BLOCK, "Stopped", "126.00 BPM", "Beat 0"]],
+    ["deck 1 plays", 4, 0, [...JAMMING, "Plays", "Master deck", "126.00 BPM", "0:00 / 6:46", "Remains 6:46", "Beat 0"], [...BLOCK, "Stopped", "126.00 BPM", "Beat 0"]],
+    ["the position of deck 1 grows", TIME_REPORT, 0, [...JAMMING, "Plays", "Master deck", "126.00 BPM", "1:04 / 6:46", "Remains 5:42", "Beat 46"], [...BLOCK, "Stopped", "126.00 BPM", "Beat 0"]],
+    ["the track changes to deck 2", 164, 100, [...JAMMING, "Stopped", "126.00 BPM", "1:04 / 6:46", "Remains 5:42", "Beat 53"], [...BLOCK, "Plays", "Master deck", "126.00 BPM", "Beat 0"]],
+    ["the tempo changes", 322, 100, [...JAMMING, "Stopped", "135.84 BPM", "Beat 53"], [...BLOCK, "Plays", "Master deck", "135.84 BPM", "Beat 53"]],
+    ["the eject of deck 1 starts", EJECTS[0], 100, [...JAMMING, "No song", "135.84 BPM"], [...BLOCK, "Plays", "Master deck", "Beat 55"]],
+    ["deck 1 is empty", EJECTS[1], 100, [...JAMMING, "No song", "135.84 BPM"], [...BLOCK, "Plays", "Master deck", "Beat 56"]],
+  ];
+  for (const [when, line, crossfader, one, two] of seen) {
+    await test.step(`line ${line}: ${when}`, async () => {
+      await toTime(clock, lines[line - 1].time + shift + LOCKED_MS);
+      await expectDecks(page, [one, two]);
+      await expectCrossfader(page, crossfader);
+      await checkLayout(page, `Decks when ${when}`);
+      await lightsStay(`when ${when}`);
+    });
+  }
+
+  // The connection ends: the desk says so, and shows no deck.
+  await toTime(clock, end + LOCKED_MS);
+  await expectDecks(page, [], NOT_CONNECTED);
+  await lightsStay("after the end of the connection");
+
+  // The operator types a Report period above the range: the field takes 1000. The show keeps it.
+  await setField(reportPeriodOf(page), 2000);
+  await expect(reportPeriodOf(page)).toHaveValue("1000");
+  const saved = testInfo.outputPath("report-period.bossylights");
+  await saveAs(page, saved);
+  const copy = testInfo.outputPath("report-period-reopened.bossylights");
+  copyFileSync(saved, copy);
+  await openDesk(page, reopen, copy, device.address, output);
+  await openDecks(page);
+  await expect(reportPeriodOf(page), "the show opens with its Report period").toHaveValue("1000");
+});
+
 /** Runs `dns-sd` with `args`, gives the first value that `found` takes from a line of its output, and ends it. The wait is for the line: the test ends on it. */
 async function dnsSd<T>(args: string[], found: (line: string) => T | undefined): Promise<T> {
   const child = spawn("dns-sd", args, { stdio: ["ignore", "pipe", "inherit"] });
@@ -1260,9 +1390,14 @@ const linkTo = (port: number) =>
 test.describe("with the real-time clock", () => {
   test.use({ clockMode: "real" });
 
-  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, os2lName }) => {
+  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm. The desk subscribes to the reports of the decks with the Report period, at the connection and again when the operator changes it", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@VDJ-DECKS", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, os2lName }) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // VDJ-DECKS: no VirtualDJ is connected to this desk.
+    await openDecks(page);
+    await expectDecks(page, [], NOT_CONNECTED);
+    await useLayout(page, "Show");
 
     // The operator selects VirtualDJ in Execute.
     await openTempo(page);
@@ -1279,7 +1414,16 @@ test.describe("with the real-time clock", () => {
     });
     const port = await dnsSd(["-L", os2lName, "_os2l._tcp", domain], (line) => /can be reached at \S+:(\d+) /.exec(line)?.[1]);
     const link = await linkTo(Number(port));
+    const requests = createInterface({ input: link })[Symbol.asyncIterator]();
+    /** The next message of the desk on the connection is a `subscribe` with the Report period `period`. */
+    const expectSubscribe = async (period: number) => {
+      const { value } = await waited("answer", () => requests.next());
+      expect(JSON.parse(value ?? "null")).toMatchObject({ evt: "subscribe", frequency: String(period), trigger: expect.arrayContaining(["deck 1 get_title", "deck 2 get_title", "crossfader"]) });
+    };
     try {
+      // VDJ-DECKS: the desk subscribes at the start of the connection, before VirtualDJ sends a byte.
+      await expectSubscribe(10);
+
       // The bytes of the connection: a song message with the tempo 90, then the first beat message of the recording (bpm 126, change, pos 0). The clock has the tempo of each in turn.
       const beat = readBytes().find(({ bytes }) => bytes.includes('"evt":"beat"'))!.bytes;
       link.write(songMessage(90));
@@ -1291,6 +1435,26 @@ test.describe("with the real-time clock", () => {
       await expect(loadOf(execute), "Execute shows the line Load with the count of the 2 messages").toHaveText(/^Link\W+Count\D*?2\b/);
       expect(await shownLink(execute), "the line Load shows the count of the latency of the link").toBe(2);
       expect(await linkCounts(engine, "after the 2 messages of the socket"), "the link counts the 2 messages of the socket").toEqual({ latency: 2, work: 2, refused: 0 });
+
+      // VDJ-DECKS: the operator changes the Report period, and the desk subscribes again on the same connection. A report of the connection shows in Decks, and the end of the connection too.
+      await showLayout(page, "Song");
+      await setField(reportPeriodOf(page), 20);
+      await expectSubscribe(20);
+      link.write(reports({ "deck 1 loaded": "on", "deck 1 play": "on", "deck 1 get_title": "Jamming" }));
+      await expectDecks(page, [["Jamming", "Plays"]]);
+
+      // VDJ-DECKS: the VirtualDJ of another computer connects too, and the newest connection counts. When it ends, the first one counts again, with what it reported before that.
+      const other = await linkTo(Number(port));
+      try {
+        other.write(reports({ "deck 1 loaded": "on", "deck 1 get_title": "The Block" }));
+        await expectDecks(page, [["The Block", "Stopped"]]);
+        link.write(reports({ "deck 1 play": "off" }));
+      } finally {
+        other.destroy();
+      }
+      await expectDecks(page, [["Jamming", "Stopped"]]);
+      link.destroy();
+      await expectDecks(page, [], NOT_CONNECTED);
     } finally {
       link.destroy();
     }

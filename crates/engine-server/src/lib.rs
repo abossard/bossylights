@@ -23,7 +23,7 @@
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
-//! | `POST /test/os2l?time=<ms>` | a debug build in virtual time only: the bytes of an OS2L connection of VirtualDJ, decoded before the engine frames at their time (`clock.rs`) |
+//! | `POST /test/os2l?time=<ms>` | a debug build in virtual time only: the bytes of an OS2L connection of VirtualDJ, decoded before the engine frames at their time. Empty bytes end the connection (`clock.rs`) |
 //! | `POST /test/add-folder` | a debug build: the body is the path of a folder, and the engine adds each audio file of it to the Song list, as `AddFolder` does (`songs.rs`) |
 //! | `GET /test/saved` | `test-support` only: wait for pending show saves, whether they succeed or not |
 //!
@@ -38,6 +38,7 @@ mod arrival;
 mod clock;
 mod controller;
 mod copies;
+mod deck_songs;
 mod end;
 mod found;
 mod fx_scripts;
@@ -71,7 +72,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
-use beat_input::{Input, InputView};
+use beat_input::{Input, InputView, Mixer, VirtualDj};
 use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::health::HealthSample;
 use engine_core::{
@@ -79,8 +80,8 @@ use engine_core::{
     ExecuteControl, ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
     OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput,
-    Real, Refusal, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Target, Text,
-    Value,
+    Real, Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout,
+    Target, Text, Value,
 };
 use library::Shelf;
 use looks::{Looks, Plan};
@@ -158,8 +159,26 @@ pub async fn serve_on(
         copies: None,
         fx_scripts: FxFolders::default(),
     };
-    let input = Input::default();
-    serve_with(listener, engine, sender, clock, input, files, None).await
+    let sources = Sources::default();
+    serve_with(listener, engine, sender, clock, sources, files, None).await
+}
+
+/// The sources of the beats besides the desk itself. In real time the caller lets them hear the
+/// devices of the system ([`beat_input::listen`]) and VirtualDJ ([`beat_input::Link`]). Each
+/// clone is the same sources.
+#[derive(Clone, Default)]
+pub struct Sources {
+    /// The audio input that the operator selects.
+    pub input: Input,
+    pub virtualdj: VirtualDj,
+}
+
+impl Sources {
+    /// Gives the sources the choices of the operator that the show `looks` keeps.
+    fn follow(&self, looks: &Looks) {
+        self.input.choose(looks.audio_input());
+        self.virtualdj.report_every(looks.vdj_report_period());
+    }
 }
 
 /// What the server reads from the disk, and where it writes the show.
@@ -175,15 +194,14 @@ pub struct Files {
     pub fx_scripts: FxFolders,
 }
 
-/// [`serve_on`], with the audio `input` that the operator selects, with the folders of the song
-/// data and of the copies, and with the MIDI controller that has its cable in one of the ports `midi`. In real time
-/// the caller lets the input hear the devices of the system ([`beat_input::listen`]).
+/// [`serve_on`], with the `sources` of the beats, with the folders of the song
+/// data and of the copies, and with the MIDI controller that has its cable in one of the ports `midi`.
 pub async fn serve_with(
     listener: TcpListener,
     engine: Engine,
     sender: Sender,
     clock: Option<Virtual>,
-    input: Input,
+    sources: Sources,
     files: Files,
     midi: Option<midi::Ports>,
 ) -> io::Result<Engine> {
@@ -195,7 +213,7 @@ pub async fn serve_with(
         engine,
         sender,
         clock,
-        input,
+        sources,
         files,
         midi,
         end::HTTP_WAIT,
@@ -225,9 +243,9 @@ pub async fn serve_waiting(
         copies: None,
         fx_scripts: FxFolders::default(),
     };
-    let input = Input::default();
+    let sources = Sources::default();
     run(
-        listener, engine, sender, None, input, files, None, http_wait, reply_wait,
+        listener, engine, sender, None, sources, files, None, http_wait, reply_wait,
     )
     .await
 }
@@ -247,7 +265,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     mut engine: Engine,
     mut sender: Sender,
     clock: Option<Virtual>,
-    input: Input,
+    sources: Sources,
     files: Files,
     midi: Option<midi::Ports>,
     http_wait: Duration,
@@ -300,14 +318,15 @@ where
     let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
     let (facts, shown_facts) = watch::channel(SongFacts::default());
     let found = found::start(
-        hashes.load(),
+        Arc::clone(&hashes),
         songs.watch(),
         shown_facts,
         songs.watch_open(),
         offer.watch(),
         place.subscribe(),
-        input.clone(),
+        sources.clone(),
     );
+    let deck_songs = found.deck_songs.clone();
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
     }
@@ -326,10 +345,10 @@ where
     );
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender, show_id);
-    found.input.choose(first.looks.audio_input());
+    found.sources.follow(&first.looks);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let (mut ticking, asks) = clock.map(|clock| clock.parts(input.clone())).unzip();
+    let (mut ticking, asks) = clock.map(|clock| clock.parts(&sources)).unzip();
     let fresh = match &mut ticking {
         Some(ticking) => ticking.fresh(&mut engine, &first.project),
         None => engine.fresh(),
@@ -388,7 +407,7 @@ where
         sends: engine.sends(),
         waits: engine.output_waits(),
         hashes,
-        input,
+        input: sources.input,
         songs,
         facts,
         song_data,
@@ -422,6 +441,7 @@ where
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
+    let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))
@@ -454,6 +474,7 @@ where
     let playing = playing.await;
     let _ = controller.await;
     let _ = facts.await;
+    let _ = grids.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
@@ -596,6 +617,7 @@ struct Picture {
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
     audio_input: Option<Text>,
+    report_period: ReportPeriod,
     layouts: Arc<[StoredLayout]>,
     mappings: Arc<[Mapping]>,
     song_cues: Arc<[SongCues]>,
@@ -652,6 +674,7 @@ impl Picture {
             ),
             default_fade_out: moment.looks.default_fade_out(),
             audio_input: moment.looks.audio_input(),
+            report_period: moment.looks.vdj_report_period(),
             priorities: Arc::clone(
                 moment
                     .priorities
@@ -747,6 +770,10 @@ struct Finds {
     place: controller::Place,
     /// The audio inputs that the engine finds, and the state of the selected one.
     input: InputView,
+    /// The decks of VirtualDJ. `None` while it is not connected.
+    mixer: Option<Arc<Mixer>>,
+    /// The song of the list on each deck.
+    deck_songs: Arc<deck_songs::DeckSongs>,
 }
 
 impl Finds {
@@ -761,7 +788,9 @@ impl Finds {
             open: *found.open.borrow(),
             offer: found.offer.borrow().clone(),
             place: found.place.borrow().clone(),
-            input: found.input.view(),
+            input: found.sources.input.view(),
+            mixer: found.sources.virtualdj.view(),
+            deck_songs: Arc::clone(&found.deck_songs.borrow()),
         }
     }
 
@@ -968,7 +997,7 @@ impl Front {
     ) -> Option<Picture> {
         self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
-        self.found.input.choose(moment.looks.audio_input());
+        self.found.sources.follow(&moment.looks);
         Some(Picture::of(
             snapshot.clone(),
             requested_at,
@@ -3173,6 +3202,38 @@ fn audio_input(now: &Picture) -> AudioInput<'_> {
     }
 }
 
+/// The link to VirtualDJ of `now` for the messages. A deck has the place of its song in `songs`,
+/// the Song list of the message.
+fn virtualdj<'a>(now: &'a Picture, songs: &[show_file::Song]) -> wire::VirtualDj<'a> {
+    wire::VirtualDj {
+        report_period: now.report_period,
+        mixer: now.finds.mixer.as_deref().map(|mixer| wire::Mixer {
+            crossfader: mixer.crossfader,
+            decks: mixer
+                .decks
+                .iter()
+                .map(|each| deck(each, now.finds.deck_songs.on_deck(each, songs)))
+                .collect(),
+        }),
+    }
+}
+
+fn deck(deck: &beat_input::Deck, song: Option<wire::OnDeck>) -> wire::Deck<'_> {
+    wire::Deck {
+        song,
+        loaded: deck.loaded,
+        playing: deck.playing,
+        master: deck.master,
+        title: deck.song.title.as_deref(),
+        artist: deck.song.artist.as_deref(),
+        length: deck.song.length,
+        bpm: deck.bpm,
+        elapsed: deck.elapsed,
+        remains: deck.remains,
+        beat: deck.beat,
+    }
+}
+
 /// The whole picture. `made`, `songs` and `open`, the place of the open song, are what the
 /// engine has now: a reply to `AudioHash`, `AddFolder` or `OpenSong` is in the next picture that
 /// a client asks for, before the reader takes its next frame.
@@ -3193,6 +3254,7 @@ fn picture(
         adapters: now.finds.adapters,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),
+        virtualdj: virtualdj(now, songs),
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         group_masters: &now
@@ -3448,6 +3510,8 @@ fn changed(
         adapters: now.finds.adapters,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),
+        virtualdj: Some(virtualdj(now, &now.finds.songs.0))
+            .filter(|virtualdj| *virtualdj != self::virtualdj(last, &last.finds.songs.0)),
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         group_masters: group_masters.as_deref(),

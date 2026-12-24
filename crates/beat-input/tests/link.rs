@@ -1,7 +1,7 @@
 //! The link to VirtualDJ in real time: the Bonjour announcement ends with the link
 //! (VDJ-OS2L-LINK).
 
-use beat_input::{Link, Sink};
+use beat_input::{Link, Sink, VirtualDj};
 use engine_core::SourceBeat;
 use std::process::{self, Command};
 
@@ -43,7 +43,8 @@ fn known(id: &str) -> bool {
 #[test]
 fn dropping_the_link_ends_and_collects_its_announcement() {
     let name = format!("Bossylights link test {}", process::id());
-    let link = Link::open("127.0.0.1:0".parse().unwrap(), &name, Nothing).unwrap();
+    let address = "127.0.0.1:0".parse().unwrap();
+    let link = Link::open(address, &name, Nothing, VirtualDj::default()).unwrap();
     let announcing = children_named(&name);
     assert_eq!(
         announcing.len(),

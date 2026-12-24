@@ -23,7 +23,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | "TapTempo" | "ReleaseTempo";
+level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -67,6 +67,59 @@ devices: Array<string>,
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
 chosen: string | null, state: "Off" | "Lost" | "Silent" | "Sound", }, 
+/**
+ * The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS).
+ */
+virtualdj: { 
+/**
+ * The time between two reports that the operator set, in ms from 1 to 1000.
+ */
+report_period: number, 
+/**
+ * `None` while VirtualDJ is not connected.
+ */
+mixer: { 
+/**
+ * From 0, all the way to deck 1, to 1.
+ */
+crossfader: number | null, 
+/**
+ * Each deck that VirtualDJ has, from deck 1.
+ */
+decks: Array<{ 
+/**
+ * Whether the deck has a song.
+ */
+loaded: boolean, playing: boolean, 
+/**
+ * Whether it is the master deck.
+ */
+master: boolean, title: string | null, artist: string | null, 
+/**
+ * The length of the song in seconds.
+ */
+length: number | null, 
+/**
+ * The tempo in beats a minute, with the pitch in it.
+ */
+bpm: number | null, 
+/**
+ * The place in the song, in ms at the speed of the song file.
+ */
+elapsed: number | null, 
+/**
+ * The time to the end of the song, in ms at the pitch.
+ */
+remains: number | null, 
+/**
+ * The place in the song in beats, from its first beat.
+ */
+beat: number | null, 
+/**
+ * What the desk found for the song file of the deck. `None` while the deck has no song or
+ * VirtualDJ sent no path.
+ */
+song: "Reading" | "Unread" | "NotInList" | { "InList": { song: number, } } | null, }>, } | null, }, 
 /**
  * Every patched fixture, by number.
  */
@@ -482,6 +535,60 @@ devices: Array<string>,
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
 chosen: string | null, state: "Off" | "Lost" | "Silent" | "Sound", }, 
+/**
+ * The decks of VirtualDJ, and the time between two of their reports, when they changed
+ * since the last message, else `None` (VDJ-DECKS).
+ */
+virtualdj: { 
+/**
+ * The time between two reports that the operator set, in ms from 1 to 1000.
+ */
+report_period: number, 
+/**
+ * `None` while VirtualDJ is not connected.
+ */
+mixer: { 
+/**
+ * From 0, all the way to deck 1, to 1.
+ */
+crossfader: number | null, 
+/**
+ * Each deck that VirtualDJ has, from deck 1.
+ */
+decks: Array<{ 
+/**
+ * Whether the deck has a song.
+ */
+loaded: boolean, playing: boolean, 
+/**
+ * Whether it is the master deck.
+ */
+master: boolean, title: string | null, artist: string | null, 
+/**
+ * The length of the song in seconds.
+ */
+length: number | null, 
+/**
+ * The tempo in beats a minute, with the pitch in it.
+ */
+bpm: number | null, 
+/**
+ * The place in the song, in ms at the speed of the song file.
+ */
+elapsed: number | null, 
+/**
+ * The time to the end of the song, in ms at the pitch.
+ */
+remains: number | null, 
+/**
+ * The place in the song in beats, from its first beat.
+ */
+beat: number | null, 
+/**
+ * What the desk found for the song file of the deck. `None` while the deck has no song or
+ * VirtualDJ sent no path.
+ */
+song: "Reading" | "Unread" | "NotInList" | { "InList": { song: number, } } | null, }>, } | null, } | null, 
 /**
  * The whole patch when it changed since the last message, else `None`.
  */
@@ -1444,4 +1551,4 @@ start: number,
  */
 levels: [number, number, number, number, number], };
 
-export const API_VERSION = 70;
+export const API_VERSION = 71;

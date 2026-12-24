@@ -1,4 +1,5 @@
-//! Finds the beats and the tempo that VirtualDJ sends with OS2L in the bytes of one TCP connection.
+//! Finds the beats, the tempo and the reports of the decks that VirtualDJ sends with OS2L in the
+//! bytes of one TCP connection, and writes the message that asks for the reports ([`Subscribe`]).
 //!
 //! OS2L sends each message as one JSON object, with no frame around it (<https://os2l.org>).
 //! The decoder finds where each object starts and ends, reads it, and gives each event in order.
@@ -15,8 +16,12 @@
 )]
 
 mod json;
+mod reports;
 
-use json::{Scan, Step, Value};
+pub use reports::{DeckReport, Report, Subscribe};
+
+use json::{Kept, Scan, Step, Value};
+use reports::Trigger;
 
 /// One beat that VirtualDJ sent.
 ///
@@ -47,67 +52,97 @@ pub enum Event {
     Tempo(f32),
 }
 
+/// What one message of VirtualDJ says.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Message<'a> {
+    Event(Event),
+    /// A `subscribed` message with a report that the desk asked for.
+    Report(Report<'a>),
+}
+
 /// The value of `evt` in the open message.
 #[derive(Clone, Copy)]
 enum Evt {
     Beat,
     Song,
+    Subscribed,
     Other,
 }
 
+/// A beat with no field.
+const BARE: Beat = Beat {
+    change: false,
+    pos: None,
+    bpm: None,
+};
+
 /// The fields that the decoder reads in the open message.
-#[derive(Clone, Copy)]
 struct Fields {
     evt: Evt,
     /// `change`, `pos` and `bpm`. A `song` message uses only `bpm`.
     beat: Beat,
+    /// `trigger` and `value` of a `subscribed` message. They can come in any order.
+    trigger: Option<Trigger>,
+    value: Kept,
 }
 
 impl Fields {
     const fn new() -> Fields {
         Fields {
             evt: Evt::Other,
-            beat: Beat {
-                change: false,
-                pos: None,
-                bpm: None,
-            },
+            beat: BARE,
+            trigger: None,
+            value: Kept::new(),
         }
+    }
+
+    /// Forgets the fields of the message before.
+    fn clear(&mut self) {
+        self.evt = Evt::Other;
+        self.beat = BARE;
+        self.trigger = None;
+        self.value.keep(Value::Other);
     }
 
     /// Keeps one member of the top level. When a key occurs 2 times, the last value holds.
     /// A value of the wrong type gives `None`, or `false` for `change`.
     fn take(&mut self, key: &[u8], value: Value<'_>) {
-        let number = match value {
-            Value::Num(number) => Some(number),
-            Value::Str(_) | Value::Bool(_) | Value::Other => None,
-        };
         match key {
             b"evt" => {
                 self.evt = match value {
                     Value::Str(b"beat") => Evt::Beat,
                     Value::Str(b"song") => Evt::Song,
+                    Value::Str(b"subscribed") => Evt::Subscribed,
                     Value::Str(_) | Value::Num(_) | Value::Bool(_) | Value::Other => Evt::Other,
                 }
             }
             b"change" => self.beat.change = matches!(value, Value::Bool(true)),
-            b"pos" => self.beat.pos = number.and_then(json::integer),
-            b"bpm" => self.beat.bpm = number.and_then(json::real),
+            b"pos" => self.beat.pos = value.integer(),
+            b"bpm" => self.beat.bpm = value.real(),
+            b"trigger" => self.trigger = value.text().and_then(Trigger::named),
+            b"value" => self.value.keep(value),
             _ => {}
         }
     }
 
-    /// The event of the complete message, if it has one.
-    fn event(&self) -> Option<Event> {
+    /// What the complete message says, if the desk reads it.
+    fn message(&self) -> Option<Message<'_>> {
         match self.evt {
-            Evt::Beat => Some(Event::Beat(self.beat)),
-            Evt::Song => self.beat.bpm.filter(|bpm| *bpm > 0.0).map(Event::Tempo),
+            Evt::Beat => Some(Message::Event(Event::Beat(self.beat))),
+            Evt::Song => {
+                let bpm = self.beat.bpm.filter(|bpm| *bpm > 0.0)?;
+                Some(Message::Event(Event::Tempo(bpm)))
+            }
+            Evt::Subscribed => self
+                .trigger?
+                .report(self.value.value())
+                .map(Message::Report),
             Evt::Other => None,
         }
     }
 }
 
-/// What the decoder did with the bytes of one `push`, for the load of the link (A 186).
+/// What the decoder did with the bytes of one read, for the load of the link (A 186).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Read {
     /// The messages that it read to their end, also a message that gives no event.
@@ -136,7 +171,7 @@ impl Decoder {
     /// A decoder for a new connection.
     #[expect(
         clippy::new_without_default,
-        reason = "the brief fixes the interface: `new` and `push` only"
+        reason = "a connection starts with `new`, and no caller needs a default"
     )]
     pub const fn new() -> Decoder {
         Decoder {
@@ -145,9 +180,10 @@ impl Decoder {
         }
     }
 
-    /// Takes the next bytes of the connection, in pieces of any size, and gives each event in order.
-    /// Says how many messages these bytes ended and how many the grammar stopped.
-    pub fn push(&mut self, bytes: &[u8], event: &mut dyn FnMut(Event)) -> Read {
+    /// Takes the next bytes of the connection, in pieces of any size, and gives each message that
+    /// the desk reads, in order. Says how many messages these bytes ended and how many the
+    /// grammar stopped.
+    pub fn read(&mut self, bytes: &[u8], message: &mut dyn FnMut(Message<'_>)) -> Read {
         let mut read = Read::default();
         let refused = self.scan.refused_load();
         for &byte in bytes {
@@ -157,16 +193,25 @@ impl Decoder {
                 .step(byte, &mut |key, value| fields.take(key, value))
             {
                 Step::Outside | Step::Inside => {}
-                Step::Start => self.fields = Fields::new(),
+                Step::Start => self.fields.clear(),
                 Step::End => {
                     read.ended_load();
-                    if let Some(found) = self.fields.event() {
-                        event(found);
+                    if let Some(found) = self.fields.message() {
+                        message(found);
                     }
                 }
             }
         }
         read.refused = self.scan.refused_load().wrapping_sub(refused);
         read
+    }
+
+    /// [`Self::read`], with only the events.
+    pub fn push(&mut self, bytes: &[u8], event: &mut dyn FnMut(Event)) -> Read {
+        self.read(bytes, &mut |message| {
+            if let Message::Event(found) = message {
+                event(found);
+            }
+        })
     }
 }
