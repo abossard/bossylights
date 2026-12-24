@@ -192,12 +192,17 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
         const parts = ["bar", "tools", ...(layout === "Outputs" ? [] : ["layout"])];
         for (const size of [APP_WINDOW, now]) {
           await page.setViewportSize(size);
-          found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll((controls) =>
-            controls
+          found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll(async (controls) => {
+            // The page scrolls the picked tab of a strip that got another width in the next frame, before it draws.
+            await new Promise<void>((drawn) => {
+              const frame = new ResizeObserver(() => (frame.disconnect(), drawn()));
+              frame.observe(document.body);
+            });
+            return controls
               .filter((control) => control.checkVisibility())
               .map((control) => ({ name: control.getAttribute("aria-label") ?? control.textContent, at: control.getBoundingClientRect() }))
-              .map(({ name, at }) => `${name}: ${[at.left, at.top, at.right, at.bottom].join(", ")}`),
-          );
+              .map(({ name, at }) => `${name}: ${[at.left, at.top, at.right, at.bottom].join(", ")}`);
+          });
         }
       }
       await useLayout(page, "Show");

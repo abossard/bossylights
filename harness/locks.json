@@ -285,7 +285,7 @@
   "e2e/workflows/masters.spec.ts": "8ad3aae3eb48e7335a94afe5026797a9f6de26baf79bdfe77c60efb54f2aeae5",
   "e2e/workflows/note-plan.spec.ts": "4613aa664302e432df4115c34e93105a8a0daa6e5ad334b5a3f0f33ffb12649f",
   "e2e/workflows/other-end.spec.ts": "1bb8e9ecf2bc418dd293f97dbc8b7f25f987527485cc654ef7c980c0ab82e5fa",
-  "e2e/workflows/output-lamp.spec.ts": "6081f3f88ff7d28e641e700516d8924295a0ca95f3b2a252efadb4ca42920d5b",
+  "e2e/workflows/output-lamp.spec.ts": "30309c165c4ffc15ee9462e8ce85faf7f4f08be3d1e292eba72c62eebed1efba",
   "e2e/workflows/output-setup.spec.ts": "cd9ca237511988e26691f7187aa8e58a21408624bf3a434f7332fe6c3424d159",
   "e2e/workflows/page-frame.spec.ts": "4912acaf9d67674626262b0da19b90c98cebf996ad16d0862b73701baaf7e756",
   "e2e/workflows/palettes.spec.ts": "220dff5a21c02e895ab501ac886de6d3c9a4adc1386a697b51390a96d12864c0",
