@@ -684,6 +684,8 @@ test.describe("Output Load with the engine clock held between frames", () => {
     expect(other()).toEqual(red);
     await page.clock.runFor(retry);
     await expect(status).toHaveText("connected");
+    // The page asks for Load when it gets the first picture of the new connection, and "connected" comes before this picture.
+    await settled(page);
     await page.clock.runFor(retry);
     await afterRequests(probe.held).toBe(2);
     await probe.deliver(); // The answer for the old connection still has a waiting press.
