@@ -2530,7 +2530,7 @@ test.describe("the song data", () => {
       },
     });
 
-    test("@SONG-FOLLOW @SONG-FOLLOW-RUN @SONG-FOLLOW-LOAD PERFORM waits for the song with no light. Then the output shows the cue of each song time that deck 1 reports, Play and Jump move nothing, the Load line shows the Playhead error, and the show goes on after the link ends", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-RUN @SONG-FOLLOW @SONG-FOLLOW-LOAD PERFORM waits for the song with no light. Then the output shows the cue of each song time that deck 1 reports, Play and Jump move nothing, the Load line shows the Playhead error, and the show goes on after the link ends", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, lines } = await openFollowed({ engine, page, network }, testInfo, "play");
       const from = await clock.now();
@@ -2608,7 +2608,7 @@ test.describe("the song data", () => {
       { name: "tempo-change", on: 115, pitches: [[200, "98.4"], [400, "108.0"], [700, "94.0"], [950, "100.0"], [1060, "92.0"], [1600, "99.5"]] },
       { name: "sync", on: 270, pitches: [[300, "98.4"], [1012, "106.0"], [1053, "106.0"], [1100, "106.0"], [1250, "106.0"]] },
     ] as const) {
-      test(`@SONG-FOLLOW @SONG-FOLLOW-RUN PERFORM on while deck 1 plays the open song: the show follows at once, and it follows each change of the speed, from the recording ${name}`, async ({ engine, page, clock, frames, network }, testInfo) => {
+      test(`@SONG-FOLLOW-RUN @SONG-FOLLOW PERFORM on while deck 1 plays the open song: the show follows at once, and it follows each change of the speed, from the recording ${name}`, async ({ engine, page, clock, frames, network }, testInfo) => {
         test.slow();
         const { device, lines } = await openFollowed({ engine, page, network }, testInfo, name);
         const from = await clock.now();
@@ -2635,7 +2635,7 @@ test.describe("the song data", () => {
       });
     }
 
-    test("@SONG-FOLLOW @SONG-FOLLOW-RUN The show goes on while no report comes, and no cue comes twice when the late reports come, from the recording late-reports", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-RUN @SONG-FOLLOW The show goes on while no report comes, and no cue comes twice when the late reports come, from the recording late-reports", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "late-reports");
       // The break is between the lines 233 and 234. The first part of the late reports ends at line 278, and the desk shows it before the other part comes.
@@ -2647,7 +2647,7 @@ test.describe("the song data", () => {
       expect(cuesAfter(inBreak, device, deck.lines[232].time + STEP), "the cues in the break are the cues of the late song times").toEqual(runsOf(songTimesOf(deck.lines.slice(232, 353)).map(({ ms }) => cueAt(ms))));
     });
 
-    test("@SONG-FOLLOW @SONG-FOLLOW-JUMP @SONG-FOLLOW-LOAD Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, from the recording beat-jump", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW @SONG-FOLLOW-LOAD Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, from the recording beat-jump", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "beat-jump");
       await deck.sendTo(deck.lines.length);
@@ -2659,7 +2659,7 @@ test.describe("the song data", () => {
       near(1000 * worst.secs + worst.nanos / 1e6, Math.max(...jumps), CUE_SPAN / 10, "the Worst of the Playhead error is the largest jump of the deck");
     });
 
-    test("@SONG-FOLLOW @SONG-FOLLOW-JUMP An eject holds the Playhead and its cue, from the recording eject. The show follows only the open song: with PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW An eject holds the Playhead and its cue, from the recording eject. The show follows only the open song: with PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, from, deck, purple } = await followRecording({ engine, page, clock, network }, testInfo, "eject");
       const played = songTimesOf(deck.lines.slice(0, 243));
