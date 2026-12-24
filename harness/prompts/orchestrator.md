@@ -28,3 +28,5 @@ Decide a small open point yourself and record it as assumed (D3). Bring only que
 ## Hand over
 
 At an item boundary, at about 30% of your context, write the next file in `plan/handover/`: the active mode, the assignments, what is proven, what is pending and the next safe action.
+
+The tab of the new lead is `LEAD: orchestrator N`. As its last step, the old lead gives its own tab the prefix `OLD`. The new lead checks this first, and closes the old tab when the last run there has ended (owner, 2026-12-24).
