@@ -1,0 +1,215 @@
+//! The FX scripts at the public API of the engine process: the request `FxScripts` reads the
+//! shipped folder (`--fx-scripts`) and the folder of the operator (`--own-fx-scripts`) at each
+//! request, and answers each script with its file and its name, and each broken file with its
+//! path and the reason. A file of the operator replaces the shipped file with the same name, so
+//! he can add a script and change one with no build and no restart. The library comes only from
+//! the shipped folder.
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// An engine process, killed when the test ends however it ends.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts an engine that reads the FX scripts of `folders`, each with its flag, and connects
+/// once it listens.
+async fn engine(folders: &[(&str, &PathBuf)]) -> (Running, Socket) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
+    command.args([
+        "--listen",
+        "127.0.0.1:0",
+        "--os2l",
+        "127.0.0.1:0",
+        "--os2l-name",
+        &format!("Bossylights test {} FX scripts", std::process::id()),
+    ]);
+    for (flag, folder) in folders {
+        command.arg(flag).arg(folder);
+    }
+    let mut running = Running(command.stdout(Stdio::piped()).spawn().unwrap());
+    let mut line = String::new();
+    BufReader::new(running.0.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let address = line
+        .split_once("listening on http://")
+        .and_then(|(_, rest)| rest.split_once(','))
+        .map(|(address, _)| address.to_string())
+        .unwrap_or_else(|| panic!("not listening: {line}"));
+    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
+        .await
+        .unwrap();
+    (running, socket)
+}
+
+/// The file and the name of each script, and the path and the reason of each failure.
+async fn scripts(socket: &mut Socket) -> (Vec<(String, String)>, Vec<(PathBuf, Value)>) {
+    socket
+        .send(Message::text(json!("FxScripts").to_string()))
+        .await
+        .unwrap();
+    let message = socket.next().await.unwrap().unwrap();
+    let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    let list = |key: &str| {
+        reply["FxScripts"][key]
+            .as_array()
+            .unwrap_or_else(|| panic!("no {key} in {reply}"))
+    };
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .unwrap_or_else(|| panic!("no text in {reply}"))
+            .to_string()
+    };
+    (
+        list("scripts")
+            .iter()
+            .map(|one| (text(&one["file"]), text(&one["name"])))
+            .collect(),
+        list("failures")
+            .iter()
+            .map(|one| (text(&one["path"]).into(), one["why"].clone()))
+            .collect(),
+    )
+}
+
+/// A script of the operator with this name.
+fn script(name: &str) -> String {
+    format!(
+        r#"(function () {{
+    var algo = {{ apiVersion: 3, name: "{name}", usesAudio: false, acceptColors: 1, properties: [] }};
+    algo.rgbMapStepCount = function () {{ return 1; }};
+    algo.rgbMapSetColors = function () {{}};
+    algo.rgbMap = function (width, height) {{ return new Float32Array(width * height * 3); }};
+    return algo;
+}})();"#
+    )
+}
+
+/// The name of the script in `file`.
+fn name<'a>(scripts: &'a [(String, String)], file: &str) -> Option<&'a str> {
+    scripts
+        .iter()
+        .find(|(one, _)| one == file)
+        .map(|(_, name)| name.as_str())
+}
+
+/// The kind of a reason, for which the UI has the words, and its detail: the message of the
+/// JavaScript engine or the error number of the system.
+fn reason(why: &Value) -> (String, String) {
+    let Some((kind, detail)) = why.as_object().and_then(|one| one.iter().next()) else {
+        return (why.as_str().unwrap().to_string(), String::new());
+    };
+    let detail = match detail.get("text") {
+        Some(text) => text.as_str().unwrap().to_string(),
+        None => detail["with"].to_string(),
+    };
+    (kind.clone(), detail)
+}
+
+#[tokio::test]
+async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator() {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fx-scripts");
+    let temporary = tempfile::tempdir().unwrap();
+    let own: PathBuf = temporary.path().join("fx-scripts");
+    fs::create_dir(&own).unwrap();
+    let write = |file: &str, text: &str| fs::write(own.join(file), text).unwrap();
+    write("operator.js", &script("Operator wave"));
+    write("audiofire.js", &script("Operator fire"));
+    // The library of the shipped folder stays: with this one no script loads.
+    write(
+        "hsvutil.js",
+        "throw new Error('the library of the operator');",
+    );
+    write("notes.txt", "not a script");
+    // A broken file takes the shipped script with its name out of the list.
+    write("audiosoap.js", "var algo = {");
+    write("contract.js", "(function () { return {}; })();");
+    write("endless.js", "while (true) {}");
+    fs::create_dir(own.join("folder.js")).unwrap();
+    symlink("nowhere", own.join("gone.js")).unwrap();
+    write("thrown.js", "throw new Error('no light');");
+    // The file, the kind of the reason and the start of its detail, in the order of the names.
+    let broken = [
+        ("audiosoap.js", "Syntax", "SyntaxError"),
+        ("contract.js", "Contract", "The script has no method"),
+        ("endless.js", "Limit", ""),
+        ("folder.js", "NotAFile", ""),
+        ("gone.js", "CannotRead", "2"),
+        ("thrown.js", "Thrown", "Error: no light"),
+    ];
+
+    let (_running, mut socket) =
+        engine(&[("--fx-scripts", &shipped), ("--own-fx-scripts", &own)]).await;
+    let (first, failures) = scripts(&mut socket).await;
+    assert_eq!(first.len(), 70, "70 less audiosoap.js, and 1 new script");
+    assert!(first.is_sorted_by_key(|(file, _)| file), "{first:?}");
+    assert_eq!(name(&first, "operator.js"), Some("Operator wave"));
+    assert_eq!(name(&first, "audiofire.js"), Some("Operator fire"));
+    assert_eq!(name(&first, "audiosoap.js"), None);
+    assert_eq!(name(&first, "hsvutil.js"), None);
+    assert_eq!(failures.len(), broken.len(), "{failures:?}");
+    for ((path, why), (file, kind, start)) in failures.iter().zip(broken) {
+        assert_eq!(*path, own.join(file), "the file of the operator");
+        let (found, detail) = reason(why);
+        assert_eq!(found, kind, "{file}: {why}");
+        assert!(detail.starts_with(start), "{file}: {why}");
+    }
+
+    write("later.js", &script("Later wave"));
+    let (second, _) = scripts(&mut socket).await;
+    assert_eq!(second.len(), 71);
+    assert_eq!(name(&second, "later.js"), Some("Later wave"));
+}
+
+/// The library comes only from the shipped folder: the desk names it when it is not there, and
+/// it never takes the file of the operator for it.
+#[tokio::test]
+async fn the_library_of_the_operator_is_never_the_library() {
+    let temporary = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let folder = temporary.path().join(name);
+        fs::create_dir(&folder).unwrap();
+        folder
+    };
+    let (shipped, own) = (folder("shipped"), folder("own"));
+    let missing = temporary.path().join("missing");
+    fs::write(own.join("operator.js"), script("Operator wave")).unwrap();
+    fs::write(own.join("hsvutil.js"), "throw new Error('own library');").unwrap();
+    let operator = vec![("operator.js".to_string(), "Operator wave".to_string())];
+    let no_library = (
+        shipped.join("hsvutil.js"),
+        json!({"CannotRead": {"with": 2}}),
+    );
+    // The folders, the scripts and the failures. The order of the flags has no meaning.
+    let cases = [
+        (vec![("--own-fx-scripts", &own)], operator.clone(), vec![]),
+        (
+            vec![("--own-fx-scripts", &own), ("--fx-scripts", &shipped)],
+            operator,
+            vec![no_library],
+        ),
+        (vec![("--own-fx-scripts", &missing)], vec![], vec![]),
+    ];
+    for (folders, found, failures) in cases {
+        let (_running, mut socket) = engine(&folders).await;
+        assert_eq!(scripts(&mut socket).await, (found, failures));
+    }
+}

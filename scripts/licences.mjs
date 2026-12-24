@@ -64,3 +64,24 @@ export function fontFaults(files) {
       return !allowed(licence);
     });
 }
+
+/** The lines that each file with parts from LedFx starts with (M26). */
+const LEDFX_NOTICE = ["LedFx, https://github.com/LedFx/LedFx,", "Copyright (c) 2018 Austin Hodges and the LedFx contributors."];
+
+/**
+ * The FX scripts with no part from LedFx. The fork maps each effect of LedFx to its scripts
+ * (`docs/rgb-matrix-algorithm-review.md`, "Pinned registration mapping"), and it gives no effect to these.
+ */
+const NOT_FROM_LEDFX = new Set([
+  "audioaurora.js", "audiobasslaser.js", "audiobeatcolors.js", "audioblurz.js", "audiobuildup.js", "audiocellular.js",
+  "audiochaser.js", "audiodjlight.js", "audiofireworks.js", "audioflowfield.js", "audiogravimeter.js", "audiohueshift.js",
+  "audioreaction.js", "audioreactor.js", "audioshockwave.js", "audioshot.js", "audiosplittower.js", "audiotunnel.js", "audiovortex.js",
+]);
+
+/** The FX scripts that need the LedFx notice and do not start with it: `files` is each name with its text. */
+export function ledFxFaults(files) {
+  return Object.keys(files).filter((name) => {
+    const lines = files[name].split("\n");
+    return !NOT_FROM_LEDFX.has(name) && !LEDFX_NOTICE.every((notice, at) => lines[at]?.includes(notice));
+  });
+}

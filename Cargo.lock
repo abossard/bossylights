@@ -1019,6 +1019,7 @@ dependencies = [
  "engine-server",
  "fixture-library",
  "futures-util",
+ "fx-script",
  "looks",
  "measure",
  "midi",
@@ -1262,8 +1263,12 @@ name = "fx-script"
 version = "0.0.0"
 dependencies = [
  "audio",
+ "engine-core",
+ "fx-2d",
  "matrix-preview",
+ "outputs",
  "rquickjs",
+ "serde_json",
 ]
 
 [[package]]

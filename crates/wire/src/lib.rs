@@ -14,6 +14,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
+//! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file` and `name`, and each file that it cannot load, with its `path` and `why` |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
@@ -90,7 +91,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 67;
+pub const API_VERSION: u16 = 68;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -177,6 +178,8 @@ pub enum Request {
     },
     /// The definition files that could not be read, and why.
     Failures,
+    /// The FX scripts of the script folders, read at this request (HUE-SCRIPTS-RUN).
+    FxScripts,
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
@@ -545,6 +548,13 @@ pub enum Reply<'a> {
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
+    /// The answer to `FxScripts`, in the order of the files' names.
+    FxScripts {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        scripts: &'a [FxScript],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        failures: &'a [FxFailure],
+    },
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.
     Load {
@@ -612,6 +622,43 @@ pub enum Reply<'a> {
     /// files, `with` the system's error number when it gave one. It added the songs of the
     /// files that it could read.
     AddFolderFailed { with: Option<i32> },
+}
+
+/// An FX script that the engine can load: its file, and the name that the script gives.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxScript {
+    pub file: String,
+    pub name: String,
+}
+
+/// A file of a script folder that the engine cannot load, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxFailure {
+    /// The full path of the file, or of the folder when the engine cannot read the folder.
+    pub path: String,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub why: FxFault,
+}
+
+/// Why the engine cannot load a file of a script folder. The UI has the words: `text` is only
+/// the message of the script or of the engine that runs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxFault {
+    /// `with` is the system's error number when it gave one.
+    CannotRead { with: Option<i32> },
+    /// A folder, a pipe or a device with the name of a script.
+    NotAFile,
+    /// The text is not JavaScript.
+    Syntax { text: String },
+    /// The script does not do what the engine needs from a script.
+    Contract { text: String },
+    /// The script threw an error.
+    Thrown { text: String },
+    /// The script needs too much work or memory.
+    Limit,
 }
 
 /// The audio input, as the picture has it.

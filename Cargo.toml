@@ -35,6 +35,9 @@ debug-assertions = false
 # `output-orders` searches every order of events: it gets the speed of a release build, with all checks on.
 [profile.dev.package.output-orders]
 opt-level = 3
+# The tests load and run each FX script many times: the JavaScript engine gets the speed of a release build.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
 
 # The programs of the browser tests, in their own folder: `cargo test` builds the engine with `test-support` over the one in target/debug,
 # and such an engine waits for the engine slot of the machine. So both test runs can go on at the same time.

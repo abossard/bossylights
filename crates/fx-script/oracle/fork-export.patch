@@ -1,0 +1,337 @@
+diff --git a/engine/test/huematrix/huematrix_test.cpp b/engine/test/huematrix/huematrix_test.cpp
+index ed5b751de..80e6478fc 100644
+--- a/engine/test/huematrix/huematrix_test.cpp
++++ b/engine/test/huematrix/huematrix_test.cpp
+@@ -21,6 +21,9 @@
+ #include <QDirIterator>
+ #include <QFile>
+ #include <QFileInfo>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QJsonObject>
+ #include <QRegularExpression>
+ #include <QScopeGuard>
+ #include <QSet>
+@@ -48,7 +51,9 @@
+ #undef private
+ #undef protected
+ 
++#include "audiosnapshot.h"
+ #include "doc.h"
++#include "jsthread_p.h"
+ 
+ #include "../common/resource_paths.h"
+ 
+@@ -2420,4 +2425,297 @@ void HUEMatrix_Test::audioScriptInstancesKeepTheirOwnProperties()
+     QVERIFY(checked > 0);
+ }
+ 
++/****************************************************************************
++ * The animation of each HUE script for Bossylights, which runs the same scripts
++ * in Rust. Each script runs through a HUEMatrix, with its rotation, mirror and
++ * beat effect, on a timeline that is made here: no clock, no random source and
++ * no sound of the computer. HUE_EXPORT names the folder for the files:
++ * reference.json has the inputs and a checksum of each frame, and <script>.rgb
++ * has the frames: for each one the map of the script, then the final map.
++ ****************************************************************************/
++
++namespace
++{
++    // 64 frames a second at 120 BPM: each time and each phase is exact in binary.
++    constexpr int kExportFrames = 384;
++    constexpr int kExportFramesPerBeat = 32;
++    constexpr qint64 kExportFrameNs = 15625000;
++    constexpr quint32 kExportSeed = 0x5eed;
++    constexpr quint64 kExportPartSeed = 1;
++    constexpr double kExportUnit = 1024;    // each audio value is a whole number of 1/1024
++    const QSize kExportGroup(16, 9);
++    const QList<QColor> kExportColors{{255, 40, 0}, {0, 200, 80}, {30, 60, 255}, {255, 180, 0}, {200, 0, 220}};
++
++    /** The scripts that stand still or stay black with their own settings. */
++    const QMap<QString, QPair<QString, QString>> kExportSettings{
++        {"huemetro.js", {"presetPeriod", "1"}},
++        {"huerandomflash.js", {"presetProbability", "1"}},
++        {"huesinglecolor.js", {"presetModulation", "Breath"}}};
++
++    double exportRound(double value) { return std::round(value * kExportUnit) / kExportUnit; }
++    qint64 exportWhole(double value) { return qint64(std::round(value * kExportUnit)); }
++
++    /** 1 bar of music with a kick on each beat, 2 beats that rise with no kick,
++     *  2 beats of silence, then the drop: 1 louder bar with a kick on each beat. */
++    AudioSnapshot exportSound(int frame)
++    {
++        const double seconds = frame * 1e-9 * kExportFrameNs;
++        const int beat = frame / kExportFramesPerBeat;
++        const double phase = double(frame % kExportFramesPerBeat) / kExportFramesPerBeat;
++        const bool silent = beat == 6 || beat == 7, kicks = beat < 4 || beat >= 8;
++        const double size = silent ? 0 : beat < 4 ? 0.7 : 1;
++        const double pulse = kicks ? (1 - phase) * (1 - phase) : 0;
++        const double rise = beat == 4 || beat == 5 ? (beat - 4 + phase) / 2 : 0;
++        const auto wave = [seconds](double rate, double shift) { return 0.5 + 0.5 * std::sin(seconds * rate + shift); };
++
++        AudioSnapshot s;
++        s.sourceId = "audio";
++        s.profileId = 0;
++        s.frameSequence = quint64(frame) + 1;
++        s.configRevision = 1;
++        s.available = true;
++        s.status = "available";
++        s.noiseGateClosed = silent;
++        s.beatPower = exportRound(size * pulse);
++        s.bassPower = exportRound(size * (0.1 + 0.7 * pulse));
++        s.lows = 0.5 * (s.beatPower + s.bassPower);
++        s.mids = exportRound(size * (0.15 + 0.6 * std::max(rise, wave(3.1, 0))));
++        s.highs = exportRound(size * (0.1 + 0.6 * std::max(rise, wave(7.3, 1))));
++        s.powersRaw[0] = exportRound(0.8 * s.beatPower);
++        s.powersRaw[1] = exportRound(0.8 * s.bassPower);
++        s.powersRaw[2] = exportRound(0.8 * s.mids);
++        s.powersRaw[3] = exportRound(0.8 * s.highs);
++
++        AudioSnapshot::MelBankSnapshot *banks[] = {&s.melLow, &s.melMid, &s.melHigh};
++        const double highest[] = {350, 2000, 15000};
++        for (int bank = 0; bank < 3; ++bank)
++        {
++            banks[bank]->count = 24;
++            banks[bank]->minHz = 20;
++            banks[bank]->maxHz = highest[bank];
++            for (int band = 0; band < 24; ++band)
++            {
++                const double level = wave(1.7 + 0.37 * band + bank, 0.9 * band);
++                const double drive = band < 8 - 2 * bank ? pulse : wave(0.9 + bank, 0);
++                banks[bank]->centersHz[band] = std::round(20 * std::pow(highest[bank] / 20, band / 23.0));
++                banks[bank]->processed[band] = exportRound(size * 1.2 * level * level * (0.3 + 0.7 * drive));
++                banks[bank]->novelty[band] = silent ? 0 : exportRound(std::max(0.0, level - 0.6));
++            }
++        }
++
++        // A kick on each beat of the music, and an onset on each half beat.
++        const int music = beat < 4 ? beat : beat < 8 ? 4 : beat - 4;
++        s.events.kick = quint64(music) + (kicks ? 1 : 0);
++        s.events.onset = quint64(music) * 2 + (kicks ? (phase < 0.5 ? 1 : 2) : 0);
++        s.events.beat = quint64(beat);
++        s.events.bar = quint64(beat) / 4;
++        s.config.aubio.onsetMethodIndex = 0;
++        s.onsets.thresholdedDescriptors[0] = silent ? 0 : kicks && std::fmod(phase, 0.5) < 0.1 ? 0.875 : 0.125;
++
++        s.volume.raw = exportRound(silent ? 0.001 : 0.05 + 0.3 * pulse);
++        s.features.rmsDb = exportRound(20 * std::log10(s.volume.raw));
++        s.features.peakDb = s.features.rmsDb + 3;
++        s.volume.volumeNorm = exportRound(qBound(0.0, 1 + s.features.rmsDb / 100, 1.0));
++        s.pitch.hz = silent ? 0 : std::round(110 * std::pow(2, 2 * wave(0.7, 0.3)));
++        s.pitch.confidence = 0.75;
++
++        s.music.valid = true;
++        s.music.bpm = 120;
++        s.music.beatConfidence = 1;
++        s.music.beatPhase = phase;
++        s.music.barPhase = (beat % 4 + phase) / 4;
++        s.music.beatInBar = beat % 4;
++        s.music.beatsPerBar = 4;
++        return s;
++    }
++
++    QJsonArray exportBands(const double (&values)[AudioSnapshot::kMelBankBandsMax], int count)
++    {
++        QJsonArray bands;
++        for (int band = 0; band < count; ++band)
++            bands.append(exportWhole(values[band]));
++        return bands;
++    }
++
++    /** The values of the sound that the time does not give, in 1/1024. */
++    QJsonObject exportValues(const AudioSnapshot &s)
++    {
++        return {
++            {"gateOpen", !s.noiseGateClosed},
++            {"onset", qint64(s.events.onset)},
++            {"kick", qint64(s.events.kick)},
++            {"onsetLevel", exportWhole(s.onsets.thresholdedDescriptors[0])},
++            {"powers", QJsonArray{exportWhole(s.beatPower), exportWhole(s.bassPower), exportWhole(s.mids), exportWhole(s.highs)}},
++            {"powersRaw", QJsonArray{exportWhole(s.powersRaw[0]), exportWhole(s.powersRaw[1]), exportWhole(s.powersRaw[2]), exportWhole(s.powersRaw[3])}},
++            {"volume", QJsonArray{exportWhole(s.volume.raw), exportWhole(s.features.rmsDb), exportWhole(s.features.peakDb), exportWhole(s.volume.volumeNorm)}},
++            {"pitch", QJsonArray{exportWhole(s.pitch.hz), exportWhole(s.pitch.confidence)}},
++            {"processed", QJsonArray{exportBands(s.melLow.processed, s.melLow.count), exportBands(s.melMid.processed, s.melMid.count), exportBands(s.melHigh.processed, s.melHigh.count)}},
++            {"novelty", QJsonArray{exportBands(s.melLow.novelty, s.melLow.count), exportBands(s.melMid.novelty, s.melMid.count), exportBands(s.melHigh.novelty, s.melHigh.count)}}};
++    }
++
++    /** The part of a beat with the random selection. The fork takes it from the
++     *  random source of the computer; this is the rule of the crate fx-2d. */
++    int exportPart(quint64 beat)
++    {
++        quint64 z = kExportPartSeed * 0x9E3779B97F4A7C15ULL ^ beat;
++        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
++        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
++        return int((z ^ (z >> 31)) % 4);
++    }
++
++    QByteArray exportPixels(const RGBMap &map)
++    {
++        QByteArray pixels;
++        for (const auto &row : map)
++            for (uint color : row)
++                pixels.append(char(qRed(color))).append(char(qGreen(color))).append(char(qBlue(color)));
++        return pixels;
++    }
++
++    /** FNV-1a with 32 bits, as 8 hex digits. */
++    QByteArray exportChecksum(const QByteArray &pixels)
++    {
++        quint32 hash = 0x811c9dc5;
++        for (char byte : pixels)
++            hash = (hash ^ quint8(byte)) * 0x01000193;
++        return QByteArray::number(hash, 16).rightJustified(8, '0');
++    }
++}
++
++void HUEMatrix_Test::exportHueScripts()
++{
++    const QDir output(qEnvironmentVariable("HUE_EXPORT"));
++    if (qEnvironmentVariable("HUE_EXPORT").isEmpty())
++        QSKIP("Set HUE_EXPORT to the folder for the files");
++    QVERIFY(QDir().mkpath(output.absolutePath()));
++    RGBScript::initEngine(); // the cache reads only the names, so no script has started the thread
++
++    FixtureGroup *group = new FixtureGroup(m_doc);
++    group->setSize(kExportGroup);
++    QVERIFY(m_doc->addFixtureGroup(group));
++    MasterTimer timer(m_doc);
++
++    QVector<AudioRenderView> views;
++    QJsonArray audio, banks, colors, scripts;
++    for (int frame = 0; frame < kExportFrames; ++frame)
++    {
++        const AudioSnapshot sound = exportSound(frame);
++        views.append(AudioRenderView::fromSnapshot(sound, frame * kExportFrameNs));
++        audio.append(exportValues(sound));
++    }
++    for (const auto &bank : views[0].banks)
++    {
++        QJsonArray centers;
++        for (double hz : bank.centersHz)
++            centers.append(hz);
++        banks.append(QJsonObject{{"minHz", bank.minHz}, {"maxHz", bank.maxHz}, {"centresHz", centers}});
++    }
++    for (const QColor &color : kExportColors)
++        colors.append(QJsonArray{color.red(), color.green(), color.blue()});
++
++    const QDir folder(QLCPLUS_SOURCE_DIR "/resources/huescripts");
++    for (const QString &file : folder.entryList({"*.js"}, QDir::Files, QDir::Name))
++    {
++        if (file == "hsvutil.js")
++            continue;
++
++        // The random numbers and the clock of the crate fx-script, new for each script.
++        QVERIFY(HUEScript::scheduleOnJSThread([] {
++            QJSEngine *engine = RGBScript::s_jsThread->engine;
++            engine->globalObject().setProperty("exportNow", 0);
++            engine->evaluate(QStringLiteral(
++                "(function () {"
++                "    var value = %1;"
++                "    Math.random = function () {"
++                "        value = (value * 1664525 + 1013904223) >>> 0;"
++                "        return value / 0x100000000;"
++                "    };"
++                "    Date.now = function () { return exportNow; };"
++                "})()").arg(kExportSeed));
++        }));
++
++        // Each value of the 3 transforms occurs, and each beat effect with each selection and direction.
++        const int at = scripts.size();
++        const int turn = at / 4 % 4, mirror = 1 + at % 3, blend = at / 2 % 4;
++        const int effect = 1 + at % 4, selection = at % 3, along = at / 12 % 2;
++
++        HUEMatrix *matrix = new HUEMatrix(m_doc);
++        QVERIFY(m_doc->addFunction(matrix));
++        matrix->setFixtureGroup(group->id());
++        matrix->setRotation(turn);
++        matrix->setMirror(mirror);
++        matrix->setMirrorBlend(HUEMatrix::MirrorBlend(blend));
++        matrix->setBeatEffect(HUEMatrix::BeatEffect(effect));
++        matrix->setBeatSelection(HUEMatrix::BeatSelection(selection));
++        matrix->setBeatOrientation(HUEMatrix::BeatOrientation(along));
++        for (int i = 0; i < kExportColors.size(); ++i)
++            matrix->setColor(i, kExportColors[i]);
++
++        HUEScript *script = new HUEScript(m_doc);
++        QVERIFY2(script->load(folder.filePath(file)), qPrintable(file));
++        QJsonObject settings;
++        if (kExportSettings.contains(file))
++        {
++            const auto [property, value] = kExportSettings[file];
++            QVERIFY2(script->setProperty(property, value), qPrintable(file));
++            settings[property] = value;
++        }
++        matrix->setAlgorithm(script);
++        matrix->setMapColors(script);
++        RGBMatrixStep *step = matrix->m_stepHandler;
++        step->initializeDirection(Function::Forward, kExportColors[0], kExportColors[1], matrix->m_stepsCount, script);
++
++        QFile frames(output.filePath(QFileInfo(file).baseName() + ".rgb"));
++        QVERIFY(frames.open(QIODevice::WriteOnly));
++        const QSize size = matrix->effectiveAlgorithmSize(group);
++        QByteArray drawn, placed, last;
++        int changes[3] = {}, lit[3] = {};
++        for (int frame = 0; frame < kExportFrames; ++frame)
++        {
++            // The order of HUEMatrix::write(), with the time and the sound of this frame.
++            const double now = double(frame * kExportFrameNs) / 1e6;
++            QVERIFY(HUEScript::scheduleOnJSThread([now] {
++                RGBScript::s_jsThread->engine->globalObject().setProperty("exportNow", now);
++            }));
++            const int beat = frame / kExportFramesPerBeat, bar = beat / 4;
++            if (frame > 0 && frame % kExportFramesPerBeat == 0)
++                step->checkNextStep(Function::Loop, kExportColors[0], kExportColors[1], matrix->m_stepsCount);
++            const int beatsPerBar = matrix->updateBeatPhase(&timer, views[frame]);
++            matrix->m_randomSegment = exportPart(quint64(beat));
++
++            RGBMap map;
++            script->rgbMapWithAudio(size, step->stepColor().rgb(), step->currentStepIndex(), map, views[frame], kExportGroup);
++            const QByteArray first = exportPixels(map);
++            QVERIFY2(first.size() == size.width() * size.height() * 3, qPrintable(file));
++            HUEMatrix::applyTransforms(map, size, kExportGroup, turn, mirror, matrix->mirrorBlend());
++            matrix->applyBeatTransform(map, matrix->m_currentBeat, beatsPerBar);
++            const QByteArray second = exportPixels(map);
++            QCOMPARE(second.size(), first.size());
++
++            drawn += exportChecksum(first);
++            placed += exportChecksum(second);
++            QCOMPARE(frames.write(first + second), first.size() + second.size());
++            changes[bar] += frame % (4 * kExportFramesPerBeat) != 0 && first != last;
++            lit[bar] += first.count('\0') != first.size();
++            last = first;
++        }
++        qInfo().noquote() << QString("%1 frames that change and frames with light: music %2 %3, drop %4 %5%6")
++            .arg(file, -24).arg(changes[0]).arg(lit[0]).arg(changes[2]).arg(lit[2])
++            .arg(changes[0] < 2 || lit[0] < 1 || changes[2] < 2 || lit[2] < 1 ? "  STANDS STILL OR IS BLACK" : "");
++        scripts.append(QJsonObject{{"file", file}, {"settings", settings}, {"turn", turn}, {"mirror", mirror},
++            {"blend", blend}, {"effect", effect - 1}, {"selection", selection}, {"along", along},
++            {"drawn", QString::fromLatin1(drawn)}, {"placed", QString::fromLatin1(placed)}});
++        QVERIFY(m_doc->deleteFunction(matrix->id()));
++    }
++    QCOMPARE(scripts.size(), expectedHueAlgorithmNames().size());
++
++    QFile reference(output.filePath("reference.json"));
++    QVERIFY(reference.open(QIODevice::WriteOnly));
++    const QJsonObject all{{"columns", kExportGroup.width()}, {"rows", kExportGroup.height()},
++        {"frames", kExportFrames}, {"framesPerBeat", kExportFramesPerBeat}, {"frameNs", kExportFrameNs},
++        {"bpm", 120}, {"seed", qint64(kExportSeed)}, {"partSeed", qint64(kExportPartSeed)},
++        {"colours", colors}, {"banks", banks}, {"audio", audio}, {"scripts", scripts}};
++    QVERIFY(reference.write(QJsonDocument(all).toJson(QJsonDocument::Compact) + '\n') > 0);
++}
++
+ QTEST_MAIN(HUEMatrix_Test)
+\ No newline at end of file
+diff --git a/engine/test/huematrix/huematrix_test.h b/engine/test/huematrix/huematrix_test.h
+index 07ae27555..b5e882c67 100644
+--- a/engine/test/huematrix/huematrix_test.h
++++ b/engine/test/huematrix/huematrix_test.h
+@@ -136,6 +136,9 @@ private slots:
+     void audioScriptInstancesKeepTheirOwnProperties_data();
+     void audioScriptInstancesKeepTheirOwnProperties();
+ 
++    /* The animation of each script, for Bossylights */
++    void exportHueScripts();
++
+ private:
+     Doc *m_doc;
+ };

@@ -18,7 +18,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -39,6 +39,7 @@ mod controller;
 mod copies;
 mod end;
 mod found;
+mod fx_scripts;
 mod hashes;
 mod health;
 mod library;
@@ -54,6 +55,7 @@ mod way;
 #[cfg(feature = "test-support")]
 pub use arrival::signal_arrival;
 pub use clock::Virtual;
+pub use fx_scripts::FxFolders;
 pub use way::Way;
 
 use arrival::{Arrival, Arrivals};
@@ -149,6 +151,7 @@ pub async fn serve_on(
         show,
         song_data: None,
         copies: None,
+        fx_scripts: FxFolders::default(),
     };
     let input = Input::default();
     serve_with(listener, engine, sender, clock, input, files, None).await
@@ -164,6 +167,7 @@ pub struct Files {
     pub song_data: Option<PathBuf>,
     /// The folder that keeps the copies of each show (`copies.rs`). `None`: no copies.
     pub copies: Option<PathBuf>,
+    pub fx_scripts: FxFolders,
 }
 
 /// [`serve_on`], with the audio `input` that the operator selects, with the folders of the song
@@ -214,6 +218,7 @@ pub async fn serve_waiting(
         show,
         song_data: None,
         copies: None,
+        fx_scripts: FxFolders::default(),
     };
     let input = Input::default();
     run(
@@ -253,6 +258,7 @@ where
         show,
         song_data,
         copies,
+        fx_scripts,
     } = files;
     let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
@@ -357,6 +363,7 @@ where
     ));
     let (history, spare) = history();
     let api = Arc::new(Api {
+        fx_scripts,
         moments,
         patch,
         saves,
@@ -481,6 +488,7 @@ struct Api {
     /// The port of the end-to-end tests' page, allowed besides `WINDOWS` and `UI` (debug
     /// builds).
     test_page: Option<NonZeroU16>,
+    fx_scripts: FxFolders,
     /// The engine front; connections take turns ([`Api::turn`]). Nobody holds it while a
     /// device opens. The tick thread never sees this lock.
     sender: Mutex<Publisher>,
@@ -1666,6 +1674,8 @@ enum Job {
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
     AudioHash(String),
+    /// The FX scripts of the script folders.
+    FxScripts,
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// The song at this place of the Song list opens.
@@ -1692,6 +1702,7 @@ impl Job {
             Self::Send(command) => is_edit(command),
             Self::Save(_) => true,
             Self::AudioHash(_)
+            | Self::FxScripts
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::PlaySong
@@ -1817,6 +1828,7 @@ async fn take(
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
+        Request::FxScripts => enqueue(Job::FxScripts, None),
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
@@ -1877,7 +1889,7 @@ fn worker(
 ) {
     let (jobs, mut todo) = mpsc::unbounded_channel::<Work>();
     let (done, results) = mpsc::unbounded_channel();
-    let (started, mut replies) = mpsc::unbounded_channel::<JoinHandle<Reply<'static>>>();
+    let (started, mut replies) = mpsc::unbounded_channel::<JoinHandle<Option<String>>>();
     let (sent, mut answered) = watch::channel(0_u64);
     tokio::spawn({
         let api = Arc::clone(&api);
@@ -1902,22 +1914,23 @@ fn worker(
                 let job = tokio::spawn({
                     let api = Arc::clone(&api);
                     async move {
-                        let rest: Rest<Reply<'static>> = match job {
+                        let rest: Rest<Option<String>> = match job {
                             Job::Send(command) => {
                                 let rest = begin(&api, command, hand, show_id, arrived).await;
-                                Box::pin(async move { replied(rest.await) })
+                                said(async move { replied(rest.await) })
                             }
-                            Job::Save(target) => api.begin_save(target, show_id).await,
-                            Job::AudioHash(path) => Box::pin(audio_hash(Arc::clone(&api), path)),
+                            Job::Save(target) => said(api.begin_save(target, show_id).await),
+                            Job::AudioHash(path) => said(audio_hash(Arc::clone(&api), path)),
+                            Job::FxScripts => Box::pin(fx_scripts(Arc::clone(&api))),
                             Job::AddFolder(path) => {
-                                Box::pin(add_folder(Arc::clone(&api), path, show_id))
+                                said(add_folder(Arc::clone(&api), path, show_id))
                             }
                             Job::OpenSong(song) => {
-                                Box::pin(open_song(Arc::clone(&api), song, show_id, arrived))
+                                said(open_song(Arc::clone(&api), song, show_id, arrived))
                             }
                             Job::PlaySong => {
                                 let shown = Arc::clone(&api);
-                                Box::pin(transport(
+                                said(transport(
                                     Arc::clone(&api),
                                     show_id,
                                     arrived,
@@ -1927,13 +1940,13 @@ fn worker(
                                     },
                                 ))
                             }
-                            Job::PauseSong => Box::pin(transport(
+                            Job::PauseSong => said(transport(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
                                 |sender, _| sender.pause_song(),
                             )),
-                            Job::JumpSong(at) => Box::pin(transport(
+                            Job::JumpSong(at) => said(transport(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
@@ -1941,17 +1954,15 @@ fn worker(
                                     sender.jump_song(Duration::from_millis(u64::from(at)))
                                 },
                             )),
-                            Job::PerformSong(on) => Box::pin(transport(
+                            Job::PerformSong(on) => said(transport(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
                                 move |sender, _| sender.perform_song(on),
                             )),
-                            Job::PlayAgain => {
-                                Box::pin(play_again(Arc::clone(&api), show_id, arrived))
-                            }
+                            Job::PlayAgain => said(play_again(Arc::clone(&api), show_id, arrived)),
                             Job::ClosePlayAgain => {
-                                Box::pin(close_play_again(Arc::clone(&api), show_id))
+                                said(close_play_again(Arc::clone(&api), show_id))
                             }
                         };
                         let _ = admitted.send(());
@@ -1970,15 +1981,20 @@ fn worker(
         while let Some(job) = replies.recv().await {
             let reply = match job.await {
                 Ok(reply) => reply,
-                Err(_) => failed(&api, "a command"),
+                Err(_) => json(&failed(&api, "a command")),
             };
-            if done.send(json(&reply)).is_err() {
+            if done.send(reply).is_err() {
                 return;
             }
             sent.send_modify(|sent| *sent += 1);
         }
     });
     (jobs, results)
+}
+
+/// A job's reply as it goes out.
+fn said(reply: impl Future<Output = Reply<'static>> + Send + 'static) -> Rest<Option<String>> {
+    Box::pin(async move { json(&reply.await) })
 }
 
 fn replied(sent: Result<Reply<'static>, Refusal>) -> Reply<'static> {
@@ -1996,6 +2012,18 @@ async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
             with: error.raw_os_error(),
         },
         Err(_) => Reply::Failed,
+    }
+}
+
+/// The reply to `FxScripts`: the folders are read and each script loads on the blocking pool
+/// ([`fx_scripts::read`]). A script must not leave its thread.
+async fn fx_scripts(api: Arc<Api>) -> Option<String> {
+    match tokio::task::spawn_blocking(move || fx_scripts::read(&api.fx_scripts)).await {
+        Ok(found) => json(&Reply::FxScripts {
+            scripts: &found.scripts,
+            failures: &found.failures,
+        }),
+        Err(_) => json(&Reply::Failed),
     }
 }
 

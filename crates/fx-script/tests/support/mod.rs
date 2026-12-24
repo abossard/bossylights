@@ -13,16 +13,11 @@ use audio::{BANDS, Bank, Events, Pitch, Powers, Values, Volume};
 use fx_script::{AudioInput, Fault, Frame, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
 
-/// The environment variable with the folder of the HUE Matrix scripts of the fork,
-/// `resources/huescripts`. The tests read the folder and write nothing there.
-pub const FORK_SCRIPTS: &str = "HUE_SCRIPTS";
-
-/// The folder of the HUE Matrix scripts of the fork, from `FORK_SCRIPTS`.
+/// The folder of the FX scripts that the app ships: the HUE Matrix scripts of the fork.
 pub fn fork_scripts() -> String {
-    std::env::var(FORK_SCRIPTS).unwrap_or_else(|_| {
-        panic!("set {FORK_SCRIPTS} to the folder resources/huescripts of the QLC+ fork")
-    })
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../fx-scripts").to_string()
 }
+
 /// The file that the scripts share. It gives the global `HSVUtil`.
 pub const LIBRARY: &str = "hsvutil.js";
 
@@ -44,8 +39,7 @@ pub fn library() -> String {
 /// The file name and the text of each FX script, in the order of the names.
 pub fn scripts() -> Vec<(String, String)> {
     let scripts = fork_scripts();
-    let folder = std::fs::read_dir(&scripts)
-        .unwrap_or_else(|error| panic!("{FORK_SCRIPTS} is {scripts}: {error}"));
+    let folder = std::fs::read_dir(&scripts).unwrap_or_else(|error| panic!("{scripts}: {error}"));
     let mut names: Vec<String> = folder
         .map(|entry| {
             entry

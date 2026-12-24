@@ -1,7 +1,7 @@
-// Fails when any Rust or npm dependency has a licence that is not compatible with Apache-2.0.
+// Fails when any Rust or npm dependency has a licence that is not compatible with Apache-2.0, or when a font or an FX script ships without its notice.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { allowed, fontFaults } from "./licences.mjs";
+import { allowed, fontFaults, ledFxFaults } from "./licences.mjs";
 
 const lockfiles = ["package-lock.json"];
 
@@ -24,8 +24,15 @@ const fontFiles = Object.fromEntries(readdirSync(FONTS).map((name) => [name, nam
 const fonts = Object.keys(fontFiles).filter((name) => fontFiles[name] === null && name !== "README.md");
 const fontsRefused = fontFaults(fontFiles);
 
+// The FX scripts the app ships: each with parts from LedFx starts with its notice.
+const FX_SCRIPTS = "fx-scripts";
+const fxScripts = Object.fromEntries(readdirSync(FX_SCRIPTS).filter((name) => name.endsWith(".js")).map((name) => [name, readFileSync(`${FX_SCRIPTS}/${name}`, "utf8")]));
+const fxScriptsRefused = ledFxFaults(fxScripts);
+
 const refused = [...crates, ...npm].filter((d) => !allowed(d.licence));
 for (const d of refused) console.error(`refused: ${d.name}: "${d.licence || "no licence"}"`);
 for (const font of fontsRefused) console.error(`refused: font ${FONTS}/${font}: no allowed licence in ${font.replace(/\.[^.]+$/, ".licence.txt")}`);
-console.log(`${crates.length} crates, ${npm.length} npm packages, ${fonts.length} fonts, ${refused.length + fontsRefused.length} refused`);
-process.exit(refused.length + fontsRefused.length ? 1 : 0);
+for (const script of fxScriptsRefused) console.error(`refused: FX script ${FX_SCRIPTS}/${script}: the LedFx notice is not at its start`);
+const count = refused.length + fontsRefused.length + fxScriptsRefused.length;
+console.log(`${crates.length} crates, ${npm.length} npm packages, ${fonts.length} fonts, ${Object.keys(fxScripts).length} FX scripts, ${count} refused`);
+process.exit(count ? 1 : 0);

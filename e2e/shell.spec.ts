@@ -358,7 +358,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   }
 });
 
-test("the engine the shell starts reads the fixtures shipped with the app and the MIDI profiles of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI"] }, async () => {
+test("the engine the shell starts reads the fixtures and the FX scripts shipped with the app and the MIDI profiles and the FX scripts of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI", "@HUE-SCRIPTS-RUN"] }, async () => {
   const udp = createSocket("udp4");
   udp.on("message", packet);
   let bytes: number[] = [];
@@ -394,6 +394,16 @@ test("the engine the shell starts reads the fixtures shipped with the app and th
     await said(first, `started the engine on ${ADDRESS}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
     expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
+    // The 70 FX scripts of fx-scripts/, then 2 files that the operator puts in the data folder while the app runs: a new script, and one in place of a shipped script.
+    const fxScripts = () => request(ADDRESS, "FxScripts");
+    expect(await fxScripts()).toHaveProperty("FxScripts.scripts.length", 70);
+    await mkdir(join(data, "fx-scripts"));
+    const own = [{ file: "audiofire.js", name: "Operator fire" }, { file: "operator.js", name: "Operator wave" }];
+    for (const { file, name } of own) await writeFile(join(data, "fx-scripts", file), `(function () { return { apiVersion: 3, name: "${name}", usesAudio: false, acceptColors: 1, properties: [], rgbMapStepCount: function () { return 1; }, rgbMapSetColors: function () {}, rgbMap: function (width, height) { return new Float32Array(width * height * 3); } }; })();`);
+    const added = await fxScripts();
+    expect(added).toHaveProperty("FxScripts.scripts.length", 71);
+    expect(added).toHaveProperty("FxScripts.failures", []);
+    expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own) } });
     // No show-location yet: the engine keeps Show.bossylights beside it (docs/history/process/plans/398-slice-3.md, row B1).
     expect((await query(ADDRESS)).show).toBe("Kept");
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };

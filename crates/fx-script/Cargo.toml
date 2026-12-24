@@ -14,3 +14,9 @@ workspace = true
 rquickjs = { version = "0.15.0", default-features = false, features = ["std", "array-buffer"] }
 matrix-preview = { path = "../matrix-preview" }
 audio = { path = "../audio" }
+
+[dev-dependencies]
+fx-2d = { path = "../fx-2d" } # the comparison with the fork places each frame on a group
+serde_json = "1.0" # the answer of the fork, reference/fork.json
+outputs = { path = "../outputs" } # the frames go to the WLED simulator through the DDP output
+engine-core = { path = "../engine-core" } # the kind of that output

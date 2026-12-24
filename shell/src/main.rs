@@ -99,10 +99,10 @@ fn main() {
     let mut app = builder
         .setup(move |app| {
             // Before the window is built: it shows the engine found or started here.
-            let shelf = shelf(app);
             let args = engine_args(
                 address,
-                shelf.as_deref(),
+                shipped(app, "fixtures").as_deref(),
+                shipped(app, "fx-scripts").as_deref(),
                 data(app).as_deref(),
                 song_data(app).as_deref(),
                 midi(start),
@@ -422,13 +422,10 @@ window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title) => open ? window.__TAURI__.dial
     script
 }
 
-/// The fixture folder that ships with the app, `None` when the install has none.
-fn shelf(app: &tauri::App) -> Option<PathBuf> {
-    let shelf = tauri::Manager::path(app)
-        .resource_dir()
-        .ok()?
-        .join("fixtures");
-    shelf.is_dir().then_some(shelf)
+/// The folder `name` that ships with the app, `None` when the install has none.
+fn shipped(app: &tauri::App, name: &str) -> Option<PathBuf> {
+    let folder = tauri::Manager::path(app).resource_dir().ok()?.join(name);
+    folder.is_dir().then_some(folder)
 }
 
 /// Where the app keeps its show, `None` when there is no such folder. A debug build (the
@@ -671,6 +668,7 @@ fn start_engine(args: &[OsString]) -> Option<Child> {
 fn engine_args(
     address: SocketAddr,
     shelf: Option<&Path>,
+    fx_scripts: Option<&Path>,
     data: Option<&Path>,
     song_data: Option<&Path>,
     midi: bool,
@@ -679,10 +677,14 @@ fn engine_args(
     if let Some(shelf) = shelf {
         args.extend(["--fixtures".into(), shelf.into()]);
     }
+    if let Some(fx_scripts) = fx_scripts {
+        args.extend(["--fx-scripts".into(), fx_scripts.into()]);
+    }
     if let Some(data) = data {
         args.extend(["--show-locator".into(), data.join("show-location").into()]);
         args.extend(["--midi-profiles".into(), data.join("midi-profiles").into()]);
         args.extend(["--copies".into(), data.join("copies").into()]);
+        args.extend(["--own-fx-scripts".into(), data.join("fx-scripts").into()]);
     }
     if midi {
         args.push("--midi".into());
