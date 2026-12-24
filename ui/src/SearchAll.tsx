@@ -4,9 +4,9 @@ import { Field, Item, offWith, type StatusProps } from "./kit/index";
 import { neighbour } from "./kit/common";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Song } from "./picture";
-import { gridOf } from "./OpenSong";
 import { PhaseStrip } from "./Phases";
 import { openError } from "./SongList";
+import { gridOf } from "./song-time";
 
 /** The double-click time of macOS with no change by the user, in ms. */
 const DOUBLE_PRESS_MS = 500;

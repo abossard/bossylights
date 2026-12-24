@@ -869,7 +869,6 @@ main[data-edge="danger"]::after {
 /* The strip of the phases of a song: a shade of --paper for each label, Drop the brightest. */
 .phase-strip {
   display: flex;
-  gap: 1px;
   width: 100%;
 }
 
@@ -885,26 +884,206 @@ main[data-edge="danger"]::after {
   white-space: nowrap;
 }
 
+/* No padding, gap or border: each one makes a short phase wider than its time. */
 .phase-strip span {
   --shade: 18%;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  padding-inline: var(--sp-1);
+  text-indent: var(--sp-1);
   background: color-mix(in oklab, var(--paper) var(--shade), #2b2824);
+  box-shadow: inset -1px 0 var(--bg);
 }
 
-.phase-strip span[data-word="Buildup"] {
+:is(.phase-strip span, .timeline-block)[data-word="Buildup"] {
   --shade: 45%;
 }
 
-.phase-strip span[data-word="Breakdown"] {
+:is(.phase-strip span, .timeline-block)[data-word="Breakdown"] {
   --shade: 30%;
 }
 
-.phase-strip span[data-word="Drop"] {
+:is(.phase-strip span, .timeline-block)[data-word="Drop"] {
   --shade: 100%;
   color: #2b2824;
+}
+
+/* The view Timeline: the rows of the open song on one time scale, and under them what the desk says about the selected item. It fills a region of 3 rows and more. */
+.timeline {
+  --names: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rule);
+  padding: 0 var(--sp-2);
+  text-align: start;
+}
+
+/* The names on the left, the time on the right. The rows Waveform, Phases and Cues take the height that the others leave. */
+.timeline-rows {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--names) minmax(0, 1fr);
+  grid-template-rows: auto 1lh repeat(3, minmax(var(--sp-5), 1fr));
+  gap: var(--rule) 0;
+  flex: 1 0 auto;
+}
+
+.timeline-name {
+  align-self: center;
+  min-width: 0;
+}
+
+/* The lanes are in their column also where a name takes the cells of 2 rows. */
+.timeline-lane {
+  grid-column: 2;
+}
+
+/* The legend of the stems takes the place of the names of the rows Time and Bar and Waveform: so the Timeline fits in 3 rows of a layout. */
+.timeline-name:has(.timeline-stems) {
+  grid-area: 2 / 1 / 4 / 2;
+}
+
+.timeline-name .k-btn {
+  width: 100%;
+  padding-inline: var(--sp-1);
+}
+
+.timeline-lane {
+  position: relative;
+  min-width: 0;
+}
+
+.timeline-lane .phase-strip {
+  position: absolute;
+  inset: 0;
+}
+
+.timeline-frame,
+.timeline-at,
+.timeline-playhead {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+}
+
+.timeline-frame {
+  border: var(--rule) solid var(--paper);
+  outline: var(--rule) solid var(--ink);
+}
+
+.timeline-at,
+.timeline-playhead {
+  width: var(--rule);
+  translate: -50%;
+  background: var(--layer-manual);
+}
+
+/* The line of the Playhead goes over the rows of the time scale: Time and Bar, Waveform, Phases and Cues. */
+.timeline-playhead {
+  grid-area: 2 / 2 / -1 / 3;
+}
+
+.timeline-stems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-stretch: var(--tight);
+  line-height: 1.15;
+}
+
+.timeline-stems i {
+  display: inline-block;
+  width: var(--sp-2);
+  height: var(--sp-2);
+  margin-inline-end: var(--sp-1);
+}
+
+/* The canvas takes the height of its row and gives it none, so the row has one height with a waveform and without. */
+.timeline-lane canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.timeline-tick {
+  position: absolute;
+  overflow: hidden;
+  padding-inline-start: var(--sp-1);
+  border-inline-start: 1px solid var(--edge);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A block is as wide as its time, also when that is narrow. Below 40 px it shows no words: a screen reader still reads them. */
+.timeline-block {
+  position: absolute;
+  inset-block: 0;
+  container-type: inline-size;
+}
+
+.timeline-block[data-word] {
+  --shade: 18%;
+}
+
+.timeline-block .k-block[data-kind="bar"] {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+  border-width: 0 1px 0 0;
+  border-color: var(--bg);
+}
+
+.timeline-block[data-word] .k-block {
+  --own: color-mix(in oklab, var(--paper) var(--shade), #2b2824);
+}
+
+.timeline-block[data-word="Drop"] .k-block[data-kind="bar"][data-colour] {
+  color: #2b2824;
+}
+
+/* A selected block has 2 lines, so that it shows on a light and on a dark ground. */
+.timeline-block .k-block[data-kind="bar"][data-standing="picked"] {
+  box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 4px var(--paper);
+}
+
+.timeline-block .k-label {
+  overflow: hidden;
+  padding-inline: var(--sp-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 40px) {
+  .timeline-block .k-label {
+    padding: 0;
+    font-size: 0;
+  }
+}
+
+/* Always as high as 2 lines, so that a selection moves no row. */
+.timeline-panel {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  height: 2lh;
+  overflow-y: auto;
+}
+
+.timeline-panel p {
+  margin: 0;
 }
 
 /* The buttons of the open song and its phases beside them. In a narrow region the phases go under the buttons. */

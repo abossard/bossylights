@@ -3,9 +3,11 @@ import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
 import { Button, Field, Item, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { OpenSong, songLength } from "./OpenSong";
+import { OpenSong } from "./OpenSong";
 import { PhaseStrip } from "./Phases";
+import { openSongOf } from "./picture";
 import { Unread } from "./PlaybackControls";
+import { songLength } from "./song-time";
 
 /** Why the engine did not add the whole folder: a text, or `undefined` when it did. */
 function folderError(reply: Reply | undefined): string | undefined {
@@ -34,11 +36,6 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   const [reason, setReason] = createSignal("");
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const songs = () => props.engine.picture()?.songs ?? [];
-  /** The open song, or `undefined` while no song is open. */
-  const opened = () => {
-    const place = props.engine.picture()?.open_song.song;
-    return place === null || place === undefined ? undefined : songs()[place];
-  };
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -68,7 +65,7 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
       </Show>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Unread engine={props.engine} place="Song list" />
-      <OpenSong engine={props.engine} song={opened()} say={setReason} />
+      <OpenSong engine={props.engine} song={openSongOf(props.engine.picture())} say={setReason} />
       <ul class="song-titles">
         {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
         <Index each={songs()}>

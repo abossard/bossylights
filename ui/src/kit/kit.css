@@ -18,6 +18,12 @@
   --layer-show: #20b2c9;
   --layer-manual: #ef3e7b;
   --danger: #ff4a3d;
+  /* the stems of a song on its waveform */
+  --stem-kick: #e5604d;
+  --stem-bass: #8f6be8;
+  --stem-instruments: #58b4e8;
+  --stem-vocal: #7fc98a;
+  --stem-hihat: #f3e3a1;
   /* a lamp only: connected, look here (owner's review of the catalog, #102). Not in DESIGN.md yet */
   --ok: #5fcf80;
   --warn: #ff9233;

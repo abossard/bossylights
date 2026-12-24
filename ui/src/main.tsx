@@ -18,6 +18,7 @@ import { createProgrammer } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
 import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
+import { Timeline } from "./Timeline";
 import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
@@ -400,6 +401,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           </Pane>
           <Pane view="Phases">
             <PhaseTable engine={engine} mode={tool} shows={() => shows("Phases")} />
+          </Pane>
+          <Pane view="Timeline">
+            <Timeline engine={engine} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} updated={undo.updated} />

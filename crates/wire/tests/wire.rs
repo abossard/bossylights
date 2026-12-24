@@ -169,6 +169,8 @@ fn typescript_types_match_the_rust_types() {
             PositionPalette::decl(&config),
             ShowFile::decl(&config),
             Unopened::decl(&config),
+            Waveform::decl(&config),
+            BarStems::decl(&config),
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),

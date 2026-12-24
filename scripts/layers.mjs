@@ -51,12 +51,17 @@ export const UI_FILES = {
   "connection.ts": "calc",
   "picture.ts": "calc",
   "layouts.ts": "calc", // the layouts of the desk and the views that each one shows
+  "time-scale.ts": "calc", // the time scale of the Timeline: ms to px and back
+  "song-time.ts": "calc", // the rules of the time of a song: its beat grid, and how the desk writes a time
   "engine.ts": "engine", // the only module that talks to the engine
   "port.ts": "data", // the engine port: wire requests in, wire replies out (docs/design/port.md)
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
   "SongList.tsx": "view",
+  "Timeline.tsx": "view", // the open song on one time scale (TIMELINE-VIEW)
+  "SongCues.tsx": "view", // the cues of a song on the Timeline
+  "Waveform.tsx": "view", // the waveform of the open song on the Timeline, in the colours of its stems
   "SearchAll.tsx": "view", // the search box over the screen, in each view (SEARCH-ALL)
   "OpenSong.tsx": "view",
   "Phases.tsx": "view",

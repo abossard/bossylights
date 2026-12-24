@@ -3,9 +3,12 @@
 //!
 //! - `project(&Analysis, &[(Source, Track)], &[Source]) -> Song`. `Analysis`, `Track`, `Source` and `Label` deserialize from the form of the files.
 //! - `Reader::new(support).song(path, audio hash, length in s, grid of VirtualDJ, hash of a file) -> Found` and `changed()`.
+//! - `Reader::waveform(path, audio hash, length in s, hash of a file) -> Option<Waveform>`, from the raw analysis `QLC+/edm-analysis/<id>.json`.
 
 use serde_json::{Value, json};
-use song_data::{Analysis, Found, Grid, Label, Reader, START_ORDER, Song, Source, Track, project};
+use song_data::{
+    Analysis, Found, Grid, Label, Reader, START_ORDER, Song, Source, Track, Waveform, project,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -471,4 +474,68 @@ fn each_write_and_each_removal_changes_what_the_reader_watches() {
     let before = reader.changed();
     fs::remove_file(folder.join(corrections("musicky"))).unwrap();
     assert!(reader.changed() != before, "a removal");
+}
+
+fn raw_file() -> String {
+    format!("QLC+/edm-analysis/{ID}.json")
+}
+
+/// The raw analysis as the file has it: its bar starts are 12 ms late, and it has `NaN` where it has no value, which a strict JSON reader refuses.
+/// Its title has the letters `NaN` and one quote after a backslash. The list of the vocal is the shortest one.
+fn raw(schema: &str, rate: u32) -> String {
+    format!(
+        r#"{{"schema": "{schema}", "title": "The 12\" BaNaNa", "peaks": {{"rate": {rate}, "values": [0, 0.5, NaN, 2.0, 1.0]}},
+        "bars": {{"start": [1.012, 3.012, 5.012, 7.012], "levels": {{"kick": [1.0, NaN, 0.0, 1.0], "hihat": [0.8, 0.8, 0.8, 0.8], "bass": [0.2, 0.2, 0.2, 0.2],
+        "instruments": [0.4, NaN, 0.4, 0.4], "vocal": [0.6, 0.6, 0.6], "loud": [1.0, 1.0, 1.0, 1.0]}}}}}}"#
+    )
+}
+
+fn waveform(support: &Path, path: &str, file: Option<[u8; 32]>) -> Option<Waveform> {
+    Reader::new(support.to_path_buf()).waveform(Path::new(path), AUDIO, LENGTH, &|_: &Path| file)
+}
+
+#[test]
+fn the_waveform_has_the_peaks_and_the_stems_of_the_raw_analysis() {
+    let folder = analyzed("waveform");
+    write(&folder, &raw_file(), &raw("qlcplus-edm-analysis/1", 20));
+    let read = waveform(&folder, SONG, None).expect("the waveform of the song");
+    assert_eq!(read.rate, 20);
+    // 255 is the highest peak of the song, and no value is 0.
+    let peaks = &read.peaks;
+    assert_eq!((peaks.len(), peaks[0], peaks[2], peaks[3]), (5, 0, 0, 255));
+    assert!(
+        (63..=64).contains(&peaks[1]) && (127..=128).contains(&peaks[4]),
+        "{peaks:?}"
+    );
+    // The levels are kick, bass, instruments, vocal and hihat. The shortest list ends the bars.
+    assert_eq!(
+        read.bars.iter().map(|bar| bar.levels).collect::<Vec<_>>(),
+        [
+            [255, 51, 102, 153, 204],
+            [0, 51, 0, 153, 204],
+            [0, 51, 102, 153, 204]
+        ]
+    );
+    for (bar, start) in read.bars.iter().zip([1.0, 3.0, 5.0]) {
+        assert!((bar.start - start).abs() < 1e-9, "{}", bar.start);
+    }
+    // The song matches as for its phases: also by its file name and its audio hash.
+    assert!(waveform(&folder, "/Elsewhere/Example.mp3", Some(AUDIO)).is_some());
+    assert!(waveform(&folder, "/Elsewhere/Example.mp3", None).is_none());
+}
+
+#[test]
+fn a_song_has_no_waveform_without_a_raw_analysis_that_the_desk_knows() {
+    let folder = analyzed("no-waveform");
+    assert!(waveform(&folder, SONG, None).is_none(), "no raw file");
+    for (schema, rate) in [
+        ("qlcplus-edm-analysis/2", 20),
+        ("qlcplus-edm-analysis/1", 0),
+    ] {
+        write(&folder, &raw_file(), &raw(schema, rate));
+        assert!(
+            waveform(&folder, SONG, None).is_none(),
+            "{schema}, rate {rate}"
+        );
+    }
 }

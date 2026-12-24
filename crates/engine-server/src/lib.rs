@@ -18,6 +18,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
+//! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
@@ -106,9 +107,9 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, AudioInput, HeldChannels, LabelStacks, Library, LinkLoad, Load,
-    OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
-    SongStack,
+    API_VERSION, AudioHash, AudioInput, CueTime, HeldChannels, LabelStacks, Library, LinkLoad,
+    Load, OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
+    SongCues, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -296,7 +297,7 @@ where
     let songs = songs::Songs::new(listed);
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
-    let read_facts = song_facts::watch(song_data, songs.watch(), Arc::clone(&hashes));
+    let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
     let (facts, shown_facts) = watch::channel(SongFacts::default());
     let found = found::start(
         hashes.load(),
@@ -390,6 +391,7 @@ where
         input,
         songs,
         facts,
+        song_data,
         offer,
         place,
         trace,
@@ -426,6 +428,7 @@ where
         .route("/load", get(load_status))
         .route("/controller", get(trace_controller))
         .route("/song/{hash}", get(songs::file))
+        .route("/song/{hash}/waveform", get(songs::waveform))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -531,6 +534,8 @@ struct Api {
     /// The data of each song of the list. It changes under a turn at the front, once the show of
     /// the open song plays its phases ([`song_facts::follow`]).
     facts: watch::Sender<SongFacts>,
+    /// The folder for application data with the song data, for the waveform of a song.
+    song_data: Option<PathBuf>,
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
     /// What the MIDI controller mirrors.
@@ -593,6 +598,7 @@ struct Picture {
     audio_input: Option<Text>,
     layouts: Arc<[StoredLayout]>,
     mappings: Arc<[Mapping]>,
+    song_cues: Arc<[SongCues]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
@@ -701,6 +707,7 @@ impl Picture {
                     .mappings
                     .get_or_init(|| moment.looks.mappings().collect()),
             ),
+            song_cues: Arc::clone(moment.song_cues.get_or_init(|| song_cues_of(&moment.looks))),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
         }
@@ -831,6 +838,7 @@ struct Moment {
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     mappings: OnceLock<Arc<[Mapping]>>,
+    song_cues: OnceLock<Arc<[SongCues]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -916,6 +924,7 @@ impl Moment {
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
             mappings: OnceLock::new(),
+            song_cues: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -2173,6 +2182,25 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
     }
 }
 
+/// The cues of each song that has them, as the picture shows them. A song can also have a show
+/// with cue stacks for its phases only: it has no row here.
+fn song_cues_of(looks: &Looks) -> Arc<[SongCues]> {
+    looks
+        .song_shows()
+        .filter(|(_, show)| !show.cues.is_empty())
+        .map(|(song, show)| SongCues {
+            song: AudioHash(*song),
+            cues: (show.cues)
+                .iter()
+                .map(|each| CueTime {
+                    time: each.time,
+                    note: each.cue.note(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// The open song as the picture shows it: its place, and its Playhead from the engine state
 /// `state` (SONG-PLAY-RUN).
 fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
@@ -3190,6 +3218,7 @@ fn picture(
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         mappings: &now.mappings,
+        song_cues: &now.song_cues,
         songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         controller: now.finds.place.shown(),
@@ -3402,6 +3431,7 @@ fn changed(
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let mappings = new_looks.then_some(now.mappings.as_ref());
+    let song_cues = new_looks.then_some(now.song_cues.as_ref());
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
@@ -3441,6 +3471,7 @@ fn changed(
         default_fade_out,
         layouts,
         mappings,
+        song_cues,
         songs: songs.as_deref(),
         open_song,
         controller: (last.finds.place.shown() != now.finds.place.shown())

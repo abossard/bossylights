@@ -24,6 +24,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::size_of_val;
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     BEATS_PER_BAR, PhaseCell, PhaseEdit, PhaseLabel, Progress, Refusal, SelectedGrid, Since,
@@ -62,10 +63,9 @@ pub struct SongShow {
 /// The phases of a song in the order of the song.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhaseMap {
-    /// The label and the start of each phase. A phase ends where the next one starts.
-    pub phases: Vec<(PhaseLabel, Duration)>,
-    /// The end of the last phase.
-    pub end: Duration,
+    /// The label and the time of each phase. Bars between 2 phases can have no phase: there no cue
+    /// stack runs through a phase.
+    pub phases: Vec<(PhaseLabel, Range<Duration>)>,
     /// How long a beat of the song lasts.
     pub beat: Duration,
 }
@@ -168,21 +168,17 @@ struct Phase {
 
 impl PhaseMap {
     fn each(&self) -> Vec<Phase> {
-        let ends = (self.phases.iter().skip(1))
-            .map(|(_, start)| *start)
-            .chain([self.end]);
         let mut counts: BTreeMap<PhaseLabel, u16> = BTreeMap::new();
         self.phases
             .iter()
-            .zip(ends)
-            .map(|(&(label, start), end)| {
-                let count = counts.entry(label).or_default();
+            .map(|(label, time)| {
+                let count = counts.entry(*label).or_default();
                 *count = count.saturating_add(1);
                 Phase {
-                    label,
+                    label: *label,
                     number: *count,
-                    start,
-                    end,
+                    start: time.start,
+                    end: time.end,
                 }
             })
             .collect()

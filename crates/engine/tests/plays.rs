@@ -452,10 +452,17 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
         let plays: Vec<_> = snapshot.active_plays().map(|row| row.play).collect();
         (plays, snapshot.sent(25, 1))
     };
-    let phase = |label, start| (label, Duration::from_millis(start));
+    let phase = |label, start, end| {
+        (
+            label,
+            Duration::from_millis(start)..Duration::from_millis(end),
+        )
+    };
     let open = PhaseMap {
-        phases: vec![phase(PhaseLabel::Intro, 0), phase(PhaseLabel::Drop, 500)],
-        end: Duration::from_millis(1000),
+        phases: vec![
+            phase(PhaseLabel::Intro, 0, 500),
+            phase(PhaseLabel::Drop, 500, 1000),
+        ],
         beat: Duration::from_millis(500),
     };
     sender.open_song([7; 32], Some(open)).unwrap();

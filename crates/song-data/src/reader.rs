@@ -1,12 +1,14 @@
 //! The files of the two programs below the folder for application data.
 
-use crate::{Analysis, Grid, LeftOut, START_ORDER, Song, Source, Track, project};
+use crate::waveform::waveform_of;
+use crate::{Analysis, Grid, LeftOut, START_ORDER, Song, Source, Track, Waveform, project};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -15,7 +17,7 @@ const ANALYSIS_FORM: &str = "qlcplus-edm-final/3";
 /// The form of a file with corrections that the desk knows.
 const TRACK_FORM: &str = "song-corrections/1";
 /// The beats of the analysis are this late, in s. Musicky takes it off too (D3).
-const LATE: f64 = 0.012;
+pub(crate) const LATE: f64 = 0.012;
 /// How far the length in the index can be from the length of the song, in s.
 const SAME_LENGTH: f64 = 1.0;
 
@@ -96,9 +98,6 @@ impl Reader {
 
     /// The data of the song at `path` with the audio hash `audio` and `length` s. `virtualdj`
     /// is the grid of VirtualDJ, and `hash` gives the audio hash of another file.
-    ///
-    /// The song matches by the hash in a file of corrections, then by the same path in the
-    /// index, then by the same file name and the same hash.
     pub fn song(
         &self,
         path: &Path,
@@ -107,41 +106,76 @@ impl Reader {
         virtualdj: Option<Grid>,
         hash: &dyn Fn(&Path) -> Option<[u8; 32]>,
     ) -> Found {
-        let hex: String = audio.iter().map(|byte| format!("{byte:02x}")).collect();
-        let by_hash = self.corrections().iter().filter(|(_, files)| {
-            files
-                .iter()
-                .any(|file| file.audio.as_deref() == Some(hex.as_str()))
-        });
-        for (id, _) in by_hash {
+        for id in self.ids(path, audio, length, hash) {
+            let Some(id) = id else {
+                return Found::Unread;
+            };
             if let Some(found) = self.analysed(id, virtualdj) {
-                return found;
-            }
-        }
-        let Some(index) = self.index() else {
-            return Found::Unread;
-        };
-        let near = || {
-            index
-                .iter()
-                .filter(|(_, entry)| (entry.duration - length).abs() <= SAME_LENGTH)
-                .map(|(id, entry)| (id, entry.path.as_path()))
-        };
-        for (id, _) in near().filter(|(_, indexed)| *indexed == path) {
-            if let Some(found) = self.analysed(id, virtualdj) {
-                return found;
-            }
-        }
-        let name = path.file_name();
-        for (id, indexed) in near().filter(|(_, indexed)| indexed.file_name() == name) {
-            if indexed != path
-                && hash(indexed) == Some(audio)
-                && let Some(found) = self.analysed(id, virtualdj)
-            {
                 return found;
             }
         }
         Found::None
+    }
+
+    /// The waveform of the song at `path` with the audio hash `audio` and `length` s, from its
+    /// raw analysis. `None` when the song has none that the desk can read.
+    pub fn waveform(
+        &self,
+        path: &Path,
+        audio: [u8; 32],
+        length: f64,
+        hash: &dyn Fn(&Path) -> Option<[u8; 32]>,
+    ) -> Option<Waveform> {
+        let text = self
+            .ids(path, audio, length, hash)
+            .map_while(|id| id)
+            .find_map(
+                |id| match fs::read(self.analysis_folder().join(format!("{id}.json"))) {
+                    Err(error) if error.kind() == ErrorKind::NotFound => None,
+                    read => Some(read),
+                },
+            )?;
+        waveform_of(&text.ok()?)
+    }
+
+    /// The ids of the analyses that can be of the song, the best first: by the hash in a file of
+    /// corrections, then by the same path in the index, then by the same file name and the same
+    /// hash. `None` in place of an id: the index is there, and the desk cannot read it. The
+    /// index and each other file are read only when the ids before them are not enough.
+    fn ids<'a>(
+        &'a self,
+        path: &'a Path,
+        audio: [u8; 32],
+        length: f64,
+        hash: &'a dyn Fn(&Path) -> Option<[u8; 32]>,
+    ) -> impl Iterator<Item = Option<&'a str>> {
+        let hex: String = audio.iter().map(|byte| format!("{byte:02x}")).collect();
+        let by_hash = self
+            .corrections()
+            .iter()
+            .filter(move |(_, files)| {
+                files
+                    .iter()
+                    .any(|file| file.audio.as_deref() == Some(hex.as_str()))
+            })
+            .map(|(id, _)| Some(id.as_str()));
+        let by_index = iter::once_with(|| self.index()).flat_map(move |index| {
+            let near = move || {
+                index
+                    .into_iter()
+                    .flatten()
+                    .filter(move |(_, entry)| (entry.duration - length).abs() <= SAME_LENGTH)
+            };
+            let by_path = near().filter(move |(_, entry)| entry.path == path);
+            let by_name = near().filter(move |(_, entry)| {
+                entry.path != path
+                    && entry.path.file_name() == path.file_name()
+                    && hash(&entry.path) == Some(audio)
+            });
+            let found = by_path.chain(by_name).map(|(id, _)| Some(id.as_str()));
+            index.is_none().then_some(None).into_iter().chain(found)
+        });
+        by_hash.chain(by_index)
     }
 
     /// The song of the analysis `id` with its corrections. `None` when it has no analysis.

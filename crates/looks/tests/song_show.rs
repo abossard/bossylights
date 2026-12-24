@@ -6,18 +6,19 @@ use engine_core::*;
 use looks::*;
 use rig::{Patch, Whole};
 use std::num::NonZeroU16;
+use std::ops::Range;
 use std::time::Duration;
 
 const SONG: [u8; 32] = [7; 32];
 
-/// The phases of the song, each with its start in seconds. The song is 60 s long, and a beat of
+/// The phases of the song, each with its time in seconds. The song is 60 s long, and a beat of
 /// it is 500 ms, so a bar is 2 s.
-const PHASES: [(PhaseLabel, u64); 5] = [
-    (PhaseLabel::Intro, 0),
-    (PhaseLabel::Drop, 10),
-    (PhaseLabel::Breakdown, 20),
-    (PhaseLabel::Drop, 22),
-    (PhaseLabel::Outro, 30),
+const PHASES: [(PhaseLabel, Range<u64>); 5] = [
+    (PhaseLabel::Intro, 0..10),
+    (PhaseLabel::Drop, 10..20),
+    (PhaseLabel::Breakdown, 20..22),
+    (PhaseLabel::Drop, 22..30),
+    (PhaseLabel::Outro, 30..60),
 ];
 
 const EACH_DROP: SongScope = SongScope::Each {
@@ -198,9 +199,13 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
     let maps = [500_000, 499_980].map(|beat| PhaseMap {
         phases: PHASES
             .iter()
-            .map(|(label, start)| (*label, Duration::from_secs(*start)))
+            .map(|(label, Range { start, end })| {
+                (
+                    *label,
+                    Duration::from_secs(*start)..Duration::from_secs(*end),
+                )
+            })
             .collect(),
-        end: Duration::from_secs(60),
         beat: Duration::from_micros(beat),
     });
     for case in [

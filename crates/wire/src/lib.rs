@@ -76,8 +76,8 @@ pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{speeds, with_cells, zoom};
 pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
 pub use song::{
-    LabelStacks, LeftOutCorrections, OpenSong, Phase, PhaseStacks, ScopeStacks, Song, SongData,
-    SongParts, SongSource, SongStack,
+    BarStems, CueTime, LabelStacks, LeftOutCorrections, OpenSong, Phase, PhaseStacks, ScopeStacks,
+    Song, SongCues, SongData, SongParts, SongSource, SongStack, Waveform,
 };
 
 use engine_core::{
@@ -92,7 +92,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 69;
+pub const API_VERSION: u16 = 70;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -368,6 +368,9 @@ pub enum Reply<'a> {
         layouts: &'a [StoredLayout],
         /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
         mappings: &'a [Mapping],
+        /// The cues of the show of each song that has one.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_cues: &'a [SongCues],
         /// Every song of the Song list, in the order of adding.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: &'a [Song<'a>],
@@ -503,6 +506,10 @@ pub enum Reply<'a> {
         layouts: Option<&'a [StoredLayout]>,
         /// The mappings when the looks changed since the last message, else `None` (Q37).
         mappings: Option<&'a [Mapping]>,
+        /// The cues of the show of each song when the looks changed since the last message,
+        /// else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_cues: Option<&'a [SongCues]>,
         /// Every song of the Song list when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: Option<&'a [Song<'a>]>,

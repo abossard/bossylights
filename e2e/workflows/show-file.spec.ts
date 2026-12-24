@@ -785,7 +785,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   // The copy brings back its Song list and its audio input. No song is open, and the sound of the song from before ends.
   await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
   await expect(songs).toHaveCount(1);
-  await expect(page.getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Open song", { exact: true }).getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
   expect(await silent(), "the page plays no sound").toBe(true);
   const { audio_input, open_song, programmer } = await query(engine);
   expect(programmer, "the show of the copy has no selection").toMatchObject({ fixtures: [], group: null, attribute: "Intensity" });

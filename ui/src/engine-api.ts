@@ -175,6 +175,26 @@ layouts: Array<StoredLayout>,
  */
 mappings: Array<Mapping>, 
 /**
+ * The cues of the show of each song that has one.
+ */
+song_cues: Array<{ 
+/**
+ * The audio hash of the song.
+ */
+song: string, 
+/**
+ * In the order of their song time.
+ */
+cues: Array<{ 
+/**
+ * The time of the cue in ms from the start of the song.
+ */
+time: number, 
+/**
+ * The note of the cue, empty when it has none.
+ */
+note: string, }>, }>, 
+/**
  * Every song of the Song list, in the order of adding.
  */
 songs: Array<{ 
@@ -582,6 +602,27 @@ layouts: Array<StoredLayout> | null,
  * The mappings when the looks changed since the last message, else `None` (Q37).
  */
 mappings: Array<Mapping> | null, 
+/**
+ * The cues of the show of each song when the looks changed since the last message,
+ * else `None`.
+ */
+song_cues: Array<{ 
+/**
+ * The audio hash of the song.
+ */
+song: string, 
+/**
+ * In the order of their song time.
+ */
+cues: Array<{ 
+/**
+ * The time of the cue in ms from the start of the song.
+ */
+time: number, 
+/**
+ * The note of the cue, empty when it has none.
+ */
+note: string, }>, }> | null, 
 /**
  * Every song of the Song list when it changed since the last message, else `None`.
  */
@@ -1016,7 +1057,7 @@ export type StackTiming = "Chase" | "Cue";
 
 export type LookTiming = { look: number, timing: StackTiming, };
 
-export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases";
+export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline";
 
 export type LayoutViews = Array<View>;
 
@@ -1379,4 +1420,28 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 69;
+export type Waveform = { 
+/**
+ * The number of peaks in 1 s.
+ */
+rate: number, 
+/**
+ * The peaks from the start of the song. 255 is the highest peak of the song.
+ */
+peaks: Array<number>, 
+/**
+ * In the order of their start.
+ */
+bars: Array<BarStems>, };
+
+export type BarStems = { 
+/**
+ * The start of the bar in ms from the start of the song.
+ */
+start: number, 
+/**
+ * Kick, bass, instruments, vocal and hihat: 255 is the level 1.
+ */
+levels: [number, number, number, number, number], };
+
+export const API_VERSION = 70;

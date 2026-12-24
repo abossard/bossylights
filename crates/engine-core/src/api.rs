@@ -542,6 +542,11 @@ impl Cue {
         }
     }
 
+    /// The note that the operator typed for the cue, empty when it has none.
+    pub const fn note(&self) -> Text {
+        self.note
+    }
+
     /// This cue with the note `note`.
     pub const fn with_note(self, note: Text) -> Self {
         Self { note, ..self }
@@ -1383,10 +1388,12 @@ pub enum View {
     FixtureSelection,
     /// The cue stacks of the phases, in the show file and in This song (SONG-SHOW).
     Phases,
+    /// The time of the open song with its phases and its cues (TIMELINE-VIEW).
+    Timeline,
 }
 
 impl View {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1399,6 +1406,7 @@ impl View {
         Self::Attribute,
         Self::FixtureSelection,
         Self::Phases,
+        Self::Timeline,
     ];
 
     const fn bit(self) -> u16 {

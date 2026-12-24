@@ -151,6 +151,9 @@ export function commandError(reply: Reply | undefined): string | undefined {
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }
 
+/** Whether a key press goes into a text: then the key is no command of the desk. */
+export const isTyping = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
 export function BlackoutButton(props: ConnectedControl) {
   const feedback = commandFeedback(props);
   const latch = inputTarget<boolean>(props);
@@ -175,8 +178,7 @@ export function BlackoutButton(props: ConnectedControl) {
 
   const key = (event: KeyboardEvent) => {
     if (event.key !== " " || !props.session()) return;
-    const target = event.target;
-    const typing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    const typing = isTyping(event.target);
     if (!typing) event.preventDefault(); // Space must not also click the focused button or pad.
     if (event.type === "keyup") press("spaceUp"); // The focus can move into a field while Space is down.
     else if (!typing && !event.repeat) press("spaceDown");

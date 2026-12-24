@@ -18,11 +18,11 @@ use looks::PhaseMap;
 use measure::{Summary, Times};
 use song_data::{Found, Grid, Label, Reader, Song, Source, time_of};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use wire::{LeftOutCorrections, Phase, SongData, SongParts, SongSource};
+use wire::{BarStems, LeftOutCorrections, Phase, SongData, SongParts, SongSource, Waveform};
 
 /// The data of each song, by its audio hash.
 pub(crate) type Facts = HashMap<[u8; 32], SongData>;
@@ -50,17 +50,19 @@ impl SongFacts {
 }
 
 /// The phases that `data` gives a song for its show (SONG-SHOW), with the beat of the grid on
-/// which they count. A phase plays with each confidence.
+/// which they count: `None` when it has no phase. A phase plays with each confidence.
 fn phase_map(data: &SongData) -> Option<PhaseMap> {
     let SongData::Read(parts) = data else {
         return None;
     };
+    if parts.phases.is_empty() {
+        return None;
+    }
     let at = |ms: u32| Duration::from_millis(u64::from(ms));
     Some(PhaseMap {
         phases: (parts.phases.iter())
-            .map(|phase| (phase.label, at(phase.start)))
+            .map(|phase| (phase.label, at(phase.start)..at(phase.end)))
             .collect(),
-        end: at(parts.phases.last()?.end),
         beat: Duration::try_from_secs_f64(parts.grid.period_ms / 1000.0).ok()?,
     })
 }
@@ -148,13 +150,12 @@ fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongData
         period: grid.period_ms / 1000.0,
         first_downbeat: grid.bar_1_ms / 1000.0,
     });
-    let hash = |path: &std::path::Path| Some(hashes.of(path.to_str()?).ok()?.hash);
     let found = reader.song(
         song.path.as_ref(),
         song.hash,
         f64::from(song.length) / 1000.0,
         virtualdj,
-        &hash,
+        &hash_of(hashes),
     );
     match found {
         Found::None => SongData::None,
@@ -162,6 +163,37 @@ fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongData
         Found::Unread => SongData::Unread,
         Found::Read(read) => SongData::Read(parts(&read, song.length)),
     }
+}
+
+/// The audio hash of another file, as the reader asks for it.
+fn hash_of(hashes: &Hashes) -> impl Fn(&Path) -> Option<[u8; 32]> {
+    |path| Some(hashes.of(path.to_str()?).ok()?.hash)
+}
+
+/// The waveform of `song` from the song data below `support`. Blocks: call it on the blocking pool.
+pub(crate) fn waveform(
+    support: PathBuf,
+    hashes: &Hashes,
+    song: &show_file::Song,
+) -> Option<Waveform> {
+    let read = Reader::new(support).waveform(
+        song.path.as_ref(),
+        song.hash,
+        f64::from(song.length) / 1000.0,
+        &hash_of(hashes),
+    )?;
+    Some(Waveform {
+        rate: read.rate,
+        peaks: read.peaks,
+        bars: read
+            .bars
+            .iter()
+            .map(|bar| BarStems {
+                start: ms(bar.start),
+                levels: bar.levels,
+            })
+            .collect(),
+    })
 }
 
 /// `seconds` in ms, without the small error of the calculation: with 1000.0000000000002 a beat

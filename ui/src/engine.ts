@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, MappingAction, Reply, Request } from "./engine-api";
+import type { ChannelNumbers, Command, MappingAction, Reply, Request, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
@@ -50,6 +50,8 @@ export interface Engine {
   performSong: (on: boolean) => Promise<Reply | undefined>;
   /** The address of the file of the song with this audio hash, for the sound. */
   sound: (hash: string) => string | undefined;
+  /** The waveform of the song with this audio hash. `undefined` when the song has none. */
+  waveform: (hash: string) => Promise<Waveform | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -74,6 +76,8 @@ export function engineAddress(): Address {
 
 /** Connects to the engine, subscribes to its state and keeps reconnecting until closed. */
 export function connectEngine(address: Address): Engine & { forShow: (id: number) => Engine } {
+  /** The address of the file of the song with this audio hash. */
+  const sound = (hash: string) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined);
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -215,7 +219,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     pauseSong: () => answered("PauseSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
-    sound: (hash) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined),
+    sound,
+    waveform: async (hash) => {
+      const at = sound(hash);
+      const answer = at === undefined ? undefined : await fetch(`${at}/waveform`);
+      return answer?.ok ? ((await answer.json()) as Waveform) : undefined;
+    },
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),

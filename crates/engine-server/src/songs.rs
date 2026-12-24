@@ -15,10 +15,12 @@
 //! (SONG-PLAY-AUDIO). The engine itself plays no sound.
 
 use crate::hashes::Hashes;
-use crate::song_facts::Facts;
+use crate::song_facts::{self, Facts};
 use crate::{Api, Turn};
 use axum::extract::{Path as Part, State};
-use axum::http::header::{ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, RANGE};
+use axum::http::header::{
+    ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use engine_core::BeatGrids;
@@ -168,14 +170,10 @@ pub(crate) async fn file(
     Part(hash): Part<String>,
     headers: HeaderMap,
 ) -> Response {
-    let songs = api.songs.all();
-    let Some(song) = songs
-        .iter()
-        .find(|song| AudioHash(song.hash).to_string() == hash)
-    else {
+    let Some(song) = with_hash(&api, &hash) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let path = song.path.clone();
+    let path = song.path;
     let range = headers
         .get(RANGE)
         .map(|range| range.to_str().unwrap_or_default().to_owned());
@@ -183,6 +181,36 @@ pub(crate) async fn file(
         .await
         .unwrap_or_else(|error| Err(io::Error::other(error)))
         .unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response())
+}
+
+/// The song of the Song list whose audio hash is `hash`.
+fn with_hash(api: &Api, hash: &str) -> Option<Song> {
+    let songs = api.songs.all();
+    songs
+        .iter()
+        .find(|song| AudioHash(song.hash).to_string() == hash)
+        .cloned()
+}
+
+/// `GET /song/<audio hash>/waveform`: the waveform of the song in the Song list as JSON
+/// (`wire::Waveform`). Status 404 when no song has the hash or the song has no waveform.
+pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
+    // The page has another origin.
+    let any = [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
+    let found = match (api.song_data.clone(), with_hash(&api, &hash)) {
+        (Some(support), Some(song)) => tokio::task::spawn_blocking(move || {
+            song_facts::waveform(support, &api.hashes, &song)
+                .and_then(|read| serde_json::to_string(&read).ok())
+        })
+        .await
+        .ok()
+        .flatten(),
+        _ => None,
+    };
+    match found {
+        Some(json) => (any, [(CONTENT_TYPE, "application/json")], json).into_response(),
+        None => (StatusCode::NOT_FOUND, any).into_response(),
+    }
 }
 
 /// The answer with the part `range` of the file `path`, or with the full file. Blocks: call it

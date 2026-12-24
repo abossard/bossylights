@@ -2,7 +2,7 @@
 
 use crate::AudioHash;
 use alloc::vec::Vec;
-use engine_core::{BeatGrid, BeatGrids, PhaseLabel, SongLevel, SongScope};
+use engine_core::{BeatGrid, BeatGrids, PhaseLabel, SongLevel, SongScope, Text};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows.
@@ -99,6 +99,52 @@ pub enum SongSource {
     Musicky,
     VirtualDj,
     Analysis,
+}
+
+/// The cues of the show of one song (SONG-PLAY-RUN).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongCues {
+    /// The audio hash of the song.
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub song: AudioHash,
+    /// In the order of their song time.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub cues: Vec<CueTime>,
+}
+
+/// One cue of the show of a song.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueTime {
+    /// The time of the cue in ms from the start of the song.
+    pub time: u32,
+    /// The note of the cue, empty when it has none.
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub note: Text,
+}
+
+/// The waveform of a song, as `/song/<audio hash>/waveform` gives it (TIMELINE-VIEW). It is
+/// large, so no picture has it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Waveform {
+    /// The number of peaks in 1 s.
+    pub rate: u32,
+    /// The peaks from the start of the song. 255 is the highest peak of the song.
+    pub peaks: Vec<u8>,
+    /// In the order of their start.
+    pub bars: Vec<BarStems>,
+}
+
+/// The levels of the stems from the start of a bar.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct BarStems {
+    /// The start of the bar in ms from the start of the song.
+    pub start: f64,
+    /// Kick, bass, instruments, vocal and hihat: 255 is the level 1.
+    pub levels: [u8; 5],
 }
 
 /// The song that the layout Song shows as the open song (SONG-OPEN). The engine holds it, so each

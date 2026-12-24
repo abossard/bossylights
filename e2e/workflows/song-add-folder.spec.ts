@@ -1,5 +1,6 @@
 import { expect, GARAGE, test, type Clock } from "../engine";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -1192,8 +1193,8 @@ function writeNew(path: string, text: string) {
   renameSync(`${path}.new`, path);
 }
 
-/** The phases of an analysis, in the order of the song: the label, the bar where it starts, counted from 0, and the confidence. A phase ends where the next one starts. */
-type Sections = [label: string, start_bar: number, confidence: number][];
+/** The phases of an analysis, in the order of the song: the label, the bar where it starts, counted from 0, the confidence, and the first bar after it. With no such bar a phase ends where the next one starts. */
+type Sections = [label: string, start_bar: number, confidence: number, end_bar?: number][];
 
 /** An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end. */
 function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]]) {
@@ -1202,7 +1203,7 @@ function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Se
   return JSON.stringify({
     schema,
     grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
-    sections: sections.map(([label, start_bar, confidence], at) => section(label, start_bar, sections[at + 1]?.[1] ?? bars, confidence)),
+    sections: sections.map(([label, start_bar, confidence, end_bar], at) => section(label, start_bar, end_bar ?? sections[at + 1]?.[1] ?? bars, confidence)),
     events: [],
     bars: { energy: Array.from({ length: bars }, () => 0.5) },
   });
@@ -1218,6 +1219,15 @@ const correctionsOf = (program: "musicky" | "bossylights", label: string, first_
     ...(first_downbeat === undefined ? {} : { grid: { bpm: 120, period: 0.5, first_downbeat } }),
     sections: [{ start: 3, end: 5, label }],
   });
+
+/** The raw analysis of the song data below `support` with the id `id`. */
+const rawFile = (support: string, id: string) => join(support, "QLC+", "edm-analysis", `${id}.json`);
+
+/** The analysis of a song of the Song list, and corrections with no part that name its audio: so the desk finds the analysis with no index. */
+function writeData(support: string, id: string, song: { hash: string; length: number }) {
+  writeNew(join(support, "QLC+", "edm-analysis", "final", `${id}.json`), analysisOf(song.length / 1000));
+  writeNew(join(support, "Musicky", "corrections", id, "musicky.json"), JSON.stringify({ ...JSON.parse(correctionsOf("musicky", "drop")), song: { id, audio: song.hash }, sections: [] }));
+}
 
 /** What the picture holds as the song data of the song at `at` of the Song list: "None", "NewForm", "Unread", or `Read` with its phases. */
 type SongData = string | { Read: { phases: unknown[] } };
@@ -1297,6 +1307,156 @@ async function soundHolds(page: Page, engine: string, where: string) {
   await expect(soundOf(page), `${where}, the page plays no sound`).toHaveJSProperty("paused", true);
   await expect(soundOf(page), `${where}, the sound holds at the Playhead`).toHaveJSProperty("currentTime", (await playheadAt(engine)) / 1000);
 }
+
+const timelineOf = (page: Page) => page.getByRole("region", { name: "Timeline", exact: true });
+/** A row of the Timeline: a group with the name of the row. */
+const rowOf = (page: Page, name: "Whole song" | "Time and Bar" | "Waveform" | "Phases" | "Cues") => timelineOf(page).getByRole("group", { name, exact: true });
+/** A phase or a cue on its row: a button that starts with its name. */
+const blockOf = (row: Locator, name: string) => row.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+const boxOf = async (part: Locator) => (await part.boundingBox())!;
+const middleOf = async (part: Locator) => {
+  const { y, height } = await boxOf(part);
+  return y + height / 2;
+};
+/** The time area of the rows while the whole song shows: from the start of the block `first` to the end of the block `last`. */
+const laneOf = async (first: Locator, last: Locator) => {
+  const [{ x }, end] = [await boxOf(first), await boxOf(last)];
+  return { x, width: end.x + end.width - x };
+};
+/** The x of the line of the Playhead. It has no role: a screen reader hears the Playhead of Open song. */
+const playheadX = async (page: Page) => {
+  const { x, width } = await boxOf(timelineOf(page).locator(".timeline-playhead"));
+  return x + width / 2;
+};
+/** Turns the wheel, or moves two fingers, at the point `x`, `y`. The page has the turn when this returns. */
+async function wheelAt(page: Page, x: number, y: number, dx: number, dy: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(dx, dy);
+}
+/** One turn of the wheel to zoom in, with Control down. */
+async function zoomAt(page: Page, x: number, y: number) {
+  await page.keyboard.down("Control");
+  await wheelAt(page, x, y, 0, -60);
+  await page.keyboard.up("Control");
+}
+/**
+ * A pinch on the touchpad at `x`, as the app window gives it: WebKit has no wheel for it but a gesture, and each change has the whole scale since the start of the gesture.
+ * The browser of this test has no gestures, so the test sends the events to the row.
+ */
+const pinchAt = (row: Locator, x: number, ...scales: number[]) =>
+  row.evaluate(
+    (lane, { x, scales }) => {
+      const gesture = (type: string, scale: number) => lane.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x }), { scale }));
+      gesture("gesturestart", 1);
+      for (const scale of scales) gesture("gesturechange", scale);
+      gesture("gestureend", scales.at(-1)!);
+    },
+    { x, scales },
+  );
+const near = (value: number, expected: number, by: number, message: string) => expect(Math.abs(value - expected), `${message}: ${value} is near ${expected}`).toBeLessThanOrEqual(by);
+const waveformOf = (page: Page) => rowOf(page, "Waveform").getByRole("img", { name: "Waveform", exact: true });
+/** The stems of a song, as the legend of the row Waveform names them. */
+const STEMS = ["Kick", "Bass", "Instruments", "Vocal", "Hihat"] as const;
+type Stem = (typeof STEMS)[number];
+type Rgb = number[];
+
+/**
+ * The raw analysis (`qlcplus-edm-analysis/1`) of a song of `length` seconds, with the bars of `analysisOf`: each bar has the level 1 of the one stem that `stemOf` gives, or `NaN`
+ * in each level when it gives none. Each peak is 1 and the last one is 2, so a column is half as high as the waveform.
+ */
+function rawOf(length: number, stemOf: (bar: number, bars: number) => Stem | undefined) {
+  const count = Math.floor((length - 1) / 2);
+  const stems = Array.from({ length: count }, (_, bar) => stemOf(bar, count));
+  const level = (name: Stem) => stems.map((stem) => (stem === undefined ? "NaN" : Number(stem === name)));
+  const levels = Object.fromEntries([...STEMS.map((name) => [name.toLowerCase(), level(name)]), ["loud", stems.map(() => 1)]]);
+  const values = Array.from({ length: Math.floor(length * 20) }, () => 1).fill(2, -1);
+  return JSON.stringify({ schema: "qlcplus-edm-analysis/1", title: "BaNaNa", bars: { start: stems.map((_, bar) => 1.012 + 2 * bar), levels }, peaks: { rate: 20, values } }).replaceAll('"NaN"', "NaN");
+}
+
+/** The pixels of `part` as the operator sees it, one for each CSS pixel: the page decodes the picture that the browser takes of it. */
+async function pixelsOf(part: Locator) {
+  const png = (await part.screenshot({ scale: "css" })).toString("base64");
+  const { width, height, data } = await part.page().evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return { width: image.width, height: image.height, data: Array.from(context.getImageData(0, 0, image.width, image.height).data) };
+  }, png);
+  return { width, height, at: (x: number, y: number): Rgb => data.slice(4 * (y * width + x), 4 * (y * width + x) + 3) };
+}
+
+const sameColour = (a: Rgb, b: Rgb) => a.every((value, channel) => Math.abs(value - b[channel]) <= 12);
+
+/** The colour of each stem in the legend: the colour that most of its pixels with a colour have. The text and the ground of the desk are grey. */
+async function legendOf(page: Page) {
+  const colours: [Stem, Rgb][] = [];
+  for (const name of STEMS) {
+    const item = timelineOf(page).getByRole("listitem").filter({ hasText: new RegExp(`^${name}$`) });
+    await expect(item, "the legend of the stems is in view").toBeInViewport({ ratio: 1 });
+    const { width, height, at } = await pixelsOf(item);
+    const counts = new Map<string, number>();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const rgb = at(x, y);
+        if (Math.max(...rgb) - Math.min(...rgb) > 40) counts.set(rgb.join(), (counts.get(rgb.join()) ?? 0) + 1);
+      }
+    }
+    const [most] = [...counts].sort((a, b) => b[1] - a[1]);
+    expect(most, `the legend shows a colour for ${name}`).toBeDefined();
+    const colour = most[0].split(",").map(Number);
+    for (const [other, taken] of colours) expect(sameColour(colour, taken), `${name} and ${other} have 2 colours`).toBe(false);
+    colours.push([name, colour]);
+  }
+  return colours;
+}
+
+/**
+ * What the waveform shows on its middle line from the song time `from` to the song time `to`, where `xOf` gives the x of a song time on the page: the stems whose colour it has,
+ * and whether it draws there at all, so that the middle line differs from the ground at the top.
+ */
+async function waveAt(page: Page, legend: [Stem, Rgb][], xOf: (ms: number) => number, from: number, to: number) {
+  const { x } = await boxOf(waveformOf(page));
+  const { width, height, at } = await pixelsOf(waveformOf(page));
+  const [first, last] = [Math.ceil(xOf(from) - x - 0.5), Math.floor(xOf(to) - x - 0.5)];
+  expect(first >= 0 && last < width && first <= last, `the song time ${from} ms to ${to} ms is in the waveform`).toBe(true);
+  const columns = Array.from({ length: last - first + 1 }, (_, column) => first + column);
+  const middle = columns.map((column) => at(column, Math.floor(height / 2)));
+  return {
+    stems: legend.filter(([, colour]) => middle.some((rgb) => sameColour(rgb, colour))).map(([name]) => name),
+    drawn: columns.some((column, index) => !sameColour(middle[index], at(column, 0))),
+  };
+}
+/** The right part of the bar of 2 s that starts at `start`, with no line of its start. */
+const waveOfBar = (page: Page, legend: [Stem, Rgb][], xOf: (ms: number) => number, start: number) => waveAt(page, legend, xOf, start + 1200, start + 1900);
+
+/** The x on the page of each song time, from the block of the Drop: it goes from 3 s to 5 s. */
+const scaleOf = async (drop: Locator) => {
+  const { x, width } = await boxOf(drop);
+  return (ms: number) => x + ((ms - 3000) / 2000) * width;
+};
+
+/** The waveform of Purple Hat: bar 1 has only a kick, bar 2 has no value, and bar 3 has only a vocal. */
+async function checkStems(page: Page, legend: [Stem, Rgb][], drop: Locator, where: string) {
+  const xOf = await scaleOf(drop);
+  for (const [start, stems] of [[1000, ["Kick"]], [3000, []], [5000, ["Vocal"]]] as const) {
+    expect(await waveOfBar(page, legend, xOf, start), `the waveform in the bar at ${start} ms ${where}`).toEqual({ stems, drawn: true });
+  }
+}
+
+/** The page draws the waveform in an animation frame: its time runs only when the test advances the clock. */
+async function drawn(page: Page, clock: Clock) {
+  await expect(waveformOf(page)).toBeVisible();
+  await clock.advance(STEP);
+}
+
+/** The line Load of the Timeline: the drawing of the waveform, as `loadPart` writes each part. */
+const drawingOf = (page: Page) => timelineOf(page).getByRole("group", { name: "Load", exact: true });
+const DRAWING = /^Drawing: Count (\d+), Median \d+ ns, 95th percentile \d+ ns, Worst \d+ ns$/;
+const drawingsOf = async (page: Page) => Number(DRAWING.exec((await drawingOf(page).innerText()).trim())?.[1]);
+
+/** The checkout of the branch main, also from the checkout of a batch: the log of the Load stays there. */
+const mainCheckout = () => dirname(execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim());
 
 const stripOf = (page: Page, at: number) => songsOf(page).nth(at).getByRole("img");
 const wordsOf = (page: Page, at: number) => stripOf(page, at).locator("span").evaluateAll((spans) => spans.map((span) => span.getAttribute("data-word")));
@@ -1610,6 +1770,9 @@ test.describe("the song data", () => {
       test.slow();
       const { purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
 
+      // Purple Hat and Deep Control have cue stacks for their phases and no cues of their own.
+      expect((await query(engine)).song_cues, "a song with no cues has no row of cues in the picture").toEqual([]);
+
       // Cola has nothing of its own. A run from the Intro into the Drop: the hit plays its 2 cues one time, and it wins over the intensity of Cue stack 1. Cue stack 1 runs below it from the start of the Drop.
       await openHeld(cola);
       const before = DROP_START - 1000;
@@ -1648,7 +1811,7 @@ test.describe("the song data", () => {
       // No request gives the new phases: a picture has them when the output plays them.
       const phasesGive = async (sections: Sections, lit: Lit, where: string) => {
         analyse(purple, sections);
-        await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(sections.length);
+        await afterPicture(engine, (picture) => (dataIn(picture, purple) as { Read: { phases: { start_bar: number }[] } }).Read.phases.map((phase) => phase.start_bar)).toEqual(sections.map(([, start_bar]) => start_bar));
         await outputIs(lit, where);
       };
       await phasesGive([["intro", 0, 91], ["breakdown", 1, 88]], REST, "after an analysis in which the place is a Breakdown");
@@ -1657,6 +1820,14 @@ test.describe("the song data", () => {
       for (const [seconds, level, where] of [[6, 102, "in Cue 2 of Cue stack 5"], [7 + FADE_OUT / 2, 51, "in the middle of the Fade out of Cue 2"], [7 + FADE_OUT, 0, "after the Fade out"]] as const) {
         await jumpGives(seconds, level === 0 ? REST : dimmed(REST, level), where);
       }
+      // The Drop ends 2 s before the place, and the bars after it have no phase: the Timeline has no phase there, and no cue stack of a phase plays there.
+      await phasesGive([["intro", 0, 91], ["drop", 1, 93, 3], ["outro", 6, 90]], REST, "after an analysis with no phase at the place");
+      await jumpGives(6, DROP_MIDDLE, "in the last bar of the Drop");
+      await jumpGives(9, REST, "2 s after the end of the Drop, where the song has no phase");
+      await expect(openSongOf(page).getByRole("timer", { name: "Phase", exact: true })).toHaveCount(0);
+      const [ended, next] = [await boxOf(blockOf(rowOf(page, "Phases"), "Drop")), await boxOf(blockOf(rowOf(page, "Phases"), "Outro"))];
+      expect(ended.x + ended.width, "the Drop on the Timeline ends before the Playhead").toBeLessThan(await playheadX(page));
+      expect(await playheadX(page), "the Outro on the Timeline starts after the Playhead").toBeLessThan(next.x);
       await phasesGive(PHASES, { ...DROP_CUE_1, ...RED }, "after the first analysis comes back");
       expect(await playheadAt(engine), "the analysis does not move the Playhead").toBe(9000);
 
@@ -1795,7 +1966,22 @@ test.describe("the song data", () => {
         await page.keyboard.press("o");
         await selects("This song, each Drop");
         await pressed("This phase only", false);
+        // A phase on the Timeline is only a selection of the Timeline: the cell stays selected, and the Playhead and the output stay. The keys F, O and Shift+O each change their own view.
+        const outro = blockOf(rowOf(page, "Phases"), "Outro");
+        const whole = timelineOf(page).getByRole("button", { name: /^Whole song/ });
+        await outro.click();
+        await expect(outro).toHaveAttribute("aria-current", "true");
+        await selects("This song, each Drop");
+        for (const shown of ["false", "true"]) {
+          await page.keyboard.press("f");
+          await expect(whole).toHaveAttribute("aria-pressed", shown);
+          await selects("This song, each Drop");
+        }
+        await page.keyboard.press("Delete");
         await page.keyboard.press("Shift+O");
+        await selects("This song, Drop 2 only");
+        await expect(outro, "the keys of Phases leave the selection of the Timeline").toHaveAttribute("aria-current", "true");
+        await outputIs(DROP_CUE_1, "in the second Drop, with a phase selected on the Timeline");
         await openSongOf(page).getByRole("textbox", { name: "Jump", exact: true }).press("o");
         await selects("This song, Drop 2 only");
         await give(2, "This song, Drop", "Drop 2 only: Cue stack 2");
@@ -2161,6 +2347,307 @@ test.describe("the song data", () => {
         await reply.arrayBuffer();
         expect(reply.status, `the engine has no file for ${what}`).toBe(404);
       }
+    });
+  });
+
+  // TIMELINE-VIEW (plan PHASE-EDIT and SONG-SHOW-CUES, "One timeline"): one time scale with the rows Whole song, Time and Bar, Phases and Cues and one Playhead.
+  test.describe("the timeline", () => {
+    /** A song of 2 hours that the show file has in its Song list, and that has no file. The test adds Purple Hat from a folder. */
+    const LONG_SET = { title: "Long set", hash: "11".repeat(32), length: 2 * 60 * 60 * 1000 };
+    test.use({
+      show: async ({}, use, testInfo) => {
+        const show = testInfo.outputPath("garage.bossylights");
+        const songs = [{ path: testInfo.outputPath("long-set.mp3"), ...LONG_SET }];
+        writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), songs, song_shows: [songShowOf(PURPLE_HASH)] }));
+        await use(show);
+      },
+    });
+
+    test("@TIMELINE-VIEW The operator sees the open song on the Timeline over the other views: a press selects a phase or a cue, and a press on the time moves the Playhead. Control with the wheel zooms, two fingers scroll, and F shows the whole song", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test.slow();
+      const folder = testInfo.outputPath("songs");
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(join(MUSIC, PURPLE_HAT), join(folder, PURPLE_HAT));
+      const device = await network.plug("Strip");
+      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      const waveformReads: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().endsWith("/waveform")) waveformReads.push(request.url());
+      });
+      await openSongs(page, engine);
+      await addFolder(engine, folder);
+      await expect(songsOf(page)).toHaveCount(2);
+
+      const timeline = timelineOf(page);
+      await expect(timeline, "the layout Song has the view Timeline").toBeVisible();
+      // The Timeline goes over the full width, and the other views are under it. Phases has all 5 rows there.
+      const [top, songList, phaseTable, execute, running] = await Promise.all(["Timeline", "Song list", "Phases", "Execute", "Running"].map((view) => boxOf(page.locator(`[data-view="${view}"]`))));
+      for (const view of [songList, phaseTable, execute]) near(view.y, songList.y, 1, "the Song list, Phases and Execute start under the Timeline");
+      expect(top.y + top.height, "the Timeline is over them").toBeLessThanOrEqual(songList.y);
+      near(top.x, songList.x, 1, "the Timeline starts with the Song list, at the left");
+      near(top.x + top.width, running.x + running.width, 1, "the Timeline ends with Running, at the right");
+      near(phaseTable.y + phaseTable.height, running.y + running.height, 1, "Phases goes down to the end of Running");
+      expect(top.height, "the Timeline has less height than Phases: 3 of the 8 rows").toBeLessThan(phaseTable.height);
+      await expect(timeline.getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
+
+      const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+      const [purple, long] = [TAG_TITLES[0], LONG_SET.title].map((title) => songs.findIndex((song) => song.title === title));
+      expect(songs[purple].hash, "the audio hash of Purple Hat").toBe(PURPLE_HASH);
+      const length = songs[purple].length;
+      writeData(songData!, "0000000000000001", songs[purple]);
+      writeData(songData!, "0000000000000002", songs[long]);
+      writeNew(rawFile(songData!, "0000000000000002"), rawOf(LONG_SET.length / 1000, (bar, bars) => (bar === bars - 1 ? "Vocal" : "Kick")));
+      await afterPicture(engine, (picture) => [phaseCountIn(picture, purple), phaseCountIn(picture, long)]).toEqual([3, 3]);
+      await songsOf(page).nth(purple).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(TAG_TITLES[0]);
+
+      // The show of the song plays from the first press on Play (A 168). The Playhead then holds at 0:02, in Cue 1.
+      await pressTransport(page, "Play");
+      await pressTransport(page, "Pause");
+      await jumpTo(page, BETWEEN_1_AND_2);
+      await afterEngine(() => litAt(engine), { message: "Cue 1 at 0:02" }).toEqual(CUE_1.lit);
+
+      // The whole song: each phase and each cue has its place on one time scale, from the start of the song to its end.
+      const [phases, cues] = [rowOf(page, "Phases"), rowOf(page, "Cues")];
+      const [intro, drop] = ["Intro", "Drop"].map((name) => blockOf(phases, name));
+      const [cue1, cue2, cue3] = [1, 2, 3].map((number) => blockOf(cues, `Cue ${number}`));
+      const toggle = timeline.getByRole("button", { name: /^Whole song/ });
+      const hint = timeline.getByText("Press a phase or a cue to see its time.", { exact: true });
+      await expect(toggle, "the Timeline starts with the whole song").toHaveAttribute("aria-pressed", "true");
+      await expect(toggle).toContainText("Key F");
+      await expect(hint).toBeVisible();
+      const lane = await laneOf(intro, cue3);
+      const full = await boxOf(drop);
+      near(full.x, lane.x + (3000 / length) * lane.width, 1.5, "the Drop starts at 3 s of the whole song");
+      near(full.width, (2000 / length) * lane.width, 1.5, "the Drop is 2 s long");
+      const small = await boxOf(rowOf(page, "Whole song").locator('[data-word="Drop"]'));
+      near(small.x, full.x, 1.5, "the row Whole song has the start of the Drop at the same place");
+      near(small.width, full.width, 1.5, "the row Whole song has the Drop as long as the row Phases");
+      const first = await boxOf(cue1);
+      near(first.x + first.width, full.x, 1.5, "Cue 1 ends where Cue 2 starts, at 3 s");
+      // With no raw analysis the row Waveform says so. When Musicky writes it, the waveform shows in the same place, in the colours of the stems of each bar.
+      const waveRow = rowOf(page, "Waveform");
+      await expect(waveRow.getByText("No waveform", { exact: true })).toBeVisible();
+      const places = [await boxOf(waveRow), await boxOf(phases)];
+      writeNew(rawFile(songData!, "0000000000000001"), rawOf(length / 1000, (bar) => (bar < 3 ? (["Kick", undefined, "Vocal"] as const)[bar] : "Bass")));
+      // Its bars now start 0.4 ms later, as most beat grids have no bar on a whole ms: the Drop and Cue 2 still start on bar 2.
+      const final = analysisOf(length / 1000).replace('"confidence":91', '"confidence":90').replace('"first_downbeat":1.012', '"first_downbeat":1.0124');
+      writeNew(join(songData!, "QLC+", "edm-analysis", "final", "0000000000000001.json"), final);
+      await afterPicture(engine, (picture) => (dataIn(picture, purple) as { Read: { phases: { confidence: number }[] } }).Read.phases[0].confidence).toBe(90);
+      await drawn(page, clock);
+      await expect(waveRow.getByText("No waveform", { exact: true })).toHaveCount(0);
+      expect([await boxOf(waveRow), await boxOf(phases)], "the waveform comes, and no row moves").toEqual(places);
+      const legend = await legendOf(page);
+      await checkStems(page, legend, drop, "of the whole song");
+      await expect(drawingOf(page)).toHaveText(DRAWING);
+      const drawings = await drawingsOf(page);
+      await checkLayout(page, "the Timeline with the whole song");
+
+      // Control with the wheel zooms at the pointer: the time at the pointer stays at its place.
+      const time = await middleOf(rowOf(page, "Time and Bar"));
+      await zoomAt(page, full.x, time);
+      let held = await boxOf(drop);
+      near(held.x, full.x, 1.5, "the start of the Drop stays at the pointer");
+      expect(held.width, "the Drop gets wider").toBeGreaterThan(full.width);
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      while (held.width < 100) {
+        await zoomAt(page, lane.x + 1, time);
+        held = await boxOf(drop);
+      }
+      const sameTime = async (where: string) => {
+        const [phase, cue] = [await boxOf(drop), await boxOf(cue2)];
+        near(cue.x, phase.x, 1, `${where}, Cue 2 starts where the Drop starts`);
+        near(cue.width, phase.width, 1, `${where}, Cue 2 is as long as the Drop`);
+      };
+      await sameTime("after the zoom");
+      await drawn(page, clock);
+      await checkStems(page, legend, drop, "after the zoom");
+      expect(await drawingsOf(page), "the Load counts each drawing of the waveform").toBeGreaterThan(drawings);
+      await expect(rowOf(page, "Time and Bar"), "the time of bar 2").toContainText("0:03");
+      near(await playheadX(page), held.x - held.width / 2, 2, "the Playhead is at 0:02");
+
+      // The hand slips from Cue 1 onto Cue 2 before the release: a press that starts on a cue moves no Playhead.
+      const cueRow = await middleOf(cues);
+      await page.mouse.move(held.x - 4, cueRow);
+      await page.mouse.down();
+      await page.mouse.move(held.x + 4, cueRow);
+      await page.mouse.up();
+      await afterEngine(() => playheadAt(engine), { message: "a press that slips from one cue to the next leaves the Playhead" }).toBe(BETWEEN_1_AND_2);
+
+      // A press on a cue or a phase selects it, shows its time, and changes no DMX value.
+      for (const [block, other, ...facts] of [[cue2, drop, "2.1"], [drop, cue2, "2.1", "unknown"]] as const) {
+        await block.click();
+        await expect(block).toHaveAttribute("aria-current", "true");
+        await expect(other).not.toHaveAttribute("aria-current", "true");
+        await expect(hint).toHaveCount(0);
+        for (const text of ["0:03.00", ...facts]) await expect(timeline.getByText(text), "the Timeline shows the selected item in its 3 rows").toBeInViewport({ ratio: 1 });
+        await afterEngine(() => playheadAt(engine), { message: "a press on a block leaves the Playhead" }).toBe(BETWEEN_1_AND_2);
+        expect(await litAt(engine), "a press on a block changes no DMX value").toEqual(CUE_1.lit);
+      }
+      for (const part of [toggle, drop, cue2]) await expect(part).toBeInViewport({ ratio: 1 });
+      await checkLayout(page, "the Timeline with a selected phase");
+
+      // Musicky writes the data of another song of the list while a press is down on Cue 2: the press still selects Cue 2, and the desk reads the waveform of the open song no more.
+      const reads = waveformReads.length;
+      const pressed = await boxOf(cue2);
+      await page.mouse.move(pressed.x + pressed.width / 2, cueRow);
+      await page.mouse.down();
+      writeNew(join(songData!, "QLC+", "edm-analysis", "final", "0000000000000002.json"), analysisOf(LONG_SET.length / 1000).replace('"label":"intro"', '"label":"buildup"'));
+      await expect(stripOf(page, long).locator("span").first(), "the Song list shows the new data of the other song").toHaveAttribute("data-word", "Buildup");
+      await page.mouse.up();
+      await expect(cue2, "the press that was down selects Cue 2").toHaveAttribute("aria-current", "true");
+      await afterEngine(() => playheadAt(engine), { message: "the press that was down leaves the Playhead" }).toBe(BETWEEN_1_AND_2);
+      expect(waveformReads.length, "the data of another song reads no waveform").toBe(reads);
+
+      // A press on the time moves the Playhead there, and the output changes from Cue 1 to Cue 2.
+      const press = held.x + 0.6 * held.width;
+      const msPerPx = 2000 / held.width;
+      await page.mouse.click(press, time);
+      await afterEngine(async () => Math.abs((await playheadAt(engine)) - 4200), { message: "the Playhead is at the pressed time" }).toBeLessThanOrEqual(2 * msPerPx);
+      expect(await litAt(engine), "Cue 2 at 0:04").toEqual(CUE_2.lit);
+      await expect(playheadOf(page)).toHaveText("0:04");
+      near(await playheadX(page), press, 2, "the Playhead is at the pointer");
+
+      // A press on the waveform moves the Playhead as a press on the time does: at 0:06 the output gives Cue 3.
+      await page.mouse.click((await scaleOf(drop))(6000), await middleOf(waveformOf(page)));
+      await afterEngine(() => litAt(engine), { message: "Cue 3 after a press on the waveform at 0:06" }).toEqual(CUE_3.lit);
+      expect(Math.abs((await playheadAt(engine)) - 6000), "the Playhead is at the pressed place of the waveform").toBeLessThanOrEqual(2 * msPerPx);
+
+      // Two fingers scroll: each row moves by the same way, and the scale stays.
+      const way = held.width / 4;
+      const line = await playheadX(page);
+      await wheelAt(page, lane.x + lane.width / 2, time, way, 0);
+      const scrolled = await boxOf(drop);
+      near(scrolled.x, held.x - way, 1.5, "the Drop moves with two fingers");
+      near(scrolled.width, held.width, 1, "the Drop keeps its width");
+      near(await playheadX(page), line - way, 1.5, "the Playhead moves with the time");
+      await sameTime("after the scroll");
+
+      // A pinch zooms at the pointer too: 2 fingers apart make the Drop wider, and together they make it as wide as before.
+      for (const [scales, times] of [[[1.5, 2], 2], [[0.8, 0.5], 1]] as const) {
+        await pinchAt(phases, scrolled.x, ...scales);
+        const box = await boxOf(drop);
+        near(box.x, scrolled.x, 1.5, `the start of the Drop stays at the pinch to ${scales.at(-1)}`);
+        near(box.width, times * scrolled.width, 1.5, `the width of the Drop after the pinch to ${scales.at(-1)}`);
+      }
+
+      // F and the button Whole song show the whole song, and then the span from before again.
+      for (const change of [() => page.keyboard.press("f"), () => toggle.click()]) {
+        for (const [pressed, place] of [["true", full], ["false", scrolled]] as const) {
+          await change();
+          await expect(toggle).toHaveAttribute("aria-pressed", pressed);
+          const box = await boxOf(drop);
+          near(box.x, place.x, 1, `the Drop with the whole song ${pressed}`);
+          near(box.width, place.width, 1, `the width of the Drop with the whole song ${pressed}`);
+        }
+      }
+
+      // A press on the row Whole song moves the span there, and not the Playhead.
+      const whole = await middleOf(rowOf(page, "Whole song"));
+      const playhead = await playheadAt(engine);
+      await page.mouse.click(lane.x + 0.75 * lane.width, whole);
+      await expect(drop).toBeHidden();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await afterEngine(() => playheadAt(engine), { message: "a press on Whole song leaves the Playhead" }).toBe(playhead);
+      await page.mouse.click(lane.x + (playhead / length) * lane.width, whole);
+      await expect(drop).toBeVisible();
+
+      // The Playhead runs out of the span: the span turns the page, so that the Playhead stays in view.
+      await pressTransport(page, "Play");
+      await clock.advance(Math.round(lane.width * msPerPx));
+      await pressTransport(page, "Pause");
+      await expect(drop, "the span has turned past the Drop").toBeHidden();
+      near(await playheadX(page), lane.x + lane.width / 2, lane.width / 2 + 1, "the Playhead is in view");
+
+      // While PERFORM is on, a press on the time moves nothing, and the reason shows.
+      await pressPerform(page, true);
+      await expect(reasonOf(page)).toHaveCount(0);
+      const [stands, at] = [await playheadAt(engine), await playheadX(page)];
+      await page.mouse.click(lane.x + lane.width / 2, time);
+      await expect(reasonOf(page)).toBeVisible();
+      await afterEngine(() => playheadAt(engine), { message: "PERFORM keeps the Playhead" }).toBe(stands);
+      near(await playheadX(page), at, 1, "the Playhead line stays");
+      await pressPerform(page, false);
+      await expect(reasonOf(page), "PERFORM is off, so its reason goes").toHaveCount(0);
+
+      // The Playhead runs on after the end of the song, and the Timeline still fits in its region.
+      await jumpTo(page, Math.floor(length / 1000) * 1000);
+      await pressTransport(page, "Play");
+      await clock.advance(Math.round(length / 10));
+      await pressTransport(page, "Pause");
+      await afterEngine(() => playheadAt(engine), { message: "the Playhead is after the end of the song" }).toBeGreaterThan(length);
+      await checkLayout(page, "the Timeline after the end of the song");
+
+      // A song of 2 hours starts with the whole song and no selection. It zooms in and scrolls to its end.
+      await songsOf(page).nth(long).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(LONG_SET.title);
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await expect(hint).toBeVisible();
+      await expect(cues.getByRole("button")).toHaveCount(0);
+      // Each turn zooms in, and two fingers then go back to the start of the song, so that the Drop stays in view and tells the scale.
+      do {
+        await zoomAt(page, lane.x + 1, time);
+        await wheelAt(page, lane.x + 1, time, -10_000_000, 0);
+      } while ((await boxOf(drop)).width < lane.width / 10);
+      const msPerPxLong = 2000 / (await boxOf(drop)).width;
+      await wheelAt(page, lane.x + lane.width / 2, time, 10_000_000, 0);
+      await expect(drop).toBeHidden();
+      await expect(rowOf(page, "Time and Bar")).toContainText("119:");
+      // The last bar of the 2 hours has its stem: bar 3599 has only a vocal, and the bar before it only a kick.
+      await drawn(page, clock);
+      const wave = await boxOf(waveformOf(page));
+      const atEnd = (ms: number) => wave.x + wave.width - (LONG_SET.length - ms) / msPerPxLong;
+      for (const [start, stems] of [[7195000, ["Kick"]], [7197000, ["Vocal"]]] as const) expect(await waveOfBar(page, legend, atEnd, start), `the waveform in the bar at ${start} ms`).toEqual({ stems, drawn: true });
+      // The left end of the view is in the last minute of the song, and its right end is at the end of the song.
+      for (const [x, after] of [[lane.x + 2, 119 * 60 * 1000], [lane.x + lane.width - 2, LONG_SET.length - 1000]]) {
+        await page.mouse.click(x, time);
+        await afterEngine(() => playheadAt(engine), { message: "the view is at the end of the song" }).toBeGreaterThan(after);
+      }
+    });
+
+    test.describe("the Load of the drawing", () => {
+      // The virtual clock holds `performance.now` of the page, so only the real clock gives the times of a drawing.
+      test.use({ clockMode: "real" });
+
+      test("@TIMELINE-VIEW The Timeline shows the Load of the drawing of the waveform, for Purple Hat and for a song of 2 hours", async ({ engine, page, songData }, testInfo) => {
+        const folder = testInfo.outputPath("songs");
+        mkdirSync(folder, { recursive: true });
+        copyFileSync(join(MUSIC, PURPLE_HAT), join(folder, PURPLE_HAT));
+        await openSongs(page, engine);
+        await addFolder(engine, folder);
+        await expect(songsOf(page)).toHaveCount(2);
+        const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+        const open = [TAG_TITLES[0], LONG_SET.title].map((title) => ({ title, at: songs.findIndex((song) => song.title === title) }));
+        for (const [index, { at }] of open.entries()) {
+          const id = `000000000000000${index + 1}`;
+          writeData(songData!, id, songs[at]);
+          writeNew(rawFile(songData!, id), rawOf(songs[at].length / 1000, (bar) => STEMS[bar % STEMS.length]));
+        }
+        await afterPicture(engine, (picture) => open.map(({ at }) => phaseCountIn(picture, at))).toEqual([3, 3]);
+
+        const lines: string[] = [];
+        for (const { title, at } of open) {
+          await songsOf(page).nth(at).click();
+          await expect(openSongOf(page).locator("strong")).toHaveText(title);
+          // A page that loads again has the drawings of this song only. It shows the layout Show first.
+          await page.reload();
+          await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+          await expect(drawingOf(page)).toHaveText(DRAWING);
+          const { x, y, width, height } = await boxOf(waveformOf(page));
+          for (let turn = 0; turn < 8; turn++) {
+            const before = (await drawingOf(page).innerText()).trim();
+            await zoomAt(page, x + width / 2, y + height / 2);
+            await expect(drawingOf(page), "a zoom draws the waveform again").not.toHaveText(before);
+          }
+          const before = (await drawingOf(page).innerText()).trim();
+          await timelineOf(page).getByRole("button", { name: /^Whole song/ }).click();
+          await expect(drawingOf(page), "the whole song draws the waveform again").not.toHaveText(before);
+          lines.push(`${title}, ${songs[at].length} ms: ${(await drawingOf(page).innerText()).trim()}`);
+        }
+        const log = join(mainCheckout(), "harness", "out", "packages", "road-to-6", "timeline-load.log");
+        mkdirSync(dirname(log), { recursive: true });
+        writeFileSync(log, `${lines.join("\n")}\n`);
+      });
     });
   });
 });

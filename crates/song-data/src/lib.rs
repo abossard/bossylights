@@ -11,9 +11,11 @@
 
 mod project;
 mod reader;
+mod waveform;
 
 pub use project::{
     Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, project,
     time_of,
 };
 pub use reader::{Changed, Found, Reader};
+pub use waveform::{BarStems, Waveform};

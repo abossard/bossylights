@@ -5,13 +5,14 @@ import { type Load, loadPart, type Song } from "./picture";
 import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { NO_SONG, PhaseList } from "./Phases";
+import { barBeat, barsOfGrid, gridOf, songLength } from "./song-time";
 import { Sound } from "./Sound";
 
 /** The key line while PERFORM is on (SONG-PERFORM): why Play, Pause and Jump move nothing. */
 const PERFORM_ON = "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.";
 
 /** Why the engine did not take a press on Play, Pause or PERFORM, or a time for Jump: a text, or `undefined` when it did. */
-function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
+export function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
   if (reply === "Accepted") return undefined;
   if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Perform") return PERFORM_ON;
   return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
@@ -26,61 +27,10 @@ const timeOf = (text: string): number => {
   return (minutes * 60 + seconds) * 1000;
 };
 
-/** The length of a song, or the place of the Playhead, as `m:ss`, in whole seconds. `ms` is the time in ms. */
-export function songLength(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
 /** The Load line: each part that has run, the Playhead first, then the Audio hash. `undefined` while no part has run. */
 function loadLine(load: Load): string | undefined {
   const parts = [loadPart("Playhead", load.playhead), loadPart("Audio hash", load.audio_hash)].filter((part) => part !== undefined);
   return parts.length === 0 ? undefined : parts.join("; ");
-}
-
-/** The beats in a bar of the beat grid. */
-const BEATS_IN_BAR = 4;
-
-/**
- * The beat grid of a song: the one that the operator selects, and with no selection the first that is not `null` in the order VirtualDJ, the analysis, the BPM tag
- * (SONG-GRID-SHAPE, A 187). A grid of the song data goes before all of them (SONG-DATA). The selection comes with PHASE-GRID. `undefined` while the song has no beat grid.
- */
-export function gridOf(song: Song) {
-  if (typeof song.data === "object") return song.data.Read.grid;
-  return song.grids.virtualdj ?? song.grids.analysis ?? song.grids.tag ?? undefined;
-}
-
-/** The decimal time from the picture as an integer and the number of its units per ms. */
-function decimalTime(ms: number) {
-  if (Number.isInteger(ms)) return { units: BigInt(ms), scale: 1n };
-  const [digits, exponent = "0"] = ms.toString().split("e");
-  const [whole, fraction = ""] = digits.split(".");
-  return { units: BigInt(whole + fraction), scale: 10n ** BigInt(fraction.length - Number(exponent)) };
-}
-
-/** The last beat at or before the Playhead, counted from zero. The Playhead gives whole ms. */
-function beatIndex(start: number, period: number, ms: number): number {
-  const elapsed = ms - start;
-  const position = elapsed / period;
-  const nearest = Math.round(position) * period;
-  // Only use the size of the rounding error to decide when to calculate with exact decimals, not to accept a later beat.
-  const roundoff = Number.EPSILON * (Math.abs(start) + elapsed + nearest);
-  if (Math.abs(nearest - elapsed) > roundoff) return Math.floor(position);
-
-  const bar = decimalTime(start);
-  const beat = decimalTime(period);
-  const elapsedUnits = BigInt(ms) * bar.scale - bar.units;
-  return Number((elapsedUnits * beat.scale) / (bar.scale * beat.units));
-}
-
-/**
- * The bar and the beat of the beat grid `grid` at the Playhead `ms`, as `bar.beat`: the beat that began last, at or before `ms`. Bar 1 begins at `bar_1_ms`, and a beat comes each `period_ms` after it.
- * `undefined` while the Playhead is before bar 1.
- */
-function barBeat(grid: { bar_1_ms: number; period_ms: number }, ms: number): string | undefined {
-  if (ms < grid.bar_1_ms) return undefined;
-  const beat = beatIndex(grid.bar_1_ms, grid.period_ms, ms);
-  return `${Math.floor(beat / BEATS_IN_BAR) + 1}.${(beat % BEATS_IN_BAR) + 1}`;
 }
 
 /**
@@ -92,7 +42,7 @@ function phaseNow(data: Song["data"], ms: number): string | undefined {
   const phase = phases.find((each) => each.start <= ms && ms < each.end);
   if (phase === undefined) return undefined;
   // The times are whole ms: without 1 ms less, a bar line could count one bar more.
-  const bars = Math.max(1, Math.ceil((phase.end - ms - 1) / (BEATS_IN_BAR * grid.period_ms)));
+  const bars = Math.max(1, Math.ceil((phase.end - ms - 1) / barsOfGrid(grid).every));
   return `${phase.label}, ${bars} ${bars === 1 ? "bar" : "bars"} to its end`;
 }
 
@@ -182,14 +132,16 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
         {(song) => (
           <>
             <strong>{song().title}</strong>
-            <span>{songLength(song().length)}</span>
+            <span class="playhead">
+              <span>{songLength(song().length)}</span>
+              <Readout label="Grid confidence" text={gridConfidence()} />
+            </span>
             <span class="playhead">
               <small class="label" aria-hidden="true">Playhead</small>
               <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
               <Readout label="Bar . Beat" text={barBeatText()} />
             </span>
             <span class="playhead">
-              <Readout label="Grid confidence" text={gridConfidence()} />
               <Readout label="Tempo" text={tempo()} />
             </span>
             <span class="song-phase">

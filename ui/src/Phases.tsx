@@ -4,8 +4,9 @@ import type { Command } from "./engine-api";
 import type { Mode } from "./Execute";
 import { Button, offWith, type Off } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { Unread } from "./PlaybackControls";
-import type { PhaseStacks, Song, SongStack } from "./picture";
+import { isTyping, Unread } from "./PlaybackControls";
+import { openSongOf, type PhaseStacks, type Song, type SongStack } from "./picture";
+import type { Placed } from "./time-scale";
 
 type Data = Song["data"];
 type Parts = Extract<Data, { Read: unknown }>["Read"];
@@ -24,20 +25,34 @@ export function noPhases(data: Data): string | undefined {
   return data === "Unread" ? "No phases. The desk cannot read the song data." : "No phases";
 }
 
-/** What the desk says about a phase: its label, its first bar counted from 1, and the confidence of the analysis or the program that corrected it. */
-function phaseText(phase: Phase): string {
-  const start = `${phase.label}, bar ${phase.start_bar + 1}`;
-  if (phase.from !== "Analysis") return `${start}, corrected in ${phase.from}`;
-  if (phase.confidence === null) return start;
-  return `${start}, confidence ${phase.confidence === 50 ? "unknown" : `${phase.confidence} %`}`;
+/** Who says where a phase starts: the confidence of the analysis, or the program that corrected it. `undefined` when the analysis gives no confidence. */
+function phaseSource(phase: Phase): [string, string] | undefined {
+  if (phase.from !== "Analysis") return ["Corrected in", phase.from];
+  if (phase.confidence === null) return undefined;
+  return ["Confidence", phase.confidence === 50 ? "unknown" : `${phase.confidence} %`];
 }
 
-/** The phases of a song as one strip, each as wide as its part of the song. The words come from CSS, so a list item reads only its title and its length. */
+/** What the desk says about a phase: its label, its first bar counted from 1, and who says it. */
+function phaseText(phase: Phase): string {
+  const source = phaseSource(phase);
+  return `${phase.label}, bar ${phase.start_bar + 1}${source ? `, ${source[0].toLowerCase()} ${source[1]}` : ""}`;
+}
+
+/** The phases of a song on the Timeline. */
+export const phasePlaces = (data: Data): Placed[] =>
+  (partsOf(data)?.phases ?? []).map((phase) => {
+    const source = phaseSource(phase);
+    return { key: `phase ${phase.start_bar}`, name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
+  });
+
+/** The phases of a song as one strip on the time of the whole song: the last phase ends with the song. The words come from CSS, so a list item reads only its title and its length. */
 export function PhaseStrip(props: { data: Data }) {
   const phases = () => partsOf(props.data)?.phases ?? [];
+  /** The time from the end of the phase before the phase `at` to its start, in percent of the song: some bars can have no phase. */
+  const gapBefore = (at: number) => (100 * (phases()[at].start - (phases()[at - 1]?.end ?? 0))) / phases().at(-1)!.end;
   return (
     <div role="img" class="phase-strip" aria-label={noPhases(props.data) ?? `Phases: ${phases().map((phase) => phase.label).join(", ")}`} data-word={noPhases(props.data)}>
-      <For each={phases()}>{(phase) => <span data-word={phase.label} style={{ flex: `${phase.end - phase.start} 1 0` }} />}</For>
+      <For each={phases()}>{(phase, at) => <span data-word={phase.label} style={{ flex: `${phase.end - phase.start} 1 0`, "margin-inline-start": `${gapBefore(at())}%` }} />}</For>
     </div>
   );
 }
@@ -144,7 +159,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
   const [mode, setMode] = props.mode;
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const noSong = createUniqueId();
-  const open = () => props.engine.picture()?.open_song.song ?? undefined;
+  const open = () => openSongOf(props.engine.picture());
   /** This song is off while no song is open. */
   const cellOff = (cell: Cell): Off | undefined => off() ?? ("Song" in cell && open() === undefined ? { by: noSong } : undefined);
   const selected = (): PhaseTool | undefined => {
@@ -156,7 +171,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
   });
   const stacks = (): PhaseStacks => props.engine.picture()?.phase_stacks ?? { show: [], song: [] };
   const phases = (): Phase[] => {
-    const data = props.engine.picture()?.songs[open() ?? -1]?.data;
+    const data = open()?.data;
     return (data === undefined ? undefined : partsOf(data)?.phases) ?? [];
   };
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
@@ -187,9 +202,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
   const key = (event: KeyboardEvent) => {
     if (!selected()) return;
     if (event.key === "Escape") return setMode(undefined);
-    const target = event.target;
-    const typing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-    if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "o") only(event.shiftKey);
+    if (!isTyping(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "o") only(event.shiftKey);
   };
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));

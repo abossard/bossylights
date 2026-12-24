@@ -14,6 +14,13 @@ export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][numb
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
+/** The cues of the show of one song: the audio hash of the song, and the song time and the note of each cue. */
+export type SongCues = Extract<Reply, { Picture: unknown }>["Picture"]["song_cues"][number];
+/** The open song, or `undefined` while no song is open. */
+export const openSongOf = (picture: Picture | undefined): Song | undefined => {
+  const place = picture?.open_song.song;
+  return place === null || place === undefined ? undefined : picture?.songs[place];
+};
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
@@ -97,6 +104,8 @@ export interface Picture {
   layouts: StoredLayout[];
   /** What the operator gave the controls of the MIDI controllers with Learn (Q37). */
   mappings: Mapping[];
+  /** The cues of the show of each song that has one. */
+  song_cues: SongCues[];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
@@ -297,7 +306,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -353,6 +362,10 @@ const isProgrammed = (programmer: unknown): boolean =>
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
   isObject(controller) && (controller.name === null || typeof controller.name === "string") && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
+
+/** The Timeline shows each cue of the show of a song at its time, with its note. */
+const isSongCues = (shows: unknown): boolean =>
+  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && typeof cue.note === "string"));
 
 /** The data of a song is a reason for no phases, or its grid and its phases. */
 const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
@@ -606,6 +619,7 @@ const RIG = {
   looks: isLooks,
   layouts: isLayouts,
   mappings: isMappings,
+  song_cues: isSongCues,
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
@@ -647,8 +661,9 @@ const READERS: Record<Part, Place[]> = {
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
   mappings: [],
-  songs: ["Song list"],
-  open_song: ["Song list"],
+  song_cues: ["Timeline"],
+  songs: ["Song list", "Timeline"],
+  open_song: ["Song list", "Timeline"],
   controller: [],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
@@ -693,6 +708,7 @@ const blank = (library: Library): Picture => ({
   default_fade_out: 0,
   layouts: [],
   mappings: [],
+  song_cues: [],
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
