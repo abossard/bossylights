@@ -18,6 +18,8 @@
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
+//! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
+//! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
@@ -47,6 +49,7 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -59,6 +62,7 @@ mod library;
 mod load;
 mod lowering;
 mod programmer;
+mod session_log;
 mod song;
 mod virtualdj;
 
@@ -76,6 +80,7 @@ pub use library::{
 pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{speeds, with_cells, zoom};
 pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
+pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, OpenSong, Phase,
     PhaseStacks, ScopeStacks, Song, SongCues, SongData, SongDetail, SongEvent, SongParts,
@@ -96,7 +101,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 76;
+pub const API_VERSION: u16 = 77;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -138,6 +143,10 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         step: Option<u32>,
     },
+    /// Does `request`, which is no `Pressed`, and has its answer. The operator made the press for it
+    /// in the window `ago` whole microseconds before the window sent it: only the records have this
+    /// time.
+    Pressed { ago: u32, request: Box<Self> },
     /// The whole picture, once.
     Query,
     /// The whole picture, then what changed with every frame.
@@ -197,6 +206,9 @@ pub enum Request {
     /// Writes `text` as the own file of the rules of the view Engine, which counts at the next
     /// question. `None` removes the file, so the default rules count.
     EngineRules { text: Option<String> },
+    /// What the engine writes of this session from now on (SESSION-LOG). The answer comes when the
+    /// file has each line up to now.
+    SessionLog(#[cfg_attr(feature = "ts", ts(inline))] LogSetting),
     /// The desk window drew the changes that the engine sent at `at` ([`Reply::Changed`]).
     Drew {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -409,6 +421,9 @@ pub enum Reply<'a> {
         /// The MIDI controller, and what it mirrors (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Controller<'a>,
+        /// The choice for the session log, and its file (SESSION-LOG).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        session_log: &'a SessionLog,
         /// The attribute that shows and the selection.
         #[cfg_attr(feature = "ts", ts(inline))]
         programmer: Programmer<'a>,
@@ -557,6 +572,10 @@ pub enum Reply<'a> {
         /// else `None` (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Option<Controller<'a>>,
+        /// The choice for the session log, and its file, when they changed since the last message,
+        /// else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        session_log: Option<&'a SessionLog>,
         /// The attribute that shows and the selection when they changed since the last message,
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]

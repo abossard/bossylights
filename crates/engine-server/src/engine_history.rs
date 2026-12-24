@@ -170,6 +170,12 @@ impl Kept {
         self.shows.push_back(shown);
     }
 
+    /// The outputs that were connected, and that the operator did not remove.
+    pub(crate) fn outputs(&mut self) -> BTreeSet<Part> {
+        self.read_all();
+        self.projection.outputs()
+    }
+
     pub(crate) fn answer(&mut self, question: &Question) -> Answer {
         self.read_all();
         match question.at {

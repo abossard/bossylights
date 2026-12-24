@@ -1,14 +1,17 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { connect, request, send } from "../api";
+import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { connect, query, request, send } from "../api";
 import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks } from "../click-track";
-import { type Controller, LEDS, type Midi } from "../controller";
-import { faderTo, playAgain, record, toggle } from "../cue-stacks";
+import { type Collector, openCollector } from "../collector";
+import { type Controller, LEDS, type Midi, padAt } from "../controller";
+import { execute, faderTo, inOptions, playAgain, record, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { type Clock, expect, test as base } from "../engine";
 import type { Frame } from "../frames";
-import { averagesOf, barOf, boxOf, checkLayout, programmerOf, showFader, useLayout } from "../layout";
+import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
+import { type Logged, logged, type LogLine, logsIn, linesOf, onlyLog, pressesOf, us } from "../session-log";
 import { afterEmitted, afterFile, afterPicture, settled } from "../settled";
 import { giveOs2l } from "../virtualdj";
 import { plugWidget, type Widget } from "../widget";
@@ -31,8 +34,8 @@ type Projection = {
   errors: Array<{ line: number; why: string }>;
   needs: Array<{ part: Part; need: "needed" | "optional"; connected: boolean }>;
   incidents: Array<{ cause: Part[]; says: string; open: boolean; reaches: "light" | "show" | "desk"; findings: Array<{ part: Part; rule: string }> }>;
-  /** The last presses, the newest first: when each one came to the engine, and the time of each step of its way, in ms. `output` is null while an output has not taken it. */
-  presses: Array<{ at: number; read: number; wait: number; frame: number; output: { part: Part; after: number } | null }>;
+  /** The last presses, the newest first: when each one came to the engine and from which input, the part that it changes, and the time of each step of its way, in ms. `output` is null while an output has not taken it. */
+  presses: Array<{ at: number; from: Part | null; play: Part | null; read: number; wait: number; frame: number; output: { part: Part; after: number } | null }>;
   /** The values of a picked part. */
   readings: Array<{ measure: string; values: number[][] }>;
 };
@@ -281,25 +284,27 @@ async function expectReadout({ view, time, button }: Shown) {
 
 /** The way of a press of the page that starts Cue stack 1: from the part that gives the press to the light. */
 const WAY = ["Desk window", "Presses", "Cue stack 1", "Engine frame", "DMX USB Pro", "UV wash"];
+/** The way of a press of the page that ends Cue stack 1: it has no light after that. */
+const END_WAY = WAY.slice(0, -1);
 
-/** The picture of the view Delay marks each part on the way of the last press (`data-role` is "way"), with the time of its step, and each line between them. The other parts are dim. While the part `waits` has not taken the press, its `data-role` is "waits", and the way ends there. */
-async function expectWay({ graph }: Shown, waits?: string) {
+/** The picture of the view Delay marks each part on the `way` of the last press (`data-role` is "way"), with the time of its step, and each line between them. The other parts are dim. While the part `waits` has not taken the press, its `data-role` is "waits", and the way ends there. */
+async function expectWay({ graph }: Shown, way: string[], waits?: string) {
   const part = (name: string) => graph.getByRole("button", { name: new RegExp(`^${name}\\b`) });
   const styleOf = (name: string, property: "color" | "background-color") => part(name).locator("b").evaluate((text, property) => getComputedStyle(property === "color" ? text : text.closest("button")!).getPropertyValue(property), property);
-  const passed = waits === undefined ? WAY : WAY.slice(0, WAY.indexOf(waits));
-  const reached = waits === undefined ? WAY : [...passed, waits];
+  const passed = waits === undefined ? way : way.slice(0, way.indexOf(waits));
+  const reached = waits === undefined ? way : [...passed, waits];
   await expect(graph.locator('button[data-role="way"]'), "the parts that the press passed").toHaveText(passed.map((name, at) => new RegExp(at === 0 ? `^${name}\\s*press$` : `^${name}\\s*\\+${TIME}$`)));
   await expect(graph.locator('button[data-role="waits"]'), "the part that the press waits for").toHaveText(waits === undefined ? [] : [new RegExp(`^${waits}\\s*still waits here$`)]);
   if (waits !== undefined) {
-    await expect(part(WAY.at(-1)!)).toHaveText(/not there yet$/);
+    await expect(part(way.at(-1)!)).toHaveText(/not there yet$/);
     expect(await styleOf(waits, "background-color"), "the part that the press waits for has its own colour").not.toBe(await styleOf("Presses", "background-color"));
   }
   await expectLines(graph, reached.slice(1).map((to, at): Line => [reached[at], to]), "way");
   expect(await styleOf("Ball", "color"), "a part that is not on the way is dim").not.toBe(await styleOf("Presses", "color"));
 }
 
-/** The view Delay lists the last presses, at most 9, the newest first, each with its time of day and its way to the light. `pressed` has the engine time of the newest ones. `sent` is the engine time of the first frame of the DMX USB Pro with the last press, and "waits" while there is none. */
-async function expectDelays(shown: Shown, engine: string, pressed: number[] = [], sent?: number | "waits") {
+/** The view Delay lists the last presses, at most 9, the newest first, each with its time of day and its way to the light. `pressed` has the engine time of the newest ones. `sent` is the engine time of the first frame of the DMX USB Pro with the last press, and "waits" while there is none. `way` is the way of the last press. */
+async function expectDelays(shown: Shown, engine: string, pressed: number[] = [], sent?: number | "waits", way = WAY) {
   const { view } = shown;
   await choose(shown, "Delay");
   const { presses } = await projection(engine);
@@ -316,11 +321,11 @@ async function expectDelays(shown: Shown, engine: string, pressed: number[] = []
     const [{ read, wait, frame, output }] = presses;
     expect(output?.part, "the last output that took the press").toEqual({ kind: "output", number: USB_OUTPUT });
     expect(read + wait + frame + output!.after, "the time from the press to its first frame").toBeCloseTo(sent - pressed[0], 0);
-    // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second.
-    const [, seconds] = /([\d.]+) s$/.exec(await rows.first().innerText())!;
-    expect(Math.abs(Number(seconds) * 1000 - (sent - pressed[0])), `the row shows ${seconds} s`).toBeLessThanOrEqual(100);
+    // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second for a long time.
+    const [, value, unit] = /([\d.]+) (m?s)$/.exec(await rows.first().innerText())!;
+    expect(Math.abs(Number(value) * (unit === "s" ? 1000 : 1) - (sent - pressed[0])), `the row shows ${value} ${unit}`).toBeLessThanOrEqual(100);
   }
-  if (sent !== undefined) await expectWay(shown, sent === "waits" ? "DMX USB Pro" : undefined);
+  if (sent !== undefined) await expectWay(shown, way, sent === "waits" ? "DMX USB Pro" : undefined);
   await choose(shown, "Signal");
 }
 
@@ -875,7 +880,7 @@ for (const { name, tags, extra = {}, open, ready, before: expectBefore, begin, d
     });
   });
 
-test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS"] }, async ({ page, engine, clock, show, spanOf }) => {
+test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, the view Delay names the cue stack that a press ends, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS", "@EDIT-DELAY", "@STOP-PRESS-WAY"] }, async ({ page, engine, clock, show, devices, frames, spanOf }) => {
   await light({ page, engine, show });
   const shown = await showEngine(page);
   const { view, cards, expectTitle, expectNeeds } = shown;
@@ -891,6 +896,20 @@ test("60 s with no fault: the view Engine has no finding and no lost record, bot
   await expect(cards).toHaveCount(0);
   await expectNeeds(needsOf(true));
   await expectDelays(shown, engine);
+  const { presses } = await projection(engine);
+  const starts = presses.filter(({ play }) => play && nameOf(play) === "cuestack 1");
+  expect(starts.map(({ from }) => from && nameOf(from)), "Record is an edit, and its press on Cue stack 1 came from the page").toEqual(["window"]);
+
+  // The operator stops Cue stack 1, which has no Fade out: from the next frame on, the UV wash is dark. The way of this press names the cue stack that it ended.
+  const pressed = await clock.now();
+  const before = frames().filter(({ device }) => device === devices.usb.name).length;
+  const stopped = await spanOf(async () => {
+    await toggle(page, 1, false);
+    await openEngine(page);
+    await clock.advance(SPAN_MS);
+  });
+  expect({ usb: stopped.usb.values, strips: stopped.strips.values }, "the frames after the stop").toEqual({ usb: [AT_REST], strips: [RED_LINE] });
+  await expectDelays(shown, engine, [pressed], frames().filter(({ device }) => device === devices.usb.name)[before].t, END_WAY);
 
   // Only a question reads records. The other layouts ask none.
   await useLayout(page, "Show");
@@ -1041,6 +1060,386 @@ withRules("The operator has his own rules: a changed file counts at the next que
   await drewMany(engine, HISTORY + 2);
   writeFileSync(file, outside);
   expect((await saysOfCable()).wrong, "the question after a full history has the new rules").toEqual([6]);
+});
+
+/**
+ * The engine of the test has a folder for its session logs (`--session-logs`). The folder is not there yet.
+ * The computer names the collector of the test, a header and an attribute to each program that uses OpenTelemetry: the engine must use none of them.
+ */
+const withLogs = test.extend<{ collector: Collector }>({
+  sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")),
+  collector: async ({}, use) => {
+    const collector = await openCollector();
+    await use(collector);
+    await collector.close();
+  },
+  environment: async ({ collector }, use) => use({ OTEL_EXPORTER_OTLP_ENDPOINT: collector.address, OTEL_EXPORTER_OTLP_HEADERS: "x-computer=club", OTEL_RESOURCE_ATTRIBUTES: "host.name=club" }),
+});
+
+/** The lines of the choices, without their numbers. */
+const choicesOf = (lines: LogLine[]) => lines.flatMap(({ n: _, press, midi, ...line }) => (press || midi ? [] : [line]));
+/** Each text in `value`, in short. */
+const textsIn = (value: unknown): string[] => (typeof value === "string" ? [value] : typeof value === "object" && value !== null ? [...new Set(Object.values(value).flatMap(textsIn))].sort() : []);
+
+/** The choice of the tab Session log. */
+const logChoice = ({ view }: Shown) => view.getByRole("group", { name: "Session log", exact: true });
+type LogChoice = "Off" | "Metrics" | "Metrics and traces";
+const expectChoice = (shown: Shown, name: LogChoice) => expect(logChoice(shown).locator('[aria-pressed="true"]')).toHaveText(name);
+
+/** The operator opens the tab Session log. */
+async function openLog(shown: Shown) {
+  await openEngine(shown.view.page());
+  await choose(shown, "Session log");
+  await expect(logChoice(shown).getByRole("button")).toHaveText(["Off", "Metrics", "Metrics and traces"]);
+  for (const control of [shown.button("Session log"), logChoice(shown), collectorField(shown)]) await expect(control, "the tab and its controls are in the window").toBeInViewport({ ratio: 1 });
+}
+
+/** The operator selects `name`. The file has each line up to now when the engine answers. It gives what `GET /load` answers then. */
+async function chooseLog(shown: Shown, engine: string, name: LogChoice): Promise<object> {
+  await openLog(shown);
+  await logChoice(shown).getByRole("button", { name, exact: true }).click();
+  await expectChoice(shown, name);
+  await settled(shown.view.page());
+  return loadOf(engine);
+}
+
+/** The address of the collector: Enter saves it, and an address that does not fit stays in the field with a reason. */
+const collectorField = ({ view }: Shown) => view.getByRole("textbox", { name: "Collector", exact: true });
+async function typeCollector(shown: Shown, address: string) {
+  await expect(collectorField(shown), "the tab Session log has the field Collector").toHaveCount(1);
+  await collectorField(shown).fill(address);
+  await collectorField(shown).press("Enter");
+}
+/** The tab says if the collector took the last request: "answers", or "no answer". With no address it says "none in this session". */
+const expectCollector = ({ view }: Shown, says: "answers" | "no answer" | "none in this session") => expect(view.locator("dt").filter({ hasText: /^Collector$/ }).locator("xpath=following-sibling::dd[1]")).toHaveText(says);
+
+/**
+ * Each number of the load of a session log with the name of its metric: the keys on its way, and then for an entry of a list the number of its output, for example `outputs.press.count 1`. An entry with no output has its place in the list, counted from 1. A time is in seconds.
+ * A part with no value has no metric. The engine time `at` of the load is no metric.
+ */
+function metricsOf(value: unknown, keys: string[] = [], entry = ""): Array<[string, number]> {
+  if (typeof value === "number") return keys[0] === "at" ? [] : [[keys.join(".") + entry, value]];
+  if (Array.isArray(value)) return value.flatMap((each: { output?: number } | null, at) => metricsOf(each, keys, ` ${each?.output ?? at + 1}`));
+  if (typeof value !== "object" || value === null) return [];
+  if ("secs" in value) return [[keys.join(".") + entry, Number(value.secs) + Number((value as { nanos?: number }).nanos) / 1e9]];
+  return Object.entries(value).flatMap(([key, each]) => (key === "output" ? [] : metricsOf(each, [...keys, key], entry)));
+}
+/** The places of the FX that a load has a value of. A free place is null, and it has none. */
+const placesOfFx = (metrics: Array<[string, number]>) => metrics.flatMap(([name]) => /^fx\.count (\d)$/.exec(name)?.slice(1) ?? []);
+/** How many presses each output took, from the metrics of a load. */
+const pressesTaken = (metrics: Array<[string, number]>) => Object.fromEntries(metrics.filter(([name]) => name.startsWith("outputs.press.count ")));
+
+/** A span with its times in ns of the engine clock. The first span of a trace is the parent of the others. */
+type Step = { trace: string; name: string; parent: string | null; start: number; end: number };
+const inOrder = (steps: Step[]) => steps.sort((one, other) => `${one.trace} ${one.name}`.localeCompare(`${other.trace} ${other.name}`));
+/** The spans of the press in the line `n` of the session log `id`: the press with the word for what it does, and below it each step of its way. The trace has the ID of the session and the number of the line, each with 16 digits of base 16. */
+function stepsOf(id: string, n: number, { act, at, ago, read, frame, outputs }: Logged): Step[] {
+  const trace = id + n.toString(16).padStart(16, "0");
+  const sent = frame.at + frame.work;
+  return [
+    { trace, name: act, parent: null, start: at - (ago ?? 0), end: Math.max(...outputs.map(({ at }) => at)) },
+    { trace, name: "Read", parent: act, start: at, end: at + read },
+    { trace, name: "Engine frame", parent: act, start: frame.at, end: sent },
+    ...outputs.map(({ output, at }) => ({ trace, name: `Output ${output}`, parent: act, start: sent, end: at })),
+  ];
+}
+/** The spans that the collector got. `start` is the Unix time in ms of the engine time 0. */
+function gotSteps(collector: Collector, start: number): Step[] {
+  const spans = collector.spans();
+  const time = (unix: bigint) => Number(unix - BigInt(start) * 1_000_000n);
+  return spans.map(({ trace, name, parent, start, end }) => ({ trace, name, parent: parent === undefined ? null : (spans.find((other) => other.trace === trace && other.id === parent)?.name ?? "a span that is not there"), start: time(start), end: time(end) }));
+}
+
+async function loadOf(engine: string): Promise<object> {
+  const answer = await fetch(`http://${engine}/load`);
+  expect(answer.status, "GET /load answers 200").toBe(200);
+  const { Load } = (await answer.json()) as { Load: { outputs: Array<{ output: number }> } };
+  expect(Load.outputs.map(({ output }) => output)).toEqual([DDP_OUTPUT, USB_OUTPUT]);
+  return Load;
+}
+
+/** The engine time of a press, and the time of the first frame of each output after it, in whole µs. */
+type Followed = { at: number; outputs: Array<{ output: number; at: number }> };
+/** A press on Cue stack 1 as the session log has it, with its times in whole µs. In virtual time the engine and the window need no time for it. An engine frame starts when the next output needs one. */
+const lineOf = ({ at, outputs }: Followed, act: string, from: string, ago: number | null) => ({ at, act, from, play: { kind: "cuestack", number: 1 }, ago, read: 0, frame: { at: Math.min(...outputs.map(({ at }) => at)), work: 0 }, outputs, waits: [] as number[] });
+const inUs = ({ at, ago, read, frame, outputs, ...press }: Logged) => ({
+  ...press, at: logged(at), ago: ago === null ? null : logged(ago), read: logged(read),
+  frame: { at: logged(frame.at), work: logged(frame.work) },
+  outputs: outputs.map(({ output, at }) => ({ output, at: logged(at) })).sort((one, other) => one.output - other.output),
+});
+
+/** A song of the show, and a name of Cue stack 1. A group has the title too. A session log has no text of them. */
+const SONG = { path: "/Music/Night drive/Midnight City.mp3", hash: "ab".repeat(32), title: "Midnight City", length: 180_000 };
+const SONG_STACK = `Cue stack 1 ${SONG.title}`;
+/** The time from a press in the window until the window sends its command, in ms. */
+const WINDOW_MS = 7;
+
+withLogs.describe(() => {
+  withLogs.use({ extra: { songs: [SONG] } });
+  withLogs("The operator selects Off, Metrics, or Metrics and traces for the session: at Off there is no file, Metrics writes the load, and with the traces each press is in the file with the times of its frames at the outputs, with no name, no path and no audio. Nothing goes over the network until the operator types the address of a collector: then it gets each press and the load with the numbers of the file. The outputs do the same in each mode, and also when the collector is lost", { tag: ["@ENGINE-VIEW", "@SESSION-LOG"] }, async ({ page, engine, sessionLogs, collector, clock, show, midi, devices, frames, spanOf }) => {
+    const folder = sessionLogs!;
+    const pad = padAt(1, 1);
+    await light({ page, engine, show });
+    const shown = await showEngine(page);
+    const controller = await midi.plug();
+    await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+
+    const follow = async (press: () => Promise<unknown>): Promise<Followed & { span: Span }> => {
+      const at = us(await clock.now());
+      const of = ({ name }: { name: string }) => frames().filter(({ device }) => device === name);
+      const [strips, usb] = [of(devices.strips).length, of(devices.usb).length];
+      const span = await spanOf(async () => {
+        await press();
+        await clock.advance(SPAN_MS);
+      });
+      return { at, outputs: [{ output: DDP_OUTPUT, at: us(of(devices.strips)[strips].t!) }, { output: USB_OUTPUT, at: us(of(devices.usb)[usb].t!) }], span };
+    };
+    /** The operator stops Cue stack 1 on the page, and starts it again with its pad. */
+    const pressTwice = async () => {
+      const stopped = await follow(() => toggle(page, 1, false));
+      const started = await follow(async () => {
+        controller.press(pad);
+        await expect(stack(page, 1)).toHaveAttribute("aria-pressed", "true");
+        controller.release(pad);
+      });
+      expect([valuesOf(stopped.span), valuesOf(started.span)], "the UV wash goes dark and comes back").toEqual([{ usb: [AT_REST], strips: [RED_LINE] }, { usb: [UV_WASH], strips: [RED_LINE] }]);
+      return { stopped, started };
+    };
+    const only = () => onlyLog(folder);
+    const sameAsOff = ({ stopped, started }: Awaited<ReturnType<typeof pressTwice>>) => {
+      same(stopped.span, off.stopped.span);
+      same(started.span, off.started.span);
+    };
+
+    await openLog(shown);
+    await expectChoice(shown, "Off");
+    await loadOf(engine);
+    const off = await pressTwice();
+    expect(logsIn(folder), "at Off there is no file").toEqual([]);
+
+    const loads = [await chooseLog(shown, engine, "Metrics")];
+    const { name } = only();
+    await expect(shown.view, "the tab names the file").toContainText(name);
+    const metrics = await pressTwice();
+
+    // From now on 2 FX of Cue stack 1 give the UV wash the values that it has. The second one starts later, so the load has another count of frames at each place.
+    const { fixture } = (await query(engine)).patch.find(({ name }) => name === "UV wash")!;
+    expect(await send(engine, { SetGroup: { name: SONG.title, members: [{ Fixture: { fixture } }] } })).toBe("Accepted");
+    for (const at of [1, 2]) {
+      const fx = { group: SONG.title, kind: { Colour: { red: 100, green: 100, blue: 100 } }, speed: 100, size: 100 };
+      expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx } })).toBe("Accepted");
+      await clock.advance(SPAN_MS);
+    }
+
+    // From now on the clock of the page goes on by WINDOW_MS in each press, before the window sends the command.
+    await page.evaluate((ms) => {
+      const now = performance.now.bind(performance);
+      let late = 0;
+      performance.now = () => now() + late;
+      for (const press of ["pointerdown", "click"]) document.addEventListener(press, () => { late += ms; }, { capture: true });
+    }, WINDOW_MS);
+    const from = Math.floor(await clock.now());
+    loads.push(await chooseLog(shown, engine, "Metrics and traces"));
+    expect(choicesOf(linesOf(only().text)), "Metrics writes no press and no MIDI message").toHaveLength(linesOf(only().text).length);
+    const traces = await pressTwice();
+    sameAsOff(metrics);
+    sameAsOff(traces);
+    expect(await send(engine, { SetName: { look: 1, name: SONG_STACK } })).toBe("Accepted");
+    // A window tells the time from its press in whole µs. The operator opens the song on the page.
+    expect(await request(engine, { Pressed: { ago: 1500, request: { Send: { command: { SetMaster: { level: 255 } } } } } })).toBe("Accepted");
+    await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+    await page.getByRole("region", { name: "Song list", exact: true }).getByRole("listitem").click();
+    await expect(page.getByLabel("Open song", { exact: true })).toContainText(SONG.title);
+    await useLayout(page, "Show");
+    // The fader 2 of the controller has the group master of a group with the title of the song. The operator moves it from 100% to 50%.
+    for (const command of [{ AddGroupMaster: { group: SONG.title } }, { PutControl: { page: 1, cell: [2, 1] as [number, number], control: { GroupMaster: { group: SONG.title } } } }]) {
+      expect(await send(engine, command)).toBe("Accepted");
+    }
+    controller.move(2, 127, 64);
+    await expect(execute(page).getByRole("slider", { name: new RegExp(SONG.title) })).toHaveAttribute("aria-valuenow", "51");
+    await clock.advance(SPAN_MS);
+    const presses = (await projection(engine)).presses.filter(({ at }) => at >= from).reverse();
+    // The view Delay has only the last presses. After them the operator sets the group master to 100% with its button in the bar, and removes the second FX.
+    await barOf(page).getByRole("button", { name: `${SONG.title} 51%`, exact: true }).click();
+    await expect(execute(page).getByRole("slider", { name: new RegExp(SONG.title) })).toHaveAttribute("aria-valuenow", "100");
+    await inOptions(page, 1, async () => {
+      const options = page.getByRole("region", { name: `Options of ${SONG_STACK}`, exact: true });
+      await options.getByRole("group", { name: "Cue 1", exact: true }).getByRole("button", { name: /^FX\b/ }).click();
+      await options.getByRole("button", { name: "Remove FX 2", exact: true }).click();
+      await options.getByRole("button", { name: "Press again to remove FX 2", exact: true }).click();
+      await expect(options.getByRole("group", { name: /^FX \d$/ })).toHaveCount(1);
+    });
+    await clock.advance(SPAN_MS);
+    loads.push(await chooseLog(shown, engine, "Off"));
+
+    const { text } = only();
+    const lines = linesOf(text);
+    expect(lines.map(({ n }) => n), "each line has its number").toEqual(lines.map((_, at) => at + 1));
+    const session = (choice: string) => ({ session: { id: name.replace(".jsonl", ""), start: expect.any(Number), version: expect.stringMatching(/^\d+\.\d+\.\d+$/), choice } });
+    const load = (at: number) => ({ load: { ...loads[at], at: expect.any(Number), records_lost: 0, lines_lost: 0 } });
+    expect(choicesOf(lines), "each choice writes the load that GET /load gives").toEqual([session("Metrics"), load(0), session("Traces"), load(1), load(2)]);
+    expect(new Set(choicesOf(lines).flatMap(({ session }) => session?.start ?? [])).size, "one session has one start").toBe(1);
+
+    const stopsAndStarts = (lines: LogLine[]) => pressesOf(lines).map(inUs).filter(({ act }) => ["Stop", "Start"].includes(act));
+    expect(stopsAndStarts(lines), "each press has the times of its first frames at the outputs").toEqual([lineOf(traces.stopped, "Stop", "window", us(WINDOW_MS)), lineOf(traces.started, "Start", "controller", null)]);
+    expect(pressesOf(lines).flatMap(({ act, ago }) => (ago === null ? [] : [{ act, ago }])), "each press of a window has its time in the window, in ns").toEqual([{ act: "Stop", ago: WINDOW_MS * 1e6 }, { act: "Grand Master", ago: 1_500_000 }, { act: "Open song", ago: WINDOW_MS * 1e6 }, { act: "Group master", ago: WINDOW_MS * 1e6 }, { act: "Cue stack", ago: WINDOW_MS * 1e6 }]);
+    const inFile = pressesOf(lines).map(({ at, act, from, play }) => ({ at: Math.floor(at / 1e6), act, from, play }));
+    expect(inFile.slice(0, -2).map(({ act: _, ...press }) => press), "the file has the presses of the view Delay").toEqual(presses.map(({ at, from, play }) => ({ at, from: from && from.kind, play })));
+    expect(inFile.slice(-2), "then it has the press in the bar and the press on Remove FX").toEqual([{ at: expect.any(Number), act: "Group master", from: "window", play: null }, { at: expect.any(Number), act: "Cue stack", from: "window", play: { kind: "cuestack", number: 1 } }]);
+    const heard = (message: number[]) => lines.flatMap(({ midi }) => midi?.MidiIn ?? []).filter((line) => String(line.message) === String(message)).map((line) => ({ ...line, at: logged(line.at) }));
+    const press = [0x90, pad, 0x7f];
+    expect(heard(press), "the message of the pad has the time of its press").toEqual([{ at: traces.started.at, message: press, control: "Pad 1, 1", commands: [{ PressButton: { look: 1 } }], frame: expect.any(Number) }]);
+    const move = [0xb0, 0x31, 64];
+    expect(heard(move), "the message of the fader has the level, and not the name of the group").toEqual([{ at: expect.any(Number), message: move, control: "Fader 2", commands: [{ SetGroupMaster: { group: null, level: 129 } }], frame: expect.any(Number) }]);
+
+    const { id, version } = lines[0].session!;
+    const words = [id, version, "Metrics", "Traces", ...pressesOf(lines).map(({ act }) => act), ...textsIn(presses.map(({ from, play }) => [from, play])), "Pad 1, 1", "Fader 2", "Pad 2, 1"];
+    expect(textsIn(lines), `the file has no name of the show, for example ${SONG_STACK}, and no path`).toEqual([...new Set(words)].sort());
+    expect(text, "no list is longer than a MIDI message, so there is no audio").not.toMatch(/(?:-?[\d.]+,){3}-?[\d.]/);
+
+    await useLayout(page, "Show");
+    controller.move(2, 64, 127);
+    await expect(execute(page).getByRole("slider", { name: new RegExp(SONG.title) })).toHaveAttribute("aria-valuenow", "100");
+    sameAsOff(await pressTwice());
+    expect(only(), "at Off the file stays as it is").toEqual({ name, text });
+
+    // The operator types the address of the collector. The desk refuses a text that is not http:// with a host and a port.
+    await chooseLog(shown, engine, "Metrics and traces");
+    const host = collector.address.replace("http://", "");
+    for (const wrong of [host, `https://${host}`, `${collector.address}/v1/traces`, collector.address.replace("127.0.0.1", "127.000.000.001")]) {
+      await typeCollector(shown, wrong);
+      await expect(collectorField(shown), `${wrong} is not an address of a collector`).toHaveAttribute("aria-invalid", "true");
+      await expect(collectorField(shown), "the field has the reason").toHaveAccessibleDescription(/\w/);
+    }
+    expect(collector.connections(), "the engine used no network before the operator selected a collector").toBe(0);
+    await typeCollector(shown, collector.address);
+    await expectCollector(shown, "answers");
+    const lastLoad = () => linesOf(only().text).filter(({ load }) => load).at(-1)!;
+    const selected = lastLoad();
+    expect(placesOfFx(metricsOf(selected.load)), "the file has the load of each FX at its place").toEqual(["1", "2"]);
+    await afterEmitted(collector.heard, "request", collector.metrics, "the metrics are the numbers of the load in the file").toEqual(Object.fromEntries(metricsOf(selected.load)));
+
+    sameAsOff(await pressTwice());
+    await afterEmitted(collector.heard, "request", collector.spans, "the way of each press to 2 outputs: the stop on the page, the start with the pad, and 2 times that the pad is held or not").toHaveLength(4 * 5);
+    // The operator makes no other choice. In each 10 s the file and the collector get the load of that time, here at the next question.
+    await clock.advance(STEP_MS);
+    await projection(engine);
+    const taken = pressesTaken(metricsOf(await loadOf(engine)));
+    expect(taken).not.toEqual(pressesTaken(metricsOf(selected.load)));
+    await afterFile(join(folder, name), () => pressesTaken(metricsOf(lastLoad().load)), "the file has the load with the last presses").toEqual(taken);
+    await afterEmitted(collector.heard, "request", () => pressesTaken(Object.entries(collector.metrics())), "the collector has the load with the last presses").toEqual(taken);
+    await chooseLog(shown, engine, "Off");
+    const connections = collector.connections();
+    const steps = linesOf(only().text).flatMap(({ n, press }) => (press && n > selected.n ? stepsOf(id, n, press) : []));
+    expect(steps.filter(({ parent }) => parent === null).map(({ name }) => name)).toEqual(["Stop", "Start", "Held press", "Held press"]);
+    expect(inOrder(gotSteps(collector, lines[0].session!.start)), "the spans have the times of the file").toEqual(inOrder(steps));
+    expect(collector.resources(), "the collector knows the session, and not the computer").toEqual([{ "service.name": "bossylights", "session.id": id }]);
+    expect(collector.headers()).toEqual(["connection", "content-length", "content-type", "host"]);
+    expect(collector.text(), "a request has no name of the show and no path").not.toMatch(new RegExp(["/", "\\.bossylights", "UV wash", "Cue stack", SONG.title, SONG.hash].join("|")));
+
+    // At Off nothing goes over the network, although the session keeps the address. Then the collector goes while the operator works.
+    sameAsOff(await pressTwice());
+    expect(collector.connections(), "at Off the engine uses no network").toBe(connections);
+    await chooseLog(shown, engine, "Metrics and traces");
+    await expect(collectorField(shown)).toHaveValue(collector.address);
+    await collector.close();
+    const lost = await pressTwice();
+    sameAsOff(lost);
+    await openLog(shown);
+    await expectCollector(shown, "no answer");
+    await chooseLog(shown, engine, "Off");
+    expect(stopsAndStarts(linesOf(only().text)).slice(-2), "the file has the presses that the collector did not get").toEqual([lineOf(lost.stopped, "Stop", "window", us(WINDOW_MS)), lineOf(lost.started, "Start", "controller", null)]);
+  });
+});
+
+/** How many session logs the folder keeps. */
+const KEPT_LOGS = 10;
+
+withLogs("A session log shows what went wrong, and each start of the engine begins at Off with no collector: the file names the output that did not take a press and counts the lost records, a folder that the engine cannot use gives a reason, and the folder keeps the last 10 logs", { tag: ["@ENGINE-VIEW", "@SESSION-LOG"] }, async ({ page, engine, own, sessionLogs, collector, clock, show, devices, frames }) => {
+  const folder = sessionLogs!;
+  await light({ page, engine, show });
+  const shown = await showEngine(page);
+  await chooseLog(shown, engine, "Metrics and traces");
+  await typeCollector(shown, collector.address);
+  await expectCollector(shown, "answers");
+
+  // The computer of the collector goes to sleep: it takes a request and gives no answer. The operator selects Off and removes the address. No press waits for the collector, and the second press does not undo the first one.
+  collector.hold();
+  await afterEmitted(collector.heard, "request", collector.held, "the engine waits for the collector").toBe(1);
+  await logChoice(shown).getByRole("button", { name: "Off", exact: true }).click();
+  await typeCollector(shown, "");
+  await settled(page);
+  expect(collector.held(), "the engine answered the 2 presses while the collector had its request").toBe(1);
+  await expectChoice(shown, "Off");
+  await expectCollector(shown, "none in this session");
+  const asked = collector.connections();
+  collector.answer();
+  await typeCollector(shown, collector.address);
+  await settled(page);
+  await expectChoice(shown, "Off");
+  expect(collector.connections(), "at Off no request goes out").toBe(asked);
+  await chooseLog(shown, engine, "Metrics and traces");
+  await expectCollector(shown, "answers");
+
+  // The operator pulls the DMX cable and stops Cue stack 1. Then nobody asks until the ring of the records is full.
+  await devices.usb.unplug();
+  await clock.advance(SPAN_MS, USB_GONE);
+  const at = us(await clock.now(USB_GONE));
+  const strips = () => frames().filter(({ device }) => device === devices.strips.name);
+  const before = strips().length;
+  await toggle(page, 1, false);
+  await clock.advance(12 * STEP_MS, USB_GONE);
+  const load = await chooseLog(shown, engine, "Off");
+  const [first, ...others] = logsIn(folder);
+  expect(others, "one file for the session").toEqual([]);
+  const text = readFileSync(join(folder, first), "utf8");
+  const { lost } = await projection(engine);
+  expect(lost).toBeGreaterThan(0);
+  expect(choicesOf(linesOf(text)).at(-1), "the last load counts the lost records").toEqual({ load: { ...load, at: expect.any(Number), records_lost: lost, lines_lost: 0 } });
+  const stops = pressesOf(linesOf(text)).map(inUs).filter(({ act }) => act === "Stop").map(({ at, outputs, waits }) => ({ at, outputs, waits }));
+  expect(stops, "the DMX USB Pro did not take the press").toEqual([{ at, outputs: [{ output: DDP_OUTPUT, at: us(strips()[before].t!) }], waits: [USB_OUTPUT] }]);
+
+  // The next start of the engine is another session.
+  await own.end();
+  const connections = collector.connections();
+  await own.startAgain();
+  await expect(page.getByTestId("status")).toHaveText("disconnected");
+  await page.clock.runFor(RETRY_MS);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await openLog(shown);
+  await expectChoice(shown, "Off");
+  await expect(collectorField(shown), "the new session has no collector").toHaveValue("");
+  await toggle(page, 1, true);
+  await clock.advance(SPAN_MS, USB_GONE);
+  expect(logsIn(folder), "the new session has no file").toEqual([first]);
+
+  // The folder has 10 older logs and a file of the operator. In place of the folder there is a file, so the engine cannot write a log.
+  const older = Array.from({ length: KEPT_LOGS }, (_, day) => `${String(day).padStart(16, "0")}.jsonl`);
+  for (const [day, name] of ["notes.txt", ...older].entries()) {
+    writeFileSync(join(folder, name), "{}\n");
+    utimesSync(join(folder, name), new Date(2020, 0, day + 1), new Date(2020, 0, day + 1));
+  }
+  const away = `${folder}-away`;
+  renameSync(folder, away);
+  writeFileSync(folder, "");
+  await openLog(shown);
+  const refusal = shown.view.getByRole("alert");
+  await expectStill(page, async () => {
+    await logChoice(shown).getByRole("button", { name: "Metrics", exact: true }).click();
+    await expect(refusal, "the desk says why there is no log").toHaveText(/\w/);
+    await expectChoice(shown, "Off");
+  }, "the engine cannot write a session log");
+  rmSync(folder);
+  renameSync(away, folder);
+
+  await chooseLog(shown, engine, "Metrics");
+  await expect(refusal).toHaveCount(0);
+  const kept = logsIn(folder);
+  const added = kept.filter((name) => ![first, "notes.txt", ...older].includes(name));
+  expect(added, "the new session has its own file").toEqual([expect.stringMatching(/^[0-9a-f]{16}\.jsonl$/)]);
+  expect(kept, "the oldest logs go, and no other file").toEqual([...added, first, "notes.txt", ...older.slice(2)].sort());
+  expect(readFileSync(join(folder, first), "utf8"), "the log of the first session stays as it is").toBe(text);
+  expect(collector.connections(), "the new session used no network, also with Metrics").toBe(connections);
 });
 
 /** The 4 cue stacks of the size test, each with 4 cues: the Mover, the UV wash, the Ball and LED Matrix line 1. Each one has another Hold. */

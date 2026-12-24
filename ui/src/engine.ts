@@ -8,8 +8,11 @@ import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
+import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
+/** What the operator changes of the session log. */
+export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
 
 /** A press in the programmer, or "Applied" after a value is set. The engine has the rules of a press: they are the same for each window and the MIDI controller (APC-PROGRAMMER). */
@@ -73,6 +76,8 @@ export interface Engine {
   askEngine: (question: EngineAsks & { at?: number }) => Promise<EngineAnswer | undefined>;
   /** Writes the own file of the rules of the view Engine, or removes it with `null`. */
   writeRules: (text: string | null) => Promise<Reply | undefined>;
+  /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
+  logSession: (setting: LogSetting) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -97,6 +102,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
   };
+  const sincePress = watchPresses();
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -115,9 +121,11 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
 
   const answered = (message: Request): Promise<Reply | undefined> => {
     if (!ready() || !opened) return Promise.resolve(undefined);
+    // The time in the window is only for the traces.
+    const ago = untrack(picture)?.session_log.choice === "Traces" ? sincePress() : undefined;
     return new Promise((resolve) => {
       pending.push(resolve);
-      request(message);
+      request(ago === undefined ? message : { Pressed: { ago, request: message } });
     });
   };
 
@@ -252,6 +260,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
     picture, connection, ready, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
+    logSession: (SessionLog) => answered({ SessionLog }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     newStep: () => ++steps,
     save: (request) => {

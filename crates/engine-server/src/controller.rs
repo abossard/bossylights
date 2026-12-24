@@ -171,7 +171,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                         api.place.send_modify(|place| place.name = name);
                     }
                     Event::Input { control, input, message } => if let Some(plugged) = &mut plugged {
-                        trace.heard(control, &plugged.profile, message);
+                        trace.heard(arrived, control, &plugged.profile, message);
                         plugged.input(&api, &mut trace, arrived, control, input).await;
                     },
                     Event::Unplugged => if let Some(gone) = plugged.take() {
@@ -212,11 +212,13 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
 #[derive(Serialize)]
 enum Line {
     MidiIn {
+        /// The engine time when it arrived, in ns. A press that it gives has the same time.
+        at: u64,
         message: [u8; 3],
         control: String,
         /// The place of the control in the profile.
         #[serde(skip)]
-        at: usize,
+        place: usize,
         commands: Vec<Command>,
         /// The number of the first command that the engine got ([`press`]).
         #[serde(skip)]
@@ -261,13 +263,14 @@ impl Trace {
         !self.lines.is_empty()
     }
 
-    /// The control `at` of `profile` sent `message`.
-    fn heard(&mut self, at: usize, profile: &Profile, message: [u8; 3]) {
+    /// The control `place` of `profile` sent `message`, and it came at `arrived`.
+    fn heard(&mut self, arrived: Duration, place: usize, profile: &Profile, message: [u8; 3]) {
         if self.runs() {
             self.lines.push_back(Line::MidiIn {
+                at: u64::try_from(arrived.as_nanos()).unwrap_or(u64::MAX),
                 message,
-                control: profile.controls[at].name.clone(),
-                at,
+                control: profile.controls[place].name.clone(),
+                place,
                 commands: Vec::new(),
                 sent: None,
                 frame: None,
@@ -280,9 +283,12 @@ impl Trace {
     fn gave(&mut self, from: usize, command: Command, number: Option<u64>) {
         for line in self.lines.iter_mut().rev() {
             if let Line::MidiIn {
-                at, commands, sent, ..
+                place,
+                commands,
+                sent,
+                ..
             } = line
-                && *at == from
+                && *place == from
             {
                 commands.push(command);
                 *sent = sent.or(number);
@@ -431,6 +437,7 @@ fn by_controller(at: Duration) -> Arrived {
     Arrived {
         at,
         from: Some(PartKind::Controller),
+        ago: None,
     }
 }
 

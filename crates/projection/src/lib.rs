@@ -30,11 +30,13 @@ mod part;
 mod press;
 mod rules;
 mod shown;
+mod trace;
 
 pub use graph::{CueStack, Fixture, Graph, Output, Show};
 pub use press::{Press, Sent};
 pub use rules::{DEFAULT_RULES, RuleError, Rules, View};
 pub use shown::{Holders, Line, PartNow, Readings};
+pub use trace::{Trace, Traces, is_only_traced};
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
@@ -45,7 +47,7 @@ use engine_core::Outcome;
 use engine_core::record::{Condition, Group, Measure, Need, Part, PartKind, Record, What};
 use incident::{Incidents, Named};
 use part::{PartState, milliseconds as in_ms};
-use press::{Presses, Waiting};
+use press::{Presses, Taken, Waiting};
 use serde::{Deserialize, Serialize};
 use shown::Watched;
 
@@ -322,6 +324,8 @@ impl Projection {
                 | What::Came { .. }
                 | What::Beat { .. }
                 | What::Press { .. }
+                | What::Pressed { .. }
+                | What::Report { .. }
                 | What::State { .. }
                 | What::Play { .. }
                 | What::Control { .. }
@@ -338,6 +342,18 @@ impl Projection {
     /// Everything before this time is in the answer, in ms since the engine started.
     pub fn as_of(&self) -> u64 {
         milliseconds(self.reading.unwrap_or(0))
+    }
+
+    /// The outputs that were connected, and that the operator did not remove, at the last record.
+    pub fn outputs(&self) -> BTreeSet<Part> {
+        let there = |(&part, state): (&Part, &Arc<PartState>)| state.is_there().then_some(part);
+        let mut outputs: BTreeSet<Part> = (self.parts.iter().filter_map(there))
+            .filter(|part| part.kind == PartKind::Output)
+            .collect();
+        for record in &self.waiting {
+            trace::turn(&mut outputs, record.what);
+        }
+        outputs
     }
 
     /// Whether the reading with the time `at`, in ms, is still to come.
@@ -443,7 +459,9 @@ impl Projection {
                 let off = time(off.unsigned_abs()).max(HALF_BLOCK);
                 self.part(TEMPO).put(Measure::Jitter, off);
             }
-            What::Press { read, from, play } => {
+            What::Press {
+                read, from, play, ..
+            } => {
                 let waited = in_ms(frame.0.saturating_sub(record.at));
                 let press = Part::only(PartKind::Press);
                 self.part(press).put(Measure::Time, waited);
@@ -457,10 +475,10 @@ impl Projection {
                     play,
                     read,
                     frame,
-                    outputs,
-                    sent: None,
+                    outputs: Taken::new(outputs),
                 });
             }
+            What::Pressed { .. } | What::Report { .. } => {}
             What::State { part, state } => self.part(part).turn(state),
             What::Play { sound, on } => self.control.play(sound, on),
             What::Control {

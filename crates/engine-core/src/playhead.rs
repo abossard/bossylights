@@ -138,6 +138,23 @@ pub struct Follow {
     pub deck: Option<Followed>,
 }
 
+/// What VirtualDJ says, and the report that says it. No report for a change that the desk made, for
+/// example another open song.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Heard {
+    pub follow: Follow,
+    pub report: Option<Report>,
+}
+
+/// A song time that the deck reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// The engine time at which it came.
+    pub at: Duration,
+    /// How far the course of the deck before the report was from it.
+    pub off: Duration,
+}
+
 /// The deck that the Playhead follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Followed {

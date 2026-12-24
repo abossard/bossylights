@@ -8,7 +8,7 @@
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
-//!         the audio hashes of the list, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
+//!         the audio hashes of the list, the Song list, the open song, Play again, the place of the MIDI controller and the session log come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
@@ -46,16 +46,10 @@ pub(crate) struct Found {
     /// The summary of the time of each audio hash that the engine made. A request makes it,
     /// not a thread of this file (`hashes.rs`).
     pub load: watch::Receiver<Option<Summary>>,
-    /// The Song list. A request changes it, not a thread of this file (`songs.rs`).
-    pub songs: watch::Receiver<Arc<[show_file::Song]>>,
+    /// What the requests change.
+    pub asked: Asked,
     /// The data of each song of the list, from its own thread (`song_facts.rs`).
     pub facts: watch::Receiver<SongFacts>,
-    /// The place of the open song in the Song list. A request changes it (`songs.rs`).
-    pub open: watch::Receiver<Option<u32>>,
-    /// What Play again starts. A request changes it (`played.rs`).
-    pub offer: watch::Receiver<Option<Arc<Played>>>,
-    /// What the MIDI controller mirrors. A request and the controller change it (`controller.rs`).
-    pub place: watch::Receiver<Place>,
     /// The audio inputs and the decks of VirtualDJ. Each picture gives them the choices of the
     /// show.
     pub sources: Sources,
@@ -63,24 +57,32 @@ pub(crate) struct Found {
     pub deck_songs: watch::Receiver<Arc<DeckSongs>>,
 }
 
+/// What a request changes, and not a thread of this file.
+pub(crate) struct Asked {
+    /// The Song list (`songs.rs`).
+    pub songs: watch::Receiver<Arc<[show_file::Song]>>,
+    /// The place of the open song in the Song list (`songs.rs`).
+    pub open: watch::Receiver<Option<u32>>,
+    /// What Play again starts (`played.rs`).
+    pub offer: watch::Receiver<Option<Arc<Played>>>,
+    /// What the MIDI controller mirrors. The controller changes it too (`controller.rs`).
+    pub place: watch::Receiver<Place>,
+    /// The choice for the session log (`session_log.rs`).
+    pub session_log: watch::Receiver<Arc<wire::SessionLog>>,
+}
+
 /// Starts the threads of this file and of `deck_songs.rs`. A thread that cannot start finds nothing.
 pub(crate) fn start(
     hashes: Arc<Hashes>,
-    songs: watch::Receiver<Arc<[show_file::Song]>>,
+    asked: Asked,
     facts: watch::Receiver<SongFacts>,
-    open: watch::Receiver<Option<u32>>,
-    offer: watch::Receiver<Option<Arc<Played>>>,
-    place: watch::Receiver<Place>,
     sources: Sources,
 ) -> Found {
     Found {
         load: hashes.load(),
-        deck_songs: deck_songs::watch(sources.virtualdj.clone(), songs.clone(), hashes),
-        songs,
+        deck_songs: deck_songs::watch(sources.virtualdj.clone(), asked.songs.clone(), hashes),
+        asked,
         facts,
-        open,
-        offer,
-        place,
         sources,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {

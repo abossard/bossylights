@@ -1,4 +1,4 @@
-//! @OUTPUT-WAIT and @LOAD-WHOLE-PRESS: the garage show, real RGBW DDP and both Load
+//! @OUTPUT-WAIT, @LOAD-WHOLE-PRESS and @EDIT-DELAY: the garage show, real RGBW DDP and both Load
 //! replies. Only the test moves the engine clock. The server reader has a separate virtual clock.
 
 mod common;
@@ -585,8 +585,8 @@ enum Behind {
     Api,
 }
 
-/// @LOAD-WHOLE-PRESS: Load counts a press from its arrival at the engine, so each wait
-/// before the admission is in the live wait and in the latency of the frame.
+/// @LOAD-WHOLE-PRESS and @EDIT-DELAY: Load counts a press and an edit from the arrival at the
+/// engine, so each wait before the admission is in the live wait and in the latency of the frame.
 #[tokio::test(start_paused = true)]
 async fn load_counts_a_press_from_its_arrival() {
     // The garage show with a song and a cue stack, which played when the engine ended.
@@ -630,6 +630,9 @@ async fn load_counts_a_press_from_its_arrival() {
         "target": {"Fixture": {"fixture": 1}}, "intensity": 0x8080
     }}));
     let start = sent(json!({"StartLook": {"look": 1}}));
+    let setting = sent(json!({"SetOtherEnd": {"other_end": "Stay"}}));
+    // The window had the press for 1 ms before it sent it. This is no part of the times of Load.
+    let timed = json!({"Pressed": {"ago": 1000, "request": channel(92)}});
     let mut counted = 0;
     // The hold and the cue stack are on the mover in universe 1: the strip keeps its red.
     // Play again is 2 presses for Load: the Grand Master and the start of the cue stack.
@@ -637,10 +640,17 @@ async fn load_counts_a_press_from_its_arrival() {
     // Playhead. A song with nothing in its show starts it too.
     for (case, waits, press, presses, red) in [
         ("behind another desk", Behind::Front, channel(91), 1, 91),
+        (
+            "an edit behind the edit of another desk",
+            Behind::Front,
+            setting,
+            1,
+            91,
+        ),
         ("a hold behind an edit", Behind::OwnEdit, hold, 1, 91),
         ("Play again", Behind::Api, json!({"PlayAgain": {}}), 2, 91),
         ("a start behind an edit", Behind::OwnEdit, start, 1, 91),
-        ("before the API reads it", Behind::Api, channel(92), 1, 92),
+        ("before the API reads it", Behind::Api, timed, 1, 92),
         (
             "open a song",
             Behind::Api,

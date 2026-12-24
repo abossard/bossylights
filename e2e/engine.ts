@@ -237,14 +237,15 @@ function endedDark(log: string, devices: string[]): boolean {
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
+ * In the folder `sessionLogs` the engine writes the file of each session log (`--session-logs`). `environment` has more variables of the computer for the engine.
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string> } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
+    env: { ...process.env, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
   const address = await waited("start", () => new Promise<string>((listening, failed) => {
@@ -275,6 +276,8 @@ export const test = base.extend<
     show: string;
     songData: string | undefined;
     engineRules: string | undefined;
+    sessionLogs: string | undefined;
+    environment: Record<string, string> | undefined;
     engine: string;
     openShow: (show: string) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
@@ -359,9 +362,13 @@ export const test = base.extend<
   songData: async ({}, use) => use(undefined),
   /** The own file of the rules of the view Engine. By default the engine has none. */
   engineRules: async ({}, use) => use(undefined),
+  /** The folder of the session logs. By default the engine has none. */
+  sessionLogs: async ({}, use) => use(undefined),
+  /** More variables of the computer for the engine. By default it has only those of the test run. */
+  environment: async ({}, use) => use(undefined),
   /** This test's engine. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules }, use) => {
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules });
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment });
     let running = await launch();
     const { address } = running;
     await use({

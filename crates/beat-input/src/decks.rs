@@ -13,13 +13,14 @@
 //! tick each change through a ring, so the tick takes no lock.
 
 use crate::track::Track;
-use engine_core::{BeatGrid, Follow, Followed, ReportPeriod};
+use engine_core::{BeatGrid, Follow, Followed, Heard, ReportPeriod};
 use measure::{Summary, Times};
 use os2l::{DeckReport, Report};
 use rtrb::Producer;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// The decks and the crossfader of VirtualDJ. A value that did not come is `None`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -227,7 +228,7 @@ struct Held {
     /// The audio hash of the open song.
     open: Option<[u8; 32]>,
     /// The way to the Playhead, and what it knows.
-    way: Option<Producer<Follow>>,
+    way: Option<Producer<Heard>>,
     sent: Follow,
     /// The error of the course of the followed deck at each song time that it reported.
     errors: Times,
@@ -236,7 +237,8 @@ struct Held {
 impl Held {
     /// The newest connection, `line`, told `mixer` and `timed`, the song times of its last
     /// reports, at the engine time `time` in nanoseconds. VirtualDJ has `count` decks, when it said
-    /// so: a deck above them is gone.
+    /// so: a deck above them is gone. Gives the report of the followed deck, when the deck ran
+    /// before it.
     fn take(
         &mut self,
         line: u64,
@@ -244,7 +246,7 @@ impl Held {
         mixer: &Mixer,
         timed: &[Option<f64>],
         time: i64,
-    ) {
+    ) -> Option<engine_core::Report> {
         let followed = self.sent.deck.map(|deck| deck.number);
         if self.heard.replace(line) != Some(line) {
             self.tracks.iter_mut().for_each(Track::reconnected);
@@ -255,17 +257,21 @@ impl Held {
         self.tracks
             .resize_with(self.tracks.len().max(mixer.decks.len()), Track::default);
         let told = (mixer.decks.iter()).zip(timed);
+        let mut report = None;
         for ((number, track), (deck, timed)) in (1..).zip(&mut self.tracks).zip(told) {
             let error = track.take(deck, *timed, time);
-            if let Some(error) = error.filter(|_| followed == Some(number)) {
-                self.errors.count(error);
+            if let Some(off) = error.filter(|_| followed == Some(number)) {
+                self.errors.count(off);
+                let at = Duration::from_nanos(u64::try_from(time).unwrap_or(0));
+                report = Some(engine_core::Report { at, off });
             }
         }
+        report
     }
 
-    /// Tells the Playhead what changed. While the way is full it knows less, and the next report
-    /// tells it.
-    fn tell(&mut self) {
+    /// Tells the Playhead what changed, with the `report` that changed it. While the way is full it
+    /// knows less, and the next report tells it.
+    fn tell(&mut self, report: Option<engine_core::Report>) {
         let playing = (1..).zip(&self.tracks).filter(|(_, track)| {
             let song = track.path().and_then(|path| self.songs.get(path));
             self.open.is_some() && song.copied().flatten() == self.open
@@ -277,7 +283,7 @@ impl Held {
         };
         if let Some(way) = &mut self.way
             && follow != self.sent
-            && way.push(follow).is_ok()
+            && way.push(Heard { follow, report }).is_ok()
         {
             self.sent = follow;
         }
@@ -323,7 +329,7 @@ impl VirtualDj {
     }
 
     /// The Playhead takes what this VirtualDJ says from `way` (`Engine::follows`).
-    pub fn lead(&self, way: Producer<Follow>) {
+    pub fn lead(&self, way: Producer<Heard>) {
         self.change(|held| held.way = Some(way));
     }
 
@@ -346,11 +352,11 @@ impl VirtualDj {
         self.held().errors.summary()
     }
 
-    /// Makes `change`, and tells the Playhead.
+    /// Makes `change`, which is no report, and tells the Playhead.
     fn change(&self, change: impl FnOnce(&mut Held)) {
         let mut held = self.held();
         change(&mut held);
-        held.tell();
+        held.tell(None);
     }
 
     /// VirtualDJ is connected, and has sent no deck.
@@ -380,13 +386,15 @@ impl Line {
     /// Shows the decks after the reports that came at the engine time `time` in nanoseconds.
     pub(crate) fn show(&self, reports: &mut Reports, time: i64) {
         let (mixer, timed) = (reports.mixer(), reports.timed());
-        self.virtualdj.change(|held| {
-            let newest = held.lines.keys().next_back();
-            if newest == Some(&self.number) {
-                held.take(self.number, reports.count, &mixer, &timed, time);
-            }
-            held.lines.insert(self.number, Arc::new(mixer));
-        });
+        let mut held = self.virtualdj.held();
+        let newest = held.lines.keys().next_back();
+        let report = if newest == Some(&self.number) {
+            held.take(self.number, reports.count, &mixer, &timed, time)
+        } else {
+            None
+        };
+        held.lines.insert(self.number, Arc::new(mixer));
+        held.tell(report);
     }
 }
 

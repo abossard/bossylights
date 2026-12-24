@@ -34,6 +34,32 @@ export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   return song && correctedSong(picture?.song_phases, song);
 };
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
+/** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
+export type SessionLog = Extract<Reply, { Picture: unknown }>["Picture"]["session_log"];
+export type LogChoice = SessionLog["choice"];
+/** Each choice with its term. */
+export const LOG_CHOICES: Record<LogChoice, string> = { Off: "Off", Metrics: "Metrics", Traces: "Metrics and traces" };
+/** Whether `text` is an IP address with its port: four numbers 0 to 255 and a port 1 to 65535. As in the engine, no number starts with a 0 that it does not need. */
+export const isIpAddress = (text: string): boolean => {
+  const numbers = /^(\d+)\.(\d+)\.(\d+)\.(\d+):(\d+)$/.exec(text)?.slice(1) ?? [];
+  const plain = numbers.every((number) => number === String(Number(number)));
+  const port = Number(numbers.pop() ?? 0);
+  return plain && port >= 1 && port <= 65535 && numbers.every((number) => Number(number) <= 255);
+};
+const HTTP = "http://";
+/** The text of the field Collector for an address, and the address in such a text. `undefined`: the text does not fit. */
+export const collectorText = (address: string | null | undefined): string => (address ? HTTP + address : "");
+export const collectorIn = (text: string): string | undefined => {
+  const address = text.trim().replace(/\/$/, "").replace(/^http:\/\/localhost:/, `${HTTP}127.0.0.1:`);
+  return address.startsWith(HTTP) && isIpAddress(address.slice(HTTP.length)) ? address.slice(HTTP.length) : undefined;
+};
+/** What the tab Session log says of the collector. */
+export function collectorSays({ choice, collector, answers }: SessionLog): string {
+  if (collector === null) return "none in this session";
+  if (choice === "Off") return "gets nothing at Off";
+  if (answers === null) return "no request yet";
+  return answers ? "answers" : "no answer";
+}
 
 /** The link to VirtualDJ: the time between two reports in ms, and the decks with the crossfader, `null` while VirtualDJ is not connected (VDJ-DECKS). */
 export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
@@ -132,6 +158,8 @@ export interface Picture {
   open_song: OpenSong;
   /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
   controller: Controller;
+  /** What the engine writes of this session, and its file. */
+  session_log: SessionLog;
   /** The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS). */
   virtualdj: VirtualDj;
   /** The attribute that the Programmer shows, and the selection. */
@@ -415,6 +443,10 @@ const isProgrammed = (programmer: unknown): boolean =>
 const isController = (controller: unknown): boolean =>
   isObject(controller) && (controller.name === null || typeof controller.name === "string") && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
 
+/** The tab Session log marks the choice and shows the file and the collector. */
+const isSessionLog = (log: unknown): boolean =>
+  isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean");
+
 /** The Timeline shows each cue of the show of a song at its time, with its note. */
 const isSongCues = (shows: unknown): boolean =>
   Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && typeof cue.note === "string"));
@@ -681,6 +713,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
+  session_log: isSessionLog,
   virtualdj: isVirtualDj,
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
@@ -725,6 +758,7 @@ const READERS: Record<Part, Place[]> = {
   songs: ["Song list", "Timeline"],
   open_song: ["Song list", "Timeline"],
   controller: [],
+  session_log: ["Engine"],
   virtualdj: ["Song list"],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
@@ -775,6 +809,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
+  session_log: { choice: "Off", file: null, collector: null, answers: null },
   virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,
   patch: [],

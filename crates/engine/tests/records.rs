@@ -1,18 +1,20 @@
 //! The records of the engine (`Engine::records`): a ring that nobody reads changes no frame. A
 //! full ring counts what it loses, and the tick then tells again what the reader does not know. A
-//! press, the cue stack that it starts and the channels that this cue stack takes are records, and
-//! so is the time of each part that plays: the cue stack, or the song and its Playhead.
+//! press, the cue stack that it starts or ends and the channels that this cue stack takes are
+//! records, and so is the time of each part that plays: the cue stack, or the song and its
+//! Playhead. A press also tells what it does and how long the window had it, and a report of the
+//! followed deck tells its error.
 
 #![deny(warnings)]
 #![cfg(feature = "test-support")]
 
 mod mock;
 
-use engine::{Begun, Records, Sender};
-use engine_core::record::{Part, PartKind, Record, Sound, What};
+use engine::{Arrived, Begun, Records, Sender};
+use engine_core::record::{Act, Part, PartKind, Record, Sound, What, nanos};
 use engine_core::{
-    ChannelNumbers, Color, Command, PhaseCell, PhaseChange, PhaseLabel, PlayId, SourceTag, Target,
-    Text, Universes,
+    ChannelNumbers, Color, Command, EngineCommand, Follow, Heard, PhaseCell, PhaseChange,
+    PhaseLabel, PlayId, Report, SourceTag, Target, Text, Universes,
 };
 use looks::PhaseMap;
 use std::time::Duration;
@@ -154,9 +156,10 @@ fn play_song(sender: &mut Sender) {
 }
 
 #[test]
-fn a_press_and_the_cue_stack_that_it_starts_are_records_also_in_the_show_of_a_song() {
+fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show_of_a_song() {
     let (mut rig, mut sender) = mock::single_output(Universes::ONE);
     let mut records = rig.engine.records().expect("the first call gets the ring");
+    let mut deck = rig.engine.follows().expect("the first call gets the way");
     rig.step(&sender);
     take(&mut records);
     let mut presses = 0;
@@ -217,6 +220,30 @@ fn a_press_and_the_cue_stack_that_it_starts_are_records_also_in_the_show_of_a_so
         changed.dedup();
         changed
     };
+    let acts = |taken: &[Record]| -> Vec<Act> {
+        let acts = taken.iter().filter_map(|record| {
+            let What::Press { act, .. } = record.what else {
+                return None;
+            };
+            Some(act)
+        });
+        acts.collect()
+    };
+    // How long the window had a press before the engine got it: the record directly before the press.
+    let in_window = |taken: &[Record]| -> Vec<(u32, Option<PartKind>)> {
+        let pairs = taken.iter().zip(taken.iter().skip(1));
+        let held = pairs.filter_map(|(pressed, press)| {
+            let What::Pressed { ago } = pressed.what else {
+                return None;
+            };
+            let What::Press { from, .. } = press.what else {
+                panic!("{press:?} is after {pressed:?}");
+            };
+            assert_eq!((pressed.at, pressed.cause), (press.at, press.cause));
+            Some((ago, from))
+        });
+        held.collect()
+    };
     // Where the first channel, the red of the strip, went from and to.
     let red_went = |taken: &[Record]| -> Vec<(SourceTag, SourceTag)> {
         let went = taken.iter().filter_map(|record| {
@@ -258,6 +285,8 @@ fn a_press_and_the_cue_stack_that_it_starts_are_records_also_in_the_show_of_a_so
         assert_eq!(red_went(&taken), [(SourceTag::REST, tag)]);
         assert_eq!(took(&taken), parts);
         assert_eq!(changed(&taken), by_press, "what the presses change");
+        assert_eq!(in_window(&taken), [], "no window told its time");
+        let starts = acts(&taken);
         entries.push(sound.entry);
 
         // Nothing changes: only the work is a record.
@@ -276,14 +305,45 @@ fn a_press_and_the_cue_stack_that_it_starts_are_records_also_in_the_show_of_a_so
             (Command::StopLook { play }, vec![])
         });
         let sent = sender.sent();
-        sender.send(ends).unwrap();
+        let ago = Duration::from_micros(1500);
+        let arrived = Arrived {
+            at: Duration::ZERO,
+            from: Some(PartKind::Window),
+            ago: Some(ago),
+        };
+        sender.arrived(arrived, |sender| sender.send(ends)).unwrap();
         let (red, taken) = wake(&sender, sent);
         assert_eq!((red, took(&taken)), (0, parts));
         assert_eq!(plays(&taken), [(sound, false)]);
         assert_eq!(red_went(&taken), [(tag, SourceTag::REST)]);
-        if in_song {
-            assert_eq!(changed(&taken), [song], "what the correction changes");
+        let ended = if in_song { song } else { Part::cue_stack(1) };
+        assert_eq!(changed(&taken), [ended], "what the press ends");
+        assert_eq!(in_window(&taken), [(nanos(ago), Some(PartKind::Window))]);
+        if let Some(play) = play {
+            let stop = Act::of(&EngineCommand::Release { play }).expect("a stop is a press");
+            assert_eq!(acts(&taken), [stop], "what the press does");
+            assert!(!starts.contains(&stop), "{starts:?} start it");
         }
     }
     assert_ne!(entries[0], entries[1], "a source of its own in the song");
+
+    // Only a report of the followed deck is a record, and not each change of VirtualDJ. It has the
+    // Playhead error in whole µs, because a jump of the deck can be longer than the 4.29 s of `nanos`.
+    let at = Duration::from_millis(1);
+    let off = Duration::from_micros(15_000_700);
+    for report in [None, Some(Report { at, off })] {
+        let follow = Follow::default();
+        deck.push(Heard { follow, report }).unwrap();
+        let (_, taken) = wake(&sender, sender.sent());
+        let frame = taken.last().expect("a wake writes records").at;
+        let reports = taken.iter().filter_map(|record| {
+            let What::Report { read, off } = record.what else {
+                return None;
+            };
+            assert_eq!(record.at + u64::from(read), frame, "the engine read it");
+            Some((record.at, u128::from(off)))
+        });
+        let told = report.map(|Report { at, off }| (u64::from(nanos(at)), off.as_micros()));
+        assert_eq!(reports.collect::<Vec<_>>(), Vec::from_iter(told));
+    }
 }

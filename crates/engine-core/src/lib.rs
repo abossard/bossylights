@@ -97,7 +97,7 @@ pub use playback::{
     LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
     rows_after_back, rows_after_go,
 };
-pub use playhead::{Course, Follow, Followed, Playhead, Transport};
+pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 

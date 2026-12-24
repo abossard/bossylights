@@ -3,18 +3,11 @@
 //! The reader joins those facts without asking the tick for a picture or a wake.
 
 use crate::lane::{BOXES, Prefix};
-use crate::{Clock, EngineCommand, MAX_OUTPUTS, Output, QUEUE};
+use crate::{Clock, MAX_OUTPUTS, Output, QUEUE};
 use engine_core::health::{OutputGap, OutputWait};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, PoisonError, Weak};
 use std::time::Duration;
-
-pub(crate) fn is_press(command: &EngineCommand) -> bool {
-    !matches!(
-        command,
-        EngineCommand::Attach { .. } | EngineCommand::RemoveOutput { .. }
-    )
-}
 
 fn nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)

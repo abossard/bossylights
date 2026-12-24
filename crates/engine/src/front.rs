@@ -5,7 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::record::PartKind;
+use engine_core::record::{Act, PartKind};
 use engine_core::{
     ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, LEVELS,
     LONG_PRESS, Member, NameChange, PageSize, PatchCommand, RawChange, RecordOption, StoredLayout,
@@ -143,6 +143,18 @@ pub struct Arrived {
     pub at: Duration,
     /// `None` for a command that the engine gives itself.
     pub from: Option<PartKind>,
+    /// The time from the press in the window to `at`, when the window told it.
+    pub ago: Option<Duration>,
+}
+
+/// The arrival of a command that is queued at `at`: the one of its press, or `at` itself for a
+/// command that no press gave.
+fn arrival_of(press: Option<Arrived>, at: Duration) -> Arrived {
+    press.unwrap_or(Arrived {
+        at,
+        from: None,
+        ago: None,
+    })
 }
 
 /// A command, when it was sent, when its press arrived at the engine, and what it brings.
@@ -3351,7 +3363,7 @@ impl Sender {
             self.check_plan_bytes(bytes)?;
         }
         let at = self.clock.now();
-        let arrived = self.arrival.unwrap_or(Arrived { at, from: None });
+        let arrived = arrival_of(self.arrival, at);
         let chunk = self
             .commands
             .write_chunk_uninit(places + changed.len(), &self.shared.life)?;
@@ -3483,7 +3495,7 @@ impl Sender {
         let chunk = (self.commands).write_chunk_uninit(places, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
         let at = self.clock.now();
-        let arrived = self.arrival.unwrap_or(Arrived { at, from: None });
+        let arrived = arrival_of(self.arrival, at);
         self.shared.waits.admitted(places, arrived.at);
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
         let commands = raw.iter().copied().map(raw_command).chain([grabs]);
@@ -3913,7 +3925,7 @@ impl Sender {
             return Err(reason);
         }
         let at = self.clock.now();
-        let arrived = self.arrival.unwrap_or(Arrived { at, from: None });
+        let arrived = arrival_of(self.arrival, at);
         let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
             Ok(chunk) => chunk,
             Err(reason) => {
@@ -3921,7 +3933,7 @@ impl Sender {
                 return Err(reason);
             }
         };
-        if output_wait::is_press(&command) {
+        if Act::of(&command).is_some() {
             self.shared.waits.admitted(1, arrived.at);
         }
         chunk.fill_from_iter(std::iter::once(Sent {
@@ -3964,7 +3976,7 @@ impl Sender {
             return Self::refuse_chunk(commands, reason);
         }
         let at = self.clock.now();
-        let arrived = self.arrival.unwrap_or(Arrived { at, from: None });
+        let arrived = arrival_of(self.arrival, at);
         let chunk = match self.commands.write_chunk_uninit(places, &self.shared.life) {
             Ok(chunk) => chunk,
             Err(reason) => return Self::refuse_chunk(commands, reason),
@@ -3977,7 +3989,7 @@ impl Sender {
         self.shared.waits.admitted(
             commands
                 .iter()
-                .filter(|(command, _)| output_wait::is_press(command))
+                .filter(|(command, _)| Act::of(command).is_some())
                 .count()
                 + usize::from(sets.is_some()),
             arrived.at,

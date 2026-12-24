@@ -7,7 +7,9 @@ use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
-use engine_core::record::{News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number};
+use engine_core::record::{
+    Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
+};
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field,
     FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress,
@@ -185,7 +187,8 @@ fn run_fx<'a>(
 }
 
 /// What the press `command` changes: a cue stack, the show of the open song or the programmer.
-/// `None` for another press, for example on the Master.
+/// `None` for another press, for example on the Master. `state` is the one before the press, which
+/// has each play that the press ends.
 fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
     let of = |play: PlayId| {
         let now = state.play_at(play.slot());
@@ -193,9 +196,9 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
     };
     match *command {
         // The show of the open song starts with the look 0 ([`Play::song`]).
-        EngineCommand::Start { look: 0, .. } | EngineCommand::Transport(_) => {
-            Some(Part::only(PartKind::Song))
-        }
+        EngineCommand::Start { look: 0, .. }
+        | EngineCommand::FollowPlayhead { .. }
+        | EngineCommand::Transport(_) => Some(Part::only(PartKind::Song)),
         EngineCommand::Start { look, .. } | EngineCommand::Priority { look, .. } => {
             Some(Part::cue_stack(look))
         }
@@ -217,8 +220,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Release { play }
         | EngineCommand::StopOnLaunch { launch: play, .. }
         | EngineCommand::ShowCues { play, .. }
-        | EngineCommand::CountOnBeat { play }
-        | EngineCommand::FollowPlayhead { play } => of(play),
+        | EngineCommand::CountOnBeat { play } => of(play),
         EngineCommand::Tick { .. }
         | EngineCommand::Handed { .. }
         | EngineCommand::Sent { .. }
@@ -252,7 +254,7 @@ pub(crate) struct Ticker {
     /// What the decoder of the link did with each read ([`crate::Beats::read_load`]).
     reads: rtrb::Consumer<Decoded>,
     /// What VirtualDJ says about the open song ([`crate::Engine::follows`]).
-    follows: rtrb::Consumer<Follow>,
+    follows: rtrb::Consumer<Heard>,
     retired: rtrb::Producer<Retired>,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
@@ -335,7 +337,7 @@ pub(crate) struct TickerStart {
     pub commands: rtrb::Consumer<Sent>,
     pub beats: rtrb::Consumer<SourceBeat>,
     pub reads: rtrb::Consumer<Decoded>,
-    pub follows: rtrb::Consumer<Follow>,
+    pub follows: rtrb::Consumer<Heard>,
     pub retired: rtrb::Producer<Retired>,
     pub hand: Hand,
     pub clock: Clock,
@@ -648,7 +650,7 @@ impl Carried {
     /// A command sent at `at` was applied. Its press arrived at the engine at `arrived`.
     fn applied(&mut self, command: &EngineCommand, at: Duration, arrived: Duration) {
         self.commands.push(at);
-        if output_wait::is_press(command) {
+        if Act::of(command).is_some() {
             self.presses.push(arrived);
         }
     }
@@ -826,6 +828,7 @@ impl Ticker {
                 };
                 // in time order: what the grid reached before it was sent comes first
                 self.settle(sent.at);
+                let play = changed_by(&sent.command, &self.state);
                 let rerouted = match (sent.command, &sent.brings) {
                     (EngineCommand::Attach { output, .. }, Brings::Reroute(_, _)) => Some(output),
                     _ => None,
@@ -875,15 +878,23 @@ impl Ticker {
                         .and_then(Option::as_ref)
                         .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
                 }
-                let play = changed_by(&sent.command, &self.state);
                 self.carried
                     .applied(&sent.command, sent.at, sent.arrived.at);
                 self.applied_one();
-                if output_wait::is_press(&sent.command) {
-                    let Arrived { at, from } = sent.arrived;
-                    let read = nanos(sent.at.saturating_sub(at));
+                if let Some(act) = Act::of(&sent.command) {
+                    let Arrived { at, from, ago } = sent.arrived;
                     let cause = number(self.carried.presses.total);
-                    let press = What::Press { read, from, play };
+                    if let Some(ago) = ago.map(nanos) {
+                        self.records
+                            .write(Record::new(at, cause, What::Pressed { ago }));
+                    }
+                    let read = nanos(sent.at.saturating_sub(at));
+                    let press = What::Press {
+                        act,
+                        read,
+                        from,
+                        play,
+                    };
                     self.records.write(Record::new(at, cause, press));
                 }
                 #[cfg(feature = "test-support")]
@@ -918,10 +929,18 @@ impl Ticker {
             }
             // The deck applies after the commands, so that a song that opens is open.
             for _ in 0..followed {
-                let Ok(follow) = self.follows.pop() else {
+                let Ok(heard) = self.follows.pop() else {
                     break;
                 };
-                self.state.hear(follow);
+                self.state.hear(heard.follow);
+                if let Some(report) = heard.report {
+                    let cause = number(self.carried.presses.total);
+                    let used = What::Report {
+                        read: nanos(now.saturating_sub(report.at)),
+                        off: u32::try_from(report.off.as_micros()).unwrap_or(u32::MAX),
+                    };
+                    self.records.write(Record::new(report.at, cause, used));
+                }
             }
             self.settle(now);
             if let Some(work) = self.frame() {

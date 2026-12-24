@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | "Load" | { "Engine": { 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -17,7 +17,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -469,6 +469,22 @@ page: number,
  * What the next control that fits gets with Learn. `None` while Learn waits for none.
  */
 learn: MappingAction | null, }, 
+/**
+ * The choice for the session log, and its file (SESSION-LOG).
+ */
+session_log: { choice: "Off" | "Metrics" | "Traces", 
+/**
+ * The path of the file of this session. `None` before the first choice that is not `Off`.
+ */
+file: string | null, 
+/**
+ * The collector, also at `Off`: then it gets nothing.
+ */
+collector: string | null, 
+/**
+ * Whether the collector took the last request. `None` while there was none.
+ */
+answers: boolean | null, }, 
 /**
  * The attribute that shows and the selection.
  */
@@ -1020,6 +1036,23 @@ page: number,
  * What the next control that fits gets with Learn. `None` while Learn waits for none.
  */
 learn: MappingAction | null, } | null, 
+/**
+ * The choice for the session log, and its file, when they changed since the last message,
+ * else `None`.
+ */
+session_log: { choice: "Off" | "Metrics" | "Traces", 
+/**
+ * The path of the file of this session. `None` before the first choice that is not `Off`.
+ */
+file: string | null, 
+/**
+ * The collector, also at `Off`: then it gets nothing.
+ */
+collector: string | null, 
+/**
+ * Whether the collector took the last request. `None` while there was none.
+ */
+answers: boolean | null, } | null, 
 /**
  * The attribute that shows and the selection when they changed since the last message,
  * else `None`.
@@ -1887,4 +1920,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 76;
+export const API_VERSION = 77;

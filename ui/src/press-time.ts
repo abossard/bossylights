@@ -1,0 +1,26 @@
+// The time of a press in this window (SESSION-LOG). An action: it listens to each input of the operator.
+
+/** The inputs that can send a command. */
+const INPUTS = ["pointerdown", "pointermove", "pointerup", "click", "dblclick", "wheel", "keydown", "keyup", "input", "change", "drop"] as const;
+
+/**
+ * Listens from now on. The function that it gives says how long ago the browser got the input that the page works on now, in whole µs.
+ * It says `undefined` when the page works on no input of the operator, for example on a message of the engine.
+ */
+export function watchPresses(): () => number | undefined {
+  let pressed: number | undefined;
+  for (const name of INPUTS) {
+    addEventListener(
+      name,
+      (event) => {
+        // A press that the page itself makes belongs to the input before it.
+        if (!event.isTrusted) return;
+        // After each listener and each promise of this input. One timer is enough: it does not run in the middle of an input.
+        if (pressed === undefined) setTimeout(() => (pressed = undefined));
+        pressed = event.timeStamp;
+      },
+      { capture: true, passive: true },
+    );
+  }
+  return () => (pressed === undefined ? undefined : Math.max(0, Math.round((performance.now() - pressed) * 1000)));
+}

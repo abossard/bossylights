@@ -38,7 +38,7 @@
 )]
 
 use engine_core::{
-    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, Follow, GrabId, HeldPress,
+    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, Heard, HeldPress,
     Levels, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
     OutputNumber, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
     ProjectOutput, Property, Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span,
@@ -189,7 +189,7 @@ pub struct Engine {
     /// Until [`Engine::beats`] takes it.
     beats: Option<Beats>,
     /// Until [`Engine::follows`] takes it.
-    follows: Option<rtrb::Producer<Follow>>,
+    follows: Option<rtrb::Producer<Heard>>,
     /// Until [`Engine::records`] takes it.
     records: Option<Records>,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
@@ -438,7 +438,7 @@ impl Engine {
 
     /// The way of what VirtualDJ says about the open song to the Playhead (SONG-FOLLOW): the tick
     /// takes it as it takes a beat. The first call takes the way, a later call gets `None`.
-    pub fn follows(&mut self) -> Option<rtrb::Producer<Follow>> {
+    pub fn follows(&mut self) -> Option<rtrb::Producer<Heard>> {
         self.follows.take()
     }
 

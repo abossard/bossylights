@@ -28,7 +28,7 @@ import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
 import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, ViewHead, type Desk } from "./kit/index";
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
-import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
+import { adapterName, freeOutput, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
 import "./frame.css";
 import "./style.css";
 import "./timeline.css";
@@ -139,13 +139,8 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
 
 const IP_EXAMPLE = "for example 192.168.1.50:4048";
 
-/** Why a text is not the IP address of a DDP output: four numbers 0 to 255 and a port 1 to 65535. */
-function ipAddressFault(text: string): string | undefined {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(text.trim());
-  const numbers = parts?.slice(1).map(Number) ?? [];
-  const port = numbers.pop() ?? 0;
-  return parts && numbers.every((n) => n <= 255) && port >= 1 && port <= 65535 ? undefined : `Type the IP address, ${IP_EXAMPLE}`;
-}
+/** Why a text is not the IP address of a DDP output. */
+const ipAddressFault = (text: string): string | undefined => (isIpAddress(text.trim()) ? undefined : `Type the IP address, ${IP_EXAMPLE}`);
 
 /** Why a text is not a number of universes: a whole number from 1. */
 const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number of universes from 1");

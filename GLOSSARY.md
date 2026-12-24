@@ -42,6 +42,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channels | The attribute with one fader for each channel of the selected fixture. A channel value goes to each selected fixture of the same fixture type, and it has priority over each other value. | Simple Desk |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Close Play again | The button beside Play again that takes it away and starts nothing. | none |
+| Collector | In the tab Session log, the address of a program that uses OpenTelemetry, for example `http://127.0.0.1:4318`. You type it as http:// with an IP address and a port. While the choice is Metrics or Metrics and traces, the program gets the load, and with the traces also the way of each press. With no collector, nothing goes over the network. "answers" means that it took the last request, and "no answer" that it did not. Each session starts with no collector. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
@@ -135,6 +136,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
+| Metrics | In the tab Session log, the choice that writes the load of each part to the file: when you select it, each 10 s, and when you select another one. | none |
+| Metrics and traces | In the tab Session log, the choice that writes the load and the way of each press: what it does, its input, its engine frame and its first frame at each output. Each MIDI message is in the file too. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | MIDI profile | The file that describes a MIDI controller: its controls with their places, its colours, its default functions, and what a press and each LED do. | Input profile |
 | Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. | Mode |
@@ -232,6 +235,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Search | The field of the Fixture selection that finds a fixture, a group or a palette by its name. | none |
 | Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
 | Selected channels | The channels that Value, Full, Zero and Release channels change, and that a fader of a selected channel moves. A press on the number of a channel selects it, and the field Channels takes a list, for example 1 to 4, 7. | none |
+| Session log | In the view Engine, the tab where you select what the engine writes of this session: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The tab shows the file and the Collector. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. | none |
 | Shape | The list of an FX with the path of its movement: Circle, Eight, Line, Line 2, Diamond, Square, Square choppy, Square true or Leaf. Square true jumps from corner to corner, and Square choppy also stops at the middle of each side. One colour gives a colour and no movement. | Algorithm |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |

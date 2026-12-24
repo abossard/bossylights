@@ -141,7 +141,7 @@ mod engine_src {
 use cutover::{Effect as CutoverEffect, Event as CutoverEvent, State as CutoverState};
 use engine_core::{
     ADDRESSES, Adapter, Button, ChannelLevel, ChannelNumbers, Channels, Color, Command, Decoded,
-    End, EngineCommand, Follow, GROUP_MASTERS, GrabId, HeldPress, Levels, LightRun, Lights,
+    End, EngineCommand, GROUP_MASTERS, GrabId, Heard, HeldPress, Levels, LightRun, Lights,
     LookCommand, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
     OutputNumber, PLAYS, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
     ProjectEffect, ProjectEvent, ProjectOutput, Property, Rate, Refusal, Repeat, Run, RunNumbers,

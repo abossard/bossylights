@@ -1378,8 +1378,9 @@
   color: var(--mute);
 }
 
-.engine-node[data-idle] b,
-.engine-graph[data-focus] .engine-node:not([data-role]) b {
+/* The roles below are after this rule, so a filled part has its own text colour, also when it does not run. */
+.engine-node[data-idle],
+.engine-graph[data-focus] .engine-node:not([data-role]) {
   color: var(--mute);
 }
 

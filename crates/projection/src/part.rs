@@ -114,6 +114,11 @@ impl PartState {
         self.state = Condition::Absent;
     }
 
+    /// Whether it is there now, also while it is lost.
+    pub(crate) fn is_there(&self) -> bool {
+        self.state != Condition::Absent
+    }
+
     /// Whether it was connected at the end of the last reading.
     pub(crate) fn connected(&self) -> bool {
         self.settled == Condition::Ok

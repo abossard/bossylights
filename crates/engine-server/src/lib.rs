@@ -7,7 +7,7 @@
 //! | an edit prepared on a base another change replaced is prepared again | `PREPARES` |
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
 //! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
-//! | Load counts a press from the arrival of its bytes at the engine, and an edit from its admission | `arrival`, `Api::pressing` |
+//! | Load counts a press and an edit from the arrival of its bytes at the engine | `arrival`, `Api::pressing`, `edit` |
 //! | at most 64 connections are open; the last place is kept for an app window | `PLACES`, `place`, `Place` |
 //! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
 //! | at a `Stop`, each WebSocket reply has its own 1 s wait, and close gets one try | `end`, `drain` |
@@ -36,6 +36,7 @@
 
 mod arrival;
 mod clock;
+mod collector;
 mod controller;
 mod copies;
 mod deck_songs;
@@ -50,6 +51,7 @@ mod played;
 mod programmer;
 mod report_line;
 mod rules_file;
+mod session_log;
 pub mod show;
 mod song_facts;
 mod song_show;
@@ -116,8 +118,8 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
-    LinkLoad, Load, OpenSong, OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
-    SongCues, SongPhases, SongStack,
+    LinkLoad, Load, LogSetting, OpenSong, OutputLoad, PhaseStacks, Reply, Request, SaveFailure,
+    ScopeStacks, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -166,6 +168,7 @@ pub async fn serve_on(
         copies: None,
         fx_scripts: FxFolders::default(),
         engine_rules: None,
+        session_logs: None,
     };
     let sources = Sources::default();
     serve_with(listener, engine, sender, clock, sources, files, None).await
@@ -203,6 +206,8 @@ pub struct Files {
     /// The own file of the rules of the view Engine. `None`: the desk has the default rules and
     /// writes none.
     pub engine_rules: Option<PathBuf>,
+    /// The folder of the session logs (`session_log.rs`). `None`: the engine writes none.
+    pub session_logs: Option<PathBuf>,
 }
 
 /// [`serve_on`], with the `sources` of the beats, with the folders of the song
@@ -254,6 +259,7 @@ pub async fn serve_waiting(
         copies: None,
         fx_scripts: FxFolders::default(),
         engine_rules: None,
+        session_logs: None,
     };
     let sources = Sources::default();
     run(
@@ -295,6 +301,7 @@ where
         copies,
         fx_scripts,
         engine_rules,
+        session_logs,
     } = files;
     let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
@@ -333,15 +340,19 @@ where
     }
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
+    let session_log = watch::channel(Arc::default()).0;
     let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
     let (facts, shown_facts) = watch::channel(SongFacts::default());
     let found = found::start(
         Arc::clone(&hashes),
-        songs.watch(),
+        found::Asked {
+            songs: songs.watch(),
+            open: songs.watch_open(),
+            offer: offer.watch(),
+            place: place.subscribe(),
+            session_log: session_log.subscribe(),
+        },
         shown_facts,
-        songs.watch_open(),
-        offer.watch(),
-        place.subscribe(),
         sources.clone(),
     );
     let deck_songs = found.deck_songs.clone();
@@ -415,6 +426,7 @@ where
         song_data,
         offer,
         place,
+        session_log,
         engine_view: questions,
         readings: engine.readings(),
         trace,
@@ -436,6 +448,7 @@ where
         asked,
         again,
         engine_rules,
+        session_logs,
     ));
     let (finish_reader, finished) = oneshot::channel();
     let reader = tokio::spawn(read(
@@ -573,6 +586,8 @@ struct Api {
     offer: played::Offer,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
+    /// The choice for the session log. The log owns it (`session_log.rs`).
+    session_log: watch::Sender<Arc<wire::SessionLog>>,
     /// What the connections tell the view Engine.
     engine_view: mpsc::UnboundedSender<engine_view::Said>,
     /// What each open device read about itself, for what follows the handoff of an output.
@@ -799,6 +814,8 @@ struct Finds {
     offer: Option<Arc<played::Played>>,
     /// What the MIDI controller mirrors.
     place: controller::Place,
+    /// The choice for the session log, and its file.
+    session_log: Arc<wire::SessionLog>,
     /// The audio inputs that the engine finds, and the state of the selected one.
     input: InputView,
     /// The decks of VirtualDJ. `None` while it is not connected.
@@ -814,11 +831,12 @@ impl Finds {
             adapters: *found.adapters.borrow(),
             ddp: Arc::clone(&found.ddp.borrow()),
             load: *found.load.borrow(),
-            songs: SongList(Arc::clone(&found.songs.borrow())),
+            songs: SongList(Arc::clone(&found.asked.songs.borrow())),
             facts: found.facts.borrow().clone(),
-            open: *found.open.borrow(),
-            offer: found.offer.borrow().clone(),
-            place: found.place.borrow().clone(),
+            open: *found.asked.open.borrow(),
+            offer: found.asked.offer.borrow().clone(),
+            place: found.asked.place.borrow().clone(),
+            session_log: Arc::clone(&found.asked.session_log.borrow()),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
@@ -1567,6 +1585,7 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                     let arrived = Arrived {
                         at: arrival.last(&api.waits),
                         from: Some(PartKind::Window),
+                        ago: None,
                     };
                     // only a full connection parses the text twice
                     let heard = if waiting.full() && stops(&text) { Heard::Stop } else { Heard::Text };
@@ -1746,6 +1765,7 @@ enum Job {
     /// What is not as usual in the engine.
     Engine(Question),
     EngineRules(Option<String>),
+    SessionLog(LogSetting),
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// The song at this place of the Song list opens.
@@ -1775,6 +1795,7 @@ impl Job {
             | Self::FxScripts
             | Self::Engine(_)
             | Self::EngineRules(_)
+            | Self::SessionLog(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::PlaySong
@@ -1817,9 +1838,19 @@ fn too_many_waiting() -> Slot {
     refused(Refusal::TooManyWaiting { most: SLOTS })
 }
 
+/// The request in `text`, and the time from its press in the window until the window sent it.
+fn request_in(text: &str) -> serde_json::Result<(Request, Option<Duration>)> {
+    let request = serde_json::from_str(text)?;
+    Ok(if let Request::Pressed { ago, request } = request {
+        (*request, Some(Duration::from_micros(ago.into())))
+    } else {
+        (request, None)
+    })
+}
+
 /// Whether `text` is the request `Stop`.
 fn stops(text: &str) -> bool {
-    matches!(serde_json::from_str::<Request>(text), Ok(Request::Stop))
+    matches!(request_in(text), Ok((Request::Stop, _)))
 }
 
 /// The slot of one request of a connection. A press is admitted here, at once, unless a
@@ -1839,9 +1870,10 @@ async fn take(
     if api.tick_failed() {
         return Slot::ready(None);
     }
-    let Ok(request) = serde_json::from_str::<Request>(text) else {
+    let Ok((request, ago)) = request_in(text) else {
         return refused(Refusal::NotACommand);
     };
+    let arrived = Arrived { ago, ..arrived };
     // Clients without a view ID use the last subscription picture, or the one at receipt.
     // Never resolve this on the worker: Open can finish between receipt and admission.
     let view = |id: Option<u32>| {
@@ -1870,6 +1902,7 @@ async fn take(
             show_id,
             step,
         } => enqueue(Job::Send(command, step), show_id),
+        Request::Pressed { .. } => refused(Refusal::NotACommand),
         Request::RetrySave => enqueue(Job::Save(Ok(show::Destination::Current)), None),
         Request::SaveShowAs { path, show_id } => enqueue(
             Job::Save(show::file_path(path).map(show::Destination::SaveAs)),
@@ -1909,6 +1942,7 @@ async fn take(
         Request::FxScripts => enqueue(Job::FxScripts, None),
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
+        Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
             Slot::ready(json(&Reply::Accepted))
@@ -2011,7 +2045,10 @@ fn worker(
                                 Box::pin(engine_view(Arc::clone(&api), question))
                             }
                             Job::EngineRules(text) => {
-                                Box::pin(engine_rules(Arc::clone(&api), text))
+                                said(async move { did(engine_view::write(&api, text).await) })
+                            }
+                            Job::SessionLog(setting) => {
+                                said(async move { did(engine_view::choose(&api, setting).await) })
                             }
                             Job::AddFolder(path) => {
                                 said(add_folder(Arc::clone(&api), path, show_id))
@@ -2108,12 +2145,9 @@ async fn engine_view(api: Arc<Api>, question: Question) -> Option<String> {
     }
 }
 
-async fn engine_rules(api: Arc<Api>, text: Option<String>) -> Option<String> {
-    if engine_view::write(&api, text).await {
-        json(&Reply::Accepted)
-    } else {
-        json(&Reply::Failed)
-    }
+/// The reply to a request for a file of the engine: whether the engine did it.
+fn did(done: bool) -> Reply<'static> {
+    if done { Reply::Accepted } else { Reply::Failed }
 }
 
 /// The reply to `FxScripts`: the folders are read and each script loads on the blocking pool
@@ -2743,7 +2777,16 @@ async fn begin(
     let mut credit = None;
     let begun = if is_edit(&command) {
         let shelf = Arc::clone(&api.shelf.borrow());
-        edit(api, (command, step), &shelf, &mut credit, hand, show_id).await
+        edit(
+            api,
+            (command, step),
+            &shelf,
+            &mut credit,
+            hand,
+            show_id,
+            arrived,
+        )
+        .await
     } else {
         let pressed = press(api, command, hand, show_id, arrived).await;
         pressed.map_or(Edited::Stopped, |pressed| {
@@ -2875,7 +2918,7 @@ fn failed(api: &Api, work: &str) -> Reply<'static> {
 }
 
 /// Prepares the edit `command` on the blocking pool and admits it, again while another
-/// change replaced its base, [`PREPARES`] times at most.
+/// change replaced its base, [`PREPARES`] times at most. Load counts it from `arrived`.
 async fn edit(
     api: &Api,
     (command, step): (Command, Option<u32>),
@@ -2883,6 +2926,7 @@ async fn edit(
     opening_credit: &mut Option<OwnedSemaphorePermit>,
     hand: Hand,
     show_id: u32,
+    arrived: Arrived,
 ) -> Edited {
     let mut begun = Edited::Refused(Refusal::Stale);
     // the patch that the edit changed
@@ -2944,7 +2988,7 @@ async fn edit(
                 let mut credit = Some(credit);
                 let admitted = api
                     .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
-                        api.begun(sender.admit_as(hand, prepared))
+                        sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
                     })
                     .await;
                 if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
@@ -3343,6 +3387,7 @@ fn picture(
         songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         controller: now.finds.place.shown(),
+        session_log: &now.finds.session_log,
         programmer: now.finds.place.programmer().shown(),
         show,
         show_id: now.show_id,
@@ -3504,6 +3549,8 @@ fn changed(
         open_song,
         controller: (last.finds.place.shown() != now.finds.place.shown())
             .then(|| now.finds.place.shown()),
+        session_log: (last.finds.session_log != now.finds.session_log)
+            .then_some(&*now.finds.session_log),
         programmer: (last.finds.place.programmer() != now.finds.place.programmer())
             .then(|| now.finds.place.programmer().shown()),
         show,

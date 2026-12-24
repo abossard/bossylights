@@ -5,7 +5,7 @@ import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from "nod
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
 import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -358,7 +358,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   }
 });
 
-test("the engine the shell starts reads the fixtures and the FX scripts shipped with the app and the MIDI profiles and the FX scripts of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI", "@HUE-SCRIPTS-RUN", "@ENGINE-VIEW", "@ENGINE-PROJECTION"] }, async () => {
+test("the engine the shell starts reads the fixtures and the FX scripts shipped with the app and the MIDI profiles and the FX scripts of the data folder, writes the session log there, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI", "@HUE-SCRIPTS-RUN", "@ENGINE-VIEW", "@ENGINE-PROJECTION", "@SESSION-LOG"] }, async () => {
   const udp = createSocket("udp4");
   udp.on("message", packet);
   let bytes: number[] = [];
@@ -408,6 +408,9 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own) } });
     const projection = await fetch(`http://${ADDRESS}/engine/projection`);
     expect(await projection.json(), "the app gives the engine the own file of rules").toMatchObject({ errors: [{ line: 1 }] });
+    // The operator selects Metrics for this session: the file of its log is in the data folder.
+    expect(await request(ADDRESS, { SessionLog: { Choice: "Metrics" } })).toBe("Accepted");
+    expect(await readdir(join(data, "session-logs")), "the app gives the engine a folder for the session logs").toEqual([expect.stringMatching(/^[0-9a-f]{16}\.jsonl$/)]);
     // No show-location yet: the engine keeps Show.bossylights beside it (docs/history/process/plans/398-slice-3.md, row B1).
     expect((await query(ADDRESS)).show).toBe("Kept");
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };

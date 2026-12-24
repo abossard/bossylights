@@ -6,7 +6,10 @@
 //! and in the answer, the group of the rules, what the engine measures there, and whether the
 //! show needs it.
 
-use crate::{ADDRESSES, CHANNELS, MAX_OUTPUTS, Outcome, Output, OutputNumber, SourceTag, Status};
+use crate::{
+    ADDRESSES, CHANNELS, EngineCommand, MAX_OUTPUTS, Outcome, Output, OutputNumber, SourceTag,
+    Status, Transport,
+};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -60,14 +63,22 @@ pub enum What {
     /// beat of the tempo, above 0 when it came late.
     Beat { off: i32 },
     /// A press, at the time when it arrived at the engine, and the time until the engine took it.
-    /// The next engine frame has it. `from` is the input that gave it, and `play` the cue stack or
-    /// the programmer that it changes. `None` for a press that has no such part, for example the
-    /// Master.
+    /// The next engine frame has it. `act` is what it does, `from` the input that gave it, and
+    /// `play` the cue stack or the programmer that it changes or ends. `None` for a press that has
+    /// no such part, for example the Master.
     Press {
+        act: Act,
         read: u32,
         from: Option<PartKind>,
         play: Option<Part>,
     },
+    /// The time from the press in the window to its arrival at the engine, for the press in the
+    /// next record. Only when the window told it.
+    Pressed { ago: u32 },
+    /// A report of the deck that has the open song, at the time when it came, and the time until
+    /// the engine frame that uses it. `off` is how far the course of the deck was from it, in whole
+    /// µs: a jump of the deck can be longer than the 4.29 s of [`nanos`].
+    Report { read: u32, off: u32 },
     /// A part changed its state.
     State { part: Part, state: Condition },
     /// A cue stack starts or ends to give values.
@@ -89,6 +100,134 @@ pub enum What {
 }
 
 const _: () = assert!(CHANNELS <= u16::MAX as usize, "a record names each channel");
+
+/// What a press does, for a reader that knows no command. The presses that the front sends with
+/// the start of a play do the same as the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Start,
+    Stop,
+    HeldPress,
+    Go,
+    Back,
+    Fader,
+    CueStack,
+    PriorityLevel,
+    Priority,
+    Programmer,
+    Channels,
+    ReleaseChannels,
+    ReleaseAll,
+    Blackout,
+    GrandMaster,
+    GroupMaster,
+    Lock,
+    RecordOption,
+    Patch,
+    OpenSong,
+    Play,
+    Pause,
+    Jump,
+    Perform,
+    Tap,
+    Tempo,
+    TempoSource,
+    BeatOffset,
+    StartOnAudio,
+    BpmRange,
+}
+
+impl Act {
+    /// `None` for a command that is no press: Load does not count a change of an output, and the
+    /// engine gives itself the time, its frames and the beats.
+    pub const fn of(command: &EngineCommand) -> Option<Self> {
+        Some(match command {
+            EngineCommand::Attach { .. }
+            | EngineCommand::RemoveOutput { .. }
+            | EngineCommand::Tick { .. }
+            | EngineCommand::Handed { .. }
+            | EngineCommand::Sent { .. }
+            | EngineCommand::Settle { .. }
+            | EngineCommand::Beat(_) => return None,
+            EngineCommand::Start { .. }
+            | EngineCommand::ShowCues { .. }
+            | EngineCommand::CountOnBeat { .. }
+            | EngineCommand::FollowPlayhead { .. } => Self::Start,
+            EngineCommand::Keep { .. }
+            | EngineCommand::FadeOut { .. }
+            | EngineCommand::Release { .. }
+            | EngineCommand::StopOnLaunch { .. } => Self::Stop,
+            EngineCommand::EndFadeIn { .. } | EngineCommand::LongPress { .. } => Self::HeldPress,
+            EngineCommand::Go { .. } => Self::Go,
+            EngineCommand::Back { .. } => Self::Back,
+            EngineCommand::Level { .. } => Self::Fader,
+            EngineCommand::Plan { .. } => Self::CueStack,
+            EngineCommand::Priority { .. } => Self::PriorityLevel,
+            EngineCommand::Rules { .. } => Self::Priority,
+            EngineCommand::Grab { .. } | EngineCommand::Grabs => Self::Programmer,
+            EngineCommand::SetChannel { .. } | EngineCommand::Raw(_) => Self::Channels,
+            EngineCommand::ReleaseChannel { .. } | EngineCommand::ReleaseChannels => {
+                Self::ReleaseChannels
+            }
+            EngineCommand::ReleaseAll => Self::ReleaseAll,
+            EngineCommand::Blackout { .. } => Self::Blackout,
+            EngineCommand::Master { .. } => Self::GrandMaster,
+            EngineCommand::GroupMasters { .. } => Self::GroupMaster,
+            EngineCommand::Lock { .. } => Self::Lock,
+            EngineCommand::RecordOption { .. } => Self::RecordOption,
+            EngineCommand::Fields => Self::Patch,
+            EngineCommand::Transport(transport) => match transport {
+                Transport::Open(_) => Self::OpenSong,
+                Transport::Play => Self::Play,
+                Transport::Pause => Self::Pause,
+                Transport::Jump(_) => Self::Jump,
+                Transport::Perform(_) => Self::Perform,
+            },
+            EngineCommand::Tap => Self::Tap,
+            EngineCommand::ReleaseTempo | EngineCommand::Feed { .. } => Self::Tempo,
+            EngineCommand::Select { .. } => Self::TempoSource,
+            EngineCommand::Offset { .. } => Self::BeatOffset,
+            EngineCommand::StartOnAudio { .. } => Self::StartOnAudio,
+            EngineCommand::BpmRange { .. } => Self::BpmRange,
+        })
+    }
+
+    /// Its term in the glossary.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Start => "Start",
+            Self::Stop => "Stop",
+            Self::HeldPress => "Held press",
+            Self::Go => "Go",
+            Self::Back => "Back",
+            Self::Fader => "Fader",
+            Self::CueStack => "Cue stack",
+            Self::PriorityLevel => "Priority level",
+            Self::Priority => "Priority",
+            Self::Programmer => "Programmer",
+            Self::Channels => "Channels",
+            Self::ReleaseChannels => "Release channels",
+            Self::ReleaseAll => "Release all",
+            Self::Blackout => "Blackout",
+            Self::GrandMaster => "Grand Master",
+            Self::GroupMaster => "Group master",
+            Self::Lock => "Lock",
+            Self::RecordOption => "Record option",
+            Self::Patch => "Patch",
+            Self::OpenSong => "Open song",
+            Self::Play => "Play",
+            Self::Pause => "Pause",
+            Self::Jump => "Jump",
+            Self::Perform => "PERFORM",
+            Self::Tap => "Tap tempo",
+            Self::Tempo => "Tempo",
+            Self::TempoSource => "Tempo source",
+            Self::BeatOffset => "Beat offset",
+            Self::StartOnAudio => "Start on audio beats",
+            Self::BpmRange => "BPM range",
+        }
+    }
+}
 
 /// A cue stack that gives values, by itself or in the show of the open song: its entry of the
 /// source table, and its number.

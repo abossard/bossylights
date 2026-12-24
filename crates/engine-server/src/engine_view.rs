@@ -14,21 +14,24 @@
 //! before they leave the history. A question about the past reads them again, from the copy before
 //! that time on. The priority of the thread is lower than the priority of the threads that send
 //! frames.
-//! The thread also owns the own file of rules (`rules_file.rs`) and reads it at a question.
+//! The thread also owns the own file of rules (`rules_file.rs`) and reads it at a question, and the
+//! session log (`session_log.rs`), which gets each record too.
 
 use crate::engine_history::{Kept, ShowParts, Shown};
 use crate::rules_file::RulesFile;
+use crate::session_log::SessionLog;
 use crate::{Api, Picture};
 use engine::Records;
 use engine_core::record::{Condition, Part, PartKind, Record, What, nanos, number};
 use engine_core::{InputState, OutputNumber, ProjectOutput, TempoSource};
 use projection::Question;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
-use wire::EngineView;
+use wire::{EngineView, LogChoice, LogSetting};
 
 /// How often the thread takes the records of the tick while no message comes. The ring has room
 /// for 26 s.
@@ -41,6 +44,13 @@ pub(crate) enum Said {
     Ask(Ask),
     Record(Record),
     Write(Write),
+    Choose(Choose),
+}
+
+/// What the operator changed of the session log, and where the outcome goes.
+pub(crate) struct Choose {
+    setting: LogSetting,
+    done: oneshot::Sender<bool>,
 }
 
 /// A new text of the own file of rules, `None` to remove it, and where the outcome goes.
@@ -84,6 +94,13 @@ pub(crate) async fn write(api: &Api, text: Option<String>) -> bool {
     api.engine_view.send(Said::Write(write)).is_ok() && written.await == Ok(true)
 }
 
+/// Changes `setting` of the session log. `false` when the engine could not: then the log is off.
+pub(crate) async fn choose(api: &Api, setting: LogSetting) -> bool {
+    let (done, chosen) = oneshot::channel();
+    let choose = Choose { setting, done };
+    api.engine_view.send(Said::Choose(choose)).is_ok() && chosen.await == Ok(true)
+}
+
 /// A desk window drew the changes that the engine sent at `sent`. The engine knows it at `now`.
 pub(crate) fn drew(api: &Api, sent: Duration, now: Duration) {
     let time = now.saturating_sub(sent).max(SCREEN_FRAME);
@@ -102,22 +119,30 @@ enum Tell {
     /// A question, asked at this engine time.
     Ask(Ask, Duration),
     Write(Write),
+    Choose(Choose),
 }
 
-/// Runs until the engine stops. `again` says that the engine starts after an end by force.
+/// Runs until the engine stops and the session log has its last line. `again` says that the engine
+/// starts after an end by force. The session logs are in the folder `logs`.
 pub(crate) async fn run(
     api: Arc<Api>,
     records: Option<Records>,
     mut said: mpsc::UnboundedReceiver<Said>,
     again: bool,
     rules: Option<PathBuf>,
+    logs: Option<PathBuf>,
 ) {
     let Some(records) = records else { return };
     let (tell, told) = std::sync::mpsc::channel();
+    let (end, ended) = oneshot::channel::<()>();
     let takes = api.clock.is_none().then_some(TAKES);
+    let log = SessionLog::new(Arc::clone(&api), logs);
     let thread = std::thread::Builder::new()
         .name("records".into())
-        .spawn(move || keep(records, &told, takes, again, RulesFile::new(rules)));
+        .spawn(move || {
+            keep(records, &told, takes, again, RulesFile::new(rules), log);
+            drop(end);
+        });
     if let Err(error) = thread {
         return eprintln!("bossylights-engine: no view Engine: {error}");
     }
@@ -128,7 +153,7 @@ pub(crate) async fn run(
     loop {
         let said = tokio::select! {
             biased;
-            () = async { let _ = life.wait_for(|life| life.ending()).await; } => return,
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
             Some(said) = said.recv() => Some(said),
             Ok(()) = pictures.changed() => None,
         };
@@ -140,6 +165,7 @@ pub(crate) async fn run(
             Said::Ask(ask) => Tell::Ask(ask, now),
             Said::Record(record) => Tell::Record(record),
             Said::Write(write) => Tell::Write(write),
+            Said::Choose(choose) => Tell::Choose(choose),
         }));
         for each in tells {
             if tell.send(each).is_err() {
@@ -147,6 +173,8 @@ pub(crate) async fn run(
             }
         }
     }
+    drop(tell);
+    let _ = tokio::time::timeout(api.reply_wait, ended).await;
 }
 
 /// The inputs and the show as the last picture had them.
@@ -240,6 +268,7 @@ fn keep(
     takes: Option<Duration>,
     again: bool,
     mut rules: RulesFile,
+    mut log: SessionLog,
 ) {
     let mut kept = Kept::new();
     if again {
@@ -252,9 +281,18 @@ fn keep(
             None => told.recv().map_err(RecvTimeoutError::from),
         };
         // At each message: windows can tell more often than `takes`.
-        let lost = records.take(|record| kept.add(record));
+        let lost = records.take(|record| {
+            log.add(&record);
+            if !projection::is_only_traced(record.what) {
+                kept.add(record);
+            }
+        });
+        log.turn(lost);
         match tell {
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                log.choose(LogSetting::Choice(LogChoice::Off), lost, BTreeSet::new);
+                return;
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Tell::Record(record)) => kept.add(record),
             Ok(Tell::Show(shown)) => kept.shows(shown),
@@ -279,6 +317,9 @@ fn keep(
                     eprintln!("bossylights-engine: the file of rules is not written: {error}");
                 }
                 let _ = write.done.send(written.is_ok());
+            }
+            Ok(Tell::Choose(Choose { setting, done })) => {
+                let _ = done.send(log.choose(setting, lost, || kept.outputs()));
             }
         }
     }

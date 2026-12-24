@@ -1,13 +1,16 @@
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
-import type { Engine } from "./engine";
+import type { Engine, LogSetting } from "./engine";
 import { EngineTimeline } from "./EngineTimeline";
 import { controlLines, curve, HEIGHT, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, type Layout, type Line, type Marks, type PartNow } from "./enginePicture";
 import { cardsOf, causeOf, doesOf, listOf, measureName, measureText, pressSteps, reachOf, readoutOf, samePart, STAGES, stepsOf, timeText, titleOf, wayOf, worstOf, type EngineAnswer, type Incident, type Part } from "./incidents";
-import { Button, LivePicture, offWith, Status, type StatusProps } from "./kit/index";
+import { Button, Facts, Field, LivePicture, Note, offWith, Reading, Row, Stack, Status, type StatusProps } from "./kit/index";
 import type { FixtureLight } from "./output-light";
 import { NOT_CONNECTED } from "./kit/situations";
-import { outputName } from "./picture";
+import { collectorIn, collectorSays, collectorText, LOG_CHOICES, outputName, type LogChoice } from "./picture";
 import { offFor } from "./selection";
+
+/** The address of a collector on this computer. */
+const COLLECTOR_EXAMPLE = "http://127.0.0.1:4318";
 
 /** The times that the timeline can show, in ms. */
 const SPANS = [
@@ -35,7 +38,7 @@ function Tab(props: { name: string; on: boolean; onPress: () => void }) {
  */
 export function EngineView(props: { engine: Engine; shows: () => boolean; lights: () => ReadonlyMap<number, FixtureLight> }) {
   const [tab, setTab] = createSignal("Signal");
-  const [low, setLow] = createSignal<"Timeline" | "Rules">("Timeline");
+  const [low, setLow] = createSignal<"Timeline" | "Rules" | "Session log">("Timeline");
   const [span, setSpan] = createSignal(120_000);
   const [every, setEvery] = createSignal(false);
   const [opened, setOpened] = createSignal<number>();
@@ -267,6 +270,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
               <div class="engine-tabs">
                 <Tab name="Timeline" on={low() === "Timeline"} onPress={() => setLow("Timeline")} />
                 <Tab name="Rules" on={low() === "Rules"} onPress={() => setLow("Rules")} />
+                <Tab name="Session log" on={low() === "Session log"} onPress={() => setLow("Session log")} />
                 <Show when={low() === "Timeline"}>
                   <div class="engine-times">
                     <Tab name="Live" on={!held()} onPress={() => {
@@ -285,7 +289,16 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
                   </div>
                 </Show>
               </div>
-              <Show when={low() === "Timeline"} fallback={<RulesPanel />}>
+              <Show
+                when={low() === "Timeline"}
+                fallback={
+                  <div class="engine-rules">
+                    <Show when={low() === "Rules"} fallback={<SessionLogPanel />}>
+                      <RulesPanel />
+                    </Show>
+                  </div>
+                }
+              >
                 <EngineTimeline
                   rows={rows()}
                   others={Math.max(0, now().parts.length - rows().length)}
@@ -465,6 +478,50 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     );
   }
 
+  /** What the engine writes of this session, the file, and the collector. The reason of a refusal takes the place of the file, so it moves no control. */
+  function SessionLogPanel() {
+    const [reason, setReason] = createSignal("");
+    const log = () => props.engine.picture()?.session_log;
+    const facts = () => {
+      const now = log();
+      return now ? [{ label: "Collector", value: collectorSays(now) }, { label: "File", value: now.file ?? "none in this session" }] : [];
+    };
+    const choose = async (setting: LogSetting) => {
+      const reply = await props.engine.logSession(setting);
+      setReason(reply === "Accepted" ? "" : reply === undefined ? "The engine disconnected before answering." : "The engine cannot write a file in the folder of the session logs.");
+    };
+    return (
+      <>
+        <Stack>
+          <Row label="Session log">
+            <For each={Object.entries(LOG_CHOICES) as [LogChoice, string][]}>
+              {([choice, name]) => <Button kind="toggle" size="small" label={name} state={log()?.choice === choice ? "on" : "off"} {...offWith(offFor(props.engine))} onPress={() => void choose({ Choice: choice })} />}
+            </For>
+          </Row>
+          <Reading>
+            <Show when={reason()} fallback={<Facts items={facts()} />}>
+              {(why) => <Note colour="danger" role="alert">{why()}</Note>}
+            </Show>
+          </Reading>
+        </Stack>
+        <Stack>
+          <Field
+            kind="text"
+            label="Collector"
+            value={collectorText(log()?.collector)}
+            placeholder={COLLECTOR_EXAMPLE}
+            clears
+            saves="enter"
+            refuse={(text) => (text.trim() === "" || collectorIn(text) ? undefined : `Type http:// with the IP address and the port, for example ${COLLECTOR_EXAMPLE}`)}
+            {...offWith(offFor(props.engine))}
+            onText={(text) => void choose({ Collector: collectorIn(text) ?? null })}
+          />
+          <Note>Metrics writes the load of each part. Metrics and traces also writes the way of each press and each MIDI message. The file has no name of the show, no path and no audio. A collector is a program that uses OpenTelemetry, and it gets the load and the way of each press while the choice is not Off. With no collector, nothing goes over the network. Each start of the engine begins at Off with no collector.</Note>
+        </Stack>
+      </>
+    );
+  }
+
   /** The text of the rules and the views. The field shows the text of the engine while nobody types in it. */
   function RulesPanel() {
     let box: HTMLTextAreaElement | undefined;
@@ -481,7 +538,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     };
     const count = (rule: string) => (answer()?.incidents ?? []).reduce((sum, incident) => sum + incident.findings.filter((finding) => finding.rule === rule).length, 0);
     return (
-      <div class="engine-rules">
+      <>
         <textarea ref={(element) => (box = element)} aria-label="Rules and views" spellcheck={false} readOnly={!answer()?.own || !props.engine.ready()} onInput={(event) => void props.engine.writeRules(event.currentTarget.value)} />
         <div>
           <Button size="small" label="Default rules" {...offWith(offFor(props.engine))} onPress={() => void restore()} />
@@ -496,7 +553,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             </Index>
           </ul>
         </div>
-      </div>
+      </>
     );
   }
 }

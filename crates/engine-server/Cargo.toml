@@ -42,6 +42,9 @@ show-file = { path = "../show-file" }
 song-data = { path = "../song-data" } # the data of a song that another program made
 song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace", "metrics"] } # the session log at a collector
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "metrics", "trace", "with-serde"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace"] }
 serde = { version = "1.0.229", features = ["derive"] } # the file with what plays
 serde_json = "1.0.154"
 tempfile = "3.27.0" # publish a show without replacing an existing destination

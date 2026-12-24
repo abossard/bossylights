@@ -13,6 +13,7 @@ import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { linesOf, logged, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterPicture, afterRequests, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
@@ -2294,7 +2295,7 @@ test.describe("the song data", () => {
         await shows.click();
         await expect(shows).toHaveAttribute("aria-pressed", "true");
         await engineView.getByRole("button", { name: "Delay", exact: true }).click();
-        await expect(engineView.locator('button[data-role="way"]'), "the way of the last correction").toHaveText([/^Presses/, /^Song/, /^Engine frame/, /^DDP to /]);
+        await expect(engineView.locator('button[data-role="way"]'), "the way of the last correction").toHaveText([/^Desk window/, /^Presses/, /^Song/, /^Engine frame/, /^DDP to /]);
         await engineView.getByRole("button", { name: tab, exact: true }).click();
         await target.focus();
         for (const key of ["4", "y", "p", "b", "e", "Backspace", "Delete", "Escape"]) await page.keyboard.press(key);
@@ -2897,6 +2898,7 @@ test.describe("the song data", () => {
         writeFileSync(`${show}.playing`, JSON.stringify({ stacks: [{ look: 4, level: 255, cues: [] }], master: 255 }));
         await use(show);
       },
+      sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")),
     });
 
     test("@SONG-FOLLOW-RUN @SONG-FOLLOW @SONG-FOLLOW-LOAD PERFORM waits for the song with no light. Then the output shows the cue of each song time that deck 1 reports, Play and Jump move nothing, the Load line shows the Playhead error, and the show goes on after the link ends", async ({ engine, page, clock, frames, network }, testInfo) => {
@@ -3020,16 +3022,35 @@ test.describe("the song data", () => {
       expect(cuesAfter(inBreak, device, deck.lines[232].time + STEP), "the cues in the break are the cues of the late song times").toEqual(runsOf(songTimesOf(deck.lines.slice(232, 353)).map(({ ms }) => cueAt(ms))));
     });
 
-    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW @SONG-FOLLOW-LOAD Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, from the recording beat-jump", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW @SONG-FOLLOW-LOAD @SESSION-LOG Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, and the session log has each jump with its first frame, from the recording beat-jump", async ({ engine, page, clock, frames, network, sessionLogs }, testInfo) => {
       test.slow();
       const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "beat-jump");
+      const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
+      expect(await log("Traces")).toBe("Accepted");
       await deck.sendTo(deck.lines.length);
       const reported = songTimesOf(deck.lines);
       checkCues(frames(), device, from, reported);
       const played = reported.filter(({ started }) => started);
-      const jumps = played.slice(1).map(({ time, ms }, at) => Math.abs(ms - played[at].ms - (time - played[at].time)));
-      const { worst } = (await loadPartsOf(engine)).playhead_error!;
-      near(1000 * worst.secs + worst.nanos / 1e6, Math.max(...jumps), CUE_SPAN / 10, "the Worst of the Playhead error is the largest jump of the deck");
+      const steps = played.slice(1).map(({ time, ms }, at) => ({ time, ms, off: Math.abs(ms - played[at].ms - (time - played[at].time)) }));
+      const { playhead_error } = await loadPartsOf(engine);
+      const { worst } = playhead_error!;
+      near(1000 * worst.secs + worst.nanos / 1e6, Math.max(...steps.map(({ off }) => off)), CUE_SPAN / 10, "the Worst of the Playhead error is the largest jump of the deck");
+
+      expect(await log("Off")).toBe("Accepted");
+      const { text } = onlyLog(sessionLogs!);
+      const lines = linesOf(text);
+      expect(lines.filter(({ load }) => load).at(-1)!.load!.playhead_error, "the last load has the Playhead error").toEqual(playhead_error);
+      const jumps = steps.filter(({ off }) => off > CUE_SPAN / 5);
+      expect(jumps, "the jumps of the recording").toHaveLength(5);
+      for (const { time, ms, off } of jumps) {
+        const where = `the jump to ${ms} ms`;
+        const [report, ...others] = lines.flatMap(({ report }) => (report && logged(report.at) === us(time) ? report : []));
+        expect(others, `${where} is one report`).toEqual([]);
+        near(report.off / 1e6, off, CUE_SPAN / 10, `the Playhead error of ${where}`);
+        const first = frames().find((frame) => frame.device === device && timeOf(frame) > time && cueIn(litOf(frame.channels)) === cueAt(ms))!;
+        expect({ outputs: report.outputs.map(({ output, at }) => ({ output, at: logged(at) })), waits: report.waits }, `the first frame with the cue of ${where}`).toEqual({ outputs: [{ output: OUTPUT, at: us(timeOf(first)) }], waits: [] });
+      }
+      expect(text, "the file has no path and no name of the song").not.toMatch(/\/|Purple|\.mp3/);
     });
 
     test("@SONG-FOLLOW-JUMP @SONG-FOLLOW An eject holds the Playhead and its cue, from the recording eject. The show follows only the open song: with PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {

@@ -687,6 +687,7 @@ fn engine_args(
             "--engine-rules".into(),
             data.join("engine-rules.txt").into(),
         ]);
+        args.extend(["--session-logs".into(), data.join("session-logs").into()]);
         args.extend(["--copies".into(), data.join("copies").into()]);
         args.extend(["--own-fx-scripts".into(), data.join("fx-scripts").into()]);
     }
