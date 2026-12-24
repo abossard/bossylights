@@ -299,7 +299,7 @@
   "e2e/workflows/search-all.spec.ts": "a84c71db5c99ca1d1403aad0b7a29548b232991259ad5f0deabfa0708cd470c4",
   "e2e/workflows/show-file.spec.ts": "2e61967c4fd99b460032ee801262280ccffcd058a6d4ca7ab9a690f660690d94",
   "e2e/workflows/solo-release.spec.ts": "28ac9f19ccb9394d8babfc713cba2894f6b55bc7c94c76497486fb21d5299d7a",
-  "e2e/workflows/song-add-folder.spec.ts": "238bbf8b87be1e1f75ff03f3089bfed80340a2a92afafc464d6f2179ecdfcf0d",
+  "e2e/workflows/song-add-folder.spec.ts": "78bb18845332158d097006b467546dc3967c826663b0d033cc3f3d763483d76f",
   "e2e/workflows/stack-fader.spec.ts": "7b7fff45f11bc825daae888db1023959d2f9cc10840385da1033dc36e73628d9",
   "e2e/workflows/tempo.spec.ts": "220b4f6304f9b9456b10da267f7e9518e0f860a58d668d1107472c4001fd580b",
   "e2e/workflows/test-limits-engine.spec.ts": "be94305596bff6bffe69bb924bc937c68c69793ef34cfea8fd108fcb441f5177",
