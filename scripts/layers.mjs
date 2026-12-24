@@ -22,7 +22,7 @@ export const CRATES = {
   "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
   rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
-  looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
+  looks: { kind: "calc", deps: ["engine-core", "fx-move", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe of a release build: asks for real-time priority

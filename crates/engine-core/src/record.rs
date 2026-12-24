@@ -51,8 +51,8 @@ pub enum What {
         outcome: Outcome,
         late: u32,
     },
-    /// How long a part worked in the wake: each play that gave values, and the Playhead while it
-    /// runs. For the desk window it is how late the window drew a picture.
+    /// How long a part worked in the wake: each play that gave values, each FX, and the Playhead
+    /// while it runs. For the desk window it is how late the window drew a picture.
     Took { part: Part, ns: u32 },
     /// Data of an input came.
     Came { part: Part },
@@ -98,8 +98,8 @@ pub struct Sound {
     pub look: u16,
 }
 
-/// A part of the engine or of the show: the number of an output, of a cue stack, and of a fixture
-/// for a light.
+/// A part of the engine or of the show: the number of an output, of a cue stack, of the place of an
+/// FX, and of a fixture for a light.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Part {
@@ -120,6 +120,14 @@ impl Part {
         Self {
             kind: PartKind::Output,
             number: output.slot() as u16 + 1,
+        }
+    }
+
+    /// The FX at the place `place`, counted from 0 ([`crate::FxPlaces`]).
+    pub const fn fx(place: u16) -> Self {
+        Self {
+            kind: PartKind::Fx,
+            number: place + 1,
         }
     }
 
@@ -258,6 +266,7 @@ part_kinds! {
     Programmer "programmer" Play   [Control]           None;
     CueStack   "cuestack"   Play   [Time Control]      None;
     Song       "song"       Play   [Time Control]      None;
+    Fx         "fx"         Play   [Time]              None;
     Frame      "frame"      Frame  [Time]              None;
     Output     "output"     Output [Time Missed State] Some(Need::Needed);
     Light      "light"      Light  [Flips State]       None;

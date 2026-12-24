@@ -33,6 +33,8 @@ impl Engine {
             ended: [const { AtomicU32::new(0) }; PLAYS],
             kept: [const { AtomicU64::new(0) }; PLAYS],
             fading: [const { AtomicU32::new(0) }; PLAYS],
+            launched: [const { AtomicU32::new(0) }; PLAYS],
+            leaving: [const { AtomicUsize::new(0) }; PLAYS],
             applied: AtomicU64::new(0),
             before_masters: before::BeforeMasters::new(),
             #[cfg(any(test, feature = "test-support"))]

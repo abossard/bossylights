@@ -70,6 +70,8 @@ pub struct Sounding<'a> {
     pub plan: &'a Plan,
     /// The time and the beats since its start. In a Fade out they stay just before its end.
     pub since: Since,
+    /// As `since`, and it counts on in a Fade out: the FX of the plan run on.
+    pub moving: Since,
     /// How far the Fade out of a part is.
     pub fade_out: Option<Progress>,
 }
@@ -306,6 +308,7 @@ impl Show {
                 part: Some(part.at),
                 plan: &part.plan,
                 since: Since::at_tempo(part.played(at), self.beat),
+                moving: Since::at_tempo(at.saturating_sub(part.start), self.beat),
                 fade_out: at.checked_sub(part.end).map(|elapsed| Progress {
                     elapsed,
                     time: part.fade_out,
@@ -319,21 +322,26 @@ impl Show {
 
     /// The most work of the parts that sound together.
     pub(crate) fn work(&self) -> usize {
+        self.most(Plan::work)
+    }
+
+    /// The most of what `of` gives the parts that sound together, summed over them.
+    pub(crate) fn most(&self, of: impl Fn(&Plan) -> usize) -> usize {
         let mut changes: Vec<(Duration, bool, usize)> = (self.parts.iter())
             .flat_map(|part| {
-                let work = part.plan.work();
-                [(part.start, true, work), (part.until(), false, work)]
+                let count = of(&part.plan);
+                [(part.start, true, count), (part.until(), false, count)]
             })
             .collect();
         // at one moment, the parts that end go before the others start
         changes.sort_unstable();
         let mut now = 0_usize;
         (changes.into_iter())
-            .map(|(_, starts, work)| {
+            .map(|(_, starts, count)| {
                 now = if starts {
-                    now.saturating_add(work)
+                    now.saturating_add(count)
                 } else {
-                    now.saturating_sub(work)
+                    now.saturating_sub(count)
                 };
                 now
             })

@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 use engine_core::record::{Group, Need, Part, PartKind};
-use engine_core::{ADDRESSES, OutputNumber, Property, Rate, RunNumbers};
+use engine_core::{ADDRESSES, Cue, OutputNumber, Property, Rate, RunNumbers};
 
 /// The parts of a show. The default is a show with no part.
 #[derive(Default)]
@@ -39,7 +39,7 @@ pub struct Fixture {
     pub channels: Range<u32>,
 }
 
-/// The parts that each show has.
+/// The parts that each show has once. It also has a part for each place of an FX.
 const ALWAYS: [PartKind; 8] = [
     PartKind::Engine,
     PartKind::Window,
@@ -54,7 +54,7 @@ const ALWAYS: [PartKind; 8] = [
 /// The lines from each part of a kind to each part of another kind. An input has the lines of
 /// [`Show::inputs`], an output has a line to the lights of its universes, and the tempo to the cue
 /// stacks that count in beats.
-const LINES: [(PartKind, PartKind); 12] = [
+const LINES: [(PartKind, PartKind); 13] = [
     (PartKind::Engine, PartKind::Press),
     (PartKind::Engine, PartKind::Tempo),
     (PartKind::Engine, PartKind::Playhead),
@@ -66,6 +66,7 @@ const LINES: [(PartKind, PartKind); 12] = [
     (PartKind::Programmer, PartKind::Frame),
     (PartKind::CueStack, PartKind::Frame),
     (PartKind::Song, PartKind::Frame),
+    (PartKind::Fx, PartKind::Frame),
     (PartKind::Frame, PartKind::Output),
 ];
 
@@ -93,6 +94,7 @@ impl Graph {
             number: fixture.number,
         };
         let mut parts: Vec<Part> = ALWAYS.into_iter().map(Part::only).collect();
+        parts.extend((0..).map(Part::fx).take(Cue::FX));
         parts.extend(show.inputs.iter().map(|&(input, _)| input));
         parts.extend(
             show.outputs

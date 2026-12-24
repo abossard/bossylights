@@ -13,7 +13,7 @@
   "crates/engine-core/tests/api.rs": "62aebc8f67682f2f9cb36a78fa8a4cbe7c5395fc49714d88aa2c6f5e6731138d",
   "crates/engine-core/tests/channel.rs": "62d6076c389aa922b9d41873b91424b9adcfdf5fbd9f56930ba53a8ce511007c",
   "crates/engine-core/tests/engine.rs": "c9f882ccfaa49cd08fd1808b4977da93ca7f888b29eb7e10a76599162b1a8970",
-  "crates/engine-core/tests/mix.rs": "793c8993c476ae1d5e72ade7edf3898e29a6e992dec0cb9415113f88fa59e55f",
+  "crates/engine-core/tests/mix.rs": "c9fdcfa2bfbac09b9829efab29d3adb06e387a5b4aada369fd5e5090aa5fc5e0",
   "crates/engine-core/tests/output.rs": "f28ad93921cf66c707bafc573f6c4c4cea7939ee382d861c40d323d1944eb9ff",
   "crates/engine-server/tests/active_show.rs": "16c6b3bf7aaa32808d39f4bdd047faa49e1144a34dd38f5633b879966f955608",
   "crates/engine-server/tests/admit.rs": "69beacc745d2afa16468e6372f4e158d4ab8bff27f55d9af7cfa6889dfd0c382",
@@ -84,6 +84,7 @@
   "crates/engine-server/tests/virtualdj_stamp.rs": "3016eade969a47813eb0a529ea1a2a14fc60e1d9dc30551aebb353752c0000ee",
   "crates/engine/tests/blackout.rs": "96013a6741126369a0f743d4cdfa635be925e8447363f48d9e6feea776ba5b89",
   "crates/engine/tests/commands.rs": "ce056309146a60bf4b07b652f7755e50dcefe2b422d842ee0b852d86a53d5c39",
+  "crates/engine/tests/fx.rs": "0a3b8a8cad3915ffe6baa1a8b0bfe53b0445098b8a460a006c545683c2be2275",
   "crates/engine/tests/health.rs": "1b1262965614c1ede8113a9cda6c25eca4ff31ca6ec96404a1172f5183f74d13",
   "crates/engine/tests/lane.rs": "5512b937610076cb35173791ba28c58ca277894ac41986ef3a2665164e1a4a74",
   "crates/engine/tests/loop_budget.rs": "82475f1e5ab8adcb17f89522cc5382cb11c905884a1bc6ccff25a8038913b208",
@@ -146,8 +147,8 @@
   "crates/os2l/tests/stream.txt": "5fbebb625233d034d15289f53d5999afe3382201b38fd2cf1275cd48a6a9aaee",
   "crates/output-orders/tests/every_order.rs": "ffcb5e0c863000e06d8f32e4493402e571b43c5c3c3f8ea99081b828d3f87d41",
   "crates/output-orders/tests/real_code/computer.rs": "18b2a9ccc4ec97ae4b997fa15f851122e2654421a3495a8e166c7022be750890",
-  "crates/output-orders/tests/real_code/engine.rs": "1de6e08f2626607d305a3b2603e678db20ce6382dcbacebd2556140f2a9538de",
-  "crates/output-orders/tests/real_code/main.rs": "d0c24702fe4f23d94b9c6c90ddbb8491845c5301b908d535eb723a6cb1051650",
+  "crates/output-orders/tests/real_code/engine.rs": "ee2d9e23b6555e64caadd432f2e5392f50adfd57602b66d640de766d0e5d0825",
+  "crates/output-orders/tests/real_code/main.rs": "2d5ba2106989711ad699223de40d928df6a45df4c19453d343195234ba6046c3",
   "crates/output-orders/tests/real_code/orders.rs": "405aa2913e4db1ffa145d3728bcae11ef5092f0cb2b640d88e1f60b1812d01ea",
   "crates/output-orders/tests/real_code/port.rs": "b8c521583742e7bbad64b783dd9d270da102e27cb4839524e6b6f99780a591cc",
   "crates/output-orders/tests/real_code/queue.rs": "494fefb7f1d7a33855f66a3765470e76c067ad4f1936fd455077ee1646fff689",
@@ -242,7 +243,7 @@
   "e2e/commands.ts": "90cf60ef844840c524b55798fc9089183e2e8955e9b436972bf85e40f8a0f500",
   "e2e/computer.ts": "68badcb3b554f00cb2ee424b58d02d42439d385dab3e81583cf2a45386ec5827",
   "e2e/controller.ts": "0587998bed3dbc42ba243e50b0360b825dd7ca5ade4329340f70352307964cba",
-  "e2e/cue-stacks.ts": "4a43dd893aef09779df65826383804624d9ccbb6310105b3ce2a396a1721dc2e",
+  "e2e/cue-stacks.ts": "55003d848e1a930a2482aa7baac5f58fbb21120855ebdb594dfe5375d589100c",
   "e2e/ddp.ts": "db9fc502cf9f78736f8e2874a857d83abd49a59028d54dfd1e84e39b6520d223",
   "e2e/delta.ts": "9963444334a3b07988b3d61c6f44395181eafba32603126232c0535e00c66fb8",
   "e2e/engine.ts": "08718145535942b8133672cc364528f8ddea30de9c9ed1ea4e47874cb941e600",
@@ -322,5 +323,5 @@
   "e2e/workflows/update.spec.ts": "0de498a154159ea5db085d3a2889198e58e56fbc67d115067fb1945c63ac7d22",
   "e2e/workflows/why-view.spec.ts": "a3020527ba296c0cdca108f8332cad309f54e6652bf16cb12e32fd0c9cf4e886",
   "e2e/workflows/work-reserve.spec.ts": "dbcdfc119264a23be7e25d90dc8eccdb8dbab538b2476ff5be4f530f71a9b42e",
-  "e2e/workflows/xy-pad.spec.ts": "069eec5eb2d94f3abad9b1a464eb6c2e35e13865235f081b67b5824239fd1608"
+  "e2e/workflows/xy-pad.spec.ts": "1c8755034d21578085f4a8c9527f359b62cad450860c887990dbcf67e784f38c"
 }

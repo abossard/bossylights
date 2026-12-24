@@ -1,7 +1,8 @@
 //! What the picture of the view Engine draws (ENGINE-GRAPH): the parts that show, the lines between
 //! them, and the lights that each part controls now. A large show draws no more than it needs:
 //! a light that is in a group shows as its group until it has a finding, and a cue stack shows
-//! while it gives values, has a finding or is on the way of the last press.
+//! while it gives values, has a finding or is on the way of the last press. An FX shows while it
+//! runs or has a finding.
 
 use crate::control::Control;
 use crate::part::PartState;
@@ -14,7 +15,7 @@ use engine_core::health::AfterHandoff;
 use engine_core::record::{Condition, Measure, Part, PartKind};
 use serde::Serialize;
 
-/// The readings in which a song or its Playhead with no value still runs: 1 s.
+/// The readings in which an FX, a song or its Playhead with no value still runs: 1 s.
 const RUNS: u64 = 10;
 
 /// A part that shows.
@@ -97,11 +98,15 @@ pub(crate) fn shown(
     now: u64,
 ) -> Shown {
     let running: BTreeSet<Part> = control.running().collect();
-    // Where the picture draws `part`: `None` for a cue stack that does not show.
+    let works = |part: Part| (states.get(&part)).is_some_and(|state| state.worked(now, RUNS));
+    // Where the picture draws `part`: `None` for a cue stack and for an FX that do not show.
     let place = |part: Part| {
         if part.kind == PartKind::CueStack {
             let shows = running.contains(&part) || open.contains(&part) || pressed == Some(part);
             return shows.then_some(part);
+        }
+        if part.kind == PartKind::Fx {
+            return (works(part) || open.contains(&part)).then_some(part);
         }
         let light = part.kind == PartKind::Light && !open.contains(&part);
         let group = light.then(|| graph.group(part)).flatten();
@@ -112,7 +117,7 @@ pub(crate) fn shown(
     let mut hidden = 0;
     for part in graph.parts() {
         match place(part) {
-            None => hidden += 1,
+            None => hidden += usize::from(part.kind == PartKind::CueStack),
             Some(at) => {
                 if at != part {
                     *lights.entry(at).or_default() += 1;
@@ -157,11 +162,11 @@ pub(crate) fn shown(
                 state.newest(measure)
             }
         });
-        let works = state.is_some_and(|state| state.worked(now, RUNS));
         let runs = if part.kind == PartKind::CueStack {
             running.contains(&part)
         } else {
-            works || !matches!(part.kind, PartKind::Song | PartKind::Playhead)
+            let rests = [PartKind::Fx, PartKind::Song, PartKind::Playhead];
+            works(part) || !rests.contains(&part.kind)
         };
         PartNow {
             part,

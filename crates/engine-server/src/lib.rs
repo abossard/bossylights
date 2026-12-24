@@ -609,6 +609,8 @@ struct Picture {
     playhead: Option<Summary>,
     /// The error of the Playhead at each song time of the deck that it follows.
     playhead_error: Option<Summary>,
+    /// The load of the FX at each place, summarised as the Playhead's.
+    fx: [Option<Summary>; Cue::FX],
     /// The load of the link to VirtualDJ, summarised as the Playhead's.
     link: LinkLoad,
     project: Project,
@@ -672,6 +674,7 @@ impl Picture {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
             playhead_error: found.sources.virtualdj.error_load(),
+            fx: snapshot.fx_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
                 work: snapshot.link_work_load(),
@@ -848,6 +851,7 @@ impl Picture {
         Load {
             playhead: self.playhead,
             playhead_error: self.playhead_error,
+            fx: self.fx,
             audio_hash,
             song_data: self.finds.facts.load,
             link: self.link,
@@ -2478,6 +2482,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         playhead_error: load.playhead_error,
+        fx: load.fx,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
         song_data: load.song_data,

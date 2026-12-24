@@ -600,6 +600,12 @@ impl Progress {
         }
         (self.elapsed.as_nanos().min(time), time)
     }
+
+    /// The part done, from 0 to 1.
+    pub fn part(self) -> f64 {
+        let (done, of) = self.done();
+        done as f64 / of as f64
+    }
 }
 
 /// What a cue gives a channel: a word, of which a byte takes the high byte.
@@ -872,6 +878,35 @@ impl Offers<'_> {
         self.channels.sources()
     }
 
+    /// Adds the part `by` of the travel of `at` to the value that the channel has, from an item of
+    /// the play in `slot` and at the level of the play (M11, FX-MOVE). `from` and `to` are the
+    /// words at the 2 ends of the travel, and the value stays between them. A value outside the
+    /// travel does another thing than a position, so it stays, and so does a value of a higher
+    /// level. On a channel that no source has, the play then has the value at rest.
+    pub fn shift(&mut self, slot: usize, at: Field, (from, to): (u16, u16), by: f64) {
+        let (Some(new), Some(tag)) = (self.source(slot), SourceTag::of(slot)) else {
+            return;
+        };
+        let (Some(fader), Some((coarse, fine))) = (self.fader(slot), places(at)) else {
+            return;
+        };
+        let held = self.held(coarse);
+        let now = self.channels.value_word(coarse, fine);
+        let (low, high) = (taken(from.min(to), fine), taken(from.max(to), fine));
+        if held.is_some_and(|held| held.level > new.level) || !(low..=high).contains(&now) {
+            return;
+        }
+        let step = if fine.is_some() { 1.0 } else { 256.0 };
+        let travel = (f64::from(to) - f64::from(from)) / step;
+        let word = f64::from(now) + by * travel * f64::from(fader) / f64::from(u8::MAX);
+        // a cast cuts the decimals, and the word is not below 0
+        let word = (word.clamp(f64::from(low), f64::from(high)) + 0.5) as u16;
+        self.channels.put(coarse, fine, word);
+        if held.is_none() {
+            self.channels.give(coarse, fine, tag);
+        }
+    }
+
     /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
         self.offer(PLAYS + entry.index(), at, word, (fade, None));
@@ -929,6 +964,12 @@ impl Offers<'_> {
         }
     }
 
+    /// The source that has the channel `at`.
+    fn held(&self, at: usize) -> Option<Source> {
+        let entry = self.channels.source.get(at)?.entry()?;
+        self.source(entry)
+    }
+
     /// `word` on `at` from entry `by`, as far as `fade` is, and at `level` for a play.
     fn offer(&mut self, by: usize, at: Field, word: u16, with: (Option<Fade>, Option<Scale>)) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
@@ -946,33 +987,10 @@ impl Offers<'_> {
         word: u16,
         (fade, level): (Option<Fade>, Option<Scale>),
     ) {
-        // a field is all in the channels or all in the intensities
-        let first = match at {
-            Field::Byte(at) | Field::Word(Pair { coarse: at, .. }) => at,
-        };
-        let room = if usize::try_from(first).is_ok_and(|at| at >= CHANNELS) {
-            CHANNELS..SPACE
-        } else {
-            0..CHANNELS
-        };
-        let place = |at: u32| usize::try_from(at).ok().filter(|at| room.contains(at));
-        let (Some(coarse), fine) = (match at {
-            Field::Byte(at) => (place(at), None),
-            Field::Word(Pair { coarse, fine }) => (place(coarse), Some(place(fine))),
-        }) else {
+        let Some((coarse, fine)) = places(at) else {
             return;
         };
-        let fine = match fine {
-            None => None,
-            Some(Some(fine)) => Some(fine),
-            Some(None) => return,
-        };
-        let held = self
-            .channels
-            .source
-            .get(coarse)
-            .and_then(|tag| tag.entry())
-            .and_then(|entry| self.source(entry));
+        let held = self.held(coarse);
         let channels = &mut *self.channels;
         let Some(flags) = channels.flags.get(coarse) else {
             return;
@@ -1032,18 +1050,11 @@ impl Offers<'_> {
         if let Some(ends) = lights {
             channels.hold_fade(coarse, ends);
         }
-        let [high, low] = offered.to_be_bytes();
-        let first = if fine.is_some() { high } else { low };
-        for (at, byte) in core::iter::once((coarse, first)).chain(fine.map(|fine| (fine, low))) {
-            if let (Some(row), Some(source)) = (
-                channels.value.get_mut(at / ADDRESSES),
-                channels.source.get_mut(at),
-            ) && let Some(value) = row.0.get_mut(at % ADDRESSES)
-            {
-                (*value, *source) = (byte, tag);
-            }
-            // the values for Record are the values below a raw channel in its Fade: it leaves them
-            if new.level != OfferLevel::Raw {
+        channels.put(coarse, fine, offered);
+        channels.give(coarse, fine, tag);
+        // the values for Record are the values below a raw channel in its Fade: it leaves them
+        if new.level != OfferLevel::Raw {
+            for at in core::iter::once(coarse).chain(fine) {
                 channels.hold_direct(at, false);
             }
         }
@@ -1063,6 +1074,26 @@ fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16,
         return bright > over;
     }
     wins(new.order, held.order)
+}
+
+/// The channel of `at`, or the coarse and the fine channel of a pair, inside the space. A field is
+/// all in the channels or all in the intensities.
+fn places(at: Field) -> Option<(usize, Option<usize>)> {
+    let (coarse, fine) = match at {
+        Field::Byte(at) => (at, None),
+        Field::Word(Pair { coarse, fine }) => (coarse, Some(fine)),
+    };
+    let coarse = usize::try_from(coarse).ok().filter(|at| *at < SPACE)?;
+    let room = if coarse >= CHANNELS {
+        CHANNELS..SPACE
+    } else {
+        0..CHANNELS
+    };
+    let inside = |at: u32| usize::try_from(at).ok().filter(|at| room.contains(at));
+    match fine {
+        None => Some((coarse, None)),
+        Some(fine) => inside(fine).map(|fine| (coarse, Some(fine))),
+    }
 }
 
 /// `word` as a channel takes it: a byte takes its high byte, and a pair with the channel `fine`

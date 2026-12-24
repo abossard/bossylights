@@ -7,8 +7,9 @@ use crate::lane::Lane;
 use crate::*;
 use engine_core::record::PartKind;
 use engine_core::{
-    ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member,
-    NameChange, PageSize, PatchCommand, RawChange, RecordOption, StoredLayout, Target, Transport,
+    ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, LEVELS,
+    LONG_PRESS, Member, NameChange, PageSize, PatchCommand, RawChange, RecordOption, StoredLayout,
+    Target, Transport, rows_after_back, rows_after_go,
 };
 use looks::{CueMove, PhaseMap, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -1141,6 +1142,16 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
+            LookCommand::PutFx { look, cue, at, fx } => {
+                let looks = self.looks.put_fx((look, cue), at, fx, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                looks.into()
+            }
+            LookCommand::RemoveFx { look, cue, at } => {
+                let looks = self.looks.remove_fx((look, cue), at, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                looks.into()
+            }
             LookCommand::SetNote { look, cue, note } => {
                 let looks = self.looks.note((look, cue), note)?;
                 self.patch.fits_looks(looks.rows())?;
@@ -1413,10 +1424,18 @@ struct Live {
     /// The play is in its Fade out: the front stopped it, or the tick ended its cues
     /// (A 52). For a press it does not run (A 40).
     fading: bool,
+    /// The play waits for its Start, and takes no Go or Back until the tick launched it.
+    waits: bool,
     /// The work of the play goes first into the part of Record (RECORD-ROOM): Record started
     /// it, or Play again had no other room for it.
     recorded: bool,
     current: Version,
+    /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied
+    /// every command sent (FX-ITEM).
+    rows: [u16; LEVELS],
+    /// The number of the last Go or Back, and the FX that still fade out after it beside those of
+    /// `rows`: each keeps its place until its fade ends (FX-ITEM).
+    leaving: (u64, usize),
     /// A once-use can finish just before a pending plan swap. The tick publishes
     /// the version it kept before acknowledging that FIFO prefix.
     earlier: Option<Arc<Vec<Version>>>,
@@ -1425,8 +1444,8 @@ struct Live {
 impl Live {
     /// The row `row` of Go and Back of this play, the row of its cue stack when `row` is
     /// `None`, and the number of cues that Go and Back step through in it: only while it
-    /// plays, and only when the plan holds the cue stack of the row with cue timing (A 55,
-    /// A 147).
+    /// plays, and only when the play shows this row with this cue stack (A 55, A 147). The tick
+    /// steps the same rows, so `rows` goes on with it.
     fn row(&self, row: Option<CueRow>) -> Option<(CueRow, u16)> {
         let row = match row {
             Some(row) => row,
@@ -1435,30 +1454,48 @@ impl Live {
                 look: self.source.look()?,
             },
         };
-        (self.hold == Hold::Playing)
-            .then(|| self.current.plan.cue_steps(row.look))
+        let plan = &self.current.plan;
+        let steps = CueSteps {
+            cues: self.rows,
+            ..CueSteps::default()
+        };
+        (self.hold == Hold::Playing && !self.waits)
+            .then(|| plan.rows(steps).nth(usize::from(row.level)))
             .flatten()
+            .filter(|shown| shown.look == row.look)
+            .and_then(|shown| plan.cue_steps(shown.look))
             .map(|cues| (row, cues))
     }
 
-    /// What a Go sends to this play: the step of the row `row` to its next cue ([`Self::row`]).
-    /// Any other play ignores Go.
-    fn go_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
-        self.row(row).map(|(row, cues)| EngineCommand::Go {
+    /// What a Go sends to this play: the step of the row `row` to its next cue ([`Self::row`]),
+    /// with the cue of each row after it. Any other play ignores Go.
+    fn go_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
+        let (row, cues) = self.row(row)?;
+        let go = EngineCommand::Go {
             play: self.play,
             row,
             cues,
-        })
+        };
+        Some((go, rows_after_go(self.rows, (row.level, cues))?))
     }
 
     /// What a Back sends to this play: the step of the row `row` to the cue before
-    /// ([`Self::row`]). Any other play ignores Back.
-    fn back_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
-        self.row(row).map(|(row, cues)| EngineCommand::Back {
+    /// ([`Self::row`]), with the cue of each row after it. Any other play ignores Back.
+    fn back_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
+        let (row, cues) = self.row(row)?;
+        let back = EngineCommand::Back {
             play: self.play,
             row,
             cues,
-        })
+        };
+        Some((back, rows_after_back(self.rows, (row.level, cues))?))
+    }
+
+    /// The places of FX that the play takes, the kept versions of it and the FX that still fade
+    /// out after a Go or Back included (FX-ITEM).
+    fn fx_places(&self) -> usize {
+        let places = self.versions().map(|v| v.plan.fx_places(self.rows));
+        places.max().unwrap_or(0) + self.leaving.1
     }
 
     fn versions(&self) -> impl Iterator<Item = &Version> {
@@ -2038,13 +2075,13 @@ impl Sender {
             } => self.go((look, priority), plan)?,
             Change::Back { play, row } => {
                 if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
-                    self.push(back, Brings::Nothing)?;
+                    self.press_row(play, back)?;
                 }
                 Begun::Queued
             }
             Change::GoRow { play, row } => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of(Some(row))) {
-                    self.push(go, Brings::Nothing)?;
+                    self.press_row(play, go)?;
                 }
                 Begun::Queued
             }
@@ -2222,6 +2259,12 @@ impl Sender {
             0,
             record.is_some(),
         )?;
+        let solo = (source.look()).map_or_else(Vec::new, |look| self.solo_stops(look));
+        // A start takes the slot of the same cue stack, and a cue stack of its solo group with no
+        // Fade out ends in the frame of the start: these plays do not count.
+        self.check_fx(plan.fx_places(cues), |live| {
+            live.play.slot() == slot || solo.contains(&Stop::Release { play: live.play })
+        })?;
         let bytes = plan.bytes() as u64;
         self.check_plan_bytes(bytes)?;
         let version = Version {
@@ -2230,7 +2273,6 @@ impl Sender {
             plan,
             usage,
         };
-        let solo = (source.look()).map_or_else(Vec::new, |look| self.solo_stops(look));
         // the show of a song is no saved look: its play has the look 0 ([`Play::song`])
         let start = EngineCommand::Start {
             play,
@@ -2297,8 +2339,11 @@ impl Sender {
                     source,
                     hold,
                     fading: false,
+                    waits,
                     recorded: record.is_some(),
                     current: version,
+                    rows: cues,
+                    leaving: (0, 0),
                     earlier: None,
                 });
             }
@@ -2462,7 +2507,7 @@ impl Sender {
         match self.runs(look) {
             Some(play) => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of(None)) {
-                    self.push(go, Brings::Nothing)?;
+                    self.press_row(play, go)?;
                 }
                 Ok(Begun::Queued)
             }
@@ -2542,6 +2587,10 @@ impl Sender {
             (work + booked, bytes + plan.bytes() as u64)
         });
         self.check_work(self.playing_work() + work, 0, true)?;
+        let places = (starts.iter())
+            .map(|(_, _, cues, plan)| plan.fx_places(*cues))
+            .sum();
+        self.check_fx(places, |_| false)?;
         self.check_plan_bytes(bytes)?;
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
         // a stop in its solo group.
@@ -2662,6 +2711,9 @@ impl Sender {
         // The start adds its work after the end, so its show needs the room also when it is smaller.
         self.check_play_room(playing, false)?;
         self.check_work(playing, 0, false)?;
+        self.check_fx(plan.fx_places([0; LEVELS]), |live| {
+            live.source == Source::Song
+        })?;
         self.check_plan_bytes(plan.bytes() as u64)?;
         // The end of each show and the song that opens, then the start, which follows the Playhead
         // and turns PERFORM on.
@@ -2949,6 +3001,45 @@ impl Sender {
         Ok(())
     }
 
+    /// Checks that the FX of the plays but those of `ending`, with `places` more, keep in the
+    /// [`Cue::FX`] that run at the same time (FX-ITEM). A play in its Fade out and a kept play
+    /// keep their places. A command that needs no place is never refused.
+    fn check_fx(&self, places: usize, ending: impl Fn(&Live) -> bool) -> Result<(), Refusal> {
+        let others: usize = (self.plays.iter().flatten())
+            .filter(|live| !ending(live))
+            .map(Live::fx_places)
+            .sum();
+        if places > 0 && others + places > Cue::FX {
+            return Err(Refusal::NoFreeFx);
+        }
+        Ok(())
+    }
+
+    /// Sends `press`, a Go or a Back, to `play`, after which its rows show the cues `rows`: the
+    /// cue that comes needs places for its FX, with the cue that fades out (FX-ITEM). Refused,
+    /// the active cue stays. A play in its Fade out takes no press (A 40).
+    fn press_row(
+        &mut self,
+        play: PlayId,
+        (press, rows): (EngineCommand, [u16; LEVELS]),
+    ) -> Result<(), Refusal> {
+        let Some(live) = self.live(play).filter(|live| !live.fading) else {
+            return Ok(());
+        };
+        let plan = &live.current.plan;
+        let last = plan.fx_leaving(live.rows, rows);
+        // what fades out since an earlier press ends first when the places are not enough
+        let leaving = last.map_or(0, |last| last + live.leaving.1);
+        let places = plan.fx_places(rows) + last.unwrap_or(0);
+        self.check_fx(places, |live| live.play == play)?;
+        self.push(press, Brings::Nothing)?;
+        let sent = self.sent;
+        if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+            (live.rows, live.leaving) = (rows, (sent, leaving));
+        }
+        Ok(())
+    }
+
     /// Checks that the plays, which book `playing`, keep in their room ([`Self::check_work`]).
     fn check_play_room(&self, playing: usize, record: bool) -> Result<(), Refusal> {
         let queued: usize = (self.prefix_work.iter())
@@ -3076,12 +3167,14 @@ impl Sender {
         {
             self.prefix_work.pop_front();
         }
-        for (((slot, ended), kept), fading) in self
+        for (((((slot, ended), kept), fading), launched), leaving) in self
             .plays
             .iter_mut()
             .zip(&self.shared.ended)
             .zip(&self.shared.kept)
             .zip(&self.shared.fading)
+            .zip(&self.shared.launched)
+            .zip(&self.shared.leaving)
         {
             let Some(live) = slot else { continue };
             if live.play.generation == ended.load(Ordering::Acquire) {
@@ -3091,6 +3184,13 @@ impl Sender {
             }
             if live.play.generation == fading.load(Ordering::Acquire) {
                 live.fading = true;
+            }
+            if live.play.generation == launched.load(Ordering::Acquire) {
+                live.waits = false;
+            }
+            let (sent, booked) = live.leaving;
+            if sent <= applied {
+                live.leaving = (sent, booked.min(leaving.load(Ordering::Acquire)));
             }
             let frozen = kept.load(Ordering::Acquire);
             let version = live.versions().find(|v| v.sent == frozen).cloned();
@@ -3197,9 +3297,27 @@ impl Sender {
         let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
         let mut changed = Vec::new();
         let mut playing = self.playing_work();
+        let fx_before: usize = self.plays.iter().flatten().map(Live::fx_places).sum();
+        let mut fx = fx_before;
+        let mut moved_rows = Vec::new();
         if let Some(looks) = looks {
             for live in self.plays.iter().flatten() {
                 if let Some(plan) = live.new_plan(looks, self.song.as_deref(), moved) {
+                    let rows = moved.map_or(live.rows, |moved| {
+                        let steps = CueSteps {
+                            cues: live.rows,
+                            ..CueSteps::default()
+                        };
+                        live.current
+                            .plan
+                            .steps_after(moved, &plan, steps, None)
+                            .0
+                            .cues
+                    });
+                    let ends = (live.current.ends()).then(|| live.fx_places());
+                    let places = plan.fx_places(rows) + live.leaving.1;
+                    fx = fx - live.fx_places() + places.max(ends.unwrap_or(0));
+                    moved_rows.push((live.play, rows));
                     playing =
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
@@ -3224,6 +3342,9 @@ impl Sender {
             if let PatchEffect::Grab { value, runs, .. } = effect {
                 book += self.grabs.fits(value.property(), runs)?;
             }
+        }
+        if fx > fx_before && fx > Cue::FX {
+            return Err(Refusal::NoFreeFx);
         }
         if !changed.is_empty() || book > 0 {
             self.check_work(playing, book, !released.is_empty())?;
@@ -3327,6 +3448,11 @@ impl Sender {
                         .push(live.current.clone());
                 }
                 live.current = version;
+            }
+        }
+        for (play, rows) in moved_rows {
+            if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+                live.rows = rows;
             }
         }
         if returns != 0 {

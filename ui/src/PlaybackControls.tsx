@@ -103,6 +103,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   const reason = reply.Refused.reason;
   if (reason === "QueueFull") return "The engine's command queue is full.";
   if (reason === "PlayFull") return "All playback slots are in use.";
+  if (reason === "NoFreeFx") return "8 FX run at the same time. Stop a cue stack first.";
   if (reason === "NoSuchLook") return "This look is no longer in the show.";
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";

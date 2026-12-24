@@ -235,4 +235,6 @@ pub enum Refusal {
     /// PERFORM is on: the Playhead follows VirtualDJ, so Play, Pause and Jump of the open song
     /// move nothing (SONG-PERFORM, A 175).
     Perform,
+    /// 8 FX run at the same time, and the command needs one more (FX-ITEM).
+    NoFreeFx,
 }

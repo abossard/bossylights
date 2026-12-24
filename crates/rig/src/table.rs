@@ -134,7 +134,7 @@ impl<'a> Targets<'a> {
 }
 
 /// The channel of `field`, the coarse channel of a pair.
-fn coarse(field: Field) -> u32 {
+pub(crate) fn coarse(field: Field) -> u32 {
     match field {
         Field::Byte(at) => at,
         Field::Word(pair) => pair.coarse,

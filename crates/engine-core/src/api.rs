@@ -138,6 +138,106 @@ pub struct CueEntry {
     pub values: CueValues,
 }
 
+bounded!(
+    /// The speed of an FX in a cue, 0 to 200%.
+    FxSpeed(u8, "u8"),
+    0,
+    200
+);
+
+impl Default for FxSpeed {
+    /// 100%.
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+/// The path of a movement FX (FX-MOVE): the shapes of the crate `fx-move`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxShape {
+    Circle,
+    Eight,
+    Line,
+    Line2,
+    Diamond,
+    Square,
+    SquareChoppy,
+    SquareTrue,
+    Leaf,
+}
+
+/// A movement (FX-MOVE): each head of the group goes along `shape` around the position below.
+/// The full path is `width` degrees of pan wide and `height` degrees of tilt high, turned by
+/// `turn` degrees. The heads are at even places over the part `spread` of a cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxMove {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub shape: FxShape,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub width: Real,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub height: Real,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub turn: Real,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub spread: Percent,
+}
+
+/// What an FX of a cue gives each light of its group (FX-ITEM).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxKind {
+    /// One fixed colour.
+    Colour(CueColour),
+    Move(#[cfg_attr(feature = "ts", ts(inline))] FxMove),
+}
+
+/// An FX as an item of a cue (M4): it gives each light of the group `group`, by its name, what
+/// `kind` says, at the level `size`. It goes with its cue through the fades and the levels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueFx {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub group: Text,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub kind: FxKind,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub speed: FxSpeed,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub size: Percent,
+}
+
+impl Default for CueFx {
+    /// No group, and black: the value of a free place of a list.
+    fn default() -> Self {
+        Self {
+            group: Text::default(),
+            kind: FxKind::Colour(CueColour::default()),
+            speed: FxSpeed::default(),
+            size: Percent::default(),
+        }
+    }
+}
+
+impl CueFx {
+    /// The values that the FX gives each light of its group: its size as the intensity, and its
+    /// colour. `None` for a movement, which changes the values below it (M11).
+    pub fn values(&self) -> Option<CueValues> {
+        let FxKind::Colour(colour) = self.kind else {
+            return None;
+        };
+        Some(CueValues {
+            intensity: Some(Real(u32::from(self.size.get()) * Real::UNIT)),
+            colour: Some(colour),
+            ..CueValues::default()
+        })
+    }
+}
+
 /// One group entry of a cue (M6): `values` on each head of the group `group`, by its name.
 /// A head entry of the cue has priority over it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,7 +277,7 @@ pub struct CueValues {
 }
 
 /// The colour of a cue entry: red, green and blue, each in percent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueColour {
@@ -404,6 +504,11 @@ impl Real {
         self.word(of).unwrap_or(if of == 0 { 0 } else { u16::MAX })
     }
 
+    /// The number of units.
+    pub fn units(self) -> f64 {
+        f64::from(self.0) / f64::from(Self::UNIT)
+    }
+
     /// As a time, for a value in seconds.
     pub fn duration(self) -> core::time::Duration {
         let micros = 1_000_000 / u64::from(Self::UNIT);
@@ -434,7 +539,7 @@ impl<'de> Deserialize<'de> for Real {
 /// A cue: the values that Record took from the programmer, as head entries on lights that
 /// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
 /// and its note (A 57). Bounded lists, as a sequence. A cue with no `groups` has no group
-/// entry, a cue with no `channels` has no channel value, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
+/// entry, a cue with no `channels` has no channel value, a cue with no `fx` has no FX, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
 /// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
 /// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -458,6 +563,16 @@ pub struct Cue {
         )
     )]
     channels: Items<CueChannels, { Cue::MOST }>,
+    /// The FX in the order of their layers, the lowest first.
+    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(
+            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } }, speed: number, size: number }>",
+            optional = nullable
+        )
+    )]
+    fx: Items<CueFx, { Cue::FX }>,
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -476,6 +591,9 @@ impl Cue {
     /// The most group entries of a cue.
     pub const GROUPS: usize = 16;
 
+    /// The most FX that run at the same time (FX-ITEM), and so the most FX of a cue.
+    pub const FX: usize = 8;
+
     /// A cue with a Fade in of 0 s, so Record does not change the output (M12), a Hold of
     /// 1 s, so a new chase goes to the next cue each second (A 49), and an empty note
     /// (A 57).
@@ -484,6 +602,7 @@ impl Cue {
             entries,
             groups: Items::default(),
             channels: Items::default(),
+            fx: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -498,6 +617,7 @@ impl Cue {
             entries: Items::default(),
             groups: Items::default(),
             channels: Items::default(),
+            fx: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -515,6 +635,12 @@ impl Cue {
     /// [`Cue::MOST`].
     pub fn with_channels(self, channels: &[CueChannels]) -> Option<Self> {
         Items::new(channels).map(|channels| Self { channels, ..self })
+    }
+
+    /// This cue with the FX `fx`, in the order of their layers. `None` for more than
+    /// [`Cue::FX`].
+    pub fn with_fx(self, fx: &[CueFx]) -> Option<Self> {
+        Items::new(fx).map(|fx| Self { fx, ..self })
     }
 
     /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
@@ -582,13 +708,21 @@ impl Cue {
         self.groups.as_slice()
     }
 
+    /// The FX, the lowest layer first: each one is above the entries of the cue (FX-ITEM).
+    pub fn fx(&self) -> &[CueFx] {
+        self.fx.as_slice()
+    }
+
     /// The channel values, which have priority over the head entries and the group entries.
     pub fn channels(&self) -> &[CueChannels] {
         self.channels.as_slice()
     }
 
     pub fn too_many(&self) -> bool {
-        self.entries.too_many() || self.groups.too_many() || self.channels.too_many()
+        self.entries.too_many()
+            || self.groups.too_many()
+            || self.channels.too_many()
+            || self.fx.too_many()
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
@@ -951,6 +1085,17 @@ pub enum Definition {
     Pattern(Pattern),
     /// One cue of a cue stack: a cue stack has one row for each cue.
     Cue(Cue),
+}
+
+impl Definition {
+    /// Whether its values follow the beats, whatever the Time unit of its cue stack is: a Wave,
+    /// and a cue with a movement FX.
+    pub fn follows_beats(&self) -> bool {
+        match self {
+            Self::Pattern(_) => true,
+            Self::Cue(cue) => (cue.fx().iter()).any(|fx| matches!(fx.kind, FxKind::Move(_))),
+        }
+    }
 }
 
 /// What a press on a button of Execute does.

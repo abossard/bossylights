@@ -15,6 +15,7 @@
 extern crate alloc;
 
 mod compile;
+mod fx;
 mod pages;
 mod pattern;
 mod phase_map;
@@ -26,17 +27,18 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
-    ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, MixRules, NameChange, PageSize, PhaseLabel, Playback, Press, PriorityLevel,
-    Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource,
-    Text, TimeUnit, When,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, Definition,
+    ExecuteControl, ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder,
+    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
+    Mapping, MappingAction, MixRules, NameChange, PageSize, PhaseLabel, Playback, Press,
+    PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed, StackTiming, StoredLayout,
+    TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+pub use fx::LeafFx;
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
 pub use song_show::{PhaseStacks, SongShow, SongStacks, Sounding};
@@ -1102,6 +1104,48 @@ impl Looks {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         self.change_cue((look, cue), |each| patch.updated(&each, held), patch)
+    }
+
+    /// The looks with `fx` as the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM):
+    /// Cue 1 is `cue` 1 and the first FX is `at` 1, and the number after the last one adds an
+    /// FX. Refused with `NotACommand` for another number and for a cue that refers to a cue
+    /// stack, and with `NoFreeFx` for more FX than run at the same time.
+    pub fn put_fx(
+        &self,
+        (look, cue): (u16, u16),
+        at: u16,
+        fx: CueFx,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let change = |each: Cue| {
+            let mut list = each.fx().to_vec();
+            let at = usize::from(at).checked_sub(1);
+            match at.filter(|at| *at <= list.len() && each.refers_to().is_none()) {
+                Some(at) if at == list.len() => list.push(fx),
+                Some(at) => *list.get_mut(at).ok_or(Refusal::NotACommand)? = fx,
+                None => return Err(Refusal::NotACommand),
+            }
+            each.with_fx(&list).ok_or(Refusal::NoFreeFx)
+        };
+        self.change_cue((look, cue), change, patch)
+    }
+
+    /// The looks without the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM).
+    /// Refused with `NotACommand` when the cue has no such FX.
+    pub fn remove_fx(
+        &self,
+        (look, cue): (u16, u16),
+        at: u16,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let change = |each: Cue| {
+            let mut list = each.fx().to_vec();
+            let at = usize::from(at).checked_sub(1);
+            let at = at.filter(|at| *at < list.len());
+            list.remove(at.ok_or(Refusal::NotACommand)?);
+            each.with_fx(&list).ok_or(Refusal::NotACommand)
+        };
+        self.change_cue((look, cue), change, patch)
     }
 
     /// The looks with the cue `cue` of the cue stack `look` changed by `change`.

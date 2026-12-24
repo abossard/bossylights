@@ -9,13 +9,13 @@ use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
 use engine_core::record::{News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number};
 use engine_core::{
-    AtPress, CHANNELS, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, GRABS,
-    GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange,
-    Since, SongPart, SourceTag, TimeUnit,
+    AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field,
+    FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress,
+    ROWS, RawChange, Since, SongPart, SourceTag, TimeUnit,
 };
-use looks::CueMove;
+use looks::{CueMove, Plan};
 use measure::Times;
-use rig::{FieldPlan, Words};
+use rig::{FieldPlan, Targets, Words};
 use std::time::Instant;
 
 /// Every channel at rest, on the heap. Its own frame: the 804 KiB a debug build passes
@@ -51,6 +51,8 @@ struct Sounded {
     took: [Option<Duration>; PLAYS],
     /// The time until the engine knew the place in the song, while its Playhead runs.
     playhead: Option<Duration>,
+    /// The time that the engine took for each FX, by its place.
+    fx: [Option<Duration>; Cue::FX],
     /// The play that each channel has while the programmer does not hold it.
     plays: Box<[SourceTag; CHANNELS]>,
 }
@@ -61,6 +63,7 @@ impl Sounded {
             cue_stacks: Vec::with_capacity(SOUNDS),
             took: [None; PLAYS],
             playhead: None,
+            fx: [None; Cue::FX],
             plays: Box::new([SourceTag::REST; CHANNELS]),
         }
     }
@@ -69,6 +72,7 @@ impl Sounded {
         self.cue_stacks.clear();
         self.took = [None; PLAYS];
         self.playhead = None;
+        self.fx = [None; Cue::FX];
     }
 
     /// The cue stack `look` gave values from the entry `entry` of the source table. `None` is for
@@ -95,6 +99,89 @@ fn part_of(play: &Play) -> Part {
     } else {
         Part::cue_stack(play.look)
     }
+}
+
+/// The moment at which a play samples in a frame: the time and the beats since its start, which
+/// stay at its stop in the Fade out, the same as they go on (`moving`), and its Fade out.
+struct Moment {
+    at: Elapsed,
+    since: Since,
+    moving: Since,
+    fade_out: Option<Progress>,
+}
+
+impl Moment {
+    /// The moment of `play`, and for a kept play the one at which it froze, `frozen`. `None` for a
+    /// play that waits.
+    fn of(state: &State, play: &Play, frozen: Option<(Elapsed, Since)>) -> Option<Self> {
+        let at = state.elapsed_since(play.start);
+        let now = state.sample_since(play);
+        match play.state {
+            PlayState::Kept => frozen.map(|(at, since)| Self {
+                at,
+                since,
+                moving: since,
+                fade_out: None,
+            }),
+            PlayState::Playing => Some(Self {
+                at,
+                since: now,
+                moving: now,
+                fade_out: None,
+            }),
+            PlayState::FadingOut {
+                since,
+                time,
+                at: stop,
+            } => Some(Self {
+                at,
+                since: stop,
+                moving: now,
+                fade_out: Some(Progress {
+                    elapsed: state.since(since),
+                    time,
+                }),
+            }),
+            PlayState::Waiting { .. } => None,
+        }
+    }
+}
+
+/// Runs each FX of `playing` one frame in `places`: a movement moves the values that the plays gave
+/// (FX-MOVE). `took` gets the time that the engine took for each FX, by its place.
+fn run_fx<'a>(
+    offers: &mut Offers<'_>,
+    playing: impl Iterator<Item = (Play, Moment, &'a Plan)>,
+    (targets, clock): (Targets<'_>, &Clock),
+    (places, took): (&mut FxPlaces, &mut [Option<Duration>; Cue::FX]),
+) {
+    for (play, moment, plan) in playing {
+        for sounding in plan.sounding(moment.since) {
+            let (entry, moving) = match sounding.part {
+                Some(part) => (part.entry(), sounding.moving),
+                None => (play.play.slot(), moment.moving),
+            };
+            let fade_out = moment.fade_out.or(sounding.fade_out);
+            let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
+            let mut start = clock.now();
+            sounding.plan.run_fx(
+                (&mut *places, entry),
+                (sounding.since, moving, play.at_once),
+                &play.steps,
+                |fx, now| {
+                    fx.offer(now, targets, |field, travel, by| {
+                        offers.shift(entry, field, travel, by * stays);
+                    });
+                    let done = clock.now();
+                    if let Some(took) = took.get_mut(now.place) {
+                        *took = Some(done.saturating_sub(start));
+                    }
+                    start = done;
+                },
+            );
+        }
+    }
+    places.end_frame();
 }
 
 /// What the press `command` changes: a cue stack, the show of the open song or the programmer.
@@ -189,6 +276,9 @@ pub(crate) struct Ticker {
     played: Box<[Levels; ROWS]>,
     /// The time of the last frame.
     framed: Duration,
+    /// The FX that run, and the work of each place in each frame in which an FX ran there.
+    places: FxPlaces,
+    fx: Box<[Times; Cue::FX]>,
     /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
     /// that it shows ([`Self::move_cue`]): its cue fades from there (A 55).
     pressed: Box<[AtPress]>,
@@ -388,6 +478,14 @@ impl Ticker {
                 part: Part::only(PartKind::Playhead),
                 ns: nanos(took),
             });
+        }
+        for (place, took) in (0..).zip(sounded.fx) {
+            if let Some(took) = took {
+                write(What::Took {
+                    part: Part::fx(place),
+                    ns: nanos(took),
+                });
+            }
         }
         for (slot, took) in sounded.took.iter().enumerate() {
             let (Some(took), Some(play)) = (took, state.play_at(slot)) else {
@@ -659,6 +757,8 @@ impl Ticker {
             mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             played: Box::new([Levels::ZERO; ROWS]),
             framed: Duration::ZERO,
+            places: FxPlaces::FREE,
+            fx: Box::new([Times::ZERO; Cue::FX]),
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
             unclaimed: Box::new([ChannelSet::NONE; ROWS]),
             state: State::new(Priority::RealTime),
@@ -827,6 +927,11 @@ impl Ticker {
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
             }
+            for (times, took) in self.fx.iter_mut().zip(self.sounded.fx) {
+                if let Some(took) = took {
+                    times.count(took);
+                }
+            }
             self.before_masters();
             self.back();
             self.show_returned(&wake_actions);
@@ -852,6 +957,7 @@ impl Ticker {
                     self.trace.counted(frame.output);
                 }
             }
+            self.show_plays();
             self.shared.applied.store(self.applied(), Ordering::Release);
             if let Some(asked) = asked {
                 let Self {
@@ -863,6 +969,7 @@ impl Ticker {
                     ref health,
                     ref latency,
                     ref playhead,
+                    ref fx,
                     ref link,
                     ref applied,
                     ref revision,
@@ -892,6 +999,7 @@ impl Ticker {
                         output_health: health.as_ref(),
                         latency: *latency,
                         playhead: *playhead,
+                        fx,
                         link: *link,
                         applied: *applied,
                         revision: *revision,
@@ -955,6 +1063,20 @@ impl Ticker {
                 };
                 self.state = self.state.with_steps(play.play, steps);
             }
+        }
+    }
+
+    /// Gives the front what only the frame tells of each play: whether it launched, and how many of
+    /// its FX still fade out after a Go or Back.
+    fn show_plays(&self) {
+        let shown = self.shared.launched.iter().zip(&self.shared.leaving);
+        for (slot, (launched, leaving)) in shown.enumerate() {
+            if let Some(play) = self.state.play_at(slot)
+                && !matches!(play.state, PlayState::Waiting { .. })
+            {
+                launched.store(play.play.generation, Ordering::Release);
+            }
+            leaving.store(self.places.fading_out(slot), Ordering::Release);
         }
     }
 
@@ -1043,6 +1165,7 @@ impl Ticker {
             && let Some(pressed) = self.pressed.get_mut(slot)
         {
             pressed.take(slot, &self.channels, &self.played[..]);
+            self.places.press(slot);
             self.apply(command);
         }
     }
@@ -1068,6 +1191,7 @@ impl Ticker {
         let (steps, fades) = (old.plan).steps_after(moved, &version.plan, play.steps, moment);
         if fades && let Some(pressed) = self.pressed.get_mut(slot) {
             pressed.take(slot, &self.channels, &self.played[..]);
+            self.places.press(slot);
         }
         self.state = self.state.with_steps(version.play, steps);
         true
@@ -1153,6 +1277,10 @@ impl Ticker {
                 if self.state.takes_plan(version.play)
                     && moved.is_none_or(|moved| self.move_cue(&version, moved))
                 {
+                    if let Some(Some(old)) = self.plans.get(slot) {
+                        let to = |item| old.plan.fx_after(item, moved, &version.plan);
+                        self.places.moved(slot, to);
+                    }
                     self.replan(slot, Some(version));
                 } else {
                     // Its reserved return carries the unused replacement itself.
@@ -1554,6 +1682,9 @@ impl Ticker {
         if let Some(frozen) = self.frozen.get_mut(slot) {
             *frozen = None;
         }
+        if plan.as_ref().map(|new| new.play) != at.as_ref().map(|old| old.play) {
+            self.places.clear(slot);
+        }
         if let Some(old) = std::mem::replace(at, plan) {
             // The queue has room for every box a wake can retire (see `start`).
             let _ = self.retired.push(Retired::Plan(old.plan));
@@ -1609,9 +1740,10 @@ impl Ticker {
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
     /// playing play samples now, a kept one at its frozen moment. The programmer offers the
     /// intensity of each light that no dimmer carries first, so it dims the colour of a play as a
-    /// dimmer does. After the plays, this intensity scales the colour; the grabs offer their
-    /// other values after that. The values after the offers of the plays stay for the next Go or Back
-    /// (A 55), and the values after all offers for the next grab with a Fade (A 64).
+    /// dimmer does. After the plays, each movement FX moves the values that they gave (M11), and this
+    /// intensity scales the colour; the grabs offer their other values after that. The values after
+    /// the offers of the plays stay for the next Go or Back (A 55), and the values after all offers
+    /// for the next grab with a Fade (A 64).
     ///
     /// While the Playhead of the open song runs, it gives the time that the Playhead took in
     /// the frame: the sample of the show of the open song at it (SONG-PLAYHEAD-LOAD, A 173).
@@ -1631,6 +1763,7 @@ impl Ticker {
             mixed,
             played,
             framed,
+            places,
             pressed,
             unclaimed,
             table,
@@ -1689,46 +1822,25 @@ impl Ticker {
                     let slot = play.play.slot();
                     let mut start = clock.now();
                     let began = (runs && play.song).then(Instant::now);
-                    // the moment it samples, the time and the beats since its start, and its Fade out
-                    let at = match play.state {
-                        PlayState::Kept => frozen
-                            .get(slot)
-                            .copied()
-                            .flatten()
-                            .map(|(at, elapsed)| (at, elapsed, None)),
-                        PlayState::Playing => Some((
-                            state.elapsed_since(play.start),
-                            state.sample_since(&play),
-                            None,
-                        )),
-                        PlayState::FadingOut { since, time, at } => Some((
-                            state.elapsed_since(play.start),
-                            at,
-                            Some(Progress {
-                                elapsed: state.since(since),
-                                time,
-                            }),
-                        )),
-                        PlayState::Waiting { .. } => None,
-                    };
+                    let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
                     if began.is_some() {
                         let found = clock.now();
                         *sounded.playhead.get_or_insert_default() += found.saturating_sub(start);
                         start = found;
                     }
-                    if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
-                        (at, plans.get(slot), pressed.get(slot))
+                    if let (Some(moment), Some(Some(version)), Some(pressed)) =
+                        (moment, plans.get(slot), pressed.get(slot))
                     {
                         // the play itself, or each part of the show of the open song
-                        for sounding in version.plan.sounding(since) {
+                        for sounding in version.plan.sounding(moment.since) {
                             let entry = sounding.part.map_or(slot, SongPart::entry);
                             if intensities != Some(true) {
                                 sounded.cue_stack(entry, sounding.plan.look());
                             }
                             let since = sounding.since;
-                            let fade_out = fade_out.or(sounding.fade_out);
+                            let fade_out = moment.fade_out.or(sounding.fade_out);
                             sounding.plan.offer(
-                                (at, version.usage),
+                                (moment.at, version.usage),
                                 (since, play.at_once),
                                 (play.steps, pressed, &mut unclaimed[..]),
                                 (targets, &mut *scratch),
@@ -1765,6 +1877,12 @@ impl Ticker {
             for (row, value) in played.iter_mut().zip(after).skip(lights) {
                 *row = *value;
             }
+            let playing = state.sounding_plays().filter_map(|play| {
+                let slot = play.play.slot();
+                let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten())?;
+                Some((play, moment, plans.get(slot)?.as_ref()?.plan.as_ref()))
+            });
+            run_fx(offers, playing, (targets, clock), (places, &mut sounded.fx));
             let plays = sounded.plays.iter_mut().zip(offers.sources());
             for (play, source) in plays.take(count * ADDRESSES) {
                 *play = *source;

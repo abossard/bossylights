@@ -15,5 +15,5 @@ rule Controls nothing     at play                     when control < 1 for 5    
 
 # A view is one picture of the same data.
 view Signal   parts all         lines data     shows measure
-view Control  parts play light  lines control  shows control
+view Control  parts programmer cuestack song light  lines control  shows control
 view Delay    parts all         lines press    shows press

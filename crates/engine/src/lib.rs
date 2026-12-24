@@ -103,7 +103,7 @@ pub use timing::{Timing, Timings};
 mod wake;
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 use wake::{Clock, Trace};
@@ -311,6 +311,8 @@ impl Engine {
             ended: [const { AtomicU32::new(0) }; PLAYS],
             kept: [const { AtomicU64::new(0) }; PLAYS],
             fading: [const { AtomicU32::new(0) }; PLAYS],
+            launched: [const { AtomicU32::new(0) }; PLAYS],
+            leaving: [const { AtomicUsize::new(0) }; PLAYS],
             applied: AtomicU64::new(0),
             before_masters: before::BeforeMasters::new(),
             #[cfg(any(test, feature = "test-support"))]

@@ -5,6 +5,7 @@
 //! fade from; a wave is sampled per light into the table's scratch, and each
 //! word goes to the Mixer.
 
+use crate::fx::{LeafFx, place_after};
 use crate::song_show::{Show, Sounding};
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::array;
@@ -13,9 +14,10 @@ use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
     ADDRESSES, AtPress, Binding, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
-    CueChannels, CueEntry, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart, Field,
-    Light, LightNumber, Lights, Node, Pair, Program, Progress, Refusal, Sampled, Since, Speed,
-    StackTiming, StepRow, Swatches, TimeUnit, Use, next_cue,
+    CueChannels, CueEntry, CueFx, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart,
+    Field, FxFade, FxItem, FxNow, FxPlaces, LEVELS, Light, LightNumber, Lights, Node, Pair,
+    Program, Progress, Refusal, Sampled, Since, Speed, StackTiming, StepRow, Swatches, TimeUnit,
+    Use, next_cue,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -99,6 +101,8 @@ pub(crate) struct Leaf {
     entries: Box<[CueEntry]>,
     groups: Box<[CueGroupEntry]>,
     channels: Box<[CueChannels]>,
+    /// The FX of the cue. The colours of an FX are in the words.
+    fx: Box<[LeafFx]>,
     times: Times,
     pub words: Words,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
@@ -107,7 +111,13 @@ pub(crate) struct Leaf {
 }
 
 impl Leaf {
-    pub fn new(cue: &Cue, patch: &Patch) -> Result<Self, Refusal> {
+    /// The leaf of `cue`, the cue `at` of the cue stack `look`, which has the Speed `speed`.
+    pub fn new(
+        cue: &Cue,
+        (look, at): (Option<u16>, usize),
+        speed: Speed,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
         if cue.too_many() {
             return Err(Refusal::WorkLimit);
         }
@@ -115,7 +125,8 @@ impl Leaf {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
             channels: cue.channels().into(),
-            times: Times::of(cue),
+            fx: LeafFx::bind(cue, (look, at), speed, patch)?,
+            times: Times::of(cue).at(speed),
             words: patch.bind_cue(cue)?,
             direct: patch.bind_channels(cue)?.into(),
         })
@@ -176,20 +187,28 @@ impl Leaf {
         })
     }
 
-    /// The visits of a sample: its lights and its channel values.
+    /// The visits of a sample: its lights, its channel values and the fields that its FX move.
     fn visits(&self) -> usize {
-        self.words.lights().saturating_add(self.direct.len())
+        (self.fx.iter().map(LeafFx::visits)).fold(
+            self.words.lights().saturating_add(self.direct.len()),
+            usize::saturating_add,
+        )
     }
 
-    /// What its words and its channel values keep in memory.
+    /// What its words, its channel values and its FX keep in memory.
     fn bytes(&self) -> usize {
-        self.words.bytes() + size_of_val(self.direct.as_ref()) + size_of_val(self.channels.as_ref())
+        self.words.bytes()
+            + size_of_val(self.direct.as_ref())
+            + size_of_val(self.channels.as_ref())
+            + self.fx.iter().map(LeafFx::bytes).sum::<usize>()
     }
 
     fn matches(&self, patch: &Patch) -> bool {
-        Cue::new(&self.entries)
+        let fx: Vec<CueFx> = self.fx.iter().map(|fx| fx.fx).collect();
+        let bound = Cue::new(&self.entries)
             .and_then(|cue| cue.with_groups(&self.groups))
             .and_then(|cue| cue.with_channels(&self.channels))
+            .and_then(|cue| cue.with_fx(&fx))
             .and_then(|cue| {
                 patch
                     .bind_cue(&cue)
@@ -198,7 +217,8 @@ impl Leaf {
             })
             .is_some_and(|(words, direct)| {
                 words == self.words && direct.as_slice() == self.direct.as_ref()
-            })
+            });
+        bound && self.fx.iter().all(|fx| fx.matches(patch))
     }
 }
 
@@ -350,7 +370,7 @@ impl CueMove {
     }
 
     /// The place of the cue `cue` after the change, `None` for the cue that is gone.
-    fn place(self, cue: usize) -> Option<usize> {
+    pub fn place(self, cue: usize) -> Option<usize> {
         if self.from == Some(cue) {
             return self.to;
         }
@@ -513,30 +533,32 @@ impl Stack {
             unit,
         } = stacks(look)?;
         path.push(look);
-        let items = Self::items(cues, speed, stacks, patch, (&mut *path, room, shared))?;
+        let items = Self::items(
+            cues,
+            (Some(look), speed),
+            stacks,
+            patch,
+            (&mut *path, room, shared),
+        )?;
         path.pop();
         Ok(Self::new(items, look, (timing, unit), (order, fade_out)))
     }
 
-    /// The item of each cue of `cues` with the Fade in and the Hold that `speed` gives: a cue
-    /// with its own values, or one that refers to a cue stack, which `shared` takes as
+    /// The item of each cue of `cues`, the cues of the cue stack `look`, with the times that `speed`
+    /// gives: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
     /// [`Self::compile`] says. Each item takes its storage from `room`.
     fn items<'a>(
         cues: impl IntoIterator<Item = &'a Cue>,
-        speed: Speed,
+        (look, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
         (path, room, shared): (&mut Vec<u16>, &mut usize, &mut BTreeMap<u16, Self>),
     ) -> Result<Box<[Item]>, Refusal> {
         let cues = cues.into_iter();
         let mut items = Vec::with_capacity(cues.size_hint().0);
-        for cue in cues {
-            let times = Times::of(cue).at(speed);
+        for (at, cue) in cues.enumerate() {
             let item = match cue.refers_to() {
-                None => Item::Own(Leaf {
-                    times,
-                    ..Leaf::new(cue, patch)?
-                }),
+                None => Item::Own(Leaf::new(cue, (look, at), speed, patch)?),
                 Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
                 Some(to) => {
                     if !shared.contains_key(&to) {
@@ -549,7 +571,10 @@ impl Stack {
                         )?;
                         shared.insert(to, stack);
                     }
-                    Item::Refers { times, look: to }
+                    Item::Refers {
+                        times: Times::of(cue).at(speed),
+                        look: to,
+                    }
                 }
             };
             let bytes = match &item {
@@ -885,6 +910,50 @@ struct Cues {
 }
 
 impl Cues {
+    /// The places of FX of `stack`, a cue stack of the plan, while the rows of Go and Back from
+    /// its row show the cues `rows`, and whether the cue that shows has a Fade in
+    /// ([`Plan::fx_places`]).
+    fn fx_at(&self, stack: &Stack, rows: &[u16]) -> (usize, bool) {
+        let Some((&cue, below)) = rows.split_first() else {
+            return (self.fx_most(stack), false);
+        };
+        if stack.timing != Timing::Cue {
+            return (self.fx_most(stack), false);
+        }
+        let last = stack.cues.len().saturating_sub(1);
+        match stack.cues.get(usize::from(cue).min(last)) {
+            Some(Item::Own(leaf)) => (leaf.fx.len(), !leaf.times.fade_in.is_zero()),
+            Some(Item::Refers { times, look }) => {
+                let (places, fades) =
+                    (self.stack(*look)).map_or((0, false), |inner| self.fx_at(inner, below));
+                (places, fades || !times.fade_in.is_zero())
+            }
+            None => (0, false),
+        }
+    }
+
+    /// The most FX of the cues of `stack` at one time: of 2 cues together when a cue has a Fade
+    /// in.
+    fn fx_most(&self, stack: &Stack) -> usize {
+        let (mut first, mut second, mut fades) = (0, 0, false);
+        for item in &stack.cues {
+            let (places, times) = match item {
+                Item::Own(leaf) => (leaf.fx.len(), leaf.times),
+                Item::Refers { times, look } => {
+                    let inner = self.stack(*look);
+                    (inner.map_or(0, |inner| self.fx_most(inner)), *times)
+                }
+            };
+            fades |= !times.fade_in.is_zero();
+            if places > first {
+                (first, second) = (places, first);
+            } else {
+                second = second.max(places);
+            }
+        }
+        if fades { first + second } else { first }
+    }
+
     fn new(top: Stack, shared: BTreeMap<u16, Stack>) -> Self {
         Self {
             mixed: shared.values().any(|stack| stack.unit != top.unit),
@@ -1390,6 +1459,8 @@ pub struct Plan {
     bytes: usize,
     /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS).
     direct: bool,
+    /// Whether a cue of the plan has an FX.
+    fx: bool,
 }
 
 impl Plan {
@@ -1447,7 +1518,7 @@ impl Plan {
         let mut shared = BTreeMap::new();
         let items = Stack::items(
             cues.iter().map(|(_, cue)| *cue),
-            Speed::Normal,
+            (None, Speed::Normal),
             &|_| Err(Refusal::NoSuchLook),
             patch,
             (&mut Vec::new(), &mut left, &mut shared),
@@ -1510,12 +1581,15 @@ impl Plan {
             PlanKind::Timed(_) => false,
             PlanKind::Show(show) => show.plans().any(Self::has_channels),
         };
+        let fx =
+            matches!(&kind, PlanKind::Cues(cues) if cues.leaves().any(|leaf| !leaf.fx.is_empty()));
         Self {
             look,
             kind,
             work,
             bytes,
             direct,
+            fx,
         }
     }
 
@@ -1530,6 +1604,7 @@ impl Plan {
                     part: None,
                     plan: self,
                     since,
+                    moving: since,
                     fade_out: None,
                 };
                 (Some(itself), None)
@@ -1558,9 +1633,16 @@ impl Plan {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
 
-    /// A cue stack with one cue that holds its own values: its values stay the same in time.
+    /// A cue stack with one cue that holds its own values and no movement: its values stay the same
+    /// in time.
     pub fn is_static(&self) -> bool {
-        matches!(&self.kind, PlanKind::Cues(cues) if matches!(&*cues.top.cues, [Item::Own(_)]))
+        match &self.kind {
+            PlanKind::Cues(cues) => match &*cues.top.cues {
+                [Item::Own(leaf)] => !leaf.fx.iter().any(LeafFx::moves),
+                _ => false,
+            },
+            PlanKind::Timed(_) | PlanKind::Show(_) => false,
+        }
     }
 
     /// The number of cues that Go and Back step through in the row of the cue stack `look`
@@ -1761,6 +1843,32 @@ impl Plan {
         (cues.top.ends).filter(|_| cues.top.count(self.look, span, steps) >= cues.top.round())
     }
 
+    /// The places of FX that a play of the plan takes while its rows of Go and Back show the
+    /// cues `rows` (FX-ITEM). With cue timing the FX of the cue that shows. With chase timing,
+    /// which has no Go for each cue, the most FX of its cues at one time: of 2 cues together
+    /// when a cue has a Fade in. The show of a song takes the most of its parts that sound
+    /// together.
+    pub fn fx_places(&self, rows: [u16; LEVELS]) -> usize {
+        match &self.kind {
+            PlanKind::Cues(cues) => cues.fx_at(&cues.top, &rows).0,
+            PlanKind::Timed(timed) => timed.leaves.iter().map(|leaf| leaf.fx.len()).sum(),
+            PlanKind::Show(show) => show.most(|plan| plan.fx_places([0; LEVELS])),
+        }
+    }
+
+    /// The FX that fade out after a Go or Back from the rows `from` to the rows `to`: those of
+    /// the cue that leaves, in the Fade in of the cue that comes. `None` when this cue has no Fade
+    /// in: then no FX of the play fades out.
+    pub fn fx_leaving(&self, from: [u16; LEVELS], to: [u16; LEVELS]) -> Option<usize> {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return None;
+        };
+        let (_, fades) = cues.fx_at(&cues.top, &to);
+        // a cue that starts again keeps its FX
+        let leaves = |from| cues.fx_at(&cues.top, from).0;
+        fades.then(|| if from == to { 0 } else { leaves(&from) })
+    }
+
     /// Worst-case visits of a sample and its mix.
     pub const fn work(&self) -> usize {
         self.work
@@ -1938,6 +2046,87 @@ impl Plan {
         for &(at, value) in &leaf.direct {
             let from = before.start(Field::Byte(at), pressed, targets);
             emit(at, value, fades_in(from, fade_in, at_once));
+        }
+    }
+
+    /// Runs in `places` each FX that the plan shows at the moment that [`Self::offer`] says, `moving`
+    /// since the start of its play, which has the entry `entry`: `emit` takes the FX and how it is
+    /// in this frame. In a Fade in the FX of the cue that comes get larger from nothing, and the FX
+    /// of the cue before it go to nothing. From a press on Go or Back on, or from a change of the
+    /// cues, each FX goes from the part that it had then. The FX of a cue that comes again go on.
+    /// The show of a song has only the FX of its parts ([`Self::sounding`]). Allocates nothing.
+    pub fn run_fx(
+        &self,
+        (places, entry): (&mut FxPlaces, usize),
+        (since, moving, at_once): (Since, Since, bool),
+        steps: &CueSteps,
+        mut emit: impl FnMut(&LeafFx, FxNow),
+    ) {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return;
+        };
+        let shows = (self.fx).then(|| cues.leaf(self.look, steps, since));
+        let Some((leaf, before, fade_in)) = shows.flatten() else {
+            return;
+        };
+        let beats = moving.of(TimeUnit::Beats).as_secs_f64();
+        let mut run = |places: &mut FxPlaces, fx: &LeafFx, (from, to)| {
+            let fade = FxFade { from, to, fade_in };
+            if let Some(now) = places.run((entry, fx.item), (beats, fx.rate()), fade) {
+                emit(fx, now);
+            }
+        };
+        let (from, earlier) = match before {
+            Before::Output { .. } => (None, None),
+            Before::Leaf(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
+                (Some(0.0), Some(earlier))
+            }
+            Before::Leaf(None) if !at_once => (Some(0.0), None),
+            Before::Leaf(_) => (Some(1.0), None),
+        };
+        for fx in &leaf.fx {
+            run(places, fx, (from, 1.0));
+        }
+        for fx in earlier.into_iter().flat_map(|earlier| &earlier.fx) {
+            run(places, fx, (Some(1.0), 0.0));
+        }
+        if from.is_none() && fade_in.elapsed < fade_in.time {
+            for item in places.leaving(entry).into_iter().flatten() {
+                if let Some(fx) = self.fx_beside(item).and_then(|fx| fx.get(item.at)) {
+                    run(places, fx, (None, 0.0));
+                }
+            }
+        }
+    }
+
+    /// The FX `item` of this plan as `next` names it, when `next` takes the place of this plan
+    /// after the change `moved` of the cues of a cue stack, or after a change of the FX of a cue: it
+    /// goes on there with its own count. `None` for an FX that is gone. Allocates nothing.
+    pub fn fx_after(&self, item: FxItem, moved: Option<CueMove>, next: &Self) -> Option<FxItem> {
+        let cue = match moved.filter(|moved| item.look == Some(moved.look)) {
+            Some(moved) => moved.place(item.cue)?,
+            None => item.cue,
+        };
+        let after = FxItem { cue, ..item };
+        let at = match (self.fx_beside(item), next.fx_beside(after)) {
+            (Some(now), Some(next)) => place_after(now, next, item.at)?,
+            _ => item.at,
+        };
+        Some(FxItem { at, ..after })
+    }
+
+    /// The FX of the cue that has the FX `item`.
+    fn fx_beside(&self, item: FxItem) -> Option<&[LeafFx]> {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return None;
+        };
+        let stack = match item.look {
+            Some(look) => self.stack(cues, look)?,
+            None => &cues.top,
+        };
+        match stack.cues.get(item.cue)? {
+            Item::Own(leaf) => Some(&leaf.fx),
+            Item::Refers { .. } => None,
         }
     }
 }

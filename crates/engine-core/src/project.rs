@@ -679,6 +679,12 @@ impl Project {
                     Command::SetFadeIn { look, cue, seconds } => {
                         ProjectEffect::Look(LookCommand::SetFadeIn { look, cue, seconds })
                     }
+                    Command::PutFx { look, cue, at, fx } => {
+                        ProjectEffect::Look(LookCommand::PutFx { look, cue, at, fx })
+                    }
+                    Command::RemoveFx { look, cue, at } => {
+                        ProjectEffect::Look(LookCommand::RemoveFx { look, cue, at })
+                    }
                     Command::SetHold { look, cue, seconds } => {
                         ProjectEffect::Look(LookCommand::SetHold { look, cue, seconds })
                     }

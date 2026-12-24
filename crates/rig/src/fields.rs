@@ -197,6 +197,18 @@ impl LightFields {
         })
     }
 
+    /// Each field that takes a part of a value: its place in the targets ([`Self::targets`]), the
+    /// part, and the words at the 2 ends of its travel, the one of 0 first.
+    pub(crate) fn travels(&self) -> impl Iterator<Item = (usize, Part, (u16, u16))> + '_ {
+        let first = usize::from(self.dimmerless.is_some());
+        (first..)
+            .zip(&self.feeds)
+            .filter_map(|(place, (_, feed))| match feed {
+                Feed::Takes(take) => Some((place, take.of, (take.laid(0), take.laid(u16::MAX)))),
+                Feed::Picks(_) => None,
+            })
+    }
+
     /// What `value` offers: a word on each field it has one for, in channel order.
     pub fn offers<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = (Field, u16)> + 'a {
         let value = self.dimming.light(value);

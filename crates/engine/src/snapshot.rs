@@ -10,8 +10,8 @@ use crate::{
 };
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Decoded, PLAYS, Play, Since, SongPart, SourceBeat, SourceTag,
-    TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, PLAYS, Play, Since, SongPart, SourceBeat,
+    SourceTag, TempoSource,
 };
 use measure::{Summary, Times};
 use std::time::Duration;
@@ -68,6 +68,7 @@ pub(crate) struct Publication<'a> {
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
+    pub fx: &'a [Times; Cue::FX],
     pub link: LinkTimes,
     pub applied: u64,
     pub revision: u64,
@@ -85,6 +86,7 @@ pub struct Snapshot {
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
     playhead: Times,
+    fx: Box<[Times; Cue::FX]>,
     link: LinkTimes,
     applied: u64,
     revision: u64,
@@ -127,6 +129,7 @@ impl Snapshot {
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             playhead: Times::ZERO,
+            fx: Box::new([Times::ZERO; Cue::FX]),
             link: LinkTimes::ZERO,
             applied: 0,
             revision: 0,
@@ -146,6 +149,7 @@ impl Snapshot {
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.playhead = from.playhead;
+        self.fx.copy_from_slice(from.fx);
         self.link = from.link;
         self.applied = from.applied;
         self.revision = from.revision;
@@ -314,6 +318,12 @@ impl Snapshot {
     /// the count is the number of these frames. `None` until it has run (LOAD-SUMMARY).
     pub fn playhead_load(&self) -> Option<Summary> {
         self.playhead.summary()
+    }
+
+    /// The load of the FX at each place: the work of each frame in which an FX ran there. `None`
+    /// at a place where no FX has run (FX-ITEM).
+    pub fn fx_load(&self) -> [Option<Summary>; Cue::FX] {
+        self.fx.each_ref().map(Times::summary)
     }
 
     /// The time from the arrival of the bytes of a message of VirtualDJ to the frame that uses

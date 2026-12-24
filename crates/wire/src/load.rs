@@ -2,7 +2,7 @@
 //! `AudioHash` answers.
 
 use core::{fmt, time::Duration};
-use engine_core::{OutputNumber, health::OutputWait};
+use engine_core::{Cue, OutputNumber, health::OutputWait};
 use measure::Summary;
 use serde::{Serialize, Serializer};
 
@@ -36,6 +36,10 @@ pub struct Load {
     /// too. These are times of the song, and not the work of a part.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub playhead_error: Option<Summary>,
+    /// The FX at each of the places of the FX that run at the same time: the work of each frame of
+    /// the engine in which an FX ran there (FX-ITEM).
+    #[cfg_attr(feature = "ts", ts(as = "alloc::vec::Vec<Option<Summary>>", inline))]
+    pub fx: [Option<Summary>; Cue::FX],
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,

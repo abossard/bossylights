@@ -170,6 +170,17 @@ pub enum LookCommand {
         cue: u16,
         note: crate::Text,
     },
+    PutFx {
+        look: u16,
+        cue: u16,
+        at: u16,
+        fx: crate::CueFx,
+    },
+    RemoveFx {
+        look: u16,
+        cue: u16,
+        at: u16,
+    },
     SetFadeOut {
         look: u16,
         seconds: crate::Real,
@@ -591,6 +602,33 @@ pub fn next_cue(cue: u16, cues: u16) -> u16 {
     cue.saturating_add(1) % cues.max(1)
 }
 
+/// The cue of each row of Go and Back after a Go in the row `row`, whose cue stack has `cues`
+/// cues (A 55, A 60): `None` for a row past the last one.
+pub fn rows_after_go(rows: [u16; LEVELS], (row, cues): (u8, u16)) -> Option<[u16; LEVELS]> {
+    rows_after(rows, row, |cue| next_cue(cue, cues))
+}
+
+/// As [`rows_after_go`], after a Back: before Cue 1 comes the last cue (A 55).
+pub fn rows_after_back(rows: [u16; LEVELS], (row, cues): (u8, u16)) -> Option<[u16; LEVELS]> {
+    rows_after(rows, row, |cue| {
+        cue.checked_sub(1).unwrap_or_else(|| cues.saturating_sub(1))
+    })
+}
+
+/// The row `row` shows the cue `next` gives from the cue that it shows, and each row below it
+/// shows Cue 1 again (A 60).
+fn rows_after(
+    mut rows: [u16; LEVELS],
+    row: u8,
+    next: impl FnOnce(u16) -> u16,
+) -> Option<[u16; LEVELS]> {
+    let (above, below) = rows.split_at_mut_checked(usize::from(row) + 1)?;
+    let cue = above.last_mut()?;
+    *cue = next(*cue);
+    below.fill(0);
+    Some(rows)
+}
+
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
 /// time of its start (its Fade in counts from it), its beats since then (CHASE-BEATS), whether
@@ -873,7 +911,7 @@ impl Plays {
         now: (&Clock, Duration),
         order: u64,
     ) -> bool {
-        self.step(play, row, now, |cue| next_cue(cue, cues))
+        self.step(play, row, now, |rows| rows_after_go(rows, (row, cues)))
             .map(|stepped| stepped.order = order)
             .is_some()
     }
@@ -882,32 +920,24 @@ impl Plays {
     /// frame `now` of the clock, before Cue 1 the last cue, if it plays (A 55, A 56, A 147). It keeps its
     /// start order.
     pub fn back(&mut self, play: PlayId, (row, cues): (u8, u16), now: (&Clock, Duration)) {
-        self.step(play, row, now, |cue| {
-            cue.checked_sub(1).unwrap_or_else(|| cues.saturating_sub(1))
-        });
+        self.step(play, row, now, |rows| rows_after_back(rows, (row, cues)));
     }
 
-    /// The row `row` of `play` shows the cue `next` gives from the cue that it shows, from
-    /// the frame `now`, if it plays. Each row below it shows Cue 1 again (A 60).
+    /// The rows of `play` show the cues that `after` gives from the cues that they show, from
+    /// the frame `now`, if it plays, after a press in the row `row`.
     fn step(
         &mut self,
         play: PlayId,
         row: u8,
         (clock, now): (&Clock, Duration),
-        next: impl FnOnce(u16) -> u16,
+        after: impl FnOnce([u16; LEVELS]) -> Option<[u16; LEVELS]>,
     ) -> Option<&mut Play> {
         let stepped = self
             .0
             .get_mut(play.slot())?
             .as_mut()
             .filter(|held| held.play == play && held.steps())?;
-        let (above, below) = stepped
-            .steps
-            .cues
-            .split_at_mut_checked(usize::from(row) + 1)?;
-        let cue = above.last_mut()?;
-        *cue = next(*cue);
-        below.fill(0);
+        stepped.steps.cues = after(stepped.steps.cues)?;
         stepped.steps.row = row;
         stepped.steps.at = Some(stepped.since(clock, now));
         Some(stepped)

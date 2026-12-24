@@ -18,6 +18,7 @@ mod api;
 mod channel;
 mod clock;
 mod evaluate;
+mod fx;
 pub mod health;
 #[path = "model/beat_grid.rs"]
 mod model_beat_grid;
@@ -43,6 +44,7 @@ pub use clock::{
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
+pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
     CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves,
     OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept, wins,
@@ -57,12 +59,12 @@ mod show;
 
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue, CueChannels,
-    CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
-    ExecutePage, HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, MappingAction, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback,
-    Press, ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackTiming,
-    StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
+    CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
+    ExecutePage, FxKind, FxMove, FxShape, FxSpeed, HeldLight, HeldPress, InputState, LONG_PRESS,
+    LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
+    LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange, PageSize, Palette,
+    Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed,
+    SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -93,6 +95,7 @@ pub use patch::{
 pub use playback::{
     CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
     LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
+    rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Playhead, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -927,6 +930,19 @@ pub enum Command {
     /// Set the Hold of the cue `cue` of the cue stack `look` to `seconds` (Q19, A 49): Cue 1
     /// is `cue` 1. A play of it that runs takes the new time at once.
     SetHold { look: u16, cue: u16, seconds: Real },
+    /// Put `fx` as the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM): the FX count
+    /// from 1, and the number after the last one adds an FX. A cue that refers to a cue stack
+    /// takes none. Refused with `NoFreeFx` when more than 8 FX then run.
+    PutFx {
+        look: u16,
+        cue: u16,
+        at: u16,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        fx: CueFx,
+    },
+    /// Remove the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM). Each FX after it
+    /// moves 1 number down.
+    RemoveFx { look: u16, cue: u16, at: u16 },
     /// Set the note of the cue `cue` of the cue stack `look` to `note` (A 57): Cue 1 is
     /// `cue` 1. An empty `note` is valid.
     SetNote {
@@ -1250,6 +1266,8 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
+            | Self::PutFx { .. }
+            | Self::RemoveFx { .. }
             | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }

@@ -3,9 +3,7 @@
 //! waits for nothing.
 
 use engine_core::record::{Part, Record, What};
-use engine_core::{
-    ADDRESSES, Definition, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit,
-};
+use engine_core::{ADDRESSES, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit};
 use looks::Looks;
 use projection::{Answer, CueStack, Fixture, Graph, Output, Projection, Question, Rules, Show};
 use rig::Patch;
@@ -65,9 +63,8 @@ impl Shown {
         Arc::clone(self.graph.get_or_init(|| {
             let outputs = self.show.project.kept_outputs();
             let fixtures = self.show.patch.fixtures();
-            // An FX counts in beats, whatever the Time unit is.
-            let fx = |saved: &&SavedLook| matches!(saved.definition, Definition::Pattern(_));
-            let fx: BTreeSet<u16> = (self.show.looks.iter().filter(fx))
+            let follow_beats: BTreeSet<u16> = (self.show.looks.iter())
+                .filter(|saved| saved.definition.follows_beats())
                 .map(|saved| saved.look)
                 .collect();
             Arc::new(Graph::new(&Show {
@@ -110,7 +107,7 @@ impl Shown {
                 cue_stacks: (self.show.time_units.iter())
                     .map(|&LookTimeUnit { look, unit }| CueStack {
                         look,
-                        in_beats: unit == TimeUnit::Beats || fx.contains(&look),
+                        in_beats: unit == TimeUnit::Beats || follow_beats.contains(&look),
                     })
                     .collect(),
             }))

@@ -61,7 +61,7 @@ const paletteUses = (looks: readonly SavedLook[], kind: PaletteOf["kind"], numbe
   usedBy(looks, (cue) => [...cue.entries, ...(cue.groups ?? [])].some((entry) => entry.values[kind] === number));
 
 /** The cues with a group entry for the group `name`. */
-const groupUses = (looks: readonly SavedLook[], name: string): string[] => usedBy(looks, (cue) => (cue.groups ?? []).some((entry) => entry.group === name));
+const groupUses = (looks: readonly SavedLook[], name: string): string[] => usedBy(looks, (cue) => [...(cue.groups ?? []), ...(cue.fx ?? [])].some((entry) => entry.group === name));
 
 /** How many cues a Used by list has, as the first press on a Remove says it. */
 export const usesText = (uses: string[]): string => (uses.length === 0 ? "No cue uses it" : uses.length === 1 ? "1 cue uses it" : `${uses.length} cues use it`);

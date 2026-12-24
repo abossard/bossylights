@@ -5,7 +5,7 @@ use engine_core::PLAYS;
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -31,6 +31,10 @@ pub(crate) struct Shared {
     pub(crate) kept: [AtomicU64; PLAYS],
     /// The last generation in each slot that went into its Fade out (A 40).
     pub(crate) fading: [AtomicU32; PLAYS],
+    /// The last generation in each slot that no longer waits for its Start: it takes Go and Back.
+    pub(crate) launched: [AtomicU32; PLAYS],
+    /// The FX of each slot that still fade out after a Go or Back, in the last frame (FX-ITEM).
+    pub(crate) leaving: [AtomicUsize; PLAYS],
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     pub(crate) applied: AtomicU64,
     /// The output of the last frame before the masters: the tick writes it, the front reads

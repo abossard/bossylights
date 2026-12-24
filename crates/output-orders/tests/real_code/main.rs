@@ -163,7 +163,7 @@ use rig::Patch;
 use shared::Shared;
 use snapshot::{Lateness, Origin, Snapshot};
 use sync::Arc;
-use sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use thread::Thread;
 use time::Duration;
 use wake::{Clock, Trace};

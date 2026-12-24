@@ -7,7 +7,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Binding, Definition, Light, LightNumber, Lights, MAX_DEPTH, Node, Refusal, SavedLook,
+    Binding, Definition, Light, LightNumber, Lights, MAX_DEPTH, Node, Refusal, SavedLook, Speed,
 };
 use rig::{Patch, WaveBinding};
 
@@ -63,7 +63,7 @@ impl Builder<'_> {
             .ok_or(Refusal::NoSuchLook)?;
         let built = match &saved.definition {
             Definition::Cue(cue) => {
-                let leaf = Leaf::new(cue, self.patch)?;
+                let leaf = Leaf::new(cue, (None, 0), Speed::Normal, self.patch)?;
                 let lights: Box<[(u16, Light)]> = self
                     .patch
                     .cue_lights(cue)?

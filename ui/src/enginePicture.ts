@@ -13,7 +13,7 @@ export type Box = { x: number; y: number; w: number };
 export const idOf = ({ kind, number }: Part): string => `${kind} ${number}`;
 
 const COLUMNS = ["Comes in", "Reads", "Plays", "Frame", "Goes out", "Lights"];
-const COLUMN: Record<Part["kind"], number> = { engine: 0, window: 0, controller: 0, virtualdj: 0, audio: 0, press: 1, tempo: 1, playhead: 1, programmer: 2, cuestack: 2, song: 2, frame: 3, output: 4, group: 5, light: 5 };
+const COLUMN: Record<Part["kind"], number> = { engine: 0, window: 0, controller: 0, virtualdj: 0, audio: 0, press: 1, tempo: 1, playhead: 1, programmer: 2, cuestack: 2, song: 2, fx: 2, frame: 3, output: 4, group: 5, light: 5 };
 /** The kinds of parts in their order, from the inputs to the lights. */
 export const KINDS = Object.keys(COLUMN);
 

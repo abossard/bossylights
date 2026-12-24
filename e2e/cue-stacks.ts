@@ -73,12 +73,12 @@ export async function record(page: Page, file: string, fixture: string, percent:
   await afterFile(file, () => readFileSync(file, "utf8")).toContain(`"Cue stack ${id}"`);
 }
 
-/** Opens the options of Cue stack `id`, makes a change there, and closes them. The cue stack does not start or stop. */
-export async function inOptions(page: Page, id: number, change: (options: Locator) => Promise<void>) {
+/** Opens the options of Cue stack `id` with its `control`, its button or its fader, makes a change there, and closes them. The cue stack does not start or stop. */
+export async function inOptions(page: Page, id: number, change: (options: Locator) => Promise<void>, control = stack(page, id)) {
   await useLayout(page, "Show");
   const tool = region(page).getByRole("button", { name: "Cue stack options", exact: true });
   await tool.click();
-  await stack(page, id).click();
+  await control.click();
   await change(page.getByRole("region", { name: `Options of Cue stack ${id}`, exact: true }));
   await tool.click();
   await expect(tool).toHaveAttribute("aria-pressed", "false");

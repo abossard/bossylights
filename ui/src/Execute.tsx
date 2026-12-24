@@ -10,7 +10,7 @@ import { loadPart, type ExecuteControl, type ExecutePage, type LookColour, type 
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
-import { Button, Confirm, Fader, Field, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type OwnColour } from "./kit/index";
+import { Button, Confirm, Fader, Field, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Off, type OwnColour } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
@@ -145,6 +145,88 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
     void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
   return <Fader label={props.name} learn={learnText({ Level: { Stack: { look: props.look } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+}
+
+/** An FX of a cue, as "PutFx" takes it. */
+type Fx = Extract<Command, { PutFx: unknown }>["PutFx"]["fx"];
+
+type FxColour = Extract<Fx["kind"], { Colour: unknown }>["Colour"];
+type FxMove = Extract<Fx["kind"], { Move: unknown }>["Move"];
+
+/** The Shape of an FX that gives a colour and no movement. */
+const ONE_COLOUR = "One colour";
+/** The Shapes of a movement FX (FX-MOVE), by their names in the list. */
+const SHAPES: Record<string, FxMove["shape"]> = {
+  Circle: "Circle", Eight: "Eight", Line: "Line", "Line 2": "Line2", Diamond: "Diamond", Square: "Square", "Square choppy": "SquareChoppy", "Square true": "SquareTrue", Leaf: "Leaf",
+};
+const NEW_MOVE: FxMove = { shape: "Circle", width: 60, height: 40, turn: 0, spread: 100 };
+/** The fields of a movement, each with its label and its most: degrees, and the Spread in percent. */
+const MOVE_FIELDS = [["width", "Width", 720], ["height", "Height", 720], ["turn", "Turn", 360], ["spread", "Spread", 100]] as const;
+
+/** What "Add FX" gives a group: a movement, which gives no flash of light when it starts. */
+const NEW_FX = { kind: { Move: NEW_MOVE }, speed: 100, size: 100 } satisfies Omit<Fx, "group">;
+
+/** The most FX that run at the same time, and so the most FX of a cue (FX-ITEM). */
+const MOST_FX = 8;
+/** What the button FX of a cue says: how many FX the cue has. */
+const FX_COUNTS = Array.from({ length: MOST_FX + 1 }, (_, count) => `${count} of ${MOST_FX}`);
+
+/** The name in the list of the colours of `colour`, a colour of a cue in percent. */
+const fxColourName = ({ red, green, blue }: FxColour): string => colourNamed({ red: wordOf(red, 100), green: wordOf(green, 100), blue: wordOf(blue, 100) }) ?? "";
+
+/**
+ * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour or of its movement, its size and Remove.
+ * Each change puts the full FX, from the FX that was sent last. One drag of a fader is one change for Undo.
+ */
+function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: number; opens: boolean; fx: Fx; off: Off | undefined; put: (fx: Fx, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
+  const item = inputTarget<Fx>(props);
+  const shown = () => item.read(props.fx);
+  let step = props.engine.newStep();
+  const nextStep = () => { step = props.engine.newStep(); };
+  const change = (part: Partial<Fx>, inStep?: number) => {
+    const next = { ...shown(), ...part };
+    const settle = item.expect(next);
+    void props.put(next, inStep).then(settle);
+  };
+  const colour = () => { const { kind } = shown(); return "Colour" in kind ? kind.Colour : undefined; };
+  const move = () => { const { kind } = shown(); return "Move" in kind ? kind.Move : undefined; };
+  const shapeName = () => Object.keys(SHAPES).find((name) => SHAPES[name] === move()?.shape) ?? ONE_COLOUR;
+  const changeMove = (part: Partial<FxMove>) => change({ kind: { Move: { ...(move() ?? NEW_MOVE), ...part } } });
+  const pickShape = (name: string) => {
+    const shape = SHAPES[name];
+    if (shape !== undefined) changeMove({ shape });
+    else if (colour() === undefined) pickColour("White");
+  };
+  const pickColour = (name: string) => {
+    const own = COLOURS[name];
+    if (own !== undefined) change({ kind: { Colour: { red: percentOf(own.red), green: percentOf(own.green), blue: percentOf(own.blue) } } });
+  };
+  return (
+    <Stack group title={`FX ${props.at}`} opens={props.opens}>
+      <Note>{shown().group}</Note>
+      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES)])} picked={shapeName()} {...offWith(props.off)} onPick={pickShape} />
+      <Show when={colour()}>
+        {(held) => <Picker kind="list" label="Colour" options={named(Object.keys(COLOURS))} picked={fxColourName(held())} {...offWith(props.off)} onPick={pickColour} />}
+      </Show>
+      <Show when={move()}>
+        {(held) => (
+          <Row>
+            <For each={MOVE_FIELDS}>
+              {([field, label, most]) => <Field kind="number" label={label} least={0} most={most} value={String(held()[field])} saves="enter or leave" {...offWith(props.off)} onText={(text) => changeMove({ [field]: Number(text) })} />}
+            </For>
+          </Row>
+        )}
+      </Show>
+      {/* A drag or a held key ends here: the next one is another change for Undo. */}
+      <div onPointerUp={nextStep} onPointerCancel={nextStep} onKeyUp={nextStep} onWheel={nextStep}>
+        <Row>
+          <Show when={move()}><Fader label="Speed" most={200} value={shown().speed} {...offWith(props.off)} onChange={(speed) => change({ speed }, step)} /></Show>
+          <Fader label="Size" most={100} value={shown().size} {...offWith(props.off)} onChange={(size) => change({ size }, step)} />
+        </Row>
+      </div>
+      <Confirm colour="danger" label={`Remove FX ${props.at}`} again={`Press again to remove FX ${props.at}`} off={props.off} onAsk={props.onAsk} onPress={props.remove} />
+    </Stack>
+  );
 }
 
 /**
@@ -399,6 +481,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** Go and Back in the row of a level of reference: only its cue stack starts its next cue or the cue before, and each row below it starts again with Cue 1 (A 147). */
   const goRow = (row: StepRowCues) => void send([{ GoRow: { play: row.play, level: row.level, look: row.look } }]);
   const backRow = (row: StepRowCues) => void send([{ BackRow: { play: row.play, level: row.level, look: row.look } }]);
+  /** Changes an FX of a cue (FX-ITEM): whether the desk took the change. */
+  const changeFx = async (command: Command, step?: number): Promise<boolean> => {
+    const why = commandError(await props.engine.command(command, step));
+    setReason(why ?? "");
+    return why === undefined;
+  };
   /** The name of the cue stack `look`. */
   const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
   /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), Lock is on (A 36), or another refusal. */
@@ -433,7 +521,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     else if (current.tool === "remove") void remove(look);
     else if (current.tool === "phase") void give(current, look);
     else {
-      if (current.tool === "options") setTyped({});
+      if (current.tool === "options") forget();
       setMode({ tool: current.tool, look });
     }
   };
@@ -463,7 +551,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
       setReason(LOCKED);
       return;
     }
-    if (tool === "options") setTyped({});
+    if (tool === "options") forget();
     setChosen(undefined);
     setMode(active(tool) ? undefined : { tool });
   };
@@ -502,6 +590,18 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const unit = picture?.time_units.find((each) => each.look === look)?.unit ?? "Seconds";
     const button = picture?.buttons.find((each) => each.look === look);
     return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+  };
+  /** The cue whose FX the operator picked in the options, and the one whose FX show: a cue that refers to a cue stack has none. */
+  const [pickedCue, setPickedCue] = createSignal<number>();
+  const fxCue = createMemo((): number | undefined => {
+    const number = pickedCue();
+    const cue = number === undefined ? undefined : opened()?.cues[number - 1];
+    return cue === undefined || cue.refers_to !== undefined ? undefined : number;
+  });
+  /** What the operator typed and the cue that he picked belong to the cues at their places: they go when other options open, and when a cue moves or goes. */
+  const forget = () => {
+    setTyped({});
+    setPickedCue(undefined);
   };
   /** The text of the desk for each field of the options. */
   const kept = createMemo((): Texts => {
@@ -557,14 +657,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** Stores the values of the programmer as a new cue after the last cue of the cue stack `look` (A 49). Then the selection of the programmer clears. */
   const recordCue = async (look: number) => setReason(commandError(await props.engine.command({ RecordCue: { look } })) ?? "");
-  /** Moves the cue `cue` of the cue stack `look` to the place `to` (CUE-ORDER). The text that the operator typed belongs to the old places, so the fields show the values of the desk. */
+  /** Moves the cue `cue` of the cue stack `look` to the place `to` (CUE-ORDER). */
   const moveCue = async (look: number, cue: number, to: number) => {
-    setTyped({});
+    forget();
     setReason(commandError(await props.engine.command({ MoveCue: { look, cue, to } })) ?? "");
   };
   /** Takes the cue `cue` out of the cue stack `look` (CUE-REMOVE). The desk refuses it while Lock is on. */
   const removeCue = async (look: number, cue: number) => {
-    setTyped({});
+    forget();
     setReason(layoutError(await props.engine.command({ RemoveCue: { look, cue } })) ?? "");
   };
   /** Adds a cue after the last cue of the cue stack `look` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
@@ -1066,6 +1166,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             </Row>
                             <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
                             <Row>
+                              <Show when={cue().refers_to === undefined}>
+                                <Button kind="toggle" label="FX" sub={FX_COUNTS[cue().fx?.length ?? 0] ?? ""} holds={FX_COUNTS} state={fxCue() === number ? "on" : "off"} onPress={() => setPickedCue(fxCue() === number ? undefined : number)} />
+                              </Show>
                               <Show when={at > 0}><Button label="Earlier" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
                               <Show when={number < stack().cues.length}><Button label="Later" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
                               <Confirm colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined)} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
@@ -1083,6 +1186,32 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                     <Stack title={NEW_STACKS}>
                       <DefaultFadeOut />
                     </Stack>
+                    {/* The FX of a cue are the last part, so an FX that comes or goes moves no other control. */}
+                    <Show keyed when={fxCue()}>
+                      {(number) => {
+                        const fx = () => stack().cues[number - 1]?.fx ?? [];
+                        /** The FX that the operator added last: the options scroll to it. */
+                        let added = 0;
+                        const add = (group: string) => {
+                          added = fx().length + 1;
+                          void changeFx({ PutFx: { look: stack().look, cue: number, at: added, fx: { group, ...NEW_FX } } });
+                        };
+                        return (
+                          <Stack title={`FX of Cue ${number}`} opens>
+                            <Picker kind="list" label="Add FX" options={named((props.engine.picture()?.groups ?? []).map((group) => group.name))} picked=""
+                              {...offWith(off() ?? (fx().length < MOST_FX ? undefined : `A cue has at most ${MOST_FX} FX.`))}
+                              onPick={add} />
+                            <Index each={fx()}>
+                              {(each, place) => (
+                                <FxControls engine={props.engine} session={session} at={place + 1} opens={place + 1 === added} fx={each()} off={off()}
+                                  put={(next, step) => changeFx({ PutFx: { look: stack().look, cue: number, at: place + 1, fx: next } }, step)}
+                                  onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place + 1 } })} />
+                              )}
+                            </Index>
+                          </Stack>
+                        );
+                      }}
+                    </Show>
                   </View>
                 )}
               </Show>

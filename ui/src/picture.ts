@@ -207,12 +207,18 @@ const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.v
 /** A group entry: the options of a cue stack read the name of its group (A 128). */
 const isGroupEntry = (entry: unknown): boolean => isEntry(entry) && isObject(entry) && typeof entry.group === "string";
 
+/** The path of a movement FX. */
+const isFxMove = (move: unknown): boolean => isObject(move) && typeof move.shape === "string" && [move.width, move.height, move.turn, move.spread].every((value) => typeof value === "number");
+
+/** An FX of a cue: its group, its colour or its movement, its speed and its size. */
+const isFx = (fx: unknown): boolean => isObject(fx) && typeof fx.group === "string" && isObject(fx.kind) && (isObject(fx.kind.Colour) || isFxMove(fx.kind.Move)) && typeof fx.speed === "number" && typeof fx.size === "number";
+
 /** A channel value of a cue: the Patch reads its fixture (PROGRAMMER-CHANNELS). */
 const isChannelValue = (held: unknown): boolean => isObject(held) && Number.isSafeInteger(held.fixture);
 
 /** A cue: the options of a cue stack read its Fade in, its Hold, its note and its group entries, Used by reads its entries and `refers_to`. */
 const isCue = (cue: unknown): boolean =>
-  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
+  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && (cue.fx === undefined || (Array.isArray(cue.fx) && cue.fx.every(isFx))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
 
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isLook(look: unknown): boolean {
@@ -679,7 +685,7 @@ const RIG = {
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && Array.isArray(load.fx) && load.fx.every(isSummary) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -779,7 +785,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   ddp: [],
   audio_input: { devices: [], chosen: null, state: "Off" },

@@ -606,6 +606,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
                 offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000, None);
                 for (slot, at) in offers {
                     offer.play(*slot, *at, 0x5000, NO_FADE);
+                    offer.shift(*slot, *at, (0, u16::MAX), 0.25);
                 }
             },
         );
@@ -617,5 +618,171 @@ fn a_source_that_does_not_sound_offers_nothing() {
         let (all, sources) = frame_of(&commands, &offers);
         assert!(all.values() == only.values(), "{case}: bytes");
         assert_eq!(sources, only_sources, "{case}: sources");
+    }
+}
+
+/// A shift by the play in slot `shifts` over the word of the play in slot `below`.
+#[derive(Clone, Copy)]
+struct Shift {
+    at: Field,
+    below: Option<(usize, u16)>,
+    shifts: usize,
+    /// The words at the 2 ends of the travel of the channel.
+    travel: (u16, u16),
+    /// The part of the travel to add.
+    by: f64,
+    /// The fader of the play that shifts.
+    level: u8,
+}
+
+/// FX-MOVE: a movement FX adds a part of the travel of its channel to the value below it.
+#[test]
+fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
+    /// The value at rest of both channels.
+    const REST: u8 = 10;
+    // the plays, in the order of their starts: the second one is at High, the others at Normal
+    let priorities = [
+        PriorityLevel::Normal,
+        PriorityLevel::High,
+        PriorityLevel::Normal,
+    ];
+    let [first, high, latest] = [0, 1, 2];
+    // 30 of 540 degrees on a pair: 3 640.83 of 65 535
+    let word = Shift {
+        at: Field::Word(Pair {
+            coarse: AT,
+            fine: BESIDE,
+        }),
+        below: Some((first, 0x8000)),
+        shifts: first,
+        travel: (0, u16::MAX),
+        by: 30.0 / 540.0,
+        level: u8::MAX,
+    };
+    let byte = Shift {
+        at: Field::Byte(AT),
+        ..word
+    };
+    // the high bytes from 192 have other functions
+    let part = Shift {
+        below: Some((first, 0x6000)),
+        travel: (0, 0xBFFF),
+        ..word
+    };
+    let over = |slot| Shift {
+        below: Some((slot, 0x8000)),
+        ..word
+    };
+    // (case, the shift, the bytes out, the play that has the channel)
+    let cases = [
+        ("a word", word, [142, 57], first),
+        // 128 + 0.1 x 65 535 / 256 = 153.6
+        ("a byte", Shift { by: 0.1, ..byte }, [154, REST], first),
+        (
+            "a byte to its end",
+            Shift { by: 0.9, ..byte },
+            [255, REST],
+            first,
+        ),
+        // 32 768 + 3 640.83 x 128 / 255 = 34 595.6
+        (
+            "half the fader",
+            Shift { level: 128, ..word },
+            [135, 36],
+            first,
+        ),
+        // 32 768 - 3 640.83 = 29 127.2
+        (
+            "a channel that runs the other way",
+            Shift {
+                travel: (u16::MAX, 0),
+                ..word
+            },
+            [113, 199],
+            first,
+        ),
+        // 24 576 + 49 151 / 18 = 27 306.6
+        ("over a part of the bytes", part, [106, 171], first),
+        (
+            "to the end of this part",
+            Shift { by: 1.0, ..part },
+            [191, 255],
+            first,
+        ),
+        ("to its start", Shift { by: -1.0, ..part }, [0, 0], first),
+        (
+            "a value outside this part stays",
+            Shift {
+                travel: (0, 0x5FFF),
+                ..part
+            },
+            [96, 0],
+            first,
+        ),
+        (
+            "a higher priority level holds the channel",
+            over(high),
+            [128, 0],
+            high,
+        ),
+        (
+            "over a lower priority level",
+            Shift {
+                shifts: high,
+                ..word
+            },
+            [142, 57],
+            first,
+        ),
+        (
+            "a later start on the same level",
+            over(latest),
+            [142, 57],
+            latest,
+        ),
+        // 10 x 256 + 10 + 3 640.83 = 6 210.8
+        (
+            "around the value at rest",
+            Shift {
+                below: None,
+                ..word
+            },
+            [24, 67],
+            first,
+        ),
+    ];
+    let flags = Flags::FADE.with(Flags::PAIR);
+    let patch = [AT, BESIDE].map(|at| patched(at, REST, 0, flags, Follows::NONE));
+    for (case, shift, out, source) in cases {
+        let commands: Vec<_> = (0..)
+            .zip(priorities)
+            .map(|(slot, priority)| EngineCommand::Start {
+                play: play(slot),
+                look: 7,
+                priority,
+                when: When::Now,
+                at_once: false,
+                level: if slot == shift.shifts {
+                    shift.level
+                } else {
+                    u8::MAX
+                },
+            })
+            .collect();
+        let (state, (raw, holds), grabs) = after(&commands);
+        let mut all = Box::new(Channels::NEW);
+        all.configure(&[], &patch);
+        let patch = (&patch[..], &[][..], &[][..]);
+        frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
+            if let Some((slot, word)) = shift.below {
+                offer.play(slot, shift.at, word, NO_FADE);
+            }
+            offer.shift(shift.shifts, shift.at, shift.travel, shift.by);
+        });
+        assert_eq!(
+            (&all.values()[0].0[6..8], all.source(channel(AT))),
+            (&out[..], SourceTag::of(source).unwrap()),
+            "{case}"
+        );
     }
 }

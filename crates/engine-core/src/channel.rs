@@ -1083,8 +1083,17 @@ impl Channels {
         }
     }
 
+    /// `by` gives the value at `coarse`, and at `fine` for a pair.
+    pub(crate) fn give(&mut self, coarse: usize, fine: Option<usize>, by: SourceTag) {
+        for at in core::iter::once(coarse).chain(fine) {
+            if let Some(source) = self.source.get_mut(at) {
+                *source = by;
+            }
+        }
+    }
+
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
-    fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
+    pub(crate) fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
         let [high, low] = out.to_be_bytes();
         match fine {
             Some(fine) => {

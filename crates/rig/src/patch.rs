@@ -52,6 +52,7 @@
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
 use crate::channels::{self, Lowered};
+use crate::table::coarse;
 use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, has_own, lights_of, panel,
@@ -70,9 +71,9 @@ use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
-    CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid,
-    GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber, LightRun, Lights, Limited,
-    Limits, Member, NameChange, OutputKind, PaletteKind, PatchCommand, Patched, Position,
+    CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS,
+    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber, LightRun, Lights,
+    Limited, Limits, Member, NameChange, OutputKind, PaletteKind, PatchCommand, Patched, Position,
     PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text,
     Universes, Value, WaveTarget,
 };
@@ -157,8 +158,32 @@ pub struct PaletteNumbers {
     pub position: Option<u16>,
 }
 
+/// The way that a movement turns a head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Pan,
+    Tilt,
+}
+
+/// A field that moves a head of a group (FX-MOVE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Swing {
+    /// The light, an index, and the place of the field in its fields ([`Targets::of`]): a Move of
+    /// the fixture changes neither of them.
+    ///
+    /// [`Targets::of`]: crate::Targets::of
+    pub light: u16,
+    pub field: usize,
+    /// The number of the light in the group, from 0.
+    pub head: u16,
+    pub axis: Axis,
+    /// The words at the 2 ends of the travel, the one of 0° first, and the degrees between them.
+    pub ends: (u16, u16),
+    pub degrees: u16,
+}
+
 /// The lights of one entry of a cue, counted from 1, and its values.
-type Layer<'a> = (Vec<Range<u32>>, &'a CueValues);
+type Layer = (Vec<Range<u32>>, CueValues);
 
 /// A value that the programmer set on a group with its group button (M6), as Record reads
 /// it: the group, the property of the value, and the lights where the value still holds.
@@ -1174,6 +1199,12 @@ impl Patch {
             }
         }
         groups.retain(|entry| entry.values != CueValues::default());
+        let fx: Vec<CueFx> = (cue.fx().iter())
+            .filter_map(|fx| {
+                let group = self.group_after(before, fx.group)?;
+                Some(CueFx { group, ..*fx })
+            })
+            .collect();
         let mut lights = before.cue_values(cue).ok()?;
         for (light, values) in &mut lights {
             let light = LightNumber::new(light.checked_sub(1)?, self.lights);
@@ -1182,7 +1213,7 @@ impl Patch {
         let followed = Cue::new(&entries)?
             .with_groups(&groups)?
             .with_channels(cue.channels())?;
-        self.with_values(&cue.with_values_of(&followed), lights)
+        self.with_values(&cue.with_values_of(&followed).with_fx(&fx)?, lights)
     }
 
     /// `values` on this patch, as they are on the patch `now` that a change made of it: each
@@ -1400,60 +1431,71 @@ impl Patch {
     }
 
     /// Each entry of `cue` with its lights counted from 1, lowest priority first: the group
-    /// entries in their order, then the head entries (M6). Refused when a group entry names
-    /// no group.
-    fn layers<'a>(&self, cue: &'a Cue) -> Result<Vec<Layer<'a>>, Refusal> {
+    /// entries in their order, the head entries (M6), then each FX on the lights of its group,
+    /// in the order of its layers (FX-ITEM). Refused when one of them names no group.
+    fn layers(&self, cue: &Cue) -> Result<Vec<Layer>, Refusal> {
         let mut layers = Vec::with_capacity(cue.groups().len() + cue.as_slice().len());
         for entry in cue.groups() {
             let heads = self.runs(Target::Group { group: entry.group })?;
-            layers.push((
-                heads.iter().map(|run| ranged(*run)).collect(),
-                &entry.values,
-            ));
+            layers.push((heads.iter().map(|run| ranged(*run)).collect(), entry.values));
         }
         for entry in cue.as_slice() {
             let first = u32::from(entry.light);
             let lights = core::iter::once(first..first + u32::from(entry.count));
-            layers.push((lights.collect(), &entry.values));
+            layers.push((lights.collect(), entry.values));
+        }
+        for fx in cue.fx() {
+            let heads = self.runs(Target::Group { group: fx.group })?;
+            if let Some(values) = fx.values() {
+                layers.push((heads.iter().map(|run| ranged(*run)).collect(), values));
+            }
         }
         Ok(layers)
     }
 
-    /// The values that `cue` gives each of its lights, by light counted from 1: on each
-    /// attribute a later group entry has priority over an earlier one, and a head entry over
-    /// the group entries (M6). Refused when a group entry names no group.
+    /// The values that the entries of `cue` hold for each of its lights, by light counted from
+    /// 1: on each attribute a later group entry has priority over an earlier one, and a head
+    /// entry over the group entries (M6). They are what an edit of the cue keeps, so an FX
+    /// gives none. Refused when a group entry names no group.
     pub fn cue_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
+        // no FX is never too many
+        self.shown_values(&cue.with_fx(&[]).unwrap_or(*cue))
+    }
+
+    /// The values that `cue` shows on each of its lights: as [`Patch::cue_values`], with each
+    /// FX on top.
+    fn shown_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
         let mut values: BTreeMap<u16, CueValues> = BTreeMap::new();
         for (lights, over) in self.layers(cue)? {
             for light in lights.into_iter().flatten() {
                 let light = u16::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
-                *below = below.with_held(over);
+                *below = below.with_held(&over);
             }
         }
         Ok(values)
     }
 
-    /// The values that `cue` gives the light `light`, counted from 1, as [`Patch::cue_values`]
-    /// gives them. `None` when no entry of the cue has the light.
+    /// The values that `cue` shows on the light `light`, counted from 1, with its FX. `None`
+    /// when no entry and no FX of the cue has the light.
     pub fn cue_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
         let light = u32::from(light);
         self.layers(cue)
             .ok()?
             .into_iter()
             .filter(|(lights, _)| lights.iter().any(|range| range.contains(&light)))
-            .map(|(_, values)| *values)
+            .map(|(_, values)| values)
             .reduce(|below, over| below.with_held(&over))
     }
 
     /// Check a cue's entries and give each light of the cue with its values on that light,
-    /// as [`Patch::cue_values`] gives them, in light order. A cue keeps a value that its
+    /// as it shows them with its FX, in light order. A cue keeps a value that its
     /// fixture cannot show, for another type of the fixture: a position is inside the travel of
     /// the fixture ([`CueValues::light`]), and a light has no word for a value that it has no
     /// field or no slot for (A 228).
     pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
         let mut lights: Vec<(LightRun, Light)> = Vec::new();
-        for (light, cued) in self.cue_values(cue)? {
+        for (light, cued) in self.shown_values(cue)? {
             let run = self.member(Member::Light { light })?;
             let (pan, tilt) = self.travel(run.first());
             let mut values = cued.light(pan, tilt).ok_or(Refusal::OutsideTravel)?;
@@ -1542,26 +1584,64 @@ impl Patch {
         })
     }
 
+    /// Bind the lights of `group` for a movement (FX-MOVE): how many heads they are, in the order
+    /// of the cells of the group, row by row, and each field that moves one, head by head. A light
+    /// with no pan and no tilt is a head too. A field that lights share follows the first of them.
+    pub fn bind_move(&self, group: Text) -> Result<(u16, Box<[Swing]>), Refusal> {
+        let group = self.group(group.as_str())?;
+        let mut members: Vec<_> = group.members.iter().zip(&group.cells).collect();
+        members.sort_by_key(|(_, cell)| (cell.1, cell.0));
+        let lights = self.ordered(members.into_iter().map(|(member, _)| *member))?;
+        let mut swings = Vec::new();
+        let mut bound = BTreeSet::new();
+        for (head, &light) in (0..).zip(&lights) {
+            let light = LightNumber::new(light, self.lights).ok_or(Refusal::NoSuchLight)?;
+            let Some(fields) = self.fields(light) else {
+                continue;
+            };
+            let (pan, tilt) = self.travel(light);
+            for (field, of, ends) in fields.travels() {
+                let (axis, degrees) = match of {
+                    Part::Pan => (Axis::Pan, pan),
+                    Part::Tilt => (Axis::Tilt, tilt),
+                    Part::Intensity
+                    | Part::Red
+                    | Part::Green
+                    | Part::Blue
+                    | Part::Shared
+                    | Part::Zoom => continue,
+                };
+                let channel = fields.targets().nth(field).map(coarse);
+                if degrees == 0 || !bound.insert(channel) {
+                    continue;
+                }
+                swings.push(Swing {
+                    light: light.index(),
+                    head,
+                    field,
+                    axis,
+                    ends,
+                    degrees,
+                });
+            }
+        }
+        let heads = u16::try_from(lights.len()).map_err(|_| Refusal::WorkLimit)?;
+        Ok((heads, swings.into()))
+    }
+
     /// A group's lights in saved member order, with repeated lights once.
-    pub fn ordered_group(&self, name: engine_core::Text) -> Result<Vec<u16>, Refusal> {
-        let group = self
-            .groups
-            .iter()
-            .find(|row| row.name == name.as_str())
-            .ok_or(Refusal::NoSuchGroup)?;
+    pub fn ordered_group(&self, name: Text) -> Result<Vec<u16>, Refusal> {
+        self.ordered(self.group(name.as_str())?.members.iter().copied())
+    }
+
+    /// The lights of `members` in their order, with repeated lights once.
+    fn ordered(&self, members: impl Iterator<Item = Member>) -> Result<Vec<u16>, Refusal> {
         let mut seen = BTreeSet::new();
         let mut ordered = Vec::new();
-        for &member in &group.members {
-            let target = match member {
-                Member::Fixture { fixture } => Target::Fixture { fixture },
-                Member::Light { light } => Target::Light { light },
-            };
-            ordered.extend(
-                self.runs(target)?
-                    .into_iter()
-                    .flat_map(|run| run.first().index()..run.first().index() + run.count())
-                    .filter(|light| seen.insert(*light)),
-            );
+        for member in members {
+            let run = self.member(member)?;
+            let lights = run.first().index()..run.first().index() + run.count();
+            ordered.extend(lights.filter(|light| seen.insert(*light)));
         }
         Ok(ordered)
     }
