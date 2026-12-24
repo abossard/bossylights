@@ -22,6 +22,8 @@ use engine_core::{
     Universes,
 };
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn output() -> OutputNumber {
     OutputNumber::try_from(1).unwrap()
@@ -141,4 +143,91 @@ fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
         let in_packet = packet[10..10 + len].iter().position(|byte| *byte == 91);
         assert_eq!(in_packet, Some(offset), "{case}: the byte stays");
     }
+}
+
+/// Undo gives an output back through the opening of `SetOutput`. Its step goes when the output is
+/// back: a device that does not open and another edit during the opening lose no step.
+#[test]
+fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
+    let (_receiver, kind) = stream::receiver(Color::Rgb);
+    let (_other_receiver, other) = stream::receiver(Color::Rgb);
+    let available = Arc::new(AtomicBool::new(true));
+    let opens = Arc::clone(&available);
+    let open = Box::new(move |kind| {
+        if opens.load(Ordering::Acquire) {
+            outputs::open(kind)
+        } else {
+            Err(io::Error::other("device unavailable"))
+        }
+    });
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::new(1).unwrap(), open).unwrap();
+    wakes.hold().unwrap();
+    let set = |kind, rate| Command::SetOutput {
+        output: output(),
+        kind,
+        universes: RunNumbers { first: 1, count: 1 },
+        rate: Some(rate),
+    };
+    let desk = |sender: &Sender| {
+        let project = sender.project();
+        let kept = project
+            .kept_outputs()
+            .map(|(_, kind, _, rate)| (kind, rate));
+        (kept.collect::<Vec<_>>(), sender.patch().fixtures().len())
+    };
+    sender.send(set(kind, Rate::Sixty)).unwrap();
+    sender.send(set(kind, Rate::Thirty)).unwrap();
+    wakes.wake().unwrap();
+    sender.send(set(other, Rate::Thirty)).unwrap();
+    assert!(
+        sender.waits_for_cutover(&Command::Undo),
+        "Undo changes the output that still switches"
+    );
+    engine.latest();
+    wakes.wake().unwrap();
+    assert!(!sender.waits_for_cutover(&Command::Undo));
+    let remove = Command::RemoveOutput { output: output() };
+    sender.send(remove).unwrap();
+    wakes.wake().unwrap();
+    assert_eq!(desk(&sender), (vec![], 0));
+
+    available.store(false, Ordering::Release);
+    assert_eq!(
+        sender.send(Command::Undo),
+        Err(Unsent::Refused(Refusal::CannotOpen {
+            why: OpenFailure::Device { with: None }
+        }))
+    );
+    assert_eq!(desk(&sender), (vec![], 0));
+    available.store(true, Ordering::Release);
+    let Begun::Opening(opening) = sender.begin(Command::Undo, &[]).unwrap() else {
+        panic!("Undo opens the device of the removed output");
+    };
+    assert_eq!(
+        sender.begin(Command::Undo, &[]).err(),
+        Some(Refusal::Opening)
+    );
+    let at = ChannelNumbers {
+        universe: 1,
+        address: 1,
+    };
+    sender.send(strip(1, at)).unwrap();
+    sender.finish(opening.open()).unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    assert_eq!(desk(&sender), (vec![(other, Rate::Thirty)], 1));
+
+    for (outputs, why) in [
+        (vec![(other, Rate::Thirty)], "the strip came last"),
+        (vec![(kind, Rate::Thirty)], "the output had another device"),
+        (vec![(kind, Rate::Sixty)], "the output had another rate"),
+        (vec![], "the show had no output"),
+    ] {
+        sender.send(Command::Undo).unwrap();
+        engine.latest();
+        wakes.wake().unwrap();
+        assert_eq!(desk(&sender), (outputs, 0), "{why}");
+    }
+    assert!(!sender.can_undo());
 }

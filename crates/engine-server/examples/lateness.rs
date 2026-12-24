@@ -192,7 +192,8 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
                     Begun::Queued
                     | Begun::Patched { .. }
                     | Begun::Started { .. }
-                    | Begun::Grabbed { .. },
+                    | Begun::Grabbed { .. }
+                    | Begun::Layout(_),
                 ) => return Ok(()),
                 Err(Refusal::QueueFull) => thread::sleep(Duration::from_millis(1)),
                 Ok(Begun::Opening(_)) => return Err("a light opened a device".to_string()),

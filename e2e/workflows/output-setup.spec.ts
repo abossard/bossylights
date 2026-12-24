@@ -8,7 +8,7 @@ import { expectNoDroppedFrames } from "../checks";
 import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
-import { expectUnderFinger, isAt, pressOn, programmerOf, showFader, useLayout } from "../layout";
+import { expectUnderFinger, isAt, pressOn, pressUndo, programmerOf, showFader, undoOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -25,7 +25,8 @@ const AT = 400;
 // An RGB output sends 510 of the 512 channels, so the desk refuses a fixture on 6/511, and an RGB output on universe 7 with a fixture on 7/512. It names the channels that do not go out.
 // OUTPUT-REMOVE (owner, 2026-12-22): the line of each output names its universes. Then the operator records the Mover and the dimmer as Cue stack 1, and removes the third device and the DMX USB Pro, each with 2 presses.
 // The last frame of a removed output is the rig at rest with Blackout, and its device gets no more frames. The other device keeps its DMX values, also after the desk opens the saved show again.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe; Remove output ends one output dark with 2 presses, and the others keep their DMX values", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR", "@DESK-STATUS", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames, recording, check, show, reopen }, testInfo) => {
+// UNDO (owner, 2026-12-11): Undo gives a removed output back with the values that it had, and takes a new output back as Remove output does.
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe; Remove output ends one output dark with 2 presses, and the others keep their DMX values", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR", "@DESK-STATUS", "@OUTPUT-REMOVE", "@UNDO"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames, recording, check, show, reopen }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -416,6 +417,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expect(newLine).toHaveCount(1);
     await clock.advance(await framePeriod(ENGINE));
     await afterFrames(frames.log, () => frameOf(third).size, "the third device gets frames of the new output").toBe(1023);
+    const corrected = await outputsOf();
 
     // Remove the old output, then the new one. The third device stays lit while an output sends to it. Only its last frame is dark, and it gets no more frames. The other device keeps its frames and its values.
     const lit = third.frames();
@@ -424,6 +426,35 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await afterFrames(frames.log, () => frameOf(third), "the last frame of the third device is dark").toEqual({ type: 0x0b, size: 1023, lit: {} });
     const levels = frames().filter(({ device }) => device === third.name).slice(lit).map(({ channels }) => channels[AT - 1]);
     expect(levels, "only the last frame of the third device is dark").toEqual(levels.map((_, at) => (at === levels.length - 1 ? 0 : 255)));
+
+    // UNDO: Undo gives the 2 outputs back, the last removed one first, and the third device gets 255 at 2/400 again. The next Undo takes the new output back: only its last frame is dark, and the old output sends to the third device.
+    const dark = third.frames();
+    /** The old output sends RGBW pixels. The device still shows the 1023 channels that it got from the new output. */
+    const old = { type: 0x1b, size: 1023, lit: { [AT]: 255 } };
+    const darkAgain = () => frames().filter(({ device }) => device === third.name).slice(dark).filter(({ channels }) => channels[AT - 1] !== 255);
+    for (const [of, why] of [
+      [newLine, "Undo gives the new output back"],
+      [oldLine, "Undo gives the old output back"],
+    ] as const) {
+      await pressUndo(page);
+      await expect(of, why).toHaveCount(1);
+      await clock.advance(2 * (await framePeriod(ENGINE)));
+      await afterFrames(frames.log, () => frameOf(third).lit, why).toEqual(old.lit);
+    }
+    await afterEngine(outputsOf, "the 2 outputs are as before").toEqual(corrected);
+    expect(darkAgain(), "each frame of the third device is lit from the first Undo on").toEqual([]);
+    await pressUndo(page);
+    await expect(newLine, "Undo takes the new output back").toHaveCount(0);
+    await afterEngine(outputsOf, "each output is as before the new one").toEqual(kept);
+    await clock.advance(await framePeriod(ENGINE));
+    await afterFrames(frames.log, () => darkAgain().map(({ channels }) => ({ size: channels.length, lit: channels.filter((value) => value > 0).length })), "only the last frame of the new output is dark").toEqual([{ size: 1023, lit: 0 }]);
+    await clock.advance(await framePeriod(ENGINE));
+    await afterFrames(frames.log, () => frameOf(third), "the old output sends to the third device").toEqual(old);
+    expect(frameOf(other), "the other device keeps its values").toEqual(both);
+
+    // The operator removes the old output again. The last frame of the third device is dark, and it gets no more frames.
+    await remove(oldLine, `DDP to ${third.address}`, "Mover");
+    await afterFrames(frames.log, () => frameOf(third), "the last frame of the third device is dark again").toEqual({ ...old, lit: {} });
     const [last, before] = [third.frames(), other.frames()];
     await clock.advance(2 * (await framePeriod(ENGINE)));
     expect(other.frames(), "the other device gets its frames").toBeGreaterThan(before);
@@ -469,14 +500,39 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await afterFrames(frames.log, () => frameOf(other), "Cue stack 1 gives the other device its values again").toEqual(both);
     expect({ third: third.frames(), usb: selected.count(6) }, "the removed devices get no frame").toEqual({ third: last, usb: sentToUsb });
 
-    // The operator adds the third device again, with universes 5 and 6. Then the operator adds a row of 2 pixels from 5/510 to 6/3: only this output sends both of its universes.
+    // The operator adds the third device again, with universes 5 and 6: Cue stack 1 gives the red pixel at 6/4. It is the only change since the desk opened the show.
+    // UNDO: the operator turns on the debug mode of the output, and Undo takes the output back. Its last frame is dark, its line goes, and there is no other change to undo.
+    // Then the operator adds the output again: it opens with no debug mode, as after Remove output.
     await useLayout(page, "Outputs");
-    await addOutput.getByRole("radio", { name: "DDP", exact: true }).click();
-    await addOutput.getByLabel("IP address", { exact: true }).fill(third.address);
-    await addOutput.getByLabel("First universe", { exact: true }).fill("5");
-    await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
-    await addOutput.getByRole("button", { name: "Add output" }).click();
-    await expect(secondLine).toHaveCount(1);
+    const wide = { type: 0x1b, size: 1024, lit: { [512 + 4]: 255 } };
+    const addThird = async () => {
+      await addOutput.getByRole("radio", { name: "DDP", exact: true }).click();
+      await addOutput.getByLabel("IP address", { exact: true }).fill(third.address);
+      await addOutput.getByLabel("First universe", { exact: true }).fill("5");
+      await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
+      await addOutput.getByRole("button", { name: "Add output" }).click();
+      await expect(secondLine).toHaveCount(1);
+      await again.clock.advance(await framePeriod(again.engine));
+      await afterFrames(frames.log, () => frameOf(third), "Cue stack 1 gives the red pixel at 6/4").toEqual(wide);
+    };
+    await addThird();
+    const debugMode = secondLine.locator('[data-testid^="debug-"]');
+    await secondLine.getByRole("button", { name: "Debug" }).click();
+    await expect(debugMode).toHaveCount(1);
+    await pressUndo(page);
+    await expect(secondLine).toHaveCount(0);
+    await expect(undoOf(page), "Undo has no other change").toHaveAttribute("aria-disabled", "true");
+    await again.clock.advance(2 * (await framePeriod(again.engine)));
+    await afterFrames(frames.log, () => frameOf(third), "the last frame of the third device is dark after Undo").toEqual({ ...wide, lit: {} });
+    const [gone, going] = [third.frames(), other.frames()];
+    await again.clock.advance(2 * (await framePeriod(again.engine)));
+    expect(other.frames(), "the other device gets its frames").toBeGreaterThan(going);
+    expect(frameOf(other), "the other device keeps its values").toEqual(both);
+    expect(third.frames(), "the third device gets no more frames").toBe(gone);
+    await addThird();
+    await expect(debugMode, "the new output opens with no debug mode").toHaveCount(0);
+
+    // The operator adds a row of 2 pixels from 5/510 to 6/3: only this output sends both of its universes.
     await useLayout(page, "Patch");
     await name.fill("Row");
     await universe.fill("5");
@@ -486,8 +542,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await patch.getByRole("button", { name: "Add pixel panel", exact: true }).click();
     await expect(patch.getByRole("listitem").filter({ hasText: "Row, Generic Pixel panel, 2 columns, 1 rows, 5/510" })).toHaveCount(1);
     await again.clock.advance(await framePeriod(again.engine));
-    const wide = { type: 0x1b, size: 1024, lit: { [512 + 4]: 255 } };
-    await afterFrames(frames.log, () => frameOf(third), "Cue stack 1 gives the red pixel at 6/4").toEqual(wide);
+    await afterFrames(frames.log, () => frameOf(third), "the third device keeps its values with the new row").toEqual(wide);
 
     // The desk refuses to remove that output, first while it still opens the output, then because the row needs it. Each reason is in Outputs and goes at the next press. The output stays, and the third device keeps its frames and its values.
     await useLayout(page, "Outputs");

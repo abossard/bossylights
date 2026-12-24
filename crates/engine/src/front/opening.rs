@@ -138,6 +138,8 @@ pub(super) struct Lease {
     pub(super) output: OutputNumber,
     pub(super) previous: Option<lane::Control>,
     pub(super) lane: Option<LaneDelivery>,
+    /// The step that Undo takes back with this output. It ends when the output is published.
+    pub(super) undoes: Option<Arc<Step>>,
     pub(super) back: Abandon,
     pub(super) finished: bool,
 }

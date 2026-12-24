@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { programmerOf, useLayout } from "../layout";
+import { pressUndo, programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -108,7 +108,7 @@ async function expectLevel(options: Locator, level: "Low" | "Normal" | "High") {
 // A press on a level sets it on the cue stack at once. Press "Cue stack options" again to close the options: the next press on a button starts or stops its cue stack.
 // The glossary gets the term "Cue stack options": the settings of one cue stack, for example its priority level.
 // "Cue stack options" is a button of Execute, so the older test in cue-record.spec.ts now counts the cue stack buttons only on the grid of Execute.
-test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH", "@EXEC-BUTTON-MODES", "@PUBLIC-API-TESTS"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH", "@EXEC-BUTTON-MODES", "@PUBLIC-API-TESTS", "@UNDO"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -214,6 +214,20 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
+
+    // UNDO while the High cue stack and the Normal cue stack run. The first press takes Cue stack 3 away: it does not run, so the programmer gets no value back, and the output stays.
+    // The second press gives Cue stack 1 the level Normal again: the higher intensity of Cue stack 2 has control, 255 at 1/27.
+    await useLayout(page, "Show");
+    await toggle(first, true);
+    await toggle(second, true);
+    await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL);
+    await pressUndo(page);
+    await useLayout(page, "Show");
+    await expect(third).toHaveCount(0);
+    await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL);
+    await pressUndo(page);
+    await expectOutput(ENGINE, debug, ALL_FULL);
+
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");

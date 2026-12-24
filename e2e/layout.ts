@@ -16,6 +16,19 @@ export const barOf = (page: Page) => page.getByTestId("bar");
 /** The line under the bar: it holds the tools of the layout, Arrange and Lock (ARRANGE-SIZE). */
 export const toolsOf = (page: Page) => page.getByTestId("tools");
 
+/** The button Lock in the line under the bar. */
+export const lockOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Lock", exact: true });
+
+/** The button Undo in the line under the bar. */
+export const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
+
+/** Presses Undo, which has a change to take back: the desk gives no refusal. The caller then checks what came back. */
+export async function pressUndo(page: Page) {
+  await expect(undoOf(page), "Undo has a change to take back").not.toHaveAttribute("aria-disabled", "true");
+  await undoOf(page).click();
+  await expect(toolsOf(page).getByRole("alert")).toHaveCount(0);
+}
+
 /** What the operator presses, moves or types in. */
 const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 

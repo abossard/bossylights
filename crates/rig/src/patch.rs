@@ -169,21 +169,6 @@ pub struct GroupHold {
     pub lights: Vec<LightRun>,
 }
 
-/// The palettes that a change made other, each as it was before the change (UPDATE-UNDO):
-/// [`Patch::palettes_changed_since`] makes it, [`Patch::with_palettes_back`] uses it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PalettesWas {
-    colours: Vec<NamedColour>,
-    positions: Vec<NamedPositions>,
-}
-
-impl PalettesWas {
-    /// No palette is other.
-    pub const fn is_empty(&self) -> bool {
-        self.colours.is_empty() && self.positions.is_empty()
-    }
-}
-
 /// A position palette: the position of each light that it holds (M8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedPositions {
@@ -304,6 +289,11 @@ impl Group {
             rows: grid.rows,
             cells: grid.cells.to_vec(),
         })
+    }
+
+    /// Whether `other` has the same members on the same grid. Its name can be other.
+    fn same_grid(&self, other: &Self) -> bool {
+        self.members == other.members && self.grid() == other.grid()
     }
 
     /// Takes out each member that `gone` names, with its cell.
@@ -498,14 +488,16 @@ impl Patch {
         library: &[Fixture],
         looks: impl Iterator<Item = &'a SavedLook>,
     ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
-        let (patch, effects) = self.changed_by(command, library)?;
+        let (patch, mut effects) = self.changed_by(command, library)?;
         if let Some(new) = &patch {
             new.fits_looks(looks)?;
+            effects.extend(self.effects_to(new));
         }
         Ok((patch, effects))
     }
 
-    /// What `command` makes of this patch, before the show file is asked.
+    /// What `command` makes of this patch, before the show file is asked, and the effects that
+    /// the two patches do not show ([`Self::effects_to`]).
     fn changed_by(
         &self,
         command: PatchCommand,
@@ -592,8 +584,7 @@ impl Patch {
                     entry.followers = rigged.followers;
                     entry.fields = dimmed(rigged.fields, &entry.options);
                 });
-                let writers = PatchEffect::Fields(patch.prepare());
-                Ok((Some(patch), vec![writers]))
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::ChangeType {
                 fixture,
@@ -607,13 +598,10 @@ impl Patch {
                 let mut patch = self.clone();
                 patch.follow(&Parts::of(was), &Parts::of(&now));
                 let patch = patch.changed(fixture, |entry| *entry = now);
-                let mut effects = vec![PatchEffect::Fields(patch.prepare())];
-                effects.extend(self.run(was).map(|lights| PatchEffect::Gone { lights }));
-                Ok((Some(patch), effects))
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::Unpatch { fixture } => {
                 let entry = self.entry(fixture)?;
-                let run = self.run(entry);
                 let fixtures = self
                     .fixtures
                     .iter()
@@ -630,9 +618,7 @@ impl Patch {
                         .heads
                         .retain(|(light, _)| !entry.has(light.index() + 1));
                 }
-                let mut effects = vec![PatchEffect::Fields(patch.prepare())];
-                effects.extend(run.map(|lights| PatchEffect::Gone { lights }));
-                Ok((Some(patch), effects))
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::Rename { fixture, name } => {
                 self.entry(fixture)?;
@@ -660,14 +646,11 @@ impl Patch {
                 if options.maximum_intensity > 100 {
                     return Err(Refusal::AboveFull);
                 }
-                let run = self.run(self.entry(fixture)?);
                 let patch = self.changed(fixture, |entry| {
                     entry.options = options;
                     entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
                 });
-                let mut effects = vec![PatchEffect::Fields(patch.prepare())];
-                effects.extend(run.map(|lights| PatchEffect::Rebind { lights }));
-                Ok((Some(patch), effects))
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::Grab { target, value } => Ok((
                 None,
@@ -705,11 +688,12 @@ impl Patch {
                     Err(_) => Group::list(name.as_str().to_string(), members),
                 };
                 let patch = self.with_group(group);
-                Ok(if self.mastered(name.as_str()) {
+                let patch = if self.mastered(name.as_str()) {
                     patch.remastered()
                 } else {
-                    (Some(patch), vec![])
-                })
+                    patch
+                };
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::SetGroupGrid {
                 name,
@@ -753,12 +737,11 @@ impl Patch {
             PatchCommand::RemoveGroup { name } => {
                 let mut patch = self.clone();
                 patch.groups.retain(|g| g.name != name.as_str());
-                Ok(if self.mastered(name.as_str()) {
+                if self.mastered(name.as_str()) {
                     patch.group_masters.retain(|group| group != name.as_str());
-                    patch.remastered()
-                } else {
-                    (Some(patch), vec![])
-                })
+                    patch = patch.remastered();
+                }
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::AddGroupMaster { group } => {
                 self.group(group.as_str())?;
@@ -772,7 +755,7 @@ impl Patch {
                 }
                 let mut patch = self.clone();
                 patch.group_masters.push(group.as_str().to_string());
-                Ok(patch.remastered())
+                Ok((Some(patch.remastered()), vec![]))
             }
             PatchCommand::RemoveGroupMaster { group } => {
                 if !self.mastered(group.as_str()) {
@@ -780,7 +763,7 @@ impl Patch {
                 }
                 let mut patch = self.clone();
                 patch.group_masters.retain(|each| each != group.as_str());
-                Ok(patch.remastered())
+                Ok((Some(patch.remastered()), vec![]))
             }
             PatchCommand::SetColourPalette { name, colour } => {
                 let palette = NamedColour {
@@ -1156,22 +1139,22 @@ impl Patch {
         self.with_values(&others, lights)
     }
 
-    /// `cue`, a cue on the patch `before`, after `change` made this patch: it gives each light
-    /// the values that it gave there. Each group entry and each palette number follow the
-    /// change. An entry takes the colour of a colour palette that goes. A light takes its
-    /// position of a position palette that goes, and its values of a group that goes, in a head
-    /// entry. `None` when the cue then has more than [`Cue::MOST`] entries.
-    pub fn cue_after(&self, before: &Self, change: NameChange, cue: &Cue) -> Option<Cue> {
+    /// `cue`, a cue on the patch `before`, after a change of the names or the palettes there made
+    /// this patch: it gives each light the values that it gave there. Each group entry and each
+    /// palette number follow the change. An entry takes the colour of a colour palette that goes.
+    /// A light takes its position of a position palette that goes, and its values of a group that
+    /// goes, in a head entry. `None` when the cue then has more than [`Cue::MOST`] entries.
+    pub fn cue_after(&self, before: &Self, cue: &Cue) -> Option<Cue> {
         let mut entries = Vec::new();
         for entry in cue.as_slice() {
-            let values = before.values_after(change, &entry.values, None)?;
+            let values = before.values_after(self, &entry.values, None)?;
             entries.push(CueEntry { values, ..*entry });
         }
         entries.retain(|entry| entry.values != CueValues::default());
         let mut groups = Vec::new();
         for entry in cue.groups() {
-            if let Some(group) = change.group(entry.group) {
-                let values = before.values_after(change, &entry.values, None)?;
+            if let Some(group) = self.group_after(before, entry.group) {
+                let values = before.values_after(self, &entry.values, None)?;
                 groups.push(CueGroupEntry { group, values });
             }
         }
@@ -1179,7 +1162,7 @@ impl Patch {
         let mut lights = before.cue_values(cue).ok()?;
         for (light, values) in &mut lights {
             let light = LightNumber::new(light.checked_sub(1)?, self.lights);
-            *values = before.values_after(change, values, light)?;
+            *values = before.values_after(self, values, light)?;
         }
         let followed = Cue::new(&entries)?
             .with_groups(&groups)?
@@ -1187,20 +1170,20 @@ impl Patch {
         self.with_values(&cue.with_values_of(&followed), lights)
     }
 
-    /// `values` on this patch, as they are after `change`: each palette number follows the
-    /// change, and the colour of a colour palette that goes takes the place of its number. So
-    /// does the position of `light` of a position palette that goes, when there is a light.
-    /// `None` when a value has no real unit.
+    /// `values` on this patch, as they are on the patch `now` that a change made of it: each
+    /// palette number follows the change, and the colour of a colour palette that goes takes the
+    /// place of its number. So does the position of `light` of a position palette that goes, when
+    /// there is a light. `None` when a value has no real unit.
     fn values_after(
         &self,
-        change: NameChange,
+        now: &Self,
         values: &CueValues,
         light: Option<LightNumber>,
     ) -> Option<CueValues> {
         let colour_palette =
-            (values.colour_palette).and_then(|at| change.palette(PaletteKind::Colour, at));
-        let position_palette =
-            (values.position_palette).and_then(|at| change.palette(PaletteKind::Position, at));
+            (values.colour_palette).and_then(|at| now.palette_after(self, PaletteKind::Colour, at));
+        let position_palette = (values.position_palette)
+            .and_then(|at| now.palette_after(self, PaletteKind::Position, at));
         let gone = Light {
             colour: match values.colour_palette {
                 Some(_) if colour_palette.is_none() => self.cue_colour(values).ok()?,
@@ -1247,16 +1230,12 @@ impl Patch {
         cue.updated(&Cue::new(&missing)?)
     }
 
-    /// This patch after [`Self::add`] added the fixtures `numbers`, and what follows: the
-    /// reply says the number of the first.
+    /// This patch after [`Self::add`] added the fixtures `numbers`, and the reply, which says the
+    /// number of the first.
     fn patched(self, numbers: &[u16]) -> (Option<Self>, Vec<PatchEffect>) {
-        let effects = numbers
-            .first()
-            .map(|&fixture| PatchEffect::Patched { fixture })
-            .into_iter()
-            .chain([PatchEffect::Fields(self.prepare())])
-            .collect();
-        (Some(self), effects)
+        let first = numbers.first();
+        let reply = first.map(|&fixture| PatchEffect::Patched { fixture });
+        (Some(self), reply.into_iter().collect())
     }
 
     /// The number after the highest "`name` n" of the fixtures, 1 when none has such a name.
@@ -1667,40 +1646,113 @@ impl Patch {
         Ok(sets.into_iter().collect())
     }
 
-    /// What `command`, a change of this patch, does to the raw holds of its fixture: they go
-    /// with it when it moves, and they go away when the fixture goes or gets another type or
-    /// mode, because a channel number then means another channel.
-    pub fn raw_changes(&self, command: &PatchCommand) -> Vec<RawChange> {
-        if let PatchCommand::Move { fixture, at } = *command {
-            let moved = |entry: &Entry| {
-                Some(RawChange::Move {
-                    from: u32::try_from(flat(entry.at)).ok()?,
-                    to: u32::try_from(flat(at)).ok()?,
-                    count: entry.count(),
-                })
-            };
-            return (self.entry(fixture).into_iter())
-                .filter_map(moved)
-                .collect();
-        }
-        if let PatchCommand::Unpatch { fixture } | PatchCommand::ChangeType { fixture, .. } =
-            *command
-        {
-            return (self.channel_sets(Target::Fixture { fixture }, None))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(universe, set)| RawChange::Leave {
-                    universe,
-                    set,
-                    fade: Duration::ZERO,
-                })
-                .collect();
-        }
-        vec![]
+    /// The end of the raw holds of the fixture `fixture`, at once.
+    fn raw_leave(&self, fixture: u16) -> Vec<RawChange> {
+        (self.channel_sets(Target::Fixture { fixture }, None))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(universe, set)| RawChange::Leave {
+                universe,
+                set,
+                fade: Duration::ZERO,
+            })
+            .collect()
     }
 
-    /// What `command`, a change of this patch, does to the names of the groups and the numbers
-    /// of the palettes: `None` when each of them stays.
+    /// Each fixture of this patch, with the same fixture in `next`: `None` when `next` does not
+    /// hold it, or holds another type or mode in its place.
+    fn fixtures_in<'a>(
+        &'a self,
+        next: &'a Self,
+    ) -> impl Iterator<Item = (&'a Entry, Option<&'a Entry>)> {
+        self.fixtures.iter().map(|entry| {
+            let kept = next.entry(entry.number).ok();
+            (&**entry, kept.filter(|kept| kept.same_lights(entry)))
+        })
+    }
+
+    /// What follows when `next` takes the place of this patch, by a command or by Undo: its field
+    /// table, and for each fixture what becomes of its grabs. They go when `next` does not keep
+    /// the fixture, and take their words again when it has other options.
+    pub fn effects_to(&self, next: &Self) -> Vec<PatchEffect> {
+        let table = (next.table != self.table).then(|| PatchEffect::Fields(next.prepare()));
+        let grabs = self.fixtures_in(next).filter_map(|(entry, kept)| {
+            let lights = self.run(entry)?;
+            match kept {
+                None => Some(PatchEffect::Gone { lights }),
+                Some(kept) => {
+                    (kept.options != entry.options).then_some(PatchEffect::Rebind { lights })
+                }
+            }
+        });
+        table.into_iter().chain(grabs).collect()
+    }
+
+    /// What becomes of the raw holds of each fixture when `next` takes the place of this patch:
+    /// they go with it when it moves, and they go away when `next` does not keep it, because a
+    /// channel number then means another channel.
+    pub fn raw_to(&self, next: &Self) -> Vec<PatchEffect> {
+        self.fixtures_in(next)
+            .flat_map(|(entry, kept)| match kept {
+                None => self.raw_leave(entry.number),
+                Some(kept) if kept.at != entry.at => entry.raw_move(kept.at).into_iter().collect(),
+                Some(_) => vec![],
+            })
+            .map(|change| PatchEffect::Send(EngineCommand::Raw(change)))
+            .collect()
+    }
+
+    /// Whether each fixture has the same lights at the same address here and in `other`, and each
+    /// group that both have the same members on the same grid. A plan for one of them is then
+    /// right on the other, but for its words, as after a new colour of a palette or a new name.
+    pub fn same_lights(&self, other: &Self) -> bool {
+        let same_group = |group: &Group| {
+            place_in(&self.group_names(), &other.group_names(), &group.name)
+                .and_then(|at| other.groups.get(at))
+                .is_none_or(|other| group.same_grid(other))
+        };
+        self.fixtures.len() == other.fixtures.len()
+            && (self.fixtures.iter().zip(&other.fixtures))
+                .all(|(entry, other)| entry.same_lights(other) && entry.at == other.at)
+            && self.groups.iter().all(same_group)
+    }
+
+    /// Each channel of a fixture, counted from 0 over the whole space.
+    pub fn channels(&self) -> impl Iterator<Item = usize> + '_ {
+        (self.fixtures.iter()).flat_map(|entry| (flat(entry.at)..).take(usize::from(entry.count())))
+    }
+
+    fn group_names(&self) -> Vec<&str> {
+        self.groups.iter().map(|g| g.name.as_str()).collect()
+    }
+
+    /// The names of the palettes of `kind`, in the order of their numbers.
+    fn palette_names(&self, kind: PaletteKind) -> Vec<&str> {
+        match kind {
+            PaletteKind::Colour => self.palettes.iter().map(|p| p.name.as_str()).collect(),
+            PaletteKind::Position => (self.position_palettes.iter())
+                .map(|p| p.name.as_str())
+                .collect(),
+        }
+    }
+
+    /// The name here of the group `group` of the patch `before`, which a change made this patch:
+    /// `None` when the group is gone.
+    pub fn group_after(&self, before: &Self, group: Text) -> Option<Text> {
+        let at = place_in(&before.group_names(), &self.group_names(), group.as_str())?;
+        Text::new(&self.groups.get(at)?.name)
+    }
+
+    /// The number here of the palette `number` of `kind` of the patch `before`, from 1, as
+    /// [`Self::group_after`] finds a group.
+    pub fn palette_after(&self, before: &Self, kind: PaletteKind, number: u16) -> Option<u16> {
+        let (was, now) = (before.palette_names(kind), self.palette_names(kind));
+        let name = was.get(usize::from(number.checked_sub(1)?))?;
+        u16::try_from(place_in(&was, &now, name)? + 1).ok()
+    }
+
+    /// What `command`, a change of this patch, does to the names of the groups and the palettes:
+    /// `None` when each of them stays.
     pub fn name_change(&self, command: &PatchCommand) -> Option<NameChange> {
         if let PatchCommand::RenameGroup { from, to } = *command {
             return Some(NameChange::GroupRenamed { from, to });
@@ -1717,14 +1769,8 @@ impl Patch {
             return Some(NameChange::PaletteRenamed);
         }
         if let PatchCommand::RemovePalette { kind, name } = *command {
-            let at = match kind {
-                PaletteKind::Colour => (self.palettes.iter()).position(|p| p.name == name.as_str()),
-                PaletteKind::Position => {
-                    (self.position_palettes.iter()).position(|p| p.name == name.as_str())
-                }
-            };
-            let number = u16::try_from(at?).ok()?.checked_add(1)?;
-            return Some(NameChange::PaletteRemoved { kind, number });
+            return (self.palette_names(kind).contains(&name.as_str()))
+                .then_some(NameChange::PaletteRemoved);
         }
         None
     }
@@ -1952,22 +1998,16 @@ impl Patch {
     }
 
     /// The level of each group master slot of `self` after this patch took the place of
-    /// `before`, with the change `change` of the names: a group master keeps its level where its
-    /// slot moved, and a new slot is full. `levels` are the levels by slot of `before`.
+    /// `before`: a group master keeps its level where its slot moved or got another name, and a
+    /// new slot is full. `levels` are the levels by slot of `before`.
     pub fn remastered_levels(
         &self,
         before: &Self,
-        change: Option<NameChange>,
         levels: &[u8; GROUP_MASTERS],
     ) -> [u8; GROUP_MASTERS] {
         let mut kept = [u8::MAX; GROUP_MASTERS];
         for (level, group) in levels.iter().zip(&before.group_masters) {
-            let now = Text::new(group).and_then(|group| match change {
-                Some(change) => change.group_master(group),
-                None => Some(group),
-            });
-            if let Some(slot) = now
-                .and_then(|group| self.group_master_slot(group.as_str()).ok())
+            if let Some(slot) = place_in(&before.group_masters, &self.group_masters, group)
                 .and_then(|slot| kept.get_mut(slot))
             {
                 *slot = *level;
@@ -1993,12 +2033,11 @@ impl Patch {
             .fold(Follows::NONE, Follows::with)
     }
 
-    /// This patch with its field table made anew, and what the tick takes: the table.
-    /// After a change of the group masters, or of a group that has one.
-    fn remastered(mut self) -> (Option<Self>, Vec<PatchEffect>) {
+    /// This patch with its field table made anew, after a change of the group masters, or of a
+    /// group that has one.
+    fn remastered(mut self) -> Self {
         self.table = Box::new(self.plan());
-        let effects = vec![PatchEffect::Fields(self.prepare())];
-        (Some(self), effects)
+        self
     }
 
     /// The colour of a cue entry with `values`: the colour of the colour palette that it
@@ -2097,56 +2136,6 @@ impl Patch {
         {
             Some(made) => *made = palette,
             None => patch.position_palettes.push(palette),
-        }
-        patch
-    }
-
-    /// Each palette of `before` that this patch holds with another value, as it was in
-    /// `before` (UPDATE-UNDO). A palette that `before` does not hold is not in it.
-    #[must_use]
-    pub fn palettes_changed_since(&self, before: &Self) -> PalettesWas {
-        PalettesWas {
-            colours: before
-                .palettes
-                .iter()
-                .filter(|was| {
-                    self.palettes
-                        .iter()
-                        .any(|now| now.name == was.name && now != *was)
-                })
-                .cloned()
-                .collect(),
-            positions: before
-                .position_palettes
-                .iter()
-                .filter(|was| {
-                    self.position_palettes
-                        .iter()
-                        .any(|now| now.name == was.name && now != *was)
-                })
-                .cloned()
-                .collect(),
-        }
-    }
-
-    /// This patch with each palette of `was` as it was. A palette keeps its number, so each
-    /// cue that refers to it by number refers to it still.
-    #[must_use]
-    pub fn with_palettes_back(&self, was: &PalettesWas) -> Self {
-        let mut patch = self.clone();
-        for back in &was.colours {
-            if let Some(made) = patch.palettes.iter_mut().find(|p| p.name == back.name) {
-                *made = back.clone();
-            }
-        }
-        for back in &was.positions {
-            if let Some(made) = patch
-                .position_palettes
-                .iter_mut()
-                .find(|p| p.name == back.name)
-            {
-                *made = back.clone();
-            }
         }
         patch
     }
@@ -2396,6 +2385,25 @@ impl Patch {
 }
 
 impl Entry {
+    /// Whether `other` has the same type, mode and lights. Its name, its address and its options
+    /// can be other.
+    fn same_lights(&self, other: &Self) -> bool {
+        self.number == other.number
+            && self.first == other.first
+            && self.maker == other.maker
+            && self.model == other.model
+            && self.mode == other.mode
+    }
+
+    /// Its raw holds go to its channels at `to`.
+    fn raw_move(&self, to: ChannelNumbers) -> Option<RawChange> {
+        Some(RawChange::Move {
+            from: u32::try_from(flat(self.at)).ok()?,
+            to: u32::try_from(flat(to)).ok()?,
+            count: self.count(),
+        })
+    }
+
     /// The number of its channels.
     fn count(&self) -> u16 {
         u16::try_from(self.mode.channels.len()).unwrap_or(u16::MAX)
@@ -2735,6 +2743,17 @@ fn group_of(target: &Target) -> Option<Text> {
         Target::Group { group } => Some(*group),
         Target::Light { .. } | Target::Fixture { .. } | Target::Members { .. } => None,
     }
+}
+
+/// The place in `now` of `name`, one of `before`, the names before a change: its own place, or the
+/// place that it had, when a new name is there and no name came or went.
+fn place_in<T: AsRef<str>>(before: &[T], now: &[T], name: &str) -> Option<usize> {
+    let place = |names: &[T], name: &str| names.iter().position(|each| each.as_ref() == name);
+    place(now, name).or_else(|| {
+        let at = place(before, name)?;
+        let renamed = now.get(at)?.as_ref();
+        (before.len() == now.len() && place(before, renamed).is_none()).then_some(at)
+    })
 }
 
 /// The one of `names` that is `from` becomes `to`. `InvalidName` when `to` is empty or another

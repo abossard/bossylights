@@ -10,8 +10,8 @@ import { ENGINE_GONE } from "./kit/situations";
 /** What the desk says while Lock is on and the operator tries to change the layout. */
 const LAYOUT_LOCKED = "The layout is locked.";
 
-/** The desk keeps this number of changes while it is open (A 92). */
-const MOST_UNDO = 50;
+/** Why the engine refused a change that Lock protects, or another one. */
+const layoutError = (reply: Reply | undefined) => (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply));
 
 /** Lock (A 36): while it is on, the desk refuses Arrange, each change of the layout and a change of the buttons and pages in Execute. The engine keeps it. */
 function LockButton(props: ConnectedControl) {
@@ -37,8 +37,6 @@ export function createLayoutStore(props: {
   engine: Engine;
   shown: Accessor<StoredLayout | undefined>;
   show: (name: string, draft?: StoredLayout) => void;
-  renamed: (from: string, to: string) => void;
-  removed: (name: string) => void;
 }) {
   const [reason, setReason] = createSignal("");
   /** The name of the layout that the last press on Store layout stored in its place, or nothing (A 111). */
@@ -51,7 +49,7 @@ export function createLayoutStore(props: {
     setReason("");
     setStored("");
     const reply = await props.engine.command(command);
-    const refusal = typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply);
+    const refusal = layoutError(reply);
     if (refusal) setReason(refusal);
     else then?.();
   };
@@ -84,10 +82,7 @@ export function createLayoutStore(props: {
     rename: (to: string) =>
       ofShown((layout) => {
         const renamed = { ...layout, name: to };
-        void send({ RenameLayout: { from: layout.name, to } }, () => {
-          props.renamed(layout.name, to);
-          props.show(to, renamed);
-        });
+        void send({ RenameLayout: { from: layout.name, to } }, () => props.show(to, renamed));
       }),
     /** The layout of the desk that shows has its default regions again. */
     reset: () =>
@@ -100,55 +95,38 @@ export function createLayoutStore(props: {
       ofShown((layout) => {
         setReason("");
         if (!armed()) setArmed(true);
-        else
-          void send({ RemoveLayout: { name: layout.name } }, () => {
-            props.removed(layout.name);
-            props.show("Show");
-          });
+        else void send({ RemoveLayout: { name: layout.name } }, () => props.show("Show"));
       }),
   };
 }
 
 export type LayoutStore = ReturnType<typeof createLayoutStore>;
 
-/** The mark in the changes of Undo for an Update that Confirm stored: the engine keeps what it changed (A 124). */
-const UPDATE = "update";
-
 /**
- * Undo (A 91, A 92, A 124): the changes that it takes back, the last one at the end. The desk keeps the last 50 while it is open.
- * A change of the layout is the layout as it showed before the change. `keep` is called before a change of the layout that shows. A press on Undo takes back the last change: `restore` shows that layout, with its changes that are not stored.
- * An Update that Confirm stored is a change too (`updated`): a press on Undo asks the engine to give the cues and the palettes of that Update back as they were.
- * The desk refuses Undo while Lock is on and keeps its changes. A layout that the operator removes takes its changes out, and Rename gives them the new name.
+ * Undo (UNDO, A 91, A 92): the engine keeps the last changes of the show and of the layouts, and a press takes the last one back.
+ * `keep` is called before a change of the layout that shows: the engine keeps the layout as it shows now. When the last change is one of a layout, `restore` shows this layout again, with its changes that are not stored.
+ * `done` is called after each change that Undo takes back.
+ * While Lock is on, the engine refuses Undo of a change that Lock protects, and it keeps the change.
  */
-export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout | undefined>; restore: (layout: StoredLayout) => void }) {
-  const [before, setBefore] = createSignal<readonly (StoredLayout | typeof UPDATE)[]>([]);
+export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout | undefined>; restore: (layout: StoredLayout) => void; done: () => void }) {
   const [reason, setReason] = createSignal("");
-  const add = (change: StoredLayout | typeof UPDATE) => setBefore((list) => [...list, change].slice(-MOST_UNDO));
-  /** The engine gives the cues and the palettes of the last Update back as they were. */
-  const giveBack = async () => setReason(commandError(await props.engine.command("UndoUpdate")) ?? "");
   return {
     reason,
     /** A change is there to take back. */
-    can: () => before().length > 0,
+    can: () => props.engine.picture()?.undo ?? false,
     /** The refusal is gone. */
     clear: () => setReason(""),
     /** The layout that shows is a change that Undo takes back. */
     keep: () => {
       const layout = props.shown();
-      if (layout) add(layout);
+      if (layout) void props.engine.command({ KeepLayout: layout });
     },
-    /** The Update that Confirm stored is a change that Undo takes back. */
-    updated: () => add(UPDATE),
-    renamed: (from: string, to: string) => setBefore((list) => list.map((each) => (each !== UPDATE && each.name === from ? { ...each, name: to } : each))),
-    removed: (name: string) => setBefore((list) => list.filter((each) => each === UPDATE || each.name !== name)),
-    press: () => {
-      setReason("");
-      if (props.engine.picture()?.locked ?? false) return setReason(LAYOUT_LOCKED);
-      const last = before().at(-1);
-      if (!last) return;
-      setBefore((list) => list.slice(0, -1));
-      if (last === UPDATE) void giveBack();
-      else props.restore(last);
+    press: async () => {
+      const reply = await props.engine.command("Undo");
+      const refusal = layoutError(reply);
+      setReason(refusal ?? "");
+      if (typeof reply === "object" && "Layout" in reply) props.restore(reply.Layout.layout);
+      if (refusal === undefined) props.done();
     },
   };
 }
@@ -196,7 +174,7 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
     <div class="tools" data-testid="tools" role="group" aria-label="Tools of the layout">
       <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={press} />
       <Button label="Store layout" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.store.store} />
-      <Button label="Undo" holds={["Undo", NO_CHANGE]} {...offWith(props.undo.can() ? undefined : NO_CHANGE)} onPress={props.undo.press} />
+      <Button label="Undo" holds={["Undo", NO_CHANGE]} {...offWith(props.undo.can() ? undefined : NO_CHANGE)} onPress={() => void props.undo.press()} />
       <LockButton engine={props.engine} session={session} />
       <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void props.learn.press()} />
       <Show when={props.learn.refusal()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>

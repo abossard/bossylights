@@ -195,7 +195,7 @@ pub enum Refusal {
     },
     /// Record: the programmer holds no value.
     EmptyProgrammer,
-    /// `KeepUpdate` or `UndoUpdate`: no cue and no palette is there to take back (UPDATE-UNDO).
+    /// `Undo`: no change is there to take back (UNDO).
     NothingToUndo,
     /// Record: a cue has at most `most` entries ([`crate::Cue::MOST`]).
     TooManyEntries {

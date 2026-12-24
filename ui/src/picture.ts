@@ -84,6 +84,8 @@ export interface Picture {
   pages: ExecutePage[];
   /** Whether Execute is locked (Q23). */
   locked: boolean;
+  /** Whether Undo has a change to take back (UNDO). */
+  undo: boolean;
   /** The priority level of each saved look. */
   priorities: LookPriority[];
   /** The Fade out of each saved look, in seconds. */
@@ -294,6 +296,7 @@ const EXECUTE = {
   controls: isControls,
   pages: isPages,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
+  undo: (undo: unknown): boolean => typeof undo === "boolean",
   priorities: isPriorities,
   fade_outs: isFadeOuts,
   solo_groups: isSoloGroups,
@@ -723,6 +726,7 @@ const blank = (library: Library): Picture => ({
   controls: [],
   pages: [[8, 8]],
   locked: false,
+  undo: false,
   priorities: [],
   fade_outs: [],
   solo_groups: [],

@@ -91,12 +91,6 @@ pub enum LookCommand {
         fixture: u16,
         channels: crate::ChannelRuns,
     },
-    /// The stores that follow are one Update, until `KeepUpdate` (UPDATE-UNDO).
-    BeginUpdate,
-    /// The stores since `BeginUpdate` are one change that `UndoUpdate` takes back.
-    KeepUpdate,
-    /// The cues and the palettes of the last kept Update as they were before it.
-    UndoUpdate,
     /// A new cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` (A 59).
     ReferCue {
@@ -221,6 +215,8 @@ pub enum LookCommand {
     RemoveLayout {
         name: crate::Text,
     },
+    /// The layout as the desk showed it before a change of it (A 92).
+    KeepLayout(crate::StoredLayout),
     MapControl(crate::Mapping),
     UnmapControl {
         profile: crate::Text,

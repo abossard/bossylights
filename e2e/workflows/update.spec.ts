@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
-import { againOf, barControls, inLayout, pressForOneFrame, programmerOf, setChannels, showAttribute, showFader, toolsOf, useLayout } from "../layout";
+import { againOf, barControls, inLayout, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toolsOf, undoOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -33,7 +33,7 @@ const FIRST = { uv: [255, 128], blue: 255 };
  * The percent of each fader gives its DMX value: 20% gives 51, 40% gives 102, 60% gives 153 and 80% gives 204.
  * The list of Update names the cue that controls each held channel below the programmer: Cue `cue` of Cue stack 1 for the UV wash, and Cue 1 of Cue stack 2 for the Strobe.
  * The Strobe holds red, green and blue together (A 15), and its 3 channels have one cue, so the list has one line for them.
- * A round with `undo` ends with a press on Undo: the 2 cues of the round have their values from before the Update (A 124). The third round updates Cue 2 again and takes it back.
+ * A round with `undo` ends with a press on Undo: the 2 cues of the round have their values from before the Update. The third round updates Cue 2 again and takes it back.
  */
 const ROUNDS = [
   { cue: 2, uv: { percent: 20, dmx: 51 }, blue: { percent: 40, dmx: 102 }, undo: false },
@@ -103,18 +103,8 @@ async function faderTo(page: Page, name: string, to: number) {
   }
 }
 
-/** The button Undo in the line under the bar. */
-const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
-
-/** Checks that Undo is on: the Update that Confirm stored is a change, and the layout has no change (A 124). */
+/** Checks that Undo is on: the Update that Confirm stored is a change. */
 const expectUndoOn = (page: Page) => expect(undoOf(page), "Undo is on after Confirm").not.toHaveAttribute("aria-disabled", "true");
-
-/** Presses Undo after Confirm: it takes back the last Update, and the desk gives no refusal (A 124). */
-async function undoUpdate(page: Page) {
-  await expectUndoOn(page);
-  await undoOf(page).click();
-  await expect(toolsOf(page).getByRole("alert")).toHaveCount(0);
-}
 
 /** The button of the cue stack `name` on the grid of Execute. Its name starts with the name of the cue stack. */
 const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
@@ -188,13 +178,13 @@ async function goTo(page: Page, engine: string, debug: Locator, from: number, to
 // Update shows the region "Update" with the line "Cue stack 1, Cue 2" and the line "Cue stack 2, Cue 1": one line for each cue, whatever the selection is. The press stores nothing.
 // Confirm stores each held value into its cue, and the output keeps the values. After Release the cues give the new values. Back gives Cue 1 with its old value, and Go gives Cue 2 with the new value.
 // A second Update with Cue 1 as the active cue lists "Cue stack 1, Cue 1". It changes only Cue 1: Cue 2 keeps the value of the first Update.
-// After each Confirm, Undo in the line under the bar is on (UPDATE-UNDO, A 124). A third Update changes Cue 2 again. After Release, Go and Back give its new value.
-// Then one press on Undo gives Cue 2 and the Blue of Cue stack 2 their values from before the third Update, and Go and Back give these values again. Cue 1 keeps the value of the second Update.
-// Then Cue 2 moves with Earlier (CUE-ORDER). A second press on Undo gives the Blue of Cue stack 2 its value from before the second Update, and each cue of Cue stack 1 keeps its value at its new place.
+// After each Confirm, Undo in the line under the bar is on (UPDATE-UNDO). A third Update changes Cue 2 again. After Release, Go and Back give its new value.
+// Then one press on Undo gives Cue 2 and the Blue of Cue stack 2 their values from before the third Update, and Go and Back give these values again. Cue 1 keeps the value of the second Update. Lock is on at that press: it protects no Update.
+// Undo takes back each change of the show, the last one first (UNDO). Cue 2 moves with Earlier (CUE-ORDER): the first press on Undo gives the order back and the light stays, and the second press takes back the second Update for both cue stacks.
 // The show file keeps each stored value: a new engine that opens a copy of it gives the same values at Cue 1, at Go to Cue 2, and in Cue stack 2.
-// There, a new Update changes Cue 1 and the Blue of Cue stack 2, and Cue 2 goes with Remove (CUE-REMOVE). Undo gives the Blue its value from before, Cue 1 keeps its new value, and Cue 2 does not come back.
-// Then an Update, and after it a new Cue 2, a note and a new name of Cue stack 1. Undo takes back only the Update: the new cue, the note and the name stay.
-test("press Update in the programmer while it holds the intensity of the UV wash and the Blue of the Strobe: the list names the cue of Cue stack 1 and the cue of Cue stack 2 that control them, and stores nothing. After Confirm and Release the output gives the new values, Go and Back give the new value of the updated cue and the old value of the other cue, a second Update on the other cue changes only that cue, Undo after a third Update gives the cues their values from before it, Undo after a cue moves with Earlier takes back an older Update only for the other cue stack, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-CUE", "@UPDATE-UNDO", "@STACK-EDIT", "@CUE-ORDER", "@PROGRAMMER-FLOW", "@UPDATE-ADD"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+// There, a new Update changes Cue 1 and the Blue of Cue stack 2, and Cue 2 goes with Remove (CUE-REMOVE). Lock refuses Undo of the removal. With Lock off, the first press gives Cue 2 back with its light, and the second press takes back the Update.
+// Then an Update, and after it a new Cue 2, a note and a new name of Cue stack 1. 4 presses on Undo take them back one after the other: the name, the note, the cue with the values that the programmer held for it, and the Update.
+test("press Update in the programmer while it holds the intensity of the UV wash and the Blue of the Strobe: the list names the cue of Cue stack 1 and the cue of Cue stack 2 that control them, and stores nothing. After Confirm and Release the output gives the new values, Go and Back give the new value of the updated cue and the old value of the other cue, a second Update on the other cue changes only that cue, Undo after a third Update gives the cues their values from before it, after a cue moves with Earlier, Undo first gives the order back and then takes back the older Update, Undo gives a removed cue back, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-CUE", "@UPDATE-UNDO", "@STACK-EDIT", "@CUE-ORDER", "@PROGRAMMER-FLOW", "@UPDATE-ADD", "@UNDO"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -302,10 +292,12 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     // Cue stack 2 stops and starts again: it gives the new Blue, and the programmer holds none. The other cue of Cue stack 1 keeps its value: Go or Back goes there, and then back to the updated cue.
     await playCues(cue);
 
-    // Undo: the cue of Cue stack 1 and the cue of Cue stack 2 have their values from before this Update, and the output of the cues gives them. The show file changes again.
+    // Undo, with Lock on, which protects no Update: the cue of Cue stack 1 and the cue of Cue stack 2 have their values from before this Update, and the output of the cues gives them. The show file changes again.
     // Then Cue stack 2 stops and starts again, and Go and Back go to the other cue and back: each cue gives its value from before this Update.
     if (undo) {
-      await undoUpdate(page);
+      await toggle(lockOf(page), true);
+      await pressUndo(page);
+      await toggle(lockOf(page), false);
       stored.uv[cue - 1] = before.uv;
       stored.blue = before.blue;
       await expectOutput(ENGINE, debug, lit(stored.uv[cue - 1], stored.blue));
@@ -315,18 +307,27 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     }
   }
 
-  // CUE-ORDER: press Earlier for Cue 2, the active cue: it is Cue 1 now, and its light stays. Then Undo takes back the second Update for the Blue of Cue stack 2, but not for the cue of Cue stack 1, which has a new place:
-  // each cue of Cue stack 1 keeps its value. The show file changes again.
-  const moving = await optionsOf(page, "Cue stack 1");
-  await moving.getByRole("group", { name: "Cue 2", exact: true }).getByRole("button", { name: "Earlier", exact: true }).click();
-  await toggle(optionsButton(page), false);
+  // CUE-ORDER: press Earlier for Cue 2, the active cue: it is Cue 1 now, and its light stays.
+  const moveEarlier = async () => {
+    const moving = await optionsOf(page, "Cue stack 1");
+    await moving.getByRole("group", { name: "Cue 2", exact: true }).getByRole("button", { name: "Earlier", exact: true }).click();
+    await toggle(optionsButton(page), false);
+    stored.uv.reverse();
+    await expectActive(page, "Cue stack 1", 1);
+    await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
+  };
+  await moveEarlier();
+  // UNDO: the first press gives the order back: the active cue is Cue 2 again, and its light stays. The second press takes back the second Update: Cue 1 and the Blue of Cue stack 2 have their values from before it.
+  await pressUndo(page);
   stored.uv.reverse();
-  await expectActive(page, "Cue stack 1", 1);
-  await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
-  await undoUpdate(page);
+  await expectActive(page, "Cue stack 1", 2);
+  await expectOutput(ENGINE, debug, lit(stored.uv[1], stored.blue));
+  await pressUndo(page);
+  stored.uv[0] = FIRST.uv[0];
   stored.blue = ROUNDS[0].blue.dmx;
-  await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
-  await playCues(1);
+  await expectOutput(ENGINE, debug, lit(stored.uv[1], stored.blue));
+  await playCues(2);
+  await moveEarlier();
 
   // UPDATE-ADD needs Cue 2 as the active cue.
   await goTo(page, ENGINE, debug, 1, 2, lit(stored.uv[1], stored.blue));
@@ -406,51 +407,86 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   };
 
-  // CUE-REMOVE: a new Update changes Cue 1 and the Blue of Cue stack 2. Then remove Cue 2, which does not play: the light stays. Undo takes back the Update for the Blue of Cue stack 2, but not for Cue stack 1:
-  // Cue 1 keeps its value, and Cue 2 does not come back.
+  // CUE-REMOVE: Remove takes Cue 2 out of Cue stack 1. It does not play, so the light stays.
+  const removeSecond = async () => {
+    const second = (await optionsOf(page, "Cue stack 1")).getByRole("group", { name: "Cue 2", exact: true });
+    await second.getByRole("button", { name: "Remove", exact: true }).click();
+    await second.getByRole("button", { name: "Press again to remove Cue 2", exact: true }).click();
+    await expect(second).toHaveCount(0);
+    await toggle(optionsButton(page), false);
+  };
+  // A new Update changes Cue 1 and the Blue of Cue stack 2. Then remove Cue 2. Lock protects the cues from Remove, so the desk refuses Undo of it while Lock is on, and it keeps the change.
   await updateTo(60, 100);
   await expectOutput(again.engine, debugAgain, lit(153, 255));
-  const removing = await optionsOf(page, "Cue stack 1");
-  const second = removing.getByRole("group", { name: "Cue 2", exact: true });
-  await second.getByRole("button", { name: "Remove", exact: true }).click();
-  await second.getByRole("button", { name: "Press again to remove Cue 2", exact: true }).click();
-  await expect(second).toHaveCount(0);
+  await removeSecond();
   await expectOutput(again.engine, debugAgain, lit(153, 255));
-  await undoUpdate(page);
-  await expectOutput(again.engine, debugAgain, lit(153, stored.blue));
-  await expect(removing.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(1);
+  await toggle(lockOf(page), true);
+  await undoOf(page).click();
+  await expect(toolsOf(page).getByRole("alert")).toHaveText("The layout is locked.");
+  await toggle(lockOf(page), false);
+  // UNDO: the first press gives Cue 2 back, with its light at Go, and the light of Cue 1 stays. The second press takes back the Update for both cue stacks.
+  await pressUndo(page);
+  await expectOutput(again.engine, debugAgain, lit(153, 255));
+  await goTo(page, again.engine, debugAgain, 1, 2, { ...added, "1/83": 255 });
+  await goTo(page, again.engine, debugAgain, 2, 1, lit(153, 255));
+  await pressUndo(page);
+  await expectOutput(again.engine, debugAgain, lit(stored.uv[0], stored.blue));
+  await removeSecond();
 
-  // UPDATE-UNDO: a new Update changes Cue 1 and the Blue of Cue stack 2. After it, record the UV wash at full as Cue 2 of Cue stack 1, type a note for Cue 1, and give Cue stack 1 the name "Walls". Undo gives Cue 1 and
-  // the Blue their values from before the Update. The new cue, the note and the name are no change of the Update, so they stay, and Go gives the light of the new cue.
-  await toggle(optionsButton(page), false);
-  await updateTo(20, 100);
-  await expectOutput(again.engine, debugAgain, lit(51, 255));
-  await hold(page, "UV wash", "Intensity", 100);
-  await toggle(fixtureOf(page, "Mover"), true);
-  await setChannels(page, "5", 100);
-  const later = await optionsOf(page, "Cue stack 1");
-  await later.getByRole("button", { name: "Record Cue 2", exact: true }).click();
-  await expect(cuesIn(later)).toHaveCount(2);
-  await cuesIn(later).first().getByLabel("Note", { exact: true }).fill("Verse");
-  await cuesIn(later).first().getByLabel("Note", { exact: true }).press("Enter");
-  await later.getByLabel("Name", { exact: true }).fill("Walls");
-  await later.getByLabel("Name", { exact: true }).press("Enter");
+  // UPDATE-UNDO: a new Update changes Cue 1 and the Blue of Cue stack 2. After it, record the UV wash at full and channel 5 of the Mover as Cue 2 of Cue stack 1, type a note for Cue 1, and give Cue stack 1 the name "Walls".
+  const mover: Lit = { "1/5": 100 };
+  const named = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
   const renamed = page.getByRole("region", { name: "Options of Walls", exact: true });
-  await expect(cuesIn(renamed)).toHaveCount(2);
-  await expectOutput(again.engine, debugAgain, lit(51, 255));
-  await undoUpdate(page);
-  await expectOutput(again.engine, debugAgain, lit(153, stored.blue));
-  await expect(cuesIn(renamed), "Undo keeps the name and the cue that came after the Update").toHaveCount(2);
-  await expect(cuesIn(renamed).first().getByLabel("Note", { exact: true })).toHaveValue("Verse");
+  const noteIn = (options: Locator) => cuesIn(options).first().getByLabel("Note", { exact: true });
+  const addCue = async () => {
+    await hold(page, "UV wash", "Intensity", 100);
+    await toggle(fixtureOf(page, "Mover"), true);
+    await setChannels(page, "5", 100);
+    const options = await optionsOf(page, "Cue stack 1");
+    await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
+    await expect(cuesIn(options)).toHaveCount(2);
+    await noteIn(options).fill("Verse");
+    await noteIn(options).press("Enter");
+    await options.getByLabel("Name", { exact: true }).fill("Walls");
+    await options.getByLabel("Name", { exact: true }).press("Enter");
+    await expect(cuesIn(renamed)).toHaveCount(2);
+    await expect(noteIn(renamed)).toHaveValue("Verse");
+  };
+  await updateTo(60, 100);
+  await expectOutput(again.engine, debugAgain, lit(153, 255));
+  await addCue();
+  await expectOutput(again.engine, debugAgain, lit(153, 255));
+  // UNDO: 4 presses take the 4 changes back, the last one first: the name, the note, the new cue and the Update. The programmer was empty, so it holds the values of the new cue again, as before Record, until Release.
+  await pressUndo(page);
+  await expect(cuesIn(named), "the first press gives the name back").toHaveCount(2);
+  await expect(noteIn(named), "the first press keeps the note").toHaveValue("Verse");
+  await pressUndo(page);
+  await expect(noteIn(named), "the second press takes the note back").toHaveValue("");
+  await expect(cuesIn(named), "the second press keeps the new cue").toHaveCount(2);
+  await expectOutput(again.engine, debugAgain, lit(153, 255));
+  await useLayout(page, "Show");
+  await pressUndo(page);
+  await expect(cuesIn(named), "the third press takes the new cue back").toHaveCount(1);
+  await expectOutput(again.engine, debugAgain, { ...lit(255, 255), ...mover });
+  await pressUndo(page);
+  await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
+  await useLayout(page, "Programmer");
+  await toggle(fixtureOf(page, "UV wash"), true);
+  await toggle(fixtureOf(page, "Mover"), true);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(again.engine, debugAgain, lit(stored.uv[0], stored.blue));
+  // The same changes again: Go gives the light of the new cue.
+  await useLayout(page, "Show");
+  await toggle(optionsButton(page), false);
+  await addCue();
   await toggle(optionsButton(page), false);
   await stepOf(page, "Walls", "Go").click();
-  const mover: Lit = { "1/5": 100 };
   await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
 
   // PROGRAMMER-CHANNELS: Cue 2 also has a channel value, channel 5 of the Mover. An Update of the UV wash and its Undo keep it.
   await updateTo(40, 100);
   await expectOutput(again.engine, debugAgain, { ...lit(102, 255), ...mover });
-  await undoUpdate(page);
+  await pressUndo(page);
   await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
 
   // UPDATE-ADD: Cue stack 3 gives the UV wash 20% and starts after Walls. The operator holds the dimmer channel of the UV wash, and Update names the cue that gives the channel: the brighter one, Cue 2 of Walls.
@@ -512,7 +548,7 @@ const START: { colour: HeldColour; position: HeldPosition } = {
  * The list of Update names the palette Ocean and the palette Aim, each with the cue, and the operator selects the choice for each palette.
  * Round 1 changes both palettes: each cue stack follows them. Round 2 gives Cue stack 2 its own colour and its own position: the palettes and the other cue stacks stay.
  * Round 3 mixes the choices: Cue stack 3 gets its own colour, and the palette Aim changes. Cue stack 1 follows the palette Aim, and Cue stack 2 keeps its own position.
- * Round 4 mixes the choices on Cue stack 1: it gets its own colour, and the palette Aim changes. A round with `undo` ends with a press on Undo: the palettes and the cue have their values and their references from before the Update (A 124).
+ * Round 4 mixes the choices on Cue stack 1: it gets its own colour, and the palette Aim changes. A round with `undo` ends with a press on Undo: the palettes and the cue have their values and their references from before the Update.
  * So after round 4 the palettes and the cues are as after round 3.
  * The position 50° pan and 30° tilt gives (23, 180) and (40, 108). 100° and 60° give 12136 (47, 104) and 20695 (80, 215). 200° and 100° give 24272 (94, 208) and 34492 (134, 188).
  * 300° and 50° give 36408 (142, 56) and 17246 (67, 94).
@@ -577,10 +613,10 @@ async function releaseBoth(page: Page) {
 // and the palette and the other cues stay as they were. The output keeps the held values at Confirm. After Release the output of each cue stack has the values that the choices give.
 // The operator stores a third colour palette, Reef. The show file keeps the palettes, the references and the own values: a new engine that opens a copy of it gives the same output for each cue stack.
 // A new colour on Ocean and a new position on Aim in the new engine change the cue stacks that refer to them. The cue stacks that have their own values do not follow.
-// After each Confirm, Undo in the line under the bar is on (UPDATE-UNDO, A 124). Round 4 changes a cue and a palette with one Confirm. After Release, one press on Undo takes back both:
+// After each Confirm, Undo in the line under the bar is on (UPDATE-UNDO). Round 4 changes a cue and a palette with one Confirm. After Release, one press on Undo takes back both:
 // the palette Aim has its position from round 3, and Cue stack 1 refers to the palette Ocean again, so it gives the Green of round 1. The palettes and the cues are as after round 3.
 // The new engine gives the same values, and a new colour on Ocean changes Cue stack 1 too: that proves the reference, as a byte match of the old value does not.
-test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, Undo after the last Update gives the palette its old position and the cue its reference to the palette again, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE", "@UPDATE-UNDO", "@PROGRAMMER-FLOW", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, Undo after the last Update gives the palette its old position and the cue its reference to the palette again, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE", "@UPDATE-UNDO", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@UNDO"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -688,7 +724,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
 
     // Undo: the palettes and the cue have their values and their references from before this Update. The cue stack that plays gives them at once, and so does each other cue stack.
     if (round.undo) {
-      await undoUpdate(page);
+      await pressUndo(page);
       Object.assign(palettes, was.palettes);
       own.splice(0, own.length, ...was.own);
       await expectOutput(desk.engine, desk.debug, expectedOf(running));

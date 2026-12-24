@@ -6,7 +6,7 @@ import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, boxOf, cellOf, expectNoBeat, expectNumberOnly, inLayout, openTempo, programmerOf, putTapTempo, sideOfNoBeat, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, boxOf, cellOf, expectNoBeat, expectNumberOnly, inLayout, openTempo, pressUndo, programmerOf, putTapTempo, sideOfNoBeat, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
@@ -211,7 +211,7 @@ async function saveAs(page: Page, file: string) {
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
 }
 
-test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again. The tempo is the average of the last 8 taps of a series, and a clearly different tap starts a new series. The Beat marks beside each Tap go on by 1 with each tap and with each beat", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@TEMPO-LIVE", "@TAP-AVERAGE", "@BEAT-MARKS"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again. The tempo is the average of the last 8 taps of a series, and a clearly different tap starts a new series. The Beat marks beside each Tap go on by 1 with each tap and with each beat", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@TEMPO-LIVE", "@TAP-AVERAGE", "@BEAT-MARKS", "@UNDO"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   const output = () => allFrames().filter((frame) => frame.device === device.name);
@@ -446,7 +446,11 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   await expect(kept2).toHaveValue("120");
   await shows(cellAgain, 120);
 
-  // The operator selects Number: the 2 texts go, and 2 taps set 144.
+  // The operator selects Number: the 2 texts go. Undo gives VirtualDJ back with the 2 texts (UNDO). With Number again, 2 taps set 144.
+  await selectSource(reopened, "Number");
+  await says(false);
+  await pressUndo(page);
+  await says(true);
   await selectSource(reopened, "Number");
   await says(false);
   expect(await Promise.all(taps.map(boxOf)), "each Tap keeps its place and its size").toEqual(boxes);

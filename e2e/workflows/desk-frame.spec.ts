@@ -7,7 +7,7 @@ import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
 import { ATTRIBUTES, barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
-import { afterEngine, afterFile, afterTransitions } from "../settled";
+import { afterEngine, afterFile, afterTransitions, settled } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -3246,17 +3246,22 @@ function gridAfter(count: number): Grid {
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press.
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
-// A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE }) => {
+// The engine keeps the changes, so they are there when the page opens again (UNDO). Undo has one list for the layouts and the rest of the show: a new group between 2 changes of a layout goes in its order. Reset layout keeps the changes, and Rename gives them the new name. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT", "@UNDO"] }, async ({ page, openShow }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
   try {
+    // The show file holds the output, because a new output is a change that Undo takes back (UNDO).
+    const rig = JSON.parse(readFileSync(GARAGE, "utf8"));
+    rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
+    const written = testInfo.outputPath("undo.bossylights");
+    writeFileSync(written, JSON.stringify(rig));
+    const ENGINE = await openShow(written);
     const address = `/?engine=ws://${ENGINE}/api`;
     await page.goto(address);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
 
     // The model of the desk: the layout that shows, the layouts as the show file holds them, the layouts of the operator, and the changes that Undo can take back, the last one at the end.
@@ -3350,11 +3355,13 @@ test("Undo in the line under the bar takes back the last change of the layout th
 
     /**
      * A press on Undo takes back the last change, the layout that had it shows again, and nothing is selected, no free cell is picked and no refusal shows, as after a press on a layout button (A 92).
+     * The engine keeps the changes, so the layout shows with its answer.
      * `light` checks the free cells and Undo only: it is for the long rounds.
      */
     const undo = async (where: string, light = false) => {
       expect(history.length, `the test has a change to take back: ${where}`).toBeGreaterThan(0);
       await undoOf(page).click();
+      await settled(page);
       now = history[history.length - 1];
       history = history.slice(0, -1);
       if (light) {
@@ -3464,6 +3471,25 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await undo("Undo takes back the change of Show, after Programmer");
     await expectDesk("Show with no change after the changes of 2 layouts");
 
+    // UNDO: one list for the layouts and the rest of the show. The operator changes Programmer, stores the Mover as the group Front and changes Programmer again. Undo takes the 3 changes back, the last one first.
+    const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: "Front", exact: true });
+    await recall("Programmer", "a press on Programmer with no change, before the new group");
+    await apply(PROGRAMMER_FEWER);
+    await arrange(false);
+    await programmer.getByLabel("Group name", { exact: true }).fill("Front");
+    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+    await expect(front).toHaveCount(1);
+    push(now);
+    await expectDesk("Programmer with a change, after the new group");
+    await apply({ press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: PROGRAMMER_FIVE, why: "A new column at the right is free." });
+    await arrange(false);
+    await undo("Undo takes back the last change of Programmer, and the group stays");
+    await expect(front, "the group stays while Undo takes back a layout").toHaveCount(1);
+    await undo("Undo takes back the group, and the layout stays");
+    await expect(front, "Undo takes the group back").toHaveCount(0);
+    await undo("Undo takes back the first change of Programmer");
+    await recall("Show", "a press on Show with no change, after the group");
+
     // A change that the operator gives back is no change: the layout is the layout that the show file holds, so a press on its layout button removes nothing.
     await apply(MORE_COLUMNS);
     await apply(FEWER_COLUMNS);
@@ -3471,6 +3497,15 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await undo("Undo takes back the second step");
     await undo("Undo takes back the first step");
     await expectDesk("Show with no change after the steps that were given back");
+
+    // Reset layout gives Show its default regions and keeps the changes in Undo.
+    await apply(MASTERS_FEWER);
+    await apply(UNDO_ROWS[1]);
+    await resetOf(page).click();
+    now = kept.Show;
+    await expectDesk("Show after Reset layout");
+    await undo("Undo after Reset layout shows the layout after the first change");
+    await undo("Undo after Reset layout takes back the first change");
 
     // Lock: the desk refuses Undo with the text of Lock, takes no change back, and keeps the change for later. With Lock off, Undo takes it back.
     await apply(MASTERS_FEWER);
@@ -3507,14 +3542,29 @@ test("Undo in the line under the bar takes back the last change of the layout th
     expect(third, "the new layout has the number of the removed layout").toBe(first);
     await expectDesk(`${third} has no change to undo, also when it has the number of the removed layout`);
 
-    // The page opens again: the desk keeps no change of the layouts for the next time. Show shows as the show file holds it, and Undo is off.
+    // Rename gives the changes of a layout its new name: Undo then shows the layout as it was before its change, with the new name.
+    const GIG = "Gig";
+    await apply(MASTERS_FEWER);
+    await renameOf(page).fill(GIG);
+    await renameOf(page).press("Enter");
+    own.splice(own.indexOf(third), 1, GIG);
+    kept[GIG] = { ...kept[third], lit: GIG };
+    delete kept[third];
+    history = history.map((entry) => (entry.lit === third ? { ...entry, lit: GIG } : entry));
+    now = { ...now, lit: GIG };
+    await expectDesk(`${GIG} after Rename, with its change`);
+    await undo(`Undo takes back the change of ${GIG}`);
+
+    // The page opens again: Show shows as the show file holds it, and the engine still has the 2 changes. Undo shows the layout after the first change, and then the layout before it.
     await recall("Show", "a press on Show with no change, before the page opens again");
     await apply(MASTERS_FEWER);
+    await apply(UNDO_ROWS[1]);
     await page.goto(address);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    history = [];
     now = kept.Show;
     await expectDesk("Show after the page opens again");
+    await undo("Undo after the page opens again shows the layout after the first change");
+    await undo("Undo after the page opens again takes back the first change");
 
     // The desk keeps the last 50 changes: 51 steps of the grid, and 50 presses on Undo. The 50th press shows the layout after the first change, then Undo is off.
     await arrange(true);

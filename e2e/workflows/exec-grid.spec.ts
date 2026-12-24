@@ -13,7 +13,7 @@ import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Con
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
+import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, pressUndo, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
 import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain, settled } from "../settled";
 import { openTrace } from "../trace";
@@ -147,6 +147,12 @@ async function showPage(pages: Locator, name: string) {
   const tab = pages.getByRole("tab", { name, exact: true });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+/** What the show has for Execute, the groups and Learn: the cue stacks with their cells and options, the other cells, the pages, the groups and the mappings. */
+async function executeOf(engine: string) {
+  const { looks, buttons, controls, pages, priorities, fade_outs, solo_groups, chase_orders, timings, speeds, time_units, groups, group_masters, mappings } = await query(engine);
+  return { looks, buttons, controls, pages, priorities, fade_outs, solo_groups, chase_orders, timings, speeds, time_units, groups, group_masters, mappings };
 }
 
 /** Types `value` in the field `field` and presses Enter. */
@@ -2061,7 +2067,7 @@ async function expectGrid(grid: Locator, columns: number, rows: number) {
 // CELL-REMOVE (owner, 2026-12-22; product audit): the Page options have Remove page. Lock refuses it. The second press says what goes with the page. While a cue on another page refers to a cue stack of
 // the page, the desk refuses it. Then the page goes with its 2 cue stacks: the one that plays stops at the DMX output, and a cue stack on the next page plays on. The next page keeps its size, its controls
 // and its name at its new place. A page with nothing on it goes with one press. The last page cannot go. The desk opens the show file, and the cue stack that stays gives its DMX values.
-test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page and its cue stacks out of the show and off the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, network, reopen }, testInfo) => {
+test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page and its cue stacks out of the show and off the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -2375,6 +2381,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
     { PutControl: { page: 3, cell: [1, 1], control: "TapTempo" } },
     { PutControl: { page: 3, cell: [2, 1], control: { Speed: { look: look2 } } } },
     { ReferCue: { look: look2, to: look1 } },
+    { SetPriorityLevel: { look: look1, priority: "High" } },
   ] satisfies Command[]) expect(await send(AGAIN, command)).toBe("Accepted");
 
   // Cue stack 1 and Cue stack 3 play. In the Page options of Strobes the second press on Remove page is at the place of the first, and a press on another place cancels it, also a press on the tab of Page 3.
@@ -2403,11 +2410,28 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   // Page 3 is now Page 2, with 9 columns, Cue stack 3 and Tap on their cells.
   expect(await send(AGAIN, { MoveButton: { look: look2, page: 2, cell: [2, 1] } })).toBe("Accepted");
   await expect(cellOf(grid, 2, 1).getByRole("button", { name: named("Cue stack 2") })).toHaveCount(1);
-  await removeWith(STROBES, "2 cue stacks and 2 controls go with it");
-  await expect(alerts).toHaveCount(0);
-  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  const removeStrobes = async () => {
+    await removeWith(STROBES, "2 cue stacks and 2 controls go with it");
+    await expect(alerts).toHaveCount(0);
+    await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+    await expectHeld(AGAIN, MOVER_HALF);
+    await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(1);
+  };
+  const withStrobes = await executeOf(AGAIN);
+  await removeStrobes();
+  // UNDO: Undo gives the page back with its name, its size, its 2 cue stacks and the 2 controls. Cue stack 1 played before the removal, and it does not play now: the output stays. A press on its cell plays it again. Then the operator removes the page again.
+  await pressUndo(page);
+  await expect(pages.getByRole("tab")).toHaveText(["Page 1", STROBES, "Page 3"]);
+  await showPage(pages, STROBES);
+  await afterEngine(() => executeOf(AGAIN), "Undo gives back each part of the page").toEqual(withStrobes);
+  await toggle(pageTool, false);
+  await expect(first, "a cue stack that Undo gives back does not play").toHaveAttribute("aria-pressed", "false");
   await expectHeld(AGAIN, MOVER_HALF);
-  await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(1);
+  await pressAt(grid, 12, 8);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(AGAIN, debugAgain, UV_FULL_MOVER_HALF);
+  await toggle(pageTool, true);
+  await removeStrobes();
   const third = execute.getByRole("button", { name: named("Cue stack 3") });
   /** The page of Cue stack 3 shows: 9 columns, Cue stack 3 on column 9, row 2, Tap on column 1, row 1, and no speed. A press on the cell of Cue stack 3 gives the values of its cue, and the next press gives the output at rest. */
   const playsThird = async (engine: string, debug: Locator) => {
@@ -3735,7 +3759,7 @@ async function settingsOf(page: Page, mapping: string) {
 // - The desk keeps at most 128 mappings. Then it refuses the next pick, and each mapping still works and still changes.
 // - The engine stops and starts again with a changed MIDI profile: its press is Flash, Ready is bright on a pad, and the pads 6, 6 and 7, 7 have each other's address. The show file has each mapping.
 //   The pad 5, 5 has its own settings and keeps them. The mapping of the pad 6, 6 has none, so it takes the ones of the profile, at the new address. The DMX values are the same.
-test("Learn gives a control of the APC mini mk2 a function: a layout button, a cue stack, a page, Blackout, Tap, the Grand Master, a fader of a cue stack and a group master. A mapping plays the same DMX values as the control on the screen, and it has its own Press, Colour, Ready LED and Running LED, which change only the LED or the press. The show file keeps the mappings, and a mapping with no settings of its own takes them from the MIDI profile", { tag: "@APC-MINI" }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
+test("Learn gives a control of the APC mini mk2 a function: a layout button, a cue stack, a page, Blackout, Tap, the Grand Master, a fader of a cue stack and a group master. A mapping plays the same DMX values as the control on the screen, and it has its own Press, Colour, Ready LED and Running LED, which change only the LED or the press. The show file keeps the mappings, and a mapping with no settings of its own takes them from the MIDI profile", { tag: ["@APC-MINI", "@UNDO"] }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
   const { device, debug, grid, pages, mover, red, plain, accepted } = await openForController(page, engine, network);
   const uvWash = (await query(engine)).patch.find(({ name }) => name === "UV wash")!.fixture;
   await accepted({ SetGroup: { name: "UV", members: [{ Fixture: { fixture: uvWash } }] } });
@@ -3827,6 +3851,14 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await learnOn(mover, ON_PAD_6, () => controller.tap(pad6));
   await expectHeld(engine, MOVER_RED);
   await expectLeds(controller, page1(RED_RUNS, { [pad5]: RED_RUNS, [pad6]: RED_RUNS }), "Cue stack 1 runs, and 2 pads have a mapping");
+  // UNDO: Undo takes the last mapping away and ends Learn, and the output stays. Then the operator learns it again.
+  await pressUndo(page);
+  await expect(region).toHaveCount(0);
+  await expect(learn).toHaveAttribute("aria-pressed", "false");
+  await expectLeds(controller, page1(RED_RUNS, { [pad5]: RED_RUNS }), "Undo took the mapping of the pad 6, 6 back");
+  await expectHeld(engine, MOVER_RED);
+  await toggle(learn, true);
+  await learnOn(mover, ON_PAD_6, () => controller.tap(pad6));
   await toggle(learn, false);
   controller.tap(pad5);
   await expectLeds(controller, page1(RED_OFF, { [pad5]: RED_OFF, [pad6]: RED_OFF }), "Cue stack 1 is off after a press on the pad 5, 5");
@@ -4139,9 +4171,21 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await layoutButton("Show").click();
   await accepted({ RemoveLayout: { name: "Club" } });
 
-  // Cue stack 2 and the group go, with their mappings. The output stays.
-  await accepted({ RemoveLook: { look: plain } });
-  await accepted({ RemoveGroup: { name: "UV" } });
+  // Cue stack 2 and the group go, with their mappings, while the fader 4 plays Cue stack 2. The Mover stays.
+  // UNDO: Undo gives the group back, and then Cue stack 2 with its cell, its fader and its mapping. It does not play, so the output stays, and the fader 4 plays it again. Then both go again.
+  const before = await executeOf(engine);
+  const removeBoth = async () => {
+    controller.move(4, 0, 127);
+    await expectOutput(engine, debug, { ...MOVER_RED, ...UV_FULL });
+    await accepted({ RemoveLook: { look: plain } });
+    await accepted({ RemoveGroup: { name: "UV" } });
+    await expectOutput(engine, debug, MOVER_RED);
+  };
+  await removeBoth();
+  for (const _ of ["the group", "Cue stack 2"]) await pressUndo(page);
+  await afterEngine(() => executeOf(engine), "Undo gives back Cue stack 2 and the group, with their mappings").toEqual(before);
+  await expectHeld(engine, MOVER_RED);
+  await removeBoth();
   await toggle(learn, true);
   const kept = [ON_PAD_5, ON_PAD_6, "Blackout on Shift and Below 1", "Tap on Below 2", "Grand Master on Fader 3", "Strobes on Below 8"];
   await expect(region.getByRole("list", { name: "Mappings", exact: true }).getByRole("button")).toHaveCount(kept.length);

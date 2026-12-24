@@ -13,7 +13,7 @@
 use crate::{
     BlackoutAsk, ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList,
     Members, OutputKind, OutputNumber, PatchCommand, PhaseEdit, Property, Rate, Refusal, Rgb, Run,
-    Target, Text, Universes, Value,
+    RunNumbers, Target, Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -212,6 +212,8 @@ pub enum ProjectEffect {
     RecordOption { option: crate::RecordOption },
     /// The saved looks and the plays check this and say what follows (`crates/looks`).
     Look(LookCommand),
+    /// The front gives the show back as it was before its last change (UNDO).
+    Undo,
     /// The output keeps its lane and run. Its rate may change.
     Keep {
         output: OutputNumber,
@@ -613,9 +615,7 @@ impl Project {
                         fixture,
                         channels,
                     }),
-                    Command::BeginUpdate => ProjectEffect::Look(LookCommand::BeginUpdate),
-                    Command::KeepUpdate => ProjectEffect::Look(LookCommand::KeepUpdate),
-                    Command::UndoUpdate => ProjectEffect::Look(LookCommand::UndoUpdate),
+                    Command::Undo => ProjectEffect::Undo,
                     Command::ReferCue { look, to } => {
                         ProjectEffect::Look(LookCommand::ReferCue { look, to })
                     }
@@ -736,6 +736,9 @@ impl Project {
                     }
                     Command::RemoveLayout { name } => {
                         ProjectEffect::Look(LookCommand::RemoveLayout { name })
+                    }
+                    Command::KeepLayout(layout) => {
+                        ProjectEffect::Look(LookCommand::KeepLayout(layout))
                     }
                     Command::MapControl(mapping) => {
                         ProjectEffect::Look(LookCommand::MapControl(mapping))
@@ -916,6 +919,30 @@ impl Project {
                 return None;
             };
             Some((OutputNumber::from_slot(slot)?, kind, run, rate))
+        })
+    }
+
+    /// The command that gives the output that changed from this project to `now` back, as it is
+    /// here (UNDO). `None` when no output that the show file keeps changed: an output that
+    /// switches is as it was.
+    pub fn output_back(&self, now: &Self) -> Option<Command> {
+        let mut slots = self.slots.iter().zip(&now.slots).enumerate();
+        slots.find_map(|(slot, (was, now))| {
+            let output = OutputNumber::from_slot(slot)?;
+            match (was.setup.settled(), now.setup.settled()) {
+                (was, now) if was == now => None,
+                (Settled::Kind { kind, run, rate }, _) => Some(Command::SetOutput {
+                    output,
+                    kind,
+                    universes: RunNumbers {
+                        first: run.first(),
+                        count: run.count(),
+                    },
+                    rate: Some(rate),
+                }),
+                (_, Settled::Kind { .. }) => Some(Command::RemoveOutput { output }),
+                _ => None,
+            }
         })
     }
 

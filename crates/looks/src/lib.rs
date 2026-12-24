@@ -174,6 +174,11 @@ impl Looks {
         self.saved.values().flat_map(|rows| rows.iter())
     }
 
+    /// The number of each look.
+    pub fn numbers(&self) -> impl Iterator<Item = u16> + '_ {
+        self.saved.keys().copied()
+    }
+
     /// The row of `look`: Cue 1 of a cue stack.
     pub fn get(&self, look: u16) -> Option<&SavedLook> {
         self.saved.get(&look).and_then(|rows| rows.first())
@@ -899,12 +904,22 @@ impl Looks {
             return Err(Refusal::InvalidLayoutName);
         }
         stored.name = to;
-        for mapping in &mut next.mappings {
-            if mapping.action == (MappingAction::Layout { name: *from }) {
-                mapping.action = MappingAction::Layout { name: to };
-            }
-        }
+        next.follow_layout(from, Some(to));
         Ok(next)
+    }
+
+    /// The mappings of the stored layout `from` follow it to its new name `to`, or go with it.
+    pub fn follow_layout(&mut self, from: &Text, to: Option<Text>) {
+        let of = MappingAction::Layout { name: *from };
+        self.mappings.retain_mut(|mapping| {
+            if mapping.action != of {
+                return true;
+            }
+            if let Some(name) = to {
+                mapping.action = MappingAction::Layout { name };
+            }
+            to.is_some()
+        });
     }
 
     /// The looks without the stored layout `name` (A 88). For a layout of the desk this takes out
@@ -913,7 +928,7 @@ impl Looks {
         let mut next = self.clone();
         next.layouts.retain(|stored| stored.name != *name);
         if !Self::is_built_in(name) {
-            next.unmap(&[MappingAction::Layout { name: *name }]);
+            next.follow_layout(name, None);
         }
         next
     }
@@ -980,7 +995,8 @@ impl Looks {
             .retain(|mapping| !actions.contains(&mapping.action));
     }
 
-    fn is_built_in(name: &Text) -> bool {
+    /// Whether `name` is a layout of the desk, which is always there.
+    pub fn is_built_in(name: &Text) -> bool {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
@@ -1246,45 +1262,42 @@ impl Looks {
         }
     }
 
-    /// The rows, as they are in `before`, of each look that `before` holds with other rows
-    /// than these (UPDATE-UNDO). A look that `before` does not hold is not in it.
-    pub fn rows_changed_since(&self, before: &Self) -> Vec<(u16, Arc<[SavedLook]>)> {
-        before
-            .saved
-            .iter()
-            .filter(|(look, was)| {
-                self.saved
-                    .get(look)
-                    .is_some_and(|now| !Arc::ptr_eq(now, was) && now != *was)
-            })
-            .map(|(look, was)| (*look, Arc::clone(was)))
-            .collect()
+    /// What Undo gives back of these looks: all but the stored layouts of the desk, which it
+    /// leaves as they are. It has no plans, so a kept change pins none (UNDO).
+    #[must_use]
+    pub fn authored(&self) -> Self {
+        self.clone().with_unowned_of(&Self::default())
     }
 
-    /// The looks with the values of the cues in `back`, the whole graph compiled against
-    /// `patch`: a palette that came back changes each cue that refers to it. What came after
-    /// `back` stays: a later cue, a time, a note and a name. A look that these looks do not hold
-    /// stays out: it is gone (UPDATE-UNDO).
-    pub fn with_rows_back(
-        &self,
-        back: &[(u16, Arc<[SavedLook]>)],
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        for (look, rows) in back {
-            if let Some(kept) = next.saved.get_mut(look) {
-                for (row, was) in Arc::make_mut(kept).iter_mut().zip(rows.iter()) {
-                    if let (Definition::Cue(cue), Definition::Cue(was)) =
-                        (&mut row.definition, &was.definition)
-                    {
-                        *cue = cue.with_values_of(was);
-                    }
-                }
-            }
+    /// These looks with each part of `live` that Undo does not give back. A new field that is not
+    /// here is a part that Undo gives back.
+    fn with_unowned_of(self, live: &Self) -> Self {
+        Self {
+            plans: live.plans.clone(),
+            song_plans: live.song_plans.clone(),
+            hit_plans: live.hit_plans.clone(),
+            layouts: live.layouts.clone(),
+            ..self
         }
-        let roots = next.saved.keys().copied().collect();
-        next.recompile(patch, &roots, true)?;
-        Ok(next)
+    }
+
+    /// The looks `was` ([`Self::authored`]) in place of these, with the stored layouts of these,
+    /// compiled against `patch` as [`Self::rebind`] does. A plan that stays the same keeps its
+    /// place, so a play of it goes on.
+    pub fn back_to(&self, was: &Self, patch: &Patch) -> Result<Self, Refusal> {
+        let mut next = was.clone().with_unowned_of(self);
+        next.plans.retain(|look, _| was.saved.contains_key(look));
+        next.rebind(patch)
+    }
+
+    /// How the cues go when `next` takes the place of these looks: for the first cue stack that has
+    /// other cues or options there, so a play of it goes on from the cue that it shows.
+    pub fn moved_to(&self, next: &Self) -> Option<CueMove> {
+        self.saved.iter().find_map(|(look, now)| {
+            let next_rows = next.saved.get(look)?;
+            (now != next_rows || self.options(*look) != next.options(*look))
+                .then(|| CueMove::between(*look, now, next_rows))
+        })
     }
 
     /// The looks with the rows `rows` for `look`, and each look that refers to it compiled
@@ -1526,7 +1539,7 @@ impl Looks {
                 Some(Mapping { action, ..*mapping })
             })
             .collect();
-        named.pruned(patch, |cue| patch.cue_after(before, change, cue))
+        named.pruned(patch, |cue| patch.cue_after(before, cue))
     }
 
     /// The whole graph with each cue as `prune` gives it, compiled against `patch`.

@@ -58,8 +58,8 @@ pub mod writer;
 pub use capabilities::{gobos, supports};
 pub use fields::LightFields;
 pub use patch::{
-    Given, GroupHold, Limit, PaletteNumbers, PalettesWas, Patch, PatchEffect, Placed, Unplaced,
-    WaveBinding, Whole,
+    Given, GroupHold, Limit, PaletteNumbers, Patch, PatchEffect, Placed, Unplaced, WaveBinding,
+    Whole,
 };
 pub use table::{FieldPlan, Targets, Words};
 

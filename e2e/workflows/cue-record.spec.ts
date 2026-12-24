@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { changes, expectShown } from "../delta";
-import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const OUTPUT = 12;
@@ -354,7 +354,7 @@ async function expectGroupEntry(page: Page, name: string, heads: string[]) {
 // Cue stack 7 plays alone. The operator selects the Mover, the UV wash and the Ball, types the name Stage and presses Store group: the Ball joins Stage. The playing cue gives 255 at 1/36 to the Ball, with no other change:
 // the UV wash keeps 102 at 1/27 from its head entry, and Cue stack 7 stays on. The cue stacks keep one group entry for Stage and no head entry for the Ball. Cue stack 7 stops, and Cue stack 1, which did not play, starts:
 // it also gives 255 to the Ball. The operator saves the show with "Save as…", and the desk opens it again: Cue stack 7 and then Cue stack 1 give the same output as before the save.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS", "@PROGRAMMER-FLOW", "@RECORD-RESULT", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS", "@PROGRAMMER-FLOW", "@RECORD-RESULT", "@STORE-REPLACES", "@UNDO"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const to = device.address;
@@ -400,14 +400,42 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Press Record. The programmer clears the selection (A 17).
   const atRecord = frames().length;
+  const newStack = programmer.getByRole("group", { name: "New cue stack", exact: true });
+  const record = async () => {
+    await useLayout(page, "Programmer");
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(group).toHaveAttribute("aria-pressed", "false");
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await expect(uv).toHaveAttribute("aria-pressed", "false");
+  };
+  /** The output stays at full: each frame from the first press on Record gives 255 at 1/6, 1/14 and 1/27. */
+  const expectFullSinceRecord = async () => {
+    const before = frames().length;
+    await clock.advance(await framePeriod(ENGINE));
+    expect(frames().length).toBeGreaterThan(before);
+    expect(frames().slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+    await expectDebug(debug, 255);
+  };
+  await record();
+  await useLayout(page, "Show");
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+  await expectFullSinceRecord();
+
+  // UNDO: Undo takes the new cue stack away, also from its cell in Execute, and the programmer holds Stage at 100% again. No frame goes dark. Then press Record again.
+  await pressUndo(page);
+  await useLayout(page, "Show");
+  await expect(buttonOf(page, "Cue stack 1"), "the cell of the new cue stack is empty after Undo").toHaveCount(0);
+  await expectFullSinceRecord();
   await useLayout(page, "Programmer");
-  await programmer.getByRole("button", { name: "Record", exact: true }).click();
-  await expect(group).toHaveAttribute("aria-pressed", "false");
-  await expect(mover).toHaveAttribute("aria-pressed", "false");
-  await expect(uv).toHaveAttribute("aria-pressed", "false");
+  await expect(newStack, "the line of the new cue stack goes with it").toHaveCount(0);
+  await toggle(group, true);
+  await expectHeldFaders(page, { Intensity: true, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Undo of Record: the programmer holds Intensity 100% of Stage again");
+  await showAttribute(page, "Intensity");
+  await expect(programmer.getByRole("slider", { name: "Intensity" })).toHaveAttribute("aria-valuenow", "100");
+  await record();
 
   // RECORD-RESULT: one line beside Record shows the new cue stack: its name in the field Name, its page and its place.
-  const newStack = programmer.getByRole("group", { name: "New cue stack", exact: true });
   await expect(newStack, "one line shows the new cue stack after Record").toHaveCount(1);
   const newName = newStack.getByLabel("Name", { exact: true });
   await expect(newName).toHaveValue("Cue stack 1");
@@ -419,13 +447,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
   await expectHeldFaders(page, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Record: the programmer holds no value");
 
-  // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
-  const released = frames().length;
-  await clock.advance(await framePeriod(ENGINE));
-  expect(frames().length).toBeGreaterThan(released);
-  expect(frames().slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
-  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-  await expectDebug(debug, 255);
+  // The new cue stack plays the cue: the output does not change.
+  await expectFullSinceRecord();
 
   // A Release in the programmer leaves the values of the cue at the output. The desk does not refuse it.
   await useLayout(page, "Programmer");

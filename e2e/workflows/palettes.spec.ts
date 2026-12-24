@@ -6,7 +6,7 @@ import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown } from "../delta";
 import { playing } from "../cue-stacks";
-import { barControls, cellControlsOf, expectPinkFill, inLayout, LAYOUTS, programmerOf, removeAtSecondPress, renameAndTap, renameTo, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { againOf, barControls, cellControlsOf, expectPinkFill, inLayout, LAYOUTS, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -120,6 +120,7 @@ async function expectUses(programmer: Locator, palette: Locator, name: string, c
  * PALETTE-REMOVE: the operator opens the Used by list of the palette `from`, the first one in `palettes`, types a new name and taps the palette `other`: the list of `other` shows, also when `from` has its new name.
  * Then the operator gives the first palette the name `to`. The desk refuses the name of `other`.
  * Then the operator removes it at the second press. The first press says that one cue uses it. Used by stays on, and the palette `other` stays. No press changes the output `lit`.
+ * UNDO: Undo gives the palette back at its place, and its cue refers to it again. Then the operator removes it again.
  */
 async function renameAndRemove(programmer: Locator, engine: string, palettes: Locator, { from, to, other, lit }: { from: string; to: string; other: string; lit: Lit }) {
   const buttons = palettes.getByRole("button");
@@ -140,6 +141,12 @@ async function renameAndRemove(programmer: Locator, engine: string, palettes: Lo
   await expect(usesOf(programmer, to).getByRole("listitem"), "the cue keeps the palette with the new name").toHaveText(["Cue stack 1, Cue 1"]);
   await removeAtSecondPress(programmer, { button: "Remove palette", what: to, says: /1 cue uses it$/, free: programmer.getByLabel("Palette name", { exact: true }), expectKept: () => expectKept([to, other]) });
   await expectKept([other]);
+  await pressUndo(programmer.page());
+  await expectKept([to, other]);
+  await expectUses(programmer, palettes.getByRole("button", { name: to, exact: true }), to, ["Cue stack 1, Cue 1"]);
+  await programmer.getByRole("button", { name: "Remove palette", exact: true }).click();
+  await againOf(programmer, to).click();
+  await expectKept([other]);
 }
 
 // PALETTE-COLOUR (Q21, M8): the operator sets a colour on the Strobe in the programmer: Red 100% and Green 60%. The operator types the name Orange
@@ -159,7 +166,7 @@ async function renameAndRemove(programmer: Locator, engine: string, palettes: Lo
 // PALETTE-SHOW-FILE (Q21, M8): the operator stores a second colour palette, Sea, from the LED Matrix line 1, and stops Cue stack 1. The engine saves the palettes
 // into the show file. A new engine opens that show file: the palette buttons Orange and Sea show in the order that the operator made them, and Cue stack 1
 // sends the colour of the palette Orange. The cue still refers to the palette Orange: a new colour, Green 100%, on Orange gives the running cue stack the new colour.
-test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour. Press Record: the cue refers to the palette. Store a new colour on the palette Orange: the output of the running cue stack sends the new colour. The show file keeps the palettes and the palette that the cue refers to. Rename and remove Orange: the running cue stack keeps its colour, and the palette Sea keeps its cues", { tag: ["@PALETTE-COLOUR", "@PALETTE-IN-CUE", "@PALETTE-SHOW-FILE", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@PALETTE-REMOVE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour. Press Record: the cue refers to the palette. Store a new colour on the palette Orange: the output of the running cue stack sends the new colour. The show file keeps the palettes and the palette that the cue refers to. Rename and remove Orange: the running cue stack keeps its colour, and the palette Sea keeps its cues", { tag: ["@PALETTE-COLOUR", "@PALETTE-IN-CUE", "@PALETTE-SHOW-FILE", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@PALETTE-REMOVE", "@UNDO"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -474,7 +481,7 @@ async function positionOf(programmer: Locator, pan: number, tilt: number) {
 // PALETTE-SHOW-FILE (Q21, M8): the operator stores the position of the second Ball as a second position palette, Bass, and stops Cue stack 1. The engine saves
 // the palettes into the show file. A new engine opens that show file: the palette buttons Drums and Bass show in the order that the operator made them, and Cue stack 1
 // sends the positions of the palette Drums. The cue still refers to the palette Drums: new positions on Drums give the running cue stack the new positions.
-test("store the positions of the Mover and the Ball as the position palette Drums: the palette button shows. Release them, select them with a second Ball and press the palette button: the Mover and the Ball each go to their own position, and the second Ball does not change. Press Record: the cue refers to the palette. Store new positions on the palette Drums: the output of the running cue stack sends the new positions. The show file keeps the palettes and the palette that the cue refers to. Rename and remove Drums: the running cue stack keeps its positions, and the other palettes keep their cue", { tag: ["@PALETTE-POSITION", "@PALETTE-SHOW-FILE", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@PALETTE-REMOVE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("store the positions of the Mover and the Ball as the position palette Drums: the palette button shows. Release them, select them with a second Ball and press the palette button: the Mover and the Ball each go to their own position, and the second Ball does not change. Press Record: the cue refers to the palette. Store new positions on the palette Drums: the output of the running cue stack sends the new positions. The show file keeps the palettes and the palette that the cue refers to. Rename and remove Drums: the running cue stack keeps its positions, and the other palettes keep their cue", { tag: ["@PALETTE-POSITION", "@PALETTE-SHOW-FILE", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@PALETTE-REMOVE", "@UNDO"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

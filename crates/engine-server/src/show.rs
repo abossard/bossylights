@@ -238,7 +238,8 @@ fn begin_and_open(
             Begun::Queued
             | Begun::Patched { .. }
             | Begun::Started { .. }
-            | Begun::Grabbed { .. } => {
+            | Begun::Grabbed { .. }
+            | Begun::Layout(_) => {
                 return Err(Refusal::Stale.into());
             }
         }

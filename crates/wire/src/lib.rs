@@ -5,7 +5,7 @@
 //!
 //! | Client sends | Engine answers |
 //! |---|---|
-//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
+//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
@@ -94,7 +94,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 71;
+pub const API_VERSION: u16 = 72;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -126,11 +126,15 @@ pub const STOPPED: &str = "stopped";
 )]
 pub enum Request {
     /// Change the state. Answered at once, before the frame that carries it.
-    /// A view names its show so a late edit cannot affect another show.
+    /// A view names its show so a late edit cannot affect another show. The edits that a
+    /// connection sends one after the other with one number in `step` are one change for `Undo`:
+    /// the stores of one Confirm, one take or one drag.
     Send {
         command: Command,
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        step: Option<u32>,
     },
     /// The whole picture, once.
     Query,
@@ -291,6 +295,8 @@ pub enum Reply<'a> {
     Started { play: PlayId },
     /// The grab holds from the very next frame.
     Grabbed { grab: GrabId },
+    /// `Undo` took back a change of this layout: the desk shows it as it was before the change.
+    Layout { layout: StoredLayout },
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
     /// The server failed while working on it. The picture says what is live.
@@ -341,6 +347,8 @@ pub enum Reply<'a> {
         pages: &'a [ExecutePage],
         /// Whether Execute is locked (Q23).
         locked: bool,
+        /// Whether `Undo` has a change to take back.
+        undo: bool,
         /// The priority level of every saved look, by look.
         priorities: &'a [LookPriority],
         /// The Fade out of every saved look, by look.
@@ -474,6 +482,9 @@ pub enum Reply<'a> {
         /// Whether Execute is locked (Q23) when it changed since the last message, else
         /// `None`.
         locked: Option<bool>,
+        /// Whether `Undo` has a change to take back when it changed since the last message, else
+        /// `None`.
+        undo: Option<bool>,
         /// The priority level of every saved look when the looks changed since the last
         /// message, else `None`.
         priorities: Option<&'a [LookPriority]>,

@@ -297,7 +297,7 @@ export function AttributeView(props: { engine: Engine; attribute: ProgrammerStat
  * `absent` is each view of the programmer that the layout does not show: the view names them, because the operator needs them to select a fixture and an attribute.
  * Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. The Record option sets which values it stores (A 126). A line then shows the new cue stack until the programmer holds a value again (RECORD-RESULT).
  */
-export function Programmer(props: { engine: Engine; programmer: ProgrammerState; lights: Accessor<ReadonlyMap<number, FixtureLight>>; absent: View[]; updated: () => void }) {
+export function Programmer(props: { engine: Engine; programmer: ProgrammerState; lights: Accessor<ReadonlyMap<number, FixtureLight>>; absent: View[] }) {
   const [selection, select] = props.programmer.selection;
   const [fade, setFade] = props.programmer.fade;
   const [using, setUsing] = props.programmer.using;
@@ -533,13 +533,12 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   };
   /**
    * A press on Confirm: each held value goes into its palette or its cue as its choice says, and the list closes. The programmer keeps its values (A 119, A 122).
-   * The stores are one change that Undo takes back (A 124): the engine keeps it when the stores changed a cue or a palette.
+   * The stores are one change that Undo takes back (UNDO).
    */
   const confirm = async () => {
     const colourOf = (light: number) => props.engine.picture()?.lights.find((each) => each.light === light)?.colour;
-    await props.engine.command("BeginUpdate");
-    const replies = await Promise.all(updateCommands(updateLinesNow(), choiceOf, colourOf, addTo()).map((command) => props.engine.command(command)));
-    if (commandError(await props.engine.command("KeepUpdate")) === undefined) props.updated();
+    const step = props.engine.newStep();
+    const replies = await Promise.all(updateCommands(updateLinesNow(), choiceOf, colourOf, addTo()).map((command) => props.engine.command(command, step)));
     const why = replies.map(commandError).find((each) => each !== undefined);
     setReason(why ?? "");
     if (why === undefined) setUpdating(undefined);

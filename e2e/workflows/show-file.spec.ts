@@ -8,7 +8,7 @@ import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { attributesOf, barOf, expectGreen, LAYOUTS, programmerOf, selectFixture, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, expectGreen, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
 
@@ -607,7 +607,7 @@ function withoutLog(program: string, file: string) {
   return file;
 }
 
-test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
+test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;
   const root = info.outputPath("copies");
   const history = join(root, show);
@@ -701,8 +701,6 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await edited();
   await levels(page, engine, original, 0, 0);
   await expect(copies).toHaveCount(10);
-  const oldest = kept[9];
-  expect(oldest, "the oldest copy is from the first name").toContain(`"Cue stack 1 Take 1"`);
 
   // A move of a group master is no edit: the show file keeps the level, and the copies stay, also after a retry.
   await useLayout(page, "Show");
@@ -727,6 +725,14 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await expect(page.getByRole("region", { name: "Song list", exact: true }).getByText("Not in the Song list", { exact: true })).toBeVisible();
   expect(await request(engine, "RetrySave")).toBe("Accepted");
   await keeps();
+
+  // UNDO: the level of the master and the grid of the deck are no change for Undo. It takes back the last edit, Remove of Cue stack 1, and both stay. The state after it has a copy.
+  await pressUndo(page);
+  await edited();
+  expect(JSON.parse(text)).toMatchObject({ group_masters: [{ group: "Stage", level: 153 }], songs: [{ grids: { virtualdj: { bar_1_ms: 8, period_ms: 480 } } }] });
+  expect(text, "Undo gave Cue stack 1 back").toContain(`"Cue stack 1 Take 10"`);
+  const oldest = kept[9];
+  expect(oldest, "the oldest copy is from the second name").toContain(`"Cue stack 1 Take 2"`);
 
   // A copy opens only in a new file. A refusal, also when the desk cannot keep the new file as its show, changes no file.
   const before = contents(locator);
@@ -819,7 +825,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   // The cue of the removed stack plays again. A change to the new file goes into its own copies.
   await levels(page, engine, original, 0, 0);
   await toggle(page, 1, true);
-  await expect(stack(page, 1)).toContainText("Cue stack 1 Take 1");
+  await expect(stack(page, 1)).toContainText("Cue stack 1 Take 2");
   await levels(page, engine, original, 255, 0);
   await record(page, recovered, "UV wash", 50, 2);
   await levels(page, engine, original, 255, 128);

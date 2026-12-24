@@ -19,8 +19,10 @@ export interface Engine {
   connection: Accessor<Connection>;
   /** The current port delivered its first full picture. */
   ready: Accessor<boolean>;
-  /** Replies follow command order. A lost connection retires its requests with undefined. */
-  command: (command: Command) => Promise<Reply | undefined>;
+  /** Replies follow command order. A lost connection retires its requests with undefined. Edits one after the other with one `step` are one change for Undo. */
+  command: (command: Command, step?: number) => Promise<Reply | undefined>;
+  /** A number for the `step` of the edits that are one change for Undo. */
+  newStep: () => number;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** One observation for all the output lines, while the view shows. */
   observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
@@ -196,10 +198,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   };
 
   startEffects.forEach(perform);
+  let steps = 0;
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
     picture, connection, ready, observeOutputs,
-    command: (command) => answered({ Send: { command, show_id } }),
+    command: (command, step) => answered({ Send: { command, show_id, step } }),
+    newStep: () => ++steps,
     save: (request) => {
       if (request === "RetrySave") return answered(request);
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });

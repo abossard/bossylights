@@ -824,19 +824,13 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         channels: ChannelRuns,
     },
-    /// Update (UPDATE-UNDO, A 124): the stores that follow, `UpdateCue`, `SetColourPalette`
-    /// and `SetPositionPalette`, are one change, until `KeepUpdate`. The cues and the palettes
-    /// as they are now are what `UndoUpdate` gives back.
-    BeginUpdate,
-    /// Update (UPDATE-UNDO, A 124): the stores since `BeginUpdate` are one change that
-    /// `UndoUpdate` takes back. Refused with `NothingToUndo` when they changed no cue and no
-    /// palette.
-    KeepUpdate,
-    /// Update (UPDATE-UNDO, A 124): take back the last change that `KeepUpdate` kept. Each cue
-    /// and each palette that it changed has its rows and its value from before, with each
-    /// reference to a palette. A cue or a palette that no change of it touched stays.
-    /// Refused with `NothingToUndo` when no change is kept.
-    UndoUpdate,
+    /// Undo (UNDO): take back the last change of the show, or of a layout that the desk showed
+    /// (`KeepLayout`). The show has its patch, its cue stacks, Execute, its palettes, its groups,
+    /// its settings and its outputs from before the change. A change of a layout is answered with
+    /// the layout, for the desk to show. An output that comes back opens its device as `SetOutput`
+    /// does: the change stays the last one until then. Refused with `NothingToUndo` when no change is kept, and with
+    /// `Locked` while Execute is locked for a change that Lock protects.
+    Undo,
     /// Add a cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
     /// Refused with `LookCycle` when the cue makes a loop of references (A 61). The cue
@@ -1017,6 +1011,9 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
+    /// Keep the layout as the desk showed it before a change of it (A 92): `Undo` answers with
+    /// it. The show file does not change.
+    KeepLayout(StoredLayout),
     /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
     /// Refused while Execute is locked.
     MapControl(Mapping),
@@ -1211,7 +1208,8 @@ impl Command {
             | Self::MoveCue { .. }
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
-            | Self::UndoUpdate
+            | Self::Undo
+            | Self::KeepLayout(_)
             | Self::ReferCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
@@ -1296,8 +1294,6 @@ impl Command {
             | Self::BackRow { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
-            | Self::BeginUpdate
-            | Self::KeepUpdate
             | Self::TapTempo
             | Self::ReleaseTempo => Kind::Free,
         }

@@ -18,10 +18,10 @@
 
 use engine_core::{
     ADDRESSES, ChannelSet, GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Levels, Light,
-    LightNumber, LightRun, Lights, MAX_LIGHTS, NameChange, PaletteKind, Position, Property,
-    RawChange, Refusal, Text, Universes, Value, Wheel, hold_raw,
+    LightNumber, LightRun, Lights, MAX_LIGHTS, PaletteKind, Position, Property, RawChange, Refusal,
+    Text, Universes, Value, Wheel, hold_raw,
 };
-use rig::{GroupHold, PaletteNumbers, Patch, Words};
+use rig::{GroupHold, PaletteNumbers, Patch, PatchEffect, Words};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -297,17 +297,17 @@ impl Grabs {
         changes
     }
 
-    /// Each grab follows `change`: a value keeps its light, also when its group or its palette
-    /// goes. Record then stores it as a value of its own.
-    pub(crate) fn follow(&mut self, change: NameChange) {
+    /// Each grab follows the change from the patch `before` to `now`: a value keeps its light, also
+    /// when its group or its palette goes. Record then stores it as a value of its own.
+    pub(crate) fn follow(&mut self, before: &Patch, now: &Patch) {
         for grab in self.entries.iter_mut().flatten() {
-            grab.group = grab.group.and_then(|group| change.group(group));
+            grab.group = grab.group.and_then(|group| now.group_after(before, group));
             let kind = match grab.property {
                 Property::Colour => PaletteKind::Colour,
                 Property::Position => PaletteKind::Position,
                 Property::Intensity | Property::Zoom | Property::Gobo(_) => continue,
             };
-            grab.palette = grab.palette.and_then(|at| change.palette(kind, at));
+            grab.palette = (grab.palette).and_then(|at| now.palette_after(before, kind, at));
         }
     }
 
@@ -612,6 +612,23 @@ impl Grabs {
             .collect()
     }
 
+    /// Each grab as the change that makes it again on the lights that it holds now (UNDO).
+    pub fn again(&self) -> Vec<PatchEffect> {
+        (self.entries.iter().enumerate())
+            .filter_map(|(at, grab)| {
+                let grab = grab.as_ref()?;
+                let runs = self.held_by(GrabEntry::new(at)?);
+                (!runs.is_empty()).then_some(PatchEffect::Grab {
+                    value: grab.value,
+                    runs,
+                    palette: grab.palette,
+                    fade: Duration::ZERO,
+                    group: grab.group,
+                })
+            })
+            .collect()
+    }
+
     /// The position that the programmer holds on each light of `runs`, in light order.
     pub fn held_positions(&self, runs: &[LightRun]) -> Vec<(LightNumber, Position)> {
         runs.iter()
@@ -756,6 +773,26 @@ impl RawHolds {
         let held = self.holds.get(at / ADDRESSES)?.has(at % ADDRESSES);
         let value = self.levels.get(at / ADDRESSES)?.0.get(at % ADDRESSES)?;
         held.then_some(*value)
+    }
+
+    /// The hold of each held channel of `channels` again: one change for each universe and value
+    /// (UNDO).
+    pub(crate) fn again(&self, channels: impl IntoIterator<Item = usize>) -> Vec<RawChange> {
+        let mut sets: BTreeMap<(u16, u8), ChannelSet> = BTreeMap::new();
+        for at in channels {
+            let Some(value) = self.value(at) else {
+                continue;
+            };
+            let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
+            (sets.entry((universe, value)).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+        }
+        (sets.into_iter())
+            .map(|((universe, value), set)| RawChange::Hold {
+                universe,
+                set,
+                value,
+            })
+            .collect()
     }
 
     /// The end of the hold of each held channel of `channels`, with the Fade `fade`: one change

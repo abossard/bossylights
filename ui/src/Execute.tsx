@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
@@ -210,7 +210,10 @@ export type Mode = { tool: Tool; look?: number } | PhaseTool;
 export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
-type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
+type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | "defaultFadeOut" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
+type Texts = Partial<Record<OptionField, string>>;
+/** The fields with another text in `now` than in `before`. */
+const otherFields = (before: Texts, now: Texts) => (Object.keys({ ...before, ...now }) as OptionField[]).filter((field) => before[field] !== now[field]);
 
 /**
  * Execute: pages of a grid, 8 columns and 8 rows at first, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
@@ -285,10 +288,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const [page, setPage] = props.page;
   /** Whether the controls of the tempo show (A 243). */
   const [tempoShows, setTempoShows] = createSignal(false);
-  /** The name, the size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
-  const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
-  /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
-  const [typedDefault, setTypedDefault] = createSignal<string>();
+  /** What the operator typed in the fields of the options, until the desk has it or refuses it: then the fields show the values of the desk again. */
+  const [typed, setTyped] = createSignal<Texts>({});
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const pages = createMemo(() => props.engine.picture()?.pages.length ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
@@ -499,6 +500,21 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const button = picture?.buttons.find((each) => each.look === look);
     return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
+  /** The text of the desk for each field of the options. */
+  const kept = createMemo((): Texts => {
+    const texts: Texts = { defaultFadeOut: String(props.engine.picture()?.default_fade_out ?? 0) };
+    const stack = opened();
+    if (stack === undefined) return texts;
+    for (const [at, cue] of stack.cues.entries()) Object.assign(texts, { [`fadeIn ${at + 1}`]: String(cue.fade_in), [`hold ${at + 1}`]: String(cue.hold), [`note ${at + 1}`]: cue.note });
+    return { ...texts, name: stack.name, columns: String(stack.button.columns), rows: String(stack.button.rows), fadeOut: String(stack.fadeOut), soloGroup: stack.soloGroup };
+  }, {}, { equals: (before, now) => otherFields(before, now).length === 0 });
+  createEffect(on(kept, (now, before) => {
+    const texts = { ...typed() };
+    for (const field of otherFields(before ?? {}, now)) delete texts[field];
+    setTyped(texts);
+  }, { defer: true }));
+  /** The text that the field `field` of the options shows. */
+  const textOf = (field: OptionField): string => typed()[field] ?? kept()[field] ?? "";
   /** Sets the Name of the cue stack `look` to `text` (A 151). */
   const setName = async (look: number, text: string) => {
     setTyped({ ...typed(), name: text });
@@ -598,9 +614,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** Sets the Default Fade out, the Fade out of each new cue stack, to the seconds in `text` (A 41). */
   const setDefaultFadeOut = async (text: string) => {
-    setTypedDefault(text);
+    setTyped({ ...typed(), defaultFadeOut: text });
     const why = commandError(await props.engine.command({ SetDefaultFadeOut: { seconds: Number(text) } }));
-    if (why !== undefined) setTypedDefault(undefined);
+    if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
   const clock = () => props.engine.picture()?.state.clock;
@@ -1010,15 +1026,15 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             <Show when={opened()}>
               {(stack) => (
                 <section aria-label={`Options of ${stack().name}`}>
-                  <Field kind="text" label="Name" value={typed().name ?? stack().name} saves="enter or leave" {...offWith(off())} onText={(text) => void setName(stack().look, text)} />
+                  <Field kind="text" label="Name" value={textOf("name")} saves="enter or leave" {...offWith(off())} onText={(text) => void setName(stack().look, text)} />
                   <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
                   <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
                   <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
                   <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} {...offWith(off())} onPick={(name) => void setStart(stack().look, name)} />
                   <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
                   <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} {...offWith(off())} onPick={(name) => void setColour(stack().look, name)} />
-                  <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
-                  <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
+                  <Field kind="text" label="Columns" value={textOf("columns")} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
+                  <Field kind="text" label="Rows" value={textOf("rows")} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
                   <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} {...offWith(off())} onPick={(name) => void setTimeUnit(stack().look, name)} />
                   <Index each={stack().cues}>
                     {(cue, at) => {
@@ -1028,9 +1044,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         <div role="group" aria-label={`Cue ${number}`}>
                           <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
                           <For each={cue().groups ?? []}>{(entry) => <span>{entry.group}</span>}</For>
-                          <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
-                          <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
-                          <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
+                          <Field kind="text" label="Fade in" value={textOf(`fadeIn ${number}`)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
+                          <Field kind="text" label="Hold" value={textOf(`hold ${number}`)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                          <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
                           <Show when={at > 0}><Button label="Earlier" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
                           <Show when={number < stack().cues.length}><Button label="Later" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
                           <SecondPress colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined)} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
@@ -1043,14 +1059,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
                   <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
                   <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} {...offWith(off())} onPick={(name) => void setSpeed(stack().look, name)} />
-                  <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
-                  <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
+                  <Field kind="text" label="Fade out" value={textOf("fadeOut")} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
+                  <Field kind="text" label="Solo group" value={textOf("soloGroup")} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
                 </section>
               )}
             </Show>
             <Show when={active("options")}>
               <section aria-label="Options of a new cue stack">
-                <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
+                <Field kind="text" label="Default Fade out" value={textOf("defaultFadeOut")} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
               </section>
             </Show>
           </Portal>

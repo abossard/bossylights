@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, useLayout } from "../layout";
+import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, useLayout } from "../layout";
 import { afterEngine, afterFile, settled } from "../settled";
 
 const OUTPUT = 12;
@@ -222,7 +222,7 @@ const CELL_GROUP_MASTER_AGAIN: Array<{ view: View; percent: number; output: Outp
 // because the group master fills column 1, row 1. The show file that holds Cue stack 1 holds each change before it. A new engine opens a copy of that show file:
 // Masters shows the two group masters at 50%, column 1, row 1 of Execute holds the fader of Stage at 50%, and the button of Cue stack 1 gives the scaled output
 // with no move of a group master. Then the fader of Stage in Execute sets the intensity of Stage at the output again.
-test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN", "@UNDO"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -469,6 +469,19 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await afterFile(dark, () => JSON.parse(readFileSync(dark, "utf8")).groups.map(({ name }: { name: string }) => name)).toEqual([TRUSS]);
     const removed = testInfo.outputPath("removed.bossylights");
     copyFileSync(dark, removed);
+
+    // UNDO: the group Stage comes back with its group master and its cell in Execute. The group master is at 100%, so the light stays. At 50% it scales the light of Stage again.
+    await pressUndo(page);
+    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
+    await useLayout(page, "Programmer");
+    await expect(groups).toContainText([STAGE, TRUSS]);
+    await useLayout(page, "Show");
+    await expect(mastersOf(STAGE), "the fader in Masters and the fader in Execute").toHaveCount(2);
+    await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "100");
+    await expectLow(page, []);
+    await faderTo(page, masterOf(STAGE), 50);
+    await expectOutput(DARK, debugDark, { mover: 128, uv: 64, ball: 255 });
+
     const LAST = await openShow(removed);
     await page.goto(`/?engine=ws://${LAST}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");

@@ -13,7 +13,7 @@ import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples,
 import { type Clock, expect, test } from "../engine";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, programmerOf, putTapTempo, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, pressUndo, programmerOf, putTapTempo, showLayout, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 import { giveOs2l, readBytes, readRecording, reports } from "../virtualdj";
@@ -1390,7 +1390,7 @@ const linkTo = (port: number) =>
 test.describe("with the real-time clock", () => {
   test.use({ clockMode: "real" });
 
-  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm. The desk subscribes to the reports of the decks with the Report period, at the connection and again when the operator changes it", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@VDJ-DECKS", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, os2lName }) => {
+  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm. The desk subscribes to the reports of the decks with the Report period, at the connection and again when the operator changes it", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@VDJ-DECKS", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, os2lName }) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -1440,6 +1440,10 @@ test.describe("with the real-time clock", () => {
       await showLayout(page, "Song");
       await setField(reportPeriodOf(page), 20);
       await expectSubscribe(20);
+      // UNDO: the show file keeps the Report period, so Undo gives the last one back, and the desk subscribes with it.
+      await pressUndo(page);
+      await expect(reportPeriodOf(page)).toHaveValue("10");
+      await expectSubscribe(10);
       link.write(reports({ "deck 1 loaded": "on", "deck 1 play": "on", "deck 1 get_title": "Jamming" }));
       await expectDecks(page, [["Jamming", "Plays"]]);
 

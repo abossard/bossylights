@@ -8,7 +8,6 @@
 //! ```
 
 use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
-use core::cmp::Ordering;
 use core::fmt;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -291,10 +290,10 @@ pub enum PaletteKind {
     Position,
 }
 
-/// What a command does to the names and the numbers that other parts of the show keep: a cue,
-/// a Wave, a value of the programmer, a cell of Execute and a mapping keep a group by its name
-/// and a palette by its number, from 1. Each of them follows the change with
-/// [`Self::group`], [`Self::group_master`] and [`Self::palette`].
+/// What a command does to the names that other parts of the show keep: a Wave, a cell of Execute
+/// and a mapping keep a group by its name. Each of them follows the change with [`Self::group`]
+/// and [`Self::group_master`]. A cue and a value of the programmer also keep a palette by its
+/// number: they follow the patch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameChange {
     GroupRenamed {
@@ -309,13 +308,8 @@ pub enum NameChange {
     GroupMasterRemoved {
         group: Text,
     },
-    /// The palette keeps its number.
     PaletteRenamed,
-    /// Each higher number of the kind goes down by 1.
-    PaletteRemoved {
-        kind: PaletteKind,
-        number: u16,
-    },
+    PaletteRemoved,
 }
 
 impl NameChange {
@@ -324,9 +318,9 @@ impl NameChange {
         match self {
             Self::GroupRenamed { from, to } => Some(if from == group { to } else { group }),
             Self::GroupRemoved { group: gone } => Some(group).filter(|group| *group != gone),
-            Self::GroupMasterRemoved { .. }
-            | Self::PaletteRenamed
-            | Self::PaletteRemoved { .. } => Some(group),
+            Self::GroupMasterRemoved { .. } | Self::PaletteRenamed | Self::PaletteRemoved => {
+                Some(group)
+            }
         }
     }
 
@@ -339,31 +333,12 @@ impl NameChange {
         }
     }
 
-    /// The number of the palette `number` of `kind` after the change: `None` when it goes.
-    pub fn palette(self, kind: PaletteKind, number: u16) -> Option<u16> {
-        match self {
-            Self::PaletteRemoved {
-                kind: of,
-                number: gone,
-            } if of == kind => match number.cmp(&gone) {
-                Ordering::Less => Some(number),
-                Ordering::Equal => None,
-                Ordering::Greater => number.checked_sub(1),
-            },
-            Self::GroupRenamed { .. }
-            | Self::GroupRemoved { .. }
-            | Self::GroupMasterRemoved { .. }
-            | Self::PaletteRenamed
-            | Self::PaletteRemoved { .. } => Some(number),
-        }
-    }
-
     /// Whether the change takes something out of the show, which Lock refuses.
     pub const fn removes(self) -> bool {
         match self {
-            Self::GroupRemoved { .. }
-            | Self::GroupMasterRemoved { .. }
-            | Self::PaletteRemoved { .. } => true,
+            Self::GroupRemoved { .. } | Self::GroupMasterRemoved { .. } | Self::PaletteRemoved => {
+                true
+            }
             Self::GroupRenamed { .. } | Self::PaletteRenamed => false,
         }
     }

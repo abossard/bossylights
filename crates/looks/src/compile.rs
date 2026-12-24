@@ -322,6 +322,33 @@ impl CueMove {
         }
     }
 
+    /// The change of the cue stack `look` from the cues `now` to the cues `next`: one cue that
+    /// comes, one that goes, or one that takes another place. Else each cue keeps its place.
+    pub(crate) fn between<T: PartialEq>(look: u16, now: &[T], next: &[T]) -> Self {
+        let other = |(now, next): (&T, &T)| now != next;
+        let shared = now.len().min(next.len());
+        let first = now.iter().zip(next).position(other).unwrap_or(shared);
+        let last = now.iter().zip(next).rposition(other).unwrap_or(first);
+        let goes = |from: usize, to: usize| {
+            let mut rows: Vec<&T> = now.iter().collect();
+            let row = rows.remove(from);
+            rows.insert(to, row);
+            rows.into_iter().eq(next)
+        };
+        let (from, to) = if next.len() == now.len() + 1 {
+            (None, Some(first))
+        } else if now.len() == next.len() + 1 {
+            (Some(first), None)
+        } else if first < last && goes(first, last) {
+            (Some(first), Some(last))
+        } else if first < last && goes(last, first) {
+            (Some(last), Some(first))
+        } else {
+            (None, None)
+        };
+        Self { look, from, to }
+    }
+
     /// The place of the cue `cue` after the change, `None` for the cue that is gone.
     fn place(self, cue: usize) -> Option<usize> {
         if self.from == Some(cue) {

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, programmerOf, selectFixture, showAttribute, showFader, toolsOf, useLayout } from "../layout";
+import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, pressUndo, programmerOf, selectFixture, showAttribute, showFader, undoOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -770,15 +770,6 @@ async function updateIntensity(page: Page, name: string, percent: 50 | 100) {
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
 }
 
-/** The button Undo in the line under the bar. */
-const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
-
-/** Presses Undo, which is on after an Update: the desk has nothing to take back. The caller then checks that the cues give the same output (A 223, A 229). */
-async function expectNothingToUndo(page: Page) {
-  await undoOf(page).click();
-  await expect(toolsOf(page).getByRole("alert")).toHaveText("No change to undo");
-}
-
 /** Finds the fixture type `type` in the library of the Patch `patch` and picks its mode. */
 async function pickType(patch: Locator, type: typeof DIMMER) {
   await patch.getByLabel("Fixture type", { exact: true }).fill(type.model);
@@ -800,7 +791,9 @@ async function changeTo(patch: Locator, name: string, type: typeof DIMMER) {
 // Cue stack 2 holds the UV wash and the Ball at 50%. While Cue stack 1 plays Cue 1, the operator removes the UV wash on the universe grid. The desk does not refuse it.
 // Cue stack 1 stays on Cue 1. In each frame from the press, the Mover and the Ball keep the values of Cue 1, and the dimmer of the UV wash at 1/27 goes from 255 to 0 and stays at 0.
 // Go gives Cue 2 with only the Mover. Cue stack 2, stopped at the removal, plays only the Ball. A dimmer that the operator then adds on the free address 1/27 gets no value from a cue.
-// Before the removal an Update sets the UV wash in Cue stack 2 to full. The dimmer gets the head of the UV wash, so Undo after the removal takes back nothing, and no old value goes to the dimmer (A 223).
+// Before the removal an Update sets the UV wash in Cue stack 2 to full.
+// UNDO: after the copy of the show file, Cue stack 1 plays Cue 1 again and Undo takes the changes back, the last one first: the dimmer goes, then the UV wash comes back and Cue 1 gives it its light, and then the Update goes.
+// In each frame of these presses, the Mover and the Ball keep the values of Cue 1.
 // The engine saves the show file. A new engine opens a copy of it, and each cue stack gives the same DMX output.
 
 /** The cues of FIXTURE-OUT-OF-CUES at the output: the dimmers of the Mover at 1/6 and 1/14, its colour macro at 5 at 1/21, the dimmer of the UV wash at 1/27 and the master dimmer of the Ball at 1/36. */
@@ -815,7 +808,7 @@ const NO_UV: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: null, from: 27, to
 /** The universe grid of universe 1 with the dimmer on the free address 1/27. */
 const DIMMER_AT_27: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: DIMMER.model, from: 27, to: 27 }, { fixture: null, from: 28, to: 30 }, ...UNIVERSE_1.slice(4)];
 
-test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES", "@REMOVE-UNDER-PLAY-TESTS", "@PATCH-RIG", "@FIXTURE-REMOVE-ASKS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
+test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES", "@REMOVE-UNDER-PLAY-TESTS", "@PATCH-RIG", "@FIXTURE-REMOVE-ASKS", "@UNDO"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   /** The channels of each frame that the fake device received, in the order of arrival. */
   const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);
@@ -891,12 +884,16 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect(patch.getByRole("alert")).toHaveCount(0);
   expect((await query(ENGINE)).patch.filter((p) => p.name === "UV wash")).toEqual([]);
 
+  /** The lights of Cue 1 in each frame from the frame `from`: the two dimmers of the Mover and its colour macro, the UV wash and the Ball, and the number of channels that are not 0. */
+  const lightsFrom = (from: number) => frames().slice(from).map((channels) => ({ spot: channels[5], wash: channels[13], at21: channels[20], uv: channels[26], ball: channels[35], lit: channels.filter((value) => value > 0).length }));
+  /** The frames that change a light other than the UV wash. */
+  const otherLightChanged = ({ spot, wash, at21, ball }: ReturnType<typeof lightsFrom>[number]) => spot !== 255 || wash !== 255 || at21 !== 5 || ball !== 255;
   // DP8: the cues change in the same frame as the Patch. In each frame from the press, the Mover and the Ball keep the values of Cue 1.
   // The dimmer of the UV wash at 1/27 sends 255 until the frame of the removal, then 0 in each frame after it.
   await clock.advance(await framePeriod(ENGINE));
-  const removing = frames().slice(atRemove).map((channels) => ({ spot: channels[5], wash: channels[13], at21: channels[20], uv: channels[26], ball: channels[35], lit: channels.filter((value) => value > 0).length }));
+  const removing = lightsFrom(atRemove);
   expect(removing.length).toBeGreaterThan(0);
-  expect(removing.filter(({ spot, wash, at21, ball }) => spot !== 255 || wash !== 255 || at21 !== 5 || ball !== 255)).toEqual([]);
+  expect(removing.filter(otherLightChanged)).toEqual([]);
   const gone = removing.findIndex(({ uv }) => uv === 0);
   expect(gone).toBeGreaterThanOrEqual(0);
   expect(removing.slice(0, gone).filter(({ uv, lit }) => uv !== 255 || lit !== 5)).toEqual([]);
@@ -944,8 +941,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect(patch.getByRole("alert")).toHaveCount(0);
   await expectOutput(ENGINE, debug, REST);
 
-  // Undo takes back nothing: the Update from before the removal names the head of the UV wash, which the dimmer has now. Each cue stack sends nothing to the dimmer.
-  await expectNothingToUndo(page);
+  // Each cue stack sends nothing to the dimmer.
   await playsAgain(ENGINE, debug);
 
   // The engine saves each change into the show file: it holds the dimmer at 1/27 and no UV wash. The desk opens a copy of it in a new engine. The output is at rest.
@@ -954,6 +950,35 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   expect(saved().filter((fixture) => fixture.startsWith("UV wash"))).toEqual([]);
   const copy = testInfo.outputPath("reopened.bossylights");
   copyFileSync(show, copy);
+
+  // UNDO while Cue stack 1 plays Cue 1. The first press takes the dimmer out again: 1/27 is free, and the output stays.
+  await press(page, 1, true);
+  await expectOutput(ENGINE, debug, withoutUv(CUE_1));
+  const atUndo = frames().length;
+  await pressUndo(page);
+  await useLayout(page, "Patch");
+  await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: NO_UV });
+  await expectOutput(ENGINE, debug, withoutUv(CUE_1));
+  // The second press gives the UV wash back to the Patch and to its cues: Cue 1 gives it its 255 at 1/27. The Mover and the Ball keep their values in each frame, and Cue stack 1 stays on Cue 1.
+  await pressUndo(page);
+  await expectOutput(ENGINE, debug, CUE_1);
+  await clock.advance(await framePeriod(ENGINE));
+  const undoing = lightsFrom(atUndo);
+  expect(undoing.filter(otherLightChanged)).toEqual([]);
+  const back = undoing.findIndex(({ uv }) => uv > 0);
+  expect(back).toBeGreaterThanOrEqual(0);
+  expect(undoing.slice(back).filter(({ uv, lit }) => uv !== 255 || lit !== 5)).toEqual([]);
+  await useLayout(page, "Patch");
+  await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+  await useLayout(page, "Show");
+  await expect(activeOf(1)).toHaveText("Cue 1");
+  await press(page, 1, false);
+  // Cue stack 2 gives the UV wash the value of the Update. The third press takes back the Update, while Cue stack 2 plays.
+  await press(page, 2, true);
+  await expectOutput(ENGINE, debug, { ...STACK_2, "1/27": 255 });
+  await pressUndo(page);
+  await expectOutput(ENGINE, debug, STACK_2);
+
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -970,8 +995,8 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 // A cue stores values by attribute, so the values go to the channels of the new mode. When the new mode needs a channel that another fixture uses, the desk refuses it as for Add fixture, and nothing changes.
 // The operator sets the home value of Tilt of the Ball to 64. Cue stack 1 holds the Ball in its 49-Channel mode, a dimmer and 10 heads with a colour each, at full with Red 100% and Green 50%.
 // Cue stack 2 holds the group Front, the Ball and the Mover, at 50% with Pan at its end, and the position palette Center has the same position. While Cue stack 1 plays, the operator presses 11-Channel, a mode with
-// one colour for all heads: the output sends the same intensity, colour and home value at the channels of that mode. The programmer holds Blue for the Ball at that press and lets go of it (A 227), and Undo does not take back
-// the Update that stored the intensity before it (A 229). A dimmer at 1/50 stops the way back to 49-Channel until the operator moves it. Then the output is as before.
+// one colour for all heads: the output sends the same intensity, colour and home value at the channels of that mode. The programmer holds Blue for the Ball at that press and lets go of it (A 227). Undo gives the Ball
+// its 49-Channel mode back, with the output of the cue as it was, and the operator presses 11-Channel again. A dimmer at 1/50 stops the way back to 49-Channel until the operator moves it. Then the output is as before.
 // FIXTURE-TYPE (owner, 2026-12-22): "Change fixture type" changes the Ball to the fixture type and the mode that the operator picked in the library. The first press changes nothing: the button shows the new type and the
 // attributes that it does not have, also when the type has channels of the attribute and the desk cannot set them. A press on another place cancels it. The second press at the same place changes the fixture: the attributes that both types have keep their values, and the output sends them at the channels of the new type.
 // The PAR has no pan and tilt, so Cue stack 2 sends the position only to the Mover. The desk opens a copy of the show file in a new engine, and each cue stack gives the same DMX output.
@@ -1009,7 +1034,7 @@ const FULL_CUE = Array.from({ length: 64 }, (_, at) => ({
 /** The Mover in Cue stack 2: the 16 bits of Pan at 1/1 and 1/2, and its two dimmers at 50%. */
 const MOVER_HALF = { "1/1": 255, "1/2": 255, "1/6": 128, "1/14": 128, "1/21": 5 };
 
-test("record a cue stack with the Ball and one with a group of the Ball and the Mover, then change the mode of the Ball in its options while the first cue stack plays, and then its fixture type: the output sends the same intensity and colour at the channels of the new mode and of the new type, a mode that needs the channel of another fixture changes nothing, and the show file opens with the same output, also after the operator removes the Ball", { tag: ["@PATCH-RIG", "@FIXTURE-MODE", "@FIXTURE-TYPE", "@FIXTURE-REMOVE-ASKS"] }, async ({ page, engine: ENGINE, network, show, reopen, openShow }, testInfo) => {
+test("record a cue stack with the Ball and one with a group of the Ball and the Mover, then change the mode of the Ball in its options while the first cue stack plays, and then its fixture type: the output sends the same intensity and colour at the channels of the new mode and of the new type, a mode that needs the channel of another fixture changes nothing, and the show file opens with the same output, also after the operator removes the Ball", { tag: ["@PATCH-RIG", "@FIXTURE-MODE", "@FIXTURE-TYPE", "@FIXTURE-REMOVE-ASKS", "@UNDO"] }, async ({ page, engine: ENGINE, network, show, reopen, openShow }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -1124,8 +1149,14 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
   await useLayout(page, "Show");
   await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "true");
 
-  // Undo takes back nothing: the Update from before the change names the heads of 49-Channel. The cue keeps its intensity.
-  await expectNothingToUndo(page);
+  // UNDO: the Ball has its 49-Channel mode and its channels again, and Cue stack 1, which still plays, sends the values of the Update to them. Then press 11-Channel again.
+  await pressUndo(page);
+  await expectOutput(ENGINE, debug, BALL_49);
+  await openBall();
+  await expect(mode(49)).toHaveAttribute("aria-checked", "true");
+  await expectBall(79, "Stairville Beam Ball 100 Quad LED, 49-Channel");
+  await mode(11).click();
+  await expectBall(41, "Stairville Beam Ball 100 Quad LED, 11-Channel");
   await expectOutput(ENGINE, debug, BALL_11);
 
   // Add a dimmer at 1/50, which 49-Channel needs. The desk refuses that mode and names the dimmer. The Ball keeps its mode, and the patch and the output do not change.

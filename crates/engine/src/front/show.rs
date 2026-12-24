@@ -98,6 +98,7 @@ impl Sender {
                 self.patch = Arc::new(patch);
                 self.looks = Arc::new(looks);
                 self.group_masters = group_masters;
+                self.steps.clear();
                 Ok(())
             }
             Err(why) => {
@@ -187,46 +188,53 @@ fn settings(
     looks: &Looks,
     group_masters: [u8; GROUP_MASTERS],
 ) -> Vec<(EngineCommand, Brings)> {
-    vec![
-        (EngineCommand::Fields, Brings::Fields(patch.prepare())),
-        (
-            EngineCommand::Rules {
-                rules: looks.rules(),
-            },
-            Brings::Nothing,
-        ),
-        (EngineCommand::Feed { bpm: looks.tempo() }, Brings::Nothing),
-        (
-            EngineCommand::Select {
-                source: looks.tempo_source(),
-            },
-            Brings::Nothing,
-        ),
-        (
-            EngineCommand::Offset {
-                offset: looks.beat_offset(),
-            },
-            Brings::Nothing,
-        ),
-        (
-            EngineCommand::StartOnAudio {
-                on: looks.start_on_audio(),
-            },
-            Brings::Nothing,
-        ),
-        (
-            EngineCommand::BpmRange {
-                range: looks.bpm_range(),
-            },
-            Brings::Nothing,
-        ),
-        (
-            EngineCommand::GroupMasters {
-                levels: group_masters,
-            },
-            Brings::Nothing,
-        ),
+    let masters = EngineCommand::GroupMasters {
+        levels: group_masters,
+    };
+    core::iter::once((EngineCommand::Fields, Brings::Fields(patch.prepare())))
+        .chain(
+            (settings_of(looks).into_iter().chain([masters]))
+                .map(|command| (command, Brings::Nothing)),
+        )
+        .collect()
+}
+
+/// The settings of `looks` that the tick has too, each as the command that sets it.
+fn settings_of(looks: &Looks) -> [EngineCommand; 6] {
+    [
+        EngineCommand::Rules {
+            rules: looks.rules(),
+        },
+        EngineCommand::Feed { bpm: looks.tempo() },
+        EngineCommand::Select {
+            source: looks.tempo_source(),
+        },
+        EngineCommand::Offset {
+            offset: looks.beat_offset(),
+        },
+        EngineCommand::StartOnAudio {
+            on: looks.start_on_audio(),
+        },
+        EngineCommand::BpmRange {
+            range: looks.bpm_range(),
+        },
     ]
+}
+
+/// The settings and the priority levels of `next` that `now` has other, each as the command that
+/// sets it.
+pub(super) fn changed_settings(now: &Looks, next: &Looks) -> Vec<EngineCommand> {
+    let priorities = (now.numbers())
+        .filter(|&look| next.get(look).is_some() && next.priority(look) != now.priority(look))
+        .map(|look| EngineCommand::Priority {
+            look,
+            priority: next.priority(look),
+        });
+    (settings_of(next).into_iter().zip(settings_of(now)))
+        .filter(|(next, now)| next != now)
+        .map(|(next, _)| next)
+        .chain(priorities)
+        .collect()
 }
 
 /// The parts of the front needed to prepare a show off the publisher thread.
@@ -525,7 +533,7 @@ impl Sender {
         self.released_all();
         self.commands.held -= self.presses.len();
         self.presses.clear();
-        self.forget_updates();
+        self.steps.clear();
         self.perform = false;
         self.song = None;
         self.project = next.project;

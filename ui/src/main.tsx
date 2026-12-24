@@ -65,8 +65,12 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     });
   };
   createEffect(() => {
-    props.engine.picture();
-    untrack(debug).forEach((_, output) => ask(output));
+    const setUps = props.engine.picture()?.project.outputs ?? [];
+    const open = untrack(debug);
+    // The next output can get the number of one that went: it opens with no debug mode.
+    const there = new Map([...open].filter(([output]) => setUps[output - 1]));
+    if (there.size < open.size) setDebug(there);
+    there.forEach((_, output) => ask(output));
   });
   const toggle = (output: number) => {
     const next = new Map(debug());
@@ -79,8 +83,6 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
   const [reason, setReason] = createSignal("");
   const remove = async (output: number) => {
     const reply = await props.engine.command({ RemoveOutput: { output } });
-    // The next output can get this number: it opens with no debug mode.
-    if (reply === "Accepted") setDebug((before) => new Map([...before].filter(([each]) => each !== output)));
     setReason(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
   };
   const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
@@ -238,8 +240,8 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection"));
   /** Each view that the Programmer needs and that the layout does not show. */
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
-  /** The changes that Undo takes back (A 91, A 92). */
-  const undo = createUndo({ engine, shown, restore: (before) => show(before.name, before) });
+  /** Undo (A 91, A 92). It turns Learn off, because the control that Learn waits for can be another one after it. */
+  const undo = createUndo({ engine, shown, restore: (before) => show(before.name, before), done: () => learn.on() && tool[1](undefined) });
   /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
   const arrangement = createArrangement({
     engine,
@@ -251,7 +253,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     },
   });
   /** Stores the layout that shows, adds a layout, and renames, resets and removes it. */
-  const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft), renamed: undo.renamed, removed: undo.removed });
+  const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft) });
   /** Shows the layout `name`. A press on a layout button shows it as the show file holds it, so a change that is not stored goes. `draft` is the layout that shows in place of the layout as the show file holds it: a layout that the engine is about to hold, or a layout that Undo gives back (A 86, A 92). */
   const show = (name: string, draft?: StoredLayout) => {
     layout[1](name);
@@ -406,7 +408,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Timeline engine={engine} />
           </Pane>
           <Pane view="Programmer">
-            <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} updated={undo.updated} />
+            <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} />
           </Pane>
           <Pane view="Attribute">
             <AttributeView engine={engine} attribute={programmer.attribute} />

@@ -552,7 +552,7 @@ impl Cue {
         Self { note, ..self }
     }
 
-    /// This cue with the values of the cue `was`, and its references to palettes (UPDATE-UNDO).
+    /// This cue with the values of the cue `was`, and its references to palettes.
     /// Its Fade in, its Hold, its note and the cue stack that it refers to stay.
     pub const fn with_values_of(self, was: &Self) -> Self {
         Self {

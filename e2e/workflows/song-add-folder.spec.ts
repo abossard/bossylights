@@ -12,7 +12,7 @@ import { timeOf } from "../checks";
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barControls, barOf, checkLayout, openTempo, programmerOf, selectFixture, tempoControlsOf, toolsOf, useLayout } from "../layout";
+import { barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
 import { EJECT_RECORDING, giveOs2l, readBytes, reports, withPaths } from "../virtualdj";
 
@@ -1787,7 +1787,7 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases.bossylights"), [4], { priorities: [{ look: 4, priority: "Low" }], fade_outs: [{ look: 5, seconds: FADE_OUT }], phases: PHASE_ROWS, song_shows: SONG_STACKS })),
     });
 
-    test("@SONG-SHOW-LOOKS @SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
+    test("@UNDO @SONG-SHOW-LOOKS @SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
       test.slow();
       const { device, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
 
@@ -1822,22 +1822,31 @@ test.describe("the song data", () => {
       const outro = blockOf(rowOf(page, "Phases"), "Outro");
       await outro.click();
       const report = deckReports(engine, clock);
+      const phasesIn = (picture: unknown) => (dataIn(picture, cola) as { Read: { phases: { start: number; start_bar: number }[] } }).Read.phases.map(({ start, start_bar }) => [start, start_bar]);
+      const onGrid = (starts: number[]) => PHASES.map(([, bar], at) => [starts[at], 2 * bar]);
       /** The deck gives the grid with its first beat at `first_beat` ms: then each phase starts at its time of `starts`, on its bar, and the Outro stays selected. */
       const deckGives = async (first_beat: number, starts: number[], facts: string[]) => {
         await report({ "deck 1 get_filepath": testInfo.outputPath("songs", COLA), "deck 1 loaded": "on", "deck 1 get_firstbeat": first_beat, "deck 1 get_bpm": 240, "deck 1 get_pitch_value": 100 });
-        const phases = (picture: unknown) => (dataIn(picture, cola) as { Read: { phases: { start: number; start_bar: number }[] } }).Read.phases.map(({ start, start_bar }) => [start, start_bar]);
-        await afterPicture(engine, phases).toEqual(PHASES.map(([, bar], at) => [starts[at], 2 * bar]));
+        await afterPicture(engine, phasesIn).toEqual(onGrid(starts));
         await expect(outro, "the Outro stays selected with the grid of the deck").toHaveAttribute("aria-current", "true");
         for (const text of facts) await expect(timelineOf(page).getByText(text, { exact: true }), `the Timeline shows ${text} for the Outro`).toBeVisible();
       };
       // Each phase keeps its time, so the show goes on: Cue 2 of Cue stack 1 still starts 2 s after the start of the Drop, and the hit does not play again.
       const second = 9000 + MIDDLE - DROP_START;
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      await outputIs({ ...DROP_CUE_1, ...RED }, "with Cue stack 2 in each Drop too");
       const runThrough = await playFrom(10_000);
       await runThrough(10_500);
       const plays = await clock.now();
-      await deckGives(1000, [0, 3000, 7000, 9000, 13_000], ["Time 0:13.00", "Bar . Beat 13.1"]);
-      expect(changesAfter(frames(), device.name, plays).map(({ lit }) => lit), "the output stays while the deck gives its grid").toEqual([DROP_CUE_1]);
-      await runThrough(second + TO_PAUSE - 2 * STEP);
+      const starts = [0, 3000, 7000, 9000, 13_000];
+      await deckGives(1000, starts, ["Time 0:13.00", "Bar . Beat 13.1"]);
+      // UNDO: the grid is no change of the operator. Undo takes Cue stack 2 out of the Drop again, the grid of the deck stays, and Cue stack 1 and the hit do not start again.
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after Undo, while the song plays");
+      expect(phasesIn(await query(engine)), "Undo keeps the grid of the deck").toEqual(onGrid(starts));
+      await clock.now(); // Each frame is in the log.
+      expect(changesAfter(frames(), device.name, plays).map(({ lit }) => lit), "the deck and Undo change only the red of Cue stack 2").toEqual([{ ...DROP_CUE_1, ...RED }, DROP_CUE_1]);
+      await runThrough(second + TO_PAUSE - 2 * STEP - Math.floor(PERIOD)); // The press on Undo took one frame of the run too.
       await pressTransport(page, "Pause");
       const went = { playhead: await playheadAt(engine), lit: await litAt(engine) };
       await jumpGives(second / 1000, DROP_MIDDLE, "in the middle of the Fade in of Cue 2, with the grid of the deck");
@@ -1924,7 +1933,7 @@ test.describe("the song data", () => {
       await expect(updates).toHaveCount(0);
       await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
       await outputIs(dimmed(inDrop, 102), "after Update and Release");
-      await toolsOf(page).getByRole("button", { name: "Undo", exact: true }).click();
+      await pressUndo(page);
       await outputIs(inDrop, "after Undo");
 
       // Release all ends the show of the song, and the next press on Play starts it again.
@@ -1943,7 +1952,7 @@ test.describe("the song data", () => {
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
-      test("@SONG-SHOW-LOOKS @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test("@UNDO @SONG-SHOW-LOOKS @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
         test.slow();
         const { purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
         const phases = page.getByRole("region", { name: "Phases", exact: true });
@@ -2014,6 +2023,12 @@ test.describe("the song data", () => {
         await page.keyboard.press("Escape");
         await noCell();
         await outputIs(DROP_CUE_1, "with Cue stack 1 alone again");
+        // UNDO: a change of Phases is a change of the show, and Undo takes the last 3 back in their order while the song holds in the Drop.
+        for (const [text, lit] of [[CUE_STACKS_1_AND_2, RED_DROP], ["Cue stack 2", { ...REST, ...RED }], ["Cue stack 1", DROP_CUE_1]] as const) {
+          await pressUndo(page);
+          await expect(cell("Show file, Drop")).toHaveText(text);
+          await outputIs(lit, `after Undo gave the Drop of the show file its cue stacks from before: ${text}`);
+        }
 
         // The second Drop of this song only: the colour of Cue stack 2 over the intensity and the position of Cue stack 1.
         await jumpGives(10, DROP_CUE_1, "in the second Drop, as the show file has it");

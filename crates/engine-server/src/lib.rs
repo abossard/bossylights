@@ -598,6 +598,8 @@ struct Picture {
     link: LinkLoad,
     project: Project,
     patch: Arc<Patch>,
+    /// Whether Undo has a change to take back.
+    undo: bool,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
@@ -656,6 +658,7 @@ impl Picture {
             song_stacks,
             project,
             patch: Arc::clone(&moment.patch),
+            undo: moment.undo,
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
             buttons: Arc::clone(
                 moment
@@ -851,6 +854,8 @@ struct Moment {
     project: ProjectView,
     patch: Arc<Patch>,
     looks: Arc<Looks>,
+    /// Whether Undo has a change to take back.
+    undo: bool,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
@@ -938,6 +943,7 @@ impl Moment {
             project: sender.project_for_snapshot(),
             patch: sender.patch(),
             looks: sender.looks(),
+            undo: sender.can_undo(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
@@ -1735,7 +1741,8 @@ async fn deliver(
     reason = "moves the existing command once into its worker queue"
 )]
 enum Job {
-    Send(Command),
+    /// The command, and the number of its step of Undo.
+    Send(Command, Option<u32>),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -1765,7 +1772,7 @@ impl Job {
     /// an open song, Play and Pause do not.
     fn edits(&self) -> bool {
         match self {
-            Self::Send(command) => is_edit(command),
+            Self::Send(command, _) => is_edit(command),
             Self::Save(_) => true,
             Self::AudioHash(_)
             | Self::FxScripts
@@ -1854,10 +1861,16 @@ async fn take(
         )
     };
     match request {
-        Request::Send { command, show_id } if !behind && !is_edit(&command) => Slot::ready(json(
-            &replied(send(api, command, hand, view(show_id), arrived).await),
-        )),
-        Request::Send { command, show_id } => enqueue(Job::Send(command), show_id),
+        Request::Send {
+            command, show_id, ..
+        } if !behind && !is_edit(&command) => Slot::ready(json(&replied(
+            send(api, command, hand, view(show_id), arrived).await,
+        ))),
+        Request::Send {
+            command,
+            show_id,
+            step,
+        } => enqueue(Job::Send(command, step), show_id),
         Request::RetrySave => enqueue(Job::Save(Ok(show::Destination::Current)), None),
         Request::SaveShowAs { path, show_id } => enqueue(
             Job::Save(show::file_path(path).map(show::Destination::SaveAs)),
@@ -1968,7 +1981,7 @@ fn worker(
                 arrived,
             }) = todo.recv().await
             {
-                let press = matches!(&job, Job::Send(command) if !is_edit(command));
+                let press = matches!(&job, Job::Send(command, _) if !is_edit(command));
                 if !press && answered.wait_for(|sent| *sent == taken).await.is_err() {
                     return;
                 }
@@ -1981,8 +1994,9 @@ fn worker(
                     let api = Arc::clone(&api);
                     async move {
                         let rest: Rest<Option<String>> = match job {
-                            Job::Send(command) => {
-                                let rest = begin(&api, command, hand, show_id, arrived).await;
+                            Job::Send(command, step) => {
+                                let sent = (command, step);
+                                let rest = begin(&api, sent, hand, show_id, arrived).await;
                                 said(async move { replied(rest.await) })
                             }
                             Job::Save(target) => said(api.begin_save(target, show_id).await),
@@ -2674,17 +2688,20 @@ async fn send(
     show_id: u32,
     arrived: Duration,
 ) -> Result<Reply<'static>, Refusal> {
-    begin(api, command, hand, show_id, arrived).await.await
+    begin(api, (command, None), hand, show_id, arrived)
+        .await
+        .await
 }
 
 /// The work of a request after its admission. Its end is the reply: the end of a device
 /// open or of a show write.
 type Rest<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-/// Admits `command` as [`send`] does. Then it gives the rest of its work.
+/// Admits `command` as [`send`] does, as a part of the step `step` of Undo. Then it gives the rest
+/// of its work.
 async fn begin(
     api: &Arc<Api>,
-    command: Command,
+    (command, step): (Command, Option<u32>),
     hand: Hand,
     show_id: u32,
     arrived: Duration,
@@ -2692,7 +2709,7 @@ async fn begin(
     let mut credit = None;
     let begun = if is_edit(&command) {
         let shelf = Arc::clone(&api.shelf.borrow());
-        edit(api, command, &shelf, &mut credit, hand, show_id).await
+        edit(api, (command, step), &shelf, &mut credit, hand, show_id).await
     } else {
         let pressed = press(api, command, hand, show_id, arrived).await;
         pressed.map_or(Edited::Stopped, |pressed| {
@@ -2739,6 +2756,7 @@ async fn begin(
             Begun::Patched { fixture } => Ok(Reply::Patched { fixture }),
             Begun::Started { play } => Ok(Reply::Started { play }),
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
+            Begun::Layout(layout) => Ok(Reply::Layout { layout }),
         },
         Edited::Refused(reason) => Err(reason),
     };
@@ -2826,13 +2844,15 @@ fn failed(api: &Api, work: &str) -> Reply<'static> {
 /// change replaced its base, [`PREPARES`] times at most.
 async fn edit(
     api: &Api,
-    command: Command,
+    (command, step): (Command, Option<u32>),
     shelf: &Arc<Shelf>,
     opening_credit: &mut Option<OwnedSemaphorePermit>,
     hand: Hand,
     show_id: u32,
 ) -> Edited {
     let mut begun = Edited::Refused(Refusal::Stale);
+    // the patch that the edit changed
+    let mut before = None;
     let waiting_since = Instant::now();
     for _ in 0..PREPARES {
         // T12. Read the base and the state of this output under the same lock.
@@ -2848,11 +2868,8 @@ async fn edit(
             if front.publisher.show_id != show_id {
                 return Edited::Refused(Refusal::Stale);
             }
-            if !matches!(
-                command,
-                Command::SetOutput { output, .. } | Command::RemoveOutput { output }
-                    if front.publisher.sender.cutover_pending(output)
-            ) {
+            if !front.publisher.sender.waits_for_cutover(&command) {
+                before = Some(front.publisher.sender.patch());
                 break front.publisher.sender.base();
             }
             drop(front);
@@ -2875,7 +2892,7 @@ async fn edit(
         #[cfg(feature = "test-support")]
         handed(&command);
         let prepared = tokio::task::spawn_blocking(move || {
-            let prepared = base.prepare(command, shelf.fixtures())?;
+            let prepared = base.prepare(command, shelf.fixtures())?.part_of(step);
             let extra = prepared
                 .replaced_plan_bytes()
                 .saturating_sub(credit.num_permits());
@@ -2910,19 +2927,20 @@ async fn edit(
             break;
         }
     }
-    if matches!(begun, Edited::Begun(_)) {
+    if let (Edited::Begun(_), Some(before)) = (&begun, before) {
         // Learn can wait with the number of a page that went or that moved up, and with the
-        // group master of a group that went or that has a new name.
+        // group master of a group that went or that has a new name. Undo can do each of them.
         if matches!(
             command,
             Command::RemovePage { .. }
                 | Command::RenameGroup { .. }
                 | Command::RemoveGroup { .. }
                 | Command::RemoveGroupMaster { .. }
+                | Command::Undo
         ) {
             api.place.send_if_modified(controller::Place::end_learn);
         }
-        api.program(|programmer, patch| programmer.follow(&command, patch));
+        api.program(|programmer, patch| programmer.follow(&command, &before, patch));
     }
     begun
 }
@@ -3047,7 +3065,7 @@ impl Api {
         change: impl FnOnce(&mut Sender) -> T,
     ) -> T {
         let sender = &mut publisher.sender;
-        let before = sender.project_for_snapshot();
+        let (before, undoes) = (sender.project_for_snapshot(), sender.can_undo());
         let changed = change(sender);
         let mut edited = false;
         self.patch.send_if_modified(|kept| {
@@ -3056,7 +3074,7 @@ impl Api {
         });
         let outputs = !before.same_outputs(&sender.project_for_snapshot());
         let holds = sender.grabs_revision() != publisher.grabs;
-        if edited || outputs || holds {
+        if edited || outputs || holds || sender.can_undo() != undoes {
             self.revise(publisher, credit.take());
         } else {
             let sent = sender.sent();
@@ -3267,6 +3285,7 @@ fn picture(
         controls: &now.controls,
         pages: &now.pages,
         locked: now.snapshot.performance().locked,
+        undo: now.undo,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
         solo_groups: &now.solo_groups,
@@ -3522,6 +3541,7 @@ fn changed(
         controls,
         pages,
         locked,
+        undo: (last.undo != now.undo).then_some(now.undo),
         priorities,
         fade_outs,
         solo_groups,
