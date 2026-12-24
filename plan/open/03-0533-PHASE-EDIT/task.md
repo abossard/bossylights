@@ -2,6 +2,13 @@
 
 **Changed on 2026-12-23.** The editor is built as this item says. Both programs show the same corrections, also when one of them changes a phase while the other one runs. The analysis comes from Musicky through SONG-DATA, so each place below that names the bundled Python tool, the Fusion or a stem means the data of Musicky. The form of the shared file is in `harness/out/waves/MUSICKY.md` and in `docs/song-data.md` of Musicky. (owner, 2026-12-23: "Could you synchronize with musicky? I want the iriginal audio phase editor in bossylights")
 
+**The part `@PHASE-EDIT` is on `main` since 2026-12-24.** Open are the part `@PHASE-GRID` and these points of `@PHASE-EDIT`:
+
+- The breaks of VirtualDJ, the energy cues of Mixed In Key and the set phase as data on the timeline. The desk does not read them yet.
+- The label none (key N, requirement R10): the shared file `song-corrections/1` has no such label. The owner decides if the operator needs bars with no phase.
+- The song list and the side panel as drawers (keys comma and period): UI-EXECUTE.
+- A cue of a phase that moves with its border: SONG-SHOW-CUES.
+
 Edit the phase map and choose the beat grid on the same time scale. (one work item)
 
 Use `@PHASE-EDIT` on each test. Add the tag of each part that the test covers.
