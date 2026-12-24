@@ -6,4 +6,6 @@ A background task writes a compact log for the session. Use the Rust OpenTelemet
 
 For traces on the audio and DMX threads, write only fixed-size records to preallocated buffers. Never allocate, wait, format text or call the SDK there. When a buffer is full, count the dropped records and continue the show. In the bundle test, compare the logged trace of the press with the DMX values. Use a local test collector. The app must work without a collector. (owner, 2026-12-20)
 
+Include the playhead error in the session metrics. With tracing on, link the report of a deck to the playhead update and the first DMX frame that uses it. Check those links with the recordings of SONG-FOLLOW. (owner, 2026-12-20, from SONG-FOLLOW-RUN)
+
 Use the available work area of the Mac display for the main desk window. Start maximized, with normal window controls. Keep the window resizable. Do not force full screen or change the focus policy of hidden test windows. The owner's Mac reports 1,728 × 1,117 logical points at 2× scale and a work area of 1,728 × 1,084 at the check. Use that screen for the operator check. Do not set fixed window dimensions from those values. (owner display, 2026-12-21. D3 for maximized startup.)
