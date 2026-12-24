@@ -1,0 +1,82 @@
+/* The borders of the phases lie over their blocks, and a press between them goes to a block. A border at an end of the view shows only its part there. */
+.timeline-edges {
+  position: absolute;
+  inset: 0;
+  overflow-x: clip;
+  pointer-events: none;
+}
+
+.timeline-edge {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: auto;
+}
+
+/* The line has 2 colours, so that it shows on a light and on a dark block. */
+.timeline-edge .k-handle {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--ink) var(--rule), var(--paper) var(--rule)) 50% 0 / calc(2 * var(--rule)) 100% no-repeat;
+}
+
+/* The bar where the border goes that the operator holds. */
+.timeline-target {
+  position: absolute;
+  inset-block: 0;
+  width: calc(2 * var(--rule));
+  translate: -50%;
+  background: var(--paper);
+  outline: var(--rule) solid var(--ink);
+}
+
+/* The tool line under the facts. A button keeps its size, and the line after the buttons takes the room that is left. */
+.timeline-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.timeline-tools > button {
+  flex: none;
+}
+
+.timeline-tools > span {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+/* With Detail, the 5 rows of what each source says are under the others, and the rows scroll. */
+.timeline-rows:has(.timeline-source) {
+  flex: 1 1 0;
+  grid-template-rows: auto 1lh repeat(3, minmax(var(--head), 1fr)) repeat(3, 1lh) repeat(2, var(--target));
+  min-height: var(--cell);
+  overflow-y: auto;
+}
+
+/* The phases of one source, each part at its time. */
+.timeline-source {
+  position: absolute;
+  inset: 0;
+}
+
+.timeline-part {
+  position: absolute;
+  inset-block: 0;
+}
+
+/* The words of the events at one time. The line at their start takes no room, so a word starts at its time. */
+.timeline-event {
+  position: absolute;
+  display: flex;
+  overflow: hidden;
+  box-shadow: -1px 0 var(--edge);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.timeline-event span {
+  padding-inline: var(--sp-1);
+}

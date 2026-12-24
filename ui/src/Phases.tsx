@@ -10,11 +10,14 @@ import type { Placed } from "./time-scale";
 
 type Data = Song["data"];
 type Parts = Extract<Data, { Read: unknown }>["Read"];
-type Phase = Parts["phases"][number];
+export type Phase = Parts["phases"][number];
 type LeftOut = Parts["left_out"][number];
 type Label = Phase["label"];
 
-const partsOf = (data: Data) => (typeof data === "object" ? data.Read : undefined);
+const partsOf = (data: Data | undefined) => (typeof data === "object" ? data.Read : undefined);
+
+/** The phases of a song in the order of the song. None while it has no data. */
+export const phasesIn = (data: Data | undefined): Phase[] => partsOf(data)?.phases ?? [];
 
 /** What the desk says while no song is open. */
 export const NO_SONG = "No song is open. Press a song of the Song list.";
@@ -39,19 +42,33 @@ function phaseText(phase: Phase): string {
   return `${phase.label}, bar ${phase.start_bar + 1}${source ? `, ${source[0].toLowerCase()} ${source[1]}` : ""}`;
 }
 
-/** The phases with the label `label`. The number of a phase is its place in this list, from 1. */
 const phasesWith = (phases: Phase[], label: Label): Phase[] => phases.filter((each) => each.label === label);
 
-/** The phases of a song on the Timeline. A phase keeps its key with another beat grid, which can give it another first bar. */
+/** The number of a phase among the phases with its label, from 1. */
+export const phaseNumber = (phases: Phase[], phase: Phase): number => phasesWith(phases, phase.label).indexOf(phase) + 1;
+
+/** The key of a phase on the Timeline. It stays with another beat grid, which can give the phase another first bar. */
+export const phaseKey = (phases: Phase[], phase: Phase): string => `phase ${phase.label} ${phaseNumber(phases, phase)}`;
+
+/** The phases of a song on the Timeline. */
 export const phasePlaces = (data: Data): Placed[] =>
-  (partsOf(data)?.phases ?? []).map((phase, _, phases) => {
+  phasesIn(data).map((phase, _, phases) => {
     const source = phaseSource(phase);
-    return { key: `phase ${phase.label} ${phasesWith(phases, phase.label).indexOf(phase) + 1}`, name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
+    return { key: phaseKey(phases, phase), name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
   });
+
+/** The key that is selected after the phases changed from `before` to `now`: the same one while its phase has a part of its old time, else the phase at its old middle. The key of no phase stays. */
+export function selectedAfter(key: string | undefined, before: Placed[], now: Placed[]): string | undefined {
+  const was = before.find((each) => each.key === key);
+  if (!was) return key;
+  if (now.some((each) => each.key === key && each.start < was.end && was.start < each.end)) return key;
+  const middle = (was.start + was.end) / 2;
+  return now.find((each) => each.start <= middle && middle < each.end)?.key;
+}
 
 /** The phases of a song as one strip on the time of the whole song: the last phase ends with the song. The words come from CSS, so a list item reads only its title and its length. */
 export function PhaseStrip(props: { data: Data }) {
-  const phases = () => partsOf(props.data)?.phases ?? [];
+  const phases = () => phasesIn(props.data);
   /** The time from the end of the phase before the phase `at` to its start, in percent of the song: some bars can have no phase. */
   const gapBefore = (at: number) => (100 * (phases()[at].start - (phases()[at - 1]?.end ?? 0))) / phases().at(-1)!.end;
   return (
@@ -71,7 +88,7 @@ export function PhaseList(props: { data: Data }) {
       <For each={partsOf(props.data)?.left_out}>{(file) => <small class="label">{leftOutText(file)}</small>}</For>
       <Show when={noPhases(props.data) === undefined} fallback={<small class="label">{noPhases(props.data)}</small>}>
         <div role="group" aria-label="Phases">
-          <For each={partsOf(props.data)?.phases}>{(phase) => <span>{phaseText(phase)}</span>}</For>
+          <For each={phasesIn(props.data)}>{(phase) => <span>{phaseText(phase)}</span>}</For>
         </div>
       </Show>
     </div>
@@ -93,7 +110,7 @@ const INSTEAD = "Instead of the show file";
 const NO_HIT = "No hit in this song";
 
 /** The labels of the phases, in the order of the rows of the view Phases. */
-const LABELS: readonly Label[] = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"];
+export const LABELS: readonly Label[] = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"];
 
 /** A cell of the view Phases: one list of cue stacks, of the show file or of This song. */
 type Cell = Extract<Command, { PutPhaseStack: unknown }>["PutPhaseStack"]["cell"];
@@ -170,10 +187,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
     if (selected() && !props.shows()) setMode(undefined);
   });
   const stacks = (): PhaseStacks => props.engine.picture()?.phase_stacks ?? { show: [], song: [] };
-  const phases = (): Phase[] => {
-    const data = open()?.data;
-    return (data === undefined ? undefined : partsOf(data)?.phases) ?? [];
-  };
+  const phases = () => phasesIn(open()?.data);
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
   const names = (looks: number[]) => looks.map(nameOf).join(", ");
   /** What This song has in one record. "Instead of the show file" also shows without a cue stack, because then the phase is dark. */

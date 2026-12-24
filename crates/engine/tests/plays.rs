@@ -464,6 +464,7 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
             phase(PhaseLabel::Intro, 0, 500),
             phase(PhaseLabel::Drop, 500, 1000),
         ],
+        bars: [0, 500, 1000].map(Duration::from_millis).into(),
         beat: Duration::from_millis(500),
     };
     sender.open_song([7; 32], Some(open)).unwrap();

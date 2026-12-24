@@ -98,7 +98,6 @@ struct Section {
 pub(crate) struct AnalysedEvent {
     kind: String,
     pub(crate) time: f64,
-    confidence: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -117,6 +116,8 @@ pub struct Song {
     pub grid_confidence: Option<u8>,
     pub bars: u32,
     pub phases: Vec<Phase>,
+    /// What the analysis and Musicky each say alone, on the same bars.
+    pub strips: Vec<(Source, Vec<Phase>)>,
     pub events: Vec<Event>,
     pub energy: Vec<f32>,
     /// The corrections that the reader did not take. `project` gets none of them.
@@ -147,7 +148,6 @@ pub struct Phase {
 pub struct Event {
     pub kind: String,
     pub bar: u32,
-    pub confidence: Option<u8>,
 }
 
 /// Some files start with a kick that is already on, so its beat is some ms before the file.
@@ -175,6 +175,47 @@ pub fn time_of(grid: Grid, bar: f64) -> f64 {
 fn nearest(grid: Grid, time: f64) -> u32 {
     let bar = (time - grid.first_downbeat) / bar_of(grid);
     (bar + 1e-6 + 0.5).floor().max(0.0) as u32
+}
+
+/// What `source` says with its corrections, on the bars of `grid`.
+fn said_by(source: Source, track: &Track, grid: Grid, bars: u32) -> impl Iterator<Item = Phase> {
+    track.sections.iter().map(move |part| Phase {
+        label: part.label,
+        start_bar: nearest(grid, part.start).min(bars),
+        end_bar: nearest(grid, part.end).min(bars),
+        from: source,
+        confidence: None,
+    })
+}
+
+/// The phases that `parts` give a song of `bars` bars: for each bar, the last part that has it.
+fn painted(parts: &[Phase], bars: u32) -> Vec<Phase> {
+    let mut said: Vec<Option<usize>> = vec![None; bars as usize];
+    for (index, part) in parts.iter().enumerate() {
+        for bar in said
+            .iter_mut()
+            .take(part.end_bar as usize)
+            .skip(part.start_bar as usize)
+        {
+            *bar = Some(index);
+        }
+    }
+    let mut phases = Vec::new();
+    let mut start = 0;
+    for run in said.chunk_by(|a, b| a == b) {
+        let end = start + u32::try_from(run.len()).unwrap_or(u32::MAX);
+        if let Some(part) = run.first().copied().flatten().and_then(|at| parts.get(at)) {
+            phases.push(Phase {
+                start_bar: start,
+                end_bar: end,
+                // The confidence is about the start of the section of the analysis.
+                confidence: part.confidence.filter(|_| part.start_bar == start),
+                ..*part
+            });
+        }
+        start = end;
+    }
+    phases
 }
 
 /// `edit` with the bar 1 that is nearest to the bar 1 of the analysis.
@@ -237,60 +278,41 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
     };
 
     // Each part is a phase that has no bars yet. The later ones count.
-    let originals = analysis.sections.iter().map(|section| {
-        let from = if section.start_bar == 0 {
-            0
-        } else {
-            to_bar(section.start_bar)
-        };
-        let to = if section.end_bar == old_bars {
-            bars
-        } else {
-            to_bar(section.end_bar)
-        };
-        Phase {
-            label: section.label,
-            start_bar: from,
-            end_bar: to,
-            from: Source::Analysis,
-            confidence: percent(section.confidence),
-        }
-    });
-    let corrections = above.iter().rev().flat_map(|&(source, track)| {
-        track.sections.iter().map(move |part| Phase {
-            label: part.label,
-            start_bar: nearest(grid, part.start).min(bars),
-            end_bar: nearest(grid, part.end).min(bars),
-            from: source,
-            confidence: None,
+    let originals: Vec<Phase> = (analysis.sections.iter())
+        .map(|section| {
+            let from = if section.start_bar == 0 {
+                0
+            } else {
+                to_bar(section.start_bar)
+            };
+            let to = if section.end_bar == old_bars {
+                bars
+            } else {
+                to_bar(section.end_bar)
+            };
+            Phase {
+                label: section.label,
+                start_bar: from,
+                end_bar: to,
+                from: Source::Analysis,
+                confidence: percent(section.confidence),
+            }
         })
-    });
-    let parts: Vec<Phase> = originals.chain(corrections).collect();
-    let mut said: Vec<Option<usize>> = vec![None; bars as usize];
-    for (index, part) in parts.iter().enumerate() {
-        for bar in said
-            .iter_mut()
-            .take(part.end_bar as usize)
-            .skip(part.start_bar as usize)
-        {
-            *bar = Some(index);
-        }
-    }
-    let mut phases = Vec::new();
-    let mut start = 0;
-    for run in said.chunk_by(|a, b| a == b) {
-        let end = start + u32::try_from(run.len()).unwrap_or(u32::MAX);
-        if let Some(part) = run.first().copied().flatten().and_then(|at| parts.get(at)) {
-            phases.push(Phase {
-                start_bar: start,
-                end_bar: end,
-                // The confidence is about the start of the section of the analysis.
-                confidence: part.confidence.filter(|_| part.start_bar == start),
-                ..*part
-            });
-        }
-        start = end;
-    }
+        .collect();
+    let corrections = above
+        .iter()
+        .rev()
+        .flat_map(|&(source, track)| said_by(source, track, grid, bars));
+    let parts: Vec<Phase> = originals.iter().copied().chain(corrections).collect();
+    let phases = painted(&parts, bars);
+    let musicky: Vec<Phase> = (tracks.iter())
+        .filter(|(by, _)| *by == Source::Musicky)
+        .flat_map(|(by, track)| said_by(*by, track, grid, bars))
+        .collect();
+    let strips = vec![
+        (Source::Analysis, painted(&originals, bars)),
+        (Source::Musicky, painted(&musicky, bars)),
+    ];
 
     let events = analysis
         .events
@@ -298,7 +320,6 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
         .map(|event| Event {
             kind: event.kind.clone(),
             bar: nearest(grid, event.time),
-            confidence: percent(event.confidence),
         })
         .collect();
     let energy = &analysis.bars.energy;
@@ -328,6 +349,7 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
             .flatten(),
         bars,
         phases,
+        strips,
         events,
         energy,
         left_out: Vec::new(),

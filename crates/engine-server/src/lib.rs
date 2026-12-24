@@ -18,6 +18,7 @@
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
+//! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
@@ -116,7 +117,7 @@ use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
     LinkLoad, Load, OpenSong, OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
-    SongCues, SongStack,
+    SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -372,7 +373,7 @@ where
         Ok(snapshot) => snapshot,
         Err(_) => return Err(failed_engine(engine, sender)),
     };
-    let picture = Picture::of(snapshot.clone(), &first, &shelf, &found);
+    let picture = Picture::of(snapshot.clone(), &first, &shelf, &found, None);
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
@@ -458,6 +459,7 @@ where
         .route("/controller", get(trace_controller))
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
+        .route("/song/{hash}/detail", get(songs::detail))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -636,6 +638,8 @@ struct Picture {
     layouts: Arc<[StoredLayout]>,
     mappings: Arc<[Mapping]>,
     song_cues: Arc<[SongCues]>,
+    /// The phases of each song that has corrections of the operator.
+    song_phases: Arc<[SongPhases]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
@@ -644,14 +648,24 @@ struct Picture {
 }
 
 impl Picture {
+    /// `last` is the picture before this one: what did not change since is not made again.
     fn of(
         snapshot: Snapshot,
         moment: &Moment,
         shelf: &watch::Receiver<Arc<Shelf>>,
         found: &found::Found,
+        last: Option<&Self>,
     ) -> Self {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
+        let source = Arc::downgrade(&moment.looks);
+        let song_phases = last
+            .filter(|last| Weak::ptr_eq(&last.source, &source))
+            .filter(|last| last.finds.facts.same_songs(&finds.facts))
+            .map_or_else(
+                || finds.facts.corrected(&moment.looks),
+                |last| Arc::clone(&last.song_phases),
+            );
         let song_stacks = SongShow::of(&snapshot, &moment.looks, &finds)
             .map_or_else(Vec::new, |song| song.stacks(&snapshot));
         Self {
@@ -744,7 +758,8 @@ impl Picture {
                     .get_or_init(|| moment.looks.mappings().collect()),
             ),
             song_cues: Arc::clone(moment.song_cues.get_or_init(|| song_cues_of(&moment.looks))),
-            source: Arc::downgrade(&moment.looks),
+            song_phases,
+            source,
             held: Arc::clone(&moment.held),
         }
     }
@@ -994,7 +1009,7 @@ struct Front {
 impl Front {
     /// `snapshot` with the project and the patch it was taken under. `None` when that
     /// moment is not known yet.
-    fn picture(&mut self, snapshot: &Snapshot) -> Option<Picture> {
+    fn picture(&mut self, snapshot: &Snapshot, last: &Picture) -> Option<Picture> {
         self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
         self.found.sources.follow(&moment.looks);
@@ -1003,6 +1018,7 @@ impl Front {
             moment,
             &self.shelf,
             &self.found,
+            Some(last),
         ))
     }
 
@@ -1051,13 +1067,11 @@ impl Reading {
             return;
         }
         let snapshot = self.engine.latest();
-        let changed = {
-            let last = self.painted.borrow();
-            snapshot.frame() != last.snapshot.frame()
-                || Finds::of(&self.front.shelf, &self.front.found) != last.finds
-        };
+        let last = Arc::clone(&self.painted.borrow());
+        let changed = snapshot.frame() != last.snapshot.frame()
+            || Finds::of(&self.front.shelf, &self.front.found) != last.finds;
         if changed
-            && let Some(picture) = self.front.picture(snapshot)
+            && let Some(picture) = self.front.picture(snapshot, &last)
             && self.api.running()
         {
             self.painted.send_replace(Arc::new(picture));
@@ -2133,7 +2147,7 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
     let opened = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
-            sender.open_song(hash, api.facts.borrow().phases_of(&hash))?;
+            sender.open_song(hash, api.facts.borrow().phases_of(&hash).cloned())?;
             api.songs.open_at(song);
             api.song_begun(sender);
             Ok(Reply::Accepted)
@@ -3320,6 +3334,7 @@ fn picture(
         layouts: &now.layouts,
         mappings: &now.mappings,
         song_cues: &now.song_cues,
+        song_phases: &now.song_phases,
         songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         controller: now.finds.place.shown(),
@@ -3431,6 +3446,10 @@ fn changed(
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let mappings = new_looks.then_some(now.mappings.as_ref());
     let song_cues = new_looks.then_some(now.song_cues.as_ref());
+    // Most frames have the same list, so its content counts only when it was made again.
+    let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
+        && last.song_phases != now.song_phases)
+        .then_some(now.song_phases.as_ref());
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
@@ -3475,6 +3494,7 @@ fn changed(
         layouts,
         mappings,
         song_cues,
+        song_phases,
         songs: songs.as_deref(),
         open_song,
         controller: (last.finds.place.shown() != now.finds.place.shown())

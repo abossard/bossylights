@@ -263,8 +263,6 @@ fn with_hash(api: &Api, hash: &str) -> Option<Song> {
 /// `GET /song/<audio hash>/waveform`: the waveform of the song in the Song list as JSON
 /// (`wire::Waveform`). Status 404 when no song has the hash or the song has no waveform.
 pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
-    // The page has another origin.
-    let any = [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let found = match (api.song_data.clone(), with_hash(&api, &hash)) {
         (Some(support), Some(song)) => tokio::task::spawn_blocking(move || {
             song_facts::waveform(support, &api.hashes, &song)
@@ -275,6 +273,21 @@ pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<Strin
         .flatten(),
         _ => None,
     };
+    json_of(found)
+}
+
+/// `GET /song/<audio hash>/detail`: what each source says about the song in the Song list as JSON
+/// (`wire::SongDetail`), from the last reading of the song data, with no file read. Status 404 when
+/// no song has the hash or the desk has no data of it.
+pub(crate) async fn detail(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
+    let found = with_hash(&api, &hash)
+        .and_then(|song| serde_json::to_string(api.facts.borrow().detail_of(&song.hash)?).ok());
+    json_of(found)
+}
+
+/// The answer with the JSON `found` to a page, which has another origin. Status 404 with none.
+fn json_of(found: Option<String>) -> Response {
+    let any = [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     match found {
         Some(json) => (any, [(CONTENT_TYPE, "application/json")], json).into_response(),
         None => (StatusCode::NOT_FOUND, any).into_response(),
@@ -390,7 +403,7 @@ pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a Facts) -> Vec<wire::Song<'
             title: &song.title,
             length: song.length,
             grids: &song.grids,
-            data: facts.get(&song.hash).unwrap_or(NONE),
+            data: facts.get(&song.hash).map_or(NONE, |read| &read.data),
         })
         .collect()
 }

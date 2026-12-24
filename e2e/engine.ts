@@ -355,7 +355,7 @@ export const test = base.extend<
     copyFileSync(GARAGE, show);
     await use(show);
   },
-  /** The folder that the engine of the test reads the song data below (`--song-data`, SONG-DATA). By default it has none. */
+  /** The folder that each engine of the test reads the song data below (`--song-data`, SONG-DATA). By default it has none. */
   songData: async ({}, use) => use(undefined),
   /** The own file of the rules of the view Engine. By default the engine has none. */
   engineRules: async ({}, use) => use(undefined),
@@ -377,10 +377,10 @@ export const test = base.extend<
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
   engine: async ({ own }, use) => use(own.address),
   /** Opens a show file in a new engine, as the desk opens it at its start, and gives the address of that engine. Each of these engines stops at the end of the test. */
-  openShow: async ({ program, adapters, network, clockMode }, use) => {
+  openShow: async ({ program, adapters, network, clockMode, songData }, use) => {
     const engines: Array<Awaited<ReturnType<typeof start>>> = [];
     await use(async (show) => {
-      const engine = await start(program, show, adapters, network, clockMode);
+      const engine = await start(program, show, adapters, network, clockMode, undefined, { songData });
       engines.push(engine);
       return engine.address;
     });

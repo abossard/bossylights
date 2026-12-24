@@ -1,5 +1,5 @@
 //! The words of the show of a song (SONG-SHOW): the label of a phase, the phases that a change of
-//! This song is for, and the beat grid that the operator selected.
+//! This song is for, a correction of the phases, and the beat grid that the operator selected.
 
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +71,28 @@ pub enum PhaseEdit {
     NoHit { of: SongScope, on: bool },
     /// The cue stacks of the show file do not play in the phases `of` of this song.
     Instead { of: SongScope, on: bool },
+}
+
+/// One correction of the phases of the open song (PHASE-EDIT). The bars count from 0. A phase
+/// always starts and ends on a bar, and it keeps 1 bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PhaseChange {
+    /// The time from the bar `at` to the end of its phase gets the label: with its own label at
+    /// its start, the phase stays as it is. Bars with no phase get it up to the next phase.
+    Put {
+        at: u32,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        label: PhaseLabel,
+    },
+    /// The border at the bar `from` goes to the bar `to`, or as far as it can.
+    Move { from: u32, to: u32 },
+    /// The phase that starts at the bar `at` goes: the one before it takes its time, and the next
+    /// one for the first phase.
+    Delete { at: u32 },
+    /// The phase that starts at the bar `at` is again as the data gives it.
+    Back { at: u32 },
 }
 
 /// The beat grid that the operator selected for a song. The show file keeps it.

@@ -11,8 +11,8 @@ mod mock;
 use engine::{Begun, Records, Sender};
 use engine_core::record::{Part, PartKind, Record, Sound, What};
 use engine_core::{
-    ChannelNumbers, Color, Command, PhaseCell, PhaseLabel, PlayId, SourceTag, Target, Text,
-    Universes,
+    ChannelNumbers, Color, Command, PhaseCell, PhaseChange, PhaseLabel, PlayId, SourceTag, Target,
+    Text, Universes,
 };
 use looks::PhaseMap;
 use std::time::Duration;
@@ -146,6 +146,7 @@ fn play_song(sender: &mut Sender) {
     let beat = Duration::from_millis(500);
     let phases = PhaseMap {
         phases: vec![(label, Duration::ZERO..8 * beat)],
+        bars: vec![Duration::ZERO, 4 * beat, 8 * beat],
         beat,
     };
     sender.open_song([7; 32], Some(phases)).unwrap();
@@ -261,16 +262,27 @@ fn a_press_and_the_cue_stack_that_it_starts_are_records_also_in_the_show_of_a_so
 
         // Nothing changes: only the work is a record.
         let (red, taken) = wake(&sender, sender.sent());
-        assert_eq!((red, took(&taken)), (255, parts));
+        assert_eq!((red, took(&taken)), (255, parts.clone()));
         assert_eq!((plays(&taken), red_went(&taken)), (vec![], vec![]));
 
-        if let Some(play) = play {
-            let sent = sender.sent();
-            sender.send(Command::StopLook { play }).unwrap();
-            let (red, taken) = wake(&sender, sent);
-            assert_eq!((red, took(&taken)), (0, vec![]));
-            assert_eq!(plays(&taken), [(sound, false)]);
-            assert_eq!(red_went(&taken), [(tag, SourceTag::REST)]);
+        // A correction gives the phase another label, so the song goes on without its cue stack.
+        let correction = Command::CorrectPhase {
+            change: PhaseChange::Put {
+                at: 0,
+                label: PhaseLabel::Intro,
+            },
+        };
+        let (ends, parts) = play.map_or((correction, parts), |play| {
+            (Command::StopLook { play }, vec![])
+        });
+        let sent = sender.sent();
+        sender.send(ends).unwrap();
+        let (red, taken) = wake(&sender, sent);
+        assert_eq!((red, took(&taken)), (0, parts));
+        assert_eq!(plays(&taken), [(sound, false)]);
+        assert_eq!(red_went(&taken), [(tag, SourceTag::REST)]);
+        if in_song {
+            assert_eq!(changed(&taken), [song], "what the correction changes");
         }
     }
     assert_ne!(entries[0], entries[1], "a source of its own in the song");

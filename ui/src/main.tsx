@@ -20,6 +20,7 @@ import { ShowFileControls } from "./ShowFileControls";
 import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
 import { Timeline } from "./Timeline";
+import { createTransport } from "./transport";
 import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
@@ -28,6 +29,7 @@ import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/in
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
 import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble } from "./picture";
 import "./style.css";
+import "./timeline.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
 
@@ -243,6 +245,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
   /** Undo (A 91, A 92). It turns Learn off, because the control that Learn waits for can be another one after it. */
   const undo = createUndo({ engine, shown, restore: (before) => show(before.name, before), done: () => learn.on() && tool[1](undefined) });
+  const transport = createTransport(engine);
   /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
   const arrangement = createArrangement({
     engine,
@@ -400,13 +403,13 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Why engine={engine} channel={channel[0]()} />
           </Pane>
           <Pane view="Song list">
-            <SongList engine={engine} shows={() => shows("Song list")} />
+            <SongList engine={engine} transport={transport} shows={() => shows("Song list")} />
           </Pane>
           <Pane view="Phases">
             <PhaseTable engine={engine} mode={tool} shows={() => shows("Phases")} />
           </Pane>
           <Pane view="Timeline">
-            <Timeline engine={engine} />
+            <Timeline engine={engine} transport={transport} arranging={arranging()} />
           </Pane>
           <Pane view="Engine">
             <EngineView engine={engine} shows={() => shows("Engine")} lights={lights} />

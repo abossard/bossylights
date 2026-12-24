@@ -124,7 +124,7 @@
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by the number of its look, a later one above an earlier one. A look that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
-//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `stacks` and `grid` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has what the operator corrected in the phases of the song (PHASE-EDIT), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `stacks`, `grid` and `corrections` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -166,7 +166,7 @@ use engine_core::{
     StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::Mode;
-use looks::{Looks, PhaseStacks, SongCue, SongShow, SongStacks, Unrestored};
+use looks::{Correction, Looks, PhaseStacks, SongCue, SongShow, SongStacks, Unrestored};
 use rig::{Limit, Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -1290,6 +1290,30 @@ struct SongShowRow<'a> {
     stacks: Vec<SongStacksRow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     grid: Option<SelectedGrid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    corrections: Vec<CorrectionRow>,
+}
+
+/// A correction of the phases of a song, as the shared file `song-corrections/1` has it: its time
+/// in ms and its label.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorrectionRow {
+    start: u32,
+    end: u32,
+    label: PhaseLabel,
+}
+
+impl From<Correction> for CorrectionRow {
+    fn from(Correction { start, end, label }: Correction) -> Self {
+        Self { start, end, label }
+    }
+}
+
+impl From<CorrectionRow> for Correction {
+    fn from(CorrectionRow { start, end, label }: CorrectionRow) -> Self {
+        Self { start, end, label }
+    }
 }
 
 /// A cue of the show of a song as the file has it: its song time in ms and the cue.
@@ -1305,6 +1329,7 @@ impl<'a> SongShowRow<'a> {
             song: hex(song),
             stacks: show.stacks.iter().map(SongStacksRow::from).collect(),
             grid: show.grid,
+            corrections: show.corrections.iter().copied().map(Into::into).collect(),
             cues: (show.cues.iter())
                 .map(|each| SongCueRow {
                     time: each.time,
@@ -1326,6 +1351,8 @@ struct SongShowIn {
     stacks: Vec<SongStacksRow>,
     #[serde(default)]
     grid: Option<SelectedGrid>,
+    #[serde(default)]
+    corrections: Vec<CorrectionRow>,
 }
 
 /// A cue of the show of a song as a file holds it.
@@ -1349,6 +1376,7 @@ impl SongShowIn {
             cues,
             stacks: self.stacks.into_iter().map(SongStacksRow::stacks).collect(),
             grid: self.grid,
+            corrections: self.corrections.into_iter().map(Into::into).collect(),
         };
         (self.song, show)
     }

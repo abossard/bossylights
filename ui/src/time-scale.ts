@@ -72,6 +72,12 @@ export function boxOf(scale: Scale, start: number, end: number): { left: number;
   return { left, width: Math.max(1, Math.min(scale.width, xOf(scale, end)) - left) };
 }
 
+/** The whole number of bars nearest to `dx` px. */
+export const barsIn = (scale: Scale, bars: Bars, dx: number): number => Math.round(((dx / scale.width) * sizeOf(scale)) / bars.every);
+
+/** The bar that starts nearest to `ms`, counted from 0: the later one when `ms` is between two, as the engine takes it. */
+export const barAt = (bars: Bars, ms: number): number => Math.max(0, Math.round((ms - bars.first) / bars.every));
+
 /** The bars that start in the span: each bar, or each 2nd, 4th and so on, so that 2 of them are `least` px apart or more. `bar` counts from 1. */
 export function barsOf(scale: Scale, bars: Bars, least: number): { bar: number; ms: number; end: number }[] {
   if (scale.width === 0 || bars.every <= 0) return [];

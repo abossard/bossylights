@@ -90,7 +90,7 @@ pub struct Sender {
     perform: bool,
     /// The song whose show Play plays, `None` while no song is open. The show file does not keep
     /// it.
-    song: Option<OpenSong>,
+    song: Option<Arc<OpenSong>>,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -276,8 +276,8 @@ pub struct Base {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     locked: bool,
-    /// The audio hash of the open song: This song is for it.
-    song: Option<[u8; 32]>,
+    /// The open song: This song and the corrections of the phases are for it.
+    song: Option<Arc<OpenSong>>,
     /// The step that Undo takes back.
     step: Option<Arc<Step>>,
 }
@@ -1163,8 +1163,15 @@ impl Base {
             .into(),
             LookCommand::Phase(edit) => self
                 .looks
-                .with_phase_edit(self.song.as_ref(), edit, &self.patch)?
+                .with_phase_edit(self.song.as_ref().map(|song| &song.hash), edit, &self.patch)?
                 .into(),
+            LookCommand::CorrectPhase(change) => {
+                let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+                let data = song.phases.as_ref().ok_or(Refusal::NotACommand)?;
+                self.looks
+                    .with_phase_change(&song.hash, data, change)?
+                    .into()
+            }
             LookCommand::SetTimeUnit { look, unit } => {
                 self.looks.with_time_unit(look, unit, &self.patch)?.into()
             }
@@ -1739,7 +1746,7 @@ impl Sender {
             patch: Arc::clone(&self.patch),
             looks: Arc::clone(&self.looks),
             locked: self.locked,
-            song: self.song.as_ref().map(|song| song.hash),
+            song: self.song.clone(),
             step: self.steps.last().cloned(),
         }
     }
@@ -2128,7 +2135,7 @@ impl Sender {
             .filter(|live| {
                 !goes(live)
                     && live
-                        .versions_after(looks.as_ref(), self.song.as_ref(), keeps)
+                        .versions_after(looks.as_ref(), self.song.as_deref(), keeps)
                         .any(wrong)
             })
             .find_map(|live| live.source.look())
@@ -2484,7 +2491,7 @@ impl Sender {
         if self.has_song_show() {
             return self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing);
         }
-        self.start_song_show(Source::Song.plan(&self.looks, self.song.as_ref())?)
+        self.start_song_show(Source::Song.plan(&self.looks, self.song.as_deref())?)
     }
 
     /// Whether the show of the open song plays, or starts with the first run of the Playhead.
@@ -2586,7 +2593,7 @@ impl Sender {
         require_tick(&self.shared.life)?;
         let before = std::mem::replace(&mut self.perform, on);
         let changed = if on && !self.has_song_show() {
-            (Source::Song.plan(&self.looks, self.song.as_ref()))
+            (Source::Song.plan(&self.looks, self.song.as_deref()))
                 .and_then(|plan| self.start_song_show(plan))
         } else {
             self.push(
@@ -2633,7 +2640,7 @@ impl Sender {
         for play in shows {
             self.released(play);
         }
-        self.song = Some(song);
+        self.song = Some(Arc::new(song));
         starts.map_or(Ok(()), |plan| self.start_song_show(plan))
     }
 
@@ -2673,16 +2680,15 @@ impl Sender {
     pub fn set_phases(&mut self, phases: Option<PhaseMap>) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
-        let Some(song) = &mut self.song else {
+        let Some(before) = self.song.clone() else {
             return Ok(());
         };
-        let before = std::mem::replace(&mut song.phases, phases);
+        let hash = before.hash;
+        self.song = Some(Arc::new(OpenSong { hash, phases }));
         let looks = self.looks();
         let published = self.publish(Vec::new(), Some(&looks), None, &[], None);
-        if published.is_err()
-            && let Some(song) = &mut self.song
-        {
-            song.phases = before;
+        if published.is_err() {
+            self.song = Some(before);
         }
         published.map(drop)
     }
@@ -3193,7 +3199,7 @@ impl Sender {
         let mut playing = self.playing_work();
         if let Some(looks) = looks {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(looks, self.song.as_ref(), moved) {
+                if let Some(plan) = live.new_plan(looks, self.song.as_deref(), moved) {
                     playing =
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {

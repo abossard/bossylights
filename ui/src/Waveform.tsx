@@ -1,14 +1,13 @@
-import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js";
-import type { Engine } from "./engine";
+import { createEffect, createSignal, For, onCleanup, type Resource, Show } from "solid-js";
 import type { Waveform as Wave } from "./engine-api";
-import { type Load, loadPart, type Song } from "./picture";
+import { type Load, loadPart } from "./picture";
 import { barsOfGrid, type BeatGrid } from "./song-time";
 import { barsOf, type Scale, timeAt, xOf } from "./time-scale";
 
 /** The stems of a song, in the order of the levels of a bar: from the middle of the waveform to its edge. */
-const STEMS = ["Kick", "Bass", "Instruments", "Vocal", "Hihat"] as const;
+export const STEMS = ["Kick", "Bass", "Instruments", "Vocal", "Hihat"] as const;
 /** The colour of a stem (`kit.css`). */
-const colourOf = (stem: (typeof STEMS)[number]) => `--stem-${stem.toLowerCase()}`;
+export const colourOf = (stem: (typeof STEMS)[number]) => `--stem-${stem.toLowerCase()}`;
 /** The least room of a bar line and of a beat line, in px. */
 const BAR_ROOM = 4;
 const BEAT_ROOM = 8;
@@ -39,23 +38,28 @@ function columnsOf(wave: Wave, scale: Scale, count: number): (Column | undefined
   });
 }
 
+/** What a drawing of the Timeline gets: its canvas in the pixels of the screen, and the time scale on it. */
+export interface Sheet {
+  context: CanvasRenderingContext2D;
+  scale: Scale;
+  width: number;
+  height: number;
+  ratio: number;
+  /** The x of the time `ms` on the canvas, as a whole pixel. */
+  x: (ms: number) => number;
+  /** Fills with the colour of this token of the desk from now on. */
+  paint: (token: string) => void;
+}
+
 /**
- * The span of `scale` on the canvas, one column for each pixel of the screen. The bar lines and the beat lines are under the waveform. A column goes up and down from the
+ * One column for each pixel of the screen. The bar lines and the beat lines are under the waveform. A column goes up and down from the
  * middle. It has one band for each stem, the kick inside, each as thick as its part of the sum of the levels. A column with no level has the grey of the desk.
  */
-function draw(canvas: HTMLCanvasElement, wave: Wave, scale: Scale, grid: BeatGrid | undefined) {
-  const ratio = window.devicePixelRatio;
-  const width = Math.round(scale.width * ratio);
-  const height = Math.round(canvas.clientHeight * ratio);
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d")!;
-  const style = getComputedStyle(canvas);
-  const paint = (colour: string) => (context.fillStyle = style.getPropertyValue(colour));
+const waveDrawing = (wave: Wave, grid: BeatGrid | undefined) => ({ context, scale, width, height, ratio, x: at, paint }: Sheet) => {
   if (grid) {
     const lines = (every: { first: number; every: number }, room: number, colour: string) => {
       paint(colour);
-      for (const { ms } of barsOf(scale, every, room)) context.fillRect(Math.round(xOf(scale, ms) * ratio), 0, Math.max(1, Math.round(ratio)), height);
+      for (const { ms } of barsOf(scale, every, room)) context.fillRect(at(ms), 0, Math.max(1, Math.round(ratio)), height);
     };
     if (xOf(scale, scale.from + grid.period_ms) >= BEAT_ROOM) lines({ first: grid.bar_1_ms, every: grid.period_ms }, BEAT_ROOM, "--edge");
     lines(barsOfGrid(grid), BAR_ROOM, "--paper");
@@ -84,7 +88,7 @@ function draw(canvas: HTMLCanvasElement, wave: Wave, scale: Scale, grid: BeatGri
     paint(colourOf(STEMS[stem]));
     context.fill(bands[stem]);
   }
-}
+};
 
 /** The Load of the drawing of the waveform: how many times this page drew it, and the times of the last 1000 draws. */
 export function drawingLoad() {
@@ -124,37 +128,28 @@ export function Stems() {
 }
 
 interface Props {
-  engine: Engine;
-  hash: string;
-  data: Song["data"];
+  /** The waveform of the open song. `undefined` when the song has none. */
+  wave: Resource<Wave | undefined>;
   grid: BeatGrid | undefined;
   scale: Scale;
   /** Gets the time in ms of each draw. */
   onDrawn: (ms: number) => void;
 }
 
-/**
- * The waveform of the open song in the colours of its stems, on the span of `scale`, or "No waveform". The desk reads it when the song opens, and again when the data of the
- * song changes. It is large, so no picture has it.
- */
+/** The waveform of the open song in the colours of its stems, on the span of `scale`, or "No waveform". */
 export function Waveform(props: Props) {
-  const [wave] = createResource(
-    // After a lost connection the desk reads it again, because the read can fail with the connection.
-    () => props.engine.ready() && props.data,
-    () => props.engine.waveform(props.hash).catch(() => undefined),
-  );
-  const read = () => wave.state === "ready" || wave.state === "refreshing";
+  const read = () => props.wave.state === "ready" || props.wave.state === "refreshing";
   return (
     <Show when={read()}>
-      <Show when={wave.latest} fallback={<small class="label">No waveform</small>}>
-        {(found) => <Drawing wave={found()} scale={props.scale} grid={props.grid} onDrawn={props.onDrawn} />}
+      <Show when={props.wave.latest} fallback={<small class="label">No waveform</small>}>
+        {(found) => <Drawing name="Waveform" scale={props.scale} draw={waveDrawing(found(), props.grid)} onDrawn={props.onDrawn} />}
       </Show>
     </Show>
   );
 }
 
-/** The one canvas of the waveform. It draws one time in the next animation frame after a change, and not while the view does not show. */
-function Drawing(props: { wave: Wave } & Pick<Props, "scale" | "grid" | "onDrawn">) {
+/** One canvas of the Timeline with the name `name`. It draws one time in the next animation frame after a change, and not while the view does not show. */
+export function Drawing(props: { name: string; draw: (sheet: Sheet) => void } & Pick<Props, "scale" | "onDrawn">) {
   let canvas!: HTMLCanvasElement;
   const [height, setHeight] = createSignal(0);
   function measure(element: HTMLCanvasElement) {
@@ -163,15 +158,25 @@ function Drawing(props: { wave: Wave } & Pick<Props, "scale" | "grid" | "onDrawn
     observer.observe(element);
     onCleanup(() => observer.disconnect());
   }
+  /** The empty canvas in the size that it shows. */
+  function sheetOf(scale: Scale): Sheet {
+    const ratio = window.devicePixelRatio;
+    const width = Math.round(scale.width * ratio);
+    canvas.width = width;
+    canvas.height = Math.round(canvas.clientHeight * ratio);
+    const context = canvas.getContext("2d")!;
+    const style = getComputedStyle(canvas);
+    return { context, scale, width, ratio, height: canvas.height, x: (ms) => Math.round(xOf(scale, ms) * ratio), paint: (token) => (context.fillStyle = style.getPropertyValue(token)) };
+  }
   createEffect(() => {
-    const { wave, scale, grid } = props;
+    const { draw, scale } = props;
     if (scale.width === 0 || height() === 0) return;
     const frame = requestAnimationFrame(() => {
       const begun = performance.now();
-      draw(canvas, wave, scale, grid);
+      draw(sheetOf(scale));
       props.onDrawn(performance.now() - begun);
     });
     onCleanup(() => cancelAnimationFrame(frame));
   });
-  return <canvas ref={measure} role="img" aria-label="Waveform" />;
+  return <canvas ref={measure} role="img" aria-label={props.name} />;
 }

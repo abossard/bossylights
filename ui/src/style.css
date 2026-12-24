@@ -932,7 +932,7 @@ main[data-edge="danger"]::after {
 }
 
 .phase-strip[data-word]::after,
-.phase-strip span::after {
+:is(.phase-strip, .timeline-source) span::after {
   content: attr(data-word);
 }
 
@@ -944,7 +944,7 @@ main[data-edge="danger"]::after {
 }
 
 /* No padding, gap or border: each one makes a short phase wider than its time. */
-.phase-strip span {
+:is(.phase-strip, .timeline-source) span {
   --shade: 18%;
   min-width: 0;
   overflow: hidden;
@@ -954,16 +954,16 @@ main[data-edge="danger"]::after {
   box-shadow: inset -1px 0 var(--bg);
 }
 
-:is(.phase-strip span, .timeline-block)[data-word="Buildup"] {
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Buildup"] {
   --shade: 62%;
   color: #2b2824;
 }
 
-:is(.phase-strip span, .timeline-block)[data-word="Breakdown"] {
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Breakdown"] {
   --shade: 30%;
 }
 
-:is(.phase-strip span, .timeline-block)[data-word="Drop"] {
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Drop"] {
   --shade: 100%;
   color: #2b2824;
 }
@@ -973,7 +973,6 @@ main[data-edge="danger"]::after {
   --names: 96px;
   display: flex;
   flex-direction: column;
-  gap: var(--rule);
   padding: 0 var(--sp-2);
   text-align: start;
 }
@@ -1001,11 +1000,6 @@ main[data-edge="danger"]::after {
 /* The legend of the stems takes the place of the names of the rows Time and Bar and Waveform: so the Timeline fits in 3 rows of a layout. */
 .timeline-name:has(.timeline-stems) {
   grid-area: 2 / 1 / 4 / 2;
-}
-
-.timeline-name .k-btn {
-  width: 100%;
-  padding-inline: var(--sp-1);
 }
 
 .timeline-lane {
@@ -1135,7 +1129,7 @@ main[data-edge="danger"]::after {
   align-content: flex-start;
   align-items: baseline;
   gap: 0 var(--sp-3);
-  height: 2lh;
+  height: calc(1lh + var(--rule));
   overflow-y: auto;
 }
 

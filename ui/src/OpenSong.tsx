@@ -1,22 +1,12 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Reply } from "./engine-api";
 import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
 import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { NO_SONG, PhaseList } from "./Phases";
 import { barBeat, barsOfGrid, gridOf, songLength } from "./song-time";
 import { Sound } from "./Sound";
-
-/** The key line while PERFORM is on (SONG-PERFORM): why Play, Pause and Jump move nothing. */
-const PERFORM_ON = "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.";
-
-/** Why the engine did not take a press on Play, Pause or PERFORM, or a time for Jump: a text, or `undefined` when it did. */
-export function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
-  if (reply === "Accepted") return undefined;
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Perform") return PERFORM_ON;
-  return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
-}
+import { type Transport, transportError } from "./transport";
 
 /** Why a text is not a time for Jump, or `undefined` when it is `m:ss`: minutes, a colon, and seconds from 00 to 59. */
 const timeFault = (text: string): string | undefined => (/^\d{1,4}:[0-5]\d$/.test(text) ? undefined : "Type a time as m:ss, for example 1:30.");
@@ -73,7 +63,7 @@ function Readout(props: { label: string; text: string | undefined }) {
  * Automatic, and a press on Play, Pause or Jump moves nothing: the engine refuses it, and the reason shows. `say` shows the reason of a refusal.
  * While it is off, a press on Play that starts the Playhead also plays the sound of the song there, in the page that got the press (SONG-PLAY-AUDIO).
  */
-export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (reason: string) => void }) {
+export function OpenSong(props: { engine: Engine; transport: Transport; song: Song | undefined; say: (reason: string) => void }) {
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const playhead = createMemo(() => props.engine.picture()?.open_song.playhead ?? 0);
   /** The Bar . Beat of the open song at the Playhead, or `undefined` while the song has no beat grid. */
@@ -99,14 +89,6 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
   const perform = () => props.engine.picture()?.open_song.perform ?? false;
   /** The deck of VirtualDJ that the Playhead follows. */
   const follows = () => props.engine.picture()?.open_song.follows ?? null;
-  /** Whether a press on Play in this page started the Playhead. Only then this page sounds, so 2 pages do not play the song twice. */
-  const [played, setPlayed] = createSignal(false);
-  /** Whether Play runs the Playhead, and not a deck of VirtualDJ. */
-  const playRuns = createMemo(() => runs() && !perform());
-  createEffect(() => {
-    if (!playRuns()) setPlayed(false);
-  });
-  const sounds = () => played() && playRuns() && props.engine.ready();
   /** The address of the file of the open song. */
   const address = () => (props.song === undefined ? undefined : props.engine.sound(props.song.hash));
   /** The Load line that the engine reports, or `undefined` until a part has run. */
@@ -114,13 +96,7 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
     const report = props.engine.picture()?.load;
     return report === undefined ? undefined : loadLine(report);
   };
-  async function transport(name: "Play" | "Pause") {
-    const ran = playRuns();
-    const reply = await (name === "Play" ? props.engine.playSong() : props.engine.pauseSong());
-    props.say(transportError(reply, name) ?? "");
-    // Play while the Playhead runs starts nothing: the page that sounds stays the one that sounds.
-    if (reply === "Accepted") setPlayed(name === "Play" && (played() || !ran));
-  }
+  const transport = async (name: "Play" | "Pause") => props.say((await props.transport.press(name)) ?? "");
   async function setPerform(on: boolean) {
     props.say(transportError(await props.engine.performSong(on), "PERFORM") ?? "");
   }
@@ -180,7 +156,7 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
           </>
         )}
       </Show>
-      <Sound address={address()} playhead={playhead()} plays={sounds()} />
+      <Sound address={address()} playhead={playhead()} plays={props.transport.sounds()} />
     </section>
   );
 }

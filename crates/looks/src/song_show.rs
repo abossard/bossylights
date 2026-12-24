@@ -2,7 +2,7 @@
 //! Only calculations.
 //!
 //! ```text
-//! the phases of the song + the show file + This song --> runs --> parts, from the lowest to the highest
+//! the corrected phases of the song + the show file + This song --> runs --> parts, from the lowest to the highest
 //!                                                        the Playhead --> the parts that sound, each at its own time
 //! ```
 //!
@@ -18,13 +18,13 @@
 //! after a jump and after a run.
 
 use crate::compile::Plan;
+use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
 use crate::{Looks, Patch, SongCue};
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::size_of_val;
-use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     BEATS_PER_BAR, PhaseCell, PhaseEdit, PhaseLabel, Progress, Refusal, SelectedGrid, Since,
@@ -58,16 +58,8 @@ pub struct SongShow {
     pub stacks: BTreeMap<SongScope, SongStacks>,
     /// The beat grid that the operator selected, `None` while the desk selects it.
     pub grid: Option<SelectedGrid>,
-}
-
-/// The phases of a song in the order of the song.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PhaseMap {
-    /// The label and the time of each phase. Bars between 2 phases can have no phase: there no cue
-    /// stack runs through a phase.
-    pub phases: Vec<(PhaseLabel, Range<Duration>)>,
-    /// How long a beat of the song lasts.
-    pub beat: Duration,
+    /// What the operator corrected in the phases of its data (PHASE-EDIT).
+    pub corrections: Vec<Correction>,
 }
 
 /// What sounds of a plan at one moment ([`Plan::sounding`]).
@@ -166,23 +158,21 @@ struct Phase {
     end: Duration,
 }
 
-impl PhaseMap {
-    fn each(&self) -> Vec<Phase> {
-        let mut counts: BTreeMap<PhaseLabel, u16> = BTreeMap::new();
-        self.phases
-            .iter()
-            .map(|(label, time)| {
-                let count = counts.entry(*label).or_default();
-                *count = count.saturating_add(1);
-                Phase {
-                    label: *label,
-                    number: *count,
-                    start: time.start,
-                    end: time.end,
-                }
-            })
-            .collect()
-    }
+/// `phases`, each with its number.
+fn numbered(phases: Vec<CorrectedPhase>) -> Vec<Phase> {
+    let mut counts: BTreeMap<PhaseLabel, u16> = BTreeMap::new();
+    (phases.into_iter())
+        .map(|CorrectedPhase { label, time, .. }| {
+            let count = counts.entry(label).or_default();
+            *count = count.saturating_add(1);
+            Phase {
+                label,
+                number: *count,
+                start: time.start,
+                end: time.end,
+            }
+        })
+        .collect()
 }
 
 /// The level of the cue stacks that This song has for `scope`.
@@ -363,7 +353,7 @@ impl Show {
 
 impl Looks {
     /// These looks with the change `edit` of the cue stacks of the phases. A change of This song
-    /// is for the song with the audio hash `song`. A record with nothing in it goes.
+    /// is for the song with the audio hash `song`.
     pub fn with_phase_edit(
         &self,
         song: Option<&[u8; 32]>,
@@ -405,29 +395,37 @@ impl Looks {
             | PhaseEdit::NoHit { of, .. }
             | PhaseEdit::Instead { of, .. } => {
                 let song = *song.ok_or(Refusal::NotACommand)?;
-                let show = Arc::make_mut(next.song_shows.entry(song).or_default());
-                show.stacks.entry(of).or_default().change(edit);
-                show.stacks
-                    .retain(|_, stacks| *stacks != SongStacks::default());
-                if *show == SongShow::default() {
-                    next.song_shows.remove(&song);
-                }
+                next.change_song(song, |show| {
+                    show.stacks.entry(of).or_default().change(edit);
+                    show.stacks
+                        .retain(|_, stacks| *stacks != SongStacks::default());
+                });
             }
         }
         next.recompile_hits(patch)?;
         Ok(next)
     }
 
-    /// The plan of the show of the song with the audio hash `song`, whose phases are `phases`:
-    /// `None` while no data gives them, and then the song has only its cues. A play of the plan
-    /// samples at the Playhead.
-    pub fn song_show(&self, song: &[u8; 32], phases: Option<&PhaseMap>) -> Arc<Plan> {
+    /// Changes what the show has for the song with the audio hash `song`. A record with nothing in
+    /// it goes.
+    pub(crate) fn change_song(&mut self, song: [u8; 32], change: impl FnOnce(&mut SongShow)) {
+        let show = Arc::make_mut(self.song_shows.entry(song).or_default());
+        change(show);
+        if *show == SongShow::default() {
+            self.song_shows.remove(&song);
+        }
+    }
+
+    /// The plan of the show of the song with the audio hash `song`, whose data gives the phases
+    /// `data`: the corrections of the operator lie on them. With `None` the song has only its cues.
+    /// A play of the plan samples at the Playhead.
+    pub fn song_show(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Arc<Plan> {
         let lists = Lists {
             show_file: &self.phases,
             this_song: self.song_shows.get(song).map(|show| &show.stacks),
         };
-        let each = phases.map(PhaseMap::each).unwrap_or_default();
-        let beat = phases.map_or(Duration::from_secs(1), |phases| phases.beat);
+        let each = data.map_or_else(Vec::new, |data| numbered(self.phases_of(song, data)));
+        let beat = data.map_or(Duration::from_secs(1), |data| data.beat);
         let stacks = SongLevel::ALL.into_iter().flat_map(|level| {
             (0..)
                 .zip(lists.runs(level, &each))

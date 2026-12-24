@@ -17,6 +17,7 @@ extern crate alloc;
 mod compile;
 mod pages;
 mod pattern;
+mod phase_map;
 mod song_show;
 mod timed;
 
@@ -37,7 +38,8 @@ use rig::Patch;
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 use pages::Pages;
-pub use song_show::{PhaseMap, PhaseStacks, SongShow, SongStacks, Sounding};
+pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
+pub use song_show::{PhaseStacks, SongShow, SongStacks, Sounding};
 
 /// Why the saved looks of a show file are not restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

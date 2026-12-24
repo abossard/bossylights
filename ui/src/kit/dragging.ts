@@ -8,6 +8,8 @@ export const DRAG_STARTS_AT = 8;
 type DragState = keyof typeof drag.states;
 
 export interface DragEnds {
+  /** It went down: `onPress`, `onDrop` or `onCancel` comes when this ends. */
+  onHold?: () => void;
   /** It came up before it moved 8 px: a press. */
   onPress?: () => void;
   /** It moves. `dx`, `dy`: how far from where it went down, in px. */
@@ -63,6 +65,7 @@ export function dragHandlers(ends: () => DragEnds) {
       dx = 0;
       dy = 0;
       send("down");
+      ends().onHold?.();
     },
     onPointerMove: (e: PointerEvent) => {
       if (state === "idle") return;

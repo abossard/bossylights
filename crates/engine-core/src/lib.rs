@@ -79,7 +79,7 @@ pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
 pub use model_mix::{GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
-pub use model_song_show::{PhaseCell, PhaseEdit, PhaseLabel, SelectedGrid, SongScope};
+pub use model_song_show::{PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongScope};
 pub use model_text::Text;
 pub use output::{
     Counters, OFF_BEAT, Output, ROUTE_MOST, RouteFault, Run, RunNumbers, SPANS_MOST, Span, bounds,
@@ -1002,6 +1002,13 @@ pub enum Command {
         of: SongScope,
         on: bool,
     },
+    /// Correct the phases of the open song (PHASE-EDIT): its show follows at once. Refused with
+    /// `NotACommand` while no song with phases is open, and when no phase or border is where the
+    /// change says.
+    CorrectPhase {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        change: PhaseChange,
+    },
     /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
@@ -1255,6 +1262,7 @@ impl Command {
             | Self::RemovePhaseStack { .. }
             | Self::SetNoHit { .. }
             | Self::SetInstead { .. }
+            | Self::CorrectPhase { .. }
             | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)

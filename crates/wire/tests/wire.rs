@@ -160,6 +160,7 @@ fn typescript_types_match_the_rust_types() {
             Unopened::decl(&config),
             Waveform::decl(&config),
             BarStems::decl(&config),
+            SongDetail::decl(&config),
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),

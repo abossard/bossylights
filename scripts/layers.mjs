@@ -61,6 +61,9 @@ export const UI_FILES = {
   "ShowFileControls.tsx": "view",
   "SongList.tsx": "view",
   "Timeline.tsx": "view", // the open song on one time scale (TIMELINE-VIEW)
+  "TimelineRow.tsx": "view", // one row of the Timeline: its name and its place on the time scale
+  "PhaseDetail.tsx": "view", // the rows of the Timeline with what each source says about the song (PHASE-EDIT)
+  "PhaseEdit.tsx": "view", // the borders of the phases and the tool line of the Timeline: they correct the phases (PHASE-EDIT)
   "SongCues.tsx": "view", // the cues of a song on the Timeline
   "Waveform.tsx": "view", // the waveform of the open song on the Timeline, in the colours of its stems
   "Decks.tsx": "view", // the decks of VirtualDJ in the Song list (VDJ-DECKS)
@@ -68,6 +71,7 @@ export const UI_FILES = {
   "OpenSong.tsx": "view",
   "Phases.tsx": "view",
   "Sound.tsx": "view",
+  "transport.ts": "view", // Play and Pause of this page, and whether it has the sound
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "Patch.tsx": "view",
   "Programmer.tsx": "view",

@@ -200,6 +200,8 @@ pub enum LookCommand {
     },
     /// One change of the cue stacks of the phases (SONG-SHOW).
     Phase(crate::PhaseEdit),
+    /// One correction of the phases of the open song (PHASE-EDIT).
+    CorrectPhase(crate::PhaseChange),
     SetStackColour {
         look: u16,
         colour: Option<crate::Rgb>,

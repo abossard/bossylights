@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import { Field, Item, offWith, type StatusProps } from "./kit/index";
 import { neighbour } from "./kit/common";
 import { ENGINE_GONE } from "./kit/situations";
-import type { Song } from "./picture";
+import { correctedSong, type Song } from "./picture";
 import { PhaseStrip } from "./Phases";
 import { openError } from "./SongList";
 import { gridOf } from "./song-time";
@@ -81,6 +81,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   // Memos, because each engine frame gives a new picture: with no other change, the rows and the place of the list stay.
   const songs = createMemo(() => props.engine.picture()?.songs ?? []);
+  const corrected = createMemo(() => props.engine.picture()?.song_phases);
   const words = () => text().toLowerCase().split(/\s+/).filter(Boolean);
   /** The places of the songs that have each word, in the order of the Song list. No word gives no song. */
   const found = createMemo(() => (words().length === 0 ? [] : songs().flatMap((song, place) => (titleHas(song.title, words()) ? [place] : []))));
@@ -136,7 +137,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
             {(place) => (
               <li>
                 <Item kind="row" title={songs()[place]?.title ?? ""} standing={place === selected() ? "picked" : "plain"} marks={songs()[place] && marksOf(songs()[place])} {...offWith(off())} onPress={() => void open(place)} />
-                <Show when={songs()[place]}>{(song) => <PhaseStrip data={song().data} />}</Show>
+                <Show when={songs()[place]}>{(song) => <PhaseStrip data={correctedSong(corrected(), song()).data} />}</Show>
               </li>
             )}
           </For>

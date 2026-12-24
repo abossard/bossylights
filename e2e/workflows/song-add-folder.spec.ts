@@ -12,8 +12,8 @@ import { timeOf } from "../checks";
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showLayout, tempoControlsOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterPicture, settled } from "../settled";
+import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterPicture, afterRequests, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -1203,16 +1203,19 @@ function writeNew(path: string, text: string) {
 /** The phases of an analysis, in the order of the song: the label, the bar where it starts, counted from 0, the confidence, and the first bar after it. With no such bar a phase ends where the next one starts. */
 type Sections = [label: string, start_bar: number, confidence: number, end_bar?: number][];
 
-/** An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end. */
-function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]]) {
+/**
+ * An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end.
+ * `events` has each event with the bar at whose start it is, counted from 0. `energy` has the energy of the first bars: each other bar has 0.5.
+ */
+function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]], events: [kind: string, bar: number][] = [], energy: number[] = []) {
   const bars = Math.floor((length - 1) / 2);
   const section = (label: string, start_bar: number, end_bar: number, confidence: number) => ({ label, start_bar, end_bar, start: 1.012 + 2 * start_bar, end: 1.012 + 2 * end_bar, confidence });
   return JSON.stringify({
     schema,
     grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
     sections: sections.map(([label, start_bar, confidence, end_bar], at) => section(label, start_bar, end_bar ?? sections[at + 1]?.[1] ?? bars, confidence)),
-    events: [],
-    bars: { energy: Array.from({ length: bars }, () => 0.5) },
+    events: events.map(([kind, bar]) => ({ kind, bar, time: 1.012 + 2 * bar })),
+    bars: { energy: Array.from({ length: bars }, (_, bar) => energy[bar] ?? 0.5) },
   });
 }
 
@@ -1317,7 +1320,7 @@ async function soundHolds(page: Page, engine: string, where: string) {
 
 const timelineOf = (page: Page) => page.getByRole("region", { name: "Timeline", exact: true });
 /** A row of the Timeline: a group with the name of the row. */
-const rowOf = (page: Page, name: "Whole song" | "Time and Bar" | "Waveform" | "Phases" | "Cues") => timelineOf(page).getByRole("group", { name, exact: true });
+const rowOf = (page: Page, name: "Whole song" | "Time and Bar" | "Waveform" | "Phases" | "Cues" | "Analysis" | "Musicky" | "Events" | "Energy" | "Stems") => timelineOf(page).getByRole("group", { name, exact: true });
 /** A phase or a cue on its row: a button that starts with its name. */
 const blockOf = (row: Locator, name: string) => row.getByRole("button", { name: new RegExp(`^${name}\\b`) });
 const boxOf = async (part: Locator) => (await part.boundingBox())!;
@@ -1437,10 +1440,10 @@ async function waveAt(page: Page, legend: [Stem, Rgb][], xOf: (ms: number) => nu
 /** The right part of the bar of 2 s that starts at `start`, with no line of its start. */
 const waveOfBar = (page: Page, legend: [Stem, Rgb][], xOf: (ms: number) => number, start: number) => waveAt(page, legend, xOf, start + 1200, start + 1900);
 
-/** The x on the page of each song time, from the block of the Drop: it goes from 3 s to 5 s. */
-const scaleOf = async (drop: Locator) => {
+/** The x on the page of each song time, from the block or the strip of the Drop: it starts at 3 s and is `long` ms long. */
+const scaleOf = async (drop: Locator, long = 2000) => {
   const { x, width } = await boxOf(drop);
-  return (ms: number) => x + ((ms - 3000) / 2000) * width;
+  return (ms: number) => x + ((ms - 3000) / long) * width;
 };
 
 /** The waveform of Purple Hat: bar 1 has only a kick, bar 2 has no value, and bar 3 has only a vocal. */
@@ -1449,6 +1452,30 @@ async function checkStems(page: Page, legend: [Stem, Rgb][], drop: Locator, wher
   for (const [start, stems] of [[1000, ["Kick"]], [3000, []], [5000, ["Vocal"]]] as const) {
     expect(await waveOfBar(page, legend, xOf, start), `the waveform in the bar at ${start} ms ${where}`).toEqual({ stems, drawn: true });
   }
+}
+
+/**
+ * What a drawing of the Timeline shows in the right part of the bar of 2 s that starts at `start`, where `xOf` gives the x of a song time on the page: for each stem whose colour it has,
+ * the first and the last pixel row with that colour, and `height`, the most pixels of one column that differ from the pixel at its top, the ground.
+ */
+async function barIn(drawing: Locator, legend: [Stem, Rgb][], xOf: (ms: number) => number, start: number) {
+  const { x } = await boxOf(drawing);
+  const { width, height, at } = await pixelsOf(drawing);
+  const [first, last] = [Math.ceil(xOf(start + 1200) - x - 0.5), Math.floor(xOf(start + 1900) - x - 0.5)];
+  expect(first >= 0 && last < width && first <= last, `the bar at ${start} ms is in the drawing`).toBe(true);
+  const stems: Partial<Record<Stem, { top: number; bottom: number }>> = {};
+  let most = 0;
+  for (let column = first; column <= last; column++) {
+    let differ = 0;
+    for (let y = 0; y < height; y++) {
+      const rgb = at(column, y);
+      if (!sameColour(rgb, at(column, 0))) differ++;
+      const stem = legend.find(([, colour]) => sameColour(rgb, colour))?.[0];
+      if (stem) stems[stem] = { top: Math.min(y, stems[stem]?.top ?? y), bottom: Math.max(y, stems[stem]?.bottom ?? y) };
+    }
+    most = Math.max(most, differ);
+  }
+  return { stems, height: most };
 }
 
 /** The page draws the waveform in an animation frame: its time runs only when the test advances the clock. */
@@ -1644,6 +1671,25 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
     };
   };
   return { device, songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom };
+}
+
+/** The page gets no picture from `hold` to `free`, as on a slow connection. Then it gets one picture with all the changes. Each answer to a request of the page goes on. */
+async function slowPictures(page: Page, engine: string) {
+  let held = false;
+  let toDesk = (_text: string) => {};
+  await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
+    toDesk = (text) => desk.send(text);
+    desk.connectToServer().onMessage((message) => {
+      if (!held || !String(message).startsWith('{"Changed"')) desk.send(message);
+    });
+  });
+  return {
+    hold: () => { held = true; },
+    free: async () => {
+      held = false;
+      toDesk(JSON.stringify({ Picture: await query(engine) }));
+    },
+  };
 }
 
 /** The show of Purple Hat for SONG-FOLLOW: 100 cues of `CUE_SPAN` ms, the first at `FIRST_CUE` ms. Cue k sets the Mover to k %, so the output tells the cue. */
@@ -2099,6 +2145,296 @@ test.describe("the song data", () => {
       await outputIs({ ...REST, ...RED }, "after Cue stack 1 is removed");
     });
 
+    // PHASE-EDIT (owner, 2026-12-23): the operator corrects the phase map on the one Timeline, and the show of the song follows at once. A border is always on a bar, and each phase keeps 1 bar.
+    // The data of the song stays as it is: a correction wins in its range. The show file keeps the corrections.
+    test("@PHASE-EDIT @UNDO The operator drags the start of a Drop by 1 bar on the Timeline while the Playhead holds. The light follows with no other press, the hit starts at the new border, and one Undo gives the old light back. The tool line under the facts gives the selected phase another label, accepts it, deletes it and takes it back to the analysis, by button and by key, a label with no selected phase adds a phase at the Playhead, and P plays the selected phase from 1 bar before, with the sound in this page. A second engine plays the corrected phases of the show file", async ({ engine, openShow, show, page, clock, network, songData, frames }, testInfo) => {
+      test.slow();
+      expect(await send(engine, { CorrectPhase: { change: { Delete: { at: 1 } } } }), "with no open song there is no phase to correct").toEqual({ Refused: { reason: "NotACommand" } });
+      const pictures = await slowPictures(page, engine);
+      const { device, songs, purple, cola, outputIs, jumpGives, openHeld } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const timeline = timelineOf(page);
+      const row = rowOf(page, "Phases");
+      const drop = blockOf(row, "Drop").first();
+      const borders = row.getByRole("separator");
+      const border = row.getByRole("separator", { name: /^Border at the start of Drop 1\b/ });
+      const target = timeline.getByText("Bar 3", { exact: true });
+      const stripSays = (at: number, labels: string, where: string) => expect(stripOf(page, at), `the strip in the Song list ${where}`).toHaveAccessibleName(`Phases: ${labels}`);
+      const noCorrection = (where: string) => afterEngine(async () => (await query(engine)).song_phases, { message: `no song has a correction ${where}` }).toEqual([]);
+      const dropSays = async (facts: string[], where: string) => {
+        await expect(drop, `the first Drop is selected ${where}`).toHaveAttribute("aria-current", "true");
+        for (const text of facts) await expect(timeline.getByText(text, { exact: true }), `the Timeline shows ${text} ${where}`).toBeVisible();
+      };
+
+      await openHeld(cola);
+      await jumpGives(4, DROP_CUE_1, "in the first Drop");
+      // In the whole song each phase is some px wide: there a press selects it, and it has no border to drag. After a zoom each phase but the first has one.
+      await expect(blockOf(row, "Outro")).toBeVisible();
+      await expect(borders).toHaveCount(0);
+      const [left, time] = [(await boxOf(blockOf(row, "Intro"))).x, await middleOf(rowOf(page, "Time and Bar"))];
+      while ((await boxOf(drop)).width < 120) await zoomAt(page, left + 1, time);
+      await expect(borders).toHaveCount(PHASES.length - 1);
+      await checkLayout(page, "the Timeline with borders");
+      await drop.click();
+      const OLD = ["Time 0:03.00", "Bar . Beat 2.1", "Length 4.0 s, 2 bars", "Confidence 93 %"];
+      await dropSays(OLD, "before the drag");
+      const before = await boxOf(drop);
+      const bar = before.width / 2;
+
+      /** The operator holds the border at the start of the first Drop and moves it by `bars` bars. `held` looks at the Timeline before the operator lets go. */
+      const dragBorder = async (bars: number, held: () => Promise<void>) => {
+        const { x, y, width, height } = await boxOf(border);
+        const [from, middle] = [x + width / 2, y + height / 2];
+        await page.mouse.move(from, middle);
+        await page.mouse.down();
+        await page.mouse.move(from + bars * bar, middle, { steps: 4 });
+        await held();
+        await page.mouse.up();
+      };
+      // Escape gives the border back while the operator holds it, and a drag of less than half a bar moves it to no other bar. Both change nothing.
+      await dragBorder(3, async () => {
+        await expect(target, "the border goes to bar 3 and no more, because the Drop keeps 1 bar").toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(target).toHaveCount(0);
+      });
+      await noCorrection("after Escape");
+      await dragBorder(0.3, () => expect(target).toHaveCount(0));
+      await noCorrection("after a drag of less than half a bar");
+      expect(await boxOf(drop), "the first Drop stays in its place").toEqual(before);
+      await outputIs(DROP_CUE_1, "after the 2 drags that change nothing");
+
+      // The drag of the border by 1 bar: the place of the Playhead is now in the Intro. The output changes one time, with no other press.
+      const holds = await clock.now();
+      await clock.advance(2 * STEP);
+      await dragBorder(1, () => expect(target).toBeVisible());
+      await outputIs(REST, "after the drag");
+      await clock.now(); // Each frame is in the log.
+      expect(changesAfter(frames(), device.name, holds).map(({ lit }) => lit), "the output follows the drag in one step").toEqual([DROP_CUE_1, REST]);
+      expect(await playheadAt(engine), "the drag does not move the Playhead").toBe(4000);
+      await dropSays(["Time 0:05.00", "Bar . Beat 3.1", "Length 2.0 s, 1 bar", "Corrected in Bossylights"], "after the drag");
+      const after = await boxOf(drop);
+      near(after.x, before.x + bar, 1, "the first Drop starts 1 bar later");
+      near(after.x + after.width, before.x + before.width, 1, "the first Drop ends where it ended");
+      for (const [at, text] of ["Intro, bar 1, corrected in Bossylights", "Drop, bar 3, corrected in Bossylights", "Breakdown, bar 4, confidence 88 %"].entries()) await expect(phasesOf(page).nth(at), "Open song has the corrected phases").toHaveText(text);
+      await jumpGives(5, dimmed(DROP_CUE_1, 102), "at the new start of the Drop, where the hit starts");
+      await expect(openSongOf(page).getByRole("timer", { name: "Phase", exact: true })).toHaveText("Drop, 1 bar to its end");
+      await jumpGives(6, DROP_CUE_1, "in the Drop, after the pass of the hit");
+      await jumpGives(4, REST, "in the Intro, which is 1 bar longer");
+
+      // One Undo takes the full drag back.
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after one Undo");
+      await noCorrection("after one Undo");
+      await dropSays(OLD, "after one Undo");
+      expect(await boxOf(drop), "the first Drop has its old place").toEqual(before);
+
+      // Another client makes the first Drop a Breakdown, so the second Drop is now the first one. The phase at the selected place stays selected, and only the strip of this song changes.
+      const LABELS = "Intro, Drop, Breakdown, Drop, Outro";
+      await stripSays(cola, LABELS, "before the new label");
+      expect(await send(engine, { CorrectPhase: { change: { Put: { at: 1, label: "Breakdown" } } } })).toBe("Accepted");
+      await outputIs(REST, "in the new Breakdown");
+      await expect(blockOf(row, "Breakdown").first(), "the new Breakdown is selected").toHaveAttribute("aria-current", "true");
+      await expect(drop, "the Drop at another place is not selected").not.toHaveAttribute("aria-current", "true");
+      await stripSays(cola, "Intro, Breakdown, Breakdown, Drop, Outro", "after the new label");
+      await stripSays(purple, LABELS, "of another song");
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after Undo of the new label");
+      await dropSays(OLD, "after Undo of the new label");
+
+      // The tool line under the facts has a button for each action, with its key. A label goes to the start of the selected phase.
+      const toolOf = (label: string, key: string) => timeline.getByRole("button", { name: new RegExp(`^${label}\\b.*\\b${key}$`) });
+      const labelTools = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"].map((label, at) => toolOf(label, String(at + 1)));
+      const [accept, playBefore, backTo, deletePhase] = [["Accept", "Y"], ["Play from 1 bar before", "P"], ["Back to analysis", "B"], ["Delete phase", "Backspace"]].map(([label, key]) => toolOf(label, key));
+      const tools = [...labelTools, accept, playBefore, backTo, deletePhase];
+      const toolsSay = async (off: Locator[], where: string) => {
+        for (const tool of tools) {
+          await expect(tool, `the tool line has each button ${where}`).toBeVisible();
+          if (off.includes(tool)) await expect(tool, `the button is off ${where}`).toHaveAttribute("aria-disabled", "true");
+          else await expect(tool, `the button is on ${where}`).not.toHaveAttribute("aria-disabled", "true");
+        }
+      };
+      const fact = (text: string) => timeline.getByText(text, { exact: true });
+      const selectedIs = (block: Locator, where: string) => expect(block, `the phase is selected ${where}`).toHaveAttribute("aria-current", "true");
+      const [intro, breakdown] = ["Intro", "Breakdown"].map((label) => blockOf(row, label).first());
+
+      await toolsSay([backTo], "for a phase of the data");
+      await checkLayout(page, "the Timeline with a selected phase");
+      // A press on a border selects the phase under the pointer, also when the hand slips by 2 px. It moves no border and no Playhead.
+      const grip = await boxOf(border);
+      for (const [block, x, side] of [[intro, grip.x + 4, "left"], [drop, grip.x + grip.width - 4, "right"]] as const) {
+        await page.mouse.move(x, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(x - 2, grip.y + grip.height / 2);
+        await page.mouse.up();
+        await selectedIs(block, `after a press on the ${side} part of its border`);
+      }
+      await noCorrection("after 2 presses on a border");
+      expect(await playheadAt(engine), "a press on a border moves no Playhead").toBe(4000);
+      await page.keyboard.press("4");
+      await outputIs(REST, "after the key 4: the first Drop is a Breakdown");
+      await selectedIs(breakdown, "with its new label");
+      await expect(fact("Corrected in Bossylights")).toBeVisible();
+      await expect(backTo, "Back to analysis is on for a corrected phase").not.toHaveAttribute("aria-disabled", "true");
+      await labelTools[2].click();
+      await outputIs(DROP_CUE_1, "after the button Drop");
+      await selectedIs(drop, "with its new label");
+
+      // The view Engine knows a correction as a press on the Song. The keys of the Timeline are not for the text of its rules, and not for its timeline while the Timeline does not show.
+      const engineView = page.getByRole("region", { name: "Engine", exact: true });
+      const both = "Engine and Timeline";
+      expect(await send(engine, { StoreLayout: { name: both, columns: 12, rows: 8, regions: [{ view: "Engine", at: [1, 1, 12, 5] }, { view: "Timeline", at: [1, 6, 12, 3] }] } })).toBe("Accepted");
+      for (const [layout, tab, target] of [
+        [both, "Rules", engineView.getByRole("textbox", { name: "Rules and views", exact: true })],
+        ["Engine", "Timeline", engineView.getByRole("slider", { name: "Time", exact: true })],
+      ] as const) {
+        const shows = barOf(page).getByRole("button", { name: layout, exact: true });
+        await shows.click();
+        await expect(shows).toHaveAttribute("aria-pressed", "true");
+        await engineView.getByRole("button", { name: "Delay", exact: true }).click();
+        await expect(engineView.locator('button[data-role="way"]'), "the way of the last correction").toHaveText([/^Presses/, /^Song/, /^Engine frame/, /^DDP to /]);
+        await engineView.getByRole("button", { name: tab, exact: true }).click();
+        await target.focus();
+        for (const key of ["4", "y", "p", "b", "e", "Backspace", "Delete", "Escape"]) await page.keyboard.press(key);
+        await outputIs(DROP_CUE_1, `after the keys in the tab ${tab} of the view Engine`);
+      }
+      expect(await send(engine, { RemoveLayout: { name: both } })).toBe("Accepted");
+      await showLayout(page, "Song");
+      await selectedIs(drop, "after the keys in the view Engine");
+      await expect(timeline.getByRole("button", { name: /^Detail\b/ })).toHaveAttribute("aria-pressed", "false");
+
+      // Delete phase needs no second press, with each of its 2 keys and with its button. The phase before it goes on over its time, and one Undo takes it back.
+      const removals = [["Backspace", () => page.keyboard.press("Backspace")], ["Delete", () => page.keyboard.press("Delete")], ["the button", () => deletePhase.click()]] as const;
+      for (const [by, remove] of removals) {
+        await drop.click();
+        await remove();
+        await outputIs(REST, `after Delete phase with ${by}: the Intro goes on`);
+        await selectedIs(intro, `after Delete phase with ${by}`);
+        await pressUndo(page);
+        await outputIs(DROP_CUE_1, `after Undo of Delete phase with ${by}`);
+        await expect(borders, "the page has the phase again").toHaveCount(PHASES.length - 1);
+      }
+      // While Arrange is on, the keys are not for the Timeline: Delete removes a view there.
+      await drop.click();
+      await arranging(page, async () => {
+        for (const key of ["Backspace", "Delete", "4"]) await page.keyboard.press(key);
+      });
+      await outputIs(DROP_CUE_1, "after the keys with Arrange on");
+
+      // Accept keeps a phase of the data as it is, as a correction: the light stays. Back to analysis takes the correction away.
+      await breakdown.click();
+      await expect(fact("Confidence 88 %")).toBeVisible();
+      await page.keyboard.press("y");
+      await expect(fact("Corrected in Bossylights")).toBeVisible();
+      await selectedIs(breakdown, "after Accept");
+      await outputIs(DROP_CUE_1, "after Accept");
+      await backTo.click();
+      await expect(fact("Confidence 88 %")).toBeVisible();
+      await toolsSay([backTo], "after Back to analysis");
+
+      // B gives the border of the data back after a drag.
+      await drop.click();
+      await dragBorder(1, () => expect(target).toBeVisible());
+      await outputIs(REST, "after the second drag");
+      await expect(fact("Time 0:05.00")).toBeVisible();
+      await page.keyboard.press("b");
+      await outputIs(DROP_CUE_1, "after B: the border of the data");
+      await dropSays(["Time 0:03.00", "Confidence 93 %"], "after B");
+      expect(await boxOf(drop), "the first Drop has its old place").toEqual(before);
+
+      // Escape ends the selection. Then a label adds a phase at the bar nearest to the Playhead, here in the Outro.
+      const sizes = async () => (await Promise.all(tools.map(boxOf))).map(({ width, height }) => [width, height]);
+      const sizesBefore = await sizes();
+      await page.keyboard.press("Escape");
+      await expect(drop, "Escape ends the selection").not.toHaveAttribute("aria-current", "true");
+      await toolsSay([accept, playBefore, backTo, deletePhase], "with no selected phase");
+      expect(await sizes(), "no button of the tool line changes its size").toEqual(sizesBefore);
+      /** The place in ms where the new Drop starts, at bar 8, and the place 1 bar before it. */
+      const [added, barBefore] = [15_000, 13_000];
+      await jumpGives(added / 1000, REST, "in the Outro");
+      await expect(timeline.getByText(/^New phase at bar 8\b/)).toBeVisible();
+      for (const tool of [accept, playBefore, backTo, deletePhase]) await expect(tool, "a button that needs a phase says so").toHaveAccessibleDescription(/\bPress a phase first\b/);
+      await page.keyboard.press("3");
+      await outputIs(dimmed(DROP_CUE_1, 102), "after the key 3 with no selected phase: a Drop starts at the Playhead, with its hit");
+
+      // P runs the Playhead from 1 bar before the selected phase, and this page has the sound. While PERFORM is on, it shows the reason and moves nothing.
+      await expect(blockOf(row, "Drop")).toHaveCount(3);
+      await blockOf(row, "Drop").last().click();
+      await pressPerform(page, true);
+      await page.keyboard.press("p");
+      await expect(timeline.getByRole("alert"), "the reason of PERFORM").toHaveText(/The Playhead follows VirtualDJ/);
+      expect(await playheadAt(engine), "P moves no Playhead while PERFORM is on").toBe(added);
+      await pressPerform(page, false);
+      await soundHolds(page, engine, "before P");
+      await page.keyboard.press("p");
+      // P sends Jump, and Play after the answer: the button Play shows the end of both.
+      await expect(openSongOf(page).getByRole("button", { name: "Play", exact: true }), "Play shows that the Playhead runs after P").toHaveAttribute("aria-pressed", "true");
+      await afterEngine(async () => (await query(engine)).open_song.runs, { message: "the Playhead runs after P" }).toBe(true);
+      expect(await playheadAt(engine), "the Playhead runs from 1 bar before the Drop").toBe(barBefore);
+      await hearsSong(page, "after P", barBefore);
+      await outputIs(REST, "1 bar before the new Drop");
+      await clock.advance(added - barBefore + STEP);
+      await outputIs(dimmed(DROP_CUE_1, 102), "after the Playhead ran 1 bar, into the Drop");
+      await pressTransport(page, "Pause");
+
+      // Each action is 1 step of Undo: the 7 that are left give the phases of the data back.
+      for (let step = 0; step < 7; step++) await pressUndo(page);
+      await noCorrection("after 7 Undo");
+      await jumpGives(4, DROP_CUE_1, "in the first Drop");
+
+      // While the operator holds a border, the Playhead that runs out of the view turns no page: the border stays under the pointer. Escape gives the border back.
+      await pressTransport(page, "Play");
+      await dragBorder(1, async () => {
+        const places = () => Promise.all([drop, timeline.locator(".timeline-target")].map(boxOf));
+        const heldAt = await places();
+        await clock.advance(Math.round(((await boxOf(row)).width / bar) * 2000));
+        await expect(timeline.locator(".timeline-playhead"), "the Playhead is out of the view, and the view stays").toHaveCount(0);
+        expect(await places(), "the Drop and the line of the border stay in their places").toEqual(heldAt);
+        await page.keyboard.press("Escape");
+      });
+      await pressTransport(page, "Pause");
+      await noCorrection("after Escape while the Playhead runs");
+      await jumpGives(4, DROP_CUE_1, "in the first Drop, after the run");
+
+      // The arrow keys move the border by 1 bar, and the border keeps the keys.
+      await border.focus();
+      for (const [key, lit] of [["ArrowRight", REST], ["ArrowLeft", DROP_CUE_1], ["ArrowRight", REST]] as const) {
+        await page.keyboard.press(key);
+        await outputIs(lit, `after ${key} on the border`);
+      }
+      // On a slow connection the page gets 2 changes in one picture, here a border that goes away and comes back. After an Undo, the next arrow key starts from the bar that the page shows.
+      pictures.hold();
+      for (const [key, lit] of [["ArrowLeft", DROP_CUE_1], ["ArrowRight", REST]] as const) {
+        await page.keyboard.press(key);
+        await afterRequests(() => litAt(engine), { message: `the output after ${key} on the border, while the page gets no picture` }).toEqual(lit);
+      }
+      await pictures.free();
+      await pressUndo(page);
+      await expect(phasesOf(page).nth(1), "the border is back after one Undo").toHaveText(/^Drop, bar 2\b/);
+      await border.press("ArrowRight");
+      await outputIs(REST, "after ArrowRight on the border that Undo moved");
+      // The correction is only for this song.
+      await openHeld(purple);
+      await jumpGives(4, DROP_CUE_1, "in the first Drop of Purple Hat");
+      await openHeld(cola);
+      await jumpGives(4, REST, "in the Intro of Cola");
+
+      // The show file keeps the corrections, and a second engine on it plays them.
+      type Kept = { song_shows: { song: string; corrections?: object[] }[] };
+      const keptOf = () => (JSON.parse(readFileSync(show, "utf8")) as Kept).song_shows.find(({ song }) => song === songs[cola].hash)?.corrections;
+      await afterFile(show, keptOf).toEqual([{ start: 0, end: 5000, label: "Intro" }, { start: 5000, end: 7000, label: "Drop" }]);
+      const copy = testInfo.outputPath("phases-corrected.bossylights");
+      copyFileSync(show, copy);
+      const again = await openShow(copy);
+      await afterPicture(again, (picture) => phaseCountIn(picture, cola)).toBe(PHASES.length);
+      await openSongs(page, again);
+      await songsOf(page).nth(cola).click();
+      await expect(phasesOf(page).nth(1)).toHaveText("Drop, bar 3, corrected in Bossylights");
+      for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
+      for (const [seconds, lit] of [[6, DROP_CUE_1], [4, REST], [5, dimmed(DROP_CUE_1, 102)]] as const) {
+        await jumpTo(page, seconds * 1000);
+        await afterEngine(() => litAt(again), { message: `the second engine at 0:0${seconds}` }).toEqual(lit);
+      }
+    });
+
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
@@ -2227,7 +2563,12 @@ test.describe("the song data", () => {
           await expect(whole).toHaveAttribute("aria-pressed", shown);
           await selects("This song, each Drop");
         }
+        // Delete phase is an action of the Timeline: the cell stays selected, and Undo gives the phase back.
         await page.keyboard.press("Delete");
+        await expect(outro, "Delete removes the phase").toHaveCount(0);
+        await selects("This song, each Drop");
+        await pressUndo(page);
+        await outro.click();
         await page.keyboard.press("Shift+O");
         await selects("This song, Drop 2 only");
         await expect(outro, "the keys of Phases leave the selection of the Timeline").toHaveAttribute("aria-current", "true");
@@ -3062,7 +3403,7 @@ test.describe("the song data", () => {
       },
     });
 
-    test("@TIMELINE-VIEW The operator sees the open song on the Timeline over the other views: a press selects a phase or a cue, and a press on the time moves the Playhead. Control with the wheel zooms, two fingers scroll, and F shows the whole song", async ({ engine, page, clock, network, songData }, testInfo) => {
+    test("@TIMELINE-VIEW @PHASE-EDIT The operator sees the open song on the Timeline over the other views: a press selects a phase or a cue, and a press on the time moves the Playhead. Control with the wheel zooms, two fingers scroll, and F shows the whole song. The toggle Detail and the key E show what each source says: the phases of the analysis and of Musicky, the events, the energy and the stems of each bar, and a correction of the operator changes the phases and no source", async ({ engine, page, clock, network, songData }, testInfo) => {
       test.slow();
       const folder = testInfo.outputPath("songs");
       mkdirSync(folder, { recursive: true });
@@ -3303,6 +3644,94 @@ test.describe("the song data", () => {
         await page.mouse.click(x, time);
         await afterEngine(() => playheadAt(engine), { message: "the view is at the end of the song" }).toBeGreaterThan(after);
       }
+
+      // What each source says (PHASE-EDIT). The analysis now has a Drop of 2 bars, events and an energy for each bar, and Musicky has a Buildup from 9 s to 11 s.
+      const detailed = analysisOf(length / 1000, undefined, [["intro", 0, 90], ["drop", 1, 50], ["breakdown", 3, 88]], [["entry", 1], ["lift", 2], ["drop", 2], ["vocal_in", 3], ["vocal_out", 4]], [0.2, 0.6, 0.9, 0.4]);
+      writeNew(join(songData!, "QLC+", "edm-analysis", "final", "0000000000000001.json"), detailed);
+      writeNew(join(songData!, "Musicky", "corrections", "0000000000000001", "musicky.json"), correctionsOf("musicky", "buildup").replace('"start":3,"end":5', '"start":9,"end":11'));
+      await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(5);
+      await songsOf(page).nth(purple).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(TAG_TITLES[0]);
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      do {
+        await zoomAt(page, lane.x + 1, time);
+      } while ((await boxOf(drop)).width < 200);
+      await drop.click();
+      const fact = (text: string) => timeline.getByText(text, { exact: true });
+
+      // The toggle Detail ends the tool line and starts off: the 5 rows with the sources do not show.
+      const detail = timeline.getByRole("button", { name: /^Detail/ });
+      await expect(detail, "the toggle Detail starts off").toHaveAttribute("aria-pressed", "false");
+      await expect(detail).toContainText("Key E");
+      await expect(timeline.getByRole("button").last(), "Detail ends the tool line").toHaveAccessibleName(/^Detail/);
+      const [analysis, musicky, events, energy, stems] = (["Analysis", "Musicky", "Events", "Energy", "Stems"] as const).map((name) => rowOf(page, name));
+      const detailRows = [analysis, musicky, events, energy, stems];
+      for (const row of detailRows) await expect(row).toHaveCount(0);
+      await expect(fact("Energy 75 %"), "the energy of the Drop is the mean of its 2 bars").toBeVisible();
+
+      const rowsNow = () => Promise.all([rowOf(page, "Time and Bar"), waveformOf(page), phases, cues].map(boxOf));
+      const without = await rowsNow();
+      await page.keyboard.press("e");
+      await expect(detail).toHaveAttribute("aria-pressed", "true");
+      for (const row of detailRows) await expect(row).toBeVisible();
+
+      // Each source alone: the analysis has no Buildup of Musicky, and Musicky has no phase but its Buildup.
+      await expect(analysis.getByRole("img", { name: "Analysis: Intro, Drop, Breakdown", exact: true })).toBeVisible();
+      await expect(musicky.getByRole("img", { name: "Musicky: Buildup", exact: true })).toBeVisible();
+      const analysedDrop = analysis.locator('[data-word="Drop"]');
+      let xOf = await scaleOf(drop, 4000);
+      for (const [part, from, to, what] of [[analysedDrop, 3000, 7000, "the Drop of the analysis"], [musicky.locator('[data-word="Buildup"]'), 9000, 11000, "the Buildup of Musicky"]] as const) {
+        const box = await boxOf(part);
+        near(box.x, xOf(from), 1.5, `${what} starts at its time`);
+        near(box.x + box.width, xOf(to), 1.5, `${what} ends at its time`);
+      }
+      // Each event that the desk knows has its word at its time. The event of another kind does not show.
+      for (const [word, ms] of [["Entry", 3000], ["Lift", 5000], ["Vocal in", 7000], ["Vocal out", 9000]] as const) near((await boxOf(events.getByText(word, { exact: true }))).x, xOf(ms), 1.5, `${word} is at its time`);
+      await expect(events.getByText(/drop/i)).toHaveCount(0);
+
+      // Energy: a bar with more energy is higher. Stems: each stem has its own lane, and each bar shows the stems that it has.
+      const energies = energy.getByRole("img", { name: "Energy", exact: true });
+      const lanes = stems.getByRole("img", { name: "Stems", exact: true });
+      await expect(energies).toBeVisible();
+      await expect(lanes).toBeVisible();
+      await clock.advance(STEP);
+      const heights: number[] = [];
+      for (const start of [1000, 7000, 3000, 5000]) heights.push((await barIn(energies, legend, xOf, start)).height);
+      expect(heights[0], "the bar with the least energy shows").toBeGreaterThan(0);
+      expect(heights, `the bars with the energies 20, 40, 60 and 90 % are each higher than the one before: ${heights}`).toEqual([...new Set(heights)].sort((a, b) => a - b));
+      const found: Awaited<ReturnType<typeof barIn>>["stems"][] = [];
+      for (const start of [1000, 3000, 5000, 7000]) found.push((await barIn(lanes, legend, xOf, start)).stems);
+      expect(found.map((each) => Object.keys(each)), "the stems of the bars at 1 s, 3 s, 5 s and 7 s").toEqual([["Kick"], [], ["Vocal"], ["Bass"]]);
+      const taken = [found[0].Kick!, found[2].Vocal!, found[3].Bass!].sort((a, b) => a.top - b.top);
+      for (const [at, stem] of taken.slice(1).entries()) expect(stem.top, "the lanes of 2 stems do not overlap").toBeGreaterThan(taken[at].bottom);
+      await checkLayout(page, "the Timeline with Detail");
+
+      // A drag of the start of the Drop by 1 bar: the row Phases has the correction, and the strip Analysis keeps its border.
+      const analysed = await boxOf(analysedDrop);
+      const dropped = await boxOf(drop);
+      await phases.getByRole("separator", { name: /^Border at the start of Drop 1\b/ }).hover();
+      const grip = await boxOf(phases.getByRole("separator", { name: /^Border at the start of Drop 1\b/ }));
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 + dropped.width / 2, grip.y + grip.height / 2, { steps: 4 });
+      await page.mouse.up();
+      await expect(fact("Corrected in Bossylights")).toBeVisible();
+      await expect(fact("Energy 90 %"), "the energy of the Drop is the one of its bar").toBeVisible();
+      near((await boxOf(drop)).x, dropped.x + dropped.width / 2, 1, "the Drop of the row Phases starts 1 bar later");
+      near((await boxOf(analysedDrop)).x, analysed.x, 1, "the Drop of the analysis keeps its start");
+      near((await boxOf(analysedDrop)).width, analysed.width, 1, "the Drop of the analysis keeps its length");
+
+      // A zoom: Vocal in stays at its time.
+      await events.scrollIntoViewIfNeeded();
+      await zoomAt(page, xOf(5000), await middleOf(events));
+      expect((await boxOf(analysedDrop)).width, "the zoom makes the Drop of the analysis wider").toBeGreaterThan(analysed.width);
+      xOf = await scaleOf(analysedDrop, 4000);
+      near((await boxOf(events.getByText("Vocal in", { exact: true }))).x, xOf(7000), 1.5, "Vocal in is at its time after the zoom");
+
+      // The toggle again: the 5 rows go, and each other row has its place again.
+      await detail.click();
+      await expect(detail).toHaveAttribute("aria-pressed", "false");
+      for (const row of detailRows) await expect(row).toHaveCount(0);
+      expect(await rowsNow(), "with Detail off again the rows are in the same places").toEqual(without);
     });
 
     test.describe("the Load of the drawing", () => {

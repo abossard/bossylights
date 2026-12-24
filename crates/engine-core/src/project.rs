@@ -722,6 +722,9 @@ impl Project {
                     Command::SetInstead { of, on } => {
                         ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Instead { of, on }))
                     }
+                    Command::CorrectPhase { change } => {
+                        ProjectEffect::Look(LookCommand::CorrectPhase(change))
+                    }
                     Command::SetStackColour { look, colour } => {
                         ProjectEffect::Look(LookCommand::SetStackColour { look, colour })
                     }

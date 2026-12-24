@@ -25,7 +25,7 @@ impl SongShow {
             .find(|play| play.song && playhead.shows())?;
         let since = sample_of(snapshot, &play)?;
         let hash = finds.songs.0.get(finds.open? as usize)?.hash;
-        let plan = looks.song_show(&hash, finds.facts.phases_of(&hash).as_ref());
+        let plan = looks.song_show(&hash, finds.facts.phases_of(&hash));
         Some(Self { play, plan, since })
     }
 

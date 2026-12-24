@@ -1,13 +1,16 @@
-import { createEffect, createMemo, createSignal, For, Index, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import { Block, Button } from "./kit/index";
-import { transportError } from "./OpenSong";
-import { NO_SONG, phasePlaces, PhaseStrip } from "./Phases";
-import { openSongOf, type Song } from "./picture";
+import { DetailRows, energyFacts } from "./PhaseDetail";
+import { type Held, PhaseEdges, PhaseTools } from "./PhaseEdit";
+import { NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
+import { openSongData, openSongOf, type Song } from "./picture";
 import { isTyping, Unread } from "./PlaybackControls";
 import { cuePlaces } from "./SongCues";
 import { barsOfGrid, type BeatGrid, exactTime, gridOf, songLength, startBeat } from "./song-time";
 import { boxOf, followed, type Placed, type Scale, scrolled, sizeOf, type Span, spanAt, ticksOf, timeAt, xOf, zoomed } from "./time-scale";
+import { place, Row } from "./TimelineRow";
+import { type Transport, transportError } from "./transport";
 import { drawingLoad, Stems, Waveform } from "./Waveform";
 
 /** A pinch of WebKit: `scale` is the whole change since the start of the gesture. */
@@ -16,47 +19,28 @@ type Gesture = MouseEvent & { scale: number };
 /** For a memo of a part of the picture: each picture brings new objects, so only other content is a change. */
 const BY_CONTENT = { equals: (was: unknown, now: unknown) => JSON.stringify(was) === JSON.stringify(now) };
 
-/** The place of a box as CSS. */
-const place = (box: { left: number; width: number }) => ({ left: `${box.left}px`, width: `${box.width}px` });
-
 /**
  * The view Timeline: the open song on one time scale, with the rows Whole song, Time and Bar, Waveform, Phases and Cues and one Playhead (TIMELINE-VIEW).
- * A press on a phase or a cue selects it and sends nothing. A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
+ * A press on a phase or a cue selects it and sends nothing. The tool line under the facts corrects the phases (PHASE-EDIT). A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
  * Control or Command and the wheel, or a pinch, zoom at the pointer. Two fingers, or Shift and the wheel, scroll. The button Whole song and the key F show the whole
- * song, and then the part from before. Each song starts with the whole song and no selection. The line Load reports the drawing of the waveform.
+ * song, and then the part from before. Each song starts with the whole song and no selection. The line Load reports the drawings of the rows.
+ * The button Detail and the key E show 5 more rows with what each source says (PHASE-EDIT). Detail starts off and stays for the next song.
  */
-export function Timeline(props: { engine: Engine }) {
+export function Timeline(props: { engine: Engine; transport: Transport; arranging: boolean }) {
   const song = createMemo(() => openSongOf(props.engine.picture()));
   const drawing = drawingLoad();
+  const detailed = createSignal(false);
   return (
     <section aria-label="Timeline" class="timeline">
       <Unread engine={props.engine} place="Timeline" />
       <Show when={song()} fallback={<small class="label">{NO_SONG}</small>}>
         {(open) => (
           <Show when={open().hash} keyed>
-            {(_hash) => <SongLine engine={props.engine} song={open()} drawing={drawing} />}
+            {(_hash) => <SongLine {...props} song={open()} drawing={drawing} detailed={detailed} />}
           </Show>
         )}
       </Show>
     </section>
-  );
-}
-
-/** One row of the Timeline: its name, and its place on the time scale. `head` takes the place of the name: `null` leaves the cell to the next name. */
-function Row(props: { name: string; head?: JSX.Element; ref?: (lane: HTMLDivElement) => void; onPress: (x: number) => void; children: JSX.Element }) {
-  // A press is for the row only when it begins and ends beside the blocks. The click alone does not tell: after a slip from one block to the next it comes to the row.
-  let beside = false;
-  const press = (event: MouseEvent & { currentTarget: HTMLDivElement }) => {
-    beside = (beside || event.type === "pointerdown") && !(event.target as Element).closest(".k-block");
-    if (beside && event.type === "click") props.onPress(event.clientX - event.currentTarget.getBoundingClientRect().left);
-  };
-  return (
-    <>
-      {props.head !== null && <div class="timeline-name">{props.head ?? <small class="label" aria-hidden="true">{props.name}</small>}</div>}
-      <div role="group" aria-label={props.name} class="timeline-lane" ref={(lane) => props.ref?.(lane)} onPointerDown={press} onPointerUp={press} onClick={press}>
-        {props.children}
-      </div>
-    </>
   );
 }
 
@@ -100,13 +84,14 @@ function factsOf(item: Placed, grid: BeatGrid | undefined): [string, string][] {
 }
 
 /** The rows and the panel of one open song. It owns the span that shows and the selection. */
-function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeof drawingLoad> }) {
+function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean> }) {
   const length = () => props.song.length;
   const whole = (): Span => spanAt(0, length(), length());
   const [span, setSpan] = createSignal(whole());
   const [width, setWidth] = createSignal(0);
   const [selected, setSelected] = createSignal<string>();
   const [reason, setReason] = createSignal("");
+  const held = createSignal<Held>();
   const scale = createMemo<Scale>(() => ({ ...span(), width: width() }));
   /** The scale of the row Whole song. */
   const full = createMemo<Scale>(() => ({ ...whole(), width: width() }));
@@ -114,11 +99,19 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
   const perform = createMemo(() => props.engine.picture()?.open_song.perform ?? false);
   // A frame of the Playhead changes only its line, and the data of another song changes nothing here.
   const data = createMemo(() => props.song.data, undefined, BY_CONTENT);
+  /** The data of the song with no correction: the waveform and what each source says are from this. */
+  const read = createMemo(() => openSongData(props.engine.picture())?.data, undefined, BY_CONTENT);
   const grid = createMemo(() => gridOf(props.song), undefined, BY_CONTENT);
+  // The desk reads both when the song opens, and again when its data changes. They are large, so no picture has them. After a lost connection it reads them again, because a read can fail with the connection.
+  const reads = () => props.engine.ready() && read();
+  const [wave] = createResource(reads, () => props.engine.waveform(props.song.hash).catch(() => undefined));
+  const [detail] = createResource(reads, () => props.engine.detail(props.song.hash).catch(() => undefined));
+  const [detailed, setDetailed] = props.detailed;
   const show = createMemo(() => props.engine.picture()?.song_cues.find((each) => each.song === props.song.hash));
   const phases = createMemo(() => phasePlaces(data()));
   const cues = createMemo(() => cuePlaces(show()?.cues ?? [], length()));
   const picked = createMemo(() => [...phases(), ...cues()].find((each) => each.key === selected()));
+  const pickedPhase = () => phasesIn(data())[phases().findIndex((each) => each.key === selected())];
   /** The bars of the beat grid, or `undefined` while the song has none. */
   const bars = () => {
     const found = grid();
@@ -126,9 +119,13 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
   };
   const ticks = createMemo(() => ticksOf(scale(), bars()));
 
-  // The Playhead that leaves the span turns the page. A change of the span by the operator turns nothing.
+  createEffect(on(phases, (now, before) => {
+    if (before) setSelected((key) => selectedAfter(key, before, now));
+  }));
+
+  // The Playhead that leaves the span turns the page. A change of the span by the operator turns nothing, and no page turns away from a border that the operator holds.
   createEffect(on(playhead, (now, before) => {
-    if (before !== undefined) setSpan((was) => followed(was, before, now, length()));
+    if (before !== undefined && !held[0]()) setSpan((was) => followed(was, before, now, length()));
   }));
 
   // The engine refuses Jump while PERFORM is on, so the reason goes when PERFORM changes.
@@ -195,12 +192,14 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
     });
   }
 
+  const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on) };
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     // A view that does not show has no width, and takes no key.
-    if (event.key.toLowerCase() !== "f" || modified || event.repeat || isTyping(event.target) || width() === 0) return;
+    const toggle = toggles[event.key.toLowerCase()];
+    if (!toggle || modified || event.repeat || isTyping(event.target) || width() === 0) return;
     event.preventDefault();
-    toggleWhole();
+    toggle();
   };
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
@@ -210,7 +209,6 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
       <div class="timeline-rows" ref={gestures}>
         <Row
           name="Whole song"
-          head={<Button kind="toggle" size="small" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />}
           onPress={(x) => setSpan((was) => spanAt(timeAt(full(), x) - sizeOf(was) / 2, sizeOf(was), length()))}
         >
           <PhaseStrip data={data()} />
@@ -235,23 +233,28 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
           head={<Stems />}
           onPress={(x) => void jump(x)}
         >
-          <Waveform engine={props.engine} hash={props.song.hash} data={data()} grid={grid()} scale={scale()} onDrawn={props.drawing.count} />
+          <Waveform wave={wave} grid={grid()} scale={scale()} onDrawn={props.drawing.count} />
         </Row>
         <Row name="Phases" onPress={(x) => void jump(x)}>
           <Blocks places={phases()} scale={scale()} selected={selected()} select={setSelected} />
+          <Show when={bars()}>{(bars) => <PhaseEdges engine={props.engine} phases={phasesIn(data())} bars={bars()} scale={scale()} held={held} select={setSelected} say={setReason} />}</Show>
         </Row>
         <Row name="Cues" onPress={(x) => void jump(x)}>
           <Blocks places={cues()} scale={scale()} selected={selected()} select={setSelected} />
         </Row>
+        <Show when={detailed()}>
+          <DetailRows detail={detail} wave={wave} scale={scale()} bars={bars()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />
+        </Show>
         <PlayheadLine class="timeline-playhead" scale={scale()} ms={playhead()} />
       </div>
       <div class="timeline-panel">
         <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+        <Show when={held[0]()}>{(border) => <strong>Bar {border().to + 1}</strong>}</Show>
         <Show when={picked()} fallback={<small class="label">Press a phase or a cue to see its time.</small>}>
           {(item) => (
             <>
               <strong>{item().name}</strong>
-              <For each={factsOf(item(), grid())}>
+              <For each={[...factsOf(item(), grid()), ...energyFacts(detail.latest, pickedPhase())]}>
                 {([name, value]) => (
                   <span>
                     <small class="label">{name}</small> {value}
@@ -269,6 +272,21 @@ function SongLine(props: { engine: Engine; song: Song; drawing: ReturnType<typeo
           )}
         </Show>
       </div>
+      <PhaseTools
+        engine={props.engine}
+        transport={props.transport}
+        phase={pickedPhase()}
+        bars={bars()}
+        playhead={playhead()}
+        none={noPhases(props.song.data)}
+        keys={() => !props.arranging && width() > 0}
+        held={held[0]()}
+        end={() => setSelected(undefined)}
+        say={setReason}
+      >
+        <Button kind="toggle" size="small" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
+        <Button kind="toggle" size="small" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
+      </PhaseTools>
     </>
   );
 }

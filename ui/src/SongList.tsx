@@ -1,4 +1,4 @@
-import { createSignal, Index, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import { Decks } from "./Decks";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
@@ -6,9 +6,10 @@ import { Button, Field, Item, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { OpenSong } from "./OpenSong";
 import { PhaseStrip } from "./Phases";
-import { openSongOf } from "./picture";
+import { correctedSong, openSongOf } from "./picture";
 import { Unread } from "./PlaybackControls";
 import { songLength } from "./song-time";
+import type { Transport } from "./transport";
 
 /** Why the engine did not add the whole folder: a text, or `undefined` when it did. */
 function folderError(reply: Reply | undefined): string | undefined {
@@ -32,12 +33,14 @@ export function openError(reply: Reply | undefined): string | undefined {
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
  * The decks of VirtualDJ are below the songs, and the songs scroll above them (VDJ-DECKS).
  */
-export function SongList(props: { engine: Engine; shows: () => boolean }) {
+export function SongList(props: { engine: Engine; transport: Transport; shows: () => boolean }) {
   /** Whether the field for the folder is open. */
   const [folder, setFolder] = createSignal(false);
   const [reason, setReason] = createSignal("");
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const songs = () => props.engine.picture()?.songs ?? [];
+  // A memo, so that a frame does not look for the corrections of each song.
+  const corrected = createMemo(() => props.engine.picture()?.song_phases);
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -68,14 +71,14 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
         </Show>
         <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
         <Unread engine={props.engine} place="Song list" />
-        <OpenSong engine={props.engine} song={openSongOf(props.engine.picture())} say={setReason} />
+        <OpenSong engine={props.engine} transport={props.transport} song={openSongOf(props.engine.picture())} say={setReason} />
         <ul class="song-titles">
           {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
           <Index each={songs()}>
             {(song, place) => (
               <li>
                 <Item kind="row" title={`${song().title} ${songLength(song().length)}`} {...offWith(off())} onPress={() => void open(place)} />
-                <PhaseStrip data={song().data} />
+                <PhaseStrip data={correctedSong(corrected(), song()).data} />
               </li>
             )}
           </Index>

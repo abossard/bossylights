@@ -14,7 +14,7 @@ use crate::hashes::Hashes;
 use crate::{Api, Turn};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel};
-use looks::PhaseMap;
+use looks::{CorrectedPhase, Looks, PhaseMap};
 use measure::{Summary, Times};
 use song_data::{Found, Grid, Label, Reader, Song, Source, time_of};
 use std::collections::HashMap;
@@ -22,10 +22,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use wire::{BarStems, LeftOutCorrections, Phase, SongData, SongParts, SongSource, Waveform};
+use wire::{
+    AudioHash, BarStems, EventKind, LeftOutCorrections, Phase, SongData, SongDetail, SongEvent,
+    SongParts, SongPhases, SongSource, SongStrip, Waveform,
+};
 
 /// The data of each song, by its audio hash.
-pub(crate) type Facts = HashMap<[u8; 32], SongData>;
+pub(crate) type Facts = HashMap<[u8; 32], SongRead>;
+
+/// What one reading gave for one song.
+#[derive(PartialEq)]
+pub(crate) struct SongRead {
+    /// As the picture shows it.
+    pub(crate) data: SongData,
+    /// The phases for the show of the song: `None` when `data` gives none.
+    phases: Option<PhaseMap>,
+    /// What each source says: `None` when `data` is not read.
+    detail: Option<SongDetail>,
+}
 
 /// What one reading gave.
 #[derive(Clone, Default)]
@@ -44,27 +58,61 @@ impl SongFacts {
     }
 
     /// The phases of the song with the audio hash `song`: `None` when its data gives none.
-    pub(crate) fn phases_of(&self, song: &[u8; 32]) -> Option<PhaseMap> {
-        phase_map(self.songs.get(song)?)
+    pub(crate) fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
+        self.songs.get(song)?.phases.as_ref()
+    }
+
+    /// What each source says about the song with the audio hash `song`: `None` when its data is
+    /// not read.
+    pub(crate) fn detail_of(&self, song: &[u8; 32]) -> Option<&SongDetail> {
+        self.songs.get(song)?.detail.as_ref()
+    }
+
+    /// The corrected phases of each song of `looks` that has corrections and data, as the picture
+    /// shows them (PHASE-EDIT).
+    pub(crate) fn corrected(&self, looks: &Looks) -> Arc<[SongPhases]> {
+        (looks.song_shows())
+            .filter(|(_, show)| !show.corrections.is_empty())
+            .filter_map(|(song, _)| {
+                let SongRead {
+                    data: SongData::Read(parts),
+                    phases: Some(map),
+                    ..
+                } = self.songs.get(song)?
+                else {
+                    return None;
+                };
+                let phases = (looks.phases_of(song, map).into_iter())
+                    .map(|phase| corrected_phase(phase, map, &parts.phases))
+                    .collect();
+                Some(SongPhases {
+                    song: AudioHash(*song),
+                    phases,
+                })
+            })
+            .collect()
     }
 }
 
-/// The phases that `data` gives a song for its show (SONG-SHOW), with the beat of the grid on
-/// which they count: `None` when it has no phase. A phase plays with each confidence.
-fn phase_map(data: &SongData) -> Option<PhaseMap> {
-    let SongData::Read(parts) = data else {
-        return None;
-    };
-    if parts.phases.is_empty() {
-        return None;
+/// `phase` as the picture shows it, on the bars of `map`. `data` is the phases of the data. The
+/// confidence is about the start of a phase of the data, so a piece without it has none.
+fn corrected_phase(phase: CorrectedPhase, map: &PhaseMap, data: &[Phase]) -> Phase {
+    let CorrectedPhase { label, time, of } = phase;
+    let bar = |at: Duration| u32::try_from(map.bar_of(at)).unwrap_or(u32::MAX);
+    let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
+    let start = ms(time.start);
+    let of = of.and_then(|place| data.get(place));
+    Phase {
+        label,
+        start_bar: bar(time.start),
+        end_bar: bar(time.end),
+        start,
+        end: ms(time.end),
+        confidence: of
+            .filter(|phase| phase.start == start)
+            .and_then(|phase| phase.confidence),
+        from: of.map_or(SongSource::Bossylights, |phase| phase.from),
     }
-    let at = |ms: u32| Duration::from_millis(u64::from(ms));
-    Some(PhaseMap {
-        phases: (parts.phases.iter())
-            .map(|phase| (phase.label, at(phase.start)..at(phase.end)))
-            .collect(),
-        beat: Duration::try_from_secs_f64(parts.grid.period_ms / 1000.0).ok()?,
-    })
 }
 
 /// Gives the desk each reading of `read`. The show of the open song follows its phases
@@ -86,12 +134,12 @@ pub(crate) async fn follow(api: Arc<Api>, mut read: watch::Receiver<SongFacts>) 
         let mut refused = false;
         loop {
             let turn = api.turn(Turn::Press).await;
-            if refused || turn.publisher.sender.phases() == phases().as_ref() {
+            if refused || turn.publisher.sender.phases() == phases() {
                 api.facts.send_replace(facts);
                 break;
             }
             drop(turn);
-            let set = |sender: &mut Sender| sender.set_phases(phases());
+            let set = |sender: &mut Sender| sender.set_phases(phases().cloned());
             let changed = api.changing(Turn::Press, None, &mut None, set).await;
             refused = !matches!(changed, Some(Ok(())));
         }
@@ -145,7 +193,7 @@ pub(crate) fn watch(
     })
 }
 
-fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongData {
+fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongRead {
     let virtualdj = song.grids.virtualdj.map(|grid| Grid {
         period: grid.period_ms / 1000.0,
         first_downbeat: grid.bar_1_ms / 1000.0,
@@ -157,12 +205,47 @@ fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongData
         virtualdj,
         &hash_of(hashes),
     );
-    match found {
+    let data = match found {
         Found::None => SongData::None,
         Found::NewForm => SongData::NewForm,
         Found::Unread => SongData::Unread,
-        Found::Read(read) => SongData::Read(parts(&read, song.length)),
+        Found::Read(read) => {
+            let parts = parts(&read, song.length);
+            return SongRead {
+                phases: phase_map(&parts, &read, song.length),
+                detail: Some(detail(&read, song.length)),
+                data: SongData::Read(parts),
+            };
+        }
+    };
+    SongRead {
+        data,
+        phases: None,
+        detail: None,
     }
+}
+
+/// The phases that `parts` gives the song `read` of `length` ms for its show (SONG-SHOW), with
+/// the bars and the beat of the grid on which they count: `None` when it has no phase. A phase
+/// plays with each confidence.
+fn phase_map(parts: &SongParts, read: &Song, length: u32) -> Option<PhaseMap> {
+    if parts.phases.is_empty() {
+        return None;
+    }
+    let at = |ms: u32| Duration::from_millis(u64::from(ms));
+    let inner = (1..read.bars).map(|bar| bar_start(read.grid, bar, length));
+    Some(PhaseMap {
+        phases: (parts.phases.iter())
+            .map(|phase| (phase.label, at(phase.start)..at(phase.end)))
+            .collect(),
+        bars: [0]
+            .into_iter()
+            .chain(inner)
+            .chain([length])
+            .map(at)
+            .collect(),
+        beat: Duration::try_from_secs_f64(parts.grid.period_ms / 1000.0).ok()?,
+    })
 }
 
 /// The audio hash of another file, as the reader asks for it.
@@ -202,34 +285,33 @@ fn ms(seconds: f64) -> f64 {
     (seconds * 1e9).round() / 1e6
 }
 
+/// The start of the bar `bar` on `grid` in ms, inside a song of `length` ms.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to the length of the song"
+)]
+fn bar_start(grid: Grid, bar: u32, length: u32) -> u32 {
+    ms(time_of(grid, f64::from(bar)))
+        .round()
+        .clamp(0.0, f64::from(length)) as u32
+}
+
 fn parts(song: &Song, length: u32) -> SongParts {
-    let time = |bar: u32| {
-        let at = ms(time_of(song.grid, f64::from(bar)));
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "clamped to the length of the song"
-        )]
-        let at = at.round().clamp(0.0, f64::from(length)) as u32;
-        at
-    };
+    let time = |bar| bar_start(song.grid, bar, length);
     let last = song.phases.len().saturating_sub(1);
     let phases = song
         .phases
         .iter()
         .enumerate()
-        .map(|(place, phase)| Phase {
-            label: label(phase.label),
-            start_bar: phase.start_bar,
-            end_bar: phase.end_bar,
-            start: if place == 0 { 0 } else { time(phase.start_bar) },
-            end: if place == last {
+        .map(|(place, phase)| {
+            let start = if place == 0 { 0 } else { time(phase.start_bar) };
+            let end = if place == last {
                 length
             } else {
                 time(phase.end_bar)
-            },
-            confidence: phase.confidence,
-            from: source(phase.from),
+            };
+            phase_of(phase, start, end)
         })
         .collect();
     SongParts {
@@ -249,6 +331,67 @@ fn parts(song: &Song, length: u32) -> SongParts {
             })
             .collect(),
     }
+}
+
+fn phase_of(phase: &song_data::Phase, start: u32, end: u32) -> Phase {
+    Phase {
+        label: label(phase.label),
+        start_bar: phase.start_bar,
+        end_bar: phase.end_bar,
+        start,
+        end,
+        confidence: phase.confidence,
+        from: source(phase.from),
+    }
+}
+
+/// What each source says about the song `read` of `length` ms. A phase that has the first or the
+/// last bar of the song goes to that end of the song, as the phases of the song do.
+fn detail(read: &Song, length: u32) -> SongDetail {
+    let time = |bar| match bar {
+        0 => 0,
+        bar if bar >= read.bars => length,
+        bar => bar_start(read.grid, bar, length),
+    };
+    SongDetail {
+        strips: (read.strips.iter())
+            .map(|(by, phases)| SongStrip {
+                from: source(*by),
+                phases: (phases.iter())
+                    .map(|phase| phase_of(phase, time(phase.start_bar), time(phase.end_bar)))
+                    .collect(),
+            })
+            .collect(),
+        events: (read.events.iter())
+            .filter_map(|event| {
+                Some(SongEvent {
+                    kind: event_kind(&event.kind)?,
+                    start: bar_start(read.grid, event.bar, length),
+                })
+            })
+            .collect(),
+        energy: read.energy.iter().copied().map(percent).collect(),
+    }
+}
+
+/// The events that the desk knows: it has no word for another one.
+fn event_kind(kind: &str) -> Option<EventKind> {
+    match kind {
+        "entry" => Some(EventKind::Entry),
+        "lift" => Some(EventKind::Lift),
+        "vocal_in" => Some(EventKind::VocalIn),
+        "vocal_out" => Some(EventKind::VocalOut),
+        _ => None,
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to 0 to 100"
+)]
+fn percent(energy: f32) -> u8 {
+    (energy * 100.0).round().clamp(0.0, 100.0) as u8
 }
 
 fn label(label: Label) -> PhaseLabel {

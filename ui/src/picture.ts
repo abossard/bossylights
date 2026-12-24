@@ -16,10 +16,22 @@ export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][numb
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
 /** The cues of the show of one song: the audio hash of the song, and the song time and the note of each cue. */
 export type SongCues = Extract<Reply, { Picture: unknown }>["Picture"]["song_cues"][number];
-/** The open song, or `undefined` while no song is open. */
-export const openSongOf = (picture: Picture | undefined): Song | undefined => {
+/** The phases of one song with the corrections of the operator: the audio hash of the song, and its phases. */
+export type SongPhases = Extract<Reply, { Picture: unknown }>["Picture"]["song_phases"][number];
+/** `song` with the phases that the operator corrected, and the same object while it has no correction. */
+export function correctedSong(corrected: SongPhases[] | undefined, song: Song): Song {
+  const phases = corrected?.find((each) => each.song === song.hash)?.phases;
+  return phases && typeof song.data === "object" ? { ...song, data: { Read: { ...song.data.Read, phases } } } : song;
+}
+/** The open song as its data gives it, with no correction of the operator, or `undefined` while no song is open. */
+export const openSongData = (picture: Picture | undefined): Song | undefined => {
   const place = picture?.open_song.song;
   return place === null || place === undefined ? undefined : picture?.songs[place];
+};
+/** The open song, or `undefined` while no song is open. */
+export const openSongOf = (picture: Picture | undefined): Song | undefined => {
+  const song = openSongData(picture);
+  return song && correctedSong(picture?.song_phases, song);
 };
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 
@@ -112,6 +124,8 @@ export interface Picture {
   mappings: Mapping[];
   /** The cues of the show of each song that has one. */
   song_cues: SongCues[];
+  /** The phases of each song that has corrections of the operator. */
+  song_phases: SongPhases[];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
@@ -399,6 +413,9 @@ const isController = (controller: unknown): boolean =>
 const isSongCues = (shows: unknown): boolean =>
   Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && typeof cue.note === "string"));
 
+/** The corrected phases of a song take the place of the phases of its data. */
+const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));
+
 /** The data of a song is a reason for no phases, or its grid and its phases. */
 const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
 
@@ -654,6 +671,7 @@ const RIG = {
   layouts: isLayouts,
   mappings: isMappings,
   song_cues: isSongCues,
+  song_phases: isSongPhases,
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
@@ -697,6 +715,7 @@ const READERS: Record<Part, Place[]> = {
   layouts: ["Bar"],
   mappings: [],
   song_cues: ["Timeline"],
+  song_phases: ["Song list", "Timeline"],
   songs: ["Song list", "Timeline"],
   open_song: ["Song list", "Timeline"],
   controller: [],
@@ -746,6 +765,7 @@ const blank = (library: Library): Picture => ({
   layouts: [],
   mappings: [],
   song_cues: [],
+  song_phases: [],
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },

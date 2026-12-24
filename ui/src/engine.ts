@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, MappingAction, Reply, Request, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -57,6 +57,8 @@ export interface Engine {
   sound: (hash: string) => string | undefined;
   /** The waveform of the song with this audio hash. `undefined` when the song has none. */
   waveform: (hash: string) => Promise<Waveform | undefined>;
+  /** What each source says about the song with this audio hash. `undefined` when the desk has no data of it. */
+  detail: (hash: string) => Promise<SongDetail | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -89,6 +91,12 @@ export function engineAddress(): Address {
 export function connectEngine(address: Address): Engine & { forShow: (id: number) => Engine } {
   /** The address of the file of the song with this audio hash. */
   const sound = (hash: string) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined);
+  /** The JSON of `part` of a song, or `undefined` when the engine has none. */
+  const ofSong = async <T>(hash: string, part: "waveform" | "detail") => {
+    const at = sound(hash);
+    const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
+    return answer?.ok ? ((await answer.json()) as T) : undefined;
+  };
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -266,11 +274,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
     sound,
-    waveform: async (hash) => {
-      const at = sound(hash);
-      const answer = at === undefined ? undefined : await fetch(`${at}/waveform`);
-      return answer?.ok ? ((await answer.json()) as Waveform) : undefined;
-    },
+    waveform: (hash) => ofSong<Waveform>(hash, "waveform"),
+    detail: (hash) => ofSong<SongDetail>(hash, "detail"),
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
