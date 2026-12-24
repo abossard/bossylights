@@ -1,5 +1,5 @@
 /* The guided path and the ratings of round 1. A reading page inside the Lab: one column, the rating beside each element. */
-.round { max-width: 1180px; display: grid; gap: var(--sp-5); padding-bottom: 64px; }
+.round { max-width: 1180px; display: grid; gap: var(--sp-4); padding-bottom: 64px; }
 .round h2 { margin: 0; font: 900 38px / 1 var(--font-display); letter-spacing: 0.02em; text-wrap: balance; }
 .round h3 { margin: 0 0 var(--sp-2); display: flex; align-items: center; gap: var(--sp-3); font: 800 26px / 1 var(--font-display); letter-spacing: 0.02em; }
 .round h4 { margin: 0; font-size: 15px; font-weight: 700; }

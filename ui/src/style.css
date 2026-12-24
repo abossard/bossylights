@@ -12,7 +12,6 @@ body {
   overflow: hidden;
   background: var(--ground);
   color: var(--paper);
-  font-family: "Archivo", system-ui, sans-serif;
 }
 
 /* The desk is a frame in the window: the layout above, the bar, the line of the tools of the layout, and the status line. Each view scrolls in its own region (A 66, A 78, A 82). */
@@ -47,7 +46,6 @@ main[data-edge="danger"]::after {
 
 /* The region at the right edge has the same place and size in each layout. Its options scroll in it, and no view is under it. It has a paper edge of 3 px at its left side (A 108). */
 .options-edge {
-  box-sizing: border-box;
   width: clamp(232px, 21vw, 288px);
   min-height: 0;
   padding: var(--sp-2);
@@ -240,7 +238,8 @@ main[data-edge="danger"]::after {
 }
 
 .pane[data-size="strip"] .k-fader-track {
-  height: calc(var(--fit) - 2 * var(--rule));
+  height: var(--fit);
+  min-height: 0;
 }
 
 .pane[data-size="strip"] .k-btn {
@@ -309,7 +308,7 @@ main[data-edge="danger"]::after {
 
 /* A fader in a cell of a strip: its track has the height of the cell and is narrow, so its name has room on 2 lines. The value is not in the strip (A 100). */
 .pane[data-size="strip"] .execute-button .k-fader-track {
-  width: 24px;
+  width: 28px;
   height: auto;
 }
 
@@ -424,7 +423,6 @@ main[data-edge="danger"]::after {
 }
 
 .layout-options .k-input {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }
@@ -488,19 +486,11 @@ main[data-edge="danger"]::after {
 }
 
 .bar .k-fader-track {
-  height: 56px;
+  height: 60px;
 }
 
-/* The value keeps the room of "100", so no control beside it moves when the Grand Master changes. */
-.bar .k-status[data-kind="value"] {
-  align-items: flex-end;
-}
-
-.bar .k-status[data-kind="value"]::after {
-  height: 0;
-  visibility: hidden;
-  font: 800 var(--display-md) / 0 var(--font-display);
-  content: "100";
+.bar .k-fader-value .k-status-label {
+  text-align: end;
 }
 
 /* The group masters below 100% in the bar: 2 rows, then the next column. The 2 rows are as high as the track of the Grand Master, and each place keeps its size. */
@@ -589,7 +579,7 @@ main[data-edge="danger"]::after {
 }
 
 /*
- * A group master fader shows in full in the region of Masters, also in a region of 3 rows: the track has the height that the region leaves, at most its full height.
+ * A group master fader shows in full in the region of Masters, also in a region of 3 rows: its track gets shorter.
  * The controls to add a group master are below the faders. The operator scrolls to them (A 100).
  */
 .masters {
@@ -606,16 +596,6 @@ main[data-edge="danger"]::after {
   flex-direction: column;
   align-items: center;
   min-height: 0;
-}
-
-.pane:not([data-size="strip"]) .master .k-fader {
-  min-height: 0;
-}
-
-.pane:not([data-size="strip"]) .master .k-fader-track {
-  flex: 0 1 168px;
-  height: auto;
-  min-height: 24px;
 }
 
 /* The group picker and the button of Masters are as wide as the view at most, also in a region of 1 column: their words go on a second line when they must. */
@@ -636,7 +616,7 @@ main[data-edge="danger"]::after {
 }
 
 .status {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -656,15 +636,8 @@ main[data-edge="danger"]::after {
 }
 
 .label {
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--mute);
-}
-
-.outputs,
-.running-list,
-.learn-mappings {
-  list-style: none;
-  padding: 0;
 }
 
 /* Running: Release all is in a line at the top, and the list below it takes the rest of the region and scrolls, so Release all keeps its place. The list keeps the room of one cue stack: a lower region scrolls as a whole. */
@@ -704,8 +677,8 @@ main[data-edge="danger"]::after {
 .running-list > li::before {
   content: "";
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 12px;
+  height: 12px;
   background: var(--mark, var(--paper));
   border: var(--rule) solid var(--mark-edge, var(--paper));
 }
@@ -892,10 +865,12 @@ main[data-edge="danger"]::after {
   white-space: nowrap;
 }
 
+/* A line with a label is as high as a line without one, so a label that comes moves nothing below it. */
+:is(.playhead, .song-phase) > .label {
+  line-height: 1;
+}
+
 .song-titles {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -975,7 +950,8 @@ main[data-edge="danger"]::after {
 }
 
 :is(.phase-strip span, .timeline-block)[data-word="Buildup"] {
-  --shade: 45%;
+  --shade: 62%;
+  color: #2b2824;
 }
 
 :is(.phase-strip span, .timeline-block)[data-word="Breakdown"] {
@@ -1002,7 +978,7 @@ main[data-edge="danger"]::after {
   position: relative;
   display: grid;
   grid-template-columns: var(--names) minmax(0, 1fr);
-  grid-template-rows: auto 1lh repeat(3, minmax(var(--sp-5), 1fr));
+  grid-template-rows: auto 1lh repeat(3, minmax(24px, 1fr));
   gap: var(--rule) 0;
   flex: 1 0 auto;
 }
@@ -1066,9 +1042,6 @@ main[data-edge="danger"]::after {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--sp-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
   font-size: var(--text-sm);
   font-stretch: var(--tight);
   line-height: 1.15;
@@ -1126,7 +1099,7 @@ main[data-edge="danger"]::after {
   --own: color-mix(in oklab, var(--paper) var(--shade), #2b2824);
 }
 
-.timeline-block[data-word="Drop"] .k-block[data-kind="bar"][data-colour] {
+.timeline-block:is([data-word="Buildup"], [data-word="Drop"]) .k-block[data-kind="bar"][data-colour] {
   color: #2b2824;
 }
 
@@ -1256,7 +1229,6 @@ main[data-edge="danger"]::after {
 
 .save-form .k-input {
   width: 100%;
-  box-sizing: border-box;
 }
 
 .frame {
@@ -1382,7 +1354,6 @@ main[data-edge="danger"]::after {
 
 .execute-tools > .k-btn {
   flex: none;
-  box-sizing: border-box;
   max-width: 6.5rem;
   white-space: normal;
 }
@@ -1473,7 +1444,6 @@ main[data-edge="danger"]::after {
 
 /* The list Used by has a title, so that an empty list says which cue stack no cue refers to. */
 .execute-panel > :is(p, ul) {
-  box-sizing: border-box;
   flex: 1 0 100%;
   margin: 0;
   text-align: start;
@@ -1500,6 +1470,11 @@ main[data-edge="danger"]::after {
   grid-area: 1 / 1;
   min-width: 0;
   overflow: hidden;
+}
+
+/* In a low cell of Execute a press place is as wide as its word, until UI-EXECUTE. */
+.execute-button .k-btn {
+  min-width: 0;
 }
 
 /* A name that the desk gives, for example "Cue stack 12", shows in full: its size follows the width of its button, down to 10 px (A 95). A name that is still longer than its button
@@ -1757,6 +1732,7 @@ main[data-edge="danger"]::after {
   flex: none;
   align-self: stretch;
   height: auto;
+  min-height: 0;
 }
 
 /* A fader in a cell: the name has the line at the top across the full width of the button, and the track and the value are below it (A 95). In a low cell the name is smaller, so the track is 46 px high at least.
@@ -1781,7 +1757,7 @@ main[data-edge="danger"]::after {
 
 .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-track {
   grid-area: 2 / 1 / -1 / 2;
-  width: 40px;
+  width: var(--target);
 }
 
 .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-value {
@@ -1819,7 +1795,7 @@ main[data-edge="danger"]::after {
    the track is narrower, and the value, Go and Back are smaller, so that each one shows in full (A 96). */
 @container (width < 114px) {
   .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-track {
-    width: 12px;
+    width: 16px;
   }
 
   .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-value .k-status-label {
@@ -1981,7 +1957,6 @@ main[data-edge="danger"]::after {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--sp-3);
-  box-sizing: border-box;
   max-width: 100%;
   padding: var(--sp-3);
   text-align: start;
@@ -2030,6 +2005,11 @@ main[data-edge="danger"]::after {
   justify-content: flex-start;
 }
 
+/* The list of Update and of Used by has space before the control under it. */
+.programmer section > ul {
+  margin-block-end: var(--sp-2);
+}
+
 /* Record, Update and Release are one column, with the 2D preview beside them. */
 .programmer-record {
   display: flex;
@@ -2051,7 +2031,6 @@ main[data-edge="danger"]::after {
 }
 
 .programmer-channels .k-input {
-  box-sizing: border-box;
   width: 9rem;
 }
 
@@ -2108,9 +2087,6 @@ main[data-edge="danger"]::after {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2) var(--sp-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 /* The 2D preview: the discs side by side, and each pixel panel on a line of its own when the line has no room for more. */
@@ -2155,7 +2131,6 @@ main[data-edge="danger"]::after {
 }
 
 .selection > .k-field .k-input {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }
@@ -2228,11 +2203,6 @@ main[data-edge="danger"]::after {
 .programmer-cell:not([data-fixture])[aria-selected="true"] {
   outline: var(--rule) solid var(--paper);
   outline-offset: calc(-1 * var(--rule));
-}
-
-.patch-list {
-  list-style: none;
-  padding: 0;
 }
 
 /* The Why view fills its region. Each line has its label and its text: the label is above the text, and from 20rem of room it is at its left. A long text wraps in the room, so no line goes past the region (A 106). */
@@ -2332,7 +2302,6 @@ main[data-edge="danger"]::after {
   inset-block: 0;
   left: 0;
   z-index: 1;
-  box-sizing: border-box;
   width: calc(var(--run) * 100% + (var(--run) - 1) * 1px);
   padding-inline: var(--sp-1);
   border-left: var(--rule) solid var(--paper);

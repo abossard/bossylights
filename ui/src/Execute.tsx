@@ -822,7 +822,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
               <div class="execute-row" role="row">
                 <For each={row}>
                   {(cell) => (
-                    <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
+                    <div class="execute-cell" role="gridcell" data-compact aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
                       <Show when={stackOn(cell)}>
                         {(stack) => (
                           <div class="execute-button" style={spanOf(buttonOn(cell))}>

@@ -23,7 +23,7 @@
 }
 
 .bench h1 {
-  font: 900 var(--display-lg) / 1.1 var(--font-display);
+  font: 900 var(--display-md) / 1.1 var(--font-display);
   letter-spacing: 0.02em;
 }
 
@@ -133,7 +133,7 @@
 }
 
 .stat-row {
-  gap: var(--sp-5);
+  gap: var(--sp-4);
 }
 
 .button-column {

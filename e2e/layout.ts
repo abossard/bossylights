@@ -19,6 +19,9 @@ export const toolsOf = (page: Page) => page.getByTestId("tools");
 /** What the operator presses, moves or types in. */
 const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 
+/** A field with a value of one line. */
+const FIELDS = 'select, input:not([type="hidden"], [type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="button"], [type="submit"])';
+
 /**
  * The faults of the layout that shows, in words, with no fault when the list is empty. One page evaluation reads the page:
  * - each view is in its region of the layout, and no view covers another view or the bar;
@@ -29,10 +32,13 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
  * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
- * - each text in the cell of a fader in Execute can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also when Cue stack options or Move select the cell. So can each text on a button in a cell, for example on the colour of a cue stack (STACK-COLOUR).
+ * - each text on a control, on or off, can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also on a filled control (UI-BASE) and on the colour of a cue stack (STACK-COLOUR). So can each text in the cell of a fader in Execute, also when Cue stack options or Move select the cell (STACK-LABEL-FIT);
+ * - each text, and the value of each field, is in one of the 2 fonts and in one of the 4 sizes of the desk (UI-BASE). The tokens come from the root of the page. A text in a cell of Execute that has the mark `data-compact` may have another size until UI-EXECUTE;
+ * - each list with dots has room for them at its side, so no edge cuts them (UI-BASE);
+ * - each control has its border in its width and height, and a field is as high as a button, `--target` (UI-BASE). A field with the mark `data-compact` and a field of a strip may be lower.
  */
 const faultsOf = (page: Page): Promise<string[]> =>
-  page.evaluate(async (controls) => {
+  page.evaluate(async ({ controls, fields }) => {
     await document.fonts.ready;
     type Box = { left: number; top: number; right: number; bottom: number };
     const SLACK = 1;
@@ -83,6 +89,30 @@ const faultsOf = (page: Page): Promise<string[]> =>
       const ground = groundOf(element);
       const [high, low] = [lightOf(over(rgbaOf(getComputedStyle(element).color), ground)), lightOf(ground)].sort((a, b) => b - a);
       return (high + 0.05) / (low + 0.05);
+    };
+
+    const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const familyOf = (list: string) => list.split(",")[0].trim().replace(/^["']|["']$/g, "");
+    const fonts = ["--font-ui", "--font-display"].map((name) => familyOf(token(name)));
+    const sizes = ["--text-sm", "--text-md", "--display-sm", "--display-md"].map((name) => parseFloat(token(name)));
+    /** The text `words` of `element` has a font and a size of the desk. */
+    const readType = (element: Element, words: string) => {
+      const style = getComputedStyle(element);
+      const family = familyOf(style.fontFamily);
+      const size = parseFloat(style.fontSize);
+      if (!fonts.includes(family)) faults.push(`The text "${words.slice(0, 40)}" is in the font ${family}, and the desk has ${fonts.join(" and ")}`);
+      const waits = element.closest("[data-compact]")?.closest('[data-view="Execute"] [role="gridcell"]');
+      if (!waits && !sizes.some((each) => Math.abs(each - size) < 0.01)) faults.push(`The text "${words.slice(0, 40)}" has a size of ${size}px, and the desk has ${sizes.join(", ")}px`);
+    };
+    /** The text `words` of `element` can be read, when it is on a control or in the cell of a fader. A button changes its colour in a transition, so the check takes each transition to its end. */
+    const readContrast = (element: Element, words: string) => {
+      const control = element.closest('button, [role="radio"], [role="tab"], [role="option"]');
+      const cell = element.closest('[data-view="Execute"] [role="gridcell"]');
+      if (!control && !cell?.querySelector('[role="slider"]')) return;
+      for (const animation of control?.getAnimations() ?? []) animation.finish();
+      const contrast = contrastOf(element);
+      const where = cell ? (cell.getAttribute("aria-label") ?? "Execute") : (element.closest("[data-view]")?.getAttribute("data-view") ?? "the desk");
+      if (contrast < 4.5) faults.push(`The text "${words.slice(0, 40)}" in ${where} has a contrast of ${contrast.toFixed(2)} to 1 with its ground`);
     };
 
     // The views: each one is in its region of the grid of the layout, and apart from the others and from the bar.
@@ -219,7 +249,10 @@ const faultsOf = (page: Page): Promise<string[]> =>
       };
       for (const slider of pane.getAttribute("data-view") === "Masters" ? pane.querySelectorAll('[role="slider"]') : []) {
         if (!slider.checkVisibility()) continue;
-        if (!inside(atStart(slider.closest(".k-fader") ?? slider), region)) faults.push(`The fader "${(slider.getAttribute("aria-label") ?? "").slice(0, 40)}" is not in full in ${view}`);
+        // The box of a fader gets shorter than its parts when they have no room, so each part counts.
+        const fader = slider.closest(".k-fader") ?? slider;
+        const parts = [fader, ...fader.children].filter((part) => part.checkVisibility());
+        if (!parts.every((part) => inside(atStart(part), region))) faults.push(`The fader "${(slider.getAttribute("aria-label") ?? "").slice(0, 40)}" is not in full in ${view}`);
       }
       if (pane.getAttribute("data-size") !== "strip") continue;
       for (const element of pane.querySelectorAll(":scope *")) {
@@ -271,27 +304,31 @@ const faultsOf = (page: Page): Promise<string[]> =>
         }
       }
       if (cutBy) faults.push(`The text "${words.slice(0, 40)}" is cut by ${cutBy.tagName.toLowerCase()}.${cutBy.classList[0] ?? ""}`);
+      readType(element, words);
+      readContrast(element, words);
     }
 
-    // Each text in the cell of a fader in Execute can be read, also in a selected cell. So can each text on a button in a cell: a button has a ground of its own, and its colour changes in a transition, so the check takes each transition to its end.
-    // A button that is off is not in the check.
-    for (const cell of document.querySelectorAll('[data-view="Execute"] [role="gridcell"]')) {
-      if (!cell.checkVisibility()) continue;
-      const fader = cell.querySelector('[role="slider"]') !== null;
-      for (const button of cell.querySelectorAll("button")) for (const animation of button.getAnimations()) animation.finish();
-      const parts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      for (let node = parts.nextNode(); node; node = parts.nextNode()) {
-        const element = node.parentElement;
-        const words = node.textContent?.trim();
-        if (!element || !words || !element.checkVisibility({ visibilityProperty: true })) continue;
-        const button = element.closest("button");
-        if (button === null ? !fader : button.matches(':disabled, [aria-disabled="true"]')) continue;
-        const contrast = contrastOf(element);
-        if (contrast < 4.5) faults.push(`The text "${words.slice(0, 40)}" in ${cell.getAttribute("aria-label") ?? "Execute"} has a contrast of ${contrast.toFixed(2)} to 1 with its ground`);
-      }
+    // The value of a field is not a text of the page: its type is read at the field.
+    for (const field of document.querySelectorAll<HTMLInputElement>(`${fields}, textarea`))
+      if (field.checkVisibility({ visibilityProperty: true })) readType(field, field.value || field.placeholder || nameOf(field));
+
+    // The dots of a list are to the left of its lines: the list has room for them, or it has none.
+    for (const item of document.querySelectorAll("li")) {
+      const { display, listStyleType, listStylePosition, fontSize } = getComputedStyle(item);
+      const dots = display === "list-item" && listStyleType !== "none" && listStylePosition === "outside";
+      if (dots && item.checkVisibility() && boxOf(item).left - boxOf(item.parentElement!).left < parseFloat(fontSize)) faults.push(`The dots of the list "${item.parentElement!.textContent?.trim().slice(0, 40)}" are outside of it`);
     }
-    return faults;
-  }, CONTROLS);
+
+    // Fields and buttons have one box model, and a field is as high as a button.
+    const target = parseFloat(token("--target"));
+    for (const control of controlsIn(document.body)) {
+      if (getComputedStyle(control).boxSizing !== "border-box") faults.push(`${nameOf(control)} has another box model: its border is not in its width and height`);
+      if (!control.matches(fields) || control.closest('[data-compact], [data-size="strip"]')) continue;
+      const { top, bottom } = boxOf(control);
+      if (Math.abs(bottom - top - target) > SLACK) faults.push(`The field ${nameOf(control)} is ${Math.round(bottom - top)}px high, and a button is ${target}px high`);
+    }
+    return [...new Set(faults)];
+  }, { controls: CONTROLS, fields: FIELDS });
 
 /** Reads the layout that shows. It fails with each fault of the layout, and with `where` when it has it. Call it after a change in a view that a layout button does not show again, for example after Cue stack options select a cell. */
 export async function checkLayout(page: Page, where?: string) {

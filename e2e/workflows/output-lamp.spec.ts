@@ -301,6 +301,8 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     }
     // The layout buttons need no engine: the line shows in each layout, and no control moved.
     await expectFaultIn(DESK_LAYOUTS, "Engine not connected", " with no engine");
+    // UI-BASE: each control is off, and its text can still be read: in Programmer, the Mover is on and its button has the intensity.
+    for (const layout of LAYOUTS) await useLayout(page, layout);
     expect(await places(), "no control moves when the engine goes").toEqual(still);
     await pressFault();
 

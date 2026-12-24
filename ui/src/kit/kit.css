@@ -30,17 +30,22 @@
   --font-display: "Big Shoulders Display", "Archivo Narrow", sans-serif;
   --font-ui: Archivo, system-ui, sans-serif;
   --text-sm: 13px;
-  --text-md: 14px;
+  --text-md: 15px;
   --tight: 82%;
   --display-sm: 18px;
   --display-md: 22px;
-  --display-lg: 26px;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --sp-5: 24px;
+  /* each press: height and width */
   --target: 44px;
+  /* the lowest cell of a grid; a number field is 1 column, a text field 2, a side column 3 */
+  --cell: 58px;
+  --col: 96px;
+  /* the longest fader, its border in */
+  --track: 172px;
+  --hair: 1px;
   /* the bar with the name of a view, and the dark room that the flat panels of the views lie in (theorylab round 3) */
   --head: 30px;
   --room: #0f0e0c;
@@ -48,8 +53,16 @@
   --t-fast: 150ms;
 }
 
-/* ---- colour: one prop on every primitive */
-[data-colour="plain"] { --c: var(--line); }
+/* ---- base: one box model and one type. A size of text is a token */
+*, *::before, *::after { box-sizing: border-box; }
+body { font: 500 var(--text-md) / 1.2 var(--font-ui); }
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; }
+p, h2, h3, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); }
+
+/* ---- colour: one prop on every primitive. --line only divides, and a plain control has the edge --edge */
+[data-colour="plain"] { --c: var(--edge); }
 [data-colour="paper"] { --c: var(--paper); }
 [data-colour="manual"] { --c: var(--layer-manual); }
 [data-colour="show"] { --c: var(--layer-show); }
@@ -58,6 +71,12 @@
 [data-colour="mute"] { --c: var(--mute); }
 [data-colour="ok"] { --c: var(--ok); }
 [data-colour="warn"] { --c: var(--warn); }
+
+/* on a filled ground the quiet text is ink. A plain button keeps its fill while it is off */
+.k-btn[data-colour="plain"].is-filled, .k-btn:is(.is-filled, .is-over):not(:disabled, [aria-disabled="true"]) { --mute: var(--own-text, var(--ink)); }
+.k-pick .k-pick-opt:is([aria-checked="true"], [aria-selected="true"]):not([data-kind="segments"] [aria-disabled="true"]),
+.k-item[data-standing="picked"]:not([data-kind="cell"]), .k-item[data-kind="cell"]:not([data-colour="plain"]),
+.k-item[data-kind="entry"]:hover:not([aria-disabled="true"]), .k-list-opt[aria-selected="true"] { --mute: var(--ink); }
 
 /* ---- shared words and marks */
 .k-label { font-weight: 700; }
@@ -71,19 +90,19 @@
 /* what it stands for has a change that is not stored */
 .k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--layer-manual); }
 /* the programmer holds a value of it: pink, as the thumb of a fader (A 109). The ink edge keeps it clear on paper */
-.k-held { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; background: var(--layer-manual); border: 1px solid var(--ink); }
+.k-held { position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; background: var(--layer-manual); border: 1px solid var(--ink); }
 /* a palette with its colour */
-.k-swatch { flex: none; width: 14px; height: 14px; border: 1px solid var(--edge); }
+.k-swatch { flex: none; width: 16px; height: 16px; border: 1px solid var(--edge); }
 /* the light of a fixture as it is now: a disc, or a pixel panel as lines of pixels. A pixel is 3 px, and a line is 12 px high at least */
-.k-live { box-sizing: border-box; display: block; flex: none; border: var(--rule) solid var(--edge); }
+.k-live { display: block; flex: none; border: var(--rule) solid var(--edge); }
 .k-live[data-kind="disc"] { width: 24px; height: 24px; border-radius: 50%; }
 .k-live[data-kind="lines"] { width: min(100%, calc(var(--columns) * 3px + 2 * var(--rule))); height: max(16px, calc(var(--rows) * 3px + 2 * var(--rule))); image-rendering: pixelated; }
 .k-live[data-selected="true"] { border-color: var(--paper); }
 /* the live picture in a button is on a black ground, so its colour is clear while the button is filled. A pixel panel gets small, so that each button has the same height */
-.k-look { display: grid; flex: none; place-items: center; min-width: 24px; min-height: 24px; padding: 1px; background: #000; }
+.k-look { display: grid; flex: none; place-items: center; min-width: 26px; min-height: 26px; padding: 1px; background: #000; }
 .k-look .k-live[data-kind="lines"] { width: 48px; height: 16px; }
 /* a lamp: round, because a lamp is round */
-.k-lamp { flex: none; width: 12px; height: 12px; border-radius: 50%; border: var(--rule) solid var(--c, var(--mute)); background: var(--c, var(--mute)); }
+.k-lamp { flex: none; width: 16px; height: 16px; border-radius: 50%; border: var(--rule) solid var(--c, var(--mute)); background: var(--c, var(--mute)); }
 .k-lamp[data-colour="plain"] { --c: var(--mute); }
 .k-lamp[data-fill="outline"], .k-lamp[data-fill="dashed"] { background: none; }
 .k-lamp[data-fill="dashed"] { border-style: dashed; }
@@ -108,21 +127,21 @@
 .k-status[data-kind="pill"] .k-status-name { font: 800 var(--display-sm) / 1 var(--font-display); letter-spacing: 0.02em; color: var(--c); }
 .k-status[data-kind="pill"][data-colour="plain"] .k-status-name { color: var(--mute); }
 /* flag */
-.k-status[data-kind="flag"] .k-status-label { padding: 3px 6px; background: var(--paper); color: var(--ink); font: 800 14px / 1 var(--font-display); letter-spacing: 0.02em; }
+.k-status[data-kind="flag"] .k-status-label { padding: 3px 6px; background: var(--paper); color: var(--ink); font: 800 var(--text-md) / 1 var(--font-display); letter-spacing: 0.02em; }
 /* value */
 .k-status[data-kind="value"] { flex-direction: column; align-items: flex-start; gap: 0; }
 /* a line of the display font is as high as its glyphs, so that no part of it is cut */
-.k-status[data-kind="value"] .k-status-label { font: 800 var(--display-md) / 1.2 var(--font-display); }
+.k-status[data-kind="value"] .k-status-label { font: 800 var(--display-md) / 1.2 var(--font-display); font-variant-numeric: tabular-nums; }
 .k-status[data-kind="value"][data-colour="mute"] .k-status-label { color: var(--mute); }
 
 /* ---- ViewHead: the name of a view. A line of the display font is as high as its glyphs, so that no part of it is cut */
 .k-view-head { display: flex; align-items: center; height: var(--head); padding: 0 var(--sp-2); background: var(--s1); }
-.k-view-head h2 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 calc(var(--head) * 0.62) / 1.2 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
+.k-view-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
 
 /*
  * ---- Cover: the veil of Arrange on a view. It shows the name of the view and the size of its region, and takes the press.
- * Its box is a size container: the text sizes come from the box, so the text fits in a region of 1 column or 1 row. The width gives the size for the number of characters (--chars),
- * the height gives the size for 2 lines. The name and the size share a line when the box is wide enough, else the size wraps under the name.
+ * Its box is a size container: a smaller box has a smaller name, so the text fits in a region of 1 column or 1 row.
+ * The name and the size share a line when the box is wide enough, else the size wraps under the name.
  */
 .k-cover {
   container-type: size;
@@ -141,19 +160,23 @@
   cursor: pointer;
 }
 .k-cover[aria-pressed="true"] { background: color-mix(in oklab, var(--paper) 16%, transparent); border: 4px solid var(--paper); }
-.k-cover b { padding: 0 0.3em; background: var(--bg); white-space: nowrap; font: 800 min(var(--display-md), 45cqh, calc(100cqw / (var(--chars) * 0.58 + 0.6))) / 1.2 var(--font-display); letter-spacing: 0.03em; }
+.k-cover b { padding: 0 0.3em; background: var(--bg); overflow-wrap: anywhere; font: 800 var(--display-md) / 1.2 var(--font-display); letter-spacing: 0.03em; }
 .k-cover[aria-pressed="true"] b { background: var(--paper); color: var(--ink); }
-.k-cover span { padding: 0 0.3em; background: var(--bg); white-space: nowrap; font: 700 min(var(--text-sm), 32cqh, calc(100cqw / (var(--chars) * 0.5 + 0.6))) / 1.2 var(--font-ui); font-stretch: var(--tight); color: var(--mute); }
+.k-cover span { padding: 0 0.3em; background: var(--bg); white-space: nowrap; font: 700 var(--text-sm) / 1.2 var(--font-ui); font-stretch: var(--tight); color: var(--mute); }
+@container (width < 16rem) or (height < 6rem) { .k-cover b { font-size: var(--display-sm); } }
+/* the longest name, Programmer, has room on one line */
+@container (width < 7rem) or (height < 4rem) { .k-cover b { padding: 0; font-size: var(--text-sm); letter-spacing: 0; } }
 
 /* ---- Button: action and toggle */
 .k-btn {
   position: relative;
   min-height: var(--target);
-  padding: 0 14px;
+  min-width: var(--target);
+  padding: 0 var(--sp-3);
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  line-height: 1.15;
+  line-height: 1.1;
   text-align: left;
   white-space: nowrap;
   background: var(--bg);
@@ -170,30 +193,29 @@
 .k-btn.is-filled, .k-btn.is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
 .k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own, var(--paper)); border-color: var(--own-edge, var(--paper)); color: var(--own-text, var(--ink)); }
 .k-btn.is-over, .k-btn.is-over:hover:not(:disabled, [aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
-.k-btn.is-filled .k-reason, .k-btn.is-over .k-reason { color: var(--own-text, var(--ink)); }
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
 /* on and waits for its beat: the edge comes and goes at once, also under the finger that pressed it */
 .k-btn[data-blink]:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); transition: none; }
 .k-btn[data-blink="false"]:not(:disabled, [aria-disabled="true"]) { border-color: transparent; }
 /* off: dashed, and it says why */
-.k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; }
+.k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--edge); border-style: dashed; }
 .k-btn:has(.k-reason[aria-hidden]) { padding-block: 5px; }
 /* the operator's own and not on: dashed, and not off */
 .k-btn[data-edge="dashed"] { border-style: dashed; }
 /* one sign in place of the words */
-.k-btn.is-glyph { min-width: var(--target); padding: 0; justify-content: center; }
+.k-btn.is-glyph { padding: 0; justify-content: center; }
 .k-btn.is-glyph .k-btn-text { align-items: center; }
-.k-btn.is-glyph .k-label { font-size: 22px; line-height: 1; }
+.k-btn.is-glyph .k-label { font-size: var(--display-md); line-height: 1; }
 .k-btn.is-glyph:is(:disabled, [aria-disabled="true"]) { padding: 5px 10px; }
 /* a sign that holds its other lines has their side padding in every state: off, it is no wider (#433) */
 .k-btn.is-glyph:has(.k-ghost) { padding-inline: 10px; }
 /* sizes */
-.k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; font-size: var(--text-sm); }
+.k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; }
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
 .k-btn[data-size="large"] { min-width: 132px; padding: 0 10px 0 14px; justify-content: space-between; gap: var(--sp-3); }
-.k-btn[data-size="large"] .k-label { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
+.k-btn[data-size="large"] .k-label { font: 900 var(--display-md) / 1 var(--font-display); letter-spacing: 0.02em; }
 /* its other words are as large as its label: "LIVE on" keeps the width of "LIVE off" (#433) */
-.k-btn[data-size="large"] .k-ghost { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
+.k-btn[data-size="large"] .k-ghost { font: 900 var(--display-md) / 1 var(--font-display); letter-spacing: 0.02em; }
 /* a toggle that shows on by its mark alone: red stays red (recording) */
 .k-btn[data-kind="toggle"][data-state="on"][data-colour="danger"]:not(.is-filled) .k-label { color: var(--danger); }
 /* mark: lamp. A lamp and a word, no box */
@@ -201,7 +223,7 @@
 .k-btn[data-mark="lamp"] .k-label { font-size: var(--text-sm); }
 .k-btn[data-mark="lamp"]:hover:not(:disabled, [aria-disabled="true"]):not(.is-filled) { background: var(--s1); border-color: transparent; }
 .k-btn[data-mark="lamp"][data-state="off"] .k-label { color: var(--mute); text-decoration: line-through; }
-.k-btn[data-mark="lamp"]:is(:disabled, [aria-disabled="true"]) { border-color: var(--line); }
+.k-btn[data-mark="lamp"]:is(:disabled, [aria-disabled="true"]) { border-color: var(--edge); }
 /* mark: chevron. The header of a part that folds */
 .k-btn[data-mark="chevron"] { min-width: 240px; }
 .k-btn[data-mark="chevron"]:not(.is-over) { background: var(--s1); border-color: var(--s1); }
@@ -215,11 +237,13 @@
 .k-btn[data-mark="knob"].is-filled .k-knob { background: var(--ink); }
 
 /* ---- Fader */
-.k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; }
-.k-fader-track { position: relative; width: var(--target); height: 168px; background: var(--s1); border: var(--rule) solid var(--own-edge, var(--edge)); touch-action: none; cursor: ns-resize; }
+.k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; min-height: 0; }
+.k-fader-track { position: relative; width: var(--target); height: var(--track); min-height: 24px; background: var(--s1); border: var(--rule) solid var(--own-edge, var(--edge)); touch-action: none; cursor: ns-resize; }
 /* --at: 0 to 1. The thumb travels the track less its own 14 px, so it stays inside at both ends (#435) */
 .k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--own, var(--s2)); }
-.k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); box-sizing: border-box; height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
+.k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
+/* the box of the value keeps the width of 3 digits, so nothing beside it moves */
+.k-fader-value .k-status-label { min-width: 3ch; text-align: center; }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 /* a hand holds it: pink, as the crosshair of XY */
@@ -235,8 +259,8 @@
 .k-xy {
   --cross: var(--paper);
   position: relative;
-  width: 220px;
-  height: 160px;
+  width: 224px;
+  height: 164px;
   background:
     linear-gradient(var(--line), var(--line)) 0 25% / 100% 1px no-repeat,
     linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat,
@@ -250,16 +274,16 @@
   cursor: crosshair;
   overflow: hidden;
 }
-.k-xy[data-kind="colour"] { width: 160px; height: 160px; border-radius: 50%; overflow: visible; background: radial-gradient(circle, #fff 0%, transparent 70%), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.k-xy[data-kind="colour"] { width: 164px; height: 164px; border-radius: 50%; overflow: visible; background: radial-gradient(circle, #fff 0%, transparent 70%), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .k-xy[data-kind="colour"].is-off { opacity: 0.35; }
-.k-xy-ring { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--ink); outline: 2px solid var(--paper); pointer-events: none; }
-.k-xy-swatch { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: var(--rule) solid var(--line); }
+.k-xy-ring { position: absolute; width: 24px; height: 24px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--ink); outline: 2px solid var(--paper); pointer-events: none; }
+.k-xy-swatch { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -2px; border: var(--rule) solid var(--line); }
 .k-xy.is-held { --cross: var(--layer-manual); }
-.k-xy.is-off { --cross: var(--mute); border-style: dashed; border-color: var(--line); cursor: default; }
+.k-xy.is-off { --cross: var(--mute); border-style: dashed; border-color: var(--edge); cursor: default; }
 .k-xy-h, .k-xy-v { position: absolute; background: var(--cross); pointer-events: none; }
 .k-xy-h { left: 0; right: 0; height: 2px; margin-bottom: -1px; }
 .k-xy-v { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
-.k-xy-dot { position: absolute; width: 14px; height: 14px; margin: 0 0 -7px -7px; background: var(--cross); border: var(--rule) solid var(--ink); pointer-events: none; }
+.k-xy-dot { position: absolute; width: 18px; height: 18px; margin: 0 0 -7px -7px; background: var(--cross); border: var(--rule) solid var(--ink); pointer-events: none; }
 .k-xy-read { font-size: var(--text-sm); font-weight: 700; }
 
 
@@ -273,13 +297,13 @@
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
 .k-pick[data-kind="tabs"] .k-pick-opt { min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
-.k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1.2 var(--font-display); letter-spacing: 0.02em; }
+.k-pick[data-kind="tabs"] .k-label { font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
 /* segments */
-.k-pick[data-kind="segments"] { border: var(--rule) solid var(--line); }
+.k-pick[data-kind="segments"] { border: var(--rule) solid var(--edge); }
 .k-pick[data-kind="segments"] .k-pick-opt { min-height: var(--target); min-width: var(--target); justify-content: center; padding: 0 14px; white-space: normal; text-align: center; }
-.k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 26px; padding: 0 10px; font-size: var(--text-sm); }
+.k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 26px; padding: 0 10px; }
 .k-pick[data-kind="segments"] .k-pick-opt + .k-pick-opt { border-left: var(--rule) solid var(--line); }
 .k-pick[data-kind="segments"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); }
 .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"], .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"]:hover { background: var(--paper); color: var(--ink); }
@@ -287,28 +311,27 @@
 .k-pick[data-kind="segments"] .k-pick-opt[aria-disabled="true"][aria-checked="true"] { background: var(--s2); color: var(--paper); }
 /* cards */
 .k-pick[data-kind="cards"] { flex-wrap: wrap; gap: var(--sp-2); }
-.k-pick[data-kind="cards"] .k-pick-opt { min-height: 56px; min-width: 104px; padding: 6px 12px; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; background: var(--bg); border: var(--rule) solid var(--line); }
+.k-pick[data-kind="cards"] .k-pick-opt { min-height: 56px; min-width: 104px; padding: 6px 12px; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; background: var(--bg); border: var(--rule) solid var(--edge); }
 .k-pick[data-kind="cards"] .k-pick-opt:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-pick[data-kind="cards"] .k-pick-opt[aria-checked="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
-.k-pick[data-kind="cards"] .k-pick-opt[aria-checked="true"] .k-sub { color: var(--ink); }
 .k-pick[data-kind="cards"] .k-pick-opt[aria-disabled="true"] { border-style: dashed; }
 /* pictures: a drawing with its name under it */
 .k-pick[data-kind="pictures"] { flex-wrap: wrap; gap: var(--sp-2); }
-.k-pick[data-kind="pictures"] .k-pick-opt { min-width: 76px; padding: 6px 6px 4px; flex-direction: column; align-items: center; gap: 4px; background: var(--bg); border: var(--rule) solid var(--line); font-size: var(--text-sm); }
+.k-pick[data-kind="pictures"] .k-pick-opt { min-width: 76px; padding: 6px 6px 4px; flex-direction: column; align-items: center; gap: 4px; background: var(--bg); border: var(--rule) solid var(--edge); }
 .k-pick[data-kind="pictures"] .k-pick-opt:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-pick[data-kind="pictures"] .k-pick-opt[aria-checked="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
 .k-pick[data-kind="pictures"] .k-pick-opt[aria-disabled="true"] { border-style: dashed; }
 .k-pick[data-kind="pictures"] .k-pick-opt[aria-disabled="true"] .k-pick-picture { opacity: 0.35; }
 .k-pick-picture { display: grid; place-items: center; min-width: 56px; min-height: 56px; background: #000; color: #fff; }
 .k-pick-picture svg { width: 48px; height: 48px; fill: currentColor; }
-.k-disc { display: block; width: 44px; height: 44px; border-radius: 50%; border: var(--rule) solid var(--line); }
+.k-disc { display: block; width: 48px; height: 48px; border-radius: 50%; border: var(--rule) solid var(--line); }
 /* tabs that do not fit scroll sideways. One action may follow them: a button, never a tab */
 .k-pick-row { display: contents; }
 .k-pick-row:has(> .k-pick[data-kind="tabs"]) { display: flex; align-items: center; max-width: 100%; }
 .k-pick[data-kind="tabs"] { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 /* a scroller clips what lies past it: room for the whole focus ring (3 px, 2 px off), the strip stays where it was */
 .k-pick[data-kind="tabs"] { padding: 5px; margin: -5px; }
-.k-pick-after { flex: none; height: var(--target); padding: 0 12px; background: none; border: var(--rule) dashed var(--line); color: var(--paper); cursor: pointer; white-space: nowrap; }
+.k-pick-after { flex: none; height: var(--target); padding: 0 12px; background: none; border: var(--rule) dashed var(--edge); color: var(--paper); cursor: pointer; white-space: nowrap; }
 .k-pick-after:hover:not([aria-disabled="true"]) { border-color: var(--paper); border-style: solid; }
 /* preview: an effect on a small model. Read only */
 .k-preview { display: block; background: #000; border: var(--rule) solid var(--line); image-rendering: pixelated; }
@@ -321,6 +344,8 @@
 .k-list-button[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-style: dashed; }
 .k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; overflow-y: auto; background: var(--s1); border: var(--rule) solid var(--paper); }
 .k-list-opt { min-height: var(--target); padding: 4px 12px 4px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; border-left: 4px solid transparent; cursor: pointer; }
+/* an option of a Picker is as high as before its border was in its height */
+div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 .k-list-opt + .k-list-opt { border-top: 1px solid var(--line); }
 .k-list-opt.is-at { background: var(--s2); border-left-color: var(--paper); }
 .k-list-opt[aria-selected="true"] { background: var(--paper); color: var(--ink); }
@@ -329,7 +354,7 @@
 
 /* ---- Field: text, search, steps */
 .k-field { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
-.k-input { height: var(--target); min-width: 180px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font: inherit; font-weight: 600; appearance: none; }
+.k-input { height: var(--target); min-width: 208px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font-weight: 600; appearance: none; }
 .k-input:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--paper); }
 .k-input:is(:disabled, [aria-disabled="true"]) { border-style: dashed; color: var(--mute); background: none; }
 .k-input:is(:disabled, [aria-disabled="true"])::-webkit-search-cancel-button { display: none; }
@@ -349,7 +374,6 @@
 .k-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .k-item-swatch { flex: none; width: 14px; height: 28px; background: var(--line); }
 .k-item[aria-disabled="true"] { cursor: default; color: var(--mute); }
-.k-item[data-standing="picked"] .k-sub { color: var(--ink); }
 .k-item[data-standing="picked"] .k-status[data-colour="paper"] .k-status-label { border-color: var(--ink); }
 .k-item[data-standing="picked"] .k-status[data-kind="pill"][data-colour="danger"] .k-status-label { background: var(--danger); border-color: var(--danger); color: var(--ink); }
 .k-item[data-standing="picked"] .k-lamp { outline: 1px solid var(--ink); }
@@ -360,7 +384,7 @@
 .k-item[data-kind="row"][data-standing="lifted"] { background: var(--s2); box-shadow: inset 0 0 0 var(--rule) var(--paper); cursor: grabbing; }
 .k-item[data-kind="row"][aria-disabled="true"] { border-bottom-style: dashed; }
 /* tile: the small word for what it is stands above its name */
-.k-item[data-kind="tile"] { display: inline-flex; min-height: var(--target); min-width: 140px; padding: 4px 12px; border: var(--rule) solid var(--line); }
+.k-item[data-kind="tile"] { display: inline-flex; min-height: var(--target); min-width: 140px; padding: 4px 12px; border: var(--rule) solid var(--edge); }
 .k-item[data-kind="tile"] .k-item-text { flex-direction: column-reverse; line-height: 1.15; }
 .k-item[data-kind="tile"]:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-item[data-kind="tile"][data-standing="picked"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
@@ -373,21 +397,18 @@
 .k-item[data-kind="cell"] .k-label { grid-area: who; align-self: end; font-size: var(--text-sm); font-weight: 600; font-stretch: var(--tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-item[data-kind="cell"]:hover { border-color: var(--line); }
 .k-item[data-kind="cell"][data-standing="picked"] { border-color: var(--paper); }
-.k-item[data-kind="cell"][data-standing="picked"] .k-sub { color: var(--mute); }
 .k-item[data-kind="cell"][data-standing="dashed"] { border-color: var(--mute); border-style: dashed; }
 .k-item[data-kind="cell"][data-standing="clash"] { border-color: var(--danger); box-shadow: inset 0 -6px 0 var(--danger); }
 .k-item[data-kind="cell"]:not([data-colour="plain"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
-.k-item[data-kind="cell"]:not([data-colour="plain"]) .k-sub { color: var(--ink); }
 /* entry: a likeness of what the system draws. With a lamp before it, it is the item in the menu bar */
 .k-item[data-kind="entry"] { min-width: 240px; min-height: 32px; padding: 0 10px; gap: var(--sp-2); background: var(--s1); border: 1px solid var(--line); cursor: default; }
 .k-item[data-kind="entry"]:has(> .k-status) { display: inline-flex; min-width: 0; min-height: 28px; background: var(--s2); border: 0; }
 .k-item[data-kind="entry"] .k-item-text { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .k-item[data-kind="entry"]:hover:not([aria-disabled="true"]), .k-item[data-kind="entry"][data-standing="picked"] { background: var(--paper); color: var(--ink); }
-.k-item[data-kind="entry"]:hover:not([aria-disabled="true"]) .k-sub { color: var(--ink); }
 .k-item[data-kind="entry"]:hover:not([aria-disabled="true"]) .k-lamp { outline: 1px solid var(--ink); }
 .k-item[data-kind="entry"] > .k-status .k-status-label { display: none; }
 /* chip: the cross is a Button */
-.k-item[data-kind="chip"] { display: inline-flex; min-height: var(--target); padding-left: 10px; gap: var(--sp-2); border: var(--rule) solid var(--line); cursor: default; }
+.k-item[data-kind="chip"] { display: inline-flex; min-height: var(--target); padding-left: 10px; gap: var(--sp-2); border: var(--rule) solid var(--edge); cursor: default; }
 .k-item[data-kind="chip"] .k-btn { min-height: var(--target); border: 0; border-left: var(--rule) solid var(--line); }
 .k-item[data-kind="chip"] .k-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--s2); }
 /* the reason of an off chip stands once, beside its name */
@@ -426,10 +447,10 @@
 .k-handle { width: var(--target); height: 64px; display: inline-block; background: linear-gradient(var(--paper), var(--paper)) 50% 0 / 4px 100% no-repeat; cursor: ew-resize; touch-action: none; }
 .k-handle[data-kind="corner"] { height: var(--target); background: linear-gradient(135deg, transparent 50%, var(--paper) 50%) 100% 100% / 20px 20px no-repeat; border: var(--rule) dashed var(--paper); cursor: nwse-resize; }
 /* off: dashed and mute, the reason under or beside it */
-.k-block[data-kind="bar"][aria-disabled="true"] { background: none; color: var(--mute); border-color: var(--line); border-style: dashed; cursor: default; }
-.k-block[data-kind="frame"][aria-disabled="true"] { border-style: dashed; border-color: var(--line); cursor: default; }
+.k-block[data-kind="bar"][aria-disabled="true"] { background: none; color: var(--mute); border-color: var(--edge); border-style: dashed; cursor: default; }
+.k-block[data-kind="frame"][aria-disabled="true"] { border-style: dashed; border-color: var(--edge); cursor: default; }
 .k-handle[aria-disabled="true"] { background-image: linear-gradient(var(--mute), var(--mute)); opacity: 0.5; cursor: default; }
-.k-handle[data-kind="corner"][aria-disabled="true"] { background-image: linear-gradient(135deg, transparent 50%, var(--mute) 50%); border-color: var(--line); }
+.k-handle[data-kind="corner"][aria-disabled="true"] { background-image: linear-gradient(135deg, transparent 50%, var(--mute) 50%); border-color: var(--edge); }
 
 /* Focus: one ring, 3 px paper, 2 px off the control (DESIGN.md). It wins over every other mark:
    the marks of a state (kept, picked, lifted) are drawn inside the control, Learn on its stage. */

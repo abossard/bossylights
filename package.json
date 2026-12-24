@@ -15,7 +15,7 @@
     "ui": "vite ui",
     "build": "tsc -p ui && vite build ui && cargo build --workspace",
     "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e",
-    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs",
+    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs",
     "test:rust": "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",
@@ -29,12 +29,14 @@
     "solid-js": "1.9.18"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.13",
     "@playwright/test": "1.65.0",
     "@stryker-mutator/core": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",
+    "postcss": "8.5.32",
     "typescript": "7.0.2",
     "vite": "8.3.7",
     "vite-plugin-solid": "2.11.15"

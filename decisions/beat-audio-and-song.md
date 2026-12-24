@@ -130,6 +130,7 @@ These decisions are for features that open items build or name. The standing rul
 - In Running, the Control of a cue stack of the show of a song is the part of all channels with a source that it holds now, and its Load is the most values that it gives in one frame. The same cue stack at 2 levels has 2 items. (SONG-SHOW, D3)
 - The Timeline is a view of the layout Song. It goes over the full width at the top, 3 of the 8 rows. In the 5 rows under it, Phases has all 5 rows between the Song list and Execute, and Running is under Execute. A stored layout Song keeps its regions, and Reset layout shows the Timeline. (D3)
 - The phases of the Timeline have the shades of the Song list, not the colours of the stems: the colours of the stems are for the waveform. (D3)
+- The word Buildup is dark on a light grey, as Drop is on paper. So it can be read, and its shade stays between Breakdown and Drop. (D3, UI-BASE)
 - The page of the Timeline turns only when the Playhead leaves the span that shows. A change of the span by the operator turns nothing. (D3)
 - A press on the time of the Timeline jumps on release and there is no scrub. The shortest span is 2 s. (D3)
 - A press that starts or ends on a phase or a cue moves no Playhead, also when the hand slips to the next one. (D3)

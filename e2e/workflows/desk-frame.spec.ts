@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, selectFixture, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { ATTRIBUTES, barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 
@@ -395,7 +395,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@UI-BASE", "@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -465,6 +465,15 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(debug).toHaveCount(1);
     for (const address of [SPOT, WASH]) await expect(debug.locator(`[data-channel="1/${address}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/21"]`)).toHaveAttribute("data-value", "5");
+
+    // UI-BASE: each press on a layout button and on an attribute reads each text of what shows. So the operator goes through each attribute of the Programmer and the layout Song, and the output keeps its values.
+    await showLayout(page, "Programmer");
+    for (const attribute of [...ATTRIBUTES.slice(1), ATTRIBUTES[0]]) await showAttribute(page, attribute);
+    const song = bar.getByRole("button", { name: "Song", exact: true });
+    await song.click();
+    await expect(song).toHaveAttribute("aria-pressed", "true");
+    await checkLayout(page, "the layout Song");
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(255));
 
     // The controls of the bar work in each layout, and the output has the exact value after each press.
     for (const { layout, control, act, mover, why } of BAR_ROWS) {
@@ -1274,7 +1283,7 @@ async function expectCovers(page: Page, views: DataView[], where: string) {
 
 /**
  * The cover of each view of `regions` shows the name of its view and the size of its region, for example "9 by 8": columns, then rows (ARRANGE-COVER, owner, 2026-12-14).
- * Each text shows in full inside the cover and no text lies on another, with the cover selected or not, also in a region of 1 column or 1 row. The reads do not wait.
+ * Each text shows in full inside the cover, each word is on one line, and no text lies on another, with the cover selected or not, also in a region of 1 column or 1 row. The reads do not wait.
  */
 async function expectCoverTexts(page: Page, regions: Regions, where: string) {
   for (const [view, [, , columns, rows]] of Object.entries(regions) as Array<[DataView, Region]>) {
@@ -1307,6 +1316,11 @@ async function expectCoverTexts(page: Page, regions: Regions, where: string) {
         const box: Box = { left: Math.min(...lines.map((line) => line.left)), top: Math.min(...lines.map((line) => line.top)), right: Math.max(...lines.map((line) => line.right)), bottom: Math.max(...lines.map((line) => line.bottom)) };
         const slack = Math.max(1, 0.1 * parseFloat(getComputedStyle(element).fontSize));
         placed.push({ text, box, slack });
+        for (const word of (node.textContent ?? "").matchAll(/\S+/g)) {
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((line) => line.top)).size > 1) problems.push(`"${word[0]}" breaks inside the word`);
+        }
         // The text is inside the cover, and inside each part around it that clips: a text that ends with an ellipsis is cut.
         for (let clip: Element | null = element; clip; clip = clip.parentElement) {
           const style = getComputedStyle(clip);
@@ -1704,6 +1718,19 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expectShown(page, NARROW, "Outputs and Show file in 3 columns with Arrange off");
     await expectSaveAs("Outputs and Show file in 3 columns with Arrange off");
     await output("The output continues with Outputs and Show file in 3 columns").toEqual(levelsOf(HALF));
+
+    // UI-BASE: Programmer has the longest word of all names of a view. With 1 column its cover shows the word with no break, in this window and in a larger one.
+    await showLayout(page, "Programmer");
+    await arranging(true);
+    await select("Programmer");
+    for (let press = 0; press < 9; press += 1) await stepOf(page, "Fewer", "columns", "Programmer").click();
+    const small = page.viewportSize()!;
+    for (const window of [{ width: 1600, height: 900 }, small]) {
+      await page.setViewportSize(window);
+      await expectCoverTexts(page, { ...REGIONS.Programmer, Programmer: [1, 1, 1, 6] }, `Programmer with 1 column in a window ${window.width} px wide`);
+    }
+    await arranging(false);
+    await output("The output continues with Programmer in 1 column").toEqual(levelsOf(HALF));
 
     // Show with 12 rows: Masters has 3 rows of 39 px. The group master of Movers shows in full in it, and the operator drags it down to its end with the pointer: the Mover goes dark, and the keyboard gives it back.
     await showLayout(page, "Show");
@@ -3549,19 +3576,21 @@ const addText = (parent: (page: Page) => Locator, css: Record<string, string>) =
     element.append(text);
   }, { css, words: LONG_TEXT });
 
-/** Adds a button to Masters, with the style `css`. With `wrap`, the button is in a box with the style `wrap`. */
-const addButton = (css: Record<string, string>, wrap?: Record<string, string>) => (page: Page) =>
-  VIEWS.Masters(page).evaluate((view, { css, wrap }) => {
-    const button = document.createElement("button");
-    button.textContent = "Probe";
-    Object.assign(button.style, css);
+/** Adds a button, or a field, to Masters, with the style `css`. With `wrap`, it is in a box with the style `wrap`. */
+const addButton = (css: Record<string, string>, wrap?: Record<string, string>, tag: "button" | "input" = "button") => (page: Page) =>
+  VIEWS.Masters(page).evaluate((view, { css, wrap, tag }) => {
+    const control = document.createElement(tag);
+    if (control instanceof HTMLInputElement) control.value = "Probe";
+    else control.textContent = "Probe";
+    control.setAttribute("aria-label", "Probe");
+    Object.assign(control.style, css);
     const parent = wrap ? document.createElement("div") : view;
     if (wrap) Object.assign((parent as HTMLElement).style, wrap);
-    parent.append(button);
+    parent.append(control);
     if (wrap) view.append(parent);
-  }, { css, wrap });
+  }, { css, wrap, tag });
 
-/** Adds a fader to Masters, with a track of `height` px, as the desk makes one: the box holds the track and its name. */
+/** Adds a fader to Masters, as the desk makes one: the box holds the track and its name. The track has the `height` in px, and keeps it when the view has less room. */
 const addFader = (height: number) => (page: Page) =>
   VIEWS.Masters(page).evaluate((view, height) => {
     const fader = document.createElement("div");
@@ -3569,7 +3598,9 @@ const addFader = (height: number) => (page: Page) =>
     const track = document.createElement("div");
     track.setAttribute("role", "slider");
     track.setAttribute("aria-label", "Probe fader");
+    track.className = "k-fader-track";
     track.style.height = `${height}px`;
+    track.style.flexShrink = "0";
     const name = document.createElement("span");
     name.textContent = "Probe fader";
     fader.append(track, name);
@@ -3591,9 +3622,9 @@ const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Pa
   await fault(page);
 };
 
-/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. */
-const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button") => (page: Page) =>
-  VIEWS.Execute(page).evaluate((view, { words, css, ground, holds }) => {
+/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. With `compact`, the text has the mark `data-compact`. */
+const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button", compact = false) => (page: Page) =>
+  VIEWS.Execute(page).evaluate((view, { words, css, ground, holds, compact }) => {
     const cell = document.createElement("div");
     cell.setAttribute("role", "gridcell");
     Object.assign(cell.style, { width: "80px", background: ground });
@@ -3605,10 +3636,13 @@ const addCell = (words: string, css: Record<string, string>, ground: string, hol
     const text = document.createElement(holds === "button" ? "button" : "span");
     text.textContent = words;
     Object.assign(text.style, css);
+    text.toggleAttribute("data-compact", compact);
     cell.append(text);
     view.append(cell);
-  }, { words, css, ground, holds });
+  }, { words, css, ground, holds, compact });
 
+/** A size that is no token: 1 px less than the smallest one. */
+const NO_SIZE = "calc(var(--text-sm) - 1px)";
 /** The paper and the ink of the desk. */
 const PAPER = "#f4efe6";
 const INK = "#1c1a17";
@@ -3666,6 +3700,16 @@ const READ_ROWS: ReadRow[] = [
   { why: "the value of a fader in Execute in ink on paper can be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: INK }, PAPER, "fader"), presses: ["useLayout"], target: "Show", fails: false },
   // STACK-COLOUR: the text on a button in Execute can be read on the colour of its cue stack.
   { why: "the name on a button in Execute in the colour of its ground cannot be read", tag: ["@EXECUTE-LOOK", "@STACK-COLOUR"], layout: "Show", fault: addCell("Red wash", { color: PAPER, background: PAPER }, INK, "button"), presses: ["useLayout"], target: "Show", fails: /Red wash\W+in Execute has a contrast of 1\.00 to 1/ },
+  // UI-BASE: each text and each field value has a font and a size of the desk, each control has one box model and each field the height of a button, and each text on a control that is on can be read.
+  { why: "a text in a font that is not a font of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addText(toolsOf, { fontFamily: "Arial" }), presses: ["useLayout"], target: "Show", fails: /longer than its place\W+is in the font Arial/ },
+  { why: "a text in a size that is not a size of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addText(toolsOf, { fontSize: NO_SIZE }), presses: ["useLayout"], target: "Show", fails: /longer than its place\W+has a size of 12px/ },
+  { why: "the value of a field in a font that is not a font of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ fontFamily: "Arial" }, undefined, "input"), presses: ["useLayout"], target: "Show", fails: /Probe\W+is in the font Arial/ },
+  { why: "a control whose border is not in its width and height", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ boxSizing: "content-box" }), presses: ["useLayout"], target: "Show", fails: /Probe has another box model/ },
+  { why: "a field that is higher than a button", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ height: "calc(var(--target) + 4px)" }, undefined, "input"), presses: ["useLayout"], target: "Show", fails: /The field Probe is \d+px high/ },
+  { why: "the name on a filled button in the colour of its ground cannot be read", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ color: PAPER, background: PAPER }), presses: ["useLayout"], target: "Show", fails: /Probe\W+in Masters has a contrast of 1\.00 to 1/ },
+  { why: "a marked text in a cell of Execute may have another size until UI-EXECUTE", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontSize: NO_SIZE }, INK, undefined, true), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a text with no mark in a cell of Execute has a size of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontSize: NO_SIZE }, INK), presses: ["useLayout"], target: "Show", fails: /50\W+has a size of 12px/ },
+  { why: "a marked text in a cell of Execute has a font of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontFamily: "Arial" }, INK, undefined, true), presses: ["useLayout"], target: "Show", fails: /50\W+is in the font Arial/ },
   // ARRANGE-READ: while Arrange is on, a cover on each view takes the press. The check presses the cover of each view, and not the controls under it. The region at the right edge and the free cells are read as the views are.
   { why: "with Arrange on, a control under the cover of its view is not a fault: the check presses the cover", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver(releaseAllOf)), presses: ["useLayout"], target: "Show", fails: false },
   { why: "with Arrange on, a cover that another element covers", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver((page) => coverOf(page, "Execute"))), presses: ["useLayout"], target: "Show", fails: /Arrange: Execute in Execute is covered by/ },

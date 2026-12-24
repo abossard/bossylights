@@ -2625,7 +2625,8 @@ test.describe("the song data", () => {
       const places = [await boxOf(waveRow), await boxOf(phases)];
       writeNew(rawFile(songData!, "0000000000000001"), rawOf(length / 1000, (bar) => (bar < 3 ? (["Kick", undefined, "Vocal"] as const)[bar] : "Bass")));
       // Its bars now start 0.4 ms later, as most beat grids have no bar on a whole ms: the Drop and Cue 2 still start on bar 2.
-      const final = analysisOf(length / 1000).replace('"confidence":91', '"confidence":90').replace('"first_downbeat":1.012', '"first_downbeat":1.0124');
+      // They have a Buildup too, so the check of the layout reads the word on the fill of each phase.
+      const final = analysisOf(length / 1000, undefined, [["intro", 0, 90], ["drop", 1, 50], ["breakdown", 2, 88], ["buildup", 3, 88]]).replace('"first_downbeat":1.012', '"first_downbeat":1.0124');
       writeNew(join(songData!, "QLC+", "edm-analysis", "final", "0000000000000001.json"), final);
       await afterPicture(engine, (picture) => (dataIn(picture, purple) as { Read: { phases: { confidence: number }[] } }).Read.phases[0].confidence).toBe(90);
       await drawn(page, clock);
