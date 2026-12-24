@@ -24,10 +24,14 @@ The operator can do this, in one desktop app on macOS:
 - SONG mode: the list of the songs that the desk knows, play a song with its show, and follow the song that VirtualDJ plays.
 - Mix the light shows of 2 songs: a cue stack for each song, and the crossfader of the DJ software sets the level of each show.
 
+## In the plan, with no place in the order yet
+
+- An Art-Net output, and the control of a laser that follows the beat of the desk. (owner, 2026-12-24)
+
 ## Not in the plan
 
 - Autopilot.
-- Laser output, Art-Net and sACN.
+- sACN.
 - Import of QLC+ workspaces.
 - Windows and Linux.
 
