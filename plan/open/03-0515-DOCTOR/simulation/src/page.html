@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctor, a simulation</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<p class="note"><strong>Simulation</strong>The room, the devices and all numbers are invented. Nothing goes to a light. A reload starts again.</p>
+<main>
+  <section class="view room" aria-label="Your room">
+    <h2>Your room <span id="tip"></span></h2>
+    <div class="stage"><svg id="stage" viewBox="0 0 980 300" role="group" aria-label="The lights and the cables"></svg></div>
+    <div class="sim" id="sim"></div>
+  </section>
+  <section class="view" aria-label="Execute"><h2>Execute</h2><div class="pads" id="pads"></div></section>
+  <section class="view" aria-label="Outputs"><h2>Outputs</h2><div id="outputs"></div></section>
+  <section class="view doctor" id="doctor" aria-label="Doctor" hidden></section>
+</main>
+<footer>
+  <div class="bar" id="bar"></div>
+  <div class="line" id="line"></div>
+</footer>
+<script type="text/plain" id="checks">/*CHECKS*/</script>
+<script type="module">/*JS*/</script>
+</body>
+</html>

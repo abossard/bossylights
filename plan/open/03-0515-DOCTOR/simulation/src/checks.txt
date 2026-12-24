@@ -1,0 +1,131 @@
+allow split 25 ms from 5 to 200
+allow slow 3 x from 2 to 10
+allow late-presses 1 press from 0 to 5
+allow back-in 2 s from 0.1 to 10
+allow off-beat 60 ms from 10 to 200
+allow dim 10 % from 2 to 40
+
+check press-to-output "From the press to the outputs"
+for REAL-DELAY robot "The desk measures each press"
+harm 2
+last 10 presses
+rule Apart at output when apart > split except late-presses of 10 says "came later than the other output"
+rule Slower at output when after > slow x usual except late-presses of 10 says "came later than usual"
+breaks strips-late-sometimes finds Apart, Slower
+
+check blackout "Blackout on each light"
+for MASTERS asks glow "Blackout makes each light dark"
+when show memory
+takes light
+by light
+time "20 s"
+harm 4
+do "Press [{stack}] in Execute."
+look "All lights."
+until Light on
+else "Press the pad [{stack}] in Execute."
+do "Press [Blackout]."
+look "The lights, not this screen."
+until Blackout on
+else "Press the button [Blackout] at the bottom left. It must be red."
+ask glow picture lit "All dark" because real-light "Press each light that still glows."
+do "Press [Blackout] again."
+look "The same lights."
+until Blackout off
+else "Press the button [Blackout] at the bottom left. The red goes away."
+rule Not zero at light when level > 0 says "still gets light from the desk"
+rule Glows at light when glow is yes says "still glows, and the desk sends 0. Look at its mode." open Patch
+rule Not back at light when moved > 0 says "did not come back to its level"
+after Blackout off "Blackout is still on. Press [Blackout]."
+breaks light-ignores-zero finds Glows
+breaks fixture-not-in-blackout finds Not zero
+breaks light-stays-dark finds Not back
+
+check rig-lights "Each light is the light in Patch"
+for PATCH-RIG asks seen "First try with the real lights"
+when rehearsal
+takes light
+time "1 min"
+harm 3
+permit "Light 4 lights" "Doctor lights 1 light, then the next one."
+each light
+do "Doctor put 1 light on. Find it."
+look "The lights, then the picture here."
+light it
+ask seen picture one "No light is on" because real-light "Press the light that is on."
+rule Other light at light when seen is not sent says "is not the light that went on" open Patch
+breaks light-at-other-address finds Other light
+
+check adapter-cable "Cable of the DMX adapter"
+for RIG-CHECK asks lights wrong "First try with the real adapter"
+for OUTPUT-WAIT robot "The desk opens the adapter again alone"
+on DMX USB Pro
+gear DMX USB Pro
+when rehearsal memory
+takes connection
+time "1 min"
+harm 4
+do "Press [{stack}] in Execute."
+look "The 4 lights at the top."
+until Light on
+else "Press the pad [{stack}] in Execute."
+do "Pull the USB cable out of the Mac."
+look "The 4 lights at the top, not this screen."
+until it lost
+else "Follow the cable from the box DMX USB Pro to the Mac. Pull the plug at the Mac."
+ask lights choice "They kept their light" "They went dark" "They flickered" because real-light "What did the 4 lights do?"
+do "Put the USB cable in again."
+look "The same 4 lights."
+until it ok
+never "did not come back"
+else "Look at the lamp of the box DMX USB Pro. Pull the plug one more time and put it in fully."
+ask wrong picture truss "None is wrong" because real-light "Press each light that is wrong now."
+rule Not kept at it when lights is not "They kept their light" says "the lights did not keep their light"
+rule Late back at it when back > back-in says "came back late"
+rule Wrong after at light when wrong is yes says "is wrong after the return"
+after it ok "DMX USB Pro is not connected. Put the USB cable in."
+breaks adapter-silent finds never
+breaks adapter-slow finds Late back
+breaks light-goes-dark finds Not kept, Wrong after
+
+check strips-order "Order and light of the strips"
+for PATCH-RIG asks order bright "4 strips of RGBW pixels"
+on LED strips
+gear LED strips
+when rehearsal
+takes light
+time "1 min"
+harm 3
+permit "Light 4 strips" "Doctor gives each strip its colour, then dims them."
+do "Compare the strips with the 2 pictures."
+look "The 4 strips, from the top to the bottom."
+light order
+ask order compare "Picture 1" "Picture 2" "None of them" because real-light "Which picture is like your strips?"
+do "Doctor dimmed the strips. Compare the light."
+look "The strips, then the square here."
+light dim
+ask bright slider 0 100 % sent 30 because real-light "Move the slider until the square is as bright as the strips."
+rule Wrong order at it when order is not sent says "the strips do not have the order of Patch" open Patch
+rule Not as bright at it when bright > dim says "the strips are not as bright as the desk sends"
+breaks strips-changed-places finds Wrong order
+breaks strips-too-bright finds Not as bright
+
+check light-on-beat "The light on the beat of the music"
+for BEAT-AUDIO asks music beat "The desk hears the beat"
+on Tempo
+when rehearsal
+takes light
+time "1 min"
+harm 2
+do "Press [Beat] in Execute."
+look "The light that flashes."
+until Beat runs
+else "Press the pad [Beat] in Execute."
+do "Listen to the music."
+look "The button here, not the lights."
+ask music tap 8 because room-sound "Tap 8 times with the music. Use this button or the Space key."
+do "Now follow the light, not the music."
+look "The light that flashes."
+ask beat tap 8 because real-light "Tap 8 times with the light."
+rule Off the beat at tempo when beat - music > off-beat says "the light is not on the beat of the music"
+breaks sound-late finds Off the beat

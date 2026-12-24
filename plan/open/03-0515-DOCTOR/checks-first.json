@@ -1,0 +1,1377 @@
+{
+ "note": "Proposal of agents, not built. The first value of the package decides from the start, and the result shows \"first value\".",
+ "order": "Before the show: tonight, then blackout. A rehearsal: by harm, 1 at a time. The desk alone: always, with no question.",
+ "words": {
+  "when": {
+   "show": "before each show, on the button Doctor",
+   "rehearsal": "only when he opens Rehearsal",
+   "memory": "a question later, when the event came in the normal work or in a show",
+   "none": "the desk decides alone, and shows only a fault"
+  },
+  "takes": [
+   "light",
+   "sound",
+   "connection"
+  ],
+  "takes_means": "Such a check starts only after Yes to \"Is this a rehearsal?\". The answer ends when the desk closes or PERFORM goes on. The button names what plays now.",
+  "for": "asks NAME: this question sees the new thing, so a new line makes his old answer old. robot: only the robot runs again.",
+  "measures_today": [
+   "late",
+   "time",
+   "missed",
+   "gap",
+   "jitter",
+   "flips",
+   "control",
+   "state"
+  ],
+  "measures_new": {
+   "level": "percent of a light at the output, above its rest in Blackout",
+   "moved": "difference to the last frame before the check took the light away",
+   "back": "from the time when the Mac has the device in its list again to the first good frame",
+   "gone": "from lost to ok. It has the time of his hand. A rule reads it only for the engine",
+   "after": "from the arrival of 1 press to the first frame of 1 output that has it",
+   "apart": "between the first and the last output of 1 press",
+   "off": "error of the Playhead at 1 report",
+   "findings of RULE": "how many findings of this rule of the view Engine the show had",
+   "A - B": "difference of 2 answers or numbers of the same part, inside 1 beat for taps"
+  },
+  "new_in_a_rule": [
+   "it and other as places",
+   "is not",
+   "a name of limits as the limit",
+   "except N of M: so many of the last M values can be outside",
+   "the name of an ask as the measure"
+  ],
+  "never": "The step waits for a return. Nothing changed gives Not right with this text.",
+  "after": "The state that must be true after each end, also after End step. Else its text stays until it is true.",
+  "breaks": "A fault and the rules that find it. Each rule and each never needs 1, or it goes out.",
+  "expected": "At the start the check lists each rule with each part that must have a fact. A part with none is Not known with its name. A rule that the rig cannot use shows as not used here, and does not block Right.",
+  "do": "A do text names a control in brackets, or a cable. The desk fills {stack} from the open show.",
+  "asks": [
+   "picture",
+   "choice",
+   "compare",
+   "slider",
+   "tap",
+   "words"
+  ],
+  "because": [
+   "real-light",
+   "real-key",
+   "room-sound",
+   "taste",
+   "tonight"
+  ]
+ },
+ "limits": {
+  "split": {
+   "value": 25,
+   "unit": "ms",
+   "to": 200,
+   "why": "1 frame of the adapter at 40 frames a second. A first value of an agent",
+   "from": 5
+  },
+  "slow": {
+   "value": 3,
+   "unit": "x usual",
+   "to": 10,
+   "why": "A first value of an agent",
+   "from": 2
+  },
+  "late-presses": {
+   "value": 1,
+   "unit": "press",
+   "to": 5,
+   "why": "1 late press of 10 is Allowed. A first value of an agent",
+   "from": 0
+  },
+  "back-in": {
+   "value": 2,
+   "unit": "s",
+   "to": 10,
+   "why": "A log shows 0.58 s after an error that a tool made. The rest is a first value of an agent",
+   "from": 0.1
+  },
+  "off-beat": {
+   "value": 60,
+   "unit": "ms",
+   "to": 200,
+   "why": "A first value of an agent",
+   "from": 10
+  },
+  "bpm-off": {
+   "value": 1,
+   "unit": "BPM",
+   "to": 5,
+   "why": "A first value of an agent",
+   "from": 0.1
+  },
+  "dim": {
+   "value": 10,
+   "unit": "%",
+   "to": 40,
+   "why": "A first value of an agent",
+   "from": 2
+  },
+  "away": {
+   "value": 3,
+   "unit": "s",
+   "to": 20,
+   "why": "A first value of an agent",
+   "from": 0.5
+  },
+  "playhead-off": {
+   "value": 30,
+   "unit": "ms",
+   "to": 200,
+   "why": "A first value of an agent",
+   "from": 5
+  },
+  "late-reports": {
+   "value": 1,
+   "unit": "report",
+   "to": 5,
+   "why": "A first value of an agent",
+   "from": 0
+  }
+ },
+ "checks": [
+  {
+   "id": "tonight",
+   "part": "@DOCTOR-DESK",
+   "name": "The show of tonight",
+   "covers": [
+    16
+   ],
+   "for": {
+    "RIG-CHECK": {
+     "asks": [
+      "needed"
+     ],
+     "what": "The first check before each show"
+    }
+   },
+   "on": "show",
+   "when": [
+    "show"
+   ],
+   "takes": [],
+   "harm": 3,
+   "needs": [
+    "a Show file is open"
+   ],
+   "steps": [],
+   "ask": {
+    "name": "needed",
+    "kind": "choice",
+    "because": "tonight",
+    "text": "Do you need {part} tonight?",
+    "answers": {
+     "yes": "Needed",
+     "no": "Not needed tonight"
+    },
+    "for_each": "an Optional part that is not connected and was not there today"
+   },
+   "rules": [
+    "rule Needed at input output when needed is yes says \"is necessary tonight, and it is not there\""
+   ],
+   "reads": [
+    "Needs of the show, and the finding of the rule Not connected of the view Engine. This check has no rule of its own for a lost part."
+   ],
+   "after": [],
+   "breaks": {
+    "controller-missing": [
+     "Needed"
+    ]
+   },
+   "desk_alone": [
+    "Each output, the controller, the audio input and VirtualDJ",
+    "The end: 1 sentence. Ready. Not seen: Strobe."
+   ],
+   "person_only": [
+    "If a missing Optional part is necessary tonight"
+   ],
+   "new_evidence": [
+    "Each song file opens",
+    "The permissions of macOS (microphone, files, network)"
+   ]
+  },
+  {
+   "id": "blackout",
+   "part": "@DOCTOR-DESK",
+   "name": "Blackout on each light",
+   "covers": [
+    2
+   ],
+   "for": {
+    "MASTERS": {
+     "asks": [
+      "glow"
+     ],
+     "what": "Blackout makes each light dark"
+    },
+    "RIG-CHECK": {
+     "asks": [
+      "glow"
+     ],
+     "what": "First try with the real lights"
+    }
+   },
+   "on": "lights in blackout",
+   "when": [
+    "show",
+    "memory"
+   ],
+   "by_light": true,
+   "takes": [
+    "light"
+   ],
+   "harm": 4,
+   "needs": [
+    "1 output runs"
+   ],
+   "steps": [
+    {
+     "do": "Press [{stack}] in Execute.",
+     "look": "The lights.",
+     "until": "a light is on",
+     "only_when": "no light is on",
+     "fill": "{stack} is the button of the open show that lights the most lights with no answer",
+     "rules": []
+    },
+    {
+     "do": "Press [Blackout].",
+     "look": "The lights, not this screen.",
+     "until": "Blackout is on",
+     "ask": {
+      "name": "glow",
+      "kind": "picture",
+      "because": "real-light",
+      "text": "Press each light that still glows.",
+      "shows": "only the lights that were on before the press, with names and no colour",
+      "none": "All dark"
+     },
+     "rules": [
+      "rule Not zero at light when level > 0 says \"still gets light from the desk\"",
+      "rule Glows at light when glow is yes says \"still glows, and the desk sends 0. Look at its mode.\""
+     ]
+    },
+    {
+     "do": "Press [Blackout] again.",
+     "look": "The same lights.",
+     "until": "Blackout is off",
+     "rules": [
+      "rule Not back at light when moved > 0 says \"did not come back to its level\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "Blackout is off",
+     "says": "Blackout is still on. Press [Blackout]."
+    }
+   ],
+   "breaks": {
+    "fixture-not-in-blackout": [
+     "Not zero"
+    ],
+    "light-ignores-zero": [
+     "Glows"
+    ],
+    "light-stays-dark": [
+     "Not back"
+    ]
+   },
+   "desk_alone": [
+    "The level of each light at the output, before and after",
+    "Each Blackout of the normal work: Doctor asks only the question",
+    "The lights that nobody saw: Not seen: Strobe"
+   ],
+   "person_only": [
+    "If a real light still glows, and which one"
+   ],
+   "new_evidence": []
+  },
+  {
+   "id": "adapter-cable",
+   "part": "@DOCTOR-DESK",
+   "name": "Cable of the DMX adapter",
+   "covers": [
+    1
+   ],
+   "for": {
+    "RIG-CHECK": {
+     "asks": [
+      "lights",
+      "wrong"
+     ],
+     "what": "First try with the real adapter"
+    },
+    "OUTPUT-WAIT": {
+     "robot": true,
+     "what": "The desk opens the adapter again alone"
+    }
+   },
+   "on": "output dmx-usb-pro",
+   "when": [
+    "rehearsal",
+    "memory"
+   ],
+   "takes": [
+    "connection"
+   ],
+   "harm": 4,
+   "needs": [
+    "the adapter is connected"
+   ],
+   "steps": [
+    {
+     "do": "Press [{stack}] in Execute.",
+     "look": "The lights.",
+     "until": "a light is on",
+     "only_when": "no light is on",
+     "fill": "{stack} is the button of the open show that lights the most lights with no answer",
+     "rules": []
+    },
+    {
+     "do": "Pull the USB cable of {it} out of the Mac.",
+     "look": "The lights on DMX, not this screen.",
+     "until": "it is lost",
+     "ask": {
+      "name": "lights",
+      "kind": "choice",
+      "because": "real-light",
+      "text": "What did the lights do?",
+      "answers": {
+       "kept": "Kept their light",
+       "dark": "Went dark",
+       "flicker": "Flickered"
+      }
+     },
+     "rules": [
+      "rule Not kept at it when lights is not kept says \"the lights did not keep their light\"",
+      "rule Other output stops at other when missed >= 1 says \"misses frames while the cable is out\""
+     ]
+    },
+    {
+     "do": "Put the USB cable in again.",
+     "look": "The same lights.",
+     "until": "it is ok",
+     "never": "did not come back",
+     "ask": {
+      "name": "wrong",
+      "kind": "picture",
+      "because": "real-light",
+      "text": "Press each light that is wrong now.",
+      "shows": "the lights of this output, with names and no colour",
+      "none": "None is wrong"
+     },
+     "rules": [
+      "rule Late back at it when back > back-in says \"came back late\"",
+      "rule Wrong after at light when wrong is yes says \"is wrong after the return\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "it is ok",
+     "says": "{it} is not connected. Put the USB cable in."
+    }
+   ],
+   "breaks": {
+    "adapter-silent": [
+     "never"
+    ],
+    "adapter-slow": [
+     "Late back"
+    ],
+    "other-output-stops": [
+     "Other output stops"
+    ],
+    "light-goes-dark": [
+     "Not kept",
+     "Wrong after"
+    ]
+   },
+   "desk_alone": [
+    "The time from the adapter in the list of the Mac to its first good frame",
+    "The time without the adapter (gone). It has the time of your hand, so no rule reads it",
+    "The other output lost no frame"
+   ],
+   "person_only": [
+    "What the lights did with no frame",
+    "The light after the return"
+   ],
+   "new_evidence": [
+    "When the list of the Mac has the adapter again. The desk looks 2 times each second, so back can be 0.5 s too short"
+   ]
+  },
+  {
+   "id": "press-to-output",
+   "part": "@DOCTOR-ALONE",
+   "name": "From the press to the outputs",
+   "covers": [
+    19
+   ],
+   "for": {
+    "REAL-DELAY": {
+     "robot": true,
+     "what": "The desk measures each press"
+    }
+   },
+   "on": "rig",
+   "when": [],
+   "takes": [],
+   "harm": 2,
+   "needs": [
+    "10 presses of normal work on this build"
+   ],
+   "last": "10 presses",
+   "steps": [],
+   "rules": [
+    "rule Apart at output when apart > split except late-presses of 10 says \"came later than the other output\"",
+    "rule Slower at output when after > slow x usual except late-presses of 10 says \"came later than usual\""
+   ],
+   "not_used": "Apart, when the rig has 1 output",
+   "after": [],
+   "breaks": {
+    "strips-late-sometimes": [
+     "Apart",
+     "Slower"
+    ]
+   },
+   "desk_alone": [
+    "Each of the last 10 presses to each output. The worst press shows beside the middle one"
+   ],
+   "person_only": [],
+   "new_evidence": [
+    "The time of each output for each press. Today the view keeps only the last output (crates/projection/src/press.rs)"
+   ]
+  },
+  {
+   "id": "evening",
+   "part": "@DOCTOR-ALONE",
+   "name": "The full evening",
+   "covers": [],
+   "for": {
+    "ENGINE-VIEW": {
+     "robot": true,
+     "what": "The desk finds frames that are missed or late"
+    }
+   },
+   "on": "engine",
+   "when": [],
+   "takes": [],
+   "harm": 3,
+   "needs": [
+    "the desk ran for 1 show"
+   ],
+   "last": "1 show",
+   "steps": [],
+   "reads": [
+    "The findings of the rules Misses frames and Computer is busy of the view Engine, from the start of the show to its end. This check has no limit of its own for them."
+   ],
+   "rules": [
+    "rule Frames missed at output when findings of Misses frames > 0 says \"missed frames in this show\"",
+    "rule Computer late at engine when findings of Computer is busy > 0 says \"the computer was late in this show\"",
+    "rule Records lost at engine when lost > 0 says \"the desk does not know a part of this show\""
+   ],
+   "after": [],
+   "breaks": {
+    "output-stops-for-some-frames": [
+     "Frames missed"
+    ],
+    "computer-busy": [
+     "Computer late"
+    ],
+    "records-full": [
+     "Records lost"
+    ]
+   },
+   "desk_alone": [
+    "All of it. It shows only a fault"
+   ],
+   "person_only": [],
+   "new_evidence": [
+    "A sum of the findings for the full show. The view Engine keeps 10 minutes"
+   ]
+  },
+  {
+   "id": "rig-lights",
+   "part": "@DOCTOR-LIGHT",
+   "name": "Each light is the light in Patch",
+   "covers": [
+    9
+   ],
+   "for": {
+    "PATCH-RIG": {
+     "asks": [
+      "seen"
+     ],
+     "what": "The rig in Patch"
+    },
+    "RIG-CHECK": {
+     "asks": [
+      "seen"
+     ],
+     "what": "First try with the real lights"
+    }
+   },
+   "on": "rig",
+   "when": [
+    "rehearsal"
+   ],
+   "by_light": true,
+   "takes": [
+    "light"
+   ],
+   "permission": {
+    "button": "Light {count} lights",
+    "names": "One light after the other goes to full. Haze and strobe stay off."
+   },
+   "harm": 3,
+   "needs": [
+    "no cue stack plays",
+    "PERFORM is off",
+    "Blackout is off"
+   ],
+   "steps": [
+    {
+     "do": "Doctor put 1 light on. Find it.",
+     "look": "The lights, then the picture here.",
+     "until": "it is sent",
+     "doctor_lights": "1 fixture at full, then the next one",
+     "ask": {
+      "name": "seen",
+      "kind": "picture",
+      "because": "real-light",
+      "text": "Press the light that is on.",
+      "shows": "all lights with names and no colour",
+      "none": "No light is on",
+      "order": "by chance, and 1 time with no light. After a change of Patch: only the changed lights and 1 other"
+     },
+     "rules": [
+      "rule Not seen at it when seen is none says \"got full from the desk, and you did not see it\"",
+      "rule Other light at it when seen is not sent says \"is not the light that went on. Look at its address.\""
+     ]
+    }
+   ],
+   "after": [],
+   "breaks": {
+    "light-has-no-power": [
+     "Not seen"
+    ],
+    "light-at-other-address": [
+     "Other light"
+    ]
+   },
+   "desk_alone": [
+    "The values that it sent, and the output that took them"
+   ],
+   "person_only": [
+    "Which real light is on"
+   ],
+   "new_evidence": [
+    "A light that belongs to Doctor, that is not in the programmer, and that ends with the step"
+   ]
+  },
+  {
+   "id": "strips-order",
+   "part": "@DOCTOR-LIGHT",
+   "name": "Order and light of the strips",
+   "covers": [
+    10
+   ],
+   "for": {
+    "PATCH-RIG": {
+     "asks": [
+      "order",
+      "bright"
+     ],
+     "what": "4 strips of RGBW pixels"
+    },
+    "OUTPUT-MODEL": {
+     "robot": true,
+     "what": "The strips are an output of their own"
+    }
+   },
+   "on": "output ddp",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light"
+   ],
+   "permission": {
+    "button": "Light the strips",
+    "names": "Each strip shows its colour. Then the strips get dim."
+   },
+   "harm": 3,
+   "needs": [
+    "the strips are connected",
+    "no cue stack plays",
+    "PERFORM is off"
+   ],
+   "steps": [
+    {
+     "do": "Compare the strips with the 2 pictures.",
+     "look": "The strips, from the top to the bottom.",
+     "until": "it is sent",
+     "doctor_lights": "red, green, blue and white, 1 colour for each strip",
+     "ask": {
+      "name": "order",
+      "kind": "compare",
+      "because": "real-light",
+      "text": "Which picture is like your strips?",
+      "answers": {
+       "1": "Picture 1",
+       "2": "Picture 2",
+       "none": "None of them"
+      },
+      "shows": "the order and the colours of Patch, and a changed order, by chance left or right"
+     },
+     "rules": [
+      "rule Wrong order at it when order is not sent says \"the strips do not have the order and the colours of Patch\""
+     ]
+    },
+    {
+     "do": "Doctor dimmed the strips. Compare the light.",
+     "look": "The strips, then the square here.",
+     "until": "it is sent",
+     "doctor_lights": "white at 30 %",
+     "ask": {
+      "name": "bright",
+      "kind": "slider",
+      "because": "real-light",
+      "text": "Move the slider until the square is as bright as the strips.",
+      "from": 0,
+      "to": 100,
+      "unit": "%"
+     },
+     "rules": [
+      "rule Not as bright at it when bright - sent > dim says \"are not as bright as the desk sends\""
+     ]
+    }
+   ],
+   "after": [],
+   "breaks": {
+    "strips-changed-places": [
+     "Wrong order"
+    ],
+    "strips-too-bright": [
+     "Not as bright"
+    ]
+   },
+   "desk_alone": [
+    "The 4 bytes of each pixel in the frame"
+   ],
+   "person_only": [
+    "The real colour, the order and the light"
+   ],
+   "new_evidence": [
+    "A light that belongs to Doctor"
+   ]
+  },
+  {
+   "id": "real-sound",
+   "part": "@DOCTOR-LIGHT",
+   "name": "The light on the beat of the music",
+   "covers": [
+    20,
+    22
+   ],
+   "for": {
+    "AUDIO-INPUT-DEVICE": {
+     "robot": true,
+     "what": "You select the device that the desk hears"
+    },
+    "BEAT-AUDIO": {
+     "asks": [
+      "music",
+      "beat"
+     ],
+     "what": "The desk hears the beat"
+    }
+   },
+   "on": "audio",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light"
+   ],
+   "harm": 2,
+   "needs": [
+    "Tempo source is Audio",
+    "the open show has a cue stack with the Time unit Beats, or an FX on the beat"
+   ],
+   "steps": [
+    {
+     "do": "Play a song that you know. Then press [{stack}] in Execute.",
+     "look": "The light that flashes.",
+     "until": "it is ok",
+     "fill": "{stack} is a cue stack of the open show that follows the beat",
+     "not_used": "Hears nothing, when the desk hears sound",
+     "ask": {
+      "name": "hears",
+      "kind": "choice",
+      "because": "room-sound",
+      "text": "Do you hear the music now?",
+      "answers": {
+       "on": "Music is on",
+       "off": "Music is off"
+      },
+      "only_when": "the desk hears nothing"
+     },
+     "rules": [
+      "rule Hears nothing at it when hears is on says \"the desk hears nothing, and music is on\""
+     ]
+    },
+    {
+     "do": "Listen to the [music].",
+     "look": "The button here, not the lights.",
+     "until": "none",
+     "ask": {
+      "name": "music",
+      "kind": "tap",
+      "because": "room-sound",
+      "text": "Tap 8 times with the music.",
+      "times": 8,
+      "gives": "tempo and place"
+     },
+     "rules": [
+      "rule Other tempo at tempo when music-bpm - bpm > bpm-off says \"is not the tempo of your taps\""
+     ]
+    },
+    {
+     "do": "Now follow the [light], not the music.",
+     "look": "The light that flashes.",
+     "until": "none",
+     "ask": {
+      "name": "beat",
+      "kind": "tap",
+      "because": "real-light",
+      "text": "Tap 8 times with the light.",
+      "times": 8,
+      "gives": "place"
+     },
+     "rules": [
+      "rule Off the beat at tempo when beat - music > off-beat says \"the light is not on the beat of the music\""
+     ]
+    }
+   ],
+   "after": [],
+   "breaks": {
+    "sound-gone": [
+     "Hears nothing"
+    ],
+    "tempo-wrong": [
+     "Other tempo"
+    ],
+    "sound-late": [
+     "Off the beat"
+    ]
+   },
+   "desk_alone": [
+    "The device, and if sound comes",
+    "The tempo of VirtualDJ, when it plays the song"
+   ],
+   "person_only": [
+    "The beat that he hears and the light that he sees. Both taps are from 1 hand, so its delay does not count"
+   ],
+   "new_evidence": [
+    "If macOS refused the microphone: today this looks like a silent device"
+   ]
+  },
+  {
+   "id": "press-to-light",
+   "part": "later",
+   "name": "From the press to the light",
+   "covers": [
+    19
+   ],
+   "for": {
+    "RIG-CHECK": {
+     "asks": [
+      "first"
+     ],
+     "what": "First try with the real lights"
+    }
+   },
+   "on": "rig",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light"
+   ],
+   "harm": 2,
+   "needs": [
+    "2 outputs run"
+   ],
+   "steps": [
+    {
+     "do": "Press [{flash}] 5 times, slow and fast.",
+     "look": "The lights and the strips, not this screen.",
+     "until": "5 presses of [{flash}]",
+     "fill": "{flash} is a button of the open show with the press Flash that lights both outputs",
+     "ask": {
+      "name": "first",
+      "kind": "choice",
+      "because": "real-light",
+      "text": "Which light came first?",
+      "answers": {
+       "dmx": "The lights on DMX",
+       "strips": "The strips",
+       "together": "Together"
+      }
+     },
+     "rules": [
+      "rule Not together at it when first is not together says \"the lights do not come together\""
+     ]
+    }
+   ],
+   "after": [],
+   "breaks": {
+    "lamp-late": [
+     "Not together"
+    ]
+   },
+   "desk_alone": [
+    "press-to-output has the times. This check has no rule for them"
+   ],
+   "person_only": [
+    "Which light comes first"
+   ],
+   "new_evidence": [
+    "The time in the adapter, in the cable and in the lamp: no record can have it"
+   ]
+  },
+  {
+   "id": "blackout-key",
+   "part": "later, after SESSION-LOG",
+   "name": "Blackout on the controller",
+   "covers": [
+    6
+   ],
+   "for": {
+    "APC-MINI": {
+     "asks": [
+      "found"
+     ],
+     "what": "Button 8 below the pads is Blackout"
+    },
+    "APC-PROGRAMMER": {
+     "asks": [
+      "found-shift"
+     ],
+     "what": "In the layout Programmer it is Shift and button 1 at the right"
+    }
+   },
+   "on": "controller",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light"
+   ],
+   "harm": 4,
+   "needs": [
+    "the controller is connected"
+   ],
+   "steps": [
+    {
+     "do": "Press [{stack}] in Execute.",
+     "look": "The lights.",
+     "until": "a light is on",
+     "only_when": "no light is on",
+     "fill": "{stack} is the button of the open show that lights the most lights with no answer",
+     "rules": []
+    },
+    {
+     "do": "Show the layout [Show]. Then press Blackout on {it}.",
+     "look": "The controller, as in a show.",
+     "until": "press Blackout from it in the layout Show",
+     "not_this_one": "A Blackout from the screen shows as: Not this one, from the screen",
+     "ask": {
+      "name": "found",
+      "kind": "choice",
+      "because": "real-key",
+      "text": "How did you find the button?",
+      "answers": {
+       "at-once": "At once",
+       "searched": "I searched",
+       "not-found": "I did not find it"
+      }
+     },
+     "rules": [
+      "rule Searched at it when found is not at-once says \"you did not find Blackout at once\""
+     ]
+    },
+    {
+     "do": "Press Blackout again. Then show the layout [Programmer] and press Blackout on {it}.",
+     "look": "The controller, as in a show.",
+     "until": "press Blackout from it in the layout Programmer",
+     "ask": {
+      "name": "found-shift",
+      "kind": "choice",
+      "because": "real-key",
+      "text": "How did you find the button?",
+      "answers": {
+       "at-once": "At once",
+       "searched": "I searched",
+       "not-found": "I did not find it"
+      }
+     },
+     "rules": [
+      "rule Searched with Shift at it when found-shift is not at-once says \"you did not find Blackout in the layout Programmer at once\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "Blackout is off",
+     "says": "Blackout is still on. Press [Blackout]."
+    },
+    {
+     "state": "the layout is the one from before",
+     "says": "The layout Programmer shows. Press the layout from before."
+    }
+   ],
+   "breaks": {
+    "key-searched": [
+     "Searched"
+    ],
+    "key-with-shift-searched": [
+     "Searched with Shift"
+    ]
+   },
+   "desk_alone": [
+    "Each other press before it"
+   ],
+   "person_only": [
+    "If he finds the button with no thought"
+   ],
+   "new_evidence": [
+    "A press names its command (SESSION-LOG, step 1)"
+   ]
+  },
+  {
+   "id": "strips-power",
+   "part": "later",
+   "name": "Power and network of the strips",
+   "covers": [
+    5
+   ],
+   "for": {
+    "OUTPUT-MODEL": {
+     "robot": true,
+     "what": "The strips are an output of their own"
+    },
+    "RIG-CHECK": {
+     "asks": [
+      "others",
+      "strips"
+     ],
+     "what": "First try with the real strips"
+    }
+   },
+   "on": "output ddp",
+   "when": [
+    "rehearsal",
+    "memory"
+   ],
+   "takes": [
+    "connection"
+   ],
+   "harm": 4,
+   "needs": [
+    "the strips are connected"
+   ],
+   "steps": [
+    {
+     "do": "Press [{stack}] in Execute.",
+     "look": "The lights.",
+     "until": "a light is on",
+     "only_when": "no light is on",
+     "fill": "{stack} is the button of the open show that lights the most lights with no answer",
+     "rules": []
+    },
+    {
+     "do": "Pull the power cable of the strips.",
+     "look": "The lights on DMX, not the strips.",
+     "until": "it is lost",
+     "ask": {
+      "name": "others",
+      "kind": "choice",
+      "because": "real-light",
+      "text": "What did the other lights do?",
+      "answers": {
+       "same": "Went on as before",
+       "stopped": "Stopped or jumped"
+      }
+     },
+     "rules": [
+      "rule Other output stops at other when missed >= 1 says \"misses frames while the strips are off\"",
+      "rule Jumped at other when others is stopped says \"did not go on as before\""
+     ]
+    },
+    {
+     "do": "Put the power cable in again.",
+     "look": "The strips.",
+     "until": "it is ok",
+     "never": "did not come back",
+     "ask": {
+      "name": "strips",
+      "kind": "picture",
+      "because": "real-light",
+      "text": "Press each strip that is dark or wrong.",
+      "shows": "the strips with names and no colour",
+      "none": "All are right"
+     },
+     "rules": [
+      "rule Wrong strip at light when strips is yes says \"is dark or wrong after the return\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "it is ok",
+     "says": "The strips are not connected. Put the power cable in."
+    }
+   ],
+   "breaks": {
+    "strips-silent": [
+     "never"
+    ],
+    "other-output-stops": [
+     "Other output stops",
+     "Jumped"
+    ],
+    "strip-stays-dark": [
+     "Wrong strip"
+    ]
+   },
+   "desk_alone": [
+    "The time without the strips (gone). It has the time of your hand and the start of the strips, so no rule reads it"
+   ],
+   "person_only": [
+    "What the strips show, and if all are back"
+   ],
+   "new_evidence": [
+    "A strip controller that hangs looks right: a frame gets no answer"
+   ]
+  },
+  {
+   "id": "engine-again",
+   "part": "later",
+   "name": "The engine ends and starts again",
+   "covers": [
+    3
+   ],
+   "for": {
+    "STAY-LIVE": {
+     "robot": true,
+     "what": "The app starts the engine again"
+    },
+    "STAY-LIVE-REPAIR": {
+     "robot": true,
+     "what": "Play again starts the same cues"
+    },
+    "RIG-CHECK": {
+     "asks": [
+      "lights"
+     ],
+     "what": "First try with the real lights"
+    }
+   },
+   "on": "rig",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light"
+   ],
+   "permission": {
+    "button": "{count} cue stacks play. End the engine",
+    "names": "Each light can go dark for some seconds."
+   },
+   "harm": 4,
+   "needs": [
+    "PERFORM is off"
+   ],
+   "steps": [
+    {
+     "do": "Press [{stack}] in Execute.",
+     "look": "The lights.",
+     "until": "a light is on",
+     "only_when": "no light is on",
+     "fill": "{stack} is the button of the open show that lights the most lights with no answer",
+     "rules": []
+    },
+    {
+     "do": "Press [End the engine].",
+     "look": "All the lights.",
+     "until": "the engine is again",
+     "never": "did not start again",
+     "ask": {
+      "name": "lights",
+      "kind": "choice",
+      "because": "real-light",
+      "text": "What did the lights on {output} do?",
+      "answers": {
+       "kept": "Kept their light",
+       "dark": "Went dark",
+       "flicker": "Flickered"
+      },
+      "for_each": "an output"
+     },
+     "rules": [
+      "rule Long away at engine when gone > away says \"the engine was away\"",
+      "rule Starts alone at light when level > 0 says \"got light before you pressed Play again\"",
+      "rule Not kept at output when lights is not kept says \"the lights did not keep their light\""
+     ]
+    },
+    {
+     "do": "Press [Play again].",
+     "look": "The same lights.",
+     "until": "the same cue stacks play",
+     "rules": [
+      "rule Not back at light when moved > 0 says \"did not come back to its level\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "the same cue stacks play",
+     "says": "The cue stacks from before do not play. Press [Play again]."
+    }
+   ],
+   "breaks": {
+    "engine-stays-away": [
+     "never"
+    ],
+    "engine-slow": [
+     "Long away"
+    ],
+    "cues-start-alone": [
+     "Starts alone"
+    ],
+    "light-goes-dark": [
+     "Not kept"
+    ],
+    "cue-lost": [
+     "Not back"
+    ]
+   },
+   "desk_alone": [
+    "The time without a frame: the old engine writes the time of the end in the run, and the new one adds the time of its first frame"
+   ],
+   "person_only": [
+    "What the real lights did while no frame came"
+   ],
+   "new_evidence": [
+    "The run is in the data folder before the engine ends"
+   ]
+  },
+  {
+   "id": "virtualdj",
+   "part": "later",
+   "name": "VirtualDJ and its decks",
+   "covers": [
+    24,
+    25
+   ],
+   "for": {
+    "VDJ-DECKS": {
+     "asks": [
+      "same"
+     ],
+     "what": "The decks show title, artist and BPM"
+    },
+    "SONG-FOLLOW": {
+     "asks": [
+      "return"
+     ],
+     "what": "The desk connects again alone"
+    }
+   },
+   "on": "virtualdj",
+   "when": [
+    "rehearsal",
+    "memory"
+   ],
+   "takes": [
+    "sound",
+    "connection"
+   ],
+   "harm": 2,
+   "needs": [
+    "VirtualDJ is connected"
+   ],
+   "steps": [
+    {
+     "do": "Load a different song on each deck of [VirtualDJ]. Play one.",
+     "look": "The decks in VirtualDJ, then Decks in the layout Song.",
+     "until": "the Playhead is ok",
+     "ask": {
+      "name": "same",
+      "kind": "compare",
+      "because": "taste",
+      "text": "Is this line the same as in VirtualDJ?",
+      "answers": {
+       "yes": "Same",
+       "no": "Not the same"
+      },
+      "shows": "a line of Decks, 1 deck at a time",
+      "for_each": "a deck"
+     },
+     "rules": [
+      "rule Other song at it when same is no says \"is not the song of the deck\""
+     ]
+    },
+    {
+     "do": "Quit [VirtualDJ].",
+     "look": "The lights.",
+     "until": "it is lost",
+     "rules": []
+    },
+    {
+     "do": "Start [VirtualDJ] and play the song.",
+     "look": "The lights.",
+     "until": "it is ok",
+     "never": "did not connect again",
+     "ask": {
+      "name": "return",
+      "kind": "choice",
+      "because": "real-light",
+      "text": "What did the lights do at the return?",
+      "answers": {
+       "nothing": "Nothing",
+       "jumped": "Jumped"
+      }
+     },
+     "rules": [
+      "rule Jumped at light when return is jumped says \"jumped at the return\""
+     ]
+    }
+   ],
+   "reads": [
+    "The finding of the rule Nothing new of the view Engine for reports that stop"
+   ],
+   "after": [
+    {
+     "state": "it is ok",
+     "says": "VirtualDJ is not connected. Start it."
+    }
+   ],
+   "breaks": {
+    "virtualdj-stays-away": [
+     "never"
+    ],
+    "decks-changed": [
+     "Other song"
+    ],
+    "light-jumps": [
+     "Jumped"
+    ]
+   },
+   "desk_alone": [
+    "The song of each deck from its audio hash",
+    "The time without the link (gone). It has the start of VirtualDJ, so no rule reads it"
+   ],
+   "person_only": [
+    "If the lines are the same as in VirtualDJ",
+    "If the light jumped"
+   ],
+   "new_evidence": []
+  },
+  {
+   "id": "song-follows",
+   "part": "later, after SESSION-LOG",
+   "name": "The show follows the song that you hear",
+   "covers": [
+    26
+   ],
+   "for": {
+    "SONG-FOLLOW": {
+     "asks": [
+      "change"
+     ],
+     "what": "The Playhead follows the deck"
+    },
+    "SONG-TWO-DECKS": {
+     "asks": [
+      "change"
+     ],
+     "what": "After a mix it follows the Master deck"
+    },
+    "SONG-SHOW": {
+     "asks": [
+      "change"
+     ],
+     "what": "The show of the song plays"
+    }
+   },
+   "on": "song",
+   "when": [
+    "rehearsal"
+   ],
+   "takes": [
+    "light",
+    "sound"
+   ],
+   "harm": 2,
+   "needs": [
+    "VirtualDJ is connected",
+    "PERFORM is on. This is the only check that runs with PERFORM on, so the question of the rehearsal comes again"
+   ],
+   "steps": [
+    {
+     "do": "Play a song with a show in [VirtualDJ]. Jump, loop, then mix into the second deck. Press [Keep this] when the light is wrong.",
+     "look": "The light when the music changes.",
+     "until": "the Playhead follows the second deck",
+     "ask": {
+      "name": "change",
+      "kind": "choice",
+      "because": "room-sound",
+      "text": "Did the light change with the music?",
+      "answers": {
+       "each-time": "Each time",
+       "not-each-time": "Not each time"
+      }
+     },
+     "rules": [
+      "rule Playhead off at playhead when off > playhead-off except late-reports of 10 says \"is not at the time of the deck\"",
+      "rule Not with the music at song when change is not each-time says \"did not change with the music\""
+     ]
+    }
+   ],
+   "after": [
+    {
+     "state": "PERFORM is as before",
+     "says": "PERFORM is still on. Press [PERFORM]."
+    }
+   ],
+   "breaks": {
+    "playhead-late": [
+     "Playhead off"
+    ],
+    "cue-late": [
+     "Not with the music"
+    ]
+   },
+   "desk_alone": [
+    "The error of the Playhead at each report, jump and loop",
+    "The cue of each phase"
+   ],
+   "person_only": [
+    "If the light changes with the music that he hears"
+   ],
+   "new_evidence": [
+    "The error of the Playhead at each report as a record (SESSION-LOG, step 1)"
+   ]
+  }
+ ]
+}
