@@ -18,6 +18,7 @@ The owner decided on 2026-12-24, after he read this plan: "Whatever the study co
 - `front.rs` keeps its own copy of a play: 1 state and 2 flags, so 8 combinations. The engine thread has 4 states. 2 faults of MOVEMENT-FX came from this difference.
 - About 40 of the 70 design findings of the last 16 packages are one rule or one value in 2 places. 38 findings had the mark "later", and none of them came into the plan.
 - 12.4M of the 50.6M tokens of these 16 packages went into repairs and second rounds (25%).
+- The trial with the state "paused": the compiler named 6 places, and 28 more places had to change with no sign from any tool. The worst one: the window then refuses the whole picture of the state, with Blackout and Grand Master in it.
 - 29 comments refer to 4 documents that are gone, for example `docs/engine.md`.
 
 ## The line of tools
@@ -57,6 +58,7 @@ Each number is made by the same command before the first change and after the la
 ## Limits against too much
 
 - No change that the operator sees, and none in the DMX output.
+- One exception: where 2 places give different answers today, one of them is a fault. The right answer stays, and a test that fails today shows the repair. The item lists each such change. The study found 40 decisions where the operator can see a difference, for example: Update can take another cue than the one that gives the light, and Why names no fixture for the second universe of a large pixel panel.
 - The product code gets smaller. The program that we ship gets no new library. A development tool with a fixed version is allowed when it replaces code of our own.
 - Only decisions where the operator can see a fault, or that a later package changes, come into the catalog.
 - When a gate catches none of the planted faults, it goes.
