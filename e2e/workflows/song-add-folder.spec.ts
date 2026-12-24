@@ -1787,7 +1787,7 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases.bossylights"), [4], { priorities: [{ look: 4, priority: "Low" }], fade_outs: [{ look: 5, seconds: FADE_OUT }], phases: PHASE_ROWS, song_shows: SONG_STACKS })),
     });
 
-    test("@UNDO @SONG-SHOW-LOOKS @SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
+    test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
       test.slow();
       const { device, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
 
@@ -1952,7 +1952,7 @@ test.describe("the song data", () => {
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
-      test("@UNDO @SONG-SHOW-LOOKS @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
         test.slow();
         const { purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
         const phases = page.getByRole("region", { name: "Phases", exact: true });
