@@ -3986,6 +3986,13 @@ type PartsRow = {
 
 const buttonIn = (view: Locator, name: string) => view.getByRole("button", { name, exact: true });
 
+/** The songs of the test: 3 files of `.music/`, as `song-add-folder.spec.ts` takes them. The folder of the owner has more. */
+const SONGS = [
+  "CamelPhat, Elderbrook, ARTBAT - Cola (ARTBAT Extended Remix) 2025 [125 F Minor].mp3",
+  "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3",
+  "Ugo Banchi - Deep Control (Original Mix) 2025 [127 D Major].mp3",
+];
+
 /** The views that are built from the parts of the kit. */
 const PARTS_ROWS: PartsRow[] = [
   {
@@ -4193,8 +4200,10 @@ const PARTS_ROWS: PartsRow[] = [
     shows: (view) => [buttonIn(view, "Add folder")],
     why: "the 3 songs show with no scroll in the layout Song before a song is open, the opening of a song moves no control, Play, Pause, PERFORM and Jump show with no scroll in the layout Song, and one scroll reaches the songs and the decks",
     async work({ page, view, engine, strip, where, back, plays }) {
-      const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music") });
-      expect(added.ok, `the engine adds the songs of .music: ${where}`).toBe(true);
+      for (const file of SONGS) {
+        const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music", file) });
+        expect(added.ok, `the engine adds ${file}: ${where}`).toBe(true);
+      }
       // The name of the button of a song is its title and its length.
       const songs = view.getByRole("button", { name: / \d+:\d\d$/ });
       await expect(songs).toHaveCount(3);
