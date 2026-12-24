@@ -128,7 +128,7 @@ fn main() {
                     Ok(()) => eprintln!("bossylights: the window has the title {title}"),
                     Err(error) => eprintln!("bossylights: the window has an old title: {error}"),
                 })
-                .inner_size(640.0, 420.0)
+                .inner_size(1280.0, 800.0)
                 .visible(showing.visible)
                 .focused(showing.activates)
                 .initialization_script(script);

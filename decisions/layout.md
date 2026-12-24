@@ -40,3 +40,4 @@ These decisions are for features that open items build or name. The standing rul
 - What comes or changes moves no control: it lies over the view, has a reserved place, or comes at the end. (D3, UI-SYSTEM)
 - The options of a fixture stay in the view Patch, as A 224 says, and not at the right edge. (D3, UI-SYSTEM)
 - In a window narrower than 52rem the layout buttons have a row of their own, with 2 lines at most, and then they scroll. The rule of the bar was that it can be read and takes no room from the views (owner, 2026-12-15). (D3, UI-SYSTEM)
+- The app window opens at 1280 x 800. At 640 x 420, the size before, the bar took almost the whole window, and the layout Song showed no Play. (D3, 2026-12-24)
