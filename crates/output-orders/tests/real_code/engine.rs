@@ -42,6 +42,7 @@ impl Engine {
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
         let (_beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (_reads, decoded) = rtrb::RingBuffer::new(QUEUE);
+        let (_follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
@@ -62,6 +63,7 @@ impl Engine {
             commands: incoming,
             beats: heard,
             reads: decoded,
+            follows: led,
             retired: outgoing,
             hand,
             clock: clock.clone(),
