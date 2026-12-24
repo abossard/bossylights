@@ -1,4 +1,4 @@
-Each decision of the desk is taken in one place, and the checks keep it so while the desk grows. (one work item with 5 parts: DESIGN-FACTS, DESIGN-GATES, PLAY-ANSWERS, INTENT-ONLY, DESIGN-DEBT)
+Each decision of the desk is taken in one place, and the checks keep it so while the desk grows. (one work item with 6 parts: DESIGN-FACTS, DESIGN-GATES, PLAY-ANSWERS, INTENT-ONLY, DESIGN-DEBT, DESIGN-KIT)
 
 The owner asked for it on 2026-12-24: "is our software design and modules and finite state machines done well enough to be expanded without getting diluted? e.g. typical would be that a single conceptual decision might be taken in different places". Then: "can we even enforce it with the type system, static analysis and e.g. like a catalog of where certain decisions have to happen? UI should have 0 decisions, and that should be part of the contract in that regard, e.g. the API should not allow a decision to come in". On large files: "size is fine, we want narrow and deep, but it should be well understood and clear which responsibilities are where". On the way: "think like a professional software design factory approach and build up efficient tooling and checks that keep the design solid", and do not overengineer it. It comes before DOCTOR.
 
@@ -63,6 +63,7 @@ Each number is made by the same command before the first change and after the la
 
 ## Order
 
+- The line of tools must also serve other Rust projects (owner, 2026-12-24, DESIGN-KIT). So DESIGN-FACTS and DESIGN-GATES keep the tool and the data of Bossylights apart from the start. DESIGN-KIT proves this on a second project, after the gates work here.
 - DESIGN-FACTS needs no free place for a build. DESIGN-GATES and PLAY-ANSWERS come next, and then INTENT-ONLY and DESIGN-DEBT.
 - FX-LAYERS, SONG-CUES, DECK-SHOWS and DOCTOR start after PLAY-ANSWERS, because they add to the state of a play or read it.
 - RECORD-LIVE, SCRIPT-FX and UI-EXECUTE build now. INTENT-ONLY starts after they are on main, because it changes the same views.
