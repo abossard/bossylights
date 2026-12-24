@@ -21,6 +21,8 @@ export interface FaderProps extends Pressable {
   sub?: string;
   /** Every line that it shows under its name in any of its states. It keeps the room of the longest one, so nothing beside it or below it moves. */
   holds?: readonly string[];
+  /** Its value and its name are beside a short track, for a line of buttons. */
+  beside?: boolean;
   onChange: (value: number) => void;
 }
 
@@ -118,7 +120,7 @@ export function Fader(given: FaderProps) {
   );
 
   return (
-    <div class="k-fader" classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
+    <div class="k-fader" data-beside={props.beside ? "" : undefined} classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
       <span class="k-fader-value" aria-hidden="true">
         <Status kind="value" label={String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />
       </span>

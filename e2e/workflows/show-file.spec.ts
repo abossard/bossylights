@@ -8,7 +8,7 @@ import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { attributesOf, barOf, expectGreen, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
 
@@ -309,9 +309,6 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, party, 128, 0);
 });
 
-/** The window of the app as it opens (`shell/src/main.rs`). */
-const APP_WINDOW = { width: 640, height: 420 };
-
 /** The page tries to connect again after this time (`ui/src/engine.ts`). */
 const RETRY_MS = 1000;
 /** Cue 2 of Cue stack 1 with the Mover at 50%, and Slow blue with its fader at 50%. The Grand Master is at 80%. */
@@ -356,13 +353,13 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
   const plays = (stacks: Array<{ look: number; level: number; cues: number[] }>, level: number) =>
     afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`))).toEqual({ stacks, master: level });
   /**
-   * The place of each control in the bar and in the line under it, without the 2 buttons of Play again: in the window of the test and in the window of the app.
+   * The place of each control in the bar and in the line under it, without the 2 buttons of Play again: in the window of the test and in a small window.
    * While Play again shows, its 2 buttons are in the window in full, and it is as wide as its close button or wider.
    */
   const places = async () => {
     const now = page.viewportSize()!;
     const found: Record<string, string[]> = {};
-    for (const size of [APP_WINDOW, now]) {
+    for (const size of [SMALL_WINDOW, now]) {
       await page.setViewportSize(size);
       const buttons = await toolsOf(page).getByRole("button", { name: /Play again/ }).all();
       for (const button of buttons) await expect(button, `${size.width} x ${size.height}`).toBeInViewport({ ratio: 1 });
@@ -564,6 +561,50 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
       .filter((at) => at > 0.5);
     expect(beats.map(Math.round), `each beat after Play again starts 1 new cue: ${beats}`).toEqual(Array.from({ length: CHASE_BEATS }, (_, n) => n + 1));
     for (const at of beats) expect(Math.abs(at - Math.round(at)) * beatMs, `the new cue at beat ${at} is on its beat`).toBeLessThanOrEqual(ON_BEAT_MS);
+  });
+
+  // UI-FRAME: a refusal of Play again lies in the line under the bar and moves no control. It goes with the 2 buttons.
+  await test.step("The engine refuses Play again, and then the connection ends before the answer: no control moves, and no old refusal shows while the desk is connected", async () => {
+    let instead: "refuse" | "end" | undefined;
+    await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+      const server = client.connectToServer();
+      client.onMessage(async (message) => {
+        const act = "PlayAgain" in Object(JSON.parse(String(message))) ? instead : undefined;
+        if (!act) return server.send(message);
+        instead = undefined;
+        if (act === "refuse") client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
+        else await Promise.all([server.close(), client.close()]);
+      });
+    });
+    await afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`)).stacks.map(({ look }: { look: number }) => look)).toEqual([1]);
+    await restart();
+    await expect(again).toHaveText("Play again: Cue stack 1");
+    const refusal = toolsOf(page).getByRole("alert");
+    const size = page.viewportSize()!;
+    await expectStill(
+      page,
+      async () => {
+        instead = "refuse";
+        await again.click();
+        await expect(refusal).toHaveText("The engine's command queue is full.");
+      },
+      "the engine refuses Play again",
+      [size, SMALL_WINDOW],
+    );
+    await page.setViewportSize(SMALL_WINDOW);
+    await expect(refusal, "the refusal shows in a small window").toBeInViewport({ ratio: 0.99 });
+    await page.setViewportSize(size);
+
+    instead = "end";
+    await again.click();
+    await expect(status).toHaveText("disconnected");
+    if (clockMode === "virtual") await page.clock.runFor(RETRY_MS);
+    await expect(status).toHaveText("connected");
+    await expect(again, "the engine did not get the press, so the desk offers Play again").toHaveCount(1);
+    await expect(refusal, "no refusal of the press before the new connection").toHaveCount(0);
+    await expectLevels(0, 0);
+    await again.click();
+    await expectPlaying(["Cue stack 1"]);
   });
 });
 

@@ -17,6 +17,8 @@ export type { ToggleState } from "./common.ts";
 export type ToggleMark = "lamp" | "chevron" | "knob";
 
 interface Shared extends Pressable {
+  /** Gets the element of the button, for a part of the kit that reads its place. */
+  ref?: (button: HTMLButtonElement) => void;
   label: string;
   /** A second, quieter line. The reason of `off` takes its place. */
   sub?: string;
@@ -32,6 +34,8 @@ interface Shared extends Pressable {
   holds?: readonly string[];
   /** Each reason of its own that it can show while it is off. It keeps the room of each one under its name, so it has one box in each state. */
   reasons?: readonly string[];
+  /** Its name ends with an ellipsis where its place is narrower than the name. */
+  ellipsis?: boolean;
   /** What a screen reader hears, where the words on it are not enough. */
   says?: string;
   /** A picture before the label. */
@@ -129,6 +133,7 @@ export function Button(given: ButtonProps) {
 
   return (
     <button
+      ref={(element) => props.ref?.(element)}
       type="button"
       class="k-btn"
       classList={{ "is-filled": filled(), "is-over": props.over === true, "is-glyph": props.glyph !== undefined }}
@@ -139,6 +144,7 @@ export function Button(given: ButtonProps) {
       data-state={state()}
       data-edge={props.dashed === true ? "dashed" : undefined}
       data-blink={toggle()?.blink}
+      data-ellipsis={props.ellipsis ? "" : undefined}
       data-learn={props.learn}
       style={ownStyle(props.own)}
       role={mark() === "knob" ? "switch" : undefined}

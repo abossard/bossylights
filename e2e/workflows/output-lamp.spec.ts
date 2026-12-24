@@ -6,7 +6,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
-import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, programmerOf, selectFixture, showFader, toolsOf, useLayout } from "../layout";
+import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, programmerOf, selectFixture, showFader, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
 import { afterEmitted, afterEngine, afterPicture, afterRequests, fitted, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
@@ -23,8 +23,6 @@ const AT_FULL = { first: 1, full: true, spot: 255, wash: 255, at21: 5, lit: 3 };
 const UV = 27;
 /** The time between two tries of the page to connect again (`ui/src/engine.ts`). */
 const RETRY_MS = 1000;
-/** The window of the app as it opens (`shell/src/main.rs`). */
-const APP_WINDOW = { width: 640, height: 420 };
 /** Each layout of the desk: Song, Engine and the layout 8 of the operator too. */
 const DESK_LAYOUTS = [...LAYOUTS, "Song", "Engine", "8"];
 
@@ -46,7 +44,33 @@ async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: stri
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
-test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press; one line names each output with a fault in each layout, and no control moves when it comes or goes", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS", "@DESK-STATUS", "@FAULT-LINE", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode, show }) => {
+/** The place over the lower edge of the fault line, as wide as the line and as high as a button. `wrong` has each point of it that takes the press of another part than the control that is there, or than the line where no control is. `free` is the highest point with no control. */
+const pressPlaceOf = (fault: Locator) =>
+  fault.evaluate((line) => {
+    const { left, right, bottom } = line.getBoundingClientRect();
+    const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--target"));
+    const controls = [...document.querySelectorAll('[data-testid="tools"] button, [data-testid="bar"] :is(button, [role="slider"])')].filter((control) => control.checkVisibility());
+    const wrong = new Set<string>();
+    const free: Array<{ x: number; y: number }> = [];
+    for (let y = bottom - height + 1; y < bottom; y += 2)
+      for (let x = left + 1; x < right; x += 2) {
+        /** The point is in the box of the control, and `by` px away from its edge. */
+        const isIn = (each: Element, by: number) => {
+          const at = each.getBoundingClientRect();
+          return x > at.left + by && x < at.right - by && y > at.top + by && y < at.bottom - by;
+        };
+        const control = controls.find((each) => isIn(each, 1));
+        // On the edge of a control the pixels of the screen decide, and not the box.
+        if (!control && controls.some((each) => isIn(each, -1))) continue;
+        if (!control) free.push({ x, y });
+        const hit = document.elementFromPoint(x, y);
+        if (hit && (control ?? line).contains(hit)) continue;
+        wrong.add(control ? `${control.textContent} is under another part` : `${Math.round(bottom - y)}px over the lower edge of the line, ${hit?.closest("[data-testid]")?.getAttribute("data-testid") ?? "nothing"} takes the press`);
+      }
+    return { wrong: [...wrong], free: free[0] };
+  });
+
+test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press; one line names each output with a fault in each layout, and no control moves when it comes or goes", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS", "@DESK-STATUS", "@FAULT-LINE", "@OUTPUT-REMOVE", "@UI-FRAME"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode, show }) => {
   const udp = createSocket("udp4");
   // The channels of each frame that the DDP device got: the bytes after the 10 bytes of the DDP header.
   const onWire: number[][] = [];
@@ -177,7 +201,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     const onTime: Wait = { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null };
     if (clockMode === "virtual") expect(await waits(), "both devices took each frame").toEqual({ ddp: onTime, usb: onTime });
 
-    // Both outputs run, so the desk has no fault line. The test keeps the place of each control of each layout in the window of the test and in the window of the app, and of the finger of the operator on Cue stack 1.
+    // Both outputs run, so the desk has no fault line. The test keeps the place of each control of each layout in the window of the test and in a small window, and of the finger of the operator on Cue stack 1.
     // The views of the layout Outputs tell the state of each output and which adapters are found, so their words and choices change with the fault. There the test keeps the bar and the tools. The view Engine has one card for each fault, so the test keeps each control there but the cards. A part of its picture keeps its place and its name, and says what it does under the name. The timeline gets one row more for each part with a finding, so its lower edge can move: no control is below it.
     const showIn = async (layout: string) => {
       const button = barOf(page).getByRole("button", { name: layout, exact: true });
@@ -192,7 +216,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       for (const layout of DESK_LAYOUTS) {
         await showIn(layout);
         const parts = ["bar", "tools", ...(layout === "Outputs" ? [] : ["layout"])];
-        for (const size of [APP_WINDOW, now]) {
+        for (const size of [SMALL_WINDOW, now]) {
           await page.setViewportSize(size);
           await fitted(page);
           found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll((controls) =>
@@ -255,8 +279,16 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       await arrange.click();
       await expect(arrange).toHaveAttribute("aria-pressed", String(on));
     };
+    // UI-FRAME: the press place of the line goes up from its lower edge and is as high as a button. It covers no button: a press on a control of the line under the bar is a press on this control. The operator presses the highest free place.
     const pressFault = async () => {
-      await fault.click();
+      const now = page.viewportSize()!;
+      for (const size of [SMALL_WINDOW, now]) {
+        await page.setViewportSize(size);
+        await fitted(page);
+        expect.soft((await pressPlaceOf(fault)).wrong, `the press place of the fault line at ${size.width} x ${size.height}`).toEqual([]);
+      }
+      const { free } = await pressPlaceOf(fault);
+      await page.mouse.click(free.x, free.y);
       await expect(barOf(page).getByRole("button", { name: "Outputs", exact: true })).toHaveAttribute("aria-pressed", "true");
     };
     for (const layout of LAYOUTS) {

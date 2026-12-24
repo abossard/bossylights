@@ -1,10 +1,10 @@
-import { createMemo, createSignal, createUniqueId, For, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command, Reply, StoredLayout, View } from "./engine-api";
 import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import type { Learn } from "./Learn";
-import { commandError, commandFeedback, type ConnectedControl, NO_CHANGE } from "./PlaybackControls";
-import { Button, Confirm, Field, List, ListRow, Note, offWith, Row, Stack, View as Frame } from "./kit/index";
+import { commandError, commandFeedback, type Feedback, NO_CHANGE } from "./PlaybackControls";
+import { Button, Confirm, Field, List, ListRow, Note, offWith, Row, saidOnce, Stack, View as Frame } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** What the desk says while Lock is on and the operator tries to change the layout. */
@@ -13,18 +13,14 @@ const LAYOUT_LOCKED = "The layout is locked.";
 /** Why the engine refused a change that Lock protects, or another one. */
 const layoutError = (reply: Reply | undefined) => (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply));
 
-/** Lock (A 36): while it is on, the desk refuses Arrange, each change of the layout and a change of the buttons and pages in Execute. The engine keeps it. */
-function LockButton(props: ConnectedControl) {
-  const feedback = commandFeedback(props);
+/** Lock (A 36): while it is on, the desk refuses Arrange, each change of the layout and a change of the buttons and pages in Execute. The engine keeps it. `feedback` has the refusal of the engine: the caller shows it. */
+function LockButton(props: { engine: Engine; feedback: Feedback }) {
   const locked = () => props.engine.picture()?.locked ?? false;
   return (
-    <div>
-      <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => {
-        feedback.clear();
-        void feedback.send({ LockExecute: { on: !locked() } });
-      }} />
-      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
-    </div>
+    <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => {
+      props.feedback.clear();
+      void props.feedback.send({ LockExecute: { on: !locked() } });
+    }} />
   );
 }
 
@@ -129,18 +125,18 @@ export type LayoutUndo = ReturnType<typeof createUndo>;
 
 /**
  * Play again (A 213): one button with the names of the cue stacks that played before the engine ended, and one that closes it.
- * The engine takes both away: after a press on one of them, and after a start of a cue stack.
+ * The engine takes both away: after a press on one of them, and after a start of a cue stack. The refusal goes with them.
  */
-function PlayAgain(props: { engine: Engine; names: string }) {
-  const [reason, setReason] = createSignal("");
-  const send = async (request: Promise<Reply | undefined>) => setReason(commandError(await request) ?? "");
+function PlayAgain(props: { engine: Engine; names: string; feedback: Feedback }) {
+  const press = (request: () => Promise<Reply | undefined>) => {
+    props.feedback.clear();
+    void props.feedback.hear(request());
+  };
+  onCleanup(() => props.feedback.clear());
   return (
     <>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <div class="play-again">
-        <Button label={`Play again: ${props.names}`} onPress={() => void send(props.engine.playAgain())} />
-        <Button label="Close Play again" glyph="×" onPress={() => void send(props.engine.closePlayAgain())} />
-      </div>
+      <Button ellipsis label={`Play again: ${props.names}`} onPress={() => press(props.engine.playAgain)} />
+      <Button label="Close Play again" glyph="×" onPress={() => press(props.engine.closePlayAgain)} />
     </>
   );
 }
@@ -149,11 +145,13 @@ function PlayAgain(props: { engine: Engine; names: string }) {
  * The line under the bar (A 82): it holds the tools of the layout, Arrange, Store layout, Undo and Lock, and Learn, and it stays on the screen in each layout.
  * A press on Arrange turns it on or off. While Lock is on, the desk refuses to turn Arrange on, and Arrange stays off. A press that turns Arrange off always works.
  * The refusals of the stored layouts and of Undo show here too, also with Arrange off (A 86, A 91). Undo is off while it has no change to take back, and it says why.
- * After an end of the engine that was no normal Stop, it holds Play again at its right side. The tools stay in their place when Play again comes and goes.
+ * After an end of the engine that was no normal Stop, it holds Play again at its right side. The tools stay in their place when Play again or a sentence comes and goes.
  */
 export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void; store: LayoutStore; undo: LayoutUndo; learn: Learn }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   const [reason, setReason] = createSignal("");
+  const lock = commandFeedback({ engine: props.engine, session });
+  const again = commandFeedback({ engine: props.engine, session });
   /** The names of the cue stacks that Play again starts, or nothing. */
   const played = createMemo(() => {
     const picture = props.engine.ready() ? props.engine.picture() : undefined;
@@ -164,21 +162,22 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
     if (!props.arranging && (props.engine.picture()?.locked ?? false)) return setReason(LAYOUT_LOCKED);
     props.arrange(!props.arranging);
   };
+  /** Why each press in this line did nothing. */
+  const refusals = () => saidOnce([props.learn.refusal(), reason(), props.store.reason(), props.undo.reason(), lock.reason(), again.reason()]);
   return (
     <div class="tools" data-testid="tools" role="group" aria-label="Tools of the layout">
+      <div class="tools-say">
+        <For each={refusals()}>{(why) => <Note colour="danger" role="alert">{why}</Note>}</For>
+        <Show when={props.store.stored()}>{(name) => <Note colour="ok" role="status">Stored the layout {name()}.</Note>}</Show>
+      </div>
       <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={press} />
       <Button label="Store layout" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.store.store} />
       <Button label="Undo" holds={["Undo", NO_CHANGE]} {...offWith(props.undo.can() ? undefined : NO_CHANGE)} onPress={() => void props.undo.press()} />
-      <LockButton engine={props.engine} session={session} />
+      <LockButton engine={props.engine} feedback={lock} />
       <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void props.learn.press()} />
-      <Show when={props.learn.refusal()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Show when={props.store.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Show when={props.store.stored()}>{(name) => <p class="stored" role="status">Stored the layout {name()}.</p>}</Show>
-      <Show when={props.undo.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Show when={played()} fallback={<div class="play-again" />}>
-        {(names) => <PlayAgain engine={props.engine} names={names()} />}
-      </Show>
+      <div class="play-again">
+        <Show when={played()}>{(names) => <PlayAgain engine={props.engine} names={names()} feedback={again} />}</Show>
+      </div>
     </div>
   );
 }

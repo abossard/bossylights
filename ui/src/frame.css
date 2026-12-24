@@ -1,0 +1,357 @@
+/* The frame of the desk: the layout with its views, the region at the right edge, and the lines under them. Only this file sets where these parts are, and only this file reacts to the window. */
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--paper);
+}
+
+/* The desk is a frame in the window: the layout above, the bar, the line of the tools of the layout, and the status line. Each view scrolls in its own region (A 66, A 78, A 82). */
+main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  height: 100vh;
+  text-align: center;
+}
+
+/* The desk is the layout, and at its right the region of the options of the tool that is on. The layout gets the width that the region leaves (A 80). */
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* The edge of the desk shows the tool that is on: a frame at the edge of the window, over the views. Paper is a tool, and red is Remove and Blackout (A 108). It takes no press. */
+main[data-edge]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 var(--frame) var(--paper);
+}
+
+main[data-edge="danger"]::after {
+  box-shadow: inset 0 0 0 var(--frame) var(--danger);
+}
+
+/* The region at the right edge has the same place and size in each layout. Its views share it (kit/layout.css), and no view of the layout is under it. It has a paper edge at its left side (A 108). */
+.options-edge {
+  width: clamp(14.5rem, 21vw, 18rem);
+  min-height: 0;
+  border-left: var(--frame) solid var(--paper);
+}
+
+.options-edge[hidden] {
+  display: none;
+}
+
+/* The layout is a grid of the columns and the rows of its data. Each view has its region in it, and a view scrolls in its own region (A 78). */
+.layout {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 8), minmax(0, 1fr));
+  gap: var(--sp-2);
+  min-height: 0;
+  padding: var(--sp-2);
+  overflow: hidden;
+  background: var(--room);
+}
+
+/* A view is a flat panel in the dark room of the layout. */
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* While Arrange is on, the cover is on the whole view and takes the press. The view under it stays live. It is above each control of the view (A 82). */
+.pane > .cover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+/* A fault in the middle of the window (A 218). */
+.desk-fault {
+  display: grid;
+  grid-template: none;
+  gap: var(--sp-2);
+  place-content: center;
+  justify-items: center;
+}
+
+/* While Arrange is on, a free cell of the layout is a button: a press moves the selected view there, or lists the views that do not show (A 83). */
+.free-cell {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: var(--rule) dotted var(--line);
+  cursor: pointer;
+}
+
+.free-cell:hover {
+  border-color: var(--paper);
+}
+
+.free-cell[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--paper) 16%, transparent);
+  border: calc(2 * var(--rule)) solid var(--paper);
+}
+
+/* ---- The 2 lines under the views: the bar and the line of the tools. They react to their width, in one place at the end of this part. They are over the views, because what they say lies on the views. The press place of the fault line is under the tools: only a button takes a press from it. */
+.desk-lines {
+  container: desk-lines / inline-size;
+  position: relative;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.bar,
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-block-start: var(--hair) solid var(--line);
+}
+
+/* The bar is one row: Blackout, the layout buttons, Release, the low group masters and the Grand Master (BAR-ROW). */
+.bar {
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
+  pointer-events: auto;
+}
+
+/* Why the engine refused a press lies on the views, over the control that it is about. It takes no press and no room, so it moves and covers no control of the 2 lines. It is narrower than a control of the bar with its gap, so 2 of them show beside each other. */
+.bar-says {
+  position: absolute;
+  inset-block-end: 100%;
+  max-width: 8.5rem;
+  padding: var(--sp-1);
+  background: var(--bg);
+  text-align: start;
+  pointer-events: none;
+}
+
+.bar-layouts > .bar-says {
+  max-width: 24rem;
+}
+
+/* A line of buttons scrolls when it is full. The space around the buttons is for the mark of the focus. */
+.bar-layouts,
+.low-masters {
+  display: flex;
+  gap: var(--sp-1);
+  margin: calc(-1 * var(--sp-1));
+  padding: var(--sp-1);
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.bar-layouts > *,
+.low-masters > * {
+  flex: none;
+}
+
+/* The layout buttons take the room that the other parts leave, and they start at the left. They have less space in them than other buttons, so the 7 layouts of the desk and the 16 of the operator are on 2 lines at 1280 px (BAR-ROW). */
+.bar-layouts {
+  --button-space: var(--sp-2);
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  /* 2 lines show in each width, and more lines scroll. So the bar takes no more room from the views. */
+  max-height: calc(2 * var(--target) + 3 * var(--sp-1));
+}
+
+/* The low group masters take a fifth of the bar at most, so they leave a line for the layout buttons of the desk at 1280 px. More of them scroll to the side. The line of words over them always has its room, and with it they are as high as the Grand Master. */
+.bar-part:has(> .low-masters) {
+  min-width: 0;
+  max-width: 20%;
+  text-align: start;
+  white-space: nowrap;
+}
+
+/* The percent has the colour of the name: it warns the operator. */
+.low-masters {
+  --under-colour: currentcolor;
+}
+
+/* One place for each group master of the show, also while it has no button. */
+.low-masters > div {
+  display: grid;
+  width: var(--col);
+  height: var(--target);
+}
+
+/* The line under the bar holds the tools of the layout (A 82). What it says is at their left and Play again is at their right (A 213). Each one has the same room, also while it is empty, so the tools keep their place in the middle. */
+.tools {
+  --tools-gap: clamp(var(--sp-1), 2.5vw - var(--sp-3), var(--sp-4));
+  gap: var(--sp-2) var(--tools-gap);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-4);
+}
+
+.tools button {
+  pointer-events: auto;
+}
+
+.tools-say,
+.play-again {
+  flex: 1 1 0;
+}
+
+.tools-say {
+  min-width: 0;
+  text-align: end;
+}
+
+.play-again {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 7.5rem;
+}
+
+/* The bar has less than 60rem of room between its spaces at the sides: with the group masters beside them, the layout buttons of the desk need more than 2 lines. So the layout buttons have a row of their own under the other parts of the bar, and Release stays beside the Grand Master. */
+@container desk-lines (width < 62rem) {
+  .bar-part:first-child {
+    margin-inline-end: auto;
+  }
+
+  .bar-layouts {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  /* In a low window a second line of layout buttons takes more than the half of the window from the views. So one line scrolls to the side. */
+  @media (height < 32rem) {
+    .bar-layouts {
+      flex-wrap: nowrap;
+    }
+  }
+}
+
+/* The line of the tools has less than 52rem of room between its spaces at the sides. The tools start at the left, as the layout buttons do, and what the line says is after them. */
+@container desk-lines (width < 54rem) {
+  .tools-say {
+    order: 1;
+    flex-basis: 7.5rem;
+    text-align: start;
+  }
+
+  :is(.tools-say, .play-again):empty {
+    display: none;
+  }
+
+  /* Play again takes the room of the sentence. So the sentence lies on the views, and Play again keeps its place. */
+  .tools:has(> .play-again > *) > .tools-say {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-end: var(--sp-4);
+    padding: var(--sp-1);
+    background: var(--bg);
+  }
+}
+
+/* ---- The status line. It keeps its lower edge free for the frame of the tool that is on */
+.desk-status {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  gap: var(--sp-4);
+  padding: 0 var(--frame) var(--frame);
+}
+
+/* Each part of the status line stays on one line, so the line keeps its height and no control above it moves. In a narrow window the address of the engine gets shorter first, then the show file, then the fault line. */
+.desk-status > * {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.desk-status > .label {
+  flex-shrink: 1000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk-status > .show-name {
+  flex-shrink: 30;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk-status > [aria-live] {
+  flex-shrink: 1;
+}
+
+/* The fault line looks as a line of text, and its press place is as high as a button: it goes up from the text, under the line of the tools. */
+.fault-line {
+  display: block;
+  max-width: 100%;
+  height: var(--target);
+  margin-block-start: calc(1lh - var(--target));
+  padding: calc(var(--target) - 1lh) 0 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.status {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--paper);
+}
+
+.status[data-status="disconnected"],
+.status[data-status="unreadable reply"],
+.status[data-status="no address"] {
+  color: var(--danger);
+}
+
+/* ---- Search all: a box over the screen. It has no backdrop, so Blackout stays usable. */
+.search-all {
+  position: fixed;
+  z-index: 15;
+  inset-block-start: calc(var(--target) * 2);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(40rem, calc(100vw - 2 * var(--sp-3)));
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  --item-width: 100%;
+  padding: var(--sp-3);
+  background: var(--s1);
+  border: var(--rule) solid var(--paper);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.search-all p {
+  margin: 0;
+}
+
+.search-all ul {
+  min-height: 0;
+  overflow-y: auto;
+}

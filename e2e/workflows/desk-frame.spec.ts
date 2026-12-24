@@ -6,9 +6,9 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { againOf, ATTRIBUTES, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
-import { afterEngine, afterFile, afterTransitions, settled } from "../settled";
+import { afterEngine, afterFile, afterTransitions, fitted, settled } from "../settled";
 import type { Network } from "../ddp";
 
 const OUTPUT = 12;
@@ -3646,6 +3646,12 @@ const addButton = (css: Record<string, string>, wrap?: Record<string, string>, t
     if (wrap) body.append(parent);
   }, { css, wrap, tag });
 
+/** Adds the button of a group master at 0% to the bar, in a line that scrolls and shows a part of it only. */
+const addLowMaster = async (page: Page) => {
+  await addButton({ width: "96px", height: "44px" }, { order: "-1", flex: "none", width: "48px", overflow: "auto" }, "button", barOf)(page);
+  await buttonIn(barOf(page), "Probe").evaluate((button) => button.setAttribute("aria-label", "Probe 0%"));
+};
+
 /** Adds a fader to Masters, as the desk makes one: the box holds the track and its name. The track has the `height` in px, and keeps it when the view has less room. */
 const addFader = (height: number) => (page: Page) =>
   VIEWS.Masters(page).evaluate((view, height) => {
@@ -3671,6 +3677,15 @@ const inStrip = (fault: (page: Page) => Promise<void>, view: DataView = "Masters
   await toggle(arrangeOf(page), false);
   await fault(page);
 };
+
+/** Puts `control` in a part of its own that scrolls and shows the first pixels of it only. */
+const inScroll = (control: (page: Page) => Locator) => (page: Page) =>
+  control(page).evaluate((element) => {
+    const scroller = document.createElement("div");
+    Object.assign(scroller.style, { height: "10px", overflow: "auto" });
+    element.before(scroller);
+    scroller.append(element);
+  });
 
 /** Turns Arrange on, then makes the fault: a cover is on each view, and the Layout options show in the region at the right edge (ARRANGE-READ). */
 const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
@@ -3731,6 +3746,8 @@ type ReadRow = {
   tag?: string[];
   /** The layout that shows when the fault is made. */
   layout: Layout;
+  /** The window of the operator, when it is not the window of each test. */
+  window?: typeof SMALL_WINDOW;
   /** The fault, with no fault when it is not there. */
   fault?: (page: Page) => Promise<void>;
   /** The presses on layout buttons, in order, and the layout of each. A press passes, or its first press fails. */
@@ -3748,7 +3765,7 @@ const READ_ROWS: ReadRow[] = [
   // Each view shows in its region, and no view covers another view or the bar.
   { why: "a view that is not in its region", layout: "Show", fault: restyleView("Execute", { transform: "translateY(-3000px)" }), presses: ["useLayout"], target: "Show", fails: /Execute is not in its region/ },
   { why: "a view that covers another view", layout: "Show", fault: restyleView("Masters", { height: "calc(100% + 120px)", zIndex: "10" }), presses: ["useLayout"], target: "Show", fails: /Masters covers/ },
-  { why: "a view that covers the bar", layout: "Show", fault: restyleView("Execute", { position: "fixed", left: "0", bottom: "0", width: "50vw", height: "40vh", zIndex: "100" }), presses: ["useLayout"], target: "Show", fails: /Execute covers Blackout/ },
+  { why: "a view that covers the bar", layout: "Show", fault: restyleView("Execute", { position: "fixed", left: "0", bottom: "0", width: "50vw", height: "40vh", zIndex: "100" }), presses: ["useLayout"], target: "Show", fails: /Execute covers the bar/ },
   // Each control in the bar and the line under it is in the window and not covered.
   { why: "a control in the bar under a cover, when the layout shows already", layout: "Show", fault: putOver(blackoutOf), presses: ["useLayout"], target: "Show", fails: /Blackout in bar is covered by/ },
   { why: "a control in the bar under a cover, when a press shows the next layout", layout: "Show", fault: putOver(releaseOf), presses: ["showLayout"], target: "Patch", fails: /Release in bar is covered by/ },
@@ -3770,7 +3787,20 @@ const READ_ROWS: ReadRow[] = [
   // BAR-ROW: the bar keeps its parts in one row. It is as high as its tallest part, and the layout buttons are on 2 lines at most, so the bar takes little room from the views.
   { why: "a bar with the layout buttons in a row of their own: Blackout is above them, and Release and the Grand Master are below them", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(layoutGroupOf, { flexBasis: "100%" }), presses: ["useLayout"], target: "Show", fails: /Blackout and Layouts in the bar are not in one row/ },
   { why: "a bar that is higher than its tallest part", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(barOf, { minHeight: "50vh" }), presses: ["useLayout"], target: "Show", fails: /The bar is taller than its tallest part/ },
-  { why: "layout buttons on more than 2 lines in the bar", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(layoutGroupOf, { flex: "0 0 100px" }), presses: ["useLayout"], target: "Show", fails: /The layout buttons in the bar are on \d+ lines: 2 lines at most/ },
+  { why: "layout buttons on more than 2 lines in the bar", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(layoutGroupOf, { flex: "0 0 100px", maxHeight: "none" }), presses: ["useLayout"], target: "Show", fails: /The layout buttons in the bar are on \d+ lines: 2 lines at most/ },
+  // UI-FRAME: a small window has a bar of 2 rows, with Blackout, Release and the Grand Master in one of them and the layout buttons in the other one. The layout buttons start at the left, and a scroll reaches the ones that find no room.
+  { why: "a bar of 2 rows in a small window", tag: ["@UI-FRAME"], layout: "Show", window: SMALL_WINDOW, presses: ["showLayout", "useLayout"], target: "Patch", fails: false },
+  { why: "Release under Blackout in a small window", tag: ["@UI-FRAME"], layout: "Show", window: SMALL_WINDOW, fault: restyle(releaseOf, { position: "relative", top: "100px" }), presses: ["useLayout"], target: "Show", fails: /Blackout and Release in the bar are not in one row/ },
+  { why: "a bar with more height than its 2 rows in a small window", tag: ["@UI-FRAME"], layout: "Show", window: SMALL_WINDOW, fault: restyle(barOf, { minHeight: "60vh" }), presses: ["useLayout"], target: "Show", fails: /The bar is taller than its 2 rows/ },
+  { why: "layout buttons on more than 2 lines in a small window", tag: ["@UI-FRAME"], layout: "Show", window: SMALL_WINDOW, fault: restyle(layoutGroupOf, { flex: "0 0 100px", flexWrap: "wrap", width: "100px", height: "auto", maxHeight: "none", overflow: "visible" }), presses: ["useLayout"], target: "Show", fails: /The layout buttons in the bar are on \d+ lines: 2 lines at most/ },
+  { why: "Release needs a scroll", tag: ["@UI-FRAME"], layout: "Show", fault: inScroll(releaseOf), presses: ["useLayout"], target: "Show", fails: /Release in bar needs a scroll/ },
+  { why: "the lit layout button needs a scroll", tag: ["@UI-FRAME"], layout: "Show", fault: inScroll((page) => buttonIn(barOf(page), "Show")), presses: ["useLayout"], target: "Show", fails: /Show in bar needs a scroll/ },
+  { why: "a layout button that is not lit and needs a scroll is not a fault", tag: ["@UI-FRAME"], layout: "Show", fault: inScroll((page) => buttonIn(barOf(page), "Stage")), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a group master below 100% out of view, and the bar does not say how many there are", tag: ["@UI-FRAME"], layout: "Show", fault: addLowMaster, presses: ["useLayout"], target: "Show", fails: /Probe 0% in bar is out of view, and the bar does not say 1 below 100%/ },
+  { why: "layout buttons that do not start at the left", tag: ["@UI-FRAME"], layout: "Show", fault: restyle((page) => buttonIn(barOf(page), "Show"), { marginLeft: "40px" }), presses: ["useLayout"], target: "Show", fails: /The layout buttons in the bar do not start at the left/ },
+  { why: "a low button in the line under the bar", tag: ["@UI-FRAME"], layout: "Show", fault: restyle(arrangeOf, { height: "30px", minHeight: "0" }), presses: ["useLayout"], target: "Show", fails: /Arrange is \d+px by 30px, and a press place is at least \d+px high and wide/ },
+  { why: "a low button in the Layout options", tag: ["@UI-FRAME"], layout: "Show", fault: inOptions(restyle((page) => buttonIn(edgeOf(page), "Reset layout"), { height: "30px", minHeight: "0" })), presses: ["useLayout"], target: "Show", fails: /Reset layout is \d+px by 30px, and a press place is at least \d+px high and wide/ },
+  { why: "a text under the frame of the tool that is on", tag: ["@UI-FRAME"], layout: "Show", fault: whileArranging(restyle((page) => page.getByTestId("status"), { position: "fixed", left: "0", bottom: "0" })), presses: ["useLayout"], target: "Show", fails: /The text \W+connected\W+is under the frame of the tool that is on/ },
   // STACK-LABEL-FIT: the name that the desk gives to a cue stack and the value of a fader in Execute show in full and can be read. A note that the operator types may end with an ellipsis.
   { why: "the name of a cue stack in Execute that ends with an ellipsis is cut", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("Cue stack 9", { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: /Cue stack 9\W+is cut by/ },
   { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },
@@ -3859,6 +3889,7 @@ for (const row of READ_ROWS) {
       await output("The Mover at full in the programmer");
 
       // The fault is in the page. The press on the layout button reads the layout that shows.
+      if (row.window) await page.setViewportSize(row.window);
       await showLayout(page, row.layout);
       await row.fault?.(page);
       for (const press of row.presses) {
@@ -4597,4 +4628,227 @@ test("each content of the region at the right edge has a head that stays and one
     });
   }
   await plays(true, "the options changed no DMX value");
+});
+
+/** Why Release is off. */
+const HOLDS_NOTHING = "The programmer holds no value";
+
+// UI-FRAME: the bar and the frame of the desk keep their places in the window in which the app opens and in a small window. A control that comes, changes or is refused moves no other control.
+test("Release gets a reason, a value and a refusal, and Space holds Blackout: no control of the desk moves at 1280 x 800 and in a small window, each press gives its DMX values, and a press at the old place of a layout button shows its layout", { tag: ["@UI-FRAME"] }, async ({ page, engine: ENGINE, network }) => {
+  const { open, refuseNext } = await playMover(page, ENGINE, network);
+  // The page loads again, so the Programmer does not show the line of the new cue stack.
+  await open();
+  const windows = [APP_WINDOW, SMALL_WINDOW];
+  const bar = barOf(page);
+  const [release, refusal] = [releaseOf(page), bar.getByRole("alert")];
+  const programmer = programmerOf(page);
+  const mover = buttonIn(programmer, "Mover");
+
+  // The bar and the region at the right edge have a name for a screen reader, and Blackout shows its key.
+  await expect.soft(page.getByRole("region", { name: "Desk bar", exact: true }).and(bar), "the name of the bar").toHaveCount(1);
+  await toggle(arrangeOf(page), true);
+  await expect.soft(page.getByRole("region", { name: "Tool options", exact: true }).and(edgeOf(page)), "the name of the region at the right edge").toHaveCount(1);
+  await toggle(arrangeOf(page), false);
+  await expect.soft(blackoutOf(page).getByText("Key Space", { exact: true }), "Blackout shows its key").toBeVisible();
+
+  await page.setViewportSize(APP_WINDOW);
+  await showLayout(page, "Programmer");
+  /** The middle of the layout button `layout` in each window. */
+  const middles = async (layout: Layout) => {
+    const found: Array<{ x: number; y: number }> = [];
+    for (const window of windows) {
+      await page.setViewportSize(window);
+      const { left, top, right, bottom } = await rectOf(buttonIn(bar, layout));
+      found.push({ x: (left + right) / 2, y: (top + bottom) / 2 });
+    }
+    await page.setViewportSize(APP_WINDOW);
+    return found;
+  };
+  const old = await middles("Patch");
+  await expect(release).toContainText(HOLDS_NOTHING);
+
+  // Cue stack 1 plays the Mover at full. The programmer holds no value at the start, so Release says why it is off.
+  const changes: Array<{ why: string; act: () => Promise<void>; level: number }> = [
+    { why: "the operator selects the Mover, and Release is on", act: () => selectFixture(mover), level: FULL },
+    { why: "the Mover gets the intensity 50% in the programmer, and Release is lit", act: () => faderTo(programmer.getByRole("slider", { name: "Intensity" }), 50), level: HALF },
+    {
+      why: "the engine refuses Release",
+      async act() {
+        refuseNext();
+        await release.click();
+        await expect(refusal).toHaveText(QUEUE_FULL);
+      },
+      level: HALF,
+    },
+    {
+      why: "Release in the Programmer gives the Mover back to Cue stack 1, and the refusal in the bar goes",
+      async act() {
+        await buttonIn(programmer, "Release").click();
+        await expect(refusal).toHaveCount(0);
+      },
+      level: FULL,
+    },
+    {
+      why: "the Mover gets the intensity 50% again, and the old refusal does not come back",
+      async act() {
+        await selectFixture(mover);
+        await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 50);
+        await expect(refusal).toHaveCount(0);
+      },
+      level: HALF,
+    },
+    { why: "a press on Release in the bar gives the Mover back to Cue stack 1", act: () => release.click(), level: FULL },
+    {
+      // After Release a press on a fixture starts a new selection, and the next press takes the fixture out of it.
+      why: "no fixture is selected, and Release says again why it is off",
+      async act() {
+        await selectFixture(mover);
+        await toggle(mover, false);
+        await expect(release).toContainText(HOLDS_NOTHING);
+      },
+      level: FULL,
+    },
+    {
+      why: "Space holds Blackout",
+      async act() {
+        await page.keyboard.down("Space");
+        await expect(blackoutOf(page)).toHaveAccessibleName("Blackout on");
+      },
+      level: 0,
+    },
+    {
+      why: "Space is up",
+      async act() {
+        await page.keyboard.up("Space");
+        await expect(blackoutOf(page)).toHaveAccessibleName("Blackout");
+      },
+      level: FULL,
+    },
+    {
+      why: "the engine refuses the Grand Master",
+      async act() {
+        refuseNext();
+        await grandMaster(bar).press("PageDown");
+        await expect(refusal).toHaveText(QUEUE_FULL);
+      },
+      level: FULL,
+    },
+  ];
+  for (const { why, act, level } of changes) {
+    await test.step(why, async () => {
+      await expectStill(page, act, why, windows);
+      await afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(level));
+      if ((await refusal.count()) > 0) await expectSentence(bar, QUEUE_FULL, "--danger", `the bar: ${why}`);
+      await checkLayout(page, why);
+    });
+  }
+
+  for (const [at, window] of windows.entries()) {
+    await showLayout(page, "Programmer");
+    await page.setViewportSize(window);
+    await page.mouse.click(old[at].x, old[at].y);
+    await expect(buttonIn(bar, "Patch"), `a press at the old place of Patch at ${window.width} x ${window.height}`).toHaveAttribute("aria-pressed", "true");
+    await afterEngine(() => levels(ENGINE), { message: "a press on a layout button changes no DMX value" }).toEqual(levelsOf(FULL));
+  }
+});
+
+// UI-FRAME: in a small window the bar has 2 rows, and the views have more than half of the window. Each control of the bar works there.
+test("in a small window the views have more than half of the window in each layout, also with 10 layouts, and Blackout, Release, a layout button and a group master give their DMX values; with 23 layouts the lit layout button shows and a scroll reaches the others", { tag: ["@UI-FRAME"] }, async ({ page, engine: ENGINE, network }) => {
+  const { open, refuseNext } = await playMover(page, ENGINE, network);
+  const bar = barOf(page);
+  const output = (level: number, why: string) => afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(level));
+  const expectRoom = async (where: string) => {
+    const share = await page.getByTestId("layout").evaluate((views) => (views.clientWidth * views.clientHeight) / (window.innerWidth * window.innerHeight));
+    expect.soft(share, `the part of the window that the views have: ${where}`).toBeGreaterThan(0.5);
+  };
+
+  // The programmer has the Mover at 50%, over Cue stack 1 at full.
+  await showLayout(page, "Programmer");
+  await selectFixture(buttonIn(programmerOf(page), "Mover"));
+  await faderTo(programmerOf(page).getByRole("slider", { name: "Intensity" }), 50);
+  await output(HALF, "the Mover at 50% in the programmer");
+
+  await page.setViewportSize(SMALL_WINDOW);
+  for (const layout of BAR) {
+    // In the layout Song the view Running has 2 rows, which are lower than its head and one Stop in this window. So the test does not read the views there: the bar is the same as in the other layouts.
+    if (layout === "Song") await toggle(buttonIn(bar, layout), true);
+    else await showLayout(page, layout);
+    await expectRoom(layout);
+  }
+  for (const name of OWN_NAMES.slice(0, 3)) {
+    await plusOf(page).click();
+    await expect(buttonIn(bar, name)).toHaveAttribute("aria-pressed", "true");
+    await checkLayout(page, `the new layout ${name}`);
+    await expectRoom(`the new layout ${name}`);
+  }
+  await output(HALF, "a press on a layout button changes no DMX value");
+
+  await blackoutOf(page).click();
+  await output(0, "Blackout");
+  await blackoutOf(page).click();
+  await output(HALF, "a second press ends Blackout");
+  await releaseOf(page).click();
+  await output(FULL, "Release gives the Mover back to Cue stack 1");
+
+  // More layouts than the 2 lines have room for: a press on the last one scrolls to it. It stays in view when the window changes its size.
+  for (const name of OWN_NAMES.slice(3)) expect(await send(ENGINE, { StoreLayout: { name, columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, 12, 8] }] } })).toBe("Accepted");
+  await expect(layoutButtonsOf(page)).toHaveCount(BAR.length + OWN_NAMES.length);
+  for (const name of [OWN_NAMES.at(-1)!, "Show"]) {
+    await buttonIn(bar, name).click();
+    await expect(buttonIn(bar, name)).toHaveAttribute("aria-pressed", "true");
+    for (const window of [SMALL_WINDOW, ...BAR_WINDOWS]) {
+      await page.setViewportSize(window);
+      await fitted(page);
+      await checkLayout(page, `23 layouts with ${name} lit at ${window.width} x ${window.height}`);
+    }
+  }
+  await output(FULL, "a press on a layout button changes no DMX value");
+
+  // Each group master below 100% has its button in the bar. It comes and moves no control, and a press on it sets the group master to 100%. The layout Patch has no Masters: 6 faders have no room in this window.
+  await showLayout(page, "Patch");
+  const names = GROUPS.map(({ name }) => name);
+  await addGroups(ENGINE, GROUPS, names);
+  const low = bar.getByRole("button", { name: /%$/ });
+  const setLevel = async (groups: string[], level: number) => {
+    for (const group of groups) expect(await send(ENGINE, { SetGroupMaster: { group, level } })).toBe("Accepted");
+    await expect(low).toHaveCount(level < FULL ? groups.length : 0);
+  };
+
+  // The last group master is the only one below 100%: its button is in view with no scroll, in each window and after the page loads again.
+  const last = names.at(-1)!;
+  await expectStill(page, () => setLevel([last], 0), `${last} goes below 100%`, [APP_WINDOW, SMALL_WINDOW]);
+  const expectLast = async (why: string) => {
+    for (const window of BAR_WINDOWS) {
+      await page.setViewportSize(window);
+      await fitted(page);
+      await expect(buttonIn(bar, `${last} 0%`), `${last} 0% shows with no scroll at ${window.width} x ${window.height}: ${why}`).toBeInViewport({ ratio: 0.99 });
+    }
+  };
+  await expectLast("it goes below 100%");
+  await open();
+  await showLayout(page, "Patch");
+  await expectLast("the page loads again");
+
+  // The engine refuses a press on the button. Another control sets the group master to 100%: the button and the refusal go, and the refusal does not come back with the button.
+  const refusal = bar.getByRole("alert");
+  refuseNext();
+  await buttonIn(bar, `${last} 0%`).click();
+  await expect(refusal).toHaveText(QUEUE_FULL);
+  await setLevel([last], FULL);
+  await expect(refusal, "the refusal goes with the button of the group master").toHaveCount(0);
+  await setLevel([last], 0);
+  await expect(refusal, "the refusal does not come back with the button of the group master").toHaveCount(0);
+  await setLevel([last], FULL);
+
+  await expectStill(page, () => setLevel(names, 0), "each group master goes below 100%", [APP_WINDOW, SMALL_WINDOW]);
+  await output(0, "the group masters of the Mover at 0%");
+  for (const window of BAR_WINDOWS) {
+    await page.setViewportSize(window);
+    await fitted(page);
+    await checkLayout(page, `each group master below 100% at ${window.width} x ${window.height}`);
+    for (const name of BAR) await expect(buttonIn(bar, name), `the group masters leave ${name} its place with no scroll at ${window.width} x ${window.height}`).toBeInViewport({ ratio: 0.99 });
+  }
+  for (const name of names) await buttonIn(bar, `${name} 0%`).click();
+  await expect(low).toHaveCount(0);
+  await output(FULL, "each group master at 100% again");
 });

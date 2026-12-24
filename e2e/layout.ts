@@ -10,6 +10,13 @@ import { afterTransitions, fitted, settled } from "./settled";
 export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
+/** The window of the app as it opens (`shell/src/main.rs`). */
+export const APP_WINDOW = { width: 1280, height: 800 };
+/** A small window beside another app. The bar has 2 rows in it (UI-FRAME). */
+export const SMALL_WINDOW = { width: 640, height: 420 };
+/** The windows in which the bar has another shape: one row, 2 rows on the half of a wide screen, 2 rows with 2 lines of layout buttons, and 2 rows with one line of them (UI-FRAME). */
+export const BAR_WINDOWS = [APP_WINDOW, { width: 864, height: 800 }, { width: 640, height: 800 }, SMALL_WINDOW];
+
 /** The bar of the desk. */
 export const barOf = (page: Page) => page.getByTestId("bar");
 
@@ -38,8 +45,11 @@ const FIELDS = 'select, input:not([type="hidden"], [type="range"], [type="checkb
 /**
  * The faults of the layout that shows, in words, with no fault when the list is empty. One page evaluation reads the page:
  * - each view is in its region of the layout, and no view covers another view or the bar;
- * - each control in the bar and the line under it is in the window and not covered;
- * - the parts of the bar, Blackout, the layout buttons, Release and the Grand Master, are in one row. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most. So the bar takes little room from the views (BAR-ROW);
+ * - each control in the bar and the line under it is in the window and not covered. A scroll reaches each layout button and each group master, and Blackout, Release, the Grand Master and the lit layout button need no scroll (UI-FRAME);
+ * - each group master below 100% has its button in full in the bar with no scroll, or the bar says how many of them there are, for example "6 below 100%" (MASTERS-SEEN);
+ * - the parts of the bar, Blackout, the layout buttons, Release and the Grand Master, are in one row. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most. So the bar takes little room from the views (BAR-ROW). A bar narrower than 60rem has 2 rows: one with Blackout, Release and the Grand Master, and one with the layout buttons (UI-FRAME);
+ * - the layout buttons start at the left of their place, and each control in the bar, in the line under it and in the Layout options is at least `--target` high and wide (UI-FRAME);
+ * - no text is under the frame at the edge of the window that shows the tool that is on (UI-FRAME);
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
  * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT). In each other strip that is built from the parts of the kit, they are in full in the height of the row (UI-PARTS);
  * - each head of a view has the same height, and the first item in each slot of a view has the same inset. A canvas has no inset. Each set of choices shows its name (UI-PARTS);
@@ -106,6 +116,54 @@ const faultsOf = (page: Page): Promise<string[]> =>
       return (high + 0.05) / (low + 0.05);
     };
 
+    /** Each part of `root` around `element` that scrolls. */
+    const scrollersOf = (element: Element, root: Element) => {
+      const scrollers: Element[] = [];
+      for (let parent = element.parentElement; parent && parent !== root.parentElement; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (/auto|scroll/.test(style.overflowX + style.overflowY)) scrollers.push(parent);
+      }
+      return scrollers;
+    };
+    /** What `read` gives. A scroll that it makes in `scrollers` goes back after it. */
+    const scrolling = <T>(scrollers: Element[], read: () => T): T => {
+      const before = scrollers.map((scroller) => [scroller, scroller.scrollLeft, scroller.scrollTop] as const);
+      const found = read();
+      for (const [scroller, left, top] of before) {
+        scroller.scrollLeft = left;
+        scroller.scrollTop = top;
+      }
+      return found;
+    };
+    /** The box of `element` with each part of `root` around it at its start: a scroll that an earlier press made does not count. */
+    const atStart = (element: Element, root: Element) => {
+      const scrollers = scrollersOf(element, root);
+      return scrolling(scrollers, () => {
+        for (const scroller of scrollers) {
+          scroller.scrollLeft = 0;
+          scroller.scrollTop = 0;
+        }
+        return boxOf(element);
+      });
+    };
+    /** The box of `control` after the operator scrolls to it, and what takes the press in the middle of the part of it that is in `region`: the control goes to the middle of each part of `root` that scrolls. */
+    const pressAt = (control: Element, root: Element, region: Box) => {
+      const scrollers = scrollersOf(control, root);
+      return scrolling(scrollers, () => {
+        for (const scroller of scrollers) {
+          const [x, y] = centreOf(boxOf(control));
+          const [middleX, middleY] = centreOf(innerOf(scroller));
+          if (!inside({ left: x, top: y, right: x, bottom: y }, innerOf(scroller))) {
+            scroller.scrollLeft += x - middleX;
+            scroller.scrollTop += y - middleY;
+          }
+        }
+        const shown = boxOf(control);
+        const point = centreOf({ left: Math.max(shown.left, region.left), top: Math.max(shown.top, region.top), right: Math.min(shown.right, region.right), bottom: Math.min(shown.bottom, region.bottom) });
+        return { shown, hit: document.elementFromPoint(...point) };
+      });
+    };
+
     const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     const familyOf = (list: string) => list.split(",")[0].trim().replace(/^["']|["']$/g, "");
     const fonts = ["--font-ui", "--font-display"].map((name) => familyOf(token(name)));
@@ -154,26 +212,36 @@ const faultsOf = (page: Page): Promise<string[]> =>
       const region = regionOf(pane);
       if (region && !inside(boxOf(pane), region)) faults.push(`${nameOf(pane)} is not in its region`);
       for (const other of panes.slice(at + 1)) if (overlap(boxOf(pane), boxOf(other))) faults.push(`${nameOf(pane)} covers ${nameOf(other)}`);
-      for (const bar of bars) if (overlap(boxOf(pane), boxOf(bar))) faults.push(`${nameOf(pane)} covers ${nameOf(bar)}`);
+      for (const bar of bars) if (overlap(boxOf(pane), boxOf(bar))) faults.push(`${nameOf(pane)} covers the ${bar.getAttribute("data-testid")}`);
       for (const edge of edges) if (overlap(boxOf(pane), boxOf(edge))) faults.push(`${nameOf(pane)} covers ${EDGE}`);
     });
     for (const edge of edges) {
       if (!inside(boxOf(edge), { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${EDGE} is not in the window`);
-      for (const bar of bars) if (overlap(boxOf(edge), boxOf(bar))) faults.push(`${EDGE} covers ${nameOf(bar)}`);
+      for (const bar of bars) if (overlap(boxOf(edge), boxOf(bar))) faults.push(`${EDGE} covers the ${bar.getAttribute("data-testid")}`);
     }
 
-    // The bar and the line under it: each control is in the window, and the press on it takes it.
-    for (const bar of bars)
+    // The bar and the line under it: each control is in the window, and the press on it takes it. A part of the bar can scroll when it is full, but Blackout, Release, the Grand Master and the lit layout button show with no scroll (UI-FRAME).
+    const screen: Box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    const layoutGroup = document.querySelector('[data-testid="bar"] [role="group"][aria-label="Layouts"]');
+    /** Blackout, Release and the Grand Master. */
+    const isMain = (control: Element) => !layoutGroup?.contains(control) && /^(Blackout|Release|Grand Master)/.test(nameOf(control));
+    for (const bar of bars) {
+      const where = bar.getAttribute("data-testid");
       for (const control of controlsIn(bar)) {
-        const at = boxOf(control);
-        if (!inside(at, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is not in the window`);
-        else if (!takes(control, document.elementFromPoint(...centreOf(at)))) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is covered by ${nameOf(document.elementFromPoint(...centreOf(at)))}`);
+        const stays = isMain(control) || (layoutGroup?.contains(control) === true && control.getAttribute("aria-pressed") === "true");
+        const { shown, hit } = pressAt(control, bar, screen);
+        if (stays && !scrollersOf(control, bar).every((scroller) => inside(boxOf(control), innerOf(scroller)))) faults.push(`${nameOf(control)} in ${where} needs a scroll`);
+        else if (!inside(shown, screen)) faults.push(`${nameOf(control)} in ${where} is not in the window`);
+        else if (!takes(control, hit)) faults.push(`${nameOf(control)} in ${where} is covered by ${nameOf(hit)}`);
       }
+    }
 
     // The bar keeps its parts in one row: each part shares its height with the part before it. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most, so the views keep their room (BAR-ROW).
+    // A bar with less than 60rem of room has 2 rows. Blackout, Release and the Grand Master are in one row, and the layout buttons have a row of their own. More layout buttons than fit on 2 lines scroll (UI-FRAME).
     const main = bars.find((bar) => bar.getAttribute("data-testid") === "bar");
     if (main) {
-      const parts = [...main.children].filter((part) => part.checkVisibility() && boxOf(part).right - boxOf(part).left > SLACK && boxOf(part).bottom - boxOf(part).top > SLACK);
+      // A part has a control: a refusal that lies over the bar is no part.
+      const parts = [...main.children].filter((part) => controlsIn(part).length > 0 && part.checkVisibility() && boxOf(part).right - boxOf(part).left > SLACK && boxOf(part).bottom - boxOf(part).top > SLACK);
       /** The name of a part: its own label, or the label of a control in it, or its first text. */
       const partName = (part: Element) => {
         const first = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
@@ -181,24 +249,35 @@ const faultsOf = (page: Page): Promise<string[]> =>
         for (let node = first.nextNode(); node && !words; node = first.nextNode()) words = node.textContent?.trim() ?? "";
         return part.getAttribute("aria-label") ?? part.querySelector("[aria-label]")?.getAttribute("aria-label") ?? (words || nameOf(part));
       };
-      parts.slice(1).forEach((part, at) => {
-        const [before, now] = [boxOf(parts[at]), boxOf(part)];
-        if (Math.min(before.bottom, now.bottom) - Math.max(before.top, now.top) <= SLACK) faults.push(`${partName(parts[at])} and ${partName(part)} in the bar are not in one row`);
-      });
       const style = getComputedStyle(main);
-      const tallest = Math.max(0, ...parts.map((part) => boxOf(part).bottom - boxOf(part).top));
-      if (main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > tallest + SLACK) faults.push("The bar is taller than its tallest part");
-      const group = main.querySelector('[role="group"][aria-label="Layouts"]');
+      const narrow = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) < 60 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const row = narrow ? controlsIn(main).filter(isMain) : parts;
+      row.slice(1).forEach((part, at) => {
+        const [before, now] = [boxOf(row[at]), boxOf(part)];
+        if (Math.min(before.bottom, now.bottom) - Math.max(before.top, now.top) <= SLACK) faults.push(`${partName(row[at])} and ${partName(part)} in the bar are not in one row`);
+      });
+      const heightOf = (part: Element) => boxOf(part).bottom - boxOf(part).top;
+      const [own, others] = [true, false].map((layouts) => Math.max(0, ...parts.filter((part) => part.contains(layoutGroup) === layouts).map(heightOf)));
+      const room = narrow ? others + (parseFloat(style.rowGap) || 0) + own : Math.max(others, own);
+      if (main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > room + SLACK) faults.push(`The bar is taller than ${narrow ? "its 2 rows" : "its tallest part"}`);
+      const buttons = layoutGroup ? controlsIn(layoutGroup) : [];
       let lines = 0;
       let line = Number.NEGATIVE_INFINITY;
-      for (const button of group ? controlsIn(group) : []) {
-        const at = boxOf(button);
-        if (at.top > line + (at.bottom - at.top) / 2) {
+      for (const button of buttons) {
+        const at = atStart(button, main);
+        if (at.top > line + (at.bottom - at.top) / 2 && scrollersOf(button, main).every((scroller) => overlap(at, innerOf(scroller)))) {
           lines += 1;
           line = at.top;
         }
       }
       if (lines > 2) faults.push(`The layout buttons in the bar are on ${lines} lines: 2 lines at most`);
+      // A button of a group master ends with its percent. The words give the number of all group masters below 100%, also of the ones that show.
+      const inView = (part: Element) => inside(boxOf(part), screen) && scrollersOf(part, main).every((scroller) => inside(boxOf(part), innerOf(scroller)));
+      const low = controlsIn(main).filter((control) => !layoutGroup?.contains(control) && /\d%$/.test(control.getAttribute("aria-label") ?? ""));
+      const words = `${low.length} below 100%`;
+      const said = [...main.querySelectorAll("*")].some((part) => part.textContent?.trim() === words && part.checkVisibility({ visibilityProperty: true }) && inView(part));
+      if (!said) for (const control of low) if (!inView(control)) faults.push(`${nameOf(control)} in bar is out of view, and the bar does not say ${words}`);
+      if (layoutGroup && buttons.length > 0 && Math.abs(atStart(buttons[0], main).left - innerOf(layoutGroup).left - parseFloat(getComputedStyle(layoutGroup).paddingLeft)) > SLACK) faults.push("The layout buttons in the bar do not start at the left");
     }
 
     // A view, and the region at the right edge: no part of it overflows to the side, and a scroll in its region reaches each control.
@@ -214,31 +293,10 @@ const faultsOf = (page: Page): Promise<string[]> =>
       const covered = pane.querySelector(":scope > .cover") !== null;
       for (const control of controlsIn(pane)) {
         if (covered && !control.matches(".cover")) continue;
-        const scrollers: Element[] = [];
-        for (let parent = control.parentElement; parent && parent !== pane.parentElement; parent = parent.parentElement) {
-          const style = getComputedStyle(parent);
-          if (/auto|scroll/.test(style.overflowX + style.overflowY)) scrollers.push(parent);
-        }
-        const before = scrollers.map((scroller) => [scroller, scroller.scrollLeft, scroller.scrollTop] as const);
-        // Scroll to the control as the operator does: the control goes to the middle of each region that scrolls.
-        for (const scroller of scrollers) {
-          const [x, y] = centreOf(boxOf(control));
-          const [middleX, middleY] = centreOf(innerOf(scroller));
-          if (!inside({ left: x, top: y, right: x, bottom: y }, innerOf(scroller))) {
-            scroller.scrollLeft += x - middleX;
-            scroller.scrollTop += y - middleY;
-          }
-        }
-        const shown = boxOf(control);
         const region = boxOf(pane);
-        const point = centreOf({ left: Math.max(shown.left, region.left), top: Math.max(shown.top, region.top), right: Math.min(shown.right, region.right), bottom: Math.min(shown.bottom, region.bottom) });
-        const hit = document.elementFromPoint(...point);
+        const { shown, hit } = pressAt(control, pane, region);
         if (!overlap(shown, region)) faults.push(`${nameOf(control)} in ${view} is not reached with a scroll`);
         else if (!takes(control, hit)) faults.push(`${nameOf(control)} in ${view} is covered by ${nameOf(hit)} after a scroll`);
-        for (const [scroller, left, top] of before) {
-          scroller.scrollLeft = left;
-          scroller.scrollTop = top;
-        }
       }
     }
 
@@ -250,29 +308,12 @@ const faultsOf = (page: Page): Promise<string[]> =>
       const whole = ["Masters", "Running", "Execute"].includes(pane.getAttribute("data-view") ?? "");
       if (!whole && !pane.querySelector(":scope > .k-view")) continue;
       const region = whole ? boxOf(pane) : { ...boxOf(pane), left: Number.NEGATIVE_INFINITY, right: Number.POSITIVE_INFINITY };
-      const atStart = (element: Element): Box => {
-        const scrollers: Array<readonly [Element, number, number]> = [];
-        for (let parent = element.parentElement; parent && parent !== pane.parentElement; parent = parent.parentElement) {
-          const style = getComputedStyle(parent);
-          if (/auto|scroll/.test(style.overflowX + style.overflowY)) scrollers.push([parent, parent.scrollLeft, parent.scrollTop]);
-        }
-        for (const [scroller] of scrollers) {
-          scroller.scrollLeft = 0;
-          scroller.scrollTop = 0;
-        }
-        const box = boxOf(element);
-        for (const [scroller, left, top] of scrollers) {
-          scroller.scrollLeft = left;
-          scroller.scrollTop = top;
-        }
-        return box;
-      };
       for (const slider of pane.getAttribute("data-view") === "Masters" ? pane.querySelectorAll('[role="slider"]') : []) {
         if (!slider.checkVisibility()) continue;
         // The box of a fader gets shorter than its parts when they have no room, so each part counts.
         const fader = slider.closest(".k-fader") ?? slider;
         const parts = [fader, ...fader.children].filter((part) => part.checkVisibility());
-        if (!parts.every((part) => inside(atStart(part), region))) faults.push(`The fader "${(slider.getAttribute("aria-label") ?? "").slice(0, 40)}" is not in full in ${view}`);
+        if (!parts.every((part) => inside(atStart(part, pane), region))) faults.push(`The fader "${(slider.getAttribute("aria-label") ?? "").slice(0, 40)}" is not in full in ${view}`);
       }
       if (pane.getAttribute("data-size") !== "strip") continue;
       for (const element of pane.querySelectorAll(":scope *")) {
@@ -280,7 +321,7 @@ const faultsOf = (page: Page): Promise<string[]> =>
         const at = boxOf(element);
         if (at.right - at.left <= SLACK || at.bottom - at.top <= SLACK) continue;
         const words = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
-        if ((element.matches(controls) || words) && !inside(atStart(element), region)) faults.push(`${nameOf(element)} in ${view} is not in full in its strip`);
+        if ((element.matches(controls) || words) && !inside(atStart(element, pane), region)) faults.push(`${nameOf(element)} in ${view} is not in full in its strip`);
       }
     }
 
@@ -345,6 +386,10 @@ const faultsOf = (page: Page): Promise<string[]> =>
       else if (!takes(cell, hit)) faults.push(`${nameOf(cell)} is covered by ${nameOf(hit)}`);
     }
 
+    /** The part of the window that no frame covers: the frame at its edge shows the tool that is on (A 108). */
+    const frame = document.querySelector("main[data-edge]") ? parseFloat(/ ([\d.]+)px inset/.exec(getComputedStyle(document.querySelector("main")!, "::after").boxShadow)?.[1] ?? "0") : 0;
+    const shown: Box = { left: frame, top: frame, right: window.innerWidth - frame, bottom: window.innerHeight - frame };
+
     // Each text shows in full: no part of the clip of an element cuts it. An element that ends a text with an ellipsis on purpose cuts it to its side.
     const range = document.createRange();
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -376,6 +421,7 @@ const faultsOf = (page: Page): Promise<string[]> =>
         }
       }
       if (cutBy) faults.push(`The text "${words.slice(0, 40)}" is cut by ${cutBy.tagName.toLowerCase()}.${cutBy.classList[0] ?? ""}`);
+      if (frame > 0 && !inside(seen, shown)) faults.push(`The text "${words.slice(0, 40)}" is under the frame of the tool that is on`);
       readType(element, words);
       readContrast(element, words);
     }
@@ -393,6 +439,12 @@ const faultsOf = (page: Page): Promise<string[]> =>
 
     // Fields and buttons have one box model, and a field is as high as a button.
     const target = parseFloat(token("--target"));
+    // The press places of the bar, of the line under it and of the Layout options are as large as a button of the desk (UI-FRAME).
+    for (const place of [...bars, ...document.querySelectorAll('[data-testid="options-edge"] [aria-label="Layout options"]')])
+      for (const control of controlsIn(place)) {
+        const { left, top, right, bottom } = boxOf(control);
+        if (Math.min(right - left, bottom - top) < target - SLACK) faults.push(`${nameOf(control)} is ${Math.round(right - left)}px by ${Math.round(bottom - top)}px, and a press place is at least ${target}px high and wide`);
+      }
     for (const control of controlsIn(document.body)) {
       if (getComputedStyle(control).boxSizing !== "border-box") faults.push(`${nameOf(control)} has another box model: its border is not in its width and height`);
       if (!control.matches(fields) || control.closest('[data-compact], [data-size="strip"]')) continue;
@@ -407,8 +459,8 @@ export async function checkLayout(page: Page, where?: string) {
   expect(await faultsOf(page), `the layout that shows has no fault${where ? ` in ${where}` : ""}`).toEqual([]);
 }
 
-/** A wide window, and a window in which each view is narrow. */
-const STILL_WIDTHS = [1728, 640];
+/** A wide window, and a window in which each view is narrow, as high as the window of the test. */
+const wideAndNarrow = (page: Page) => [1728, 640].map((width) => ({ width, height: page.viewportSize()!.height }));
 
 /** Each control of the desk that shows: its element, its view, its name and its edges. A scroll that a press of the test made does not count: each part that scrolls is at its start when the edges are read. */
 const placesOf = (page: Page) =>
@@ -432,15 +484,15 @@ const placesOf = (page: Page) =>
   }, CONTROLS);
 
 /**
- * Runs `change`, for example a press that the engine refuses, and checks that it moves no control of the desk, in a wide and in a narrow window (UI-PARTS).
+ * Runs `change`, for example a press that the engine refuses, and checks that it moves no control of the desk in each of `windows`: a wide and a narrow window, or the ones that the test gives (UI-PARTS).
  * Each control that shows before the change has the same place and the same size after it. A control that comes is no fault, and a control that goes is one. A control that the page draws again is the same control when it has the same name in the same view.
  */
-export async function expectStill(page: Page, change: () => Promise<void>, where: string) {
+export async function expectStill(page: Page, change: () => Promise<void>, where: string, windows = wideAndNarrow(page)) {
   const size = page.viewportSize()!;
   const read = async () => {
     const places: Array<Awaited<ReturnType<typeof placesOf>>> = [];
-    for (const width of STILL_WIDTHS) {
-      await page.setViewportSize({ width, height: size.height });
+    for (const window of windows) {
+      await page.setViewportSize(window);
       await fitted(page);
       places.push(await placesOf(page));
     }
@@ -451,7 +503,7 @@ export async function expectStill(page: Page, change: () => Promise<void>, where
   await change();
   const after = await read();
   const moved: string[] = [];
-  for (const [at, width] of STILL_WIDTHS.entries())
+  for (const [at, { width }] of windows.entries())
     moved.push(
       ...(await page.evaluate(
         ({ before, after, width }) =>

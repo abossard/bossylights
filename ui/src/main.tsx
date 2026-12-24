@@ -29,6 +29,7 @@ import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as Vi
 import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, ViewHead, type Desk } from "./kit/index";
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
 import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
+import "./frame.css";
 import "./style.css";
 import "./timeline.css";
 
@@ -454,7 +455,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <FreeCells layout={shown} arrangement={arrangement} />
           </Show>
         </div>
-        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !learn.on() && !executeOptions()} ref={setOptions} />
+        <section class="options-edge" aria-label="Tool options" data-testid="options-edge" hidden={!arranging() && !learn.on() && !executeOptions()} ref={setOptions} />
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>
@@ -526,8 +527,10 @@ function App(props: { address: Address; stay: Stay }) {
   return (
     <main data-edge={desk().edge()}>
       {desk().views}
-      <Bar engine={engine}>{desk().buttons}</Bar>
-      {desk().tools}
+      <div class="desk-lines">
+        <Bar engine={engine}>{desk().buttons}</Bar>
+        {desk().tools}
+      </div>
       <footer class="desk-status">
         <p class="status" data-status={engine.connection()} data-frame={desk().frame()} data-testid="status">
           {engine.connection()}
@@ -540,7 +543,7 @@ function App(props: { address: Address; stay: Stay }) {
         </p>
         <div aria-live="polite">
           <Show when={!gone() && fault()}>
-            <button type="button" id={ENGINE_GONE.by} class="refusal fault-line" data-testid="fault-line" onClick={() => desk().showOutputs()}>
+            <button type="button" id={ENGINE_GONE.by} class="fault-line" data-testid="fault-line" onClick={() => desk().showOutputs()}>
               {fault()}
             </button>
           </Show>

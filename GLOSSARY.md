@@ -62,6 +62,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Default rules | In the view Engine, the rules that the desk has at first. The button removes the own file of rules of the operator. | none |
 | Delay | In the view Engine, the tab that shows the way of the last presses to the light, with the time of each step: Read, Wait for the next frame, Engine frame, Wait for the output and DMX cable. A press that an output has not taken shows "waits". The Graph marks the way of the last press: "press" at the part that gave it, then the time of each step. An output that has not taken the press shows "still waits here", and its lights show "not there yet". | none |
+| Desk bar | The part under the views, in each layout: Blackout, the layout buttons, Release, a button for each group master below 100%, and the Grand Master. The name is for a screen reader. | none |
 | Desk window | In the view Engine, the window with the desk. It is slower than usual when it shows a picture late. The output does not wait for it. | none |
 | Delete phase | The button of the tool line of the Timeline, key Backspace or Delete. It takes the selected phase away, with no second press: the phase before it goes on over its time, and the next phase for the first one. | none |
 | Detail | The button at the end of the tool line of the Timeline, key E. It shows 5 more rows with what each source says about the open song: Analysis, Musicky, Events, Energy and Stems. The rows of the Timeline then scroll. It starts off. | none |
@@ -99,7 +100,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Graph | In the view Engine, the picture of the parts and of the lines between them, in the columns Comes in, Reads, Plays, Frame, Goes out and Lights. | none |
 | Grid confidence | In Open song: how sure the analysis is of the beat grid, in percent. It does not show for a grid that a person corrected. | none |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
-| Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. | none |
+| Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. The bar also says how many group masters are below 100%, for example "6 below 100%". | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Height | The setting of a movement FX: how high its Shape is, in degrees of tilt. | Height |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
@@ -260,6 +261,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. A drag of a border corrects the phases, and so does the tool line under the facts: the 5 labels with the keys 1 to 5, Accept, Back to analysis and Delete phase. A label goes to the selected phase, and with no selected phase it starts a new one at the bar nearest to the Playhead. Escape ends the selection. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. Detail shows 5 more rows with what each source says. In the view Engine, Timeline is the tab with one row for each part with a finding over the last 30 s or 2 min: a press on a row shows the desk at that time, and Live shows the time of now again. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
+| Tool options | The region at the right edge, with the options of the tool that is on: for example the Layout options, the Cue stack options and Learn. The name is for a screen reader. | none |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. | Rotation |
 | Undo | Take back the last change of the show, or of the layout that shows. | none |

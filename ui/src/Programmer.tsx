@@ -743,20 +743,21 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   );
 }
 
+/** Why Release has nothing to take: no fixture is selected, and the programmer holds no value. */
+export const releaseOff = (engine: Engine, programmer: ProgrammerState) => (unselected(engine, programmer.selection[0]()) !== undefined && !holdsValue(engine.picture()) ? HOLDS_NOTHING : undefined);
+
 /**
  * Release: it removes each value of the selection from the programmer in one step, with the Fade of the programmer. With no fixture selected it removes each value of the programmer (RELEASE-NOTHING).
  * It is filled while the programmer holds a value. The bar has it in each layout, and the Programmer beside Record.
  */
 export function ReleaseButton(props: { engine: Engine; programmer: ProgrammerState; refused: (why: string) => void }) {
-  const held = () => holdsValue(props.engine.picture());
-  const nothing = () => unselected(props.engine, props.programmer.selection[0]()) !== undefined;
   const release = async () => {
     const fade = props.programmer.fade[0]();
     props.refused(
-      nothing()
+      unselected(props.engine, props.programmer.selection[0]()) !== undefined
         ? commandError(await props.engine.command({ Release: { target: null, fade } })) ?? ""
         : await sendFor(props.engine, props.programmer.selection, (selected) => [{ Release: { target: oneTargetOf(selected), fade } }]),
     );
   };
-  return <Button colour="manual" filled={held()} label="Release" reasons={[HOLDS_NOTHING]} {...offWith(offFor(props.engine, nothing() && !held() ? HOLDS_NOTHING : undefined))} onPress={() => void release()} />;
+  return <Button colour="manual" filled={holdsValue(props.engine.picture())} label="Release" reasons={[HOLDS_NOTHING]} {...offWith(offFor(props.engine, releaseOff(props.engine, props.programmer)))} onPress={() => void release()} />;
 }

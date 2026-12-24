@@ -71,17 +71,18 @@ export function commandFeedback(props: ConnectedControl) {
     press++;
     setReason("");
   }
-  async function send(command: Command) {
+  /** Keeps why the engine refused `request`. A reply that comes after the next press, after `clear` or on another connection says nothing. */
+  async function hear(request: Promise<Reply | undefined>) {
     const turn = press;
     const connection = props.session();
-    const reply = await props.engine.command(command);
+    const reply = await request;
     if (press === turn && props.session() === connection) {
       const error = commandError(reply);
       if (error) setReason(error);
     }
     return reply;
   }
-  return { reason, clear, send };
+  return { reason, clear, hear, send: (command: Command) => hear(props.engine.command(command)) };
 }
 
 export type Feedback = ReturnType<typeof commandFeedback>;
@@ -126,8 +127,8 @@ export function commandError(reply: Reply | undefined): string | undefined {
 /** Whether a key press goes into a text: then the key is no command of the desk. */
 export const isTyping = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
-export function BlackoutButton(props: ConnectedControl) {
-  const feedback = commandFeedback(props);
+/** Blackout, with the key that holds it. `feedback` has the refusal of the engine: the caller shows it. */
+export function BlackoutButton(props: ConnectedControl & { feedback: Feedback }) {
   const latch = inputTarget<boolean>(props);
   let gesture: BlackoutGesture = "idle";
   createEffect(on(props.session, () => { gesture = "idle"; }));
@@ -137,10 +138,10 @@ export function BlackoutButton(props: ConnectedControl) {
     if (!props.session() || !state) return;
     const latched = latch.read(state.blackout_hold.latched);
     const next = blackoutGesture(gesture, event, latched);
-    if ((event === "down" || event === "spaceDown") && next.state !== gesture) feedback.clear();
+    if ((event === "down" || event === "spaceDown") && next.state !== gesture) props.feedback.clear();
     gesture = next.state;
     for (const command of next.commands) {
-      const response = feedback.send(command);
+      const response = props.feedback.send(command);
       if ("SetBlackoutLatch" in command) {
         const settle = latch.expect(command.SetBlackoutLatch.on);
         void response.then((reply) => settle(reply === "Accepted"));
@@ -172,15 +173,12 @@ export function BlackoutButton(props: ConnectedControl) {
   const active = () => blackoutOn(props.engine);
   const name = () => active() ? "Blackout on" : "Blackout";
   return (
-    <div>
-      <Button colour="danger" label={name()} says={name()} filled={active()}
-        sub={active() && !props.engine.picture()?.state.blackout_hold.latched ? "While held" : undefined}
-        off={props.engine.ready() ? undefined : ENGINE_GONE}
-        learn={learnText("Blackout")}
-        holds={["Blackout", "Blackout on", "While held"]} onPress={() => {}}
-        held={{ onDown: () => press("down"), onUp: (ms) => press(pressUp(ms)), onLost: () => press("cancel") }} />
-      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
-    </div>
+    <Button colour="danger" label={name()} says={name()} filled={active()}
+      sub={active() && !props.engine.picture()?.state.blackout_hold.latched ? "While held" : "Key Space"}
+      off={props.engine.ready() ? undefined : ENGINE_GONE}
+      learn={learnText("Blackout")}
+      holds={["Blackout", "Blackout on", "While held", "Key Space"]} onPress={() => {}}
+      held={{ onDown: () => press("down"), onUp: (ms) => press(pressUp(ms)), onLost: () => press("cancel") }} />
   );
 }
 
@@ -189,11 +187,11 @@ export function BlackoutButton(props: ConnectedControl) {
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  * `feedback` has the refusal of the engine: the caller shows it.
  */
-export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; ring?: boolean; level: number; command: (level: number) => Command; feedback: Feedback }) {
+export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; ring?: boolean; level: number; command: (level: number) => Command; feedback: Feedback; beside?: boolean }) {
   const level = inputTarget<number>(props);
   const shown = () => level.read(masterPercent(props.level));
   return (
-    <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} most={100} value={shown()}
+    <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} beside={props.beside === true} most={100} value={shown()}
       off={props.engine.ready() ? undefined : ENGINE_GONE}
       onChange={(percent) => {
         props.feedback.clear();

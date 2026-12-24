@@ -1,0 +1,19 @@
+// The picked button of a line that scrolls: the operator sees it.
+import { onCleanup } from "solid-js";
+
+/** How far a line scrolls until `low` to `high` is in its part `from` to `to` that shows: 0 when it is there. */
+const past = (low: number, high: number, from: number, to: number): number => (low < from ? low - from : high > to ? high - to : 0);
+
+/** The picked button is scrolled into the line around it, with the space that the line has around its buttons, when it is picked and when the line gets another size. The page around the line never moves. */
+export function keepInStrip(button: HTMLElement) {
+  const strip = button.parentElement;
+  if (!strip) return;
+  const sizes = new ResizeObserver(() => {
+    const s = strip.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    const space = parseFloat(getComputedStyle(strip).paddingTop);
+    strip.scrollBy(past(b.left - space, b.right + space, s.left, s.right), past(b.top - space, b.bottom + space, s.top, s.bottom));
+  });
+  sizes.observe(strip);
+  onCleanup(() => sizes.disconnect());
+}
