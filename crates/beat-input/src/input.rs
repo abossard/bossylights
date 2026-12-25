@@ -389,7 +389,8 @@ fn hear<D: Devices>(input: &Input, devices: &D, mut sink: impl Sink) {
                 input.worked(begun.elapsed());
                 sink.sound(at);
                 for beat in beats.drain(..) {
-                    sink.send(beat);
+                    let found = sink.now();
+                    sink.send(beat.detected(now, found));
                 }
             }
             if now.saturating_sub(open.heard) > STOPPED {

@@ -17,16 +17,18 @@ type Way = {
 export type Logged = Way & { act: string; from: string | null; play: { kind: string; number: number } | null; ago: number | null };
 /**
  * A line of a session log. `n` counts from 1, and each line has one of the other keys.
- * `session` comes at each choice that is not Off: `start` is the Unix time in ms of the engine time 0. `load` comes at each choice: what `GET /load` gives, and the count of the lost records and lines.
+ * `session` comes at each choice that is not Off: `start` is the Unix time in ms of the engine time 0. `load` comes at each choice: what `GET /load` gives, and the count of the lost records and lines, and with a collector of the spans that wait for it and that are lost.
  * `press` comes when each output took the press, and at Off and after lost records also for a press that waits. `report` is the same for a song time of the followed deck: `off` is its Playhead error in ns, which can be more than 4.29 s.
- * `midi` is a line of `GET /controller`. These 3 come only while the traces are on.
+ * `beat` is the same for a beat of the sound that the clock follows: `at` is its time in the sound, `came` and `found` are the ns from there until its block of the sound came and until the analysis found it, `step` is the next beat of the grid where an FX steps (the grid of the open song while it plays), and its frame and its outputs are the first ones with this step.
+ * `midi` is a line of `GET /controller`. These 4 come only while the traces are on.
  */
 export type LogLine = {
   n: number;
   session?: { id: string; start: number; version: string; choice: "Metrics" | "Traces" };
-  load?: { at: number; records_lost: number; lines_lost: number; playhead_error?: unknown };
+  load?: { at: number; records_lost: number; lines_lost: number; spans?: { waiting: number; lost: number }; playhead_error?: unknown };
   press?: Logged;
   report?: Way & { off: number };
+  beat?: Way & { came: number; found: number; step: number };
   midi?: { MidiIn?: { at: number; message: number[]; control: string; commands: unknown[]; frame: number | null }; MidiOut?: { message: number[]; control: string } };
 };
 

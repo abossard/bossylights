@@ -3,11 +3,12 @@
 // A kick falls on each beat, a snare on each second beat, and hi-hats and a bass note come between the beats.
 // break_174 is a test sound of the same crate with 174 beats a minute: a kick on beat 1 and between beat 2 and 3 of each bar, a snare on each second beat, and the same hi-hats.
 // The crate makes the sounds in Rust. This file makes the same samples, and `clickTrack` and `breakBeat` check their SHA-256 against the reference file of the crate.
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { framePeriod } from "./api";
 import type { Clock } from "./engine";
+import { openTempo, tempoControlsOf, useLayout } from "./layout";
 
 /** The rate of the analysis in samples a second. */
 const RATE = 30_000;
@@ -152,6 +153,16 @@ export async function listInputs(engine: string, clock: Clock, names: string[]) 
   const answer = await reply.text();
   expect(reply.status, `the debug route takes the names of the audio inputs ${names.join(", ")}: ${answer}`).toBe(200);
   await clock.advance(await framePeriod(engine));
+}
+
+/** The operator selects the audio input `name` in the controls of the tempo. */
+export async function pickInput(page: Page, name: string) {
+  await useLayout(page, "Show");
+  await openTempo(page);
+  const list = tempoControlsOf(page).getByRole("combobox", { name: /^Audio input\b/ });
+  await list.click();
+  await tempoControlsOf(page).getByRole("option", { name, exact: true }).click();
+  await expect(list).toHaveAccessibleName(`Audio input ${name}`);
 }
 
 /**

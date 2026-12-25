@@ -7,7 +7,7 @@
 //! ```
 //!
 //! The thread that writes the file never waits for the network. A lost collector loses its spans, and
-//! the file has them.
+//! the file has them. The collector counts them, so a load says how many it did not get.
 //! The engine makes the requests itself, and with no exporter of OpenTelemetry: such an exporter also
 //! uses the headers and the settings that the computer has for other programs.
 
@@ -58,6 +58,40 @@ pub(crate) struct Collector {
     metrics: SdkMeterProvider,
     meter: Meter,
     numbers: Arc<Mutex<Numbers>>,
+    counts: Arc<Mutex<Spans>>,
+}
+
+/// The spans that the collector did not take: each other span of the traces up to now is with it.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub(crate) struct Spans {
+    /// They go out with the next requests, or are on their way. At most [`ROOM`].
+    waiting: usize,
+    lost: u64,
+}
+
+impl Spans {
+    /// A trace with `new` spans came: all of them wait, or all are lost. `true` when they wait.
+    fn come(&mut self, new: usize) -> bool {
+        let room = self.waiting + new <= ROOM;
+        if room {
+            self.waiting += new;
+        } else {
+            self.lose(new);
+        }
+        room
+    }
+
+    /// The request with `sent` spans ended, and the collector `took` them or not.
+    fn end(&mut self, sent: usize, took: bool) {
+        self.waiting -= sent;
+        if !took {
+            self.lose(sent);
+        }
+    }
+
+    fn lose(&mut self, spans: usize) {
+        self.lost += u64::try_from(spans).unwrap_or(u64::MAX);
+    }
 }
 
 /// The numbers of the last load: for each metric its values. A value of an entry of a list has the
@@ -84,8 +118,10 @@ impl Collector {
             .with_service_name(NAME)
             .with_attribute(KeyValue::new("session.id", session.name()))
             .build();
+        let counts = Arc::<Mutex<Spans>>::default();
         let exporter = || Exporter {
             client: Arc::clone(&client),
+            counts: Arc::clone(&counts),
             resource: resource.clone(),
         };
         let batches = BatchConfigBuilder::default()
@@ -107,6 +143,7 @@ impl Collector {
             meter: metrics.meter(NAME),
             metrics,
             numbers: Arc::default(),
+            counts,
         }
     }
 
@@ -114,11 +151,19 @@ impl Collector {
         self.client.to
     }
 
-    /// Sends `trace`, which has the line `line` of the file.
+    /// Sends `trace`, which has the line `line` of the file, or loses it when too many spans wait.
     pub(crate) fn trace(&self, line: u64, trace: &Trace) {
-        for span in spans(self.session, line, trace) {
-            self.spans.on_end(span);
+        let spans = spans(self.session, line, trace);
+        if locked(&self.counts).come(spans.len()) {
+            for span in spans {
+                self.spans.on_end(span);
+            }
         }
+    }
+
+    /// The spans up to the last trace that the collector did not take.
+    pub(crate) fn spans(&self) -> Spans {
+        *locked(&self.counts)
     }
 
     /// Each number in `load` is a metric from now on, in place of the numbers before.
@@ -211,10 +256,27 @@ fn steps(trace: &Trace) -> Vec<Step> {
     let (name, ago, way) = match trace {
         Trace::Press { act, ago, way, .. } => (*act, ago.unwrap_or(0), way),
         Trace::Report { way, .. } => ("Report", 0, way),
+        Trace::Beat { way, .. } => ("Beat", 0, way),
     };
     let step = |name, start, end| Step { name, start, end };
     let read = way.at + u64::from(way.read);
-    let mut steps = vec![step("Read".into(), way.at, read)];
+    let mut steps = match trace {
+        Trace::Beat {
+            came,
+            found,
+            step: next,
+            ..
+        } => {
+            let [came, found] = [came, found].map(|until| way.at + u64::from(*until));
+            vec![
+                step("Input block".into(), way.at, came),
+                step("Beat detection".into(), came, found),
+                step("Read".into(), found, read),
+                step("FX step".into(), read, *next),
+            ]
+        }
+        Trace::Press { .. } | Trace::Report { .. } => vec![step("Read".into(), way.at, read)],
+    };
     if let Some(frame) = way.frame {
         let sent = frame.at + u64::from(frame.work);
         steps.push(step("Engine frame".into(), frame.at, sent));
@@ -266,14 +328,18 @@ fn spans(session: Session, line: u64, trace: &Trace) -> Vec<SpanData> {
 #[derive(Debug)]
 struct Exporter {
     client: Arc<Client>,
+    counts: Arc<Mutex<Spans>>,
     resource: Resource,
 }
 
 impl SpanExporter for Exporter {
     async fn export(&self, batch: Vec<SpanData>) -> OTelSdkResult {
+        let sent = batch.len();
         let resource_spans = group_spans_by_resource_and_scope(batch, &(&self.resource).into());
         let request = ExportTraceServiceRequest { resource_spans };
-        self.client.send("/v1/traces", &request)
+        let answer = self.client.send("/v1/traces", &request);
+        locked(&self.counts).end(sent, answer.is_ok());
+        answer
     }
 }
 

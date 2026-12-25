@@ -33,10 +33,10 @@ use common::{FRAME_TIME, Heard, Socket, advance, answer, command, connect, send,
 use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
+use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::{fs, process};
 
 /// The Stairville AF-180 LED Fogger Co2 FX, 7 Channel, as its file has it, less channel 3
 /// (Colour effect).
@@ -142,8 +142,7 @@ const REVERSE: &str = r#"<?xml version='1.0' encoding='UTF-8'?>
 
 /// A folder of every fixture both tests patch.
 fn folder() -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("blackout-{}", process::id()));
-    fs::create_dir_all(&folder).unwrap();
+    let folder = common::new_folder("blackout");
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (from, file) in [
         ("../rig/tests/definitions", "Vari-Lite-VL2202-Spot.qxf"),

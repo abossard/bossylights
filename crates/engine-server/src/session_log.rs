@@ -14,7 +14,7 @@
 //! With a collector it gets the loads and the traces of the file too.
 //! At Off there is no thread, no line, no trace and no request.
 
-use crate::collector::Collector;
+use crate::collector::{Collector, Spans};
 use crate::controller::without_names;
 use crate::{Api, load_report};
 use axum::extract::ws::Utf8Bytes;
@@ -74,6 +74,10 @@ struct Load {
     /// The records that the engine lost, and the lines that the file did not get.
     records_lost: u64,
     lines_lost: u64,
+    /// The spans that the collector did not take. The thread that writes the line counts them, so
+    /// that they are of the traces before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spans: Option<Spans>,
     #[serde(flatten)]
     parts: Option<Value>,
 }
@@ -127,7 +131,7 @@ struct Running {
 
 /// What only Metrics and traces has.
 struct Traced {
-    /// The presses and the reports of a deck.
+    /// The presses, the reports of a deck and the beats of the sound.
     traces: Traces,
     /// The messages of the MIDI controller.
     midi: broadcast::Receiver<Utf8Bytes>,
@@ -202,7 +206,7 @@ impl SessionLog {
         if choice != LogChoice::Off {
             let same = (file.collector.take()).filter(|old| Some(old.to()) == collector);
             file.collector = same.or_else(|| collector.map(|to| self.sends(to)));
-            file.write(&Line::Session {
+            file.write(Line::Session {
                 id: self.session.name(),
                 start: self.session.start,
                 version: env!("CARGO_PKG_VERSION"),
@@ -210,7 +214,7 @@ impl SessionLog {
             });
         }
         let loaded = self.api.waits.now();
-        file.write(&load(&self.api, loaded, records, &self.lost));
+        file.write(load(&self.api, loaded, records, &self.lost));
         let written = file.flush();
         self.lines = file.lines;
         written?;
@@ -324,7 +328,7 @@ impl Running {
         if let Some(mut traced) = self.traced {
             let waiting = traced.traces.end().into_iter().map(Line::Trace);
             for line in traced.heard(&self.lost).into_iter().chain(waiting) {
-                file.write(&line);
+                file.write(line);
             }
         }
         Ok(file)
@@ -355,9 +359,9 @@ impl LogFile {
     /// Runs in the thread "session log" until nobody gives lines.
     fn write_all(mut self, lines: &Receiver<Line>) -> Self {
         while let Ok(line) = lines.recv() {
-            self.write(&line);
+            self.write(line);
             for line in lines.try_iter() {
-                self.write(&line);
+                self.write(line);
             }
             let flushed = self.flush();
             self.count(&flushed);
@@ -365,21 +369,24 @@ impl LogFile {
         self
     }
 
-    fn write(&mut self, line: &Line) {
+    fn write(&mut self, mut line: Line) {
         #[derive(Serialize)]
         struct Numbered<'a> {
             n: u64,
             #[serde(flatten)]
             line: &'a Line,
         }
+        if let Line::Load { load, .. } = &mut line {
+            load.spans = self.collector.as_ref().map(Collector::spans);
+        }
         self.lines += 1;
         let n = self.lines;
-        let written = serde_json::to_string(&Numbered { n, line })
+        let written = serde_json::to_string(&Numbered { n, line: &line })
             .map_err(io::Error::from)
             .and_then(|line| writeln!(self.file, "{line}"));
         self.count(&written);
         if let Some(collector) = &self.collector {
-            match line {
+            match &line {
                 Line::Load { load, .. } => collector.load(load),
                 Line::Trace(trace) => collector.trace(n, trace),
                 Line::Session { .. } | Line::Midi(_) => {}
@@ -409,6 +416,7 @@ fn load(api: &Api, now: Duration, records_lost: u64, lines_lost: &AtomicU64) -> 
         load: Load {
             records_lost,
             lines_lost: lines_lost.load(Ordering::Relaxed),
+            spans: None,
             parts: (answer.as_mut())
                 .and_then(|answer| answer.get_mut("Load"))
                 .map(Value::take),

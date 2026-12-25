@@ -36,7 +36,7 @@ pub use graph::{CueStack, Fixture, Graph, Output, Show};
 pub use press::{Press, Sent};
 pub use rules::{DEFAULT_RULES, RuleError, Rules, View};
 pub use shown::{Holders, Line, PartNow, Readings};
-pub use trace::{Trace, Traces, is_only_traced};
+pub use trace::{Frame, Took, Trace, Traces, Way, is_only_traced};
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
@@ -320,6 +320,8 @@ impl Projection {
                 | What::Took { .. }
                 | What::Came { .. }
                 | What::Beat { .. }
+                | What::Detected { .. }
+                | What::Heard { .. }
                 | What::Press { .. }
                 | What::Pressed { .. }
                 | What::Report { .. }
@@ -475,7 +477,10 @@ impl Projection {
                     outputs: Taken::new(outputs),
                 });
             }
-            What::Pressed { .. } | What::Report { .. } => {}
+            What::Detected { .. }
+            | What::Heard { .. }
+            | What::Pressed { .. }
+            | What::Report { .. } => {}
             What::State { part, state } => self.part(part).turn(state),
             What::Play { sound, on } => self.control.play(sound, on),
             What::Control {

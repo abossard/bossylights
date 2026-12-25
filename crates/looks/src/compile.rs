@@ -1866,6 +1866,16 @@ impl Plan {
         itself.into_iter().chain(parts)
     }
 
+    /// How long the Playhead has from `since` to the next beat on which the FX of the show of a song
+    /// step, while the hand has what `hands` say. `None` for a plan that is no show, and while
+    /// nothing of the show sounds.
+    pub fn until_beat(&self, since: Since, hands: &Hands) -> Option<Duration> {
+        match &self.kind {
+            PlanKind::Show(show) => show.until_beat(since.of(TimeUnit::Seconds), hands),
+            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+        }
+    }
+
     /// The level that the take of the song gives each modifier slot ([`engine_core::MODIFIERS`]) at
     /// the Playhead `since`, while the hand has what `hands` say (RECORD-LIVE). `slot` gives the
     /// place of the group master of a group.

@@ -23,6 +23,7 @@
     "test:e2e": "playwright install chromium && node scripts/e2e-run.mjs --grep-invert \"@slow|@hardware\"",
     "test:app": "node scripts/app.mjs --test",
     "test:tools": "node --test scripts/*.test.mjs scripts/compare/*.test.mjs design/*.test.mjs",
+    "show-hour": "cargo test --profile long-run -p engine-server --test show_hour -- --ignored --nocapture",
     "compare": "node scripts/compare/frames.mjs",
     "test:mutants": "npm run test:mutants:rust; rust=$?; npm run test:mutants:ui && exit $rust",
     "test:mutants:rust": "cargo mutants --workspace --test-workspace=true --jobs 3 --output reports",

@@ -366,6 +366,9 @@ pub struct SourceBeat {
     time: i64,
     tempo: Option<Tempo>,
     mark: Mark,
+    /// When its block of sound came, and when the analysis found it there, as `time`. A beat that
+    /// comes with no sound has its own time for both.
+    detected: [i64; 2],
 }
 
 /// What a [`SourceBeat`] marks at its time (VDJ-BEATS).
@@ -403,6 +406,7 @@ impl SourceBeat {
                 pos: None,
                 change: false,
             },
+            detected: [time; 2],
         })
     }
 
@@ -426,7 +430,23 @@ impl SourceBeat {
             time,
             tempo: Some(tempo),
             mark: Mark::Song,
+            detected: [time; 2],
         })
+    }
+
+    /// The beat, whose block of sound came at `came`, and which the analysis found there at `found`,
+    /// in nanoseconds since the engine started. Only a trace reads them (BEAT-SOUND-DELAY).
+    #[must_use]
+    pub const fn detected(self, came: i64, found: i64) -> Self {
+        Self {
+            detected: [came, found],
+            ..self
+        }
+    }
+
+    /// How long after the beat its block of sound came, and the analysis found it, in nanoseconds.
+    pub fn delays(&self) -> [u64; 2] {
+        (self.detected).map(|at| u64::try_from(at.saturating_sub(self.time)).unwrap_or(0))
     }
 
     /// The engine time of the beat, in nanoseconds since the engine started.
@@ -1374,6 +1394,11 @@ impl Clock {
             Count { whole, part: 0 } if whole.is_multiple_of(ONE) => whole / ONE,
             count => (count.whole / ONE).saturating_add(1),
         }
+    }
+
+    /// How long the grid needs from `t` to its next beat: nothing when it is on one.
+    pub fn until_beat(&self, t: Duration) -> Duration {
+        self.crossing(self.first_beat(t)).saturating_sub(t)
     }
 
     /// When the grid reaches beat `beat`. An automatic release preserves earlier crossings.

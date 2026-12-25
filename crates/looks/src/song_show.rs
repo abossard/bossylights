@@ -93,8 +93,8 @@ pub struct Sounding<'a> {
     /// As `since`, and it counts on in a Fade out: the FX of the plan run on.
     pub moving: Since,
     /// The beats for a script, where a multiple of 4 is a bar: `None` for a plan that is no show. A
-    /// phase starts on a bar, so its beats count from its start. The start of a cue stack of a take can
-    /// be between 2 bars, and its beats count from the bar of the song before it, as live.
+    /// part can start between 2 bars, as the first phase before the first beat of the song: its beats
+    /// count from the bar of the song before it, as live.
     pub beat: Option<f64>,
     /// How far the Fade out of a part is.
     pub fade_out: Option<Progress>,
@@ -580,6 +580,11 @@ fn beat_of(data: Option<&PhaseMap>) -> Duration {
     data.map_or(Duration::from_secs(1), |data| data.beat)
 }
 
+/// [`PhaseMap::since_bar`] in a song whose data gives `data`: nothing with no data.
+fn since_bar(data: Option<&PhaseMap>, at: Duration, age: Duration) -> Duration {
+    data.map_or(Duration::ZERO, |data| data.since_bar(at, age))
+}
+
 impl Stacks for Today<'_> {
     fn start(&self, look: u16, at: Duration) -> Duration {
         let when = (self.looks.button(look)).map_or(When::Now, |button| button.start);
@@ -674,8 +679,13 @@ struct Values {
 }
 
 impl Part {
-    /// A part with no Fade out.
-    const fn new(at: SongPart, plan: Arc<Plan>, start: Duration, end: Duration) -> Self {
+    /// A part with no Fade out, whose beats start `since_bar` after a bar for a script.
+    const fn new(
+        at: SongPart,
+        plan: Arc<Plan>,
+        (start, end): (Duration, Duration),
+        since_bar: Duration,
+    ) -> Self {
         Self {
             at,
             fx_of: at,
@@ -686,7 +696,7 @@ impl Part {
             until: end,
             gone: Duration::MAX,
             age: Duration::ZERO,
-            since_bar: Duration::ZERO,
+            since_bar,
             full: Duration::MAX,
             take: None,
             values: None,
@@ -857,6 +867,15 @@ impl Show {
         hands: &'a Hands,
     ) -> impl Iterator<Item = Sounding<'a>> {
         (self.parts.iter()).filter_map(move |part| part.sounding(at, self.beat, hands))
+    }
+
+    /// How long the Playhead has from `at` to the next beat of a part that sounds
+    /// ([`Sounding::beat`]), while the hand has what `hands` say.
+    pub(crate) fn until_beat(&self, at: Duration, hands: &Hands) -> Option<Duration> {
+        self.sounding(at, hands)
+            .filter_map(|part| part.beat)
+            .map(|beat| self.beat.mul_f64(beat.ceil() - beat))
+            .min()
     }
 
     /// The level that the take gives each modifier slot at the Playhead `at`: `None` before its
@@ -1189,12 +1208,12 @@ impl Looks {
         let stacks = SongLevel::ALL.into_iter().flat_map(|level| {
             (0..)
                 .zip(lists.runs(level, &each))
-                .filter_map(move |(place, run)| self.part(SongPart { level, place }, &run, beat))
+                .filter_map(move |(place, run)| self.part(SongPart { level, place }, &run, data))
         });
         let parts: Box<[Part]> = stacks
-            .chain(self.cue_parts(song, &each, beat))
-            .chain(self.take_parts(song, data, beat))
-            .chain(self.held_parts(song))
+            .chain(self.cue_parts(song, &each, data))
+            .chain(self.take_parts(song, data))
+            .chain(self.held_parts(song, data))
             .filter(|part| part.start < part.until)
             .collect();
         let mut starts: Box<[Duration]> = parts.iter().map(|part| part.start).collect();
@@ -1210,7 +1229,7 @@ impl Looks {
 
     /// The parts of the cues of the song with the audio hash `song`, from the lowest: the chain
     /// of an old file, then the cue stacks of the cues that refer, then the cues with own values.
-    fn cue_parts(&self, song: &[u8; 32], phases: &[Phase], beat: Duration) -> Vec<Part> {
+    fn cue_parts(&self, song: &[u8; 32], phases: &[Phase], data: Option<&PhaseMap>) -> Vec<Part> {
         let Some(show) = self.song_shows.get(song) else {
             return Vec::new();
         };
@@ -1221,7 +1240,13 @@ impl Looks {
         let chain = self.song_plans.get(&(*song, None)).map(|plan| {
             let (level, place) = (SongLevel::Cues, 0);
             let at = SongPart { level, place };
-            Part::new(at, Arc::clone(plan), Duration::ZERO, Duration::MAX)
+            let since_bar = since_bar(data, Duration::ZERO, Duration::ZERO);
+            Part::new(
+                at,
+                Arc::clone(plan),
+                (Duration::ZERO, Duration::MAX),
+                since_bar,
+            )
         });
         let mut stacks: Vec<Run> = (show.cues.iter())
             .filter_map(|each| {
@@ -1236,7 +1261,7 @@ impl Looks {
             })
             .collect();
         stacks.sort_by_key(|run| (self.priority(run.look), run.start));
-        let stacks = self.parts(SongLevel::Cues, 1, &stacks, beat);
+        let stacks = self.parts(SongLevel::Cues, 1, &stacks, data);
         let mut values: Vec<(Duration, u32, usize)> = (show.own_values().enumerate())
             .map(|(n, (each, length))| (start(each), length, n))
             .collect();
@@ -1245,7 +1270,8 @@ impl Looks {
             let level = SongLevel::Values;
             let plan = Arc::clone(self.song_plans.get(&(*song, Some(n)))?);
             let at = SongPart { level, place };
-            Some(Part::new(at, plan, start, end(start, length)))
+            let since_bar = since_bar(data, start, Duration::ZERO);
+            Some(Part::new(at, plan, (start, end(start, length)), since_bar))
         });
         chain.into_iter().chain(stacks).chain(values).collect()
     }
@@ -1254,18 +1280,13 @@ impl Looks {
     /// one with the latest start or Go is the highest, and one that the hand had over the take counts
     /// as a start at the end of this time. A cue stack whose button has Start Beat or Bar waits for the
     /// beat or the bar of the song.
-    fn take_parts(&self, song: &[u8; 32], data: Option<&PhaseMap>, beat: Duration) -> Vec<Part> {
+    fn take_parts(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Vec<Part> {
         let Some(take) = self.take(song) else {
             return Vec::new();
         };
         let mut parts: Vec<_> = (0..=u16::MAX)
             .zip(take.runs(&Today::new(self, data)))
-            .flat_map(|(place, of)| {
-                let since_bar = data.map_or(Duration::ZERO, |data| {
-                    data.since_bar(of.run.start, of.run.age)
-                });
-                self.stepped((place, since_bar), of, beat)
-            })
+            .flat_map(|(place, of)| self.stepped(place, of, data))
             .collect();
         parts.sort_by_key(|(order, _)| *order);
         for (place, (_, part)) in (0..=u16::MAX).zip(&mut parts) {
@@ -1276,10 +1297,10 @@ impl Looks {
 
     /// The parts of what the take that the song with the audio hash `song` plays holds in the
     /// programmer. The time of such a plan is the song time.
-    fn held_parts(&self, song: &[u8; 32]) -> impl Iterator<Item = Part> + '_ {
+    fn held_parts(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> impl Iterator<Item = Part> {
         let plays = self.playing_take(song);
         let held = (self.take_plans.iter()).filter(move |(key, _)| Some(key.take) == plays);
-        (0..=u16::MAX).zip(held).map(|(place, (key, plan))| {
+        (0..=u16::MAX).zip(held).map(move |(place, (key, plan))| {
             let level = SongLevel::TakeValues;
             let from = ms(key.name.from);
             Part {
@@ -1289,24 +1310,23 @@ impl Looks {
                     split_from: key.split_from.clone(),
                     of: key.of.clone(),
                 }),
-                ..Part::new(SongPart { level, place }, Arc::clone(plan), from, key.until)
+                ..Part::new(
+                    SongPart { level, place },
+                    Arc::clone(plan),
+                    (from, key.until),
+                    since_bar(data, from, from),
+                )
             }
         })
     }
 
     /// The parts of a cue stack while a take has it on: one for its start and one for each Go and
-    /// Back, which goes on with the time of the cue stack and with its FX, at `place`. The cue stack
-    /// started `since_bar` after a bar of the song. Each part has its order in the show: a Go is the
+    /// Back, which goes on with the time of the cue stack and with its FX, at `place`. Each part has its order in the show: a Go is the
     /// latest start (M17), and a Back is none.
-    fn stepped(
-        &self,
-        (place, since_bar): (u16, Duration),
-        of: TakeRun,
-        beat: Duration,
-    ) -> Vec<(Order, Part)> {
+    fn stepped(&self, place: u16, of: TakeRun, data: Option<&PhaseMap>) -> Vec<(Order, Part)> {
         let level = SongLevel::Take;
         let at = SongPart { level, place };
-        let Some(whole) = self.part(at, &of.run, beat) else {
+        let Some(whole) = self.part(at, &of.run, data) else {
             return Vec::new();
         };
         let mut starts = Vec::from([(whole.start, whole.start)]);
@@ -1327,7 +1347,7 @@ impl Looks {
                 steps.push(Rows {
                     cues,
                     row: press.row,
-                    at: Some(Since::at_tempo(whole.age_at(press.at), beat)),
+                    at: Some(Since::at_tempo(whole.age_at(press.at), beat_of(data))),
                     place: press.at,
                 });
             }
@@ -1341,7 +1361,6 @@ impl Looks {
                     end: next.unwrap_or(whole.end),
                     until: next.unwrap_or(whole.until),
                     age: whole.age_at(start),
-                    since_bar,
                     fade_out: whole.fade_out,
                     gone: whole.gone,
                     full: whole.full,
@@ -1352,7 +1371,12 @@ impl Looks {
                         steps: Arc::clone(&steps),
                         shows,
                     }),
-                    ..Part::new(at, Arc::clone(&whole.plan), start, whole.end)
+                    ..Part::new(
+                        at,
+                        Arc::clone(&whole.plan),
+                        (start, whole.end),
+                        whole.since_bar,
+                    )
                 };
                 let over = of.over > Duration::ZERO;
                 ((priority, order.max(of.over), over, order), part)
@@ -1366,23 +1390,23 @@ impl Looks {
         level: SongLevel,
         first: u16,
         runs: &[Run],
-        beat: Duration,
+        data: Option<&PhaseMap>,
     ) -> impl Iterator<Item = Part> {
         (first..=u16::MAX)
             .zip(runs)
-            .filter_map(move |(place, run)| self.part(SongPart { level, place }, run, beat))
+            .filter_map(move |(place, run)| self.part(SongPart { level, place }, run, data))
     }
 
-    /// The part of `run` at the place `at` of the show, in a song whose beat lasts `beat`. A hit
+    /// The part of `run` at the place `at` of the show, in a song whose data gives `data`. A hit
     /// and a cue stack with the order One time end after their pass.
-    fn part(&self, at: SongPart, run: &Run, beat: Duration) -> Option<Part> {
+    fn part(&self, at: SongPart, run: &Run, data: Option<&PhaseMap>) -> Option<Part> {
         let plans = if at.level == SongLevel::Hit {
             &self.hit_plans
         } else {
             &self.plans
         };
         let plan = Arc::clone(plans.get(&run.look)?);
-        let end = pass(&plan, beat).map_or(run.stops(), |pass| {
+        let end = pass(&plan, beat_of(data)).map_or(run.stops(), |pass| {
             (run.stops()).min(run.start.saturating_add(pass.saturating_sub(run.age)))
         });
         let fade_out = self.fade_out(run.look).duration();
@@ -1392,7 +1416,12 @@ impl Looks {
             gone: run.gone,
             age: run.age,
             full: run.full,
-            ..Part::new(at, plan, run.start, end)
+            ..Part::new(
+                at,
+                plan,
+                (run.start, end),
+                since_bar(data, run.start, run.age),
+            )
         })
     }
 

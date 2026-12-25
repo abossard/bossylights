@@ -1383,7 +1383,7 @@ withLogs("A session log shows what went wrong, and each start of the engine begi
   const text = readFileSync(join(folder, first), "utf8");
   const { lost } = await projection(engine);
   expect(lost).toBeGreaterThan(0);
-  expect(choicesOf(linesOf(text)).at(-1), "the last load counts the lost records").toEqual({ load: { ...load, at: expect.any(Number), records_lost: lost, lines_lost: 0 } });
+  expect(choicesOf(linesOf(text)).at(-1), "the last load counts the lost records, and no span is lost").toEqual({ load: { ...load, at: expect.any(Number), records_lost: lost, lines_lost: 0, spans: { waiting: expect.any(Number), lost: 0 } } });
   const stops = pressesOf(linesOf(text)).map(inUs).filter(({ act }) => act === "Stop").map(({ at, outputs, waits }) => ({ at, outputs, waits }));
   expect(stops, "the DMX USB Pro did not take the press").toEqual([{ at, outputs: [{ output: DDP_OUTPUT, at: us(strips()[before].t!) }], waits: [USB_OUTPUT] }]);
 

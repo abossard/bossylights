@@ -64,6 +64,13 @@ pub enum What {
     /// A beat of the Tempo source, before the clock followed it: how far it was from the nearest
     /// beat of the tempo, above 0 when it came late.
     Beat { off: i32 },
+    /// The beat of the sound in the next record, at its time in the sound: the time until its block
+    /// came from the device, and until the analysis found the beat in it.
+    Detected { came: u32, found: u32 },
+    /// A beat of the sound that the clock followed, at its time in the sound: the time until the
+    /// engine took it, and from there to the next beat of the grid, where an FX steps: the grid of
+    /// the open song while it plays, else the one of the tempo.
+    Heard { read: u32, next: u32 },
     /// A press, at the time when it arrived at the engine, and the time until the engine took it.
     /// The next engine frame has it. `act` is what it does, `from` the input that gave it, and
     /// `play` the cue stack or the programmer that it changes or ends. `None` for a press that has

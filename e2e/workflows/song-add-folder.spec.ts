@@ -8,12 +8,13 @@ import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
-import { timeOf } from "../checks";
+import { expectNoDroppedFrames, expectPeaksOnBeats, timeOf } from "../checks";
+import { clickAt, clickTrack, giveSamples, listInputs, pickInput } from "../click-track";
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
-import { linesOf, logged, onlyLog, us } from "../session-log";
+import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
@@ -5316,6 +5317,108 @@ test.describe("the song data", () => {
         await reply.arrayBuffer();
         expect(reply.status, `the engine has no file for ${what}`).toBe(404);
       }
+    });
+  });
+
+  // SONG-RUN (DESIGN 3.4): 4 minutes of a song with its sound and a script that shows a peak on each beat, in 2 engines.
+  // The Tempo source is Audio, and the sound comes later than the song: the light stays on the grid of the song, and the trace of each beat of the sound leads to this grid.
+  test.describe("a whole song", () => {
+    // In virtual time 4 minutes of a song need no 4 minutes.
+    test.use({ clockMode: "virtual", sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")) });
+
+    const INPUT = "BlackHole 2ch";
+    /** How much later than the song its sound comes, in ms: far from each beat of the song. */
+    const LATER = 100;
+    /** The part of the run with a trace of each beat of the sound, in ms. The records of more time have no room. */
+    const TRACED = 10_000;
+    const LINE = "LED Matrix line 1";
+    const RUN_MS = 240_000;
+    /** The first beat of the song in ms, which is no whole number of beats after its start, and the time between 2 beats. The desk takes 12 ms off the first beat of the analysis. */
+    const [FIRST_BEAT, BEAT] = [1250, 500];
+    /** How long the sound of `clickTrack` is, in ms. */
+    const CLICKS_MS = 30_000;
+    /** The colour of each beat of a bar: Red is full in all, so its level tells the beat, and Green and Blue tell which beat it is. */
+    const COLOURS = [[100, 0, 0], [100, 100, 0], [100, 0, 100], [100, 50, 50]].map(([red, green, blue]) => ({ red, green, blue }));
+
+    test("@SONG-RUN @FX-2D A song of 4 minutes plays with its sound and a script: Red peaks at most 35 ms after each beat, also when the first beat of the song is between 2 beats from its start, no frame is lost, and a second engine gives equal frames", async ({ engine, page, network, reopen, check, songData, sessionLogs }, testInfo) => {
+      test.slow();
+      const folder = testInfo.outputPath("songs");
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(join(MUSIC, PURPLE_HAT), join(folder, PURPLE_HAT));
+      await addFolder(engine, folder);
+      const [{ path, title, hash, length }] = (await query(engine)).songs as unknown as { path: string; title: string; hash: string; length: number }[];
+      expect(length, "the song is longer than the run").toBeGreaterThan(RUN_MS + FIRST_BEAT + BEAT);
+      const id = "0000000000000001";
+      const analysisFolder = join(songData!, "QLC+", "edm-analysis");
+      writeNew(join(analysisFolder, "final", `${id}.json`), analysisOf(length / 1000, undefined, [["drop", 0, 93]]).replace('"first_downbeat":1.012', `"first_downbeat":${(FIRST_BEAT + 12) / 1000}`));
+      writeNew(join(analysisFolder, "index.json"), JSON.stringify({ [id]: { path, title, duration: length / 1000 } }));
+
+      const script = { ...SCRIPT_FX, kind: { Script: { ...SCRIPT_FX.kind.Script, file: "audiobeatcolors.js", colours: COLOURS } } };
+      const show = phaseShow(testInfo.outputPath("whole-song.bossylights"), [], {
+        groups: [{ name: script.group, members: [{ Fixture: { fixture: LINE_1 } }] }],
+        looks: [{ look: 1, name: "Cue stack 1", cue: { entries: [], fx: [script], fade_in: 0, hold: 1, note: "" } }],
+        phases: [{ label: "Drop", cue_stacks: [1], hit: [] }],
+        songs: [{ path, title, hash, length }],
+      });
+
+      /** Plays the song from its start for `RUN_MS` in a new engine, and gives the channels of each frame from Play on. */
+      const run = async () => {
+        const { engine, clock, recording } = await reopen(show);
+        const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
+        const hears = async () => (await query(engine)).audio_input.state;
+        const leds = await network.plug("Lines");
+        expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: "60" } })).toBe("Accepted");
+        await listInputs(engine, clock, [INPUT]);
+        await openSongs(page, engine);
+        await pickInput(page, INPUT);
+        expect(await send(engine, { SetTempoSource: { source: "Audio" } })).toBe("Accepted");
+        await openSongs(page, engine);
+        await afterPicture(engine, (picture) => phaseCountIn(picture, 0)).toBe(1);
+        await songsOf(page).nth(0).click();
+        await expect(playOf(page)).toBeVisible();
+        expect(await playheadAt(engine), "the song is at its start").toBe(0);
+        expect(new Set((await sent(engine, OUTPUT)).bytes), "no light before Play").toEqual(new Set([0]));
+        expect(await hears(), "the input has no sound before Play").toBe("Silent");
+        const earlier = logsIn(sessionLogs!);
+        expect(await log("Traces")).toBe("Accepted");
+
+        const before = await clock.now();
+        await pressTransport(page, "Play");
+        await recording.mark();
+        const start = (await clock.now()) - (await playheadAt(engine));
+        const beatAt = (n: number) => start + FIRST_BEAT + n * BEAT;
+        // The first click of the sound belongs to the first beat of the song, and each sound goes on where the one before it ends.
+        const first = beatAt(0) + LATER - clickAt(0, 0);
+        for (let at = 0; at < RUN_MS; at += CLICKS_MS) await giveSamples(engine, clickTrack(), first + at, 1);
+        await clock.advance(TRACED);
+        expect(await hears(), "the engine hears the sound").toBe("Sound");
+        expect(await log("Off")).toBe("Accepted");
+        await clock.advance(RUN_MS - TRACED);
+        expect(await hears(), "the engine hears the last sound").toBe("Sound");
+        const [file, ...others] = logsIn(sessionLogs!).filter((name) => !earlier.includes(name));
+        expect(others, "one file for the run").toEqual([]);
+        const heard = linesOf(readFileSync(join(sessionLogs!, file), "utf8")).flatMap(({ beat }) => beat ?? []);
+        const clicks = Array.from({ length: Math.floor((TRACED - FIRST_BEAT) / BEAT) }, (_, n) => clickAt(first, n));
+        for (const click of clicks.slice(4, -1)) {
+          const own = heard.filter(({ at }) => Math.abs(at / 1e6 - click) < BEAT / 4);
+          expect(own, `one beat of the sound for the click at ${click}`).toHaveLength(1);
+          const offGrid = own.map(({ step }) => Math.round((step / 1e6 - beatAt(0)) % BEAT) % BEAT);
+          expect(offGrid, `the beat of the click at ${click} leads to a beat of the song, where the script steps`).toEqual([0]);
+        }
+
+        const read = recording.read();
+        const beats = Array.from({ length: Math.floor((RUN_MS - FIRST_BEAT) / BEAT) }, (_, n) => beatAt(n));
+        check(expectPeaksOnBeats(read, { fixture: LINE, channel: "Red", beats, late: 35 }));
+        check(expectNoDroppedFrames(read, { fixture: LINE, channel: "Red", from: beatAt(0), to: beats.at(-1)! }));
+        const played = read.frames.filter((frame) => frame.device === leds.name && timeOf(frame) > before);
+        const colourAt = (n: number) => played.find((frame) => timeOf(frame) > beatAt(n) + BEAT / 4)!.channels.slice(1, 3);
+        expect(colourAt(1), "beat 2 has another colour than beat 1").not.toEqual(colourAt(0));
+        return played.map(({ channels }) => channels);
+      };
+      const [one, two] = [await run(), await run()];
+      expect(two.length, "the frames of the second run").toBe(one.length);
+      const differs = two.findIndex((channels, at) => !isDeepStrictEqual(channels, one[at]));
+      expect({ frame: differs, one: one[differs], two: two[differs] }, "the first frame that is not equal in the 2 runs").toEqual({ frame: -1, one: undefined, two: undefined });
     });
   });
 

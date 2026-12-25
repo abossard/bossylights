@@ -1,8 +1,10 @@
 //! The machine's one engine slot (#319). A test engine is as real as the product,
 //! real-time priority included, and `nice` does not reach a real-time thread. So at
 //! most one engine runs on the machine at a time: every engine a test starts takes this
-//! slot first and waits while anyone else holds it. Threads of one test binary and
-//! other processes wait alike.
+//! slot first and waits while anyone else holds it. An engine in virtual time takes none:
+//! its time stands still while it waits for the processor. Threads of one test binary and
+//! other processes wait alike. The slot does not keep engines in virtual time away, so run no
+//! measurement beside their tests.
 //!
 //! The slot is an OS file lock on one file with a fixed path. The OS frees it when its
 //! holder drops it or the holder's process dies, so a killed run never leaves it taken.

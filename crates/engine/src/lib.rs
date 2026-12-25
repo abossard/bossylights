@@ -194,17 +194,19 @@ pub struct Engine {
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
-    /// The machine's one engine slot in tests (#319). Free again after `drop` joined the threads.
+    /// The machine's one engine slot in tests (#319), none in virtual time. Free again after
+    /// `drop` joined the threads.
     #[cfg(any(test, feature = "test-support"))]
-    _slot: engine_slot::Slot,
+    _slot: Option<engine_slot::Slot>,
 }
 
 impl Engine {
     /// Starts the tick thread with the best priority the system gives. No outputs yet:
     /// send `SetOutput`. Fails only when the OS refuses a thread.
     ///
-    /// In tests every start first waits for the machine's one engine slot (`engine-slot`),
-    /// before the engine's clock runs: at most one engine runs on the machine at a time.
+    /// In tests every start but [`Engine::start_virtual`] first waits for the machine's one
+    /// engine slot (`engine-slot`), before the engine's clock runs: at most one engine on the
+    /// time of the machine runs at a time.
     pub fn start(universes: Universes) -> io::Result<(Self, Sender)> {
         Self::start_with(universes, Box::new(outputs::open))
     }
@@ -213,7 +215,7 @@ impl Engine {
     pub fn start_with(universes: Universes, open: Open) -> io::Result<(Self, Sender)> {
         Self::start_on(
             #[cfg(any(test, feature = "test-support"))]
-            engine_slot::take()?,
+            Some(engine_slot::take()?),
             universes,
             open,
             Clock::wall(),
@@ -227,7 +229,7 @@ impl Engine {
     /// each due hand-over and what came of it. The clock starts running.
     #[cfg(feature = "test-support")]
     pub fn start_stepped(universes: Universes, open: Open) -> io::Result<(Self, Sender, Wakes)> {
-        let slot = engine_slot::take()?;
+        let slot = Some(engine_slot::take()?);
         let (clock, trace, wakes) = wake::stepped();
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, None)?;
         let wakes = engine.held_by(wakes);
@@ -240,7 +242,7 @@ impl Engine {
         universes: Universes,
         open: Open,
     ) -> io::Result<(Self, Sender, Wakes, Timings)> {
-        let slot = engine_slot::take()?;
+        let slot = Some(engine_slot::take()?);
         let (clock, trace, wakes) = wake::stepped();
         let (writer, timings) = timing::TimingWriter::new(clock.clone());
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, Some(writer))?;
@@ -250,13 +252,14 @@ impl Engine {
 
     /// [`Engine::start_with`] in virtual time: a clock ([`Wakes`]) held from its start,
     /// so the engine time moves only when the caller lets a wake through. A debug build
-    /// or `test-support` only. Takes the machine's slot only with `test-support`.
+    /// or `test-support` only. It takes no slot: load on the machine changes no frame of it,
+    /// so engines in virtual time run side by side.
     #[cfg(any(feature = "test-support", debug_assertions))]
     pub fn start_virtual(universes: Universes, open: Open) -> io::Result<(Self, Sender, Wakes)> {
         let (clock, trace, wakes) = wake::held();
         let (engine, sender) = Self::start_on(
             #[cfg(any(test, feature = "test-support"))]
-            engine_slot::take()?,
+            None,
             universes,
             open,
             clock,
@@ -277,7 +280,7 @@ impl Engine {
     /// Runs the wall-clock engine and real outputs, with a wait-free timing stream.
     #[cfg(feature = "test-support")]
     pub fn start_measured(universes: Universes) -> io::Result<(Self, Sender, Timings)> {
-        let slot = engine_slot::take()?;
+        let slot = Some(engine_slot::take()?);
         let clock = Clock::wall();
         let (writer, reader) = timing::TimingWriter::new(clock.clone());
         let (engine, sender) = Self::start_on(
@@ -292,7 +295,7 @@ impl Engine {
     }
 
     fn start_on(
-        #[cfg(any(test, feature = "test-support"))] slot: engine_slot::Slot,
+        #[cfg(any(test, feature = "test-support"))] slot: Option<engine_slot::Slot>,
         universes: Universes,
         open: Open,
         clock: Clock,

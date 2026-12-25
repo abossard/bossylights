@@ -13,24 +13,15 @@ use engine::{Engine, Event, Wakes};
 use engine_core::{Outcome, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::block_in_place;
 
 /// A folder of the three definitions: two from the fixture library's tests, the Martin
 /// from the rig's.
-/// Each call its own folder: the tests of this binary run side by side.
 fn definitions() -> PathBuf {
-    static MADE: AtomicUsize = AtomicUsize::new(0);
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let folder = std::env::temp_dir().join(format!(
-        "bossylights-m3-mover-{}-{}",
-        std::process::id(),
-        MADE.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = common::new_folder("mover");
     for (from, file) in [
         ("../fixture-library/tests/definitions", "Elation-EVC-MH.qxf"),
         (

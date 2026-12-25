@@ -18,9 +18,9 @@ use engine_core::Universes;
 use engine_server::Virtual;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::{fs, process};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -45,9 +45,7 @@ const SHARED: &str = r#"<?xml version="1.0"?>
 
 /// A folder of the shared mode, the Generic RGB PAR, the Frost bar and the HydraBeam.
 fn folder() -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shared-{}", process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    let folder = common::new_folder("shared");
     fs::write(folder.join("Test-Shared.qxf"), SHARED).unwrap();
     let rgb = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");

@@ -60,15 +60,8 @@ async fn the_samples_route_refuses_what_is_not_samples_with_a_time() {
 
 /// `POST /test/samples` with `query` and `bytes` zero bytes: the status of its answer.
 async fn post_samples(address: SocketAddr, query: &str, bytes: usize) -> u16 {
-    let head = format!(
-        "POST /test/samples{query} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
-    );
-    let mut tcp = TcpStream::connect(address).await.unwrap();
-    tcp.write_all(head.as_bytes()).await.unwrap();
-    tcp.write_all(&vec![0; bytes]).await.unwrap();
-    let mut response = Vec::new();
-    tcp.read_to_end(&mut response).await.unwrap();
-    let response = String::from_utf8_lossy(&response);
+    let to = format!("/test/samples{query}");
+    let response = common::post(address, &to, &vec![0; bytes]).await;
     let status = response
         .strip_prefix("HTTP/1.1 ")
         .and_then(|rest| rest.get(..3));

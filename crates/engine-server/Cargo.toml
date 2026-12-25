@@ -61,11 +61,14 @@ tungstenite = { version = "0.29.0", default-features = false } # the error of a 
 test-support = []
 
 [dev-dependencies]
+audio = { path = "../audio" } # its test sounds, for the beats of the sound in show_hour
 engine-server = { path = ".", features = ["test-support"] } # run the admission and API suites in package tests
 rig = { path = "../rig" } # drive a real DMX channel from its lowered range
 engine = { path = "../engine", features = ["test-support"] } # first_due_frame steps the tick
 outputs = { path = "../outputs" } # the hands-on checks find the adapter of a port
+cpal = "0.18.2" # sound_delay plays its sound into a loopback device
 rtrb = "0.4.1"
+stats_alloc = "0.1.10" # the allocations that the report of show_hour counts
 serialport = { version = "4.10.1", default-features = false } # a fake serial port in tests
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio-tungstenite = "0.29.0"

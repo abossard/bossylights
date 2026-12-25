@@ -237,6 +237,12 @@ impl Playhead {
         self.course.way() > 0
     }
 
+    /// How long it needs to go on by `by`. `None` when it does not run forward.
+    pub fn until(self, by: Duration) -> Option<Duration> {
+        by.saturating_mul(FULL_SPEED.unsigned_abs())
+            .checked_div(u32::try_from(self.course.speed).ok()?)
+    }
+
     /// Whether PERFORM is on.
     pub const fn perform(self) -> bool {
         self.perform

@@ -1,10 +1,11 @@
-//! The traces of the session log (SESSION-LOG): each press and each report of a deck, with the
-//! first engine frame that has it and the first frame of each output with it. A calculation: it
-//! reads each record one time, in the order of the engine, and knows no clock.
+//! The traces of the session log (SESSION-LOG): each press, each report of a deck and each beat of
+//! the sound, with the first engine frame that has it and the first frame of each output with it. A
+//! calculation: it reads each record one time, in the order of the engine, and knows no clock.
 
 use crate::press::Taken;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::mem;
 use engine_core::Outcome;
 use engine_core::record::{Condition, Part, PartKind, Record, What};
 use serde::Serialize;
@@ -14,10 +15,13 @@ const WAITING: usize = 1024;
 
 /// Whether only a trace has `what`. The picture of the engine is the same without it.
 pub const fn is_only_traced(what: What) -> bool {
-    matches!(what, What::Pressed { .. } | What::Report { .. })
+    matches!(
+        what,
+        What::Detected { .. } | What::Heard { .. } | What::Pressed { .. } | What::Report { .. }
+    )
 }
 
-/// A press or a report of a deck. Each time is in ns, and each `at` is a time of the engine clock.
+/// A press, a report of a deck or a beat of the sound. Each time is in ns, and each `at` is a time of the engine clock.
 /// It has numbers and no names: a name can be the title of a song or a path.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,12 +43,23 @@ pub enum Trace {
         #[serde(flatten)]
         way: Way,
     },
+    /// An FX steps on the grid, so the frames of the way are the first ones with the next step.
+    Beat {
+        /// Until its block of sound came from the device.
+        came: u32,
+        /// Until the analysis found it in the block.
+        found: u32,
+        /// When the grid came to its next beat.
+        step: u64,
+        #[serde(flatten)]
+        way: Way,
+    },
 }
 
 /// The way from the arrival to the outputs.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Way {
-    /// When it arrived at the engine.
+    /// When it arrived at the engine. For a beat, its time in the sound.
     pub at: u64,
     /// Until the engine took it.
     pub read: u32,
@@ -68,13 +83,15 @@ pub struct Took {
     pub at: u64,
 }
 
-/// The presses and the reports that wait for an output, the oldest first.
+/// The presses, the reports and the beats that wait for an output, the oldest first.
 pub struct Traces {
     /// The outputs that are there, also while they are lost.
     outputs: BTreeSet<Part>,
     open: Vec<Open>,
     /// Of the press in the next record: the time from the window.
     ago: Option<u32>,
+    /// Of the beat in the next record: the times until its block came and until it was found.
+    detected: [u32; 2],
     /// The time of the last engine frame.
     frame: Option<u64>,
 }
@@ -101,6 +118,12 @@ enum Kind {
         /// The time of the last engine frame without it.
         after: u64,
     },
+    Beat {
+        detected: [u32; 2],
+        step: u64,
+        /// The time of the last engine frame before the step.
+        after: u64,
+    },
 }
 
 impl Traces {
@@ -110,6 +133,7 @@ impl Traces {
             outputs,
             open: Vec::new(),
             ago: None,
+            detected: [0; 2],
             frame: None,
         }
     }
@@ -141,9 +165,28 @@ impl Traces {
                     self.opens(Kind::Report { off, after }, record.at, read);
                 }
             }
+            What::Detected { came, found } => self.detected = [came, found],
+            What::Heard { read, next } => {
+                let detected = mem::take(&mut self.detected);
+                if let Some(after) = self.frame {
+                    let step = record.at + u64::from(read) + u64::from(next);
+                    let beat = Kind::Beat {
+                        detected,
+                        step,
+                        after,
+                    };
+                    self.opens(beat, record.at, read);
+                }
+            }
             What::Frame { work, .. } => {
                 let at = record.at;
                 for open in self.open.iter_mut().filter(|open| open.frame.is_none()) {
+                    if let Kind::Beat { step, after, .. } = &mut open.what
+                        && at < *step
+                    {
+                        *after = at;
+                        continue;
+                    }
                     let outputs = Taken::new(self.outputs.iter().copied().collect());
                     open.frame = Some((Frame { at, work }, outputs));
                 }
@@ -190,6 +233,7 @@ impl Traces {
     /// Each trace that waits, as it is.
     pub fn end(&mut self) -> Vec<Trace> {
         self.ago = None;
+        self.detected = [0; 2];
         self.open.drain(..).map(Open::told).collect()
     }
 
@@ -209,7 +253,7 @@ impl Kind {
     const fn is_in(&self, cause: u32, due: u64) -> bool {
         match self {
             Self::Press { number, .. } => *number <= cause,
-            Self::Report { after, .. } => *after < due,
+            Self::Report { after, .. } | Self::Beat { after, .. } => *after < due,
         }
     }
 }
@@ -245,6 +289,16 @@ impl Open {
                 way,
             },
             Kind::Report { off, .. } => Trace::Report { off, way },
+            Kind::Beat {
+                detected: [came, found],
+                step,
+                ..
+            } => Trace::Beat {
+                came,
+                found,
+                step,
+                way,
+            },
         }
     }
 }

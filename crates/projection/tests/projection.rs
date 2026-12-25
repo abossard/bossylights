@@ -1,11 +1,15 @@
 //! The projection: records, rules and the graph of the show give incidents. The same records and
-//! rules give the same incidents, however often somebody asks.
+//! rules give the same incidents, however often somebody asks. The traces give the way of a beat of
+//! the sound.
 
 #![deny(warnings)]
 
 use engine_core::record::{Part, PartKind, Record, What};
 use engine_core::{Outcome, OutputNumber, Rate, RunNumbers};
-use projection::{Answer, Fixture, Graph, Output, Projection, Question, Rules, Show};
+use projection::{
+    Answer, Fixture, Frame, Graph, Output, Projection, Question, Rules, Show, Took, Trace, Traces,
+    Way, is_only_traced,
+};
 use std::sync::Arc;
 
 /// The wakes of one reading, which is 0.1 s.
@@ -214,4 +218,106 @@ fn a_wrong_line_names_its_number_and_its_reason_and_the_other_lines_count() {
     let expected: Vec<_> = (3..).zip(wrong.iter().map(|(_, why)| *why)).collect();
     assert_eq!(errors, expected);
     assert_eq!(told(&answer).len(), 1, "the right rule counts");
+}
+
+/// BEAT-SOUND-DELAY: the engine hears a beat at 40 ms in the wake at 100 ms, and an FX steps on the
+/// next beat of the grid, at 540 ms. The trace leads to the first engine frame that has this step,
+/// and to the first frame of each output that its device took after it.
+#[test]
+fn a_beat_of_the_sound_leads_to_the_first_frame_of_each_output_with_the_next_step() {
+    const MS: u64 = 1_000_000;
+    const WORK: u32 = 7;
+    let ns = |ms: u64| u32::try_from(ms * MS).unwrap();
+    let record = |ms: u64, what| Record {
+        at: ms * MS,
+        cause: 0,
+        what,
+    };
+    let frame = |ms| {
+        let what = What::Frame {
+            late: 0,
+            work: WORK,
+        };
+        record(ms, what)
+    };
+    let sent = |number, outcome, due: u64, ms: u64| {
+        let what = What::Sent {
+            output: OutputNumber::try_from(number).unwrap(),
+            outcome,
+            late: ns(ms - due),
+        };
+        record(ms, what)
+    };
+    // The time in the sound, and from there until the block of the sound came and until the
+    // analysis found the beat in it.
+    let detected = |ms, came, found| {
+        let what = What::Detected {
+            came: ns(came),
+            found: ns(found),
+        };
+        assert!(is_only_traced(what), "no picture of the engine needs it");
+        record(ms, what)
+    };
+    let heard = |ms, read, next| {
+        let what = What::Heard {
+            read: ns(read),
+            next: ns(next),
+        };
+        assert!(is_only_traced(what), "no picture of the engine needs it");
+        record(ms, what)
+    };
+    let beat = |step: u64,
+                at: u64,
+                [came, found, read]: [u64; 3],
+                frame: Option<u64>,
+                outputs: &[(u16, u64)]| Trace::Beat {
+        came: ns(came),
+        found: ns(found),
+        step: step * MS,
+        way: Way {
+            at: at * MS,
+            read: ns(read),
+            frame: frame.map(|ms| Frame {
+                at: ms * MS,
+                work: WORK,
+            }),
+            outputs: (outputs.iter())
+                .map(|&(output, ms)| Took {
+                    output,
+                    at: ms * MS,
+                })
+                .collect(),
+            waits: Vec::new(),
+        },
+    };
+    let mut traces = Traces::new([1, 2].map(|n| Part::output(n.try_into().unwrap())).into());
+    let waits = [
+        frame(80),
+        detected(40, 50, 53),
+        heard(40, 60, 440),
+        // The grid did not come to the step.
+        frame(100),
+        sent(1, Outcome::Accepted, 100, 101),
+        sent(2, Outcome::Accepted, 100, 101),
+        frame(530),
+        // This engine frame came late, so it has the step although its outputs were due before it.
+        frame(542),
+        sent(2, Outcome::Accepted, 530, 543),
+        sent(1, Outcome::Accepted, 539, 544),
+        sent(2, Outcome::Dropped, 539, 545),
+        frame(560),
+        sent(1, Outcome::Accepted, 560, 561),
+    ];
+    for waiting in waits {
+        assert_eq!(traces.add(&waiting), [], "output 2 did not take the step");
+    }
+    let told = traces.add(&sent(2, Outcome::Accepted, 560, 562));
+    let way = [(1, 544), (2, 562)];
+    assert_eq!(told, [beat(540, 40, [50, 53, 60], Some(542), &way)]);
+
+    assert_eq!(traces.add(&detected(545, 48, 54)), []);
+    assert_eq!(traces.add(&heard(545, 55, 440)), []);
+    assert_eq!(traces.add(&frame(600)), []);
+    let end = [beat(1040, 545, [48, 54, 55], None, &[])];
+    assert_eq!(traces.end(), end, "the session ends before the step");
 }

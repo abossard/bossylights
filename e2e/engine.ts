@@ -418,7 +418,7 @@ export const test = base.extend<
    * A removed output sends one more frame, the dark one (OUTPUT-REMOVE). It comes after the answer of the engine, and the engine does not list it, so it has no engine time. In virtual time the new engine starts after these frames.
    * So the devices get only the frames of the new engine, and its recording has only these frames. Each of these engines stops at the end of the test.
    */
-  reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames, sessionLogs, ownFxScripts }, use, testInfo) => {
+  reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames, songData, sessionLogs, ownFxScripts }, use, testInfo) => {
     const opened: Array<{ stop: () => Promise<void>; connection: Connection; clock: Clock }> = [];
     await use(async (show) => {
       const desk = await connect(engine);
@@ -432,7 +432,7 @@ export const test = base.extend<
       const log = frameLogIn(testInfo.outputPath());
       if (clockMode === "virtual") await untilWritten(log, () => endedDark(log, dark));
       const [before, first] = [countsIn(log), frames().length];
-      const started = await start(program, show, adapters, network, clockMode, undefined, { sessionLogs, ownFxScripts });
+      const started = await start(program, show, adapters, network, clockMode, undefined, { songData, sessionLogs, ownFxScripts });
       const connection = await connect(started.address);
       const own = clockMode === "real" ? realClock : virtualClock(started.address, context, adapters, network, log, before);
       opened.push({ stop: started.stop, connection, clock: own });

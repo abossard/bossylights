@@ -9,6 +9,7 @@
 //! | `load` | over `wall`: the CPU the system counted for the tick, all output threads, and the engine (the engine names each thread it starts; this example's own are `main` and threads with no name), `null` where not measured; the wakes of the tick and of all output threads |
 
 use burst::Performed;
+use cpu::{cpu_groups, engine_thread};
 use engine::{Engine, Timing, Timings};
 use engine_core::{
     ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Universes,
@@ -27,6 +28,8 @@ use std::time::{Duration, Instant};
 
 #[path = "shared/burst.rs"]
 mod burst;
+#[path = "shared/cpu.rs"]
+mod cpu;
 #[path = "shared/rig.rs"]
 mod rig;
 
@@ -495,28 +498,6 @@ impl Reading {
             output_wakes: timings.output_wakes(),
         }
     }
-}
-
-/// Whether a thread is the engine's: the engine names each thread it starts. This
-/// example's own are its `main` and threads with no name.
-fn engine_thread(name: &str) -> bool {
-    !name.is_empty() && name != "main"
-}
-
-/// The CPU of the tick, of all output threads, and of the engine.
-fn cpu_groups(threads: &[(String, Duration)]) -> [Duration; 3] {
-    let sum = |keep: fn(&str) -> bool| -> Duration {
-        threads
-            .iter()
-            .filter(|(name, _)| keep(name))
-            .map(|(_, cpu)| *cpu)
-            .sum()
-    };
-    [
-        sum(|name| name == "tick"),
-        sum(|name| name == "output"),
-        sum(engine_thread),
-    ]
 }
 
 /// The engine's threads by name, with how many share each.

@@ -129,7 +129,8 @@ impl Analysis {
     }
 
     /// Reads a block that ends at the engine time `end`, in nanoseconds: writes its `Values` to
-    /// the place, and adds the beat of a kick event to `beats`.
+    /// the place, and adds the beat of a kick event to `beats`. The beat was found at `end`: a
+    /// caller with a device knows the real times ([`SourceBeat::detected`]).
     fn push(&mut self, end: i64, block: &[f32; HOP], beats: &mut Vec<SourceBeat>) {
         if block.iter().any(|sample| *sample != 0.0) {
             self.sound_at = Some(end);
@@ -149,7 +150,7 @@ impl Analysis {
             if let Some(beat) = SourceBeat::new(TempoSource::Audio, time, tempo)
                 .or_else(|| SourceBeat::new(TempoSource::Audio, time, None))
             {
-                beats.push(beat);
+                beats.push(beat.detected(end, end));
             }
         }
     }

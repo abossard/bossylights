@@ -13,7 +13,7 @@ pub enum LogChoice {
     Off,
     /// The load of each running part.
     Metrics,
-    /// The load, and the way of each press, of each report of a deck and of each MIDI message.
+    /// The load, and the way of each press, of each report of a deck, of each beat of the sound and of each MIDI message.
     Traces,
 }
 

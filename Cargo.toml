@@ -39,6 +39,12 @@ opt-level = 3
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
 
+# `npm run show-hour`: an hour of the show in virtual time. It needs about a third of the time of the dev profile,
+# and the debug build stays, because virtual time is only in it.
+[profile.long-run]
+inherits = "dev"
+opt-level = 2
+
 # The programs of the browser tests, in their own folder: `cargo test` builds the engine with `test-support` over the one in target/debug,
 # and such an engine waits for the engine slot of the machine. So both test runs can go on at the same time.
 [profile.browser-tests]

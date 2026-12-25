@@ -14,8 +14,8 @@ use engine_core::record::{
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow, FxPlaces,
     GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
-    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay, Text,
-    TimeUnit,
+    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay,
+    TempoSource, Text, TimeUnit,
 };
 use looks::{CueMove, LeafFx, Pressed, Sounding};
 use measure::Times;
@@ -124,6 +124,12 @@ fn part_of(play: &Play) -> Part {
     } else {
         Part::cue_stack(play.look)
     }
+}
+
+/// The show of the open song, while it gives light, with its plan.
+fn song_of<'a>(state: &State, plans: &'a [Option<Version>]) -> Option<(Play, &'a Version)> {
+    let song = state.sounding_plays().find(|play| play.song)?;
+    Some((song, plans.get(song.play.slot())?.as_ref()?))
 }
 
 /// The moment at which a play samples in a frame: the time and the beats since its start, which
@@ -1027,12 +1033,24 @@ impl Ticker {
                 let Ok(beat) = self.beats.pop() else {
                     break;
                 };
-                if let Some(off) = self.state.clock().off(&beat) {
+                let off = self.state.clock().off(&beat);
+                self.apply(EngineCommand::Beat(beat));
+                if let Some(off) = off {
                     let cause = number(self.carried.presses.total);
                     self.records
                         .write(Record::new(now, cause, What::Beat { off }));
+                    if beat.source() == TempoSource::Audio {
+                        let at = Duration::from_nanos(u64::try_from(beat.time()).unwrap_or(0));
+                        let [came, found] = beat.delays().map(Duration::from_nanos).map(nanos);
+                        self.records
+                            .write(Record::new(at, cause, What::Detected { came, found }));
+                        let heard = What::Heard {
+                            read: nanos(now.saturating_sub(at)),
+                            next: nanos(self.until_step(now)),
+                        };
+                        self.records.write(Record::new(at, cause, heard));
+                    }
                 }
-                self.apply(EngineCommand::Beat(beat));
                 self.link.latency_load(&beat, now);
             }
             for _ in 0..read {
@@ -1152,6 +1170,17 @@ impl Ticker {
         for lane in self.devices.iter().flatten() {
             lane.stop_cutover();
         }
+    }
+
+    /// How long the FX have from `now` to their next step on the beat: on the grid of the open song
+    /// while its show runs, else on the grid of the tempo.
+    fn until_step(&self, now: Duration) -> Duration {
+        let state = &self.state;
+        let in_song = song_of(state, &self.plans).and_then(|(play, version)| {
+            let next = (version.plan).until_beat(state.sample_since(&play), state.hands())?;
+            state.playhead().until(next)
+        });
+        in_song.unwrap_or_else(|| state.clock().settle(now).until_beat(now))
     }
 
     /// Cross waiting launches, once ends, the ends of One time, the ends of Fade outs and the
@@ -1905,8 +1934,7 @@ impl Ticker {
         lanes.begin_frame(places);
         let count = usize::from(universes.count());
         state.loop_hands();
-        let song = state.sounding_plays().find(|play| play.song);
-        let song = song.and_then(|play| Some((play, plans.get(play.play.slot())?.as_ref()?)));
+        let song = song_of(state, plans);
         let masters = song.map(|(play, version)| {
             let group = |group: &Text| table.group_master(group);
             (version.plan).master_levels(state.sample_since(&play), state.hands(), group)

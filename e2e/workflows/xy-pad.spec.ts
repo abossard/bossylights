@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, lateBy, query, request, send, sent } from "../api";
 import { expectPeaksOnBeats, timeOf } from "../checks";
-import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf } from "../click-track";
+import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf, pickInput } from "../click-track";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { addFxOf, changeFx, execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
@@ -1889,16 +1889,6 @@ const FAULTS = {
 };
 
 const faultOf = (fx: Locator) => fx.getByRole("alert");
-
-/** The operator selects the audio input `name` in the controls of the tempo. */
-async function pickInput(page: Page, name: (typeof INPUTS)[number]) {
-  await useLayout(page, "Show");
-  await openTempo(page);
-  const list = tempoControlsOf(page).getByRole("combobox", { name: /^Audio input\b/ });
-  await list.click();
-  await tempoControlsOf(page).getByRole("option", { name, exact: true }).click();
-  await expect(list).toHaveAccessibleName(`Audio input ${name}`);
-}
 
 /** The line Load below the FX preview of FX `at`: the pictures that the script drew, the median of their work in ns, and the frames that it missed. */
 async function loadOf(fx: Locator, at: number) {

@@ -21,10 +21,11 @@ use serialport::{SerialPort, TTYPort};
 use std::io::{ErrorKind, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
-use std::thread;
 use std::time::Duration;
+use std::{fs, process, thread};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::{oneshot, watch};
@@ -375,18 +376,36 @@ pub fn saved_text(file: &std::path::Path, name: &str) -> String {
     text
 }
 
-/// `POST /test/advance` with `span` milliseconds: its reply, once the engine ran the frames
-/// of the span and each output wrote them.
-pub async fn advance(address: SocketAddr, span: u64) -> Value {
-    let body = span.to_string();
-    let request = format!(
-        "POST /test/advance HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+/// A new empty folder whose name starts with `name`, another one for each call: the tests of a
+/// binary run side by side, also with an engine in virtual time.
+pub fn new_folder(name: &str) -> PathBuf {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, Ordering::Relaxed);
+    let folder =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}-{made}", process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// `POST` of `body` to `to`, a path with its query: all of the response.
+pub async fn post(address: SocketAddr, to: &str, body: &[u8]) -> String {
+    let head = format!(
+        "POST {to} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let mut tcp = TcpStream::connect(address).await.unwrap();
-    tcp.write_all(request.as_bytes()).await.unwrap();
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    tcp.write_all(body).await.unwrap();
     let mut response = String::new();
     tcp.read_to_string(&mut response).await.unwrap();
+    response
+}
+
+/// `POST /test/advance` with `span` milliseconds: its reply, once the engine ran the frames
+/// of the span and each output wrote them.
+pub async fn advance(address: SocketAddr, span: u64) -> Value {
+    let response = post(address, "/test/advance", span.to_string().as_bytes()).await;
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     let (_, body) = response.split_once("\r\n\r\n").unwrap();
     serde_json::from_str(body).unwrap()
