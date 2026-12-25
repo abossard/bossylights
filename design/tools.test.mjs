@@ -382,8 +382,8 @@ test("look.py folds a long text to the lines at its edge, also in the answer of 
 });
 
 test("look.py log gives the failed tests with their reason and the result lines", () => {
-  const root = project({ "run.log": `   Compiling a\ntest one ... ok\ntest two ... FAILED\n\n---- two stdout ----\nthread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\nnote: run with RUST_BACKTRACE=1\n\ntest result: FAILED. 1 passed; 1 failed\n${"noise\n".repeat(99)}  1) [page] › e2e/a.spec.ts:7:1 › the light\n\n    Error: the light is wrong\n\n    Expected: 255\n    Received: 0\n\n  1 failed\n  4 passed (2.0m)\n` });
-  assert.equal(look(root, "log", "run.log"), `thread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\ntest result: FAILED. 1 passed; 1 failed\n  1) [page] › e2e/a.spec.ts:7:1 › the light\n    Error: the light is wrong\n    Expected: 255\n    Received: 0\n  1 failed\n  4 passed (2.0m)`);
+  const root = project({ "run.log": `   Compiling a\ntest one ... ok\ntest two ... FAILED\n\n---- two stdout ----\nthread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\nnote: run with RUST_BACKTRACE=1\n\ntest result: FAILED. 1 passed; 1 failed\n${"noise\n".repeat(99)}  1) [page] › e2e/a.spec.ts:7:1 › the light\n\n    Error: the light is wrong\n\n    Expected: 255\n    Received: 0\n\n  1 failed\n  4 passed (2.0m)\nℹ tests 5\nℹ pass 5\nℹ fail 0\n` });
+  assert.equal(look(root, "log", "run.log"), `thread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\ntest result: FAILED. 1 passed; 1 failed\n  1) [page] › e2e/a.spec.ts:7:1 › the light\n    Error: the light is wrong\n    Expected: 255\n    Received: 0\n  1 failed\n  4 passed (2.0m)\nℹ pass 5\nℹ fail 0`);
 });
 
 /** The compiler of the window in a project with no package and no crate in its top folder. `first` runs before it. */

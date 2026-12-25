@@ -147,7 +147,7 @@ def uses(lang,name,file):
     made=places(lang,short,None); note=f"{len(made)} definitions have this name: "+", ".join(f"{f}:{a}" for f,a,_ in made[:8])+". Use --exact NAME FILE for one of them.\n" if len(made)>1 else ""
     return note+grouped(lang,short,by)
 
-RESULT=r"\s*test result:|\s+\d+ (passed|failed|flaky|did not run)\b|\s*Summary \["
+RESULT=r"\s*test result:|\s+\d+ (passed|failed|flaky|did not run)\b|\s*Summary \[|ℹ (pass|fail) \d"
 FAULT=r"\s+\d+\) \[|error(\[|:)|thread .* panicked at|\S+\(\d+,\d+\): error |✖ "
 def failures(text):
     """Each fault of a log with the 12 lines after it, one time, and the result lines."""
