@@ -7,3 +7,9 @@ Verify: each of the 38 lines has a result: repaired with its commit, already gon
 Also here: 2 comments name `docs/design/port.md`, which is gone (`scripts/layers.mjs`, `ui/src/port.ts`). The 25 lines of `differences.md` in the folder of DESIGN-FACTS each get a repair with a test that fails today, or a reason.
 
 Also here: the rule "the engine is not ready, so this control is off with ENGINE_GONE" is in `Learn.tsx`, `SearchAll.tsx`, `Bar.tsx`, `Arrange.tsx` and `PlaybackControls.tsx`, beside `main.tsx` and `selection.ts`. Each control of the kit already asks the desk (`inDesk`). (merge of UI-EXECUTE, 2026-12-25)
+
+Also here, 2 faults of `design/check.mjs` that an attack in a second project found (2026-12-25, both tested on our version):
+- `allowed` compares a part of a word: the name MOST also permits MOST_FRAMES. It must compare the full name.
+- The full file of an owner is free, so a new second place in that file is not found. Only the named function, type or constant must be free, with the `impl` of a type. On 2026-12-25 this hides 36 places here: 17 in `playback.rs`, which PLAY-ANSWERS closes, and 19 refusal texts in `PlaybackControls.tsx`.
+
+Plant a fault for each one. The same project measured the check: it sees 19 % of the second places that its review found, and 2 of 24 new faults that an attacker wrote in a hurry. A closed state did more: 23 silent places for a new state before it, and 0 after it. So a closed type comes first, and the check is the second line.
