@@ -7,7 +7,7 @@
 - The breaks of VirtualDJ, the energy cues of Mixed In Key and the set phase as data on the timeline. The desk does not read them yet.
 - The label none (key N, requirement R10): the shared file `song-corrections/1` has no such label. The owner decides if the operator needs bars with no phase.
 - The song list and the side panel as drawers (keys comma and period): UI-EXECUTE.
-- A cue of a phase that moves with its border: SONG-SHOW-CUES.
+- A cue of a phase that moves with its border: done with SONG-CUES on 2026-12-25.
 
 Edit the phase map and choose the beat grid on the same time scale. (one work item)
 
