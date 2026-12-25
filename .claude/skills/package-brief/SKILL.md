@@ -1,0 +1,23 @@
+---
+name: package-brief
+description: Write or update the brief of a package before anyone builds it. For the agent or the lead who plans a package.
+---
+# The brief of a package
+
+The builder of a step reads the brief and no other plan. So the brief holds the thinking, and it stays short: about 1,500 words.
+
+1. Read the item in `plan/open/` and the words of the owner that it names (`DECISIONS.md`, `decisions/`). The words of the owner win over all others.
+2. Look at the code with `design/look.py`. Say what works already, with the place, so that nobody builds it again.
+3. Start the brief with the design in 10 lines: the owner of each new fact or rule (`design/RULES.md`), what is a calculation and what is an action, and what goes away.
+4. For each part: the files and functions to change, the closest pattern to copy, the state in the show file, the test to extend, and the values before and after.
+5. Name the locked tests that break and why, the traps, and your decision for each open point (D3).
+6. Make 1 to 3 steps. Each step ends with a proof that the operator sees or that is in the DMX output. `mechanical`: the brief names each place and each value. `judgement`: threads, clocks, the tick, the mixer, or an open design.
+
+- A part that needs code that is not on `main` stays out. Say so, and plan no step that waits.
+- Bring an old brief up to date: check each file and function that it names against the checkout.
+
+## Learned
+
+A line stays only with its evidence. The lead adds a line when an agent proved it, and deletes one that did not help in 3 packages.
+
+- A step with a full brief can go to a smaller model, a hard step cannot. (comparison of the models, 2026-12-25: 0 against 1 serious fault, and 4 or 5 against 1)

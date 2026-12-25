@@ -1,0 +1,23 @@
+---
+name: package-tests
+description: Write or change the tests of a step before its code exists. For the test agent of a package.
+---
+# The tests of a step
+
+You write tests, helpers and the locks, and no product code. The build agent changes no test.
+
+1. Extend a workflow in `e2e/workflows/` or an existing Rust test before you add one.
+2. A test goes the way of the operator: a press in the real UI, then the DMX values or the words on the screen, before and after. When no UI path reaches the behavior, use the public API of the crate.
+3. Run each new test one time. It must fail because the part is missing, and not for another reason.
+4. Write the locks again: `node /Users/abossard/Desktop/projects/bossylights/harness/out/waves/relock.mjs`.
+
+- **Wait for an event, never for time.** No sleep, no poll, no time in an assertion. When 2 threads take part, name the event that says that the other one is ready. When there is none, ask for it in your answer: the product or its test clock must give it.
+- Never weaken a check. A test that is red now and then has a cause: find it, and do not repeat it until it is green.
+- Load the skill `package-checks` to run tests.
+
+## Learned
+
+A line stays only with its evidence. The lead adds a line when an agent proved it, and deletes one that did not help in 3 packages.
+
+- A test ran frame 2 before the thread of the script took frame 1, so it counted 3 and not 4. (STABLE-TESTS, 2026-12-25)
+- A text pattern with a space that only one form of the list has failed for a correct build. Compare the words, and allow each space. (comparison of the models, 2026-12-25)
