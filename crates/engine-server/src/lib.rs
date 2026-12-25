@@ -20,7 +20,7 @@
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -436,6 +436,7 @@ where
         song_data,
         offer,
         record_live,
+        visualizer: watch::channel(None).0,
         place,
         session_log,
         engine_view: questions,
@@ -609,6 +610,8 @@ struct Api {
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
     record_live: RecordLive,
+    /// How the last window that sent it draws the Visualizer, for the load.
+    visualizer: watch::Sender<Option<(Hand, wire::Drew)>>,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
     /// The choice for the session log. The log owns it (`session_log.rs`).
@@ -1604,6 +1607,8 @@ enum Later {
     },
     UpdateSources,
     FxPicture(FxItem),
+    Bodies,
+    Lights,
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -2054,11 +2059,17 @@ async fn take(
             })),
             _ => Slot::ready(json(&Reply::FxPicture(None))),
         },
+        Request::Bodies => Slot::Later(Later::Bodies),
+        Request::Lights => Slot::Later(Later::Lights),
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
+            Slot::ready(json(&Reply::Accepted))
+        }
+        Request::VisualizerDrew(drew) => {
+            api.visualizer_drew(hand, drew);
             Slot::ready(json(&Reply::Accepted))
         }
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
@@ -2533,6 +2544,18 @@ fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordL
     }
 }
 
+/// The last picture that this connection got, so that an answer belongs to what its client shows.
+/// With no subscription it is the newest one.
+fn got(
+    pictures: &watch::Receiver<Arc<Picture>>,
+    subscription: Option<&Subscription>,
+) -> Arc<Picture> {
+    subscription.map_or_else(
+        || Arc::clone(&pictures.borrow()),
+        |subscription| Arc::clone(&subscription.last),
+    )
+}
+
 /// The reply to a request answered when its turn comes.
 fn answer(
     api: &Api,
@@ -2599,6 +2622,18 @@ fn answer(
         Later::FxPicture(item) => {
             let now = Arc::clone(&pictures.borrow());
             fx_picture(&now.snapshot, item)
+        }
+        Later::Bodies => {
+            let now = got(pictures, subscription.as_ref());
+            json(&Reply::Bodies {
+                bodies: &now.patch.bodies(),
+            })
+        }
+        Later::Lights => {
+            let now = got(pictures, subscription.as_ref());
+            json(&Reply::Lights {
+                fixtures: &now.patch.lights(now.snapshot.bytes()),
+            })
         }
         Later::Why { channel } => {
             let now = Arc::clone(&pictures.borrow());
@@ -2736,6 +2771,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         audio_input: api.input.load(),
         song_data: load.song_data,
         link: load.link,
+        visualizer: api.visualizer.borrow().map(|(_, drew)| drew).into(),
     })
 }
 
@@ -3613,11 +3649,24 @@ impl Api {
         });
     }
 
+    /// `hand` draws the Visualizer as `drew` says. The last window wins, and a window that does not
+    /// draw it takes only its own numbers away.
+    fn visualizer_drew(&self, hand: Hand, drew: Option<wire::Drew>) {
+        self.visualizer.send_if_modified(|last| {
+            let changes = drew.is_some() || last.is_some_and(|(of, _)| of == hand);
+            if changes {
+                *last = drew.map(|drew| (hand, drew));
+            }
+            changes
+        });
+    }
+
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
     /// stops. A let-go that changes nothing queues nothing, for example of a hand that
     /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
         self.place.send_if_modified(|place| place.learn(hand, None));
+        self.visualizer_drew(hand, None);
         let mut turn = self.turn(Turn::Press).await;
         if !self.running() {
             return;

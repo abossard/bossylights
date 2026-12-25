@@ -13,7 +13,7 @@ import { clickAt, clickTrack, giveSamples, listInputs, pickInput } from "../clic
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
 import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
@@ -3618,8 +3618,8 @@ test.describe("the song data", () => {
         await recordLive.click();
         await recordLiveIs(true, "Waits for Play");
         await pressTransport(page, "Play");
-        // The operator busks in the layout Show, where the group master is.
-        await useLayout(page, "Show");
+        // The operator busks in the layout Show with Masters, where the group master is.
+        await showMasters(page);
         await expect(groupMaster).toHaveAttribute("aria-valuenow", "100");
         await live([500, REST, "before the first action"]);
 
@@ -3754,7 +3754,7 @@ test.describe("the song data", () => {
           await jumpTo(page, 0);
           await afterEngine(() => playheadAt(engine)).toBe(0);
           await pressTransport(page, "Play");
-          await useLayout(page, "Show");
+          await showMasters(page);
           await runGives([[1700, red(255), "before the hand"]], how);
           await runTo(2200);
           await plays(2, true);

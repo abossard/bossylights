@@ -89,7 +89,7 @@ export const channelsOf = (reply: Reply | undefined): ChannelRule[] =>
     .sort((a, b) => a.channel.universe - b.channel.universe || a.channel.address - b.channel.address);
 
 /** The part of the travel of a channel that `byte` gives, from 0 to 1. */
-export const partIn = (byte: number, { low, high, sense }: Band): number => {
+const partIn = (byte: number, { low, high, sense }: Band): number => {
   const part = high > low ? Math.max(0, Math.min(1, (byte - low) / (high - low))) : 0;
   return sense === "Falling" ? 1 - part : part;
 };

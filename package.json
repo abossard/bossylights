@@ -30,7 +30,8 @@
     "test:mutants:ui": "stryker run"
   },
   "dependencies": {
-    "solid-js": "1.9.18"
+    "solid-js": "1.9.18",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.42.3",
@@ -39,6 +40,7 @@
     "@stryker-mutator/core": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
+    "@types/three": "0.187.0",
     "@wdio/tauri-service": "1.5.1",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",

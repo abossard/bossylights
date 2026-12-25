@@ -4,8 +4,8 @@
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueChannels, CueColour, CueEntry,
     CueGroupEntry, CuePosition, CueValues, Definition, Light, Lights, Member, Members, MixRules,
-    OtherEnd, PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, TempoSource, Text,
-    Universes, Unopened, Wheel,
+    OtherEnd, PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, StoredLayout,
+    TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -993,6 +993,66 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         show_file::BESIDE_ROWS_ROOM <= lists + settings,
         "{settings} bytes of settings: the room keeps no byte more"
     );
+}
+
+/// The most layouts, each with the longest name and a region for each view, open and are written
+/// as they were, with the Visualizer in 3D (VISUALIZER-LIVE). They fit their room.
+#[test]
+fn the_most_layouts_with_each_view_fit_their_room() {
+    let own = (0x0e_u8..0x1e).map(|letter| char::from(letter).to_string().repeat(Text::MOST));
+    let desk = [
+        "Show",
+        "Programmer",
+        "Patch",
+        "Outputs",
+        "Stage",
+        "Song",
+        "Engine",
+    ];
+    let views = [
+        "Execute",
+        "Masters",
+        "Running",
+        "Programmer",
+        "Patch",
+        "Outputs",
+        "Show file",
+        "Why",
+        "Song list",
+        "Attribute",
+        "Fixture selection",
+        "Phases",
+        "Timeline",
+        "Engine",
+        "Visualizer",
+    ];
+    let layouts: Vec<_> = own
+        .chain(desk.map(String::from))
+        .map(|name| {
+            let regions: Vec<_> = views
+                .iter()
+                .enumerate()
+                .map(|(at, view)| {
+                    let mut region =
+                        serde_json::json!({"view": view, "at": [16 - at % 7, 12 - at / 7, 1, 1]});
+                    if *view == "Visualizer" {
+                        region["draws"] = "3D".into();
+                    }
+                    region
+                })
+                .collect();
+            serde_json::json!({"name": name, "columns": 16, "rows": 12, "regions": regions})
+        })
+        .collect();
+    assert_eq!(layouts.len(), StoredLayout::ROOM);
+    let bare = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&bare).unwrap();
+    file["layouts"] = layouts.clone().into();
+    let (patch, looks, _) = show_file::read(&file.to_string(), &empty()).unwrap();
+    let written = show_file::write(&patch, &looks, &[]).unwrap();
+    let again: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(again["layouts"], serde_json::Value::from(layouts));
+    assert!(written.len() - bare.len() <= show_file::LAYOUTS_ROOM);
 }
 
 #[test]

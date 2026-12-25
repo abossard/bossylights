@@ -1,4 +1,4 @@
-import { createEffect, type JSX } from "solid-js";
+import { createEffect, Show, type JSX } from "solid-js";
 
 export interface LivePictureProps {
   /** The pixels as an image has them, row by row: red, green, blue and 255 for each. */
@@ -11,6 +11,8 @@ export interface LivePictureProps {
   label?: string;
   /** Its fixture is selected: a paper edge. */
   selected?: boolean;
+  /** The name of the fixture shows beside the picture. */
+  named?: boolean;
 }
 
 /** The light of a fixture as it is now: a pixel panel as lines of pixels, each other fixture as a disc. Never pressed. */
@@ -28,10 +30,15 @@ export function LivePicture(props: LivePictureProps) {
     });
     return canvas;
   };
-  return <>{props.columns === undefined ? disc() : lines()}</>;
+  return (
+    <>
+      {props.columns === undefined ? disc() : lines()}
+      <Show when={props.named}><span aria-hidden="true">{props.fixture}</span></Show>
+    </>
+  );
 }
 
-/** The pictures of a rig, close together. They scroll in their place, so a large rig moves no control. A strip does not show them. */
+/** The pictures of a rig, close together. They scroll in their place, so a large rig moves no control. A strip shows them only when they are the content of its view. */
 export function LivePictures(props: { label: string; children: JSX.Element }) {
   return (
     <div class="k-lives" role="group" aria-label={props.label}>

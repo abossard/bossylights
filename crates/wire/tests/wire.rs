@@ -15,6 +15,7 @@ use engine_core::{
     PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
 };
 use fixture_library::{Problem, Refused};
+use rig::stage::{Aim, Body, Estimate, Form, Light as StageLight};
 use serde_json::json;
 use ts_rs::{Config, TS};
 use wire::*;
@@ -197,6 +198,11 @@ fn typescript_types_match_the_rust_types() {
             Waveform::decl(&config),
             BarStems::decl(&config),
             SongDetail::decl(&config),
+            Body::decl(&config),
+            Form::decl(&config),
+            Estimate::decl(&config),
+            StageLight::decl(&config),
+            Aim::decl(&config),
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),

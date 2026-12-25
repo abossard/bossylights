@@ -13,7 +13,7 @@ const desk = (name: string, regions: Region[]): StoredLayout => ({ name, columns
 const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
   Show: desk("Show", [
     { view: "Execute", at: [1, 1, 9, 8] },
-    { view: "Masters", at: [10, 1, 3, 3] },
+    { view: "Visualizer", at: [10, 1, 3, 3] },
     { view: "Running", at: [10, 4, 3, 5] },
   ]),
   Programmer: desk("Programmer", [
@@ -30,7 +30,8 @@ const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
     { view: "Show file", at: [1, 6, 12, 3] },
   ]),
   Stage: desk("Stage", [
-    { view: "Execute", at: [1, 1, 9, 8] },
+    { view: "Visualizer", at: [1, 1, 9, 4], draws: "3D" },
+    { view: "Execute", at: [1, 5, 9, 4] },
     { view: "Running", at: [10, 1, 3, 8] },
   ]),
   Song: desk("Song", [
@@ -60,9 +61,16 @@ export function layoutsOf(stored: readonly StoredLayout[]): StoredLayout[] {
 /** The region of the view `view` in the layout `layout`: its column, its row, its columns and its rows. `undefined` when the layout does not show the view. */
 export const regionOf = (layout: StoredLayout | undefined, view: View): Region["at"] | undefined => layout?.regions.find((region) => region.view === view)?.at;
 
+/** How a region of the Visualizer draws. */
+export type Draws = NonNullable<Region["draws"]>;
+export const DRAWS = ["2D", "3D"] as const satisfies readonly Draws[];
+
+/** How the view `view` draws in the layout. A region that says nothing draws in 2D. */
+export const drawsOf = (layout: StoredLayout | undefined, view: View): Draws => layout?.regions.find((region) => region.view === view)?.draws ?? "2D";
+
 /** Whether two layouts have the same columns, rows and regions. The order of the regions and the name do not count. */
 export function sameLayout(a: StoredLayout, b: StoredLayout): boolean {
-  return a.columns === b.columns && a.rows === b.rows && a.regions.length === b.regions.length && a.regions.every((region) => regionOf(b, region.view)?.join() === region.at.join());
+  return a.columns === b.columns && a.rows === b.rows && a.regions.length === b.regions.length && a.regions.every((region) => regionOf(b, region.view)?.join() === region.at.join() && drawsOf(b, region.view) === drawsOf(a, region.view));
 }
 
 /** The layout that shows: the layout with the changes of the operator while it differs from the layout as the show file holds it, else the layout as the show file holds it (A 86). */
@@ -72,7 +80,7 @@ export const shownOf = (edited: StoredLayout | undefined, held: StoredLayout | u
 export const changedOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): boolean => edited !== undefined && held !== undefined && !sameLayout(edited, held);
 
 /** The views of the desk, in the order of the list "View in this region". */
-export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection", "Phases", "Timeline", "Engine"];
+export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection", "Phases", "Timeline", "Engine", "Visualizer"];
 
 /** A region with 1 row shows its view as a strip. */
 export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;
@@ -81,7 +89,7 @@ export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;
 const covers = (a: Region["at"], b: Region["at"]): boolean => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 
 /** The regions of a layout as new values, so that a change of a region leaves the layout as it was. */
-const copied = (layout: StoredLayout): StoredLayout["regions"] => layout.regions.map((region) => ({ view: region.view, at: [...region.at] as Region["at"] }));
+const copied = (layout: StoredLayout): StoredLayout["regions"] => layout.regions.map((region) => ({ ...region, at: [...region.at] as Region["at"] }));
 
 /** The columns or the rows of a view: its first cell and its size. `axis` 0 is the columns and 1 is the rows. */
 export type Axis = 0 | 1;
@@ -177,8 +185,13 @@ export function putView(layout: StoredLayout, view: View, other: View): StoredLa
   const theirs = regions.find((region) => region.view === other);
   if (!mine) return layout;
   if (theirs) [mine.at, theirs.at] = [theirs.at, mine.at];
-  else mine.view = other;
+  else regions[regions.indexOf(mine)] = { view: other, at: mine.at };
   return { ...layout, regions };
+}
+
+/** The layout after `view` draws in 2D or in 3D. A stored region says it only for 3D. */
+export function drawView(layout: StoredLayout, view: View, draws: Draws): StoredLayout {
+  return { ...layout, regions: copied(layout).map((region) => (region.view !== view ? region : { view, at: region.at, ...(draws === "3D" ? { draws } : {}) })) };
 }
 
 /** The layout after the first cell of `view` goes to the cell `cell`, or the refusal as a text. The view keeps its columns and its rows, and its new region may have cells of its old region. */

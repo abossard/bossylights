@@ -17,8 +17,8 @@
 // View, Row, Stack, List, ListRow, Found, Cells, Cell, Reading, Meter, Facts, Form and Note are the parts that a view is built from (Layout.tsx, layout.css): only they place things. `DeskContext` gives them, and each control in them, what they ask the desk.
 // Confirm is a Button that does its work at the second press.
 //
-// Cover, LayoutButton, SelectionButton, PaletteButton, LivePicture, LivePictures and FxPreview are parts of the desk and not controls, so they are not in the table: the cover of Arrange on a view,
-// the button of one layout in the bar, of one group or fixture and of one palette (each a Button with props), the light of one fixture and of a rig as it is now, and the picture that an FX draws now.
+// Cover, LayoutButton, SelectionButton, PaletteButton, LivePicture, LivePictures, LiveRoom and FxPreview are parts of the desk and not controls, so they are not in the table: the cover of Arrange on a view,
+// the button of one layout in the bar, of one group or fixture and of one palette (each a Button with props), the light of one fixture and of a rig as it is now, the rig in a room, and the picture that an FX draws now.
 import "./kit.css";
 import "./layout.css";
 import "./fx-preview.css";
@@ -37,6 +37,7 @@ export { Item, type ItemKind, type ItemProps } from "./Item.tsx";
 export { Cell, Cells, Facts, Form, Found, List, ListRow, Meter, Note, Reading, Row, Stack, View } from "./Layout.tsx";
 export { LayoutButton } from "./LayoutButton.tsx";
 export { LivePicture, LivePictures } from "./LivePicture.tsx";
+export { LiveRoom } from "./LiveRoom.tsx";
 export { PaletteButton } from "./PaletteButton.tsx";
 export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.tsx";
 export { Preview, type PreviewProps } from "./Preview.tsx";

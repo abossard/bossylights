@@ -63,9 +63,9 @@ mod show;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition,
-    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxKind, FxMirror, FxMove,
-    FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress,
-    InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut,
+    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxKind, FxMirror,
+    FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight,
+    HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut,
     LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
     MappingChange, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press,
     ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackRuns, StackTiming,

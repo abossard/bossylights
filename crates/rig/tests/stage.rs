@@ -1,0 +1,287 @@
+//! What the operator sees of each fixture: its body, and the light in the bytes that go out.
+
+mod common;
+
+use common::{alone, mode};
+use engine_core::Levels;
+use fixture_library::Mode;
+use rig::stage::{
+    Estimate::{self, Beam, Flash, Size, Travel},
+    Form::{self, Bar, Hazer, Lamp, Mover, Panel, Plain},
+};
+
+/// The aim of each head: pan, tilt and width in degrees, flash in millihertz.
+struct Aimed {
+    pan: f64,
+    tilt: f64,
+    width: f64,
+    facets: u8,
+    flash: u32,
+}
+
+const fn aimed((pan, tilt): (f64, f64), width: f64, facets: u8, flash: u32) -> Option<Aimed> {
+    Some(Aimed {
+        pan,
+        tilt,
+        width,
+        facets,
+        flash,
+    })
+}
+
+const AS_IT_IS: fn(&mut Mode) = |_| {};
+
+#[test]
+fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
+    const BALL: &str = "Stairville-Beam-Ball-100-Quad-LED.qxf";
+    const BAR: &str = "XStatic-X-240Bar-RGB.qxf";
+    const MISTRAL: &str = "Ayrton-Mistral.qxf";
+    const PAR: &str = "Showtec-Spectral-850-RGBA-Tour.qxf";
+    const RGBW: &str = "Generic-Generic-RGBW.qxf";
+    const SPOT: &str = "Shehds-LED-Spot-100W.qxf";
+    let ball_red = |byte| {
+        let mut rgb = vec![0; 30];
+        rgb[0] = byte;
+        rgb
+    };
+    // The file, its mode, a change of the mode, the bytes by channel counted from 0 (all others are 0).
+    // Then the form, the columns, the estimates, the colour of each head with its level, the percent, the haze, and the aim of each head.
+    type Case = (
+        (&'static str, &'static str, fn(&mut Mode)),
+        &'static [(usize, u8)],
+        (Form, Option<u16>, &'static [Estimate]),
+        (Vec<u8>, Option<u8>, Option<u8>),
+        Option<Aimed>,
+    );
+    let cases: Vec<Case> = vec![
+        // Colours add. A lamp with no value for its beam has the beam of the estimate.
+        (
+            (RGBW, "RGBW", AS_IT_IS),
+            &[(0, 100), (3, 50)],
+            (Lamp, None, &[Size, Beam]),
+            (vec![150, 50, 50], Some(59), None),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        // A laser gives no light.
+        (
+            (RGBW, "RGBW", |mode| {
+                mode.channels[3].name = "White laser".into()
+            }),
+            &[(0, 100), (3, 50)],
+            (Lamp, None, &[Size, Beam]),
+            (vec![100, 0, 0], Some(39), None),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        (
+            ("JB-Systems-Lounge-Laser-DMX.qxf", "1-Channel", AS_IT_IS),
+            &[(0, 200)],
+            (Plain, None, &[Size, Beam]),
+            (vec![], None, None),
+            None,
+        ),
+        // Amber 6 is green 4.5: half goes to the even byte. The strobe has no hertz in the file.
+        (
+            (PAR, "8 channel", AS_IT_IS),
+            &[(0, 255), (4, 6)],
+            (Lamp, None, &[Size, Beam, Flash]),
+            (vec![6, 4, 0], Some(100), None),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        (
+            (PAR, "8 channel", AS_IT_IS),
+            &[(0, 255), (1, 255), (6, 16)],
+            (Lamp, None, &[Size, Beam, Flash]),
+            (vec![255, 0, 0], Some(100), None),
+            aimed((0., 0.), 25., 0, 1_000),
+        ),
+        (
+            (PAR, "8 channel", AS_IT_IS),
+            &[(0, 255), (1, 255), (6, 255)],
+            (Lamp, None, &[Size, Beam, Flash]),
+            (vec![255, 0, 0], Some(100), None),
+            aimed((0., 0.), 25., 0, 20_000),
+        ),
+        // A colour wheel, the shutter open, and pan and tilt with their fine channels.
+        (
+            (SPOT, "14 Channel", AS_IT_IS),
+            &[(0, 128), (1, 255), (2, 255), (11, 255), (5, 7)],
+            (Mover, None, &[Size, Beam]),
+            (vec![128, 0, 0], Some(50), None),
+            aimed((270., -100.), 12., 0, 0),
+        ),
+        // The strobe has its hertz in the file, and the prism its facets.
+        (
+            (SPOT, "14 Channel", AS_IT_IS),
+            &[(0, 255), (1, 251), (9, 12)],
+            (Mover, None, &[Size, Beam]),
+            (vec![255; 3], Some(100), None),
+            aimed((-270., -100.), 12., 6, 25_000),
+        ),
+        // A closed shutter is dark.
+        (
+            (SPOT, "14 Channel", AS_IT_IS),
+            &[(0, 255), (1, 3)],
+            (Mover, None, &[Size, Beam]),
+            (vec![0; 3], Some(0), None),
+            aimed((-270., -100.), 12., 0, 0),
+        ),
+        // Colours take, and the zoom goes from narrow to wide.
+        (
+            (MISTRAL, "Standard", AS_IT_IS),
+            &[(5, 15), (6, 255), (15, 255)],
+            (Mover, None, &[Size, Beam, Flash]),
+            (vec![0, 255, 255], Some(100), None),
+            aimed((-270., -135.), 8., 0, 0),
+        ),
+        (
+            (MISTRAL, "Standard", AS_IT_IS),
+            &[(5, 117), (6, 255), (10, 255), (24, 128)],
+            (Mover, None, &[Size, Beam, Flash]),
+            (vec![255; 3], Some(100), None),
+            aimed((-270., -135.), 50., 5, 25_000),
+        ),
+        // The dimmer and the pan of the fixture act on each of its heads. A panel that moves is a mover, and it keeps its columns.
+        (
+            (BALL, "49-Channel", AS_IT_IS),
+            &[(0, 255), (1, 255), (5, 128), (6, 10), (7, 255)],
+            (Mover, Some(5), &[Size, Beam, Flash]),
+            (ball_red(128), Some(50), None),
+            aimed((270., -180.), 12., 0, 1_000),
+        ),
+        // A file with no travel: 540 and 270 degrees.
+        (
+            (BALL, "49-Channel", |mode| mode.degrees = None),
+            &[(5, 255), (7, 255)],
+            (Mover, Some(5), &[Size, Beam, Travel, Flash]),
+            (ball_red(255), Some(100), None),
+            aimed((-270., -135.), 12., 0, 0),
+        ),
+        // A dimmer that gives full light at 0 and none at 255.
+        (
+            ("handwritten/falling-dimmer.qxf", "Default", AS_IT_IS),
+            &[(0, 51)],
+            (Lamp, None, &[Size, Beam]),
+            (vec![204; 3], Some(80), None),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        // A strobe with no ranges stands still at 0.
+        (
+            (BAR, "14 Channel", AS_IT_IS),
+            &[],
+            (Bar, None, &[Size, Beam, Flash]),
+            (vec![0; 12], Some(0), None),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        (
+            (BAR, "26 Channel", AS_IT_IS),
+            &[(25, 255)],
+            (Panel, Some(8), &[Size, Beam, Flash]),
+            (vec![0; 24], Some(0), None),
+            aimed((0., 0.), 25., 0, 20_000),
+        ),
+        // A fog machine with lamps gives light too.
+        (
+            ("American-DJ-Fog-Fury-Jett.qxf", "5 Channel", AS_IT_IS),
+            &[(0, 200), (1, 255)],
+            (Lamp, None, &[Size, Beam]),
+            (vec![255, 0, 0], Some(100), Some(200)),
+            aimed((0., 0.), 25., 0, 0),
+        ),
+        (
+            ("Stairville-Hz-200-DMX.qxf", "Default", AS_IT_IS),
+            &[(0, 200), (1, 10)],
+            (Hazer, None, &[Size, Beam]),
+            (vec![], None, Some(200)),
+            None,
+        ),
+    ];
+    for ((file, name, change), bytes, (form, columns, estimates), (rgb, percent, haze), aim) in
+        cases
+    {
+        let mut mode = mode(file, name);
+        change(&mut mode);
+        let mut frame = [Levels::ZERO];
+        for &(channel, byte) in bytes {
+            frame[0].0[channel] = byte;
+        }
+        let patch = alone(mode);
+        let case = format!("{file}, {name}, {bytes:?}");
+        let bodies = patch.bodies();
+        let [body] = bodies.as_slice() else {
+            panic!("{case}: {bodies:?}");
+        };
+        assert_eq!(
+            (
+                body.fixture,
+                body.form,
+                usize::from(body.heads),
+                body.columns,
+                &body.estimates[..]
+            ),
+            (1, form, rgb.len() / 3, columns, estimates),
+            "{case}"
+        );
+        let lights = patch.lights(&frame);
+        let [light] = lights.as_slice() else {
+            panic!("{case}: {lights:?}");
+        };
+        assert_eq!(
+            (light.fixture, &light.rgb, light.percent, light.haze),
+            (1, &rgb, percent, haze),
+            "{case}"
+        );
+        assert_eq!(
+            light.heads.len(),
+            match form {
+                // One aim for all pixels: a panel has no beam, but it flashes.
+                Panel => 1,
+                Hazer | Mover | Bar | Lamp | Plain => rgb.len() / 3,
+            },
+            "{case}"
+        );
+        for (head, aim) in light
+            .heads
+            .iter()
+            .flat_map(|head| aim.as_ref().map(|aim| (head, aim)))
+        {
+            let near = |is: f64, should: f64| (is - should).abs() < 0.01;
+            assert!(
+                near(f64::from(head.pan), aim.pan)
+                    && near(f64::from(head.tilt), aim.tilt)
+                    && near(f64::from(head.width), aim.width),
+                "{case}: {head:?}"
+            );
+            assert_eq!((head.facets, head.flash), (aim.facets, aim.flash), "{case}");
+        }
+    }
+}
+
+/// The channels of the Shehds spot: the rotating gobo wheel, and the rotation of its gobo.
+#[test]
+fn a_gobo_shows_its_slot_and_the_way_it_turns() {
+    let mode = mode("Shehds-LED-Spot-100W.qxf", "14 Channel");
+    let slots = rig::gobos(&mode.channels, &mode.channels[7]);
+    let patch = alone(mode);
+    // The byte of the wheel, the byte of the rotation, the slot, and the way: 0 stands still.
+    for (wheel, turn, slot, way) in [
+        (0, 0, None, 0),
+        (35, 0, slots[3], 0),
+        (35, 120, slots[3], 1),
+        (35, 250, slots[3], -1),
+    ] {
+        let mut frame = [Levels::ZERO];
+        frame[0].0[7] = wheel;
+        frame[0].0[8] = turn;
+        let lights = patch.lights(&frame);
+        let seen: Vec<_> = lights
+            .iter()
+            .flat_map(|light| &light.heads)
+            .map(|head| (head.gobo, head.spin.signum()))
+            .collect();
+        assert_eq!(
+            seen,
+            [(slot, way)],
+            "the wheel at {wheel}, the rotation at {turn}"
+        );
+    }
+}

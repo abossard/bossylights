@@ -1928,10 +1928,12 @@ pub enum View {
     Timeline,
     /// What is not as usual in the engine (ENGINE-VIEW).
     Engine,
+    /// The rig live, in rows by group (VISUALIZER-LIVE).
+    Visualizer,
 }
 
 impl View {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1946,6 +1948,7 @@ impl View {
         Self::Phases,
         Self::Timeline,
         Self::Engine,
+        Self::Visualizer,
     ];
 
     const fn bit(self) -> u16 {
@@ -1989,29 +1992,44 @@ impl<'de> Deserialize<'de> for LayoutViews {
     }
 }
 
+/// How the Visualizer draws the rig.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Draws {
+    #[default]
+    #[serde(rename = "2D")]
+    TwoD,
+    #[serde(rename = "3D")]
+    ThreeD,
+}
+
+impl Draws {
+    fn is_first(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The place of a view in a layout (A 78): its column, its row, its columns and its rows,
-/// counted from 1, as a control on a page of Execute (A 33). A pair `{view, at}` on the wire.
+/// counted from 1, as a control on a page of Execute (A 33). `{view, at}` on the wire, and
+/// `draws` for a Visualizer in 3D (VISUALIZER-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Region {
     view: View,
     at: [u8; 4],
+    #[serde(default, skip_serializing_if = "Draws::is_first")]
+    draws: Draws,
 }
 
 /// The regions of a layout (A 78): one place for each view at most, so a view shows one time.
 /// On the wire it is a list of regions, in the order of the views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Regions([Option<[u8; 4]>; View::ALL.len()]);
+pub struct Regions([Option<Region>; View::ALL.len()]);
 
 impl Regions {
-    /// The region of `view`, or `None` when the layout does not show it.
-    fn at(&self, view: View) -> Option<[u8; 4]> {
-        self.0.get(view as usize).copied().flatten()
-    }
-
-    /// Gives `view` the region `at`, and returns the region that it had before.
-    fn put(&mut self, view: View, at: [u8; 4]) -> Option<[u8; 4]> {
-        self.0.get_mut(view as usize)?.replace(at)
+    /// Gives the view of `region` this region, and returns the region that it had before.
+    fn put(&mut self, region: Region) -> Option<Region> {
+        self.0.get_mut(region.view as usize)?.replace(region)
     }
 
     /// A place for each view of `views`, side by side in the order of the views. Each place has
@@ -2025,14 +2043,23 @@ impl Regions {
                 at * StoredLayout::COLUMNS / count,
                 (at + 1) * StoredLayout::COLUMNS / count,
             );
-            regions.put(*view, [from + 1, 1, to - from, StoredLayout::ROWS]);
+            regions.put(Region {
+                view: *view,
+                at: [from + 1, 1, to - from, StoredLayout::ROWS],
+                draws: Draws::default(),
+            });
         }
         regions
     }
 
     /// True when each region is inside a grid of `columns` and `rows`, and no region covers a cell of another.
     fn fit(&self, columns: u8, rows: u8) -> bool {
-        let places = || self.0.iter().flatten().map(|at| at.map(u16::from));
+        let places = || {
+            self.0
+                .iter()
+                .flatten()
+                .map(|region| region.at.map(u16::from))
+        };
         let inside = |[column, row, wide, high]: [u16; 4]| {
             column >= 1
                 && row >= 1
@@ -2058,11 +2085,7 @@ impl Regions {
 
 impl Serialize for Regions {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(
-            View::ALL
-                .iter()
-                .filter_map(|view| self.at(*view).map(|at| Region { view: *view, at })),
-        )
+        s.collect_seq(self.0.iter().flatten())
     }
 }
 
@@ -2081,8 +2104,11 @@ impl<'de> Deserialize<'de> for Regions {
                 mut list: A,
             ) -> Result<Regions, A::Error> {
                 let mut regions = Regions::default();
-                while let Some(Region { view, at }) = list.next_element()? {
-                    if regions.put(view, at).is_some() {
+                while let Some(region) = list.next_element::<Region>()? {
+                    if region.view != View::Visualizer && region.draws != Draws::default() {
+                        return Err(serde::de::Error::custom("only the Visualizer draws in 3D"));
+                    }
+                    if regions.put(region).is_some() {
                         return Err(serde::de::Error::custom("a view has one region"));
                     }
                 }
@@ -2175,7 +2201,9 @@ pub struct StoredLayout {
     pub rows: u8,
     #[cfg_attr(
         feature = "ts",
-        ts(type = "Array<{ view: View, at: [number, number, number, number] }>")
+        ts(
+            type = "Array<{ view: View, at: [number, number, number, number], draws?: \"2D\" | \"3D\" }>"
+        )
     )]
     pub regions: Regions,
 }

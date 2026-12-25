@@ -14,6 +14,7 @@
   overflow-wrap: break-word;
 }
 .k-view > .k-view-head { grid-area: head; }
+@container view (width < 11rem) { .k-view-head h2 + span { display: none; } }
 .k-view > :is(.k-view-tools, .k-view-body, .k-view-foot) { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); }
 .k-view > .k-view-tools { grid-area: tools; padding-bottom: 0; }
 .k-view > .k-view-body { grid-area: body; overflow: auto; }
@@ -77,6 +78,8 @@
 .k-row[data-kind="line"] > .k-row { gap: var(--sp-1); }
 .k-row:has(> :is(.k-stack, .k-fader, .k-lives)) { align-items: flex-start; }
 .k-row > .k-lives { flex: 1 1 var(--col); }
+/* the pictures that are the content of a view scroll with it */
+.k-view-body > .k-stack > .k-lives { align-items: center; max-height: none; }
 .k-row > .k-note { align-self: center; }
 :is(.k-row, .k-stack) > .k-btn, .k-view [data-asks] > .k-btn { white-space: normal; overflow-wrap: anywhere; }
 /* a fader is as high as its line, and at least as wide as its track with its value, so no fader lies over the next one. A line that has no room for all faders scrolls to the side */
@@ -215,6 +218,7 @@
 .pane[data-size="strip"] .k-view > .k-view-over { max-width: 50%; padding: 0 var(--sp-2); }
 .pane[data-size="strip"] .k-view > .k-view-body::after { content: none; }
 .pane[data-size="strip"] .k-view :is([data-tall], .k-cells, .k-lives, .k-xy-wrap) { display: none; }
+.pane[data-size="strip"] .k-view .k-view-body > .k-stack > .k-lives { display: flex; flex-wrap: nowrap; overflow: visible; }
 .pane[data-size="strip"] :is(.k-row, .k-stack, .k-entries, .k-entries > ul, .k-entry-more, .k-facts, .k-form, .k-found, .k-found > *) { display: contents; }
 .pane[data-size="strip"] :is(.k-view-tools, .k-view-body, .k-view-side, .k-view-foot, .k-row, .k-stack, .k-entries, .k-entries > ul, .k-entry-more, .k-facts, .k-form, .k-found > *) > * { flex: none; }
 .pane[data-size="strip"] :is(.k-entry, .k-entry-text) { flex-wrap: nowrap; }

@@ -17,12 +17,15 @@
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
 //! | `{"FxPicture": {"look": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
+//! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
+//! | `"Lights"` | `{"Lights": {"fixtures": [...]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
+//! | `{"VisualizerDrew": {"draws": "2D" / "3D", "frames_per_second": 44, "frame_time": 1200000}}` or `{"VisualizerDrew": null}` | `"Accepted"`: the frames of the Visualizer of this window in the last second, and the mean time of one in ns. `Load` has the numbers of the last window that sent them. `null` or the end of the connection takes them away |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the free place for the next fixture after `quantity` fixtures of `channels` channels, or `null` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
@@ -84,7 +87,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
     ModeSize, NamedChannel, Why, function,
 };
-pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
+pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
 pub use lowering::{speeds, with_cells, zoom};
 pub use programmer::{Act, Attribute, Linear, Programmer, Ring, Select, UpdateLine};
 pub use session_log::{LogChoice, LogSetting, SessionLog};
@@ -105,11 +108,12 @@ use engine_core::{
 };
 use measure::Summary;
 use projection::Question;
+use rig::stage::{Body, Light};
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 84;
+pub const API_VERSION: u16 = 85;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -221,6 +225,11 @@ pub enum Request {
     /// The picture that the script of an FX shows in the newest frame (FX-PREVIEW): the FX `at` of
     /// the cue `cue` of the cue stack `look`, each counted from 1.
     FxPicture { look: u16, cue: u16, at: u8 },
+    /// What stands on the stage for each fixture of the patch (VISUALIZER-LIVE).
+    Bodies,
+    /// The light of each fixture in the bytes of the newest frame, after the Grand Master and
+    /// Blackout. A client asks when it shows light: nothing goes to the other ones.
+    Lights,
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
@@ -237,6 +246,9 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         at: u64,
     },
+    /// How this window drew the Visualizer in the last second, for the load. `None`: it does not
+    /// show, or the session log is `Off`.
+    VisualizerDrew(#[cfg_attr(feature = "ts", ts(inline))] Option<Drew>),
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
     /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on.
@@ -698,6 +710,11 @@ pub enum Reply<'a> {
     },
     /// The answer to `FxPicture`: `None` for an FX that does not run or that has no script.
     FxPicture(#[cfg_attr(feature = "ts", ts(inline))] Option<FxPicture<'a>>),
+    /// The answer to `Bodies`, in the order of the patch.
+    Bodies { bodies: &'a [Body] },
+    /// The answer to `Lights`, in the order of the patch: the light in the bytes of the
+    /// last picture that the connection got.
+    Lights { fixtures: &'a [Light] },
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.
     Load {
@@ -718,6 +735,9 @@ pub enum Reply<'a> {
         song_data: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         link: LinkLoad,
+        /// How the window draws the Visualizer.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        visualizer: VisualizerLoad,
     },
     /// The answer to `Engine`.
     Engine(#[cfg_attr(feature = "ts", ts(inline))] &'a EngineView),

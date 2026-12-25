@@ -37,7 +37,7 @@
 //! fixture's own (a shared dimmer, a strobe): the fixture's light writes it, so no two
 //! writers reach one channel (decision 48, `docs/design/who-wins.md`).
 
-#![no_std]
+#![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -52,6 +52,7 @@ mod capabilities;
 pub mod channels;
 mod fields;
 mod patch;
+pub mod stage;
 mod table;
 pub mod writer;
 
@@ -91,6 +92,8 @@ pub struct Rigged {
     pub followers: Vec<Field>,
     /// One per light, in light order: its fields and what a value offers on them.
     pub fields: Vec<LightFields>,
+    /// The channels that make its body and its light.
+    pub(crate) lamps: stage::Lamps,
 }
 
 /// Why a mode does not fit where it was put.
@@ -220,6 +223,7 @@ pub fn compile(
         configured: configured(&lowered),
         followers: followers(&lowered),
         fields,
+        lamps: stage::Lamps::of(mode, &lowered, first_channel),
     })
 }
 

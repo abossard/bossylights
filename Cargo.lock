@@ -3595,6 +3595,8 @@ dependencies = [
  "engine-slot",
  "fixture-library",
  "rt-thread",
+ "serde",
+ "ts-rs",
 ]
 
 [[package]]

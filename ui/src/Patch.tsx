@@ -5,6 +5,7 @@ import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
 import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
 import { valueFault } from "./Channels";
+import { LibraryFaults } from "./LibraryFaults";
 import { sizeFault, usedBy, usesText } from "./Programmer";
 import { fixturesOf } from "./selection";
 import { Button, Confirm, Field, Found, List, ListRow, named, offWith, Picker, Row, Stack, View } from "./kit/index";
@@ -362,6 +363,8 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
       <For each={options() ? [chosen()] : []}>
         {() => <Show when={options()}>{(fixture) => <Options engine={props.engine} fixture={fixture()} type={pickedType()} refused={setReason} />}</Show>}
       </For>
+      {/* The types that the search found take its place, so they show with no scroll. With no type found, it says why a file is not there. */}
+      <LibraryFaults engine={props.engine} shows={found().length === 0} />
     </>
   );
   return (

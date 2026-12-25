@@ -1,7 +1,7 @@
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command, Reply, StoredLayout, View } from "./engine-api";
-import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
+import { type Axis, type Cell, deskLayout, DRAWS, type Draws, drawsOf, drawView, freeCells, hideView, isDesk, layoutsOf, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import type { Learn } from "./Learn";
 import { commandFeedback, type Feedback } from "./PlaybackControls";
 import { AT, commandError, WORDS } from "./refusals";
@@ -231,6 +231,8 @@ export function createArrangement(props: { engine: Engine; shown: Accessor<Store
       if (layout) change(sizeGrid(layout, axis, by), picked());
     },
     hide: () => ofView(hideView, () => undefined),
+    /** The selected view draws in 2D or in 3D. */
+    draw: (draws: Draws) => ofView((layout, selected) => drawView(layout, selected, draws), (selected) => ({ view: selected })),
     /** The view `other` takes the region of the selected view. */
     put: (other: View) => {
       if (other !== view()) ofView((layout, selected) => putView(layout, selected, other), () => ({ view: other }));
@@ -319,7 +321,7 @@ function LayoutNames(props: { name: string; store: LayoutStore }) {
 /**
  * The Layout options (A 82, A 83): they show in the region at the right edge while Arrange is on.
  * "Columns" and "Rows" of the layout change its columns and its rows by 1 for each press (A 85). They show with no view selected and with a view selected, above the options of the view, so they stay at their place.
- * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, and the list "View in this region" puts another view in its region.
+ * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, "2D" and "3D" say how the Visualizer draws in this layout, and the list "View in this region" puts another view in its region.
  * With no view selected and a free cell picked, the list "Views that do not show" shows each view that the layout does not show: a press on one shows it in the free region at the cell.
  * Rename, Reset layout and Remove layout come last (A 88).
  */
@@ -355,6 +357,13 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
               <Steps of={view()} columns={at(view())?.[2] ?? 1} rows={at(view())?.[3] ?? 1} step={arrangement.size} />
               <Button local label="Hide view" onPress={arrangement.hide} />
             </Stack>
+            <Show when={view() === "Visualizer"}>
+              <Stack title="2D or 3D">
+                <Row>
+                  <For each={DRAWS}>{(draws) => <Button kind="toggle" label={draws} state={drawsOf(props.layout(), view()) === draws ? "on" : "off"} onPress={() => arrangement.draw(draws)} />}</For>
+                </Row>
+              </Stack>
+            </Show>
             <Stack title="View in this region">
               <Row>
                 <For each={VIEWS}>{(other) => <Button local kind="toggle" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>

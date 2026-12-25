@@ -5,10 +5,10 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
-use engine_core::Universes;
-use engine_core::{Field, Follows};
+use engine_core::{Field, Follows, Levels, Property, Refusal, Universes};
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
 use rig::channels::{Lowered, Shape, lower};
+use rig::stage::Form;
 use rig::writer::{Part, Place, Scale, Take, Writer};
 use rig::{Unfit, compile};
 use std::collections::BTreeMap;
@@ -971,6 +971,40 @@ fn colour_role(role: &Function) -> bool {
     )
 }
 
+/// The patch gives one body and one light for a fixture in `mode`, with 3 bytes for each
+/// head of the body and one aim for each head, or one for all pixels of a panel, when all
+/// channels are 0 and when all are 255. A mode refused for a
+/// colour it cannot show (`mover_properties_to_bytes`) cannot be patched and has no light.
+fn check_light(mode: &Mode) -> Vec<String> {
+    if let Err(Unfit::Refused(Refusal::Unsupported {
+        property: Property::Colour,
+        ..
+    })) = light_paths(mode)
+    {
+        return Vec::new();
+    }
+    let patch = common::alone(mode.clone());
+    let bodies = patch.bodies();
+    let [body] = bodies.as_slice() else {
+        return vec![format!("{} bodies", bodies.len())];
+    };
+    let aims = if body.form == Form::Panel {
+        1
+    } else {
+        usize::from(body.heads)
+    };
+    [0, u8::MAX]
+        .into_iter()
+        .filter_map(|byte| {
+            let lights = patch.lights(&[Levels([byte; 512])]);
+            let right = matches!(lights.as_slice(), [light] if light.fixture == body.fixture
+                && light.rgb.len() == 3 * usize::from(body.heads)
+                && light.heads.len() == aims);
+            (!right).then(|| format!("all channels at {byte}: {body:?} has {lights:?}"))
+        })
+        .collect()
+}
+
 #[test]
 fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
     let mut paths = Vec::new();
@@ -1042,9 +1076,12 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
                 Ok(Err(error)) => vec![format!("lower refused a mode that fits: {error:?}")],
                 Err(_) => vec!["lower panicked".into()],
             };
+            let lit = std::panic::catch_unwind(|| check_light(mode))
+                .unwrap_or_else(|_| vec!["its body or its light panicked".into()]);
             errors.extend(
                 problems
                     .into_iter()
+                    .chain(lit)
                     .map(|why| format!("{file} / {} / {why}", mode.name)),
             );
         }

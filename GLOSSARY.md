@@ -4,7 +4,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 
 | Term | Meaning | QLC+ word |
 |---|---|---|
+| 2D | The way that the Visualizer draws each fixture as a flat picture: a disc, or lines of pixels. | 2D View |
 | 2D preview | The small picture of the rig in the Programmer: each pixel panel as a line of pixels and each other fixture as a disc, with the colour and the intensity at the output. Each selected fixture has a mark. | 2D View |
+| 3D | The way that the Visualizer draws the fixtures and their beams in a room. | 3D view |
 | 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. | none |
 | Accept | The button of the tool line of the Timeline, key Y. It keeps the selected phase as it is, as a correction. | none |
 | Action | One thing that you did while Record live was on, with its time in the song: On, Off, Held, Go, Back, the line of a fader, Apply, the values of the programmer, Release, or Release all. An action names what you triggered, for example a cue stack, and not its light. So it plays the content that this cue stack has now. | none |
@@ -86,6 +88,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. Quit Bossylights ends it. | none |
 | Engine view | The view and the layout Engine: if all parts of the engine run as usual, what the show needs, and each finding with its cause and what it reaches. | none |
 | Entry | An event of the analysis: an entry. The row Events of the Timeline shows it at its bar. | none |
+| Estimate | In the Visualizer, a value that the file of the fixture does not give, so the desk takes a usual one: size, beam, travel or, in 3D, flash. | none |
 | Events | The row of the Timeline with what the analysis found at single bars: Entry, Lift, Vocal in and Vocal out. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
@@ -100,6 +103,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. It has the number of the deck and its pitch, for example "Follows deck 1, 98.4 %". The Playhead follows the song time of the deck. When 2 decks play the song, it follows the master deck. | none |
 | For this show | In the view Engine, the line of a picked part that says if the show needs it. | none |
+| Frame time | In the head of the Visualizer, the mean time in ms that one picture of the rig takes. | none |
+| Frames per second | In the head of the Visualizer, how many pictures of the rig it drew in the last second: frames/s. It is 0 while no light changes. | none |
 | From the function | The first value of the setting Colour of a mapping. The LED has the colour of the cue stack that the control plays, or white. | none |
 | From the profile | The first value of the settings Press, Ready LED and Running LED of a mapping: the MIDI profile gives the value. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
@@ -169,6 +174,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
+| No group | The last row of the Visualizer: the fixtures that are in no group. | none |
 | No hit in this song | The setting of This song for a hit: no hit plays at the start of these phases. | none |
 | No input | The first value of the Audio input: the desk opens no device and hears no sound. | none |
 | No link | The state of the transport of the open song while PERFORM is on, when the link to VirtualDJ ends while a deck plays the open song. The Playhead and the show go on with the last pitch of the deck. | none |
@@ -179,6 +185,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
+| Not in the library | In Patch, the list of the fixture files and the modes that the desk cannot read, each with its reason. | none |
 | Not in the show | The text in a row of a take whose cue stack, group, group master or palette you removed. Its actions stay in the take and do nothing. | none |
 | Not steady | In the view Engine, the beats of the Tempo source are farther from the beats of the tempo than usual. FX and cue stacks with the Time unit Beats can move with them. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
@@ -302,6 +309,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Tool options | The region at the right edge, with the options of the tool that is on: for example the Layout options, the Cue stack options and Learn. The name is for a screen reader. | none |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
+| Travel | How far the pan and the tilt of a fixture turn. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. With a Script, the list Turn turns its picture clockwise: 0°, 90°, 180° or 270°. | Rotation |
 | Undo | Take back the last change of the show, or of the layout that shows. | none |
 | Universe | One DMX line with 512 channels. | Universe |
@@ -309,7 +317,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
 | Usual | In the view Engine, the middle value of the same part from before. It stays as it was while the part has a finding. | none |
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
-| Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
+| Visualizer | The view that shows your rig live, in 2D or 3D, in rows by group. Each patched fixture is there with its light at the output. | 3D view |
 | Vocal in | An event of the analysis: the vocal starts. The row Events of the Timeline shows it at its bar. | none |
 | Vocal out | An event of the analysis: the vocal ends. The row Events of the Timeline shows it at its bar. | none |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds, at the place of the deck when a deck has the song. | none |

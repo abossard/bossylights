@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { changes, expectShown } from "../delta";
-import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, showMasters, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const OUTPUT = 12;
@@ -160,7 +160,7 @@ async function expectChanges(engine: string, clock: Clock, debugs: { one: Locato
 
 /** Masters: select `group` in the choice "Group" and press "Add group master". Gives the new fader "Group master of <group>", at 100% (A 37). */
 async function addGroupMaster(page: Page, group: string) {
-  await useLayout(page, "Show");
+  await showMasters(page);
   const masters = page.getByRole("region", { name: "Masters", exact: true });
   const choice = masters.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: group, exact: true });
   await choice.click();
@@ -840,6 +840,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
    * and a tap on Blackout latches it: each intensity goes to 0 (`dark`). Gives the output before the masters and after each master.
    */
   const mastersDown = async (unscaled: Lit, grand: Lit, dark: Lit) => {
+    await showMasters(page);
     await masterTo(stageMaster, 50);
     const staged = await expectChanges(ENGINE, clock, debugs, unscaled, STAGE_HALF, "The group master of Stage at 50% scales the Mover and the UV wash.");
     await masterTo(grandMaster, 50);
@@ -857,6 +858,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     const ended = await expectChanges(ENGINE, clock, debugs, blacked, changes(blacked, mastered), "Blackout ends: each intensity comes back.");
     await masterTo(grandMaster, 100);
     const grandUp = await expectChanges(ENGINE, clock, debugs, ended, changes(ended, staged), "The Grand Master at 100% does not scale.");
+    await showMasters(page);
     await masterTo(stageMaster, 100);
     return expectChanges(ENGINE, clock, debugs, grandUp, changes(grandUp, unscaled), "The group master of Stage at 100% does not scale.");
   };

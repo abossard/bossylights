@@ -9,7 +9,7 @@ import { ViewHead } from "./ViewHead.tsx";
  *
  * | slot    | is                                                                                   |
  * |---------|--------------------------------------------------------------------------------------|
- * | head    | the name of the view                                                                 |
+ * | head    | the name of the view, and a `reading` that changes while the operator looks at it    |
  * | tools   | the actions on the whole view. They stay while the body scrolls                      |
  * | body    | the content, the part that scrolls                                                   |
  * | side    | the picked thing. It is always there, so what comes in it moves no control of the body. It is beside the body, and under it in a narrow view. It scrolls on its own |
@@ -21,12 +21,12 @@ import { ViewHead } from "./ViewHead.tsx";
  * The body of a `canvas` is a drawing with a CSS file of its own, and it goes to the edges of the view. The head, the empty text, the refusal and the other slots are those of each view.
  * A canvas that is too low for its slots scrolls as a whole under its head.
  */
-export function View(props: { name: string; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; canvas?: boolean; refused?: string | undefined; children: JSX.Element }) {
+export function View(props: { name: string; reading?: string | undefined; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; canvas?: boolean; refused?: string | undefined; children: JSX.Element }) {
   const desk = useContext(DeskContext);
   const faults = () => saidOnce([props.refused, desk?.unread(props.name)]);
   return (
     <section class="k-view" aria-label={props.name} data-wide={props.wide ? "" : undefined} data-canvas={props.canvas ? "" : undefined}>
-      <ViewHead name={props.name} />
+      <ViewHead name={props.name} reading={props.reading} />
       <Show when={props.tools}>{(tools) => <div class="k-view-tools">{tools()}</div>}</Show>
       <div class="k-view-body">{props.children}</div>
       <Show when={props.side}>{(side) => <div class="k-view-side">{side()}</div>}</Show>

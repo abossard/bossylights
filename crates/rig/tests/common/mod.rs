@@ -3,12 +3,12 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 
 use engine_core::{
-    Channel, ChannelNumbers, Color, Field, Levels, Light, LightNumber, Lights, MAX_LIGHTS,
-    OutputKind, Universes,
+    Channel, ChannelNumbers, Color, Field, FixtureOptions, Levels, Light, LightNumber, Lights,
+    MAX_LIGHTS, OutputKind, Universes,
 };
 use fixture_library::{Fixture, Mode, parse};
 use rig::writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
-use rig::{Rigged, Whole};
+use rig::{Patch, Placed, Rigged, Whole};
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -54,6 +54,25 @@ pub fn mode(file: &str, name: &str) -> Mode {
         .into_iter()
         .find(|m| m.name == name)
         .unwrap_or_else(|| panic!("{file} has no mode {name}"))
+}
+
+/// A patch of one universe with one fixture: number 1 in `mode` at 1/1, its first light 1.
+pub fn alone(mode: Mode) -> Patch {
+    Patch::new(Universes::ONE, Lights::MOST, whole())
+        .restore(vec![Placed {
+            fixture: NonZeroU16::MIN,
+            name: "Alone".into(),
+            maker: "Test".into(),
+            model: "Test".into(),
+            mode,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+            first: 1,
+            options: FixtureOptions::default(),
+        }])
+        .unwrap_or_else(|(_, why)| panic!("the fixture does not fit: {why:?}"))
 }
 
 /// What outputs send, as `outputs` says: DDP whole pixels, a DMX USB Pro every channel.

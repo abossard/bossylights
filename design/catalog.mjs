@@ -134,6 +134,13 @@ export default {
       shapes: [{ language: "rust", files: ["crates/*/src/**"], any: ["$GRIDS.virtualdj.or($$$)", "$GRIDS.virtualdj.or_else($$$)", "$GRIDS.analysis.or($$$)", "$GRIDS.analysis.or_else($$$)"] }],
     },
     {
+      id: "head-light",
+      question: "Which light does a head give, and what body has a fixture?",
+      owner: "crates/rig/src/stage.rs#Lamps",
+      instead: "Read the light and the bodies from ui/src/lights.ts: the engine decodes the channels.",
+      shapes: [{ language: "ts", files: ["ui/src/**"], any: [{ kind: "pair", regex: "^(Red|Green|Blue|White|Amber|Uv|Indigo|Lime|Cyan|Magenta|Yellow): *\\[ *[0-9.]+ *, *[0-9.]+ *, *[0-9.]+ *\\]$" }] }],
+    },
+    {
       id: "refusal-words",
       question: "Which words does the desk say for a refusal?",
       owner: { "a reason": "ui/src/refusals.ts#WORDS", "a reason in one place": "ui/src/refusals.ts#AT" },

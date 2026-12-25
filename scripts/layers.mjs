@@ -21,7 +21,7 @@
 export const CRATES = {
   "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
-  rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
+  rig: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "ts-rs"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture. serde: the body and the light of a fixture have one form here and in the API
   looks: { kind: "calc", deps: ["engine-core", "fx-move", "rig", "serde", "ts-rs"] }, // saved looks: checked against the patch, compiled into plans for the core. serde: a take has one form in the show file and in the API. ts-rs: optional, feature `ts`, as in engine-core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "looks", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
@@ -87,7 +87,13 @@ export const UI_FILES = {
   "FixtureSelection.tsx": "view",
   "selection.ts": "view", // the selection of the programmer, and what its three views share
   "fixture-controls.ts": "view", // the questions about a fixture type, and what the Controls reply says
-  "output-light.ts": "view", // the light of each fixture, from the bytes of the frame
+  "lights.ts": "view", // the light of each fixture, as the engine decodes it from the output
+  "stage-rows.ts": "calc", // the rows by group, the estimates and the frame rate of the Visualizer
+  "stage-scene.ts": "calc", // what stands in the 3D picture, its beams, and the place of the eye
+  "stage-3d.ts": "view", // draws the scene with three.js. Only Visualizer3D.tsx loads it, with import()
+  "Visualizer.tsx": "view", // the rig live, in rows by group (VISUALIZER-LIVE)
+  "Visualizer3D.tsx": "view", // the rig in 3D: when it draws, and the drag and the wheel
+  "LibraryFaults.tsx": "view", // the fixture files and modes that the desk cannot read, with the words for each reason
   "Execute.tsx": "view",
   "Running.tsx": "view",
   "Bar.tsx": "view",

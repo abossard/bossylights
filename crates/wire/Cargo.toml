@@ -28,4 +28,4 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] } # ts-rs ignores
 
 [features]
 # The TypeScript types of the API. No product build has it.
-ts = ["dep:ts-rs", "engine-core/ts", "fixture-library/ts", "looks/ts", "measure/ts", "projection/ts"]
+ts = ["dep:ts-rs", "engine-core/ts", "fixture-library/ts", "looks/ts", "measure/ts", "projection/ts", "rig/ts"]

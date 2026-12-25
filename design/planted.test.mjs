@@ -43,6 +43,8 @@ const PLANTED = [
   ["refusal-words", "ui/src/PlaybackControls.tsx", `function wordsOf(reason: Refusal) { if (reason === "NoFreeFx") return "Too many FX."; }`],
   ["engine-gone", "ui/src/Gone.tsx", `const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);`],
   ["engine-gone", "ui/src/GoneWith.tsx", `const button = <Button label="Add" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={add} />;`],
+  ["head-light", "ui/src/Beams.tsx", `const ADDS: Readonly<Record<string, Mix>> = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], White: [1, 1, 1], Amber: [1, 0.75, 0] };`],
+  ["head-light", "ui/src/beams.ts", `const TAKES = { Cyan: [1, 0, 0], Magenta: [0, 1, 0], Yellow: [0, 0, 1] };`],
   ["refusal-words", "ui/src/Words.tsx", `const words = (reason: Refusal) => { if (reason === "NoFreeFx") return "Too many FX."; };`],
   ["test-hooks", "shell/src/page.rs", `#[cfg(all(debug_assertions, target_os = "macos"))]\nfn page() {}`],
   ["test-hooks", "shell/src/start.rs", `fn hidden() -> bool { cfg!(debug_assertions) }`],

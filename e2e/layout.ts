@@ -648,6 +648,26 @@ export async function arranging(page: Page, change: () => Promise<void>) {
   await expect(arrange).toHaveAttribute("aria-pressed", "false");
 }
 
+/** The reading in the head of the Visualizer: its frames per second and its frame time (VISUALIZER-LIVE). */
+export const DRAWING = /^\d+ frames\/s, \d+(\.\d+)? ms$/;
+
+/** Puts `view` in the region of the view `of` in the layout that shows, as the operator does it with Arrange: a press on `of`, then on `view` in the list "View in this region". */
+export async function putInRegion(page: Page, of: string, view: string) {
+  await arranging(page, async () => {
+    await page.getByRole("button", { name: `Arrange: ${of}`, exact: true }).click();
+    await page.getByTestId("options-edge").getByRole("button", { name: view, exact: true }).click();
+  });
+  await expect(page.getByRole("region", { name: view, exact: true })).toBeVisible();
+}
+
+/** Shows the layout Show with Masters in the region of the Visualizer, and reads the layout. The desk starts with no layout that has Masters (VISUALIZER-LIVE). It stores no layout, so call it again after another layout showed or the page loaded. Lock is off. */
+export async function showMasters(page: Page) {
+  await useLayout(page, "Show");
+  if (await page.getByRole("region", { name: "Masters", exact: true }).isVisible()) return;
+  await putInRegion(page, "Visualizer", "Masters");
+  await checkLayout(page);
+}
+
 /**
  * Runs `check` with the region of `view` in the layout Show smaller, down to 1 row: a strip (A 82). With Arrange, the operator presses "Fewer rows" and "Fewer columns" of the view as many times as `fewer` says, and stores the layout,
  * so that it is the same after the desk showed another layout. At the end the operator presses Reset layout, and Show has its first regions again.

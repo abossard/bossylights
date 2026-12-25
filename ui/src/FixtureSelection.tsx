@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Patched } from "./engine-api";
-import type { FixtureLight } from "./output-light";
+import type { FixtureLight } from "./lights";
 import { flat, holdsChannel } from "./picture";
 import { cssOf } from "./Programmer";
 import { fixturesOf, paletteOff, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";

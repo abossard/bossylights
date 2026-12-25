@@ -1335,7 +1335,20 @@ withLogs.describe(() => {
     sameAsOff(lost);
     await openLog(shown);
     await expectCollector(shown, "no answer");
+
+    // VISUALIZER-LIVE: while the Visualizer shows, the load has its frame rate and its frame time in 2D or in 3D. A Visualizer that does not show, and a session log at Off, give none.
+    const drawnIn = async (layout: "Show" | "Stage" | "Patch") => {
+      await useLayout(page, layout);
+      await clock.advance(2 * SPAN_MS);
+      await settled(page);
+      return ((await loadOf(engine)) as { visualizer?: unknown }).visualizer;
+    };
+    const none = { two_d: null, three_d: null };
+    expect(await drawnIn("Show"), "the load has the numbers of the Visualizer in 2D").toEqual({ ...none, two_d: { frames_per_second: expect.anything(), frame_time: expect.anything() } });
+    expect(await drawnIn("Stage"), "the load has the numbers of the Visualizer in 3D").toEqual({ ...none, three_d: { frames_per_second: expect.anything(), frame_time: expect.anything() } });
+    expect(await drawnIn("Patch"), "a Visualizer that does not show has no numbers").toEqual(none);
     await chooseLog(shown, engine, "Off");
+    expect(await drawnIn("Show"), "at Off the Visualizer has no numbers").toEqual(none);
     expect(stopsAndStarts(linesOf(only().text)).slice(-2), "the file has the presses that the collector did not get").toEqual([lineOf(lost.stopped, "Stop", "window", us(WINDOW_MS)), lineOf(lost.started, "Start", "controller", null)]);
   });
 });

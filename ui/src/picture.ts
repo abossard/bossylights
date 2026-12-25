@@ -373,7 +373,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true, Engine: true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true, Timeline: true, Engine: true, Visualizer: true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -381,6 +381,7 @@ const between = (value: unknown, least: number, most: number): value is number =
 /** A region of a layout: a view of the desk, at a column, a row, a width and a height that are inside the grid. */
 const isRegion = (region: unknown, columns: number, rows: number): boolean => {
   if (!isObject(region) || typeof region.view !== "string" || !Object.hasOwn(VIEW_NAMES, region.view) || !Array.isArray(region.at) || region.at.length !== 4) return false;
+  if (region.draws !== undefined && region.draws !== "2D" && region.draws !== "3D") return false;
   const [column, row, width, height] = region.at as unknown[];
   return positive(column) && positive(row) && positive(width) && positive(height) && column + width - 1 <= columns && row + height - 1 <= rows;
 };
@@ -793,7 +794,7 @@ const READERS: Record<Part, Place[]> = {
   colours: ["Execute", "Running"],
   phase_stacks: ["Phases"],
   show: ["Show file"],
-  frame: ["Outputs"],
+  frame: ["Outputs", "Visualizer"],
   adapters: ["Outputs"],
   ddp: ["Outputs"],
   audio_input: ["Execute"],
@@ -801,8 +802,8 @@ const READERS: Record<Part, Place[]> = {
   "state.outputs": ["Outputs"],
   project: ["Outputs"],
   "project.outputs": ["Outputs"],
-  patch: ["Patch", "Programmer", "Fixture selection", "Why"],
-  groups: ["Programmer", "Fixture selection", "Masters"],
+  patch: ["Patch", "Programmer", "Fixture selection", "Why", "Visualizer"],
+  groups: ["Programmer", "Fixture selection", "Masters", "Visualizer"],
   group_masters: ["Masters"],
   palettes: ["Programmer"],
   position_palettes: ["Programmer"],
@@ -1067,8 +1068,8 @@ export function sentLevels(first: number, bytes: number[]): ChannelLevel[] {
 }
 
 /**
- * The engine frame of the picture that the page shows. Each open debug cell shows the picture at which its answer was asked, so the page shows the oldest of them.
- * It shows no frame while a debug cell waits for its first answer: the result is undefined.
+ * The engine frame of the picture that the page shows. Each open debug cell and the light of the fixtures show the picture at which their answer was asked, so the page shows the oldest of them.
+ * It shows no frame while one of them waits for its first answer: the result is undefined.
  */
 export function shownFrame(picture: number, cells: ReadonlyArray<number | undefined>): number | undefined {
   const answered = cells.filter((cell): cell is number => cell !== undefined);

@@ -5,7 +5,7 @@ import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOpti
 import { Bar, ShowButtons } from "./Bar";
 import { EngineView } from "./EngineView";
 import { FrameView } from "./FrameView";
-import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
+import { changedOf, drawsOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { Patch, Pixels, universeFault } from "./Patch";
 import { commandError } from "./refusals";
 import { edgeOf, Execute, type Mode } from "./Execute";
@@ -15,7 +15,8 @@ import { Why } from "./Why";
 import { Running } from "./Running";
 import { blackoutOn, PlaybackControls } from "./PlaybackControls";
 import { FixtureSelection } from "./FixtureSelection";
-import { createLights } from "./output-light";
+import { createLights } from "./lights";
+import { Visualizer } from "./Visualizer";
 import { Programmer } from "./Programmer";
 import { createProgrammer } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
@@ -257,9 +258,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const held = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
   /** The layout that shows, with the changes of the operator that are not stored. */
   const shown = () => shownOf(edited(), held());
-  /** The light of each fixture at the output, for the 2D preview, the Fixture selection and the picture of the view Engine. */
+  /** The light of each fixture at the output, for the 2D preview, the Fixture selection, the Visualizer and the picture of the view Engine. */
   const shows = (view: ViewName) => regionOf(shown(), view) !== undefined;
-  const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || shows("Engine"));
+  const { lights, bodies, cells: lightCells } = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || shows("Visualizer") || shows("Engine"));
   /** Each view that the Programmer needs and that the layout does not show. */
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
   /** Undo (A 91, A 92). It turns Learn off, because the control that Learn waits for can be another one after it. */
@@ -338,10 +339,10 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const edge = () => (blackoutOn(engine) ? "danger" : edgeOf(tool[0]()));
   /** The frame of the picture that each open debug cell of the Outputs view shows. */
   const [cells, setCells] = createSignal<ReadonlyArray<number | undefined>>([], { equals: (was, now) => was.length === now.length && was.every((cell, at) => cell === now[at]) });
-  /** The engine frame of the picture that the page shows, with its debug cells final. It stays as it was while a debug cell waits for its first answer. */
+  /** The engine frame of the picture that the page shows, with its debug cells and its light final. It stays as it was while one of them waits for its first answer. */
   const frame = createMemo<number | undefined>((was) => {
     const picture = engine.picture()?.state.frame;
-    return picture === undefined ? was : (shownFrame(picture, cells()) ?? was);
+    return picture === undefined ? was : (shownFrame(picture, [...cells(), ...lightCells()]) ?? was);
   });
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
@@ -424,6 +425,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           </Pane>
           <Pane view="Engine">
             <EngineView engine={engine} shows={() => shows("Engine")} lights={lights} />
+          </Pane>
+          <Pane view="Visualizer">
+            <Visualizer engine={engine} shows={() => shows("Visualizer")} draws={() => drawsOf(shown(), "Visualizer")} lights={lights} bodies={bodies} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} />

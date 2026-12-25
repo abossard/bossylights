@@ -3,7 +3,7 @@ import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
 import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, PlayId, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
 import { cellsOf, channelsOf, createControls, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
-import type { FixtureLight } from "./output-light";
+import type { FixtureLight } from "./lights";
 import { holdsValue, type Picture, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
 import { backToFull, inputTarget, playOf, stopStack } from "./PlaybackControls";

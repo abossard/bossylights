@@ -294,6 +294,11 @@ fn gobo_slots(channel: &fixture_library::Channel) -> Vec<u8> {
 /// Whether a range of a gobo wheel is a slot: a gobo that does not shake, or open without a
 /// preset.
 fn is_gobo_slot(range: &Range) -> bool {
+    is_static_gobo(range) || range.does.is_none() && is_open_gobo(range)
+}
+
+/// Whether a range of a gobo wheel is open: its name says it, or its picture does.
+pub(crate) fn is_open_gobo(range: &Range) -> bool {
     /// The names of open without a preset.
     const OPEN: [&str; 5] = [
         "open",
@@ -302,11 +307,11 @@ fn is_gobo_slot(range: &Range) -> bool {
         "gobo open",
         "open - gobo selection",
     ];
-    is_static_gobo(range)
-        || range.does.is_none()
-            && OPEN
-                .iter()
-                .any(|name| range.label.trim().eq_ignore_ascii_case(name))
+    let picture = matches!(&range.does, Some(Does::Gobo { picture: Some(picture), .. }) if picture.ends_with("open.svg"));
+    picture
+        || OPEN
+            .iter()
+            .any(|name| range.label.trim().eq_ignore_ascii_case(name))
 }
 
 fn is_static_gobo(range: &Range) -> bool {

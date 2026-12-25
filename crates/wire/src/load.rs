@@ -2,9 +2,9 @@
 //! `AudioHash` answers.
 
 use core::{fmt, time::Duration};
-use engine_core::{Cue, OutputNumber, health::OutputWait};
+use engine_core::{Cue, Draws, OutputNumber, health::OutputWait};
 use measure::Summary;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// The audio hash of a song file: 32 bytes, sent as 64 lowercase hex characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +66,54 @@ pub struct LinkLoad {
     pub work: Option<Summary>,
     /// The messages that the grammar of JSON stopped before their end.
     pub refused: u32,
+}
+
+/// How a window drew the Visualizer in the last second (VISUALIZER-LIVE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct Drew {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub draws: Draws,
+    pub frames_per_second: u32,
+    /// The mean time of one draw, in ns.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub frame_time: u64,
+}
+
+/// The load of the Visualizer in the window (VISUALIZER-LIVE): only the way that it draws now has
+/// numbers, and a Visualizer that does not show has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct VisualizerLoad {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub two_d: Option<Drawing>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub three_d: Option<Drawing>,
+}
+
+/// The frames of a Visualizer in the last second, and the mean time of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Drawing {
+    pub frames_per_second: u32,
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
+    pub frame_time: Duration,
+}
+
+impl From<Option<Drew>> for VisualizerLoad {
+    fn from(drew: Option<Drew>) -> Self {
+        let in_way = |draws| {
+            drew.filter(|drew| drew.draws == draws).map(|drew| Drawing {
+                frames_per_second: drew.frames_per_second,
+                frame_time: Duration::from_nanos(drew.frame_time),
+            })
+        };
+        Self {
+            two_d: in_way(Draws::TwoD),
+            three_d: in_way(Draws::ThreeD),
+        }
+    }
 }
 
 /// The load of one output: how late its device was handed its frames, and the time from a

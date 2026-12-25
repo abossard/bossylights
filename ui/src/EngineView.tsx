@@ -4,7 +4,7 @@ import { EngineTimeline } from "./EngineTimeline";
 import { controlLines, curve, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, NODE, STILL_MS, type Layout, type Room, type Line, type Marks, type PartNow } from "./enginePicture";
 import { cardsOf, causeOf, doesOf, listOf, measureName, measureText, pressSteps, reachOf, readoutOf, samePart, STAGES, stepsOf, timeText, titleOf, wayOf, worstOf, type EngineAnswer, type Incident, type Part } from "./incidents";
 import { Button, Facts, Field, LivePicture, Note, Reading, Row, Stack, Status, View, type StatusProps } from "./kit/index";
-import type { FixtureLight } from "./output-light";
+import type { FixtureLight } from "./lights";
 import { NOT_CONNECTED } from "./kit/situations";
 import { collectorIn, collectorSays, collectorText, LOG_CHOICES, outputName, type LogChoice } from "./picture";
 

@@ -6,7 +6,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { query, send, sent } from "../api";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
-import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, putTapTempo, selectFixture, showAttribute, showLayout, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, DRAWING, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, putInRegion, putTapTempo, selectFixture, showAttribute, showLayout, showMasters, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions, fitted, settled } from "../settled";
 import type { Network } from "../ddp";
@@ -20,6 +20,8 @@ const WASH = 14;
 const VIEWS = {
   Execute: (page: Page) => page.getByRole("region", { name: "Execute", exact: true }),
   Masters: (page: Page) => page.getByRole("region", { name: "Masters", exact: true }),
+  /** Your rig live, in rows by group (VISUALIZER-LIVE). */
+  Visualizer: (page: Page) => page.getByRole("region", { name: "Visualizer", exact: true }),
   Running: (page: Page) => page.getByRole("region", { name: "Running", exact: true }),
   Programmer: (page: Page) => page.getByRole("region", { name: "Programmer", exact: true }),
   Patch: (page: Page) => page.getByRole("region", { name: "Patch", exact: true }),
@@ -33,11 +35,11 @@ type View = keyof typeof VIEWS;
 
 /** The views that each layout shows, and the views of the other layouts that it does not show (A 67). */
 const SHOWS: Record<Layout, { shown: View[]; hidden: View[] }> = {
-  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"] },
-  Programmer: { shown: ["Programmer", "Attribute", "Fixture selection"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file", "Why"] },
-  Patch: { shown: ["Patch", "Why"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file", "Attribute", "Fixture selection"] },
-  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch", "Why", "Attribute", "Fixture selection"] },
-  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"] },
+  Show: { shown: ["Execute", "Visualizer", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection", "Masters"] },
+  Programmer: { shown: ["Programmer", "Attribute", "Fixture selection"], hidden: ["Execute", "Visualizer", "Masters", "Running", "Patch", "Outputs", "Show file", "Why"] },
+  Patch: { shown: ["Patch", "Why"], hidden: ["Execute", "Visualizer", "Masters", "Running", "Programmer", "Outputs", "Show file", "Attribute", "Fixture selection"] },
+  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Visualizer", "Masters", "Running", "Programmer", "Patch", "Why", "Attribute", "Fixture selection"] },
+  Stage: { shown: ["Visualizer", "Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"] },
 };
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
@@ -86,24 +88,26 @@ type Grid = { columns: number; rows: number };
 const FIRST_GRID: Grid = { columns: COLUMNS, rows: ROWS };
 
 /** The views that a layout holds. A region of a view is its column, its row, its columns and its rows, counted from 1, as a control on a page of Execute (A 33, A 67, A 78). */
-type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Attribute" | "Fixture selection";
-type Region = [column: number, row: number, columns: number, rows: number];
+type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Attribute" | "Fixture selection" | "Visualizer";
+/** The region of a view. The Visualizer draws in 2D, and in 3D when its region says so (VISUALIZER-LIVE). */
+type Region = [column: number, row: number, columns: number, rows: number, draws?: "3D"];
 type Regions = Partial<Record<DataView, Region>>;
-const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"];
+const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection", "Visualizer"];
 
 /** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. Show file is a view of its own: Outputs has 5 rows and Show file has the 3 rows below it (SHOW-FILE-PANE). Why is a view of its own: Patch has 8 columns and Why has the 4 columns right of it (WHY-PANE). Programmer has 3 views: the Programmer, Attribute at its right and the Fixture selection below them (PROGRAMMER-LAYOUT). */
 const REGIONS: Record<Layout, Regions> = {
-  Show: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] },
+  Show: { Execute: [1, 1, 9, 8], Visualizer: [10, 1, 3, 3], Running: [10, 4, 3, 5] },
   Programmer: { Programmer: [1, 1, 10, 6], Attribute: [11, 1, 2, 6], "Fixture selection": [1, 7, 12, 2] },
   Patch: { Patch: [1, 1, 8, 8], Why: [9, 1, 4, 8] },
   Outputs: { Outputs: [1, 1, 12, 5], "Show file": [1, 6, 12, 3] },
-  Stage: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 8] },
+  Stage: { Visualizer: [1, 1, 9, 4, "3D"], Execute: [1, 5, 9, 4], Running: [10, 1, 3, 8] },
 };
 
 /** The element of a view on the screen: the region with the name of the view. */
 const PARTS: Record<DataView, (page: Page) => Locator[]> = {
   Execute: (page) => [VIEWS.Execute(page)],
   Masters: (page) => [VIEWS.Masters(page)],
+  Visualizer: (page) => [VIEWS.Visualizer(page)],
   Running: (page) => [VIEWS.Running(page)],
   Programmer: (page) => [VIEWS.Programmer(page)],
   Patch: (page) => [VIEWS.Patch(page)],
@@ -276,12 +280,12 @@ function expectApart(placed: Array<[string, Rect]>, where: string) {
 }
 
 /** A stored layout in the show file: its grid, and its views with the region of each (A 78). */
-type Entry = { name: string; columns: number; rows: number; regions: Array<{ view: DataView; at: Region }> };
+type Entry = { name: string; columns: number; rows: number; regions: Array<{ view: DataView; at: Region; draws?: "3D" }> };
 
-const regionsOf = (regions: Regions) => Object.entries(regions).map(([view, at]) => ({ view: view as DataView, at }));
-const regionsIn = (entry: Entry): Regions => Object.fromEntries(entry.regions.map(({ view, at }) => [view, at]));
+const regionsOf = (regions: Regions) => Object.entries(regions).map(([view, [column, row, columns, rows, draws]]): Entry["regions"][number] => ({ view: view as DataView, at: [column, row, columns, rows], ...(draws && { draws }) }));
+const regionsIn = (entry: Entry): Regions => Object.fromEntries(entry.regions.map(({ view, at, draws }) => [view, draws ? [...at, draws] : at]));
 /** The regions as sorted lines, for a comparison that does not depend on their order. */
-const linesOf = (regions: Entry["regions"]) => regions.map(({ view, at }) => `${view} ${at.join(",")}`).sort();
+const linesOf = (regions: Entry["regions"]) => regions.map(({ view, at, draws }) => [view, at.join(","), draws ?? []].flat().join(" ")).sort();
 /** True when the region `a` has a cell of the region `b`. */
 const covers = (a: Region, b: Region) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 
@@ -395,7 +399,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The operator sets the Mover to full, then adds a layout from Programmer, from Stage and from Show with "+". Each new layout button has the next free number as its name, comes after the last layout button, shows the views that its layout had and no other view, and is the lit button. No press changes a value.
 // A press on "Store layout" stores the layout that shows in its place: it adds no button, and that layout keeps its views.
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
-// LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
+// LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the Visualizer in Show and no view Masters in a layout of the desk.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
 test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@UI-BASE", "@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   test.slow();
@@ -407,9 +411,8 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
 
-    // The view with the group masters is Masters (GLOSSARY.md).
     await expect(VIEWS.Execute(page)).toBeVisible();
-    expect(await VIEWS.Masters(page).count(), "the desk has the view Masters").toBe(1);
+    expect(await VIEWS.Visualizer(page).count(), "the desk has the Visualizer").toBe(1);
 
     // The bar holds the controls. The desk starts in Show.
     const bar = barOf(page);
@@ -813,7 +816,7 @@ const ownOf = async (engine: string) => (await layoutsOf(engine)).filter((name) 
 /** The 16 layouts that the operator adds with "+". Each one is a copy of the layout `from`, and the layouts of the desk are each the source of at least 3 of them. Their names are numbers (A 87). */
 const OWN = Array.from({ length: 16 }, (_, at) => ({ name: String(FIRST_NUMBER + at), from: LAYOUTS[at % LAYOUTS.length] }));
 const OWN_NAMES = OWN.map((own) => own.name);
-/** The stored layout whose views are the views of Stage: Execute with the cue stacks, and Running. */
+/** The stored layout whose views are the views of Stage: the Visualizer, Execute with the cue stacks, and Running. */
 const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 
 // LAYOUT-BUILT-IN (owner, 2026-12-13; A 76), STORE-AGAIN (owner, 2026-12-14; A 86 to A 89 replace A 76): Store layout in the line under the bar stores the layout that shows in its place. On a layout of the desk it adds no layout button and no stored layout.
@@ -989,6 +992,7 @@ const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[]; regio
 const FITTING_LAYOUTS: Entry[] = [
   { name: "Smallest", columns: 6, rows: 4, regions: regionsOf({ Execute: [1, 1, 6, 4] }) },
   { name: "Largest", columns: 16, rows: 12, regions: regionsOf({ Execute: [1, 1, 16, 12] }) },
+  { name: "Drawn", columns: COLUMNS, rows: ROWS, regions: regionsOf({ Execute: [1, 1, 9, 8], Visualizer: [10, 1, 3, 8, "3D"] }) },
 ];
 
 /**
@@ -999,6 +1003,7 @@ const REFUSED_LAYOUTS: Array<{ why: string; layout: Entry }> = [
   { why: "a view 2 times", layout: { name: "Twice", columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, 6, 8] }, { view: "Execute", at: [7, 1, 6, 8] }] } },
   { why: "2 regions on one cell", layout: { name: "Shared", columns: COLUMNS, rows: ROWS, regions: regionsOf({ Execute: [1, 1, 6, 8], Masters: [6, 1, 7, 8] }) } },
   { why: "a region past column 12", layout: { name: "Past", columns: COLUMNS, rows: ROWS, regions: regionsOf({ Execute: [10, 1, 4, 8] }) } },
+  { why: "3D on a view that is not the Visualizer", layout: { name: "Flat view", columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, 12, 8], draws: "3D" }] } },
   { why: "5 columns", layout: { name: "Narrow", columns: 5, rows: 8, regions: regionsOf({ Execute: [1, 1, 5, 8] }) } },
   { why: "17 columns", layout: { name: "Wide", columns: 17, rows: 8, regions: regionsOf({ Execute: [1, 1, 12, 8] }) } },
   { why: "3 rows", layout: { name: "Flat", columns: 12, rows: 3, regions: regionsOf({ Execute: [1, 1, 12, 3] }) } },
@@ -1180,7 +1185,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       const { file } = openWith(layout);
       const picture = await query(await openShow(file));
       expect(picture.show, `the show file with the layout ${layout.name} (${layout.columns} columns, ${layout.rows} rows) opens`).toBe("Kept");
-      expect(picture.layouts.map(({ name, columns, rows }) => ({ name, columns, rows })), `the engine keeps the layout ${layout.name}`).toEqual([{ name: layout.name, columns: layout.columns, rows: layout.rows }]);
+      expect(picture.layouts, `the engine keeps the layout ${layout.name}`).toEqual([layout]);
       expect(await send(AGAIN, { StoreLayout: layout as StoredLayout }), `Store layout accepts the layout ${layout.name}`).toBe("Accepted");
       await moverAtFull(`after Store layout of ${layout.name}`);
     }
@@ -1214,6 +1219,10 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await press(layout.name, Object.keys(regionsIn(layout)) as DataView[], AGAIN);
       await expectRegions(page, regionsIn(layout), `the layout ${layout.name}`, layout);
     }
+    // VISUALIZER-LIVE: each layout keeps 2D or 3D of its Visualizer, and a layout that "+" adds has the choice of the layout that shows.
+    await plusOf(page).click();
+    await expect(layoutButtons).toHaveCount(BAR.length + fileNames.length + copies.length + kept.length + 1);
+    expect((await query(AGAIN)).layouts.at(-1)!.regions, "the new layout has the Visualizer in 3D").toEqual(FITTING_LAYOUTS.at(-1)!.regions);
 
     // LAB-PLACE-GUARD: in the Lab, `place` refuses a cell outside the grid with a text, on each side, and it keeps the layout as it was. A cell inside the grid gives a layout that holds Masters in the free region there.
     for (const { side, layout, cell } of LAB_OUTSIDE_CELLS) {
@@ -1355,19 +1364,22 @@ async function expectSelected(page: Page, view: DataView | undefined, views: Dat
 
 /**
  * A region with 1 row shows its view as a strip: each text and control that shows is whole and inside the region, the region does not scroll,
- * and the strip keeps at least one control. This is a check of readability and not of pixels (owner, 2026-12-15).
+ * and the strip keeps at least one control. The Visualizer has no control: its strip keeps at least one whole picture of a fixture (VISUALIZER-LIVE).
+ * This is a check of readability and not of pixels (owner, 2026-12-15).
  */
 async function expectStrip(page: Page, view: DataView, where: string) {
   const [region] = PARTS[view](page);
-  const { problems, controls } = await region.evaluate((root: HTMLElement, box: Rect) => {
+  const { problems, controls, pictures } = await region.evaluate((root: HTMLElement, box: Rect) => {
     const problems: string[] = [];
     let controls = 0;
+    let pictures = 0;
     const name = (element: Element) => `${element.tagName.toLowerCase()} "${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 30)}"`;
     if (root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1) problems.push("the region scrolls");
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
       if (!element.checkVisibility() || element.closest("[aria-label^='Arrange: ']")) continue;
       const at = element.getBoundingClientRect();
       if (at.width <= 1 || at.height <= 1) continue;
+      if (element.matches("[role=img][data-fixture]") && at.left >= box.left && at.right <= box.right && at.top >= box.top && at.bottom <= box.bottom) pictures += 1;
       const control = element.matches("button, input, select, textarea, [role=slider], [role=radio], [role=tab]");
       const text = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
       if (!control && !text) continue;
@@ -1375,10 +1387,11 @@ async function expectStrip(page: Page, view: DataView, where: string) {
       if (at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1) problems.push(`${name(element)} is outside the region`);
       if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1) problems.push(`${name(element)} is cut off`);
     }
-    return { problems, controls };
+    return { problems, controls, pictures };
   }, await rectOf(region));
   expect(problems, `${view} shows as a strip in ${where}: each text and control shows in full inside its row`).toEqual([]);
-  expect(controls, `${view} keeps a control in its strip in ${where}`).toBeGreaterThan(0);
+  if (view === "Visualizer") expect(pictures, `Visualizer keeps a whole picture of a fixture in its strip in ${where}`).toBeGreaterThan(0);
+  else expect(controls, `${view} keeps a control in its strip in ${where}`).toBeGreaterThan(0);
 }
 
 /** The Mover at the output in the tests of Arrange: Cue stack 2 plays it at 50%, and Cue stack 1 plays it at full when it runs. */
@@ -1392,30 +1405,30 @@ const FULL = 255;
  */
 type Size = { view: DataView; step: Step; axis: Axis; times: number; regions: Regions; why: string; refusal?: string; minimum?: true; grid?: Grid };
 
-/** From Show, with Cue stack 2 at the output: the first rows have Masters and Running at the right edge of the desk, and no view has 1 row at first. */
+/** From Show, with Cue stack 2 at the output: the first rows have Visualizer and Running at the right edge of the desk, and no view has 1 row at first. */
 const SIZES_SHOW: Size[] = [
-  { view: "Masters", step: "Fewer", axis: "rows", times: 2, regions: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 1], Running: [10, 4, 3, 5] }, why: "Masters gets smaller and leaves free cells below it. A region with 1 row shows a strip." },
-  { view: "Masters", step: "More", axis: "rows", times: 2, regions: REGIONS.Show, why: "Masters grows down into the free cells. No other view gives a row." },
-  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 10, 8], Masters: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute grows to the right. Masters and Running are at that side, and each gives 1 column." },
-  { view: "Execute", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Masters: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute gets smaller and leaves column 10 free. Masters and Running stay." },
-  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Masters: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running is at the right edge of the desk. It grows to the left, into the free column." },
-  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows to the left again. Execute is at that side and gives 1 column." },
-  { view: "Running", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running stays at the right edge when it gets smaller, and the free column is at its left." },
-  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows into the free column again. Execute keeps its columns." },
-  { view: "Running", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 2], Running: [9, 3, 4, 6] }, why: "Running is at the bottom edge of the desk. It grows up, and Masters at that side gives 1 row." },
-  { view: "Running", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 2], Running: [9, 4, 4, 5] }, why: "Running stays at the bottom edge when it gets smaller, and the free row is above it." },
-  { view: "Masters", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Masters grows down into the free row. Running does not change." },
+  { view: "Visualizer", step: "Fewer", axis: "rows", times: 2, regions: { Execute: [1, 1, 9, 8], Visualizer: [10, 1, 3, 1], Running: [10, 4, 3, 5] }, why: "Visualizer gets smaller and leaves free cells below it. A region with 1 row shows a strip." },
+  { view: "Visualizer", step: "More", axis: "rows", times: 2, regions: REGIONS.Show, why: "Visualizer grows down into the free cells. No other view gives a row." },
+  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 10, 8], Visualizer: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute grows to the right. Visualizer and Running are at that side, and each gives 1 column." },
+  { view: "Execute", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Visualizer: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute gets smaller and leaves column 10 free. Visualizer and Running stay." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Visualizer: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running is at the right edge of the desk. It grows to the left, into the free column." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows to the left again. Execute is at that side and gives 1 column." },
+  { view: "Running", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running stays at the right edge when it gets smaller, and the free column is at its left." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows into the free column again. Execute keeps its columns." },
+  { view: "Running", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 2], Running: [9, 3, 4, 6] }, why: "Running is at the bottom edge of the desk. It grows up, and Visualizer at that side gives 1 row." },
+  { view: "Running", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 2], Running: [9, 4, 4, 5] }, why: "Running stays at the bottom edge when it gets smaller, and the free row is above it." },
+  { view: "Visualizer", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Visualizer grows down into the free row. Running does not change." },
 ];
 
-/** The same Arrange after the lock: Masters grows down, and Running at that side gives 1 row each time, until Running has 1 row. */
+/** The same Arrange after the lock: Visualizer grows down, and Running at that side gives 1 row each time, until Running has 1 row. */
 const SIZES_STRIP: Size[] = [
-  { view: "Masters", step: "More", axis: "rows", times: 3, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Masters grows down, and Running gives 1 row each time. Running has 1 row and shows a strip." },
-  { view: "Masters", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Running has 1 row, so Masters cannot grow down.", refusal: noRoom("Running", "rows") },
-  { view: "Execute", step: "Fewer", axis: "rows", times: 7, regions: { Execute: [1, 1, 8, 1], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Execute gets smaller to 1 row and shows a strip. The free rows stay free." },
-  { view: "Execute", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 1], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 row at least.", minimum: true },
-  { view: "Execute", step: "More", axis: "columns", times: 3, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Execute grows to the right through 2 free columns, then Masters gives its second column. Running is in another row." },
-  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Masters has 1 column, so Execute cannot grow to the right.", refusal: noRoom("Masters", "columns") },
-  { view: "Masters", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 column at least.", minimum: true },
+  { view: "Visualizer", step: "More", axis: "rows", times: 3, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Visualizer grows down, and Running gives 1 row each time. Running has 1 row and shows a strip." },
+  { view: "Visualizer", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Running has 1 row, so Visualizer cannot grow down.", refusal: noRoom("Running", "rows") },
+  { view: "Execute", step: "Fewer", axis: "rows", times: 7, regions: { Execute: [1, 1, 8, 1], Visualizer: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Execute gets smaller to 1 row and shows a strip. The free rows stay free." },
+  { view: "Execute", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 1], Visualizer: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 row at least.", minimum: true },
+  { view: "Execute", step: "More", axis: "columns", times: 3, regions: { Execute: [1, 1, 11, 1], Visualizer: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Execute grows to the right through 2 free columns, then Visualizer gives its second column. Running is in another row." },
+  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Visualizer: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Visualizer has 1 column, so Execute cannot grow to the right.", refusal: noRoom("Visualizer", "columns") },
+  { view: "Visualizer", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Visualizer: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 column at least.", minimum: true },
 ];
 
 /** The grid of 12 rows, the most that a layout has (LAYOUT-GRID): in a window of 720 px a row is 39 px high. A row is a literal here, because `g` is below. */
@@ -1433,7 +1446,7 @@ const SIZES_TWELVE: Size[] = [
   { view: "Execute", step: "Fewer", axis: "rows", times: 7, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 1], Masters: [10, 1, 3, 1], Running: [9, 4, 4, 1] }, why: "Execute gets smaller to 1 row and shows a strip." },
 ];
 
-/** The steps that the desk refuses while Lock is on. Each one works with Lock off: Masters has free cells and Running at the side. */
+/** The steps that the desk refuses while Lock is on. Each one works with Lock off: Visualizer has free cells and Running at the side. */
 const LOCKED_STEPS: Array<{ step: Step; axis: Axis }> = [
   { step: "More", axis: "rows" },
   { step: "Fewer", axis: "rows" },
@@ -1456,7 +1469,7 @@ const TOOL_EDGE: Record<(typeof EXECUTE_TOOLS)[number], Edge> = { Move: "paper",
 // and a strip of 1 row on a grid of 12 rows shows its controls in full. The operator uses the group master and the strips, and the output follows with exact values.
 // TOOL-EDGE (owner, 2026-12-14; desk layout round 3; A 108): the edge of the desk shows the tool that is on. It is paper for Arrange, Move, Cue stack options and Used by, and red for Remove and Blackout. Blackout, latched with a tap or held with Space, is red over each tool, and the tool stays on under it.
 // The region at the right edge has a paper edge of 3 px at its left side. Remove is a red button. A press on a tool and on Blackout gives the same output as before: Blackout sets the Mover to 0 and the tool changes no value. Lock refuses Arrange: the edge stays with no colour.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Visualizer in 3 rows of 12, and a strip of 1 row of 12 in Execute, Visualizer and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -1502,7 +1515,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await programmer.getByLabel("Group name", { exact: true }).fill("Movers");
     await programmer.getByRole("button", { name: "Store group", exact: true }).click();
-    await showLayout(page, "Show");
+    await showMasters(page);
     const masters = VIEWS.Masters(page);
     await masters.getByRole("radio", { name: "Movers", exact: true }).click();
     await masters.getByRole("button", { name: "Add group master", exact: true }).click();
@@ -1587,7 +1600,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await toggle(arrangeOf(page), true);
     await expect(page.getByRole("alert").filter({ hasText: LAYOUT_LOCKED }), "the refusal goes with the next press that works").toHaveCount(0);
     await expect(layoutOptionsOf(page)).toBeVisible();
-    const views: DataView[] = ["Execute", "Masters", "Running"];
+    const views: DataView[] = ["Execute", "Visualizer", "Running"];
     await expectShown(page, REGIONS.Show, "Show with Arrange on");
     await expectCovers(page, views, "Show");
     await expectCoverTexts(page, REGIONS.Show, "Show with Arrange on and no view selected");
@@ -1653,27 +1666,27 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     const arranged = SIZES_SHOW.at(-1)!.regions;
 
     // Lock while Arrange is on: the covers stay and the view stays selected. The desk refuses each step of Columns and Rows, and no region changes.
-    await select("Masters");
+    await select("Visualizer");
     await toggle(lockOf(page), true);
     await expect(arrangeOf(page), "Lock does not turn Arrange off").toHaveAttribute("aria-pressed", "true");
-    await select("Masters");
+    await select("Visualizer");
     for (const { step, axis } of LOCKED_STEPS) {
-      await stepOf(page, step, axis, "Masters").click();
-      await expectRefusal(page, LAYOUT_LOCKED, `${step} ${axis} of Masters while Lock is on`);
-      await expectShown(page, arranged, `${step} ${axis} of Masters while Lock is on`);
+      await stepOf(page, step, axis, "Visualizer").click();
+      await expectRefusal(page, LAYOUT_LOCKED, `${step} ${axis} of Visualizer while Lock is on`);
+      await expectShown(page, arranged, `${step} ${axis} of Visualizer while Lock is on`);
       await output(`A refused step changes no value: ${step} ${axis}`).toEqual(levelsOf(HALF));
     }
-    // Lock off: the same step works. Masters grows down into the free row, and Running gives 1 row.
+    // Lock off: the same step works. Visualizer grows down into the free row, and Running gives 1 row.
     await toggle(lockOf(page), false);
-    await select("Masters");
-    await stepOf(page, "More", "rows", "Masters").click();
-    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "More rows of Masters with Lock off");
+    await select("Visualizer");
+    await stepOf(page, "More", "rows", "Visualizer").click();
+    await expectShown(page, { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "More rows of Visualizer with Lock off");
 
     // Arrange off: the covers go, the region closes, and the layout keeps the sizes. The views take the press again: the button of Cue stack 1 starts it and stops it.
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
     expect(await edgeOf(page).isVisible(), "Arrange off closes the region").toBe(false);
-    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show after Arrange, with the sizes that the operator set");
+    await expectShown(page, { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show after Arrange, with the sizes that the operator set");
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
@@ -1683,12 +1696,12 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     // The region of the options of a cue stack has the place of the Layout options.
     const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
     await toggle(optionsButton, true);
-    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Cue stack options on after Arrange");
+    await expectShown(page, { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Cue stack options on after Arrange");
     await toggle(optionsButton, false);
 
-    // Arrange on again with Lock off: the strip rows. Running gets 1 row, so Masters cannot grow down. Each view with 1 row is a strip, also Execute.
+    // Arrange on again with Lock off: the strip rows. Running gets 1 row, so Visualizer cannot grow down. Each view with 1 row is a strip, also Execute.
     await toggle(arrangeOf(page), true);
-    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Arrange on again");
+    await expectShown(page, { Execute: [1, 1, 8, 8], Visualizer: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Arrange on again");
     for (const row of SIZES_STRIP) await size(row);
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
@@ -1734,7 +1747,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await arranging(false);
     await output("The output continues with Programmer in 1 column").toEqual(levelsOf(HALF));
 
-    // Show with 12 rows: Masters has 3 rows of 39 px. The group master of Movers shows in full in it, and the operator drags it down to its end with the pointer: the Mover goes dark, and the keyboard gives it back.
+    // Show with 12 rows and Masters in the region of the Visualizer: Masters has 3 rows of 39 px. The group master of Movers shows in full in it, and the operator drags it down to its end with the pointer: the Mover goes dark, and the keyboard gives it back.
     await showLayout(page, "Show");
     await arranging(true);
     await expectShown(page, REGIONS.Show, "Show with its first regions again");
@@ -1742,6 +1755,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expectShown(page, REGIONS.Show, "Show with 12 rows", TWELVE_ROWS);
     await arranging(false);
     await expectShown(page, REGIONS.Show, "Show with 12 rows and Arrange off", TWELVE_ROWS);
+    await putInRegion(page, "Visualizer", "Masters");
     const master = VIEWS.Masters(page).getByRole("slider", { name: "Group master of Movers", exact: true });
     const track = await rectOf(master);
     const across = (track.left + track.right) / 2;
@@ -1825,15 +1839,15 @@ async function expectHidden(page: Page, view: DataView, where: string) {
 }
 
 const HIDE_AND_SHOW: Arranged[] = [
-  { change: { hide: "Masters" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Masters out of the layout. Execute and Running stay in their regions." },
-  { change: { show: "Masters", at: [10, 1] }, regions: REGIONS.Show, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Masters fills it." },
-  { change: { put: "Running", inRegionOf: "Masters" }, regions: { Execute: [1, 1, 9, 8], Masters: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Masters and Running show, so they change places and each keeps the size of the other region." },
-  { change: { hide: "Masters" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3] }, why: "Hide view takes Masters out again. Its region is free." },
-  { change: { show: "Masters", at: [11, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [11, 6, 2, 3] }, why: "A press on a cell inside the free region: the region goes from this cell to the right edge and down to the bottom." },
-  { change: { show: "Patch", at: [10, 4] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [11, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free cells are not a rectangle. The free region goes right first, then down: 3 columns and 2 rows. Column 10 below stays free." },
+  { change: { hide: "Visualizer" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Visualizer out of the layout. Execute and Running stay in their regions." },
+  { change: { show: "Visualizer", at: [10, 1] }, regions: REGIONS.Show, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Visualizer fills it." },
+  { change: { put: "Running", inRegionOf: "Visualizer" }, regions: { Execute: [1, 1, 9, 8], Visualizer: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Visualizer and Running show, so they change places and each keeps the size of the other region." },
+  { change: { hide: "Visualizer" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3] }, why: "Hide view takes Visualizer out again. Its region is free." },
+  { change: { show: "Visualizer", at: [11, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [11, 6, 2, 3] }, why: "A press on a cell inside the free region: the region goes from this cell to the right edge and down to the bottom." },
+  { change: { show: "Patch", at: [10, 4] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [11, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free cells are not a rectangle. The free region goes right first, then down: 3 columns and 2 rows. Column 10 below stays free." },
 ];
 
-/** The 4 changes that the desk refuses while Lock is on. Each one works with Lock off. The first one has no view selected; the others select Masters first. */
+/** The 4 changes that the desk refuses while Lock is on. Each one works with Lock off. The first one has no view selected; the others select Visualizer first. */
 const LOCKED_CHANGES: Array<{ what: string; select?: DataView; act: (page: Page) => Promise<void> }> = [
   {
     what: "a press on a view that does not show, after a press on a free cell",
@@ -1845,7 +1859,7 @@ const LOCKED_CHANGES: Array<{ what: string; select?: DataView; act: (page: Page)
   },
   {
     what: "Hide view",
-    select: "Masters",
+    select: "Visualizer",
     act: async (page) => {
       expect(await hideOf(page).count(), "Hide view is in the Layout options").toBe(1);
       await hideOf(page).click();
@@ -1853,28 +1867,28 @@ const LOCKED_CHANGES: Array<{ what: string; select?: DataView; act: (page: Page)
   },
   {
     what: "a press on Running in the list View in this region",
-    select: "Masters",
+    select: "Visualizer",
     act: async (page) => {
       expect(await viewButton(page, "Running").count(), "the list View in this region has a button for Running").toBe(1);
       await viewButton(page, "Running").click();
     },
   },
-  { what: "a press on a free cell with Masters selected", select: "Masters", act: (page) => pressCell(page, [10, 6]) },
+  { what: "a press on a free cell with Visualizer selected", select: "Visualizer", act: (page) => pressCell(page, [10, 6]) },
 ];
 
 const MOVES_AND_REFUSALS: Arranged[] = [
-  { change: { move: "Patch", to: [10, 6] }, refusal: COVERS_ANOTHER, why: "The first cell of Patch goes to a free cell, but its 3 columns cover Masters." },
-  { change: { move: "Masters", to: [10, 8] }, refusal: PAST_EDGE, why: "Masters has 3 rows. From row 8 it goes past the bottom of the desk." },
-  { change: { move: "Masters", to: [10, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Masters moves 1 column to the left. Its new region has cells of its old region, and no other view is there." },
-  { change: { move: "Masters", to: [12, 6] }, refusal: PAST_EDGE, why: "Masters has 2 columns. From column 12 it goes past the right edge of the desk." },
+  { change: { move: "Patch", to: [10, 6] }, refusal: COVERS_ANOTHER, why: "The first cell of Patch goes to a free cell, but its 3 columns cover Visualizer." },
+  { change: { move: "Visualizer", to: [10, 8] }, refusal: PAST_EDGE, why: "Visualizer has 3 rows. From row 8 it goes past the bottom of the desk." },
+  { change: { move: "Visualizer", to: [10, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Visualizer moves 1 column to the left. Its new region has cells of its old region, and no other view is there." },
+  { change: { move: "Visualizer", to: [12, 6] }, refusal: PAST_EDGE, why: "Visualizer has 2 columns. From column 12 it goes past the right edge of the desk." },
 ];
 
-const EXECUTE_OUT: Arranged = { change: { put: "Programmer", inRegionOf: "Execute" }, regions: { Programmer: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Programmer does not show, so it takes the region of Execute. Execute does not show then." };
-const EXECUTE_BACK: Arranged = { change: { put: "Execute", inRegionOf: "Programmer" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Execute does not show, so it takes the region of Programmer back." };
+const EXECUTE_OUT: Arranged = { change: { put: "Programmer", inRegionOf: "Execute" }, regions: { Programmer: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Programmer does not show, so it takes the region of Execute. Execute does not show then." };
+const EXECUTE_BACK: Arranged = { change: { put: "Execute", inRegionOf: "Programmer" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Execute does not show, so it takes the region of Programmer back." };
 
 const RUNNING_OUT_AND_BACK: Arranged[] = [
-  { change: { hide: "Running" }, regions: { Execute: [1, 1, 9, 8], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Hide view takes Running out of the layout. The cue stack that plays goes on." },
-  { change: { show: "Running", at: [10, 1] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Running fills it." },
+  { change: { hide: "Running" }, regions: { Execute: [1, 1, 9, 8], Visualizer: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Hide view takes Running out of the layout. The cue stack that plays goes on." },
+  { change: { show: "Running", at: [10, 1] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Visualizer: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Running fills it." },
 ];
 
 /** In the layout Programmer: the operator hides the three views, so no view shows. Then Outputs, then Programmer take the whole grid. */
@@ -2186,7 +2200,7 @@ type GridRow = { grid: Grid; regions: Regions; why: string; refusal?: string } &
 );
 
 const g = (columns: number, rows: number): Grid => ({ columns, rows });
-const MOVED: Regions = { Execute: [1, 1, 6, 8], Masters: [7, 1, 3, 3], Running: [7, 4, 3, 5] };
+const MOVED: Regions = { Execute: [1, 1, 6, 8], Visualizer: [7, 1, 3, 3], Running: [7, 4, 3, 5] };
 const EXECUTE_LEFT: Regions = { Execute: [1, 1, 6, 8] };
 const EXECUTE_SMALL: Regions = { Execute: [1, 1, 6, 4] };
 
@@ -2204,12 +2218,12 @@ const GRID_EACH: GridRow[] = [
   { of: "the layout", step: "Fewer", axis: "rows", times: 1, grid: g(14, 10), regions: REGIONS.Show, why: "Fewer rows works: row 11 is free." },
 ];
 
-/** Up to the limits, with Masters selected: the options show the steps of the view and the steps of the layout, and the refusal is on the screen. */
+/** Up to the limits, with Visualizer selected: the options show the steps of the view and the steps of the layout, and the refusal is on the screen. */
 const GRID_UP: GridRow[] = [
-  { of: "the layout", select: "Masters", step: "More", axis: "columns", times: 2, grid: g(16, 10), regions: REGIONS.Show, why: "16 columns is the most." },
-  { of: "the layout", select: "Masters", step: "More", axis: "columns", times: 1, grid: g(16, 10), regions: REGIONS.Show, refusal: GRID_COLUMNS, why: "A layout has 16 columns at most." },
-  { of: "the layout", select: "Masters", step: "More", axis: "rows", times: 2, grid: g(16, 12), regions: REGIONS.Show, why: "12 rows is the most." },
-  { of: "the layout", select: "Masters", step: "More", axis: "rows", times: 1, grid: g(16, 12), regions: REGIONS.Show, refusal: GRID_ROWS, why: "A layout has 12 rows at most." },
+  { of: "the layout", select: "Visualizer", step: "More", axis: "columns", times: 2, grid: g(16, 10), regions: REGIONS.Show, why: "16 columns is the most." },
+  { of: "the layout", select: "Visualizer", step: "More", axis: "columns", times: 1, grid: g(16, 10), regions: REGIONS.Show, refusal: GRID_COLUMNS, why: "A layout has 16 columns at most." },
+  { of: "the layout", select: "Visualizer", step: "More", axis: "rows", times: 2, grid: g(16, 12), regions: REGIONS.Show, why: "12 rows is the most." },
+  { of: "the layout", select: "Visualizer", step: "More", axis: "rows", times: 1, grid: g(16, 12), regions: REGIONS.Show, refusal: GRID_ROWS, why: "A layout has 12 rows at most." },
 ];
 
 /** Back down: the free rows and columns go. A step that cuts a view is refused with its own text, and the view stays. */
@@ -2217,24 +2231,24 @@ const GRID_DOWN: GridRow[] = [
   { of: "the layout", step: "Fewer", axis: "rows", times: 4, grid: g(16, 8), regions: REGIONS.Show, why: "Rows 9 to 12 are free, so they go." },
   { of: "the layout", step: "Fewer", axis: "rows", times: 1, grid: g(16, 8), regions: REGIONS.Show, refusal: LAST_ROW, why: "Running is in row 8: a step to 7 rows cuts it." },
   { of: "the layout", step: "Fewer", axis: "columns", times: 4, grid: g(12, 8), regions: REGIONS.Show, why: "Columns 13 to 16 are free, so they go." },
-  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(12, 8), regions: REGIONS.Show, refusal: LAST_COLUMN, why: "Masters and Running are in column 12: a step to 11 columns cuts them." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(12, 8), regions: REGIONS.Show, refusal: LAST_COLUMN, why: "Visualizer and Running are in column 12: a step to 11 columns cuts them." },
 ];
 
 /**
- * A view in the last column stays there when it gets smaller (the rule of the Lab), so the operator makes room: Execute gets smaller, then Masters and Running move to the free cells at its right.
+ * A view in the last column stays there when it gets smaller (the rule of the Lab), so the operator makes room: Execute gets smaller, then Visualizer and Running move to the free cells at its right.
  * Then the last columns are free, and the step that was refused works.
  */
 const GRID_MAKE_ROOM: GridRow[] = [
-  { of: "Execute", step: "Fewer", axis: "columns", times: 3, grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Execute gets smaller and leaves columns 7 to 9 free." },
-  { move: "Masters", to: [7, 1], grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Masters: [7, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Masters moves to the free cells." },
+  { of: "Execute", step: "Fewer", axis: "columns", times: 3, grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Visualizer: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Execute gets smaller and leaves columns 7 to 9 free." },
+  { move: "Visualizer", to: [7, 1], grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Visualizer: [7, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Visualizer moves to the free cells." },
   { move: "Running", to: [7, 4], grid: g(12, 8), regions: MOVED, why: "Running moves to the free cells. Columns 10 to 12 are free." },
   { of: "the layout", step: "Fewer", axis: "columns", times: 3, grid: g(9, 8), regions: MOVED, why: "The step works now: no view is in columns 10 to 12." },
-  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(9, 8), regions: MOVED, refusal: LAST_COLUMN, why: "Masters and Running are in column 9." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(9, 8), regions: MOVED, refusal: LAST_COLUMN, why: "Visualizer and Running are in column 9." },
 ];
 
 /** Hide view takes the views out. Then the limits show: a layout has 6 columns and 4 rows at least, and a view in the last column or row does not change that refusal. */
 const GRID_LEAST: GridRow[] = [
-  { hide: "Masters", grid: g(9, 8), regions: { Execute: [1, 1, 6, 8], Running: [7, 4, 3, 5] }, why: "Hide view takes Masters out." },
+  { hide: "Visualizer", grid: g(9, 8), regions: { Execute: [1, 1, 6, 8], Running: [7, 4, 3, 5] }, why: "Hide view takes Visualizer out." },
   { hide: "Running", grid: g(9, 8), regions: EXECUTE_LEFT, why: "Hide view takes Running out." },
   { of: "the layout", step: "Fewer", axis: "columns", times: 3, grid: g(6, 8), regions: EXECUTE_LEFT, why: "6 columns is the least. Execute is in column 6." },
   { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(6, 8), regions: EXECUTE_LEFT, refusal: GRID_COLUMNS, why: "The limit has priority: Execute is in column 6, and the refusal is not the one of the last column." },
@@ -2307,7 +2321,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     let size = g(COLUMNS, ROWS);
     let current: Regions = REGIONS.Show;
     await expectShown(page, current, "Show with Arrange on");
-    await expectSelected(page, undefined, ["Execute", "Masters", "Running"], "after Arrange on");
+    await expectSelected(page, undefined, ["Execute", "Visualizer", "Running"], "after Arrange on");
     for (const word of ["Columns", "Rows"]) {
       expect(await textOf(page, word).count(), `the Layout options have ${word} of the layout with no view selected`).toBe(1);
       expect(await textOf(page, word).isVisible(), `the Layout options show ${word} of the layout with no view selected`).toBe(true);
@@ -2446,7 +2460,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await select("Running");
     await viewButton(page, "Why").click();
     await expectShown(page, STAGE_WHY, "Stage with Why in the region of Running");
-    await expectCovers(page, ["Execute", "Why"], "Stage with Why in the region of Running");
+    await expectCovers(page, Object.keys(STAGE_WHY) as DataView[], "Stage with Why in the region of Running");
     await expectCoverTexts(page, STAGE_WHY, "Stage with Why in the region of Running");
     await expectWhy(page, WHY_CUE_STACK_2, "in Stage: the channel that the press in Patch selected");
     await output("Arrange in Stage changes no value").toEqual(levelsOf(HALF));
@@ -2537,16 +2551,16 @@ const OUTPUTS_NARROW: Regions = { Outputs: [1, 1, 12, 5], "Show file": [1, 6, 6,
 /** OUTPUTS_NARROW after a press on the free cell at column 7, row 6: Show file moves there. */
 const OUTPUTS_MOVED: Regions = { Outputs: [1, 1, 12, 5], "Show file": [7, 6, 6, 3] };
 /** Stage after "View in this region" of Running with Why: Why does not show, so it takes the region of Running, and Running does not show then. */
-const STAGE_WHY: Regions = { Execute: [1, 1, 9, 8], Why: [10, 1, 3, 8] };
+const STAGE_WHY: Regions = { Visualizer: [1, 1, 9, 4, "3D"], Execute: [1, 5, 9, 4], Why: [10, 1, 3, 8] };
 
 /** The regions that the test of STORE-AGAIN gives to the layouts: the first press of the operator on a control of the Layout options (the rules are `sizeView` of `ui/src/layouts.ts`). */
 const SHOW_STRIP: Regions = SIZES_SHOW[0].regions;
 /** SHOW_STRIP after "Fewer columns of Execute": Execute gives up 1 column, and the free column stays free. */
-const SHOW_NARROW: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [10, 4, 3, 5] };
+const SHOW_NARROW: Regions = { Execute: [1, 1, 8, 8], Visualizer: [10, 1, 3, 1], Running: [10, 4, 3, 5] };
 /** SHOW_NARROW after "Fewer columns of Running": Running is at the right edge of the desk, so it stays there. */
-const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [11, 4, 2, 5] };
+const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Visualizer: [10, 1, 3, 1], Running: [11, 4, 2, 5] };
 /** Stage after "Fewer columns of Execute". */
-const STAGE_NARROW: Regions = { Execute: [1, 1, 8, 8], Running: [10, 1, 3, 8] };
+const STAGE_NARROW: Regions = { ...REGIONS.Stage, Execute: [1, 5, 8, 4] };
 
 const MOST_STORED = "The desk has at most 16 stored layouts.";
 /** A name that is wide: with it the 23 layout buttons are wider than the window, so 1 line is too short for them. */
@@ -2751,10 +2765,10 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectStored("Show", "Arrange off, no change, Show");
     await expectDesk("Show", REGIONS.Show, false, "Show after Store layout with no change and Arrange off", 1);
 
-    // A change of Show that is not stored: Masters has 1 row. The lit button of Show has the mark, and no other button has it.
+    // A change of Show that is not stored: Visualizer has 1 row. The lit button of Show has the mark, and no other button has it.
     await arrange(true);
     await expectShown(page, REGIONS.Show, "Show with Arrange on");
-    await change("Masters", "Fewer", "rows", 2);
+    await change("Visualizer", "Fewer", "rows", 2);
     await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored");
     await arrange(false);
     await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored, Arrange off");
@@ -2774,7 +2788,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectEdges(page, names(), "Show", false, `the pointer over ${first}`);
 
     // Store layout stores the layout of the desk in its place: no new button, no new stored layout, and no value changes. A press on another layout and back shows the stored regions.
-    await change("Masters", "Fewer", "rows", 2);
+    await change("Visualizer", "Fewer", "rows", 2);
     await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored, before Store layout");
     await storeLayout.click();
     await expectStored("Show", "Arrange on, with a change, Show");
@@ -2789,11 +2803,11 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // The mark follows the stored layout. The default regions of Show differ from the stored regions, so they have the mark. The stored regions that the operator gives back have none.
     // A press on the lit layout button shows the layout as the show file holds it, so the change goes.
-    await change("Masters", "More", "rows", 2);
+    await change("Visualizer", "More", "rows", 2);
     await expectDesk("Show", REGIONS.Show, true, "Show with the default regions, that differ from the stored regions");
-    await change("Masters", "Fewer", "rows", 2);
+    await change("Visualizer", "Fewer", "rows", 2);
     await expectDesk("Show", SHOW_STRIP, false, "Show with the stored regions again: no mark");
-    await change("Masters", "More", "rows", 2);
+    await change("Visualizer", "More", "rows", 2);
     await expectDesk("Show", REGIONS.Show, true, "Show with a change that is not stored, again");
     await pressLayout("Show");
     await expectDesk("Show", SHOW_STRIP, false, "a press on the lit layout button: the change is gone");
@@ -3202,14 +3216,14 @@ type UndoPress =
 type UndoRow = { press: UndoPress; why: string } & ({ grid: Grid; regions: Regions } | { refusal: string } | { nothing: true });
 
 const FIRST_REGIONS: Regions = REGIONS.Show;
-/** Masters with 2 rows: the first press of "Fewer rows of Masters" in Show. */
-const MASTERS_TWO: Regions = { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 2], Running: [10, 4, 3, 5] };
+/** Visualizer with 2 rows: the first press of "Fewer rows of Visualizer" in Show. */
+const VISUALIZER_TWO: Regions = { Execute: [1, 1, 9, 8], Visualizer: [10, 1, 3, 2], Running: [10, 4, 3, 5] };
 /** Execute with 8 columns in Show, the other views as they are. */
-const EXECUTE_EIGHT: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] };
+const EXECUTE_EIGHT: Regions = { Execute: [1, 1, 8, 8], Visualizer: [10, 1, 3, 3], Running: [10, 4, 3, 5] };
 /** Programmer with 5 rows in the layout Programmer, the other views as they are. */
 const PROGRAMMER_FIVE: Regions = { ...REGIONS.Programmer, Programmer: [1, 1, 10, 5] };
 
-const MASTERS_FEWER: UndoRow = { press: { size: "Masters", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: MASTERS_TWO, why: "Masters has 1 row less." };
+const VISUALIZER_FEWER: UndoRow = { press: { size: "Visualizer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: VISUALIZER_TWO, why: "Visualizer has 1 row less." };
 const EXECUTE_FEWER: UndoRow = { press: { size: "Execute", step: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: EXECUTE_EIGHT, why: "Execute has 1 column less." };
 const PROGRAMMER_FEWER: UndoRow = { press: { size: "Programmer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: PROGRAMMER_FIVE, why: "Programmer has 1 row less." };
 const MORE_COLUMNS: UndoRow = { press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: FIRST_REGIONS, why: "A new column at the right is free." };
@@ -3217,19 +3231,19 @@ const FEWER_COLUMNS: UndoRow = { press: { grid: "Fewer", axis: "columns" }, grid
 
 /** From Show with Arrange on: each kind of step of Arrange, 10 changes, with a refusal and a press that changes nothing between them. The rules are the functions of `ui/src/layouts.ts`. */
 const UNDO_ROWS: UndoRow[] = [
-  MASTERS_FEWER,
-  { press: { size: "Masters", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: SHOW_STRIP, why: "Masters has 1 row." },
-  { press: { put: "Masters", inRegionOf: "Masters" }, nothing: true, why: "The button of the selected view in View in this region changes nothing." },
-  { press: { move: "Masters", to: [11, 3] }, refusal: PAST_EDGE, why: "Masters has 3 columns. From column 11 it goes past the right edge of the desk." },
+  VISUALIZER_FEWER,
+  { press: { size: "Visualizer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: SHOW_STRIP, why: "Visualizer has 1 row." },
+  { press: { put: "Visualizer", inRegionOf: "Visualizer" }, nothing: true, why: "The button of the selected view in View in this region changes nothing." },
+  { press: { move: "Visualizer", to: [11, 3] }, refusal: PAST_EDGE, why: "Visualizer has 3 columns. From column 11 it goes past the right edge of the desk." },
   { press: { size: "Execute", step: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: SHOW_NARROW, why: "Execute has 1 column less. Column 9 is free." },
   { press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: SHOW_NARROW, why: "A new column at the right is free." },
   { press: { grid: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: SHOW_NARROW, why: "The new column goes." },
-  { press: { hide: "Masters" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Masters out." },
-  { press: { show: "Masters", at: [10, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows." },
-  { press: { put: "Running", inRegionOf: "Masters" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Masters and Running change places." },
-  { press: { move: "Running", to: [9, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "Running moves 1 column to the left, into the free column 9." },
-  { press: { grid: "More", axis: "rows" }, grid: g(12, 9), regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "A new row at the bottom is free." },
-  { press: { move: "Masters", to: [12, 1] }, refusal: PAST_EDGE, why: "Masters has 3 columns. From column 12 it goes past the right edge of the desk." },
+  { press: { hide: "Visualizer" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Visualizer out." },
+  { press: { show: "Visualizer", at: [10, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Visualizer: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows." },
+  { press: { put: "Running", inRegionOf: "Visualizer" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Visualizer: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Visualizer and Running change places." },
+  { press: { move: "Running", to: [9, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Visualizer: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "Running moves 1 column to the left, into the free column 9." },
+  { press: { grid: "More", axis: "rows" }, grid: g(12, 9), regions: { Execute: [1, 1, 8, 8], Visualizer: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "A new row at the bottom is free." },
+  { press: { move: "Visualizer", to: [12, 1] }, refusal: PAST_EDGE, why: "Visualizer has 3 columns. From column 12 it goes past the right edge of the desk." },
 ];
 
 /** 16 steps of the grid that go up to 16 columns and 12 rows and back: 4 more columns, 4 more rows, 4 fewer rows, 4 fewer columns. Each grid of the 16 is different from the grid before it, and no view is in a last column or row that goes. */
@@ -3455,7 +3469,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await recall("Show", "a press on Show with no change in Programmer");
 
     // A press on another layout button removes the change of Show that is not stored. Undo gives it back: Show is the lit layout button again, with its change and its mark.
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await recall("Programmer", "a press on Programmer removes the change of Show");
     await undo("Undo gives back the change of Show that a press on Programmer removed");
     await undo("Undo takes back the change of Show");
@@ -3469,7 +3483,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await undo("Undo takes back the change of Show, Arrange off");
 
     // The changes of 2 layouts: Show, then Programmer. Undo goes back through both, and the layout that shows changes with it.
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await recall("Programmer", "a press on Programmer removes the change of Show, before a change of Programmer");
     await apply(PROGRAMMER_FEWER);
     await undo("Undo takes back the change of Programmer: Programmer has its regions");
@@ -3505,7 +3519,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await expectDesk("Show with no change after the steps that were given back");
 
     // Reset layout gives Show its default regions and keeps the changes in Undo.
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await apply(UNDO_ROWS[1]);
     await resetOf(page).click();
     now = kept.Show;
@@ -3514,7 +3528,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await undo("Undo after Reset layout takes back the first change");
 
     // Lock: the desk refuses Undo with the text of Lock, takes no change back, and keeps the change for later. With Lock off, Undo takes it back.
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await toggle(lockOf(page), true);
     await undoOf(page).click();
     await expectRefusal(page, LAYOUT_LOCKED, "Undo while Lock is on");
@@ -3535,7 +3549,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     // The same with a change of Show before it: Show has a change, a press on Programmer removes it, then the operator adds, changes and removes a layout.
     // Undo gives back the change of Show and takes it back. It does not show the removed layout, and the number that "+" gives next starts with no change.
     await arrange(true);
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await recall("Programmer", "a press on Programmer removes the change of Show, before the new layout");
     const second = await add("a new layout from Programmer, after the change of Show");
     expect(second, "the number of the removed layout is free").toBe(first);
@@ -3550,7 +3564,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
 
     // Rename gives the changes of a layout its new name: Undo then shows the layout as it was before its change, with the new name.
     const GIG = "Gig";
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await renameOf(page).fill(GIG);
     await renameOf(page).press("Enter");
     own.splice(own.indexOf(third), 1, GIG);
@@ -3563,7 +3577,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
 
     // The page opens again: Show shows as the show file holds it, and the engine still has the 2 changes. Undo shows the layout after the first change, and then the layout before it.
     await recall("Show", "a press on Show with no change, before the page opens again");
-    await apply(MASTERS_FEWER);
+    await apply(VISUALIZER_FEWER);
     await apply(UNDO_ROWS[1]);
     await page.goto(address);
     await expect(page.getByTestId("status")).toHaveText("connected");
@@ -3932,7 +3946,9 @@ for (const row of READ_ROWS) {
 
       // The fault is in the page. The press on the layout button reads the layout that shows.
       if (row.window) await page.setViewportSize(row.window);
-      await showLayout(page, row.layout);
+      // The faults of Show are in Masters.
+      if (row.layout === "Show") await showMasters(page);
+      else await showLayout(page, row.layout);
       await row.fault?.(page);
       for (const press of row.presses) {
         const shown = press === "showLayout" ? showLayout(page, row.target) : useLayout(page, row.target);
@@ -3961,7 +3977,7 @@ for (const row of READ_ROWS) {
 test("the check that no control moves passes when a text lies over the controls of Masters, and fails when the text pushes them away and when Release all goes", { tag: ["@UI-PARTS"] }, async ({ page, engine: ENGINE }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  await showLayout(page, "Show");
+  await showMasters(page);
   const master = VIEWS.Masters(page).locator("> *").first();
   /** Puts a text before the first part of Masters. */
   const addBefore = (css: Record<string, string>) => () =>
@@ -4238,6 +4254,17 @@ const PARTS_ROWS: PartsRow[] = [
     },
   },
   {
+    view: "Visualizer",
+    layouts: ["Show"],
+    shows: (view) => [view.getByRole("img", { name: "Mover", exact: true })],
+    why: "each fixture shows, also in a low region, and the head has the frames per second and the frame time",
+    async work({ view, engine, strip, where }) {
+      if (strip) return;
+      await expect(view.getByRole("img")).toHaveCount((await query(engine)).patch.length);
+      await expect(view.locator(".k-view-head").getByText(DRAWING), `the reading in the head: ${where}`).toBeInViewport({ ratio: 1 });
+    },
+  },
+  {
     view: "Masters",
     layouts: ["Show"],
     shows: (view) => [buttonIn(view, "Add group master")],
@@ -4272,7 +4299,7 @@ const PARTS_ROWS: PartsRow[] = [
       await expect(fader).toHaveCount(0);
 
       // With 6 group masters in the layout Show no fader lies over the next one: a drag at the right side of a fader lowers its group only.
-      await showLayout(page, "Show");
+      await showMasters(page);
       await addGroups(engine, GROUPS, GROUPS.map(({ name }) => name));
       const faders = view.getByRole("slider");
       await expect(faders).toHaveCount(GROUPS.length);
@@ -4791,7 +4818,7 @@ for (const { view: name, canvas, tag, beside, under = "Execute", layouts, shows,
     // The page loads again, so the Programmer does not show the line of the new cue stack.
     await open();
     for (const layout of layouts) {
-      await showLayout(page, layout);
+      await (name === "Masters" ? showMasters(page) : showLayout(page, layout));
       for (const control of shows(view)) await expect(control, `a control of ${name} shows with no scroll in the layout ${layout}`).toBeInViewport({ ratio: 1 });
     }
 

@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { look: number, cue: number, at: number, } } | "Load" | { "Engine": { 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { look: number, cue: number, at: number, } } | "Bodies" | "Lights" | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -17,7 +17,11 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
+/**
+ * The mean time of one draw, in ns.
+ */
+frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -1530,7 +1534,7 @@ white: Array<number>,
 /**
  * The frames that the script did not draw, because it was too slow.
  */
-missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -1552,7 +1556,11 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, } } | { "Engine": { 
+refused: number, }, 
+/**
+ * How the window draws the Visualizer.
+ */
+visualizer: { two_d: { frames_per_second: number, frame_time: { secs: number, nanos: number }, } | null, three_d: { frames_per_second: number, frame_time: { secs: number, nanos: number }, } | null, }, } } | { "Engine": { 
 /**
  * The engine time at the question, in ms since the engine started.
  */
@@ -1861,11 +1869,11 @@ export type StackTiming = "Chase" | "Cue";
 
 export type LookTiming = { look: number, timing: StackTiming, };
 
-export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline" | "Engine";
+export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list" | "Attribute" | "Fixture selection" | "Phases" | "Timeline" | "Engine" | "Visualizer";
 
 export type LayoutViews = Array<View>;
 
-export type StoredLayout = { name: string, columns: number, rows: number, regions: Array<{ view: View, at: [number, number, number, number] }>, };
+export type StoredLayout = { name: string, columns: number, rows: number, regions: Array<{ view: View, at: [number, number, number, number], draws?: "2D" | "3D" }>, };
 
 export type Mapping = { 
 /**
@@ -2292,7 +2300,73 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 84;
+export type Body = { fixture: number, form: Form, 
+/**
+ * How many heads give light.
+ */
+heads: number, 
+/**
+ * The columns of a fixture whose heads are the pixels of a grid, row by row.
+ */
+columns: number | null, 
+/**
+ * What the file does not say, so the desk assumes it.
+ */
+estimates: Array<Estimate>, };
+
+export type Form = "Hazer" | "Panel" | "Mover" | "Bar" | "Lamp" | "Plain";
+
+export type Estimate = "Size" | "Beam" | "Travel" | "Flash";
+
+export type StageLight = { fixture: number, 
+/**
+ * Red, green and blue of each head, with its level.
+ */
+rgb: Array<number>, 
+/**
+ * The intensity of the brightest head, from 0 to 100. `None`: it gives no light.
+ */
+percent: number | null, 
+/**
+ * Where each head points and how its beam looks. A `Panel` has one for all its pixels.
+ */
+heads: Array<Aim>, 
+/**
+ * How much fog or haze comes out, from 0 to 255. `None`: it makes none.
+ */
+haze: number | null, };
+
+export type Aim = { 
+/**
+ * Degrees from the middle.
+ */
+pan: number, 
+/**
+ * Degrees from the middle.
+ */
+tilt: number, 
+/**
+ * Degrees from one side of the beam to the other.
+ */
+width: number, 
+/**
+ * The gobo in the beam. `None`: open.
+ */
+gobo: Gobo | null, 
+/**
+ * The turns of the gobo in 1000 seconds: more than 0 is clockwise.
+ */
+spin: number, 
+/**
+ * The beams that a prism makes. 0: no prism.
+ */
+facets: number, 
+/**
+ * The flashes in 1000 seconds. 0: it does not flash.
+ */
+flash: number, };
+
+export const API_VERSION = 85;
 
 export const LIMITS = {
   beat_offset: [-200,200],

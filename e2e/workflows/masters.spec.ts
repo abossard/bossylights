@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, useLayout } from "../layout";
+import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, showMasters, useLayout } from "../layout";
 import { afterEngine, afterFile, settled } from "../settled";
 
 const OUTPUT = 12;
@@ -103,7 +103,11 @@ async function playStack(page: Page, n: number, run: boolean) {
 type View = "Masters" | "Execute";
 
 /** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in `view` for the group master of Stage (A 37, A 138). */
-const faderOf = async (page: Page, name: string, view: View = "Masters") => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: view, exact: true })).getByRole("slider", { name, exact: true });
+const faderOf = async (page: Page, name: string, view: View = "Masters") => {
+  if (name === "Grand Master") return (await barControls(page)).getByRole("slider", { name, exact: true });
+  if (view === "Masters") await showMasters(page);
+  return page.getByRole("region", { name: view, exact: true }).getByRole("slider", { name, exact: true });
+};
 
 /** The name of the fader of the group master of `group` (A 37). */
 const masterOf = (group: string) => `Group master of ${group}`;
@@ -123,7 +127,7 @@ async function faderTo(page: Page, name: string, percent: number, view: View = "
 
 /** Masters: select `group` in the choice "Group" and press "Add group master". The new fader shows at 100% (A 37). */
 async function addGroupMaster(page: Page, group: string) {
-  await useLayout(page, "Show");
+  await showMasters(page);
   const playback = page.getByRole("region", { name: "Masters", exact: true });
   const choice = playback.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: group, exact: true });
   await choice.click();
@@ -251,7 +255,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
 
     // UI-BASE: the box of the value of a fader has one width, for "100" and for "0".
-    await useLayout(page, "Show");
+    await showMasters(page);
     const master = await faderOf(page, masterOf(STAGE));
     const value = master.locator("..").locator(".k-fader-value");
     const at100 = (await boxOf(value)).width;
@@ -301,7 +305,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectLow(page, []);
     expect(await barPlaces(page), "no control moves after the press").toEqual(places);
     await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
-    await useLayout(page, "Show");
+    await showMasters(page);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "100");
     await faderTo(page, masterOf(STAGE), 50);
 
@@ -332,7 +336,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     // Record: Cue stack 1 holds the full intensities and plays them. The output does not change.
     // Its button goes on the next free cell, column 2, row 1: the group master of Stage fills column 1, row 1.
     await record(page);
-    await useLayout(page, "Show");
+    await showMasters(page);
     await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "true");
     await expect(cellOf(page, 2, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
     await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
@@ -351,6 +355,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     // The show file keeps each group master and its level: Masters shows Stage and Front at 50%. The Grand Master is at 100%.
     await faderTo(page, "Grand Master", 100);
+    await showMasters(page);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
     await expect(await faderOf(page, masterOf(FRONT))).toHaveAttribute("aria-valuenow", "50");
 
@@ -422,7 +427,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectOutput(DARK, debugDark, { mover: 255, uv: 64, ball: 128 });
 
     // The group master keeps its level and its cell, and each place shows Truss: its fader in Masters and in Execute, and the button in the bar.
-    await useLayout(page, "Show");
+    await showMasters(page);
     await expect(mastersOf(FRONT)).toHaveCount(0);
     await expect(mastersOf(TRUSS)).toHaveCount(2);
     await expect(cellOf(page, 3, 1).getByRole("slider", { name: masterOf(TRUSS), exact: true })).toHaveAttribute("aria-valuenow", "50");
@@ -431,7 +436,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     // MASTER-REMOVE: remove the group master of Truss at 0%. The first press says that Truss goes back to 100%, and the output stays dark. At the second press the UV wash and the Ball get their light, and the group stays.
     const keeps = (output: Output) => () => afterEngine(() => levels(DARK)).toEqual(levelsOf(output));
-    await useLayout(page, "Show");
+    await showMasters(page);
     const masters = page.getByRole("region", { name: "Masters", exact: true });
     const choice = masters.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: TRUSS, exact: true });
     await choice.click();
@@ -462,7 +467,11 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     // The group master of Stage and its cell went too. The cues give the same light after a new start, and in a new engine that opens the show file.
     await playStack(page, 3, false);
+    await showMasters(page);
     await expect(mastersOf(STAGE)).toHaveCount(0);
+    // Undo takes back the last change of the show or of a layout: here the view Masters in Show.
+    await pressUndo(page);
+    await expect(masters).toBeHidden();
     await expectOutput(DARK, debugDark, { mover: 0, uv: 0, ball: 0 });
     await playStack(page, 3, true);
     await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
@@ -475,7 +484,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
     await useLayout(page, "Programmer");
     await expect(groups).toContainText([STAGE, TRUSS]);
-    await useLayout(page, "Show");
+    await showMasters(page);
     await expect(mastersOf(STAGE), "the fader in Masters and the fader in Execute").toHaveCount(2);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "100");
     await expectLow(page, []);
@@ -490,6 +499,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(groups).toHaveCount(1);
     await expect(groups).toContainText([TRUSS]);
     await playStack(page, 3, true);
+    await showMasters(page);
     await expect(mastersOf(STAGE)).toHaveCount(0);
     await expectOutput(LAST, debugLast, { mover: 255, uv: 128, ball: 255 });
     await playStack(page, 3, false);

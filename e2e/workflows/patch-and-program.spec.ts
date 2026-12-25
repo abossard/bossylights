@@ -1,15 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
-import type { Command } from "../../ui/src/engine-api.ts";
+import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { expect, GARAGE, test } from "../engine";
 import { createSocket } from "node:dgram";
-import { readFileSync, writeFileSync } from "node:fs";
-import { framePeriod, query, send, sent } from "../api";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { framePeriod, query, request, send, sent } from "../api";
 import { expectFade, expectValue, frameAfter, timeOf } from "../checks";
 import { latePictures, recordCommands, sentBy } from "../commands";
-import { execute as executeOf, inOptions, toggle as toggleStack } from "../cue-stacks";
+import { execute as executeOf, inOptions, stack as stackOf, toggle as toggleStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
-import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, programmerOf, setChannels, showAttribute, useLayout } from "../layout";
-import { afterEngine, afterRequests, settled } from "../settled";
+import { canvasOf3D, countDraws, drawnAs, drawsOf, pictureOf, redOf } from "../draws-3d";
+import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, programmerOf, setChannels, showAttribute, toolsOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterRequests, settled } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -305,11 +306,19 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
     await expectOutput({ "1/8": 18, "1/16": 255 }, "Red 100% on the Mover");
     const [full] = await looksOf(mover);
     expect(isRed(full), `the picture of the Mover is red: ${full}`).toBe(true);
+    // The engine decodes the light: the two heads of the Mover, each with its colour at its level. The window shows it and decodes no channel.
+    const lightOfMover = async () => {
+      const reply = await request(ENGINE, "Lights");
+      const light = typeof reply === "object" && "Lights" in reply ? reply.Lights.fixtures.find(({ fixture }) => fixture === 1) : undefined;
+      return { rgb: light?.rgb, percent: light?.percent };
+    };
+    expect(await lightOfMover()).toEqual({ rgb: [255, 0, 0, 255, 0, 0], percent: 100 });
     await showAttribute(page, "Intensity");
     await setFader("Intensity", 50, ...Array.from({ length: 5 }, () => "PageDown"));
     await expectOutput({ "1/6": 128, "1/14": 128 }, "the Mover at 50%");
     await expect(mover).toContainText("50%");
     const [half] = await looksOf(mover);
+    expect(await lightOfMover()).toEqual({ rgb: [128, 0, 0, 128, 0, 0], percent: 50 });
     expect(half[0], "the picture of the Mover at 50% is darker than at 100%").toBeLessThan(full[0]);
     expect(half[0], "the picture of the Mover at 50% is lighter than at rest").toBeGreaterThan(dark[0]);
 
@@ -329,6 +338,7 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
     await grandMaster.press("Home");
     await expectOutput({ "1/6": 0, "1/14": 0 }, "the Grand Master at 0");
     await expect(mover).toContainText(/(^|\D)0%/);
+    expect(await lightOfMover(), "the light has the Grand Master").toEqual({ rgb: [0, 0, 0, 0, 0, 0], percent: 0 });
     await expectHeldMark(mover, true, "with the Grand Master at 0");
     await expect(strobe).toHaveAttribute("aria-pressed", "true");
     expect((await looksOf(mover))[0][0], "the picture of the Mover is dark with the Grand Master at 0").toBeLessThan(half[0]);
@@ -498,6 +508,346 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
     expect(await redPixels(255, leftHalf), "red in the left half").toEqual([true, false, true, false]);
   } finally {
     udp.close();
+  }
+});
+
+// VISUALIZER-LIVE (owner, 2026-12-11 and 2026-12-21): the layout Show has the Visualizer. It shows each fixture of the rig at the light of the output, in rows by group.
+// The Mover holds red and is dark. The operator sets its intensity to full: 1/6 and 1/14 go from 0 to 255, and the Mover turns red in the Visualizer. The Grand Master makes it dark and red again while the Visualizer shows.
+// A fixture is in the row of the first group that has it, and a fixture with no group is in the last row. The view says which values are estimates, and its head has the frames per second and the frame time.
+test("set the red Mover to full: the output sends 255 at 1/6 and 1/14, and the Mover turns red in the Visualizer. Each of the 9 fixtures shows there with and without a group", { tag: ["@VIEW-2D"] }, async ({ page, reopen, network }, testInfo) => {
+  // The file of the Ball gives no travel of its pan and its tilt, so the engine takes an estimate.
+  const show = JSON.parse(readFileSync(GARAGE, "utf8"));
+  const ball = "Stairville / Beam Ball 100 Quad LED / 49-Channel";
+  show.modes[ball].mode.degrees = null;
+  const file = testInfo.outputPath("no-travel.bossylights");
+  writeFileSync(file, JSON.stringify(show));
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { fixtures, buttonIn, press, setFader, expectOutput } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const rig = (await query(ENGINE)).patch;
+  const named = (...names: string[]) => names.sort();
+  /** The rows from the top: the name of each one, and the names of its fixtures. */
+  const rows = () =>
+    view.locator("[data-fixture]").evaluateAll((pictures) => {
+      const rows: Array<[row: string, fixtures: string[]]> = [];
+      for (const picture of pictures) {
+        const name = picture.closest('[role="group"]')?.getAttribute("aria-label") ?? "";
+        if (rows.at(-1)?.[0] !== name) rows.push([name, []]);
+        rows.at(-1)![1].push(picture.getAttribute("data-fixture")!);
+      }
+      return rows.map(([name, fixtures]) => [name, fixtures.sort()]);
+    });
+  const isRed = ([red, green, blue]: number[]) => red > 2 * green && red > 2 * blue;
+  const moverIsRed = async () => isRed((await averagesOf(page, [view.getByRole("img", { name: "Mover", exact: true })]))[0]);
+
+  // The Mover holds red with its intensity at 0.
+  await press(buttonIn(fixtures, "Mover"));
+  await showAttribute(page, "Colour");
+  await setFader("Red", 100, "End");
+  await expectOutput({ "1/8": 18, "1/16": 255 }, "Red 100% on the Mover");
+  await useLayout(page, "Show");
+  await settled(page);
+  expect(rig).toHaveLength(9);
+  expect(await rows(), "with no group, each fixture is in one row").toEqual([["No group", named(...rig.map(({ name }) => name))]]);
+  expect(await moverIsRed(), "the Mover at 0% is dark in the Visualizer").toBe(false);
+
+  await useLayout(page, "Programmer");
+  await showAttribute(page, "Intensity");
+  await setFader("Intensity", 100, "End");
+  await expectOutput({ "1/6": 255, "1/14": 255 }, "the Mover at full");
+  await useLayout(page, "Show");
+  await settled(page);
+  expect(await moverIsRed(), "the Mover at 100% is red in the Visualizer").toBe(true);
+  const master = (await barControls(page)).getByRole("slider", { name: "Grand Master", exact: true });
+  for (const [key, level] of [["Home", 0], ["End", 255]] as const) {
+    await master.press(key);
+    await expectOutput({ "1/6": level, "1/14": level }, `the Grand Master at ${level}`);
+    expect(await moverIsRed(), `the Mover in the Visualizer with the Grand Master at ${level}`).toBe(level > 0);
+  }
+
+  // The Mover is in 3 groups and shows in the first one. The group Mover only has no other fixture, so it has no row.
+  const idOf = (name: string) => rig.find((each) => each.name === name)!.fixture;
+  for (const [group, ...names] of [["Heads", "Mover", "Ball"], ["Mover only", "Mover"], ["Zone", "Mover", "Strobe"]]) {
+    expect(await send(ENGINE, { SetGroup: { name: group, members: names.map((name) => ({ Fixture: { fixture: idOf(name) } })) } })).toBe("Accepted");
+  }
+  await expectOutput({}, "the 3 groups");
+  const inGroups = ["Ball", "Mover", "Strobe"];
+  expect(await rows(), "each fixture is in the row of its first group").toEqual([
+    ["Heads", ["Ball", "Mover"]], ["Zone", ["Strobe"]], ["No group", named(...rig.map(({ name }) => name).filter((name) => !inGroups.includes(name)))],
+  ]);
+  expect(await moverIsRed(), "the Mover is red in the row Heads").toBe(true);
+
+  // The estimates by name, and the reading in the head.
+  await expect(view).toContainText("Estimates: size and beam of each fixture.");
+  await expect(view).toContainText("Travel: Ball.");
+  await expect(view.locator(".k-view-head").getByText(DRAWING)).toBeVisible();
+});
+
+/** A pixel panel of 4 pixels, with its strobe at its channel 13. */
+const PANEL = { maker: "Stairville", model: "CLB4 RGB Compact LED Bar 4", mode: "14 Channel" };
+const PANEL_ADDRESS = 100;
+
+// VISUALIZER-LIVE (owner, 2026-12-11 and 2026-12-21): the layout Stage shows the rig in 3D over Execute. The operator records a cue stack with the red Mover, and presses it in Stage: 1/6, 1/8, 1/14 and 1/16 change, and the 3D picture gets red.
+// A second press stops it: the output and the picture go back. A Ball and a line of the LED Matrix have their light there too. A panel with a strobe flashes there. A drag turns the picture and the wheel makes it larger, and no channel changes.
+// The desk loads the 3D part only when a view draws in 3D, and it draws nothing in 3D while the view does not show or draws in 2D.
+// With Arrange the operator selects 2D for the Visualizer, takes it back with Undo, selects it again and stores the layout. A new engine opens the show: Stage is in 2D, and the cue stack gives the same DMX values.
+// A computer that cannot draw in 3D says so, and the desk works on.
+test("press the cue stack of the red Mover in Stage: the output changes and the 3D picture gets red. Select 2D and store the layout: no channel changes, and Stage is in 2D after a restart", { tag: ["@VIEW-3D"] }, async ({ page, reopen, network }, testInfo) => {
+  const file = testInfo.outputPath("in-3d.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  await countDraws(page);
+  let parts: string[] = [];
+  page.on("request", (request) => void (/three/i.test(request.url()) && parts.push(request.url())));
+  const { programmer, fixtures, buttonIn, press, setFader, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  const release = (await barControls(page)).getByRole("button", { name: "Release", exact: true });
+  const isDark = (picture: Parameters<typeof redOf>[0]) => redOf(picture) === 0;
+  const isRed = (picture: Parameters<typeof redOf>[0]) => redOf(picture) > 0;
+  /** Selects only `fixture` in the Programmer and makes it red at full. */
+  const makeRed = async (fixture: string) => {
+    const selected = fixtures.getByRole("button", { pressed: true });
+    while ((await selected.count()) > 0) {
+      await selected.first().click();
+      await settled(page);
+    }
+    await press(buttonIn(fixtures, fixture));
+    await showAttribute(page, "Colour");
+    await setFader("Red", 100, "End");
+    await showAttribute(page, "Intensity");
+    await setFader("Intensity", 100, "End");
+  };
+
+  // The operator records the red Mover as a cue stack and stops it. Record takes the values out of the programmer.
+  const rest = await lit();
+  await makeRed("Mover");
+  const red = changes(rest, await lit());
+  expect(red, "the Mover is red at full").toEqual({ "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 });
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await settled(page);
+  const [added] = (await query(ENGINE)).looks.slice(-1);
+  await useLayout(page, "Show");
+  const stack = () => stackOf(page, added.look);
+  await expect(stack()).toHaveAttribute("aria-pressed", "true");
+  await stack().click();
+  const back = Object.fromEntries(Object.keys(red).map((channel) => [channel, 0]));
+  await expectOutput({}, "the Mover at rest");
+  expect(parts, "no view draws in 3D, so the desk did not load the 3D part").toEqual([]);
+  expect((await drawsOf(page)).calls).toBe(0);
+
+  // Stage: the Visualizer in 3D over Execute. The dark rig shows.
+  await useLayout(page, "Stage");
+  await expect(view).toBeVisible();
+  await expect(canvas).toBeVisible();
+  const dark = await drawnAs(canvas, "the dark rig", (picture) => isDark(picture) && new Set(picture.map(String)).size > 1);
+  expect(parts, "the desk loaded the 3D part").not.toEqual([]);
+  await expect(view).toContainText("Estimates: size and beam of each fixture.");
+  await expect(view.locator(".k-view-head").getByText(DRAWING)).toBeVisible();
+
+  // The press on the cue stack: the output and the picture. The next press takes both back.
+  await stack().click();
+  await expectOutput(red, "the cue stack of the red Mover");
+  await drawnAs(canvas, "the red Mover", isRed);
+  await stack().click();
+  await expectOutput(back, "the cue stack stopped");
+  expect(await drawnAs(canvas, "the Mover dark again", isDark)).toHaveLength(dark.length);
+
+  // A drag turns the picture, and the wheel makes it larger. The output stays.
+  const different = (before: typeof dark) => (picture: typeof dark) => String(picture) !== String(before);
+  const { x, y, width, height } = await boxOf(canvas);
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  // The pointer moves in each of the 30 parts of 300 ms of page time. The window draws at most each 33 ms, so in 10 frames at most.
+  const { frames } = await drawsOf(page);
+  for (let step = 1; step <= 30; step += 1) {
+    await page.mouse.move(x + width / 2 - (step * width) / 120, y + height / 2);
+    await page.clock.runFor(10);
+  }
+  const turns = (await drawsOf(page)).frames - frames;
+  expect(turns, "the picture follows the drag").toBeGreaterThan(1);
+  expect(turns, "at most 30 frames in 1 second").toBeLessThanOrEqual(10);
+  await page.mouse.up();
+  const turned = await drawnAs(canvas, "turned with a drag", different(dark));
+  await page.mouse.wheel(0, -300);
+  await drawnAs(canvas, "larger with the wheel", different(turned));
+  await expectOutput({}, "a drag and the wheel on the 3D picture");
+
+  // The forms that are no Mover: the Ball and a pixel line. The window draws nothing in 3D while the Programmer shows.
+  for (const fixture of ["Ball", "LED Matrix line 1"]) {
+    await useLayout(page, "Programmer");
+    const drawn = await drawsOf(page);
+    const before = await lit();
+    await makeRed(fixture);
+    expect(changes(before, await lit()), `${fixture} is at the output`).not.toEqual({});
+    await page.clock.runFor(1000);
+    expect(await drawsOf(page), "the Visualizer does not show, so it does not draw").toEqual(drawn);
+    await useLayout(page, "Stage");
+    await drawnAs(canvas, `${fixture} in red`, isRed);
+    await release.click();
+    await drawnAs(canvas, `${fixture} dark again`, isDark);
+  }
+  // A pixel panel with a strobe flashes: with the strobe slow, the red pixels go on and off while no value changes.
+  expect(await send(ENGINE, { Patch: { name: "Panel", ...PANEL, at: { universe: 1, address: PANEL_ADDRESS } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  await useLayout(page, "Programmer");
+  await makeRed("Panel");
+  await useLayout(page, "Stage");
+  // The wheel goes back, so that the picture has the end of the row with the Panel.
+  await canvas.hover();
+  await page.mouse.wheel(0, 300);
+  await drawnAs(canvas, "the Panel in red", isRed);
+  await useLayout(page, "Programmer");
+  await showAttribute(page, "Beam");
+  await setFader("Strobe", 10, "PageUp");
+  const strobe = await lit();
+  expect(strobe[`1/${PANEL_ADDRESS + 12}`], "the strobe of the Panel is at the output").toBeGreaterThan(0);
+  await useLayout(page, "Stage");
+  await settled(page);
+  const flashes: boolean[] = [];
+  for (let step = 0; step < 12; step += 1) {
+    await page.clock.runFor(50);
+    flashes.push(isRed(await pictureOf(canvas)));
+  }
+  expect(new Set(flashes), "the Panel is on and off in the 3D picture").toEqual(new Set([true, false]));
+  expect(changes(strobe, await lit()), "no value changed while it flashed").toEqual({});
+  await release.click();
+  await drawnAs(canvas, "the Panel dark again", isDark);
+  await afterEngine(async () => changes(rest, await lit()), { message: "each fixture at rest again" }).toEqual({});
+
+  // The choice 2D or 3D is in the Layout options of the Visualizer only. Undo takes it back. No choice changes a channel.
+  const options = page.getByTestId("options-edge");
+  const choice = (name: "2D" | "3D") => options.getByRole("button", { name, exact: true });
+  const expectChoice = async (draws: "2D" | "3D") => {
+    for (const name of ["2D", "3D"] as const) await expect(choice(name)).toHaveAttribute("aria-pressed", String(name === draws));
+    await expect(canvas).toHaveCount(draws === "3D" ? 1 : 0);
+    await expect(view.locator('[data-fixture="Mover"]')).toHaveCount(draws === "3D" ? 0 : 1);
+  };
+  const cover = (name: string) => page.getByRole("button", { name: `Arrange: ${name}`, exact: true });
+  const tool = (name: string) => toolsOf(page).getByRole("button", { name, exact: true });
+  const beforeChoice = await lit();
+  await arranging(page, async () => {
+    await cover("Execute").click();
+    for (const name of ["2D", "3D"] as const) await expect(choice(name), "Execute has no choice").toHaveCount(0);
+    await cover("Visualizer").click();
+    await expectChoice("3D");
+    await checkLayout(page);
+    await choice("2D").click();
+    await expectChoice("2D");
+    await tool("Undo").click();
+    await expect(canvas).toHaveCount(1);
+    if ((await choice("2D").count()) === 0) await cover("Visualizer").click();
+    await expectChoice("3D");
+    await choice("2D").click();
+    await expectChoice("2D");
+    await tool("Store layout").click();
+    await expect(toolsOf(page).getByText("Stored the layout Stage.", { exact: true })).toBeVisible();
+  });
+  await afterEngine(lit, { message: "the choice 2D changes no channel" }).toEqual(beforeChoice);
+
+  // In 2D the light changes and nothing draws in 3D.
+  const drawn = await drawsOf(page);
+  await stack().click();
+  await afterEngine(async () => changes(beforeChoice, await lit()), { message: "the cue stack in 2D" }).toEqual(red);
+  await page.clock.runFor(1000);
+  expect(await drawsOf(page), "2D draws nothing in 3D").toEqual(drawn);
+  await stack().click();
+  await afterEngine(lit, { message: "the cue stack stopped in 2D" }).toEqual(beforeChoice);
+
+  // A new engine opens the show file. This page cannot draw in 3D: a computer with no WebGL.
+  const copy = testInfo.outputPath("again.bossylights");
+  await afterFile(file, () => (JSON.parse(readFileSync(file, "utf8")).layouts as StoredLayout[]).filter(({ name }) => name === "Stage").map(({ regions }) => regions.find((region) => region.view === "Visualizer"))).toEqual([{ view: "Visualizer", at: [1, 1, 9, 4] }]);
+  copyFileSync(file, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.addInitScript(() => {
+    const context = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind.startsWith("webgl") ? null : context.call(this, kind, ...rest);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  parts = [];
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await useLayout(page, "Stage");
+  const litAgain = async () => litOf((await sent(AGAIN, OUTPUT)).bytes);
+  const mover = view.locator('[data-fixture="Mover"]');
+  const moverIsRed = async () => {
+    const [[r, g, b]] = await averagesOf(page, [mover]);
+    return r > 2 * g && r > 2 * b;
+  };
+  await expect(mover, "Stage is in 2D after the restart").toHaveCount(1);
+  await expect(canvas).toHaveCount(0);
+  await afterEngine(litAgain, { message: "the stored choice changes no channel after the restart" }).toEqual(beforeChoice);
+  await stack().click();
+  await afterEngine(async () => changes(beforeChoice, await litAgain()), { message: "the cue stack after the restart" }).toEqual(red);
+  expect(await moverIsRed(), "the Mover is red in 2D").toBe(true);
+  expect(parts, "with 2D in Stage the desk does not load the 3D part").toEqual([]);
+
+  const says = view.getByText("3D does not work on this computer. Select 2D.", { exact: true });
+  await expect(says).toHaveCount(0);
+  await arranging(page, async () => {
+    await cover("Visualizer").click();
+    await choice("3D").click();
+    await expect(says).toBeVisible();
+  });
+  await stack().click();
+  await afterEngine(litAgain, { message: "the desk works on with no 3D" }).toEqual(beforeChoice);
+  await arranging(page, async () => {
+    await cover("Visualizer").click();
+    await choice("2D").click();
+    await expect(says).toHaveCount(0);
+    await expect(mover).toHaveCount(1);
+  });
+});
+
+/** The window at `engine` opens while the engine still reads the fixture library: until the returned function runs, each picture says so and the list of failures is empty, as the engine answers then. */
+async function readsLibrary(page: Page, engine: string) {
+  let reads = true;
+  let toDesk: ((text: string) => void) | undefined;
+  await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
+    toDesk = (text) => desk.send(text);
+    desk.connectToServer().onMessage((message) => {
+      const reply: unknown = JSON.parse(String(message));
+      if (!reads || typeof reply !== "object" || reply === null) return desk.send(message);
+      const seen = reply as { Picture?: { library: unknown }; Changed?: { library: unknown }; Failures?: { failures: unknown[] } };
+      for (const picture of [seen.Picture, seen.Changed]) if (picture) picture.library = "Reading";
+      if (seen.Failures) seen.Failures.failures = [];
+      desk.send(JSON.stringify(seen));
+    });
+  });
+  return async () => {
+    reads = false;
+    toDesk?.(JSON.stringify({ Picture: await query(engine) }));
+  };
+}
+
+// VISUALIZER-LIVE: Patch lists the files of the fixture library that the desk cannot read, and the modes, each with its reason, because no such fixture can be in the patch and in the Visualizer. The window opens while the engine still reads the library, and the list comes when it is read. It is not there when the desk reads all files.
+test("Patch lists the files and the modes that are not in the library, each with its reason, and no list when the desk reads all of them", { tag: ["@VIEW-3D"] }, async ({ page, openShow }, testInfo) => {
+  const library = testInfo.outputPath("library");
+  const allGood = testInfo.outputPath("all-good");
+  for (const folder of [library, allGood]) mkdirSync(folder);
+  const good = readFileSync("crates/fixture-library/tests/definitions/Generic-Generic-RGB.qxf", "utf8");
+  const noSuchChannel = '<Mode Name="Broken"><Channel Number="0">Red</Channel><Head><Channel>1</Channel></Head></Mode>';
+  writeFileSync(`${allGood}/good.qxf`, good);
+  writeFileSync(`${library}/cut-off.qxf`, "<FixtureDefinition>");
+  writeFileSync(`${library}/mixed.qxf`, good.replace("</FixtureDefinition>", `${noSuchChannel}</FixtureDefinition>`));
+  const faults = page.getByRole("region", { name: "Patch", exact: true }).getByRole("list", { name: "Not in the library", exact: true });
+  for (const { fixtures, files } of [{ fixtures: library, files: [/cut-off\.qxf.*[a-z]{3}/, /mixed\.qxf.*Broken.*[a-z]{3}/] }, { fixtures: allGood, files: [] }]) {
+    const engine = await openShow(GARAGE, { fixtures });
+    const read = await readsLibrary(page, engine);
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await useLayout(page, "Patch");
+    await settled(page);
+    await expect(faults, "the engine still reads the library").toHaveCount(0);
+    await read();
+    await expect(faults).toHaveCount(files.length > 0 ? 1 : 0);
+    if (files.length === 0) continue;
+    await expect(faults.getByRole("listitem")).toHaveText(files);
+    // The reason is a sentence for the operator, and not the data of the engine.
+    for (const text of await faults.getByRole("listitem").allInnerTexts()) expect(text).not.toMatch(/[{}"_]|HeadPastEnd|NotXml|ModeRefused/);
+    await checkLayout(page);
   }
 });
 

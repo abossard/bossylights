@@ -52,8 +52,16 @@ export interface Engine {
   /** Where the next fixture of `channels` channels goes after `quantity` of them from `after` on. */
   nextPlace: (after: ChannelNumbers, channels: number, quantity: number) => Promise<Reply | undefined>;
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
+  /** The files and the modes of the fixture library that the engine cannot read. */
+  failures: () => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
   fxScripts: () => Promise<Reply | undefined>;
+  /** The body of each fixture, which changes only with the patch. */
+  bodies: () => Promise<Reply | undefined>;
+  /** The light of each fixture in the newest frame. Ask only for a view that shows light (`createLights`). */
+  lights: () => Promise<Reply | undefined>;
+  /** How this window drew the Visualizer in the last second, for the load. `null`: it does not show. */
+  visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
   /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
   fxPicture: (fx: { look: number; cue: number; at: number }) => Promise<Reply | undefined>;
   /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
@@ -112,6 +120,15 @@ const DREW_NS = 1e9;
 /** The engine's API. `?engine=ws://host:port/api` picks another engine; the desktop shell names its own. */
 export function engineAddress(): Address {
   return pickEngine(location.search, (window as { __BOSSYLIGHTS_ENGINE__?: string }).__BOSSYLIGHTS_ENGINE__);
+}
+
+/** Whether the operator can see the page. */
+export function createForeground(): Accessor<boolean> {
+  const [foreground, setForeground] = createSignal(!document.hidden);
+  const changed = () => setForeground(!document.hidden);
+  document.addEventListener("visibilitychange", changed);
+  onCleanup(() => document.removeEventListener("visibilitychange", changed));
+  return foreground;
 }
 
 /** Connects to the engine, subscribes to its state and keeps reconnecting until closed. */
@@ -230,10 +247,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     return (visible: Accessor<boolean>, question?: Accessor<unknown>): Accessor<T | undefined> => {
       const [answer, setAnswer] = createSignal<T>();
       const show = (next: T | undefined) => void setAnswer(() => next);
-      const [foreground, setForeground] = createSignal(!document.hidden);
-      const changed = () => setForeground(!document.hidden);
-      document.addEventListener("visibilitychange", changed);
-      onCleanup(() => document.removeEventListener("visibilitychange", changed));
+      const foreground = createForeground();
       const watching = createMemo(() => ready() && foreground() && visible());
       createEffect(() => {
         if (!watching()) return;
@@ -300,8 +314,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     controls: (fixture) => answered({ Controls: { fixture } }),
     nextPlace: (after, channels, quantity) => answered({ NextPlace: { after, channels, quantity } }),
     why: (channel) => answered({ Why: { channel } }),
+    failures: () => answered("Failures"),
     fxScripts: () => answered("FxScripts"),
     fxPicture: (fx) => answered({ FxPicture: fx }),
+    bodies: () => answered("Bodies"),
+    lights: () => answered("Lights"),
+    visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answered({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),

@@ -285,7 +285,7 @@ export const test = base.extend<
     environment: Record<string, string> | undefined;
     ownFxScripts: string | undefined;
     engine: string;
-    openShow: (show: string) => Promise<string>;
+    openShow: (show: string, options?: { fixtures?: string }) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
@@ -402,11 +402,11 @@ export const test = base.extend<
   },
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
   engine: async ({ own }, use) => use(own.address),
-  /** Opens a show file in a new engine, as the desk opens it at its start, and gives the address of that engine. Each of these engines stops at the end of the test. */
+  /** Opens a show file in a new engine, as the desk opens it at its start, and gives the address of that engine. The engine reads the fixture library from the folder `fixtures`. Each of these engines stops at the end of the test. */
   openShow: async ({ program, adapters, network, clockMode, songData, ownFxScripts }, use) => {
     const engines: Array<Awaited<ReturnType<typeof start>>> = [];
-    await use(async (show) => {
-      const engine = await start(program, show, adapters, network, clockMode, undefined, { songData, ownFxScripts });
+    await use(async (show, options) => {
+      const engine = await start(program, show, adapters, network, clockMode, undefined, { songData, ownFxScripts, ...options });
       engines.push(engine);
       return engine.address;
     });

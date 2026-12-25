@@ -3,10 +3,10 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
 import { copyFileSync } from "node:fs";
-import type { Command } from "../../ui/src/engine-api.ts";
+import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
-import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
+import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
 
@@ -252,7 +252,7 @@ type Changed = Record<string, unknown>;
 const outputsIn = (changed: Changed, part: "state" | "project") => (changed[part] as { outputs: unknown[] }).outputs;
 
 /** The views of the desk. A fault shows in the region of the view that reads the bad part. */
-const VIEWS = ["Masters", "Execute", "Running", "Outputs", "Show file", "Patch", "Why", "Programmer", "Attribute", "Fixture selection"];
+const VIEWS = ["Masters", "Execute", "Running", "Outputs", "Show file", "Patch", "Why", "Programmer", "Attribute", "Fixture selection", "Visualizer"];
 
 const outputsOf = (page: Page) => page.getByRole("region", { name: "Outputs", exact: true });
 const showFileOf = (page: Page) => page.getByRole("region", { name: "Show file", exact: true });
@@ -319,13 +319,13 @@ async function through(page: Page, engine: string) {
 }
 
 /**
- * In each layout, each view that shows has one fault when it is in `readers`, and none when it is not. The bar is a place of its own, "Bar": it shows in each layout.
+ * In each layout, and in Show with Masters, each view that shows has one fault when it is in `readers`, and none when it is not. The bar is a place of its own, "Bar": it shows in each layout.
  * The page has no fault outside these places. Then the layout Show shows again.
  * The reads do not wait: the test waits for the bad reply first.
  */
 async function expectFaultsIn(page: Page, readers: string[], why: string) {
-  for (const layout of LAYOUTS) {
-    await useLayout(page, layout);
+  for (const layout of [...LAYOUTS, "Show with Masters"] as const) {
+    await (layout === "Show with Masters" ? showMasters(page) : useLayout(page, layout));
     const faults: Record<string, number> = { Bar: await barOf(page).getByRole("alert").count() };
     for (const view of VIEWS) {
       const region = page.getByRole("region", { name: view, exact: true });
@@ -365,7 +365,7 @@ type Spoil = { changed: (changed: Changed) => void } | { picture: Record<string,
  */
 const OUTPUT_PARTS: Array<{ part: string; bad: string; readers: string[]; spoil: Spoil }> = [
   { part: "show", bad: "a text that is no state", readers: ["Show file"], spoil: { changed: (changed) => void (changed.show = "Broken") } },
-  { part: "frame", bad: "a byte of 300", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.frame = [[0, 300]]) } },
+  { part: "frame", bad: "a byte of 300", readers: ["Outputs", "Visualizer"], spoil: { changed: (changed) => void (changed.frame = [[0, 300]]) } },
   { part: "channels", bad: "a value that is a text", readers: [], spoil: { changed: (changed) => void (changed.channels = [{ universe: 1, address: 1, value: "full" }]) } },
   { part: "universes", bad: "a universe that is a text", readers: [], spoil: { picture: { universes: ["bad"] } } },
   { part: "adapters", bad: "a text", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.adapters = "bad") } },
@@ -485,7 +485,7 @@ async function fadersOf(page: Page) {
 
 /** What the operator reads in the desk: Execute, Running and Masters in the layout Show, the Programmer, Patch and Why, and the layout buttons of the bar. The engine orders the groups, the palettes and the masters, so the lists of these are sorted. */
 async function readDesk(page: Page) {
-  await useLayout(page, "Show");
+  await showMasters(page);
   const masters = mastersOf(page);
   const show = {
     buttons: await executeOf(page).getByRole("grid").getByRole("button").evaluateAll((all) => all.map((button) => ({ name: (button as HTMLElement).innerText, pressed: button.getAttribute("aria-pressed") }))),
@@ -574,7 +574,7 @@ async function rig(page: Page) {
   await groupsOf(page).getByRole("button", { name: "Front", exact: true }).click();
   await expect(programmerOf(page).getByRole("grid", { name: "Front", exact: true })).toHaveCount(1);
 
-  await useLayout(page, "Show");
+  await showMasters(page);
   await mastersOf(page).getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: "Front", exact: true }).click();
   await mastersOf(page).getByRole("button", { name: "Add group master", exact: true }).click();
   await expect(mastersOf(page).getByRole("slider", { name: "Group master of Front", exact: true })).toHaveAttribute("aria-valuenow", "100");
@@ -627,7 +627,7 @@ const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...
  */
 const GOOD = {
   patch: {
-    readers: ["Patch", "Programmer", "Fixture selection", "Why"],
+    readers: ["Patch", "Programmer", "Fixture selection", "Why", "Visualizer"],
     quiet: null,
     uv: 0,
     press: async (page) => {
@@ -637,7 +637,7 @@ const GOOD = {
     after: (before) => ({ ...before, patch: { ...before.patch, exclusions: before.patch.exclusions.map((line) => (line.startsWith("Exclude from Blackout") ? "Exclude from Blackout true" : line)) } }),
   },
   groups: {
-    readers: ["Programmer", "Fixture selection", "Masters"],
+    readers: ["Programmer", "Fixture selection", "Masters", "Visualizer"],
     quiet: null,
     uv: 0,
     press: async (page) => {
@@ -651,7 +651,7 @@ const GOOD = {
     quiet: null,
     uv: 0,
     press: async (page) => {
-      await useLayout(page, "Show");
+      await showMasters(page);
       await mastersOf(page).getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: "Back", exact: true }).click();
       await mastersOf(page).getByRole("button", { name: "Add group master", exact: true }).click();
       await expect(mastersOf(page).getByRole("slider", { name: "Group master of Back", exact: true })).toHaveAttribute("aria-valuenow", "100");
@@ -943,7 +943,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
  * A view with no value gives an empty list. The reads do not wait. The desk shows the layout Show again.
  */
 async function reading(page: Page) {
-  await useLayout(page, "Show");
+  await showMasters(page);
   const execute = executeOf(page);
   const stack = buttonOf(page, "Cue stack 1");
   const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
@@ -1078,6 +1078,19 @@ const GARAGE_PATCH = [
   "9: LED Matrix line 4, Generic RGBW strip, 80 pixels, 5/1",
 ];
 
+/** The layout Show with each of its views and Masters. */
+const SHOW_WITH_MASTERS: StoredLayout = {
+  name: "Show",
+  columns: 12,
+  rows: 8,
+  regions: [
+    { view: "Execute", at: [1, 1, 9, 6] },
+    { view: "Visualizer", at: [1, 7, 9, 2] },
+    { view: "Masters", at: [10, 1, 3, 3] },
+    { view: "Running", at: [10, 4, 3, 5] },
+  ],
+};
+
 /**
  * For each part:
  * - `seed`: the commands that give the part a value that the view shows. Each other part has the value of a new show, or the value of the show of the test.
@@ -1089,7 +1102,8 @@ const GARAGE_PATCH = [
 const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof Reading; seen?: (device: string) => unknown; also?: Array<keyof Reading>; again?: Command[]; fadeOut?: number }> = {
   buttons: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
   pages: { seed: () => ["AddPage"], main: "pages", seen: () => ["Page 1", "Page 2"], again: LOOKS_AGAIN },
-  locked: { seed: () => [{ LockExecute: { on: true } }], main: "lock", seen: () => ["true"], again: [{ LockExecute: { on: false } }] },
+  // Lock keeps Arrange off, so the layout Show has Masters before Lock is on.
+  locked: { seed: () => [{ StoreLayout: SHOW_WITH_MASTERS }, { LockExecute: { on: true } }], main: "lock", seen: () => ["true"], again: [{ LockExecute: { on: false } }] },
   priorities: { seed: (look) => [{ SetPriorityLevel: { look, priority: "High" } }], main: "priority", seen: () => ["High"], again: LOOKS_AGAIN },
   fade_outs: { seed: (look) => [{ SetFadeOut: { look, seconds: 2 } }], main: "fadeOut", seen: () => ["2"], again: LOOKS_AGAIN, fadeOut: 2 },
   solo_groups: { seed: (look) => [{ SetSoloGroup: { look, group: "Front" } }], main: "soloGroup", seen: () => ["Front"], again: LOOKS_AGAIN },

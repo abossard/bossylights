@@ -8,7 +8,7 @@ import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { attributesOf, barOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
 import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
 import { plugWidget } from "../widget";
@@ -75,7 +75,8 @@ const PIXELS = 80;
 async function patchGarage(page: Page) {
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch", exact: true });
-  const list = patch.getByRole("listitem");
+  // A line of a fixture starts with its number. The list Not in the library has no such line.
+  const list = patch.getByRole("listitem").filter({ hasText: /^\d+: / });
   await expect(list).toHaveCount(0);
   const universe = patch.getByLabel("Universe", { exact: true });
   const address = patch.getByLabel("Address", { exact: true });
@@ -780,9 +781,11 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await expect(copies).toHaveCount(10);
 
   // A move of a group master is no edit: the show file keeps the level, and the copies stay, also after a retry.
-  await useLayout(page, "Show");
+  await showMasters(page);
   await faderTo(page.getByRole("region", { name: "Masters", exact: true }).getByRole("slider", { name: "Group master of Stage", exact: true }), 60);
   await afterFile(show, () => JSON.parse(contents(show)).group_masters).toEqual([{ group: "Stage", level: 153 }]);
+  // Undo takes back the view Masters in Show, so the next Undo takes back the press on Remove.
+  await pressUndo(page);
   text = contents(show);
   expect(await request(engine, "RetrySave")).toBe("Accepted");
   await keeps();

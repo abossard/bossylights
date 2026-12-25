@@ -52,6 +52,7 @@
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
 use crate::channels::{self, Lowered};
+use crate::stage::{self, Lamps};
 use crate::table::coarse;
 use crate::writer::{Part, Take, Writer};
 use crate::{
@@ -72,10 +73,10 @@ use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
     CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, FxKind,
-    FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber,
-    LightRun, Lights, Limited, Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind,
-    PatchCommand, Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb,
-    Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
+    FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light,
+    LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange, OutputKind, Pair,
+    PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project, Property, RawChange,
+    Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -396,6 +397,7 @@ struct Entry {
     followers: Vec<Field>,
     /// One per light, in light order.
     fields: Vec<LightFields>,
+    lamps: Lamps,
 }
 
 /// The checked lights and matrix shape of a Wave target.
@@ -1116,6 +1118,7 @@ impl Patch {
             configured: rigged.configured,
             followers: rigged.followers,
             fields: dimmed(rigged.fields, &new.options),
+            lamps: rigged.lamps,
         })
     }
 
@@ -2195,6 +2198,18 @@ impl Patch {
                 options: e.options,
             })
             .collect()
+    }
+
+    /// What stands on the stage for each fixture.
+    pub fn bodies(&self) -> Vec<stage::Body> {
+        let body = |e: &Arc<Entry>| e.lamps.body(e.number);
+        self.fixtures.iter().map(body).collect()
+    }
+
+    /// The light of each fixture in the bytes of `frame`, universe by universe.
+    pub fn lights(&self, frame: &[Levels]) -> Vec<stage::Light> {
+        let light = |e: &Arc<Entry>| e.lamps.light(e.number, flat(e.at), frame);
+        self.fixtures.iter().map(light).collect()
     }
 
     /// The lowest and the highest channel any fixture is patched on in the stream of

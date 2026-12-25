@@ -113,6 +113,9 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-live[data-selected="true"] { border-color: var(--paper); }
 /* the pictures of a rig: discs beside each other, and lines of pixels under them when they have no room */
 .k-lives { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--sp-1); min-width: 0; max-height: calc(2.5 * var(--target)); overflow: auto; }
+/* the rig in a room: it fills its view, and it has room for 2 rows of controls at least */
+.k-scene { flex: 1 1 0; align-self: stretch; min-width: 0; min-height: min(100%, 2 * var(--target)); overflow: hidden; background: var(--room); cursor: grab; touch-action: none; }
+.k-scene > canvas { display: block; width: 100%; height: 100%; }
 /* the live picture in a button is on a black ground, so its colour is clear while the button is filled. A pixel panel gets small, so that each button has the same height */
 .k-look { display: grid; flex: none; place-items: center; min-width: 26px; min-height: 26px; padding: 1px; background: #000; }
 .k-look .k-live[data-kind="lines"] { width: 48px; height: 16px; }
@@ -153,6 +156,9 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-view-head { display: flex; align-items: center; height: var(--head); padding: 0 var(--sp-2); background: var(--s1); }
 .k-view-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
 
+/* the reading keeps its width, so a new number moves nothing, and the name gives its room first */
+.k-view-head h2 { flex-shrink: 100; }
+.k-view-head h2 + span { flex: none; min-width: 17ch; margin-left: auto; padding-left: var(--sp-2); text-align: right; white-space: nowrap; font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--mute); }
 /*
  * ---- Cover: the veil of Arrange on a view. It shows the name of the view and the size of its region, and takes the press.
  * Its box is a size container: a smaller box has a smaller name, so the text fits in a region of 1 column or 1 row.
