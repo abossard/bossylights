@@ -66,3 +66,4 @@ These decisions are for features that open items build or name. The standing rul
 - The next free place in Patch goes to address 1 of the next universe when an output does not send a channel of the place. (D3, DESIGN-DEBT)
 - A fixture with only amber and UV has no faders of a colour, because no colour goes to these channels. Its picture still shows its light. (D3, DESIGN-DEBT)
 - Update names the cue that gave the value to the Mixer in the frame, also in a Fade out. A value that this cue does not have counts as a value that no cue controls. (D3, DESIGN-DEBT)
+- The design with one place for each decision stays, also when the trial of a new state shows no lower cost. The trial says only where the design still needs work. (owner, 2026-12-26: "the new design is what I want anyways")
