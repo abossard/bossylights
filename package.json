@@ -13,6 +13,7 @@
     "engine": "cargo run -p engine-server",
     "trace": "node scripts/trace-run.mjs",
     "ui": "vite ui",
+    "app": "node scripts/app.mjs",
     "build": "tsc -p ui && vite build ui && cargo build --workspace",
     "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e",
     "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs && node design/check.mjs design/catalog.mjs",
@@ -20,6 +21,7 @@
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",
     "test:e2e": "playwright install chromium && node scripts/e2e-run.mjs --grep-invert \"@slow|@hardware\"",
+    "test:app": "node scripts/app.mjs --test",
     "test:tools": "node --test scripts/*.test.mjs scripts/compare/*.test.mjs design/*.test.mjs",
     "compare": "node scripts/compare/frames.mjs",
     "test:mutants": "npm run test:mutants:rust; rust=$?; npm run test:mutants:ui && exit $rust",
@@ -36,11 +38,13 @@
     "@stryker-mutator/core": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
+    "@wdio/tauri-service": "1.5.1",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",
     "postcss": "8.5.32",
     "typescript": "7.0.2",
     "vite": "8.3.7",
-    "vite-plugin-solid": "2.11.15"
+    "vite-plugin-solid": "2.11.15",
+    "webdriverio": "9.31.9"
   }
 }

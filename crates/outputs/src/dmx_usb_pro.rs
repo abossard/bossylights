@@ -86,7 +86,7 @@ const STALLED_FOR: Duration = Duration::from_millis(500);
 pub const FINISH_WITHIN: Duration = Duration::from_nanos(
     3 * (STALLED_FOR.as_nanos() + QUEUE_FULL.as_nanos() + LINK_TIME.as_nanos()) as u64,
 );
-/// The most `take` waits in virtual time while the port thread asks the widget its
+/// The most a last frame waits, and `take` in virtual time, while the port thread asks the widget its
 /// settings: [`ASKS`] tries, each a label 3 request of at most [`STALLED_FOR`], then
 /// [`ANSWER_WITHIN`]. After them the widget answered, or the port is closed.
 const ASKED_WITHIN: Duration =
@@ -448,6 +448,10 @@ impl Device for DmxUsbPro {
         }
     }
 
+    fn wait_ready(&mut self) {
+        self.wait_answered();
+    }
+
     fn limits(&self) -> Limits {
         Limits::USB
     }
@@ -489,9 +493,9 @@ impl Device for DmxUsbPro {
 }
 
 impl DmxUsbPro {
-    /// Virtual time only: waits, at most [`ASKED_WITHIN`], while the port thread asks the
-    /// widget its settings, so that `take` does not drop the frame. A lost port or a route
-    /// finish ends the wait.
+    /// Before a last frame, and in virtual time before each frame: waits, at most
+    /// [`ASKED_WITHIN`], while the port thread asks the widget its settings, so that `take`
+    /// does not drop the frame. A lost port or a route finish ends the wait.
     fn wait_answered(&self) {
         let started = Instant::now();
         while !self.shared.lost.load(Ordering::Acquire)
@@ -499,7 +503,7 @@ impl DmxUsbPro {
             && self.shared.finish.load(Ordering::Acquire) == 0
             && started.elapsed() < ASKED_WITHIN
         {
-            thread::yield_now();
+            thread::park_timeout(QUEUE_FULL);
         }
     }
 
@@ -542,7 +546,7 @@ const fn gate(port: Port, finishing: bool, full: bool) -> Option<Outcome> {
 
 impl Drop for DmxUsbPro {
     /// Stops the port thread and waits until it closed the port, so the port is free
-    /// for the next opener. Never on the output thread: the engine frees devices off it.
+    /// for the next opener. Never on the output thread while the engine sends.
     /// Each wait of the port thread watches `stop`, so this takes at most a link time
     /// or a look for the adapter. Before the port closes, the message being written is
     /// finished and what the driver holds is sent, so the next opener's first frame is

@@ -351,6 +351,7 @@ fn stop(front: &Shares, cable: &Cable) {
 fn broken(events: &[Event]) -> Vec<(Rule, usize)> {
     let (mut lights, mut light, mut offered, mut pressed) = ([Light::NEW; 2], PRO, 0, 0);
     let (mut accepted, mut lost) = (None, false);
+    let mut stop = None;
     let mut rules = Vec::new();
     for (at, event) in events.iter().enumerate() {
         let rule = match *event {
@@ -364,13 +365,17 @@ fn broken(events: &[Event]) -> Vec<(Rule, usize)> {
                         }
                     }
                     Seen::Unplugged => {
-                        lights[PRO].plugged = false;
+                        lights[PRO].unplug();
                         lost = true;
                     }
                     Seen::Plugged => lights[PRO].plugged = true,
                     Seen::Found => lights[PRO].returns(offered),
                     Seen::Offered(presses) => offered = offered.max(presses),
-                    Seen::Stopped | Seen::Took { .. } | Seen::Ended => {}
+                    Seen::Stopped => {
+                        lights.iter_mut().for_each(Light::stops);
+                        stop = Some(at);
+                    }
+                    Seen::Took { .. } | Seen::Ended => {}
                 }
                 None
             }
@@ -378,15 +383,31 @@ fn broken(events: &[Event]) -> Vec<(Rule, usize)> {
                 accepted = Some(presses);
                 None
             }
-            Event::Done | Event::Refused | Event::RouteEnds => None,
+            Event::RouteEnds => {
+                // Until the stop is done, the old device can go before the engine stops.
+                if light == OTHER
+                    && !stop.is_some_and(|stop| events[stop..at].contains(&Event::Done))
+                {
+                    lights[PRO].leaves();
+                }
+                None
+            }
+            Event::Done | Event::Refused => None,
         };
         rules.extend(rule.map(|rule| (rule, at)));
     }
     // With a loss, a frame can be on its way when the adapter goes.
-    if !lost && accepted != lights[light].last {
+    // A new device that took nothing yet has accepted nothing.
+    let last = lights[light].last.or(lights[PRO].last);
+    if !lost && accepted != last {
         rules.push((Rule::AcceptedArrives, events.len() - 1));
     }
-    rules.extend(lights[light].ends().map(|rule| (rule, events.len() - 1)));
+    rules.extend(
+        lights
+            .iter()
+            .filter_map(Light::ends)
+            .map(|rule| (rule, events.len() - 1)),
+    );
     rules
 }
 
@@ -471,8 +492,7 @@ fn the_real_engine_does_what_the_path_says() {
         ends_after: None,
         from_empty: false,
     };
-    // The stories that show the known fault of `every_order.rs`.
-    let stories: [(&str, Story, &[Rule]); 7] = [
+    let stories = [
         (
             "a loss",
             Story {
@@ -480,7 +500,6 @@ fn the_real_engine_does_what_the_path_says() {
                 loss: Loss::Later,
                 ..NONE
             },
-            &[Rule::DarkAtStop],
         ),
         (
             "a loss at a question",
@@ -489,7 +508,6 @@ fn the_real_engine_does_what_the_path_says() {
                 from_empty: true,
                 ..NONE
             },
-            &[],
         ),
         (
             "a change of route",
@@ -497,7 +515,6 @@ fn the_real_engine_does_what_the_path_says() {
                 change: Some(PRO),
                 ..NONE
             },
-            &[],
         ),
         (
             "a press in a change of route",
@@ -507,7 +524,6 @@ fn the_real_engine_does_what_the_path_says() {
                 ends_after: Some(2),
                 ..NONE
             },
-            &[Rule::DarkAtStop],
         ),
         (
             "a change of kind",
@@ -515,7 +531,6 @@ fn the_real_engine_does_what_the_path_says() {
                 change: Some(OTHER),
                 ..NONE
             },
-            &[],
         ),
         (
             "a first device, Blackout and its release",
@@ -524,7 +539,6 @@ fn the_real_engine_does_what_the_path_says() {
                 from_empty: true,
                 ..NONE
             },
-            &[Rule::DarkAtStop],
         ),
         (
             "a stop in a change of route",
@@ -533,12 +547,18 @@ fn the_real_engine_does_what_the_path_says() {
                 stops_early: true,
                 ..NONE
             },
-            &[Rule::DarkAtStop],
+        ),
+        (
+            "a stop in a change of kind",
+            Story {
+                change: Some(OTHER),
+                stops_early: true,
+                ..NONE
+            },
         ),
     ];
-    for (name, story, known) in stories {
+    for (name, story) in stories {
         let mut follower = Follower::new(scope(story));
-        let mut shown = Vec::new();
         orders(
             |plan| {
                 let cable = if story.loss == Loss::AtQuestion {
@@ -561,23 +581,15 @@ fn the_real_engine_does_what_the_path_says() {
                         &events[..=at]
                     );
                 }
-                for (rule, at) in broken(events) {
-                    assert!(
-                        known.contains(&rule),
+                if let Some((rule, at)) = broken(events).first() {
+                    panic!(
                         "{name}, {order}, breaks the rule \"{rule}\": {:?}",
-                        &events[..=at]
+                        &events[..=*at]
                     );
-                    shown.push(rule);
                 }
                 follower.reached() > reached
             },
         );
-        for rule in known {
-            assert!(
-                shown.contains(rule),
-                "{name}: this fault is gone, take it out of the row: {rule}"
-            );
-        }
     }
 }
 

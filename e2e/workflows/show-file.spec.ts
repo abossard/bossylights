@@ -9,8 +9,9 @@ import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
 import { attributesOf, barOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
+import { plugWidget } from "../widget";
 
 const garage: {
   patch: { mode: string; at: { universe: number; address: number } }[];
@@ -31,8 +32,8 @@ function garageLibrary(folder: string) {
 
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
 
-/** How the engine ends: by force, as after a crash, or with the request Stop, as after a normal quit. */
-type End = "force" | "Stop";
+/** How the engine ends: by force, as after a crash, or with the presses of the operator, which wait for `ended`: it gives the exit code. */
+type End = "force" | ((ended: Promise<unknown>) => Promise<void>);
 
 /** As in the app, the engine gets only its locator and its folder of copies at each start. The UI and the step report use the same address again. */
 const test = base.extend<{ desk: { address: string; restart: (end?: End, run?: string) => Promise<void> } }>({
@@ -46,10 +47,7 @@ const test = base.extend<{ desk: { address: string; restart: (end?: End, run?: s
     await use({
       address: running.address,
       restart: async (end = "force", run) => {
-        if (end === "Stop") {
-          expect(await request(running.address, "Stop")).toBe("Stopping");
-          await running.ended;
-        } else await running.stop();
+        await (end === "force" ? running.stop() : end(running.ended));
         running = await launch(running.address, run);
       },
     });
@@ -60,6 +58,15 @@ const test = base.extend<{ desk: { address: string; restart: (end?: End, run?: s
 
 const showFile = (page: Page) => page.getByRole("region", { name: "Show file", exact: true });
 const outputs = (page: Page) => page.getByTestId("outputs").getByRole("listitem");
+
+/** Presses Quit Bossylights one time, and gives the button of the second press. It says that changes are lost only when they are unsaved. */
+async function askQuit(page: Page, unsaved: boolean) {
+  await showFile(page).getByRole("button", { name: "Quit Bossylights", exact: true }).click();
+  const confirm = showFile(page).getByRole("button", { name: /^Press again to quit: all outputs go dark/ });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await (unsaved ? expect(confirm) : expect(confirm).not).toContainText("Unsaved changes are lost");
+  return confirm;
+}
 
 /** The pixels of one LED Matrix line of the garage rig (Q58). */
 const PIXELS = 80;
@@ -195,8 +202,9 @@ async function expectName(page: Page, name: string, state: "saved" | "changes ar
   await expect(showFile(page).getByTestId("open-show")).toHaveText(name);
 }
 
-test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ page, engine, desk, clock, network, frames, show }, info) => {
-  const original = (await network.plug("Garage")).address;
+test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY", "@DESK-STATUS", "@SHOW-NAME", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, frames, show }, info) => {
+  const garageDevice = await network.plug("Garage");
+  const original = garageDevice.address;
   const partyDevice = await network.plug("Party");
   const party = partyDevice.address;
   const folder = info.outputPath("Weekend");
@@ -235,6 +243,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   const beforeOpen = contents(saturday);
   const patched = (await query(engine)).patch;
   await restart();
+  expect(garageDevice.last()?.channels[5], "New sent no dark frame: the light of the show before stayed on").toBe(255);
   await afterEngine(async () => (await query(engine)).patch, "the show file keeps the 9 fixtures").toEqual(patched);
   await levels(page, engine, party, 0, 0);
   await toggle(page, 1, true);
@@ -253,6 +262,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, original, 0, 128);
   const garageEdited = contents(show);
   await restart();
+  expect(partyDevice.last()?.channels[26], "Open sent no dark frame: the light of the show before stayed on").toBe(255);
   await levels(page, engine, original, 0, 0);
   await toggle(page, 2, true);
   await levels(page, engine, original, 0, 128);
@@ -303,6 +313,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await expectName(page, "Saturday", "changes are unsaved");
   await toggle(page, 2, true);
   await levels(page, engine, party, 128, 0);
+  await askQuit(page, true);
   rmdirSync(blocked);
   await showFile(page).getByRole("button", { name: "Retry save", exact: true }).click();
   await expectName(page, "Saturday");
@@ -317,8 +328,9 @@ const [MOVER, BLUE] = [102, 102];
 const CHASE_BEATS = 4;
 const ON_BEAT_MS = 35;
 
-test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end. A chase in beats with Start Beat comes back on the beat", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
-  const device = (await network.plug("Garage")).address;
+test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a quit leave nothing to play again. A quit makes each device dark. The desk shows the same layout and page of Execute after a forced end. A chase in beats with Start Beat comes back on the beat", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE", "@TEMPO-LIVE", "@CHASE-BEATS", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, clockMode, network, adapters, frames, show }) => {
+  const strips = await network.plug("Garage");
+  const device = strips.address;
   const folder = dirname(show);
   const status = page.getByTestId("status");
   const again = playAgain(page);
@@ -327,10 +339,10 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
   const blue = execute(page).getByRole("slider", { name: "Slow blue", exact: true });
   const cell = execute(page).getByRole("gridcell").filter({ has: page.getByRole("button", { name: /^Cue stack 1\b/ }) });
 
-  /** The engine ends and starts again, with no press. The page stays open and connects again by itself. The fault line says that the engine is not connected, until the page shows the picture of the next engine. */
-  const restart = async (end?: End) => {
+  /** The engine ends and starts again, with no press. `gone` is a device that gets no frame (`clock.advance`). The page stays open and connects again by itself. The fault line says that the engine is not connected, until the page shows the picture of the next engine. */
+  const restart = async (end?: End, gone?: string) => {
     // More frames than the next engine has at its start: a lower number on the page is the picture of the next engine.
-    await clock.advance(RETRY_MS);
+    await clock.advance(RETRY_MS, gone);
     await settled(page);
     const last = Number(await status.getAttribute("data-frame"));
     await desk.restart(end);
@@ -520,14 +532,6 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await toggle(page, 1, false);
   });
 
-  await test.step("A normal Stop leaves nothing to play again", async () => {
-    await playOne();
-    await restart("Stop");
-    await expectLevels(0, 0);
-    await nothingToPlay();
-    await expectPlaying([]);
-  });
-
   // CHASE-BEATS: Play again starts a cue stack as a press on its button does. The operator presses it a quarter beat after a beat of the new engine: from the next beat on, each beat starts 1 new cue.
   await test.step("Cue stack 1 is a chase in beats with Start Beat: after a forced end and Play again between 2 beats, its new cues come on the beats", async () => {
     await inOptions(page, 1, async (options) => {
@@ -606,6 +610,38 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await again.click();
     await expectPlaying(["Cue stack 1"]);
   });
+
+  // DARK-QUIT: each device gets the rig at rest in Blackout as its last frame. The DMX USB Pro that does not answer gets no frame, and the engine still ends.
+  await test.step("The operator quits with 2 presses: each device that is there goes dark, a DMX USB Pro that does not answer does not hold up the quit, and nothing is left to play again", async () => {
+    await toggle(page, 1, false);
+    await useLayout(page, "Show");
+    await faderTo(blue, 100);
+    await expectLevels(0, 255);
+    const [silent, usb] = [await plugWidget(adapters, "EN000001", { answers: false }), await plugWidget(adapters, "EN000002")];
+    const added = [silent, usb].map((_, at) => ({ output: at + 2, kind: { DmxUsbPro: { adapter: at + 1 } } }));
+    for (const output of added) expect(await send(engine, { SetOutput: { ...output, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    await afterEmitted(silent.messages, "message", () => silent.count(3), "the desk opened the adapter that does not answer").toBeGreaterThan(0);
+    await afterEmitted(usb.messages, "message", () => usb.count(3), "the desk opened the adapter that answers").toBeGreaterThan(0);
+    /** The channels above 0 in the last frame of the DDP device and of the DMX USB Pro. */
+    const lit = () => [strips.last()?.channels, usb.last(6)?.slice(1)].map((channels) => channels?.flatMap((value, at) => (value > 0 ? [`${at + 1}: ${value}`] : [])));
+    const [on, atRest] = [["21: 5", "27: 255"], ["21: 5"]].map((channels) => [channels, channels]);
+
+    await restart(async (ended) => {
+      await afterFrames(frames.log, lit).toEqual(on);
+      await useLayout(page, "Outputs");
+      const confirm = await askQuit(page, false);
+      await clock.advance(await framePeriod(engine), silent.name);
+      expect(lit(), "one press changes no light").toEqual(on);
+      await confirm.click();
+      expect(await ended, "the engine ends as after a normal quit").toBe(0);
+      await afterFrames(frames.log, lit).toEqual(atRest);
+      expect(silent.count(6), "an adapter that does not answer gets no frame").toBe(0);
+    }, silent.name);
+    for (const { output } of added) expect(await send(engine, { RemoveOutput: { output } })).toBe("Accepted");
+    await expectLevels(0, 0);
+    await nothingToPlay();
+    await expectPlaying([]);
+  });
 });
 
 /** The contents of the copies in `history`, the folder of the copies of one show: the newest first. The name of a copy is its time. */
@@ -648,7 +684,7 @@ function withoutLog(program: string, file: string) {
   return file;
 }
 
-test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
+test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;
   const root = info.outputPath("copies");
   const history = join(root, show);
@@ -881,6 +917,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await expect(page.getByTestId("status")).toHaveText("connected");
   await expect(line).toHaveText("No show file, changes are unsaved");
   await useLayout(page, "Outputs");
+  await askQuit(page, true);
   await expect(copies).toHaveCount(2);
   const third = info.outputPath("Third.bossylights");
   await expect(await openCopy(page, copies.first(), third)).toHaveCount(0);

@@ -1,10 +1,17 @@
 //! The lock file of the engine is in a fixed folder of the user, and not in the folder that
 //! all users share.
 
-use super::{engine_command, exited, listening, spawn, stderr};
-use std::fs;
+use super::{engine_command, exited, listening, spawn, stderr, usb};
+use crate::common::{answer, command, connect, send, taken};
+use nix::errno::Errno;
+use nix::unistd::read;
+use outputs::dmx_usb_pro::never_wait;
+use serde_json::json;
+use serialport::SerialPort;
+use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::net::TcpListener;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,6 +41,15 @@ fn of_user(home: &Path, temp: &Path, listen: &str) -> Command {
     let mut command = engine_command(listen, None);
     command.env("HOME", home).env("TMPDIR", temp);
     command
+}
+
+/// The lock file of the engine on `port`, from the home folder of its user.
+fn lock_of(port: u16) -> PathBuf {
+    PathBuf::from(if cfg!(target_os = "macos") {
+        format!("Library/Caches/Bossylights/engine-{port}.lock")
+    } else {
+        format!(".cache/bossylights/engine-{port}.lock")
+    })
 }
 
 /// Removes the link of the test at each end of the test.
@@ -79,12 +95,7 @@ fn the_engine_writes_through_no_link_of_another_user_and_holds_its_port() {
     let mut engine = spawn(of_user(&home, &first_temp, &listen));
     assert_eq!(listening(&mut engine), listen);
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "text of the user");
-    let lock = if cfg!(target_os = "macos") {
-        format!("Library/Caches/Bossylights/engine-{port}.lock")
-    } else {
-        format!(".cache/bossylights/engine-{port}.lock")
-    };
-    assert_eq!(files(&home), [PathBuf::from(lock)]);
+    assert_eq!(files(&home), [lock_of(port)]);
 
     // A second engine finds the same lock file, also with another TMPDIR.
     let mut second = spawn(of_user(&home, &second_temp, &listen));
@@ -93,5 +104,64 @@ fn the_engine_writes_through_no_link_of_another_user_and_holds_its_port() {
     assert!(
         said.contains(&format!("another engine already runs on port {port}")),
         "{said}"
+    );
+}
+
+/// A new engine on the port waits for the lock, so it sends nothing before the last frame of
+/// the old engine (@DARK-QUIT). The DMX USB Pro takes no byte after the stop: its end is slow.
+// proves: DARK-QUIT
+#[tokio::test]
+async fn a_new_engine_gets_the_port_after_the_devices_of_the_old_one_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let adapters = folder.path().join("adapters");
+    fs::create_dir(&adapters).unwrap();
+    let (widget, port) = usb::pseudo_terminal().unwrap();
+    symlink(port.name().unwrap(), adapters.join("EN000001")).unwrap();
+    let mut widget = usb::end(widget).unwrap();
+
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let mut engine = of_user(folder.path(), folder.path(), &address.to_string());
+    engine.env("BOSSYLIGHTS_TEST_ADAPTERS", &adapters);
+    let mut engine = spawn(engine);
+    listening(&mut engine);
+    let mut desk = connect(address).await;
+    for edit in [
+        json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 200}}),
+        json!({"SetOutput": {
+            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+            "universes": {"first": 1, "count": 1}, "rate": "44",
+        }}),
+    ] {
+        assert!(taken(&command(&mut desk, edit).await));
+    }
+    usb::answer_ask(&mut widget);
+    while usb::read_message(&mut widget)[5] != 200 {}
+    drop(port); // Only the engine has the port open now.
+
+    send(&mut desk, &json!("Stop")).await;
+    assert_eq!(answer(&mut desk).await, "Stopping");
+    let lock = File::open(folder.path().join(lock_of(address.port()))).unwrap();
+    lock.lock().unwrap();
+    never_wait(&widget).unwrap();
+    let mut bytes = [0; 4096];
+    let end = loop {
+        match read(widget.as_raw_fd(), &mut bytes) {
+            Ok(1..) => {}
+            end => break end,
+        }
+    };
+    assert_ne!(
+        end,
+        Err(Errno::EAGAIN),
+        "the old engine still has the port of its DMX USB Pro"
+    );
+    assert_eq!(std::io::read_to_string(&lock).unwrap(), wire::STOPPED);
+    assert_eq!(
+        exited(&mut engine).code(),
+        Some(0),
+        "{}",
+        stderr(&mut engine)
     );
 }

@@ -83,7 +83,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Drawing | In the Load line of the Timeline: the drawing of the waveform and of the rows Energy and Stems. It reports how many times the desk drew one of them since the window opened, and the times of the last 1000 draws. | none |
 | Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
 | Energy | How strong the sound of a bar is, in percent, as the analysis says. The row Energy of the Timeline shows one column for each bar, and the facts of a selected phase show the mean of its bars. | none |
-| Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. | none |
+| Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. Quit Bossylights ends it. | none |
 | Engine view | The view and the layout Engine: if all parts of the engine run as usual, what the show needs, and each finding with its cause and what it reaches. | none |
 | Entry | An event of the analysis: an entry. The row Events of the Timeline shows it at its bar. | none |
 | Events | The row of the Timeline with what the analysis found at single bars: Entry, Lift, Vocal in and Vocal out. | none |
@@ -226,6 +226,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
 | Quantity | The number of fixtures that one press on Add fixture or Add pixel panel adds, one after the other. The field is beside Address. More than one get the names Dimmer 1, Dimmer 2 and so on. | Quantity |
+| Quit Bossylights | The button in Show file, and the command in the menu of the app. The desk asks one time. Then each output goes dark: its last frame is the rig at rest in Blackout. The engine and the app end. After it there is no Play again. When changes are unsaved, the desk says that they are lost, and it says the same of the last actions of Record live. Quit in the menu of the Dock icon is not this command: it ends only the app, and the engine runs on. | none |
 | Ready LED | The setting of a mapping for its LED while its function is off: Off, Dim or Bright. | none |
 | Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |

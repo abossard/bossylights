@@ -1,9 +1,11 @@
 //! The desktop shell. Adopts the running engine or starts one, and shows the web UI.
 //! The UI reaches the engine only through its API, exactly as in a browser.
 //!
-//! The engine is its own process and outlives the window: a closed window, a quit app or a
-//! killed or crashed shell leaves it running, and the next shell adopts it. The shell never
-//! stops it: it does not even speak the API.
+//! The engine is its own process and outlives the window: a closed window, a log out, or a
+//! killed or crashed shell leaves it running, and the next shell adopts it. Quit is the request
+//! `Stop`, from the page or from the menu of the app (Cmd+Q). The engine alone decides what a
+//! normal end does, and the app ends after its engine. Quit in the Dock leaves the engine
+//! running: macOS shows the app no difference between it and a log out without `unsafe` code.
 //!
 //! ```text
 //! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
@@ -16,9 +18,9 @@
 //! program is gone. It starts none after a normal `Stop`, and none after [`STARTS`] starts in a
 //! row that failed: then the page says what the operator can do.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(test_hooks), windows_subsystem = "windows")]
 // Only a window of the tests needs `unsafe`, and a release build has none: see `hold_priority`.
-#![cfg_attr(not(debug_assertions), forbid(unsafe_code))]
+#![cfg_attr(not(test_hooks), forbid(unsafe_code))]
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -29,13 +31,18 @@ use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use tauri::utils::config::BackgroundThrottlingPolicy;
+#[cfg(target_os = "macos")]
+use tungstenite::Message;
 
 /// Where the engine listens. `BOSSYLIGHTS_ENGINE=127.0.0.1:7798` picks another port (tests).
 const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
 /// engine waits for the port of an engine that is stopping (3 s).
 const START: Duration = Duration::from_secs(5);
+/// How long the shell waits for an answer of the engine.
+const ANSWER: Duration = Duration::from_secs(2);
 /// How often the shell asks the address again while it has no engine there.
 const POLL: Duration = Duration::from_secs(1);
 /// How many starts in a row may fail before the shell starts no more.
@@ -90,6 +97,8 @@ fn main() {
     let start = start();
     let showing = showing(start);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "test-app")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(showing.activates);
     #[cfg_attr(
@@ -105,12 +114,14 @@ fn main() {
                 shipped(app, "fx-scripts").as_deref(),
                 data(app).as_deref(),
                 song_data(app).as_deref(),
-                midi(start),
+                own_devices(start),
             );
+            #[cfg(target_os = "macos")]
+            quit_menu(app, address)?;
             let mut keeper = Keeper::new(address, args);
             keeper.meet();
             eprintln!("bossylights: {}", window_engine(address, &keeper.engine));
-            #[cfg(debug_assertions)]
+            #[cfg(test_hooks)]
             if let tauri::WebviewUrl::External(test_page) = &page {
                 // The test page may close the window, as a person does: the tests see what follows.
                 tauri::Manager::add_capability(
@@ -128,6 +139,8 @@ fn main() {
                     Ok(()) => eprintln!("bossylights: the window has the title {title}"),
                     Err(error) => eprintln!("bossylights: the window has an old title: {error}"),
                 })
+                // The size of the display. The operator gets the other size with the zoom button.
+                .maximized(true)
                 .inner_size(1280.0, 800.0)
                 .visible(showing.visible)
                 .focused(showing.activates)
@@ -137,7 +150,7 @@ fn main() {
                 Some(policy) => window.background_throttling(policy),
             };
             let window = window.build()?;
-            #[cfg(all(debug_assertions, target_os = "macos"))]
+            #[cfg(all(test_hooks, target_os = "macos"))]
             if showing.hidden_page == HiddenPage::Runs {
                 hold_priority(&window)?;
             }
@@ -171,6 +184,118 @@ fn main() {
     });
 }
 
+/// Puts Quit Bossylights (Cmd+Q) in the place of the Quit of macOS, which leaves the engine on.
+#[cfg(target_os = "macos")]
+fn quit_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+
+    let menu = Menu::default(app.handle())?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Bossylights", true, Some("CmdOrCtrl+Q"))?;
+    // The first menu is the one of the app, and its last item is the Quit of macOS.
+    if let Some(app_menu) = menu.items()?.first().and_then(|first| first.as_submenu()) {
+        app_menu.remove_at(app_menu.items()?.len() - 1)?;
+        app_menu.append(&quit)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(move |app, event| {
+        if event.id() == quit.id() {
+            let (app, quit) = (app.clone(), quit.clone());
+            // Not on the main thread: it shows the question, and it stays free for the page.
+            thread::spawn(move || {
+                // A second Cmd+Q asks no second question.
+                let _ = quit.set_enabled(false);
+                quit_app(&app, address);
+                let _ = quit.set_enabled(true);
+            });
+        }
+    });
+    Ok(())
+}
+
+/// Asks the operator one time, and stops the engine: [`Keeper::keep`] then ends the app. The
+/// question is one of macOS, because the page can be dead. With no engine to stop, or with one
+/// that takes no `Stop`, the app ends alone.
+#[cfg(target_os = "macos")]
+fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+    if may_stop(address) {
+        let sure = app
+            .dialog()
+            .message(format!("All outputs go dark.{}", lost_at_quit(address)))
+            .title("Quit Bossylights?")
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Quit".to_owned(),
+                "Cancel".to_owned(),
+            ))
+            .blocking_show();
+        if !sure || stop_engine(address) {
+            return;
+        }
+        app.dialog()
+            .message("The engine did not stop. The outputs can still be on.")
+            .title("Quit Bossylights")
+            .blocking_show();
+    }
+    app.exit(0);
+}
+
+/// Whether a quit of this app stops the engine on `address`: only one of this machine and of
+/// this version.
+#[cfg(target_os = "macos")]
+fn may_stop(address: SocketAddr) -> bool {
+    this_machine(address) && found(ask_version(address).as_deref()) == Found::Same
+}
+
+/// What the question says about the loss at a quit of the engine on `address`, as the page says it.
+/// With no answer the changes count as unsaved.
+#[cfg(target_os = "macos")]
+fn lost_at_quit(address: SocketAddr) -> &'static str {
+    let answer = ask(address, "\"Query\"").unwrap_or_default();
+    let (show, live) = (
+        &answer["Picture"]["show"],
+        &answer["Picture"]["record_live"],
+    );
+    if show != "Kept" {
+        " Unsaved changes are lost."
+    } else if live["on"] == true && live["tail"].as_array().is_some_and(|tail| !tail.is_empty()) {
+        " Record live is on: its last actions are lost."
+    } else {
+        ""
+    }
+}
+
+/// Sends the engine on `address` a normal `Stop`: whether it took it.
+#[cfg(target_os = "macos")]
+fn stop_engine(address: SocketAddr) -> bool {
+    // The question can wait for a long time, and another engine can listen after it.
+    if !may_stop(address) {
+        return false;
+    }
+    match ask(address, "\"Stop\"") {
+        Ok(answer) if answer == "Stopping" => true,
+        answer => {
+            eprintln!("bossylights: the engine on {address} took no Stop: {answer:?}");
+            false
+        }
+    }
+}
+
+/// The answer to one `request` on the API of the engine. An engine with no free place closes
+/// the connection, and that is no answer.
+#[cfg(target_os = "macos")]
+fn ask(address: SocketAddr, request: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(ANSWER))?;
+    let (mut api, _) = tungstenite::client(format!("ws://{address}/api"), stream)?;
+    api.send(request.into())?;
+    let message = api.read()?;
+    let Message::Text(answer) = &message else {
+        return Err(format!("it sent {message:?}").into());
+    };
+    Ok(serde_json::from_str(answer)?)
+}
+
 /// Gives the page the paths of each drop of files on the window. A browser gives a page no file
 /// path for a drop.
 fn pass_drops(window: &tauri::WebviewWindow) {
@@ -190,7 +315,7 @@ fn drop_script(paths: &[PathBuf]) -> String {
     let paths: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
     format!(
         "window.dispatchEvent(new CustomEvent(\"bossylights-drop\", {{ detail: {{ paths: {} }}, cancelable: true }}));",
-        serde_json::Value::from(paths)
+        Value::from(paths)
     )
 }
 
@@ -215,8 +340,8 @@ enum Start {
     Person,
     /// The tests: the window stays out of the way of the person at this computer (#316).
     #[cfg_attr(
-        all(not(debug_assertions), not(test)),
-        expect(dead_code, reason = "only a debug build starts as the tests")
+        all(not(test_hooks), not(test)),
+        expect(dead_code, reason = "only a build with the hooks starts as the tests")
     )]
     Test,
 }
@@ -294,7 +419,7 @@ fn throttling(page: HiddenPage) -> Option<BackgroundThrottlingPolicy> {
 /// script call is such work, so one call each [`POLL`] is enough. The second is a preference,
 /// which has no public name. With the calls only, the priority goes from 47 to 4 about 30 s after
 /// the load. The command line of the app cannot set the preference, so this needs `unsafe` (A 219).
-#[cfg(all(debug_assertions, target_os = "macos"))]
+#[cfg(all(test_hooks, target_os = "macos"))]
 #[expect(
     unsafe_code,
     reason = "Tauri gives the web view as a pointer; each block says why it is sound"
@@ -325,20 +450,21 @@ fn hold_priority(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Who started the window: the tests set `BOSSYLIGHTS_HIDDEN_WINDOW` (a debug build only). A
+/// Who started the window: the tests set `BOSSYLIGHTS_HIDDEN_WINDOW` (a build with the hooks only). A
 /// release build never reads it: its window is always a person's.
 fn start() -> Start {
-    #[cfg(debug_assertions)]
+    #[cfg(test_hooks)]
     if std::env::var_os("BOSSYLIGHTS_HIDDEN_WINDOW").is_some() {
         return Start::Test;
     }
     Start::Person
 }
 
-/// Whether the engine may open a MIDI controller. A test gives a data folder or hides the window,
-/// and never opens a real controller. A release build reads neither.
-fn midi(start: Start) -> bool {
-    #[cfg(debug_assertions)]
+/// Whether the engine takes the devices of the person at this computer: the MIDI controllers, and
+/// the OS2L port and name that a DJ program looks for. A test gives a data folder or hides the
+/// window, and leaves them free. A release build reads neither.
+fn own_devices(start: Start) -> bool {
+    #[cfg(test_hooks)]
     if std::env::var_os("BOSSYLIGHTS_DATA_DIR").is_some() {
         return false;
     }
@@ -379,11 +505,11 @@ fn window_engine(address: SocketAddr, engine: &Engine) -> String {
     }
 }
 
-/// The page the window shows: the UI. A debug build (the tests) shows
+/// The page the window shows: the UI. A build with the hooks (the tests) shows
 /// the page in `BOSSYLIGHTS_UI` instead (the end-to-end tests set it); a release build never
 /// reads it.
 fn window_page() -> tauri::WebviewUrl {
-    #[cfg(debug_assertions)]
+    #[cfg(test_hooks)]
     if let Some(page) = std::env::var("BOSSYLIGHTS_UI")
         .ok()
         .and_then(|page| page.parse().ok())
@@ -393,12 +519,12 @@ fn window_page() -> tauri::WebviewUrl {
     tauri::WebviewUrl::default()
 }
 
-/// What a debug build (the tests) also runs in the window: `BOSSYLIGHTS_WINDOW_SCRIPT`, which
+/// What a build with the hooks (the tests) also runs in the window: `BOSSYLIGHTS_WINDOW_SCRIPT`, which
 /// reads the page. A release build runs nothing extra.
 fn test_script() -> String {
-    #[cfg(debug_assertions)]
+    #[cfg(test_hooks)]
     return std::env::var("BOSSYLIGHTS_WINDOW_SCRIPT").unwrap_or_default();
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(test_hooks))]
     String::new()
 }
 
@@ -428,10 +554,10 @@ fn shipped(app: &tauri::App, name: &str) -> Option<PathBuf> {
     folder.is_dir().then_some(folder)
 }
 
-/// Where the app keeps its show, `None` when there is no such folder. A debug build (the
+/// Where the app keeps its show, `None` when there is no such folder. A build with the hooks (the
 /// tests) takes `BOSSYLIGHTS_DATA_DIR` first; a release build never reads it.
 fn data(app: &tauri::App) -> Option<PathBuf> {
-    #[cfg(debug_assertions)]
+    #[cfg(test_hooks)]
     if let Some(dir) = std::env::var_os("BOSSYLIGHTS_DATA_DIR") {
         return data_folder(Some(PathBuf::from(dir)));
     }
@@ -439,10 +565,10 @@ fn data(app: &tauri::App) -> Option<PathBuf> {
 }
 
 /// The folder for application data that holds the song data of Musicky, `None` when the
-/// system gives none. A debug build (the tests) takes `BOSSYLIGHTS_DATA_DIR` first, so that no
+/// system gives none. A build with the hooks (the tests) takes `BOSSYLIGHTS_DATA_DIR` first, so that no
 /// test reads the library of the person at this computer.
 fn song_data(app: &tauri::App) -> Option<PathBuf> {
-    #[cfg(debug_assertions)]
+    #[cfg(test_hooks)]
     if let Some(dir) = std::env::var_os("BOSSYLIGHTS_DATA_DIR") {
         return Some(PathBuf::from(dir));
     }
@@ -578,7 +704,7 @@ impl Keeper {
     }
 
     /// Meets the engine again each time it ends, and every [`POLL`] while there is none. The
-    /// window, asking too, connects by itself.
+    /// window, asking too, connects by itself. After a normal `Stop` the app ends.
     fn keep(mut self, window: &tauri::WebviewWindow) {
         loop {
             match &mut self.engine {
@@ -597,6 +723,10 @@ impl Keeper {
                 Engine::NotOurs | Engine::Gone => thread::sleep(POLL),
             }
             self.meet();
+            if self.last == Some(Next::Stopped) {
+                tauri::Manager::app_handle(window).exit(0);
+                return;
+            }
             // At each pass: a page that loads later gets it too.
             if self.last == Some(Next::GiveUp)
                 && let Err(error) = window.eval(ENGINE_GONE)
@@ -671,7 +801,7 @@ fn engine_args(
     fx_scripts: Option<&Path>,
     data: Option<&Path>,
     song_data: Option<&Path>,
-    midi: bool,
+    own_devices: bool,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--listen".into(), address.to_string().into()];
     if let Some(shelf) = shelf {
@@ -691,8 +821,14 @@ fn engine_args(
         args.extend(["--copies".into(), data.join("copies").into()]);
         args.extend(["--own-fx-scripts".into(), data.join("fx-scripts").into()]);
     }
-    if midi {
+    if own_devices {
         args.push("--midi".into());
+    } else {
+        args.extend(["--os2l".into(), "127.0.0.1:0".into()]);
+        args.extend([
+            "--os2l-name".into(),
+            format!("Bossylights-test-{}", address.port()).into(),
+        ]);
     }
     if let Some(song_data) = song_data {
         args.extend(["--song-data".into(), song_data.into()]);
@@ -719,7 +855,7 @@ fn ask_version(address: SocketAddr) -> Option<String> {
     };
     let mut stream = stream.ok()?;
     let mut answer = String::new();
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(ANSWER));
     let _ = write!(stream, "GET /version HTTP/1.0\r\nHost: {address}\r\n\r\n")
         .and_then(|()| stream.read_to_string(&mut answer));
     Some(answer)

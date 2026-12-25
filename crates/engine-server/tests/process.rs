@@ -12,10 +12,13 @@ mod test_text;
 mod test_waits;
 #[path = "process/tick_failure.rs"]
 mod tick_failure;
+#[path = "../../outputs/tests/common/mod.rs"]
+mod usb;
 
 use child::{Running, exited, stderr};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
+use usb::pseudo_terminal::start;
 
 fn engine(listen: &str) -> Running {
     engine_with(listen, None)
@@ -48,13 +51,7 @@ fn engine_command(listen: &str, test_page: Option<&str>) -> Command {
 }
 
 fn spawn(mut command: Command) -> Running {
-    Running::new(
-        command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    )
+    Running::new(start(command.stdout(Stdio::piped()).stderr(Stdio::piped())).unwrap())
 }
 
 /// Waits for the "listening on http://<address>, ..." line, so the engine holds its port.

@@ -21,8 +21,10 @@ Version 1 is complete when the owner busks one full night by hand on the garage 
 | Start the engine with a fixture library | `npm run engine -- --fixtures <folder>` |
 | Start the UI in a browser | `npm run engine` and `npm run ui`, then open http://127.0.0.1:5174 |
 | Build | `npm run build` |
+| Make the app `Bossylights.app` (`target/release/bundle/macos`) | `npm run app` |
 | Run all tests | `npm test` |
 | Run the browser tests | `npm run test:e2e` |
+| Test the app in its bundle | `npm run test:app` |
 
 ## Files
 

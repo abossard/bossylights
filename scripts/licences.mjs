@@ -48,6 +48,12 @@ export function allowed(expression) {
   return ok && at === tokens.length;
 }
 
+/** The licence of a package that has none in its metadata, from the licence text in the package itself: read it before you add a version here. */
+const FROM_TEXT = { "css-value 0.0.1": "MIT" }; // its Readme.md, "The MIT License"
+
+/** The licence of an npm package: the one of its metadata, or the one of its text. */
+export const npmLicence = (name, { version, license }) => license ?? FROM_TEXT[`${name} ${version}`] ?? "";
+
 /** The licence texts a font file may carry, by the sentence that names them. */
 const FONT_LICENCES = [["OFL-1.1", "SIL Open Font License, Version 1.1"]];
 

@@ -15,17 +15,11 @@ fn check(name: &str, limits: &Limits, promises: &[Promise]) {
         "{name}: {} worlds, {} steps, depth {}",
         report.worlds, report.steps, report.depth
     );
-    // The two known faults. The owner decides on both.
-    // - A stop ends the lanes, and nothing hands a dark frame before that (`front.rs`,
-    //   `stop_outputs`).
-    // - The output thread lets a frame in, and stands still until the adapter is lost, found
-    //   again and its queue is empty. It queues the old frame before `try_ask` stores the
-    //   settings, and the next frame is dropped in the same moment. The light shows the old
-    //   frame once.
-    let known = [
-        (limits.may(May::Stop), Rule::DarkAtStop),
-        (limits.losses > 0, Rule::NewestAfterReturn),
-    ];
+    // The known fault. The owner decides on it. The output thread lets a frame in, and stands
+    // still until the adapter is lost, found again and its queue is empty. It queues the old
+    // frame before `try_ask` stores the settings, and the next frame is dropped in the same
+    // moment. The light shows the old frame once.
+    let known = [(limits.losses > 0, Rule::NewestAfterReturn)];
     for fault in &report.faults {
         assert!(known.contains(&(true, fault.rule)), "{name}\n{fault}");
     }

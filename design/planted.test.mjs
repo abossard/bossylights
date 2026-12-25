@@ -36,6 +36,8 @@ const PLANTED = [
   ["song-grid", "crates/engine-server/src/bars.rs", `fn grid(song: &Song) -> Option<BeatGrid> { song.grids.virtualdj.or_else(|| song.grids.tag) }`],
   ["cue-place", "ui/src/CueCopy.tsx", `const copyAt = (cue: Cue, next: Phase) => next.start + cue.phase.offset;`],
   ["refusal-words", "ui/src/Words.tsx", `const words = (reason: Refusal) => { if (reason === "NoFreeFx") return "Too many FX."; };`],
+  ["test-hooks", "shell/src/page.rs", `#[cfg(all(debug_assertions, target_os = "macos"))]\nfn page() {}`],
+  ["test-hooks", "shell/src/start.rs", `fn hidden() -> bool { cfg!(debug_assertions) }`],
 ];
 const RIGHT = [
   ["ui/src/Switch.tsx", `const lock = () => void engine.command({ LockExecute: { on: !locked() } });`],

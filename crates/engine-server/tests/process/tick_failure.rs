@@ -1,6 +1,7 @@
 //! The engine server in a child process, with the real tick unwound on request.
 
 use super::child::{Running, exited, stderr};
+use super::usb::pseudo_terminal::start;
 use crate::common as wire;
 use crate::test_text::test_names;
 
@@ -103,14 +104,15 @@ async fn child() {
 async fn child_listening() -> (Running, mpsc::UnboundedReceiver<String>, SocketAddr) {
     let test = thread::current().name().unwrap().to_owned();
     let mut child = Running::new(
-        Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &test, "--nocapture"])
-            .env(CHILD, "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
+        start(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &test, "--nocapture"])
+                .env(CHILD, "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )
+        .unwrap(),
     );
     let stdout = child.0.stdout.take().unwrap();
     let (send, mut lines) = mpsc::unbounded_channel();

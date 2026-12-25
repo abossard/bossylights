@@ -33,7 +33,9 @@ use std::ops::RangeInclusive;
 use std::sync::Weak;
 use std::time::Duration;
 
-/// An output, opened and ready for the output thread. Made and dropped off it.
+/// An output, opened and ready for the output thread. Made and dropped off it. "Off the output
+/// thread" includes that thread at a stop of the engine: it sends no more frames in time, so it
+/// can wait while it ends its device.
 pub trait Device: Send {
     /// The route this opened device can send. A byte-oriented test sink takes any route.
     fn limits(&self) -> Limits {
@@ -54,6 +56,11 @@ pub trait Device: Send {
     /// Finishes accepted writes before a reroute. A lost port discards old-route retries.
     /// Called off the output thread, with exclusive access after the last `take`.
     fn finish_route(&mut self) {}
+
+    /// Waits until it can take a frame, or knows that it cannot: an adapter that came back first
+    /// says its settings. Only before the last frame of a stream, because nobody sends that one
+    /// again. Called off the output thread, after `finish_route`.
+    fn wait_ready(&mut self) {}
 
     /// Ends the output's stream for good: a protocol that tells its receivers so sends it
     /// now. Others do nothing.

@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
+import type { Collector } from "./collector";
 
 /** The way from the arrival at the engine to the outputs. Each time is in ns of the engine clock. */
 type Way = {
@@ -44,3 +45,24 @@ export function onlyLog(folder: string) {
 /** A time in ms, and a time of a session log, in whole µs. */
 export const us = (ms: number) => Math.round(ms * 1000);
 export const logged = (ns: number) => Math.round(ns / 1000);
+
+/** A span with its times in ns of the engine clock. The first span of a trace is the parent of the others. */
+export type Step = { trace: string; name: string; parent: string | null; start: number; end: number };
+export const inOrder = (steps: Step[]) => steps.sort((one, other) => `${one.trace} ${one.name}`.localeCompare(`${other.trace} ${other.name}`));
+/** The spans of the press in the line `n` of the session log `id`: the press with the word for what it does, and below it each step of its way. The trace has the ID of the session and the number of the line, each with 16 digits of base 16. */
+export function stepsOf(id: string, n: number, { act, at, ago, read, frame, outputs }: Logged): Step[] {
+  const trace = id + n.toString(16).padStart(16, "0");
+  const sent = frame.at + frame.work;
+  return [
+    { trace, name: act, parent: null, start: at - (ago ?? 0), end: Math.max(sent, ...outputs.map(({ at }) => at)) },
+    { trace, name: "Read", parent: act, start: at, end: at + read },
+    { trace, name: "Engine frame", parent: act, start: frame.at, end: sent },
+    ...outputs.map(({ output, at }) => ({ trace, name: `Output ${output}`, parent: act, start: sent, end: at })),
+  ];
+}
+/** The spans that the collector got. `start` is the Unix time in ms of the engine time 0. */
+export function gotSteps(collector: Collector, start: number): Step[] {
+  const spans = collector.spans();
+  const time = (unix: bigint) => Number(unix - BigInt(start) * 1_000_000n);
+  return spans.map(({ trace, name, parent, start, end }) => ({ trace, name, parent: parent === undefined ? null : (spans.find((other) => other.trace === trace && other.id === parent)?.name ?? "a span that is not there"), start: time(start), end: time(end) }));
+}

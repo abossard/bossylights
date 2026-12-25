@@ -169,19 +169,21 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: {error}");
         exit(1);
     });
-    if let Some(mut lock) = lock
-        && let Err(error) = lock.write_all(wire::STOPPED.as_bytes())
-    {
-        eprintln!(
-            "bossylights-engine: the lock file does not say that the engine stopped: {error}"
-        );
-    }
     match report(&mut engine) {
         Ok(report) => eprint!("{report}"),
         Err(error) => {
             eprintln!("bossylights-engine: {error}");
             exit(1);
         }
+    }
+    // Each device takes its last frame here. A new engine that waits for the lock sends after it.
+    drop(engine);
+    if let Some(mut lock) = lock
+        && let Err(error) = lock.write_all(wire::STOPPED.as_bytes())
+    {
+        eprintln!(
+            "bossylights-engine: the lock file does not say that the engine stopped: {error}"
+        );
     }
 }
 

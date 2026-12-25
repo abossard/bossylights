@@ -26,7 +26,7 @@ const SENDS = { ...PAIR, stopBy: "end" };
 const OTHER = { all: [{ has: SENDS }, { not: { kind: "if_statement" } }], stopBy: "end" };
 
 export default {
-  roots: ["crates", "ui/src"],
+  roots: ["crates", "shell", "ui/src"],
   product: ["crates/*/src/*.rs", "shell/src/*.rs", "ui/src/*.ts", "ui/src/*.tsx", "ui/src/*.css", ":!ui/src/engine-api.ts", ":!crates/output-orders"],
   ignore: ["**/tests/**", "**/examples/**", "crates/output-orders/**", "ui/src/engine-api.ts", "**/*.test.mjs", "ui/src/engine.ts"], // engine.ts carries a request and selects none
   decisions: [
@@ -136,6 +136,13 @@ export default {
       owner: "ui/src/PlaybackControls.tsx#commandError",
       instead: "Add the words to the table there.",
       shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: '^"[A-Z][A-Za-z]+" in [\\w.]*(reason|refusal)$' }, { kind: "binary_expression", regex: '(reason|refusal) === "[A-Z]\\w+"$' }] }],
+    },
+    {
+      id: "test-hooks",
+      question: "Does this build of the app have the hooks of the tests?",
+      owner: "shell/build.rs#test_hooks",
+      instead: "Ask cfg(test_hooks).",
+      shapes: [{ language: "rust", files: ["shell/src/**"], any: [{ kind: "identifier", regex: "^debug_assertions$" }] }],
     },
   ],
   // What facts.mjs reads for a study.

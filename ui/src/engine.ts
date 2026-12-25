@@ -31,6 +31,8 @@ export interface Engine {
   /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
   keepPress: () => () => void;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
+  /** The engine tries to save the show, makes all outputs dark and ends. A save that fails does not stop it. */
+  quit: () => Promise<Reply | undefined>;
   /** One observation for all the output lines, while the view shows. */
   observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
   /** What is not as usual in the engine, while the view Engine shows. */
@@ -284,6 +286,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       if ("RecoverCopy" in request) return answered({ RecoverCopy: { ...request.RecoverCopy, show_id } });
       return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
     },
+    quit: () => answered("Stop"),
     sent: (output) => answered({ Sent: { output } }),
     search: (text) => answered({ Search: { text } }),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),

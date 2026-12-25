@@ -841,6 +841,23 @@ fn check_pending_patch(
     Ok(())
 }
 
+/// The frame of `output` with the rig at rest in Blackout.
+fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box<[u8]>> {
+    let span = match project.output(output)? {
+        ProjectOutput::Kind { kind, universes } => universes.span(outputs::limits(kind).whole),
+        ProjectOutput::Attached { universes } => universes.span(outputs::Limits::RAW.whole),
+    };
+    let mut dark = vec![0; span.len as usize].into_boxed_slice();
+    for channel in patch.prepare().configured() {
+        if let Some(at) = channel.at.checked_sub(span.start)
+            && let Some(byte) = dark.get_mut(at as usize)
+        {
+            *byte = channel.rest_in_blackout();
+        }
+    }
+    Some(dark)
+}
+
 impl Base {
     /// Checks `command` against this base and makes what it changes: a calculation,
     /// which may take long (a patch measures its show file, a look compiles). `library`
@@ -1071,32 +1088,17 @@ impl Base {
         Ok(invalid)
     }
 
-    /// The last frame of `output` when the operator removes it: the rig at rest in Blackout.
-    /// `None` when another output feeds the same device with at least as many universes:
-    /// the device stays lit.
+    /// The last frame of `output` when the operator removes it. `None` when another output feeds
+    /// the same device with at least as many universes: the device stays lit.
     fn dark_frame(&self, output: OutputNumber) -> Option<Box<[u8]>> {
-        let (universes, whole) = match self.project.output(output)? {
-            ProjectOutput::Kind { kind, universes } => {
-                let fed = self.project.kept_outputs().any(|(other, sends, run, _)| {
-                    other != output && sends.same_device(kind) && run.count() >= universes.count()
-                });
-                if fed {
-                    return None;
-                }
-                (universes, outputs::limits(kind).whole)
-            }
-            ProjectOutput::Attached { universes } => (universes, outputs::Limits::RAW.whole),
-        };
-        let span = universes.span(whole);
-        let mut dark = vec![0; span.len as usize].into_boxed_slice();
-        for channel in self.patch.prepare().configured() {
-            if let Some(at) = channel.at.checked_sub(span.start)
-                && let Some(byte) = dark.get_mut(at as usize)
-            {
-                *byte = channel.rest_in_blackout();
-            }
+        if let ProjectOutput::Kind { kind, universes } = self.project.output(output)?
+            && self.project.kept_outputs().any(|(other, sends, run, _)| {
+                other != output && sends.same_device(kind) && run.count() >= universes.count()
+            })
+        {
+            return None;
         }
-        Some(dark)
+        at_rest(&self.project, &self.patch, output)
     }
 
     /// The looks, for a change that Lock protects: `Locked` while Execute is locked.
@@ -4245,8 +4247,17 @@ impl Sender {
             .is_some_and(|lane| lane.cutover().effect(CutoverEvent::Begin) == CutoverEffect::Wait)
     }
 
-    /// Cancel pending transfers and stop sending. The tick can still supply a final report.
+    /// Cancel pending transfers and stop sending: the last frame of each output is the rig at
+    /// rest in Blackout. An output that was removed just before keeps the last frame that it has.
+    /// The tick can still supply a final report.
     pub fn stop_outputs(&self) {
+        if self.shared.life.get().sends() {
+            for (slot, lane) in self.lanes.iter().enumerate() {
+                if let (Some(output), Some(lane)) = (OutputNumber::from_slot(slot), lane) {
+                    lane.set_last_frame(at_rest(&self.project, &self.patch, output));
+                }
+            }
+        }
         self.shared.life.apply(LifeEvent::StopOutputs);
         for lane in self.lanes.iter().flatten() {
             lane.cutover().stop();

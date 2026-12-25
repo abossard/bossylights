@@ -11,7 +11,7 @@ import type { DdpDevice } from "../ddp";
 import { type Clock, expect, test as base } from "../engine";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
-import { type Logged, logged, type LogLine, logsIn, linesOf, onlyLog, pressesOf, us } from "../session-log";
+import { gotSteps, inOrder, type Logged, logged, type LogLine, logsIn, linesOf, onlyLog, pressesOf, stepsOf, us } from "../session-log";
 import { afterEmitted, afterFile, afterPicture, settled } from "../settled";
 import { giveOs2l } from "../virtualdj";
 import { plugWidget, type Widget } from "../widget";
@@ -1122,27 +1122,6 @@ function metricsOf(value: unknown, keys: string[] = [], entry = ""): Array<[stri
 const placesOfFx = (metrics: Array<[string, number]>) => metrics.flatMap(([name]) => /^fx\.count (\d)$/.exec(name)?.slice(1) ?? []);
 /** How many presses each output took, from the metrics of a load. */
 const pressesTaken = (metrics: Array<[string, number]>) => Object.fromEntries(metrics.filter(([name]) => name.startsWith("outputs.press.count ")));
-
-/** A span with its times in ns of the engine clock. The first span of a trace is the parent of the others. */
-type Step = { trace: string; name: string; parent: string | null; start: number; end: number };
-const inOrder = (steps: Step[]) => steps.sort((one, other) => `${one.trace} ${one.name}`.localeCompare(`${other.trace} ${other.name}`));
-/** The spans of the press in the line `n` of the session log `id`: the press with the word for what it does, and below it each step of its way. The trace has the ID of the session and the number of the line, each with 16 digits of base 16. */
-function stepsOf(id: string, n: number, { act, at, ago, read, frame, outputs }: Logged): Step[] {
-  const trace = id + n.toString(16).padStart(16, "0");
-  const sent = frame.at + frame.work;
-  return [
-    { trace, name: act, parent: null, start: at - (ago ?? 0), end: Math.max(...outputs.map(({ at }) => at)) },
-    { trace, name: "Read", parent: act, start: at, end: at + read },
-    { trace, name: "Engine frame", parent: act, start: frame.at, end: sent },
-    ...outputs.map(({ output, at }) => ({ trace, name: `Output ${output}`, parent: act, start: sent, end: at })),
-  ];
-}
-/** The spans that the collector got. `start` is the Unix time in ms of the engine time 0. */
-function gotSteps(collector: Collector, start: number): Step[] {
-  const spans = collector.spans();
-  const time = (unix: bigint) => Number(unix - BigInt(start) * 1_000_000n);
-  return spans.map(({ trace, name, parent, start, end }) => ({ trace, name, parent: parent === undefined ? null : (spans.find((other) => other.trace === trace && other.id === parent)?.name ?? "a span that is not there"), start: time(start), end: time(end) }));
-}
 
 async function loadOf(engine: string): Promise<object> {
   const answer = await fetch(`http://${engine}/load`);

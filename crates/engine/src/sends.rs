@@ -132,6 +132,10 @@ impl Device for Noting {
         self.device.finish_route();
     }
 
+    fn wait_ready(&mut self) {
+        self.device.wait_ready();
+    }
+
     fn terminate(&mut self) {
         self.device.terminate();
     }

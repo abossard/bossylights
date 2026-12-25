@@ -3988,17 +3988,30 @@ async function refusing(page: Page, engine: string): Promise<RefuseNext> {
   let heard = Promise.resolve();
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
+    /** Who gives each reply that the page waits for, the oldest first. The page takes a reply as the answer to its oldest request, so the refusal comes after the replies to the requests before it. */
+    const replies: Array<"engine" | "refusal"> = [];
+    const refuse = () => {
+      if (replies[0] !== "refusal") return;
+      replies.shift();
+      client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
+    };
     server.onMessage(async (message) => {
       await heard;
       client.send(message);
+      const reply = Object(JSON.parse(String(message)));
+      if ("Picture" in reply || "Changed" in reply) return;
+      replies.shift();
+      refuse();
     });
     client.onMessage(async (message) => {
-      const request = Object(JSON.parse(String(message)));
-      const refused = next && ("Send" in request || "SessionLog" in request);
+      const request = JSON.parse(String(message));
+      const refused = next && ("Send" in Object(request) || "SessionLog" in Object(request));
+      // The answer to Subscribe is the pictures.
+      if (request !== "Subscribe") replies.push(refused ? "refusal" : "engine");
       if (!refused) return server.send(message);
       next = false;
       await heard;
-      client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
+      refuse();
     });
   });
   return (after = Promise.resolve()) => {

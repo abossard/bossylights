@@ -36,14 +36,15 @@
 //! Sleeping --woken, or LEAD before its next frame--> Looking --nothing yet, LOOK later--> Looking
 //! Prepared --previous device finished its route--> Looking
 //! Looking --accepted handoff--> Returned --retired--> [*]
-//! any --stop--> [*]     (the device goes back to whoever stops it)
+//! any --this lane stops--> [*]     (the device goes back to whoever stops it)
+//! any --the engine stops--> Ending --last frame out--> [*]
 //! ```
 //!
 //! [`step`] schedules sends while the lane is serving. At a route switch the
 //! worker finishes its last send, gives up the device and parks until reclamation.
 
 use crate::cutover::{Effect, Event, Machine, Work};
-use crate::life::EngineLife;
+use crate::life::{EngineLife, Life};
 use crate::output_wait::{Point, Receipts};
 use crate::recovery::{self, Event as RecoveryEvent, Recovery, State as RecoveryState, Watch};
 use crate::wake::Clock;
@@ -51,9 +52,10 @@ use crate::{Device, Levels, Outcome, Run};
 use engine_core::{RouteFault, Span, bounds, gather};
 use outputs::Limits;
 use std::io;
+use std::iter;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering, fence};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -154,7 +156,7 @@ pub(crate) enum Hand {
 /// What the output's thread does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    /// Gives the device back and ends.
+    /// Leaves the loop with the device.
     Stop,
     /// Gives the device back for T8 and waits for reclamation.
     Return,
@@ -363,6 +365,42 @@ struct Shared {
     clock: Clock,
     held: Option<Held>,
     receipts: Arc<Receipts>,
+    /// The bytes of a frame of this lane.
+    length: usize,
+    /// Its stream has a frame, of this lane or of the one before. So its device takes a last frame
+    /// before the stream ends for good.
+    streams: AtomicBool,
+    /// All lanes of this output share it, as they share the cutover.
+    last: Arc<LastFrame>,
+}
+
+/// What each device of an output takes when its stream ends for good, or `None` for no more
+/// frame.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the tick never takes this lock, and an output's thread only after its loop"
+)]
+type LastFrame = std::sync::Mutex<Option<Box<[u8]>>>;
+
+impl Shared {
+    /// The last frame for a device of this lane. During a switch the other lane can have a route
+    /// of another length: a channel that the frame does not have is 0. A device that took no
+    /// frame gets none, and after a tick failure no output goes dark.
+    fn last_frame(&self) -> Option<Box<[u8]>> {
+        fence(Ordering::SeqCst);
+        if !self.streams.load(Ordering::Acquire) || self.life.get() == Life::TickFailed {
+            return None;
+        }
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = last.as_deref()?.iter().copied();
+        Some(bytes.chain(iter::repeat(0)).take(self.length).collect())
+    }
+
+    /// Ends the stream of `device` for good: its output is removed or the engine stops.
+    /// Never on the tick thread, and on an output's thread only after its loop.
+    fn end(&self, device: Adapter) {
+        device.end(self.last_frame().as_deref());
+    }
 }
 
 /// Only an opener or the free thread joins a lane. The tick keeps its wait-free wake handle.
@@ -426,23 +464,24 @@ impl Adapter {
         Some(self.device)
     }
 
-    /// Ends the device's stream for good: the output is removed or the engine stops.
-    /// Only called off the output and tick threads.
-    fn end(self) {
-        drop(self.finish().and_then(terminated));
-    }
-
-    /// [`Adapter::end`] of a removed output: `dark` is the last frame. A device can have a
-    /// queue of one place, so the frame before `dark` goes out first.
-    fn end_dark(self, dark: &[u8], life: &EngineLife) {
-        let Some(device) = self.finish() else {
-            return;
-        };
-        let mut adapter = Self::new(device);
-        if life.get().sends() {
-            adapter.take(dark);
+    /// [`Shared::end`] with the last frame. A device can have a queue of one place, so the
+    /// frame before it goes out first.
+    fn end(self, last: Option<&[u8]>) {
+        let mut adapter = self;
+        if let Some(last) = last {
+            let Some(mut device) = adapter.finish() else {
+                return;
+            };
+            let taken = catch_unwind(AssertUnwindSafe(|| {
+                device.wait_ready();
+                device.take(last)
+            }));
+            if taken.is_err() {
+                return;
+            }
+            adapter = Self::new(device);
         }
-        adapter.end();
+        drop(adapter.finish().and_then(terminated));
     }
 }
 
@@ -454,7 +493,7 @@ fn terminated(mut device: DeviceBox) -> Option<DeviceBox> {
 
 // Scratch belongs to the opener. Returning it through join keeps its destruction
 // off the output thread, including when stop interrupts a pending transfer.
-type Finished = (Option<Adapter>, Option<HeldReader>);
+type Finished = (Devices, Option<HeldReader>);
 type Returning = JoinHandle<Finished>;
 
 #[expect(
@@ -478,13 +517,22 @@ impl Control {
         delivery.install(device);
     }
 
-    /// The last frame that the device takes when this lane goes, or `None` for no more frame.
+    /// Gives this lane the device of the lane before it. T8 is the only producer until this lane
+    /// is released. Once a stop joins the thread, nobody takes the device: its stream ends here.
+    fn reuse(&self, device: DeviceBox) {
+        let mut delivery = self.0.port.lock().unwrap_or_else(|e| e.into_inner());
+        if delivery.thread.is_some() {
+            delivery.install(device);
+        } else {
+            self.0.shared.end(Adapter::new(device));
+        }
+    }
+
+    /// The last frame that each device of this output takes before its stream ends for good, or
+    /// `None` for no more frame.
     pub(crate) fn set_last_frame(&self, last: Option<Box<[u8]>>) {
-        self.0
-            .port
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .last_frame = last;
+        let mut place = self.0.shared.last.lock().unwrap_or_else(|e| e.into_inner());
+        *place = last;
     }
 
     /// A refused restart or a carried loss registers this lane with the recovery worker.
@@ -529,25 +577,39 @@ impl Control {
     /// The old worker stays parked so reclamation happens on the free thread.
     pub(crate) fn finish_handoff(&self, next: &Self, old: OldDevice) -> Option<bool> {
         let stopping = || !self.0.shared.life.get().sends();
-        let returned = loop {
+        let (mut port, returned) = loop {
             if stopping() {
                 return None;
             }
             {
                 let mut port = self.0.port.lock().unwrap_or_else(|e| e.into_inner());
                 if let Ok(device) = port.returned.pop() {
-                    break device;
+                    break (port, device);
                 }
                 // A worker already stopped cannot produce another message.
                 if port.thread.as_ref().is_none_or(JoinHandle::is_finished) {
-                    break None;
+                    break (port, None);
                 }
             }
             thread::sleep(Duration::from_millis(1));
         };
 
+        // The lock stays while the device is in hand, so a stop of this lane waits for it.
         let returned = returned.and_then(Adapter::finish);
+        let (here, there) = (&self.0.shared.streams, &next.0.shared.streams);
+        if old != OldDevice::Terminated {
+            there.store(here.load(Ordering::Acquire), Ordering::Release);
+        }
+        // With the fence of `last_frame`: a stop is seen here, or the new lane ends the stream.
+        fence(Ordering::SeqCst);
+        if stopping() {
+            if let Some(device) = returned {
+                self.0.shared.end(Adapter::new(device));
+            }
+            return None;
+        }
         // A new kind starts after the old stream ended: a receiver hears the end first.
+        here.store(false, Ordering::Release);
         let returned = if old == OldDevice::Terminated {
             returned.and_then(terminated)
         } else {
@@ -555,19 +617,11 @@ impl Control {
         };
         let carried = returned.is_some();
         let reuse = old.reused();
-        if let Some(device) = returned {
-            if reuse {
-                // T8 is the only producer until the new lane is released.
-                let mut port = next.0.port.lock().unwrap_or_else(|e| e.into_inner());
-                port.install(device);
-            } else {
-                self.0
-                    .port
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .retired = Some(device);
-            }
+        match returned {
+            Some(device) if reuse => next.reuse(device),
+            returned => port.retired = returned,
         }
+        drop(port);
         let watch = reuse && {
             let (state, watch) = self.0.shared.recovery.get();
             let carry = recovery::carry(state, watch, carried);
@@ -601,32 +655,27 @@ impl Control {
             return;
         };
         drop(port.old.pop());
-        let retired = port.retired.take();
-        let last_frame = port.last_frame.take();
         // Release the delivery lock before joining. The handoff can now drain
         // the adapter even while the free thread reclaims the old worker.
         drop(port);
-        if let Ok((Some(adapter), _scratch)) = thread.join() {
-            match last_frame {
-                Some(dark) => adapter.end_dark(&dark, &self.0.shared.life),
-                None => adapter.end(),
-            }
+        if let Ok((mut devices, _scratch)) = thread.join() {
+            devices.end(&self.0.shared);
         }
         // While the engine sends, a new lane carries the stream of a retired device,
         // and the opener can still reuse a returned one.
-        if self.0.shared.life.get().sends() {
-            return;
-        }
-        drop(retired.and_then(terminated));
-        let returned = self
-            .0
-            .port
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .returned
-            .pop();
-        if let Ok(Some(adapter)) = returned {
-            adapter.end();
+        let stopped = !self.0.shared.life.get().sends();
+        let mut port = self.0.port.lock().unwrap_or_else(|e| e.into_inner());
+        let retired = port.retired.take().map(Adapter::new);
+        let returned = if stopped {
+            port.returned.pop()
+        } else {
+            Ok(None)
+        };
+        drop(port);
+        if stopped {
+            for device in [retired, returned.ok().flatten()].into_iter().flatten() {
+                self.0.shared.end(device);
+            }
         }
     }
 }
@@ -641,8 +690,6 @@ struct Delivery {
     returned: rtrb::Consumer<Option<Adapter>>,
     /// A replaced device that finished its last write. Freed with the old lane.
     retired: Option<DeviceBox>,
-    /// The dark frame of an output that the operator removed.
-    last_frame: Option<Box<[u8]>>,
 }
 
 impl Delivery {
@@ -676,6 +723,14 @@ impl Devices {
                     recovery.apply(RecoveryEvent::Filled);
                 }
             }
+        }
+    }
+
+    /// Ends the device of a lane that is over, and one that came after its last look.
+    fn end(&mut self, shared: &Shared) {
+        let left = [self.current.take(), self.next.pop().ok().map(Adapter::new)];
+        for device in left.into_iter().flatten() {
+            shared.end(device);
         }
     }
 }
@@ -737,6 +792,9 @@ impl Lane {
             number: previous.map_or(0, |old| old.0.shared.number + 1),
             clock,
             held: previous.map(|_| Held::new(route.length as usize)),
+            length: route.length as usize,
+            streams: AtomicBool::new(false),
+            last: previous.map_or_else(Arc::default, |old| Arc::clone(&old.0.shared.last)),
         });
         let (held, held_reader) = previous.map_or((None, None), |_| {
             let (result, read) = rtrb::RingBuffer::new(1);
@@ -763,7 +821,15 @@ impl Lane {
         };
         let (thread, _) = rt_thread::spawn(THREAD, {
             let shared = Arc::clone(&shared);
-            move |_| run(devices, held_reader, waiting, done, &shared)
+            move |_| {
+                let (mut devices, scratch) = run(devices, held_reader, waiting, done, &shared);
+                // At a stop of the engine each output ends its own device: a device that does
+                // not answer delays no other output.
+                if !shared.life.get().sends() {
+                    devices.end(&shared);
+                }
+                (devices, scratch)
+            }
         })?;
         while !shared.ready.load(Ordering::Acquire) {
             if thread.is_finished() {
@@ -791,7 +857,6 @@ impl Lane {
                 old,
                 returned,
                 retired: None,
-                last_frame: None,
             }
             .into(),
         }));
@@ -961,8 +1026,8 @@ fn wait(clock: &Clock, limit: Option<Duration>) {
     clock.output_woke();
 }
 
-/// The output's thread, an action: does what [`step`] says until it is stopped, then
-/// gives the device back. Never allocates or frees; the only call outward is `take`.
+/// The loop of the output's thread, an action: does what [`step`] says until it is stopped,
+/// then gives the devices back. Never allocates or frees; the only call outward is `take`.
 fn run(
     mut devices: Devices,
     mut held_reader: Option<HeldReader>,
@@ -1006,11 +1071,11 @@ fn run(
                 while !shared.stop.load(Ordering::Acquire) {
                     thread::park();
                 }
-                return (None, held_reader);
+                return (devices, held_reader);
             }
             Step::Stop => {
                 devices.receive(&shared.recovery);
-                return (devices.current, held_reader);
+                return (devices, held_reader);
             }
             Step::Hold { .. } => wait(clock, None),
             Step::Sleep(time) => wait(clock, Some(time)),
@@ -1043,6 +1108,7 @@ fn send(
     // The wait ends on return, not at the handoff time used for completed latency.
     // Publish before either the held result or the ordinary box signals completion.
     if outcome == Outcome::Accepted {
+        shared.streams.store(true, Ordering::Release);
         shared.receipts.accepted(prefix, next, shared.clock.now());
     }
     match outcome {

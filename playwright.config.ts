@@ -3,6 +3,9 @@ import { defineConfig } from "@playwright/test";
 // Each test starts its own engine (`e2e/engine.ts`), so the tests run in parallel.
 import { UI, UI_PORT } from "./e2e/ports";
 
+// The log of WebdriverIO (`app.spec.ts`) has only its errors, and not each request.
+process.env.WDIO_LOG_LEVEL ??= "error";
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -15,9 +18,11 @@ export default defineConfig({
   reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/results.json" }], ["./e2e/report.ts", { outputFolder: "reports" }]],
   use: { baseURL: UI, browserName: "chromium", screenshot: "only-on-failure" },
   projects: [
-    { name: "page", testIgnore: "shell.spec.ts" },
+    { name: "page", testIgnore: ["shell.spec.ts", "app.spec.ts"] },
     // The shell tests share one engine address, one test after the other.
     { name: "shell", testMatch: "shell.spec.ts", fullyParallel: false },
+    // The app in its bundle: only `npm run test:app` has it, because it builds the app first (DECISIONS.md, App bundle).
+    ...(process.env.E2E_APP ? [{ name: "app", testMatch: "app.spec.ts" }] : []),
   ],
   webServer: { command: `vite ui --port ${UI_PORT} --strictPort`, url: UI },
 });

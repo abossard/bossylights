@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { SLOT, releaseEngineViolations, releaseShellViolations } from "./release-shell.mjs";
 
 const NAMES = ["HOOK_A", "hook-b"];
+/** The home folder of the person who builds the program (`os.homedir()`). */
+const HOME = "/Users/someone";
 
 // [release bytes, debug bytes, violations]
 const cases = [
@@ -10,10 +12,12 @@ const cases = [
   ["\0HOOK_A\0", "\0HOOK_A\0hook-b\0", ["the release shell holds the debug-only HOOK_A"]],
   ["xhook-bx", "HOOK_A hook-b", ["the release shell holds the debug-only hook-b"]],
   ["", "HOOK_A", ["the debug shell has no hook-b: update DEBUG_ONLY"]],
+  ["\0TAURI_WEBDRIVER_PORT\0", "HOOK_A hook-b", ["the release shell holds TAURI_WEBDRIVER_PORT of the test app"]],
+  [`\0${HOME}/.cargo/registry/src/tauri/app.rs\0`, "HOOK_A hook-b", ["the release shell holds the home folder of this computer"]],
 ];
 for (const [release, debug, expected] of cases) {
   test(`release ${JSON.stringify(release)}, debug ${JSON.stringify(debug)}`, () =>
-    assert.deepEqual(releaseShellViolations(release, debug, NAMES), expected));
+    assert.deepEqual(releaseShellViolations(release, debug, NAMES, HOME), expected));
 }
 
 const SOURCE = `const NAME: &str = "${SLOT}";`;
@@ -40,8 +44,9 @@ const engineCases = [
   [`\0${CLOCK}\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, [`the release engine holds the test-only ${CLOCK}`]],
   [`\0${ADVANCE}\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, [`the release engine holds the test-only ${ADVANCE}`]],
   ["\0plain\0", SOURCE, WAKE_SOURCE, CHILD_SOURCE, `"${PAGE}" "${CLOCK}"`, [`engine-server names no ${ADVANCE}: update the name`]],
+  [`\0${HOME}/Desktop/bossylights/crates/engine/src/lane.rs\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, ["the release engine holds the home folder of this computer"]],
 ];
 for (const [release, source, wakeSource, childSource, serverSource, expected] of engineCases) {
   test(`release engine ${JSON.stringify(release)}, slot ${JSON.stringify(source)}, wake ${JSON.stringify(wakeSource)}, child ${JSON.stringify(childSource)}, server ${JSON.stringify(serverSource)}`, () =>
-    assert.deepEqual(releaseEngineViolations(release, source, wakeSource, childSource, serverSource), expected));
+    assert.deepEqual(releaseEngineViolations(release, source, wakeSource, childSource, serverSource, HOME), expected));
 }

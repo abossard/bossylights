@@ -14,7 +14,7 @@ import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
 import { linesOf, logged, onlyLog, us } from "../session-log";
-import { afterEngine, afterFile, afterPicture, afterRequests, settled } from "../settled";
+import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -3432,9 +3432,9 @@ test.describe("the song data", () => {
     const named = (look: number, cue: object) => ({ look, name: `Cue stack ${look}`, cue });
 
     // SONG-CUES (Q2, Q6): a recording is a song with no file. It has its own takes and cues, and it is in the show file as each other song.
-    test("@TIMELINE @SONG-SHOW-CUES @UNDO With no open song, the operator presses New recording and busks with Record live on: On of Cue stack 1 at 2 s and Off at 5.5 s. The output has the same light in a run and after a jump, also in the show file from Save as. A cue by hand plays in the recording, a second recording has its own take, and Undo keeps the recording in the Song list", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+    test("@TIMELINE @SONG-SHOW-CUES @UNDO With no open song, the operator presses New recording and busks with Record live on: On of Cue stack 1 at 2 s and Off at 5.5 s. The output has the same light in a run and after a jump, also in the show file from Save as. A cue by hand plays in the recording, a second recording has its own take, and Undo keeps the recording in the Song list", async ({ engine, page, clock, network, songData, openShow, own, frames }, testInfo) => {
       test.slow();
-      const { outputIs, jumpGives, runTo, timeline, press, recordLiveIs, lightIs, runGives, openAgain, actions } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+      const { outputIs, jumpGives, runTo, timeline, press, recordLiveIs, lightIs, runGives, openAgain, actions, showSong } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
       const recordingIs = async (title: string) => {
         await expect(openSongOf(page).locator("strong")).toHaveText(title);
         await outputIs(REST, `after ${title} opens`);
@@ -3525,6 +3525,28 @@ test.describe("the song data", () => {
 
       const saved = testInfo.outputPath("recording-saved.bossylights");
       await saveShowAs(page, saved, "Recording 1");
+
+      // DARK-QUIT: a quit loses the pass that runs, and the question says so. Record live alone loses nothing.
+      const quit = page.getByRole("region", { name: "Show file", exact: true }).getByRole("button", { name: /quit/i });
+      const quitSays = async (loses: boolean) => {
+        await useLayout(page, "Outputs");
+        await quit.click();
+        await expect(quit).toHaveText(`Press again to quit: all outputs go dark${loses ? "Record live is on: its last actions are lost" : ""}`);
+      };
+      await showSong();
+      await jumpTo(page, 0);
+      await page.keyboard.press("r");
+      await recordLiveIs(true, "Waits for Play");
+      await quitSays(false);
+      await showSong();
+      await pressTransport(page, "Play");
+      await recordLiveIs(true, "Records");
+      await press(1, true);
+      await outputIs(DROP_CUE_1, "of the pass that the quit loses");
+      await quitSays(true);
+      await quit.click();
+      await own.startAgain();
+      await afterFrames(frames.log, () => litOf(frames().at(-1)!.channels), { message: "the last frame of the quit" }).toEqual(REST);
       await openAgain(await openShow(saved), [...live, [10_000, HAND, "in the cue by hand"]], "Recording 1");
       await expect(songsOf(page).filter({ hasText: "Recording 2" })).toHaveCount(1);
     });

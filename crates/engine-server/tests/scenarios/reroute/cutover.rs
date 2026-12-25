@@ -62,6 +62,18 @@ fn read(wire: &UdpSocket, slots: u16) -> u8 {
     packet[10]
 }
 
+/// The frames that came after a stop: each one is dark (@DARK-QUIT).
+fn dark(wire: &UdpSocket) -> usize {
+    wire.set_nonblocking(true).unwrap();
+    let mut packet = [0; 1500];
+    let mut frames = 0;
+    while let Ok(size) = wire.recv(&mut packet) {
+        assert_eq!(packet[10..size], vec![0; size - 10]);
+        frames += 1;
+    }
+    frames
+}
+
 fn empty(wire: &UdpSocket) {
     wire.set_nonblocking(true).unwrap();
     let result = wire.recv(&mut [0; 1500]);
@@ -88,7 +100,8 @@ async fn stop_discards_the_held_frame_and_answers_the_waiting_writer() {
 }
 
 /// T6/T7. More due frames than the lane has boxes arrive during the drain. The newest
-/// must reach the wire on T8 with the clock still held. T13 discards them all.
+/// must reach the wire on T8 with the clock still held. T13 discards them all, and the
+/// device gets the dark frame of the stop.
 async fn walk(action: DuringDrain) {
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (third_wire, third_kind) = stream::receiver(Color::Rgb);
@@ -204,10 +217,18 @@ async fn walk(action: DuringDrain) {
         }
     }
     drop(server.await.unwrap().unwrap());
-    empty(&wire);
-    empty(&third_wire);
     while live.load(Ordering::Acquire) != 0 {
         tokio::task::yield_now().await;
+    }
+    match action {
+        DuringDrain::EditAgain => {
+            assert_eq!(dark(&third_wire), 1);
+            assert!(dark(&wire) <= 1, "the stream went on at the third wire");
+        }
+        DuringDrain::Stop => {
+            assert_eq!(dark(&wire), 1);
+            empty(&third_wire);
+        }
     }
 }
 

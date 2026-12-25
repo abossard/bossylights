@@ -9,10 +9,18 @@ export function found(bytes, names) {
   return names.filter((name) => bytes.includes(name));
 }
 
-/** What is wrong: a debug-only name in the release program, or one missing from the debug program (the list is stale). */
-export function releaseShellViolations(release, debug, names) {
+/** Names of the WebDriver server that only the app of `npm run test:app` has (feature `test-app` of the shell). */
+export const TEST_APP_ONLY = ["TAURI_WEBDRIVER_PORT"];
+
+/** A program that we ship names no folder of the computer that built it (`home`: its home folder). */
+const homeFolder = (bytes, program, home) => found(bytes, [home]).map(() => `the release ${program} holds the home folder of this computer`);
+
+/** What is wrong: a name of the tests or the home folder in the release program, or a debug-only name missing from the debug program (the list is stale). */
+export function releaseShellViolations(release, debug, names, home) {
   return [
     ...found(release, names).map((name) => `the release shell holds the debug-only ${name}`),
+    ...found(release, TEST_APP_ONLY).map((name) => `the release shell holds ${name} of the test app`),
+    ...homeFolder(release, "shell", home),
     ...names.filter((name) => !debug.includes(name)).map((name) => `the debug shell has no ${name}: update DEBUG_ONLY`),
   ];
 }
@@ -29,10 +37,11 @@ const TEST_PAGE = "BOSSYLIGHTS_TEST_PAGE_PORT";
 const CLOCK = "--clock";
 const ADVANCE = "/test/advance";
 
-/** Each test-only name must stay out of the release engine and match its source. */
-export function releaseEngineViolations(release, slotSource, wakeSource, childSource, serverSource) {
+/** Each test-only name and the home folder must stay out of the release engine, and each name must match its source. */
+export function releaseEngineViolations(release, slotSource, wakeSource, childSource, serverSource, home) {
   return [
     ...found(release, [SLOT, TICK_UNWIND, TEST_CHILD, TEST_PAGE, CLOCK, ADVANCE]).map((name) => `the release engine holds the test-only ${name}`),
+    ...homeFolder(release, "engine", home),
     ...(slotSource.includes(`"${SLOT}"`) ? [] : [`crates/engine-slot names no ${SLOT}: update SLOT`]),
     ...(wakeSource.includes(`"${TICK_UNWIND}"`) ? [] : [`the stepped clock names no ${TICK_UNWIND}: update TICK_UNWIND`]),
     ...(childSource.includes(`"${TEST_CHILD}"`) ? [] : [`the process test names no ${TEST_CHILD}: update TEST_CHILD`]),

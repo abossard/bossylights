@@ -39,17 +39,20 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     let mut window = connect_as(address, "tauri://localhost").await.unwrap();
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let destination = udp.local_addr().unwrap().to_string();
-    assert_eq!(
-        command(
-            &mut window,
-            json!({"SetOutput": {
-                "output": 1, "kind": {"Ddp": {"address": destination, "color": "Rgb"}},
-                "universes": {"first": 1, "count": 1}, "rate": "30",
-            }})
-        )
-        .await,
-        "Accepted"
-    );
+    // Two outputs send to one device: each one ends dark, so the device does (@DARK-QUIT).
+    for output in [1, 2] {
+        assert_eq!(
+            command(
+                &mut window,
+                json!({"SetOutput": {
+                    "output": output, "kind": {"Ddp": {"address": destination, "color": "Rgb"}},
+                    "universes": {"first": 1, "count": 1}, "rate": "30",
+                }})
+            )
+            .await,
+            "Accepted"
+        );
+    }
     assert!(taken(
         &command(
             &mut window,
@@ -99,10 +102,14 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     assert_eq!(status.code(), Some(0), "{report}");
     assert!(report.contains("stopped at frame "), "{report}");
     assert!(report.contains("output 1: accepted "), "{report}");
-    // The process cannot send now. Allow bytes already handed to loopback before Stop.
+    // The process cannot send now. Loopback can still have bytes from before Stop.
+    let mut last = Vec::new();
     while let Some(size) = queued(&udp, &mut packet) {
-        assert_eq!(channel_one(&packet[..size]), 200);
+        last.push(channel_one(&packet[..size]));
     }
+    assert_eq!(last.last(), Some(&0), "{last:?}");
+    last.retain(|level| *level != 200);
+    assert_eq!(last, [0, 0], "one last frame for each output");
     assert!(
         reply_cut(&mut unread).await < LARGE_REPLY,
         "the send was not cut"

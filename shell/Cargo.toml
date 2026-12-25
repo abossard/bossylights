@@ -13,6 +13,9 @@ workspace = true
 name = "bossylights"
 path = "src/main.rs"
 
+[features]
+test-app = ["dep:tauri-plugin-wdio-webdriver"] # the app that `npm run test:app` drives: a release build with the hooks of the tests (build.rs) and a WebDriver server
+
 [build-dependencies]
 tauri-build = { version = "2.7.5", features = [] }
 
@@ -20,8 +23,10 @@ tauri-build = { version = "2.7.5", features = [] }
 wire = { path = "../crates/wire" } # the API version it speaks
 tauri = { version = "2.12.6", features = [] }
 tauri-plugin-dialog = "2.8.4"
+tauri-plugin-wdio-webdriver = { version = "=1.5.1", optional = true } # the version of @wdio/tauri-service
 serde_json = "1.0.154" # the paths of a drop for the page
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Only a debug build uses it: `hold_priority`. Tauri has it too.
+# Only a build with the test hooks uses it: `hold_priority`. Tauri has it too.
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSKeyValueCoding", "NSString", "NSValue"] }
+tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] } # the request Stop

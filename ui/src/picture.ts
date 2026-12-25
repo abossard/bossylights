@@ -998,6 +998,12 @@ export function showTrouble(show: ShowFile): string | undefined {
   }
 }
 
+/** What a quit loses, as the question of Quit Bossylights says it. The desk saves the show, but the pass of Record live that runs is in no take. */
+export function lostAtQuit(show: ShowFile, live: RecordLive): string | undefined {
+  if (showTrouble(show) !== undefined) return "Unsaved changes are lost";
+  return live.on && live.tail.length > 0 ? "Record live is on: its last actions are lost" : undefined;
+}
+
 const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 
 /** The date and the time of a copy of the show, on the clock of this computer. */

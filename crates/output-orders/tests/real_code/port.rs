@@ -4,6 +4,7 @@
 use super::computer::{cable, point, wait};
 use super::sync::Arc;
 use output_orders::follow::Event;
+use output_orders::light::Light;
 use output_orders::path::PRO;
 use output_orders::words::Seen;
 use real::collections::VecDeque;
@@ -21,11 +22,11 @@ const FIRST: usize = 5;
 pub const LIT: u8 = 200;
 
 /// The presses in a frame, by its first 2 channels. Press 1 turns Blackout on: that is the
-/// only dark frame. Press 2 is the new level and then the release, so between its 2 commands
-/// the frame is still dark.
+/// only dark frame, and the last frame of a stop looks the same. Press 2 is the new level and
+/// then the release, so between its 2 commands the frame is still dark.
 pub fn presses(stream: &[u8]) -> u8 {
     assert_eq!(stream[0], stream[1], "one frame of two halves");
-    stream[0].checked_sub(LIT).unwrap_or(1)
+    stream[0].checked_sub(LIT).unwrap_or(Light::LAST)
 }
 const ASKED: usize = 7;
 /// Firmware 1.44, break 9, mark after break 1, rate 40.

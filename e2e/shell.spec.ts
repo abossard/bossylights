@@ -1,10 +1,9 @@
 // The real shell and engine processes: the engine outlives the window (#107).
 // Its own free port, so it never meets the engine of `npm run dev`, the other tests or another run.
 import { expect, test } from "@playwright/test";
-import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { EventEmitter } from "node:events";
-import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -15,63 +14,15 @@ import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/
 import * as api from "./api";
 import { lowerKey, openMidi } from "./controller";
 import { playAgain, record, recordCue2, showStagePage2, toggle } from "./cue-stacks";
-import { GARAGE, os2lFlags } from "./engine";
+import { os2lFlags } from "./engine";
 import { useLayout } from "./layout";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
 import { programs } from "./programs";
+import { dataFolder, endEngine, enginePids, folders, gone, happen, health, litFolder, packet, until, watchFolder } from "./shell";
 
 const ADDRESS = SHELL_ENGINE;
 /** The song of the test (`.music/`, as `e2e/workflows/song-add-folder.spec.ts` takes it). */
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
-
-/** The event "a program or a device of the test did something": a shell or an engine wrote output or ended, a fake device got a packet, a fake window got a request, or a file of a data folder changed. */
-const happened = new EventEmitter();
-/** True when something came that can be the end of the engine: `until` then looks for its process. */
-let look = true;
-const happen = () => {
-  look = true;
-  happened.emit("event");
-};
-/** A packet comes from an engine that runs. So `until` does not look for the process, which starts a program: a busy computer needs up to 1 s for that, and an engine sends 30 packets in 1 s. */
-const packet = () => happened.emit("event");
-
-/**
- * Gives the value of `probe` once it is `ready`: the caller's expect compares it once. It reads `probe` at once, and again after each event `happened`. A probe that throws is read again at the next event.
- * With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. The wait has no time: the next event is the next read.
- */
-async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
-  let last = "nothing yet";
-  look = true;
-  for (;;) {
-    // The wait for the next event starts before the read, so no event between the read and the wait is lost.
-    let next = () => {};
-    const waiting = new Promise<void>((done) => {
-      next = () => happened.off("event", done);
-      happened.once("event", done);
-    });
-    try {
-      const answer = await Promise.resolve()
-        .then(probe)
-        .then((value) => ({ value }), (error: Error) => ({ error }));
-      if ("value" in answer && ready(answer.value)) return answer.value;
-      last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
-      let over = false;
-      if (engine && look) {
-        look = false;
-        try {
-          over = await gone();
-        } catch (error) {
-          look = true;
-          last += `; ${(error as Error).message}`; // not known: the next event reads again
-        }
-      }
-      if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
-      await waiting;
-    } finally {
-      next();
-    }
-  }
-}
 
 /** The text of a shell, once it holds `line` and the end of its line: a line can come in more than one chunk. */
 const said = (shell: Shell, line: string, engine = false) =>
@@ -90,13 +41,6 @@ const started = new Set<ChildProcess>();
 /** The Linux runner uses an Xvfb display, which no person looks at. There a shell shows the page of the run. */
 const RUNNER_DISPLAY = process.platform === "linux" && Boolean(process.env.CI);
 
-/** Every data folder a test made: `afterEach` removes them once no engine writes there. */
-const folders = new Set<string>();
-
-/** The watch of each folder that an engine writes into: a change is an event `happened`. `afterEach` closes them. */
-const watchers = new Set<FSWatcher>();
-const watchFolder = (folder: string) => watchers.add(watch(folder, { recursive: true }, happen));
-
 /** A program that a test started: its output and its end are events `happened`. An engine that a shell started keeps the output pipes of the shell, so the pipes close when that engine ends too. */
 function track(child: ChildProcess) {
   started.add(child);
@@ -106,15 +50,6 @@ function track(child: ChildProcess) {
   child.on("close", happen);
   return child;
 }
-
-/** A fresh data folder of the app with a copy of the garage rig (Q58): the shell keeps its show there, never in the person's app data. */
-const dataFolder = () => {
-  const folder = mkdtempSync(join(tmpdir(), "bossylights-data-"));
-  copyFileSync(GARAGE, join(folder, "Show.bossylights"));
-  folders.add(folder);
-  watchFolder(folder);
-  return folder;
-};
 
 /** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does.
  * On the runner's display the window is visible unless `env` hides it, and shows the page of the run unless `env` names one.
@@ -139,34 +74,23 @@ async function kill(child: ChildProcess) {
   await exited;
 }
 
-/** The engine processes for this address. The test reads packets and requests while pgrep looks: a look takes longer than the time between two DDP packets. */
-const enginePids = () =>
-  new Promise<number[]>((found, failed) => {
-    execFile("pgrep", ["-f", `bossylights-engine --listen ${ADDRESS}`], (error, stdout) => {
-      if (!error) found(stdout.trim().split("\n").map(Number));
-      else if (error.code === 1) found([]); // pgrep exits 1 when it finds none
-      else failed(new Error(`pgrep could not look for the engine: ${error.message}`));
-    });
-  });
+/** The app ends by itself, as after a normal quit. */
+const endsWell = async (shell: Shell) => expect(await until("the app ends", () => shell.process.exitCode ?? shell.process.signalCode, (code) => code !== null)).toBe(0);
 
-/** No engine process for this address is left. The engine answers no more before it ends, and keeps the port's lock until it has: a new engine started too early is refused. */
-const gone = async () => {
-  const pids = await enginePids();
-  // An engine closes its pipes and its port before its process ends. The end of the process is an event too: a program waits for each engine that the test saw.
-  const [program, ...flags] = process.platform === "darwin" ? ["caffeinate", "-w"] : ["tail", "-f", "/dev/null", "--pid"];
-  for (const pid of pids.filter((each) => !seen.has(each))) {
-    seen.add(pid);
-    execFile(program, [...flags, String(pid)], happen);
-  }
-  return pids.length === 0;
-};
-const seen = new Set<number>();
-
-const health = () =>
-  fetch(`http://${ADDRESS}/health`).then(
-    (response) => response.status,
-    () => "nobody",
-  );
+/** Quits the app of `pid` as macOS does (an Apple event): with no `reason` as the Dock does, and with "rlgo" as a log out does. macOS asks the person at this computer nothing (0x20000), and the event waits for no answer (1). */
+function systemQuits(pid: number, reason = "") {
+  const script = `ObjC.import("AppKit");
+  function run([pid, reason]) {
+    const code = (text) => [...text].reduce((sum, char) => sum * 256 + char.charCodeAt(0), 0);
+    const of = $.NSAppleEventDescriptor;
+    const quit = of.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(code("aevt"), code("quit"), of.descriptorWithProcessIdentifier(Number(pid)), -1, 0);
+    if (reason) quit.setAttributeDescriptorForKeyword(of.descriptorWithEnumCode(code(reason)), code("why?"));
+    const error = Ref();
+    quit.sendEventWithOptionsTimeoutError(0x20001, 5, error);
+    return error[0] && error[0].description ? ObjC.unwrap(error[0].description) : "sent";
+  }`;
+  expect(execFileSync("osascript", ["-l", "JavaScript", "-e", script, String(pid), reason], { encoding: "utf8" }).trim()).toBe("sent");
+}
 
 /** The library once the engine is past `Reading`: a slow read is no failure (#468). The wait is for the event "the library is read", with no limit. It ends when the engine ends. */
 const libraryRead = (): Promise<Library> => api.pictureWhere(ADDRESS, ({ library }) => library !== "Reading").then(({ library }) => library);
@@ -175,15 +99,7 @@ const libraryRead = (): Promise<Library> => api.pictureWhere(ADDRESS, ({ library
 test.afterEach(async () => {
   for (const child of started) await kill(child);
   started.clear();
-  // A shell can end while its engine starts: that engine gets the Stop once it listens.
-  await until("the engine listens or is gone", async () => (await health()) === 200 || gone(), (over) => over);
-  if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
-  await until("the engine stops listening", health, (status) => status === "nobody");
-  await until("the engine process ends", gone, (ended) => ended);
-  for (const watcher of watchers) watcher.close();
-  watchers.clear();
-  for (const folder of folders) await rm(folder, { recursive: true, force: true });
-  folders.clear();
+  await endEngine();
 });
 
 test("save trouble and recovery follow the running show in both windows", { tag: "@f-project" }, async ({ page, context }) => {
@@ -288,8 +204,14 @@ test("save trouble and recovery follow the running show in both windows", { tag:
 });
 
 // [how the shell ends, what ends it]. The engine has a process group of its own: Ctrl+C in the shell's terminal does not reach it.
+// A log out or a shutdown is no normal quit (A 214): Play again stays. The app cannot tell Quit in the Dock from a log out, so the output stays on after both (decisions/visualizer-and-show-file.md).
+const systemEnds = (reason?: string) => async (shell: ChildProcess) => {
+  systemQuits(shell.pid!, reason);
+  expect(await until("the shell ends", () => shell.exitCode ?? shell.signalCode, (code) => code !== null, { engine: true })).toBe(0);
+};
 const ends = [
   ["kill the shell", kill],
+  ...(process.platform === "darwin" ? [["a log out", systemEnds("rlgo")], ["Quit in the Dock", systemEnds()]] as const : []),
   ["SIGINT to the process group of the shell", (shell: ChildProcess) => {
     process.kill(-shell.pid!, "SIGINT");
     return until("the shell ends", () => shell.exitCode ?? shell.signalCode, (code) => code !== null, { engine: true });
@@ -394,6 +316,9 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
   try {
     const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data, BOSSYLIGHTS_TEST_MIDI: midi.folder });
     await said(first, `started the engine on ${ADDRESS}`);
+    // The app of a test gives its engine an OS2L link of its own: port 9996 and the name Bossylights stay free for the desk of the owner.
+    const [engine] = await enginePids();
+    expect(execFileSync("ps", ["-ww", "-o", "args=", "-p", String(engine)], { encoding: "utf8" })).toContain(`--os2l 127.0.0.1:0 --os2l-name Bossylights-test-${ADDRESS.split(":")[1]}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
     expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
     // The 70 FX scripts of fx-scripts/, then 2 files that the operator puts in the data folder while the app runs: a new script, and one in place of a shipped script.
@@ -682,32 +607,6 @@ test("the window shows the engine on the test port, its title has the name of th
   }
 });
 
-/** A DDP device of the test, and a data folder with the garage rig (Q58) that sends universe 1 to it: each engine that opens the show sends at once. */
-async function litFolder() {
-  const udp = createSocket("udp4");
-  let frame: Buffer | undefined;
-  udp.on("message", (packet) => (frame = packet));
-  udp.on("message", happen);
-  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const data = dataFolder();
-  const show = join(data, "Show.bossylights");
-  const outputs = [{ id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } }];
-  writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), outputs }));
-  /** The channels of the last frame, or nothing before the first one. DDP has a ten-byte header. */
-  const levels = (addresses: number[]) => frame && addresses.map((address) => frame![10 + address - 1]);
-  /** The channels of the first new frame for which `ready` is true. */
-  const next = (addresses: number[], ready: (levels: number[]) => boolean = () => true) => {
-    frame = undefined;
-    return until(`a DDP packet for ${addresses}`, () => levels(addresses), (now) => now !== undefined && ready(now));
-  };
-  /** A value that the test sends now is on the wire. */
-  const drive = async (value: number) => {
-    expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
-    expect(await next([1], ([level]) => level === value)).toEqual([value]);
-  };
-  return { data, show, levels, next, drive, close: () => udp.close() };
-}
-
 /** Ends the process of the page of the window of `program` by force. macOS names it after the program, so the program of the test has a name that no other app has. */
 async function endPage(program: string) {
   const name = `"${basename(program)} Web Content"`;
@@ -727,7 +626,7 @@ const REST = [0, 0, 5, 0, 0];
 /** Cue stack 1 is a chase: Cue 1 has the Mover at full, and Cue 2 has the Ball at full. Cue stack 2 holds the UV wash at full. */
 const CHASE = [[255, 255, 5, 255, 0], [0, 0, 5, 255, 255]];
 
-test("the engine ends by force: the app starts it again and no cue stack, and one press on Play again gives the DMX values from before. The page of the window ends by force: the app loads it again with the same layout and page of Execute, and the output goes on. After a normal Stop the app starts no engine", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, baseURL }) => {
+test("the engine ends by force: the app starts it again and no cue stack, and one press on Play again gives the DMX values from before. The page of the window ends by force: the app loads it again with the same layout and page of Execute, and the output goes on. The operator quits in the window: the outputs go dark, and the engine and the app end", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR", "@DARK-QUIT"] }, async ({ page, baseURL }) => {
   test.slow(); // A busy computer gives the page of a hidden window little time (#413), and this test reads it more than once.
   const device = await litFolder();
   const window = await windowText();
@@ -824,10 +723,22 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
       expect(window.loads()).toBe(loads + 1);
     });
 
-    await test.step("The engine gets a normal Stop", async () => {
-      expect(await request(ADDRESS, "Stop")).toBe("Stopping");
+    await test.step("The operator quits with 2 presses in the window", async () => {
+      await device.drive(88);
+      expect(await send(ADDRESS, { StartLook: { look: 2 } })).toHaveProperty("Started");
+      const lit = [0, 0, 5, 255, 0];
+      expect(await device.next(LIGHTS, (levels) => isDeepStrictEqual(levels, lit))).toEqual(lit);
+      expect(await until("the file beside the show has Cue stack 2", () => JSON.parse(readFileSync(file, "utf8")), (kept) => kept.stacks.length === 1)).toMatchObject({ stacks: [{ look: 2 }] });
+      await window.press("Outputs");
+      await until("the window shows the button that quits", window.lines, (lines) => lines.includes("quit bossylights"));
+      await window.press("Quit Bossylights");
+      await until("the window asks one time", window.lines, (lines) => lines.includes("press again to quit: all outputs go dark"));
+      expect(await device.next([1, ...LIGHTS]), "one press changes no light").toEqual([88, ...lit]);
+      await window.press("Press again to quit: all outputs go dark");
       await said(shell, `the engine on ${ADDRESS} stopped; the app does not start it again`);
+      await endsWell(shell);
       await until("the engine process ends", gone, (ended) => ended);
+      expect(await until("the last frame is dark", () => device.levels([1, ...LIGHTS]), (levels) => isDeepStrictEqual(levels, [0, ...REST]))).toEqual([0, ...REST]);
       expect(starts()).toBe(2);
       expect(existsSync(file)).toBe(false);
     });
@@ -902,7 +813,7 @@ const adopted: Array<[what: string, end: End, taken?: boolean, earlier?: End]> =
   ["gets a normal Stop after an earlier engine ended by force", "Stop", false, "force"],
 ];
 for (const [what, end, taken, earlier] of adopted) {
-  test(`an adopted engine ${what}: the app starts ${end === "Stop" ? "no engine" : "one engine when the port is free"}`, { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN"] }, async () => {
+  test(`an adopted engine ${what}: the app ${end === "force" ? "starts one engine when the port is free" : "starts no engine and ends"}`, { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@DARK-QUIT"] }, async () => {
     const device = await litFolder();
     const [host, port] = ADDRESS.split(":");
     const other = createServer((_, answer) => answer.writeHead(404).end());
@@ -914,7 +825,7 @@ for (const [what, end, taken, earlier] of adopted) {
     const stop = async (engine: ChildProcess, how: End) => {
       if (how === "force") return kill(engine);
       expect(await request(ADDRESS, "Stop")).toBe("Stopping");
-      await until("the engine process ends", () => engine.exitCode, (code) => code !== null);
+      expect(await until("the engine process ends", () => engine.exitCode ?? engine.signalCode, (code) => code !== null)).toBe(0);
     };
     const temp = mkdtempSync(join(tmpdir(), "bossylights-temp-"));
     folders.add(temp);
@@ -927,9 +838,11 @@ for (const [what, end, taken, earlier] of adopted) {
       await said(shell, `adopted the engine on ${ADDRESS}`);
       await device.drive(77);
 
-      if (end === "Stop") {
+      if (end !== "force") {
         await stop(engine, end);
         expect(await saysOfEnd()).toBe(`the engine on ${ADDRESS} stopped; the app does not start it again`);
+        await endsWell(shell);
+        expect(await until("the last frame is dark", () => device.levels([1]), (levels) => levels?.[0] === 0)).toEqual([0]);
         expect(shell.said()).not.toContain("started the engine");
         expect(await gone()).toBe(true);
         return;
@@ -1062,23 +975,28 @@ test("an engine of its own that ends at start: the shell does not say the window
   expect(shell.said()).not.toContain("the window talks to");
 });
 
-/** How macOS shows the app of `pid`: its activation policy ("0" regular, with a Dock icon; "1" accessory, without), whether it is the frontmost app, and how many of its windows are on screen. */
+/** How macOS shows the app of `pid`: its activation policy ("0" regular, with a Dock icon; "1" accessory, without), whether it is the frontmost app, how many of its windows are on screen, the size of each of its windows, also of a hidden one, and the size that each display has for a window. */
 function macApp(pid: number) {
   const script = `ObjC.import("AppKit"); ObjC.import("CoreGraphics");
   function run(argv) {
     const pid = Number(argv[0]);
     const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
-    const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+    const windows = (which) => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(which, 0))).filter((w) => w.kCGWindowOwnerPID === pid);
+    const size = ({ width, height }) => width + " x " + height;
     return JSON.stringify({
       policy: String(app.activationPolicy),
       frontmost: $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier === pid,
-      onScreen: windows.filter((w) => w.kCGWindowOwnerPID === pid).length,
+      onScreen: windows($.kCGWindowListOptionOnScreenOnly).length,
+      sizes: windows($.kCGWindowListOptionAll).filter((w) => w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width > 0).map((w) => size({ width: w.kCGWindowBounds.Width, height: w.kCGWindowBounds.Height })),
+      displays: ObjC.unwrap($.NSScreen.screens).map((screen) => size(screen.visibleFrame.size)),
     });
   }`;
   return JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", script, String(pid)], { encoding: "utf8" })) as {
     policy: string;
     frontmost: boolean;
     onScreen: number;
+    sizes: string[];
+    displays: string[];
   };
 }
 
@@ -1088,7 +1006,7 @@ const starts = [
   ["a person starts", undefined, { visibility: "visible", focus: "true" }, { policy: "0", frontmost: true, onScreen: 1 }],
 ] as const;
 for (const [who, hook, page, mac] of starts) {
-  test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, { tag: "@f-shell" }, async ({ baseURL }) => {
+  test(`a window ${who}: ${page.visibility}, focus ${page.focus}, as large as the display`, { tag: "@f-shell" }, async ({ baseURL }) => {
     // A person's start takes the focus: on the owner's Mac that is what #316 removes, so it runs in CI only.
     test.skip(hook === undefined && !process.env.CI, "it would take the focus from the person at this computer");
     const window = await windowText();
@@ -1099,7 +1017,11 @@ for (const [who, hook, page, mac] of starts) {
       const seen = hook === undefined && process.platform === "linux" ? { visibility: page.visibility } : page;
       const showing = await until("the window shows as asked", window.showing, (shown) => Object.entries(seen).every(([key, value]) => shown[key as keyof typeof shown] === value));
       expect(showing).toMatchObject(seen);
-      if (process.platform === "darwin") expect(macApp(shell.process.pid!)).toEqual(mac);
+      if (process.platform !== "darwin") return;
+      const { sizes, displays, ...app } = macApp(shell.process.pid!);
+      expect(app).toEqual(mac);
+      // The width and the height of the display without the menu bar and the Dock, in points. macOS gives some apps a hidden window of 500 x 500 too.
+      expect(sizes.filter((size) => displays.includes(size)), `windows of ${sizes} on displays of ${displays}`).toHaveLength(1);
     } catch (cause) {
       throw new Error(`Shell output:\n${shell.said() || "(none)"}\n${window.status()}`, { cause });
     } finally {

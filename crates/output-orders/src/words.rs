@@ -135,6 +135,8 @@ pub enum Act {
     AsksFinish,
     RouteEnds,
     GivesUpFinish,
+    CarriesStream,
+    SeesNoStop,
     Installs,
     Seals,
     Releases {

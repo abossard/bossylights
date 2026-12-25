@@ -1,30 +1,32 @@
-// Fails when a release build of the shell holds a debug-only test hook, or the release engine
-// holds test-only engine hooks (see release-shell.mjs).
+// Fails when a release build of the shell or of the engine holds a name of the tests, or the home folder of this computer (see release-shell.mjs).
+// `npm run test:release-shell` builds both programs. `npm run app` gives the paths of the 2 programs in its bundle: SHELL ENGINE.
 // Runs after the Rust tests: the debug shell is built by then.
 import { readFileSync } from "node:fs";
-import { cargoBuild } from "./cargo-build.mjs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { cargoBuild, tauriBuild } from "./cargo-build.mjs";
 import { DEBUG_ONLY, releaseEngineViolations, releaseShellViolations } from "./release-shell.mjs";
 
-const program = (args) => {
-  const path = cargoBuild(["-q", "-p", "shell", ...args]).bossylights;
-  if (!path) throw new Error(`cargo built no bossylights program (${args.join(" ") || "debug"})`);
-  return readFileSync(path, "latin1");
+/** Builds both programs as they go into the app, but makes no app. */
+const build = () => {
+  tauriBuild(["--no-bundle"]);
+  const engine = cargoBuild(["-q", "-p", "engine-server", "--release"])["bossylights-engine"];
+  return [join(dirname(engine), "bossylights"), engine];
 };
+const read = (path) => readFileSync(path, "latin1");
 
-const engine = () => {
-  const path = cargoBuild(["-q", "-p", "engine-server", "--release"])["bossylights-engine"];
-  if (!path) throw new Error("cargo built no bossylights-engine program (--release)");
-  return readFileSync(path, "latin1");
-};
+const given = process.argv.slice(2);
+const [shell, engine] = given.length ? given : build();
 
 const violations = [
-  ...releaseShellViolations(program(["--release"]), program([]), DEBUG_ONLY),
+  ...releaseShellViolations(read(shell), read(cargoBuild(["-q", "-p", "shell"]).bossylights), DEBUG_ONLY, homedir()),
   ...releaseEngineViolations(
-    engine(),
+    read(engine),
     readFileSync("crates/engine-slot/src/lib.rs", "utf8"),
     readFileSync("crates/engine/src/wake.rs", "utf8"),
     readFileSync("crates/engine-server/tests/process/tick_failure.rs", "utf8"),
     ["lib.rs", "clock.rs", "main.rs"].map((file) => readFileSync(`crates/engine-server/src/${file}`, "utf8")).join("\n"),
+    homedir(),
   ),
 ];
 for (const v of violations) console.error(`release shell: ${v}`);

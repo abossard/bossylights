@@ -81,9 +81,9 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
     sender.stop_outputs();
     release_first.send(()).unwrap();
 
-    // No further wake: the output is still installed on the tick. T13 must
-    // prevent a new write after the already-started one is released. The thread of the
-    // output ends at the stop: a write would come before that.
-    let next = frames.recv().unwrap();
-    assert_eq!(next, None, "frame after stop: {next:?}");
+    // No further wake: the output is still installed on the tick. T13 must prevent the
+    // queued write after the already-started one is released. The thread of the output ends
+    // at the stop, and the last write before that is dark (@DARK-QUIT).
+    let last: Vec<u8> = std::iter::from_fn(|| frames.recv().unwrap()).collect();
+    assert_eq!(last, [0], "the frames after the stop");
 }

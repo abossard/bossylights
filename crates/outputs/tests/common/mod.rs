@@ -10,10 +10,11 @@
 )]
 #![allow(
     clippy::disallowed_types,
-    reason = "the widget's side hands each port's end over a channel, off the output thread"
+    reason = "the widget's side hands each port's end over a channel, and a test starts programs: \
+              all off the output thread"
 )]
 
-mod pseudo_terminal;
+pub mod pseudo_terminal;
 
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};

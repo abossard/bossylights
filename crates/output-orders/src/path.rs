@@ -6,10 +6,10 @@
 //! |---|---|---|
 //! | [`Who::Operator`] | the front, under the publisher lock | `front.rs`: `Sender::push`, `Sender::admit_as` (`Change::Open`), `Sender::stop_outputs` |
 //! | [`Who::Tick`] | the tick thread | `tick.rs`: `Ticker::run`, `swap`, `show_returned`, `serve`, `back`; `lane.rs`: `Lane::hand`, `Held::begin_write`, `Held::commit` |
-//! | [`Who::Output`] | the thread of a lane | `lane.rs`: `run`, `step`, `send`, `Held::take`; `dmx_usb_pro.rs`: `DmxUsbPro::take`, `gate` |
+//! | [`Who::Output`] | the thread of a lane | `lane.rs`: `run`, `step`, `send`, `Held::take`, and at a stop `Shared::end`; `dmx_usb_pro.rs`: `DmxUsbPro::take`, `gate` |
 //! | [`Who::Port`] | the port thread of a DMX USB Pro | `dmx_usb_pro.rs`: `PortThread::run`, `step`, `finish_turn`, `try_ask`, `write`, `close` |
-//! | [`Who::Opener`] | the blocking worker of an output edit | `front/opening.rs`: `Opening::open`, `Handoff::complete`; `front.rs`: `Sender::publish_output`, `handoff`; `lane.rs`: `Control::finish_handoff` |
-//! | [`Who::Free`] | the free thread, and at the end the thread that drops the engine | `front/opening.rs`: `free`; `lane.rs`: `Control::stop`, `Adapter::end`; `dmx_usb_pro.rs`: `finish_route`, `drop` |
+//! | [`Who::Opener`] | the blocking worker of an output edit | `front/opening.rs`: `Opening::open`, `Handoff::complete`; `front.rs`: `Sender::publish_output`, `handoff`; `lane.rs`: `Control::finish_handoff`, `Control::reuse`, `Shared::end` |
+//! | [`Who::Free`] | the free thread, and at the end the thread that drops the engine | `front/opening.rs`: `free`; `lane.rs`: `Control::stop`, `Shared::end`; `dmx_usb_pro.rs`: `finish_route`, `wait_answered`, `drop` |
 //! | [`Who::Stopper`] | the thread that stops and drops the engine | `front.rs`: `Sender::stop_outputs`; `lib.rs`: `Drop for Engine` |
 //! | [`Who::Outside`] | the cable and the driver of the system | none |
 //!
@@ -238,8 +238,29 @@ enum LaneAt {
         timed: bool,
     },
     GaveBack,
+    /// The engine stopped, and the thread ends its device.
+    Ending(End),
     Ended,
     Freed,
+}
+
+/// Where a thread is that ends a device for good: `Shared::end`, then the drop of the device.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct End {
+    device: u8,
+    /// The lane that ends it.
+    lane: u8,
+    at: EndAt,
+}
+
+/// `last`: it takes a last frame, and that one is not out yet.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum EndAt {
+    Finishing { asked: bool, last: bool },
+    WaitingForAnswer,
+    AtTheGate,
+    Queuing,
+    Dropping { asked: bool },
 }
 
 /// Where the join handle of a lane is: in its place, or with the thread that joins it.
@@ -300,6 +321,7 @@ impl Lane {
             | LaneAt::Acting
             | LaneAt::Sleeping { .. }
             | LaneAt::GaveBack
+            | LaneAt::Ending(_)
             | LaneAt::Ended
             | LaneAt::Freed => None,
         }
@@ -403,16 +425,52 @@ enum OpenerAt {
     Idle,
     WaitingToBegin,
     Opening,
-    Publishing { lane: Option<u8> },
-    ReadingWake { lane: u8 },
-    WaitingForWake { lane: u8, over: bool },
-    PublishingSwitch { lane: u8 },
-    WaitingForDevice { lane: u8 },
-    Finishing { lane: u8, device: u8, asked: bool },
-    Installing { lane: u8, device: Option<u8> },
-    Sealing { lane: u8 },
-    Releasing { lane: u8 },
-    Waking { lane: u8 },
+    Publishing {
+        lane: Option<u8>,
+    },
+    ReadingWake {
+        lane: u8,
+    },
+    WaitingForWake {
+        lane: u8,
+        over: bool,
+    },
+    PublishingSwitch {
+        lane: u8,
+    },
+    WaitingForDevice {
+        lane: u8,
+    },
+    Finishing {
+        lane: u8,
+        device: u8,
+        asked: bool,
+    },
+    /// The route ended. The old lane is locked since the device was in hand.
+    Finished {
+        lane: u8,
+        device: Option<u8>,
+    },
+    /// The new lane knows whether the stream has a frame.
+    LooksForStop {
+        lane: u8,
+        device: Option<u8>,
+    },
+    Installing {
+        lane: u8,
+        device: Option<u8>,
+    },
+    /// The engine stopped, or no lane takes the device any more.
+    Ending(End),
+    Sealing {
+        lane: u8,
+    },
+    Releasing {
+        lane: u8,
+    },
+    Waking {
+        lane: u8,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -420,8 +478,15 @@ struct Opener {
     at: OpenerAt,
     previous: Option<u8>,
     other: bool,
-    /// The new lane sends with the device of the old one.
-    reuse: bool,
+    old: Old,
+}
+
+/// `lane::OldDevice`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Old {
+    Reused,
+    Retired,
+    Terminated,
 }
 
 /// Where the thread is that ends lanes and frees devices.
@@ -430,8 +495,7 @@ enum FreeAt {
     Idle,
     TakingHandle { lane: u8 },
     Joining { lane: u8 },
-    Finishing { lane: u8, device: u8, asked: bool },
-    Dropping { lane: u8, device: u8, asked: bool },
+    Ending(End),
     Rest { lane: u8 },
 }
 
@@ -459,6 +523,8 @@ pub struct World {
     installed: Option<u8>,
     switching: Option<u8>,
     lanes: [Option<Lane>; LANES],
+    /// Whether the stream of lane `n` has a frame.
+    streams: [bool; LANES],
     /// The device that lane `n` opened has the number `n`.
     devices: [Device; LANES],
     lights: [Light; 2],
@@ -518,6 +584,7 @@ impl World {
             installed: None,
             switching: None,
             lanes: [None; LANES],
+            streams: [false; LANES],
             devices: [Device::None; LANES],
             lights: [Light::NEW; 2],
             sender: [None; 2],
@@ -526,7 +593,7 @@ impl World {
                 at: OpenerAt::Idle,
                 previous: None,
                 other: false,
-                reuse: false,
+                old: Old::Terminated,
             },
             known: None,
             other: false,
@@ -696,6 +763,8 @@ impl World {
                     Act::SeesWakeEnd
                         | Act::GetsDevice
                         | Act::RouteEnds
+                        | Act::CarriesStream
+                        | Act::SeesNoStop
                         | Act::Installs
                         | Act::RefusesEdit
                 );
@@ -753,7 +822,7 @@ impl World {
                     at: OpenerAt::WaitingToBegin,
                     previous: self.known,
                     other,
-                    reuse: false,
+                    old: Old::Terminated,
                 };
                 let begun = self.known.is_none() || next.cutover.begins();
                 if begun && (!other || limits.may(May::OtherKind)) {
@@ -765,6 +834,7 @@ impl World {
             let mut next = *self;
             next.life = life::next(self.life, LifeEvent::StopOutputs);
             next.stop = StopAt::LifeStopped;
+            next.lights.iter_mut().for_each(Light::stops);
             say(out, who, Act::Shows(Seen::Stopped), next);
         }
     }
@@ -789,9 +859,12 @@ impl World {
             }
         }
         if next.devices != self.devices {
-            say(out, Who::Outside, Act::Stalls, next);
+            // A device that takes no byte is not there: it does not hold up a stop.
+            let mut stalled = next;
+            stalled.lights[PRO].leaves();
+            say(out, Who::Outside, Act::Stalls, stalled);
         }
-        next.lights[PRO].plugged = false;
+        next.lights[PRO].unplug();
         say(out, Who::Outside, Act::Shows(Seen::Unplugged), next);
     }
 
@@ -980,8 +1053,7 @@ impl World {
         match lane.at {
             LaneAt::Ended | LaneAt::Freed => {}
             LaneAt::Looking if stop => {
-                me.receive();
-                me.at = LaneAt::Ended;
+                next.leaves_loop(number);
                 say(out, who, Act::Ends, next);
             }
             LaneAt::Looking => {
@@ -1005,8 +1077,7 @@ impl World {
                 }
                 let act = match duty {
                     Work::Stop => {
-                        me.receive();
-                        me.at = LaneAt::Ended;
+                        next.leaves_loop(number);
                         Act::Ends
                     }
                     Work::Hold => {
@@ -1082,6 +1153,7 @@ impl World {
                     }
                     Some(Device::Other) => {
                         me.done(held);
+                        next.streams[usize::from(number)] = true;
                         let broken = next.take(
                             OTHER,
                             Frame {
@@ -1110,6 +1182,7 @@ impl World {
             }
             LaneAt::Queuing { presses, held } => {
                 me.done(held);
+                next.streams[usize::from(number)] = true;
                 if let Some(pro) = lane.device.and_then(|device| next.pro(device)) {
                     pro.queue = Some(Frame {
                         presses,
@@ -1124,7 +1197,114 @@ impl World {
                     say(out, who, Act::Ends, next);
                 }
             }
+            LaneAt::Ending(end) => self.ends(who, end, out, |world, end| {
+                world.lane(number).at = end.map_or(LaneAt::Ended, LaneAt::Ending);
+            }),
         }
+    }
+
+    /// The loop of a lane is over. The thread ends its device itself when the engine stopped.
+    fn leaves_loop(&mut self, number: u8) {
+        let stopped = !self.sends();
+        let me = self.lane(number);
+        me.receive();
+        let device = if stopped { me.device.take() } else { None };
+        let end = device.map(|device| self.end(number, device));
+        self.lane(number).at = end.map_or(LaneAt::Ended, LaneAt::Ending);
+    }
+
+    /// `Shared::end`: `Shared::last_frame` says whether the device takes a last frame.
+    fn end(&self, lane: u8, device: u8) -> End {
+        let last = !self.sends() && self.streams[usize::from(lane)];
+        End {
+            device,
+            lane,
+            at: EndAt::Finishing { asked: false, last },
+        }
+    }
+
+    /// One step of [`End`]. `put` says where the thread is after it: `None` when it is done.
+    fn ends(&self, who: Who, end: End, out: Out<'_>, put: impl Fn(&mut Self, Option<End>)) {
+        let End { device, lane, at } = end;
+        let mut next = *self;
+        let mut broken = None;
+        let last = Light::LAST;
+        // The last frame is of the output: more than one lane can send it.
+        let frame = |sender: Option<u8>| Frame {
+            presses: last,
+            lane: sender.map_or(lane, |newest| newest.max(lane)),
+        };
+        let (act, then) = match at {
+            EndAt::Finishing { asked, last } => match self.finishes(&mut next, device, asked) {
+                Some(act @ (Act::RouteEnds | Act::GivesUpFinish)) if last => {
+                    (act, Some(EndAt::WaitingForAnswer))
+                }
+                Some(act @ (Act::RouteEnds | Act::GivesUpFinish)) => {
+                    (act, Some(EndAt::Dropping { asked: false }))
+                }
+                Some(act) => (act, Some(EndAt::Finishing { asked: true, last })),
+                None => return,
+            },
+            EndAt::WaitingForAnswer => {
+                if let Some(pro) = next.pro(device)
+                    && pro.port != Port::None
+                    && pro.ask != Ask::Read
+                    && !pro.finish
+                {
+                    return;
+                }
+                let act = Act::Shows(Seen::Offered(last));
+                (act, Some(EndAt::AtTheGate))
+            }
+            EndAt::AtTheGate => {
+                let finishing = Some(EndAt::Finishing {
+                    asked: false,
+                    last: false,
+                });
+                match self.devices[usize::from(device)] {
+                    Device::Pro(pro) if pro.port == Port::None => (Act::DeviceFails, finishing),
+                    Device::Pro(pro)
+                        if pro.ask != Ask::Read || pro.finish || pro.queue.is_some() =>
+                    {
+                        (Act::DeviceDrops, finishing)
+                    }
+                    Device::Pro(_) => (Act::PassesGate, Some(EndAt::Queuing)),
+                    Device::Other => {
+                        broken = next.take(OTHER, frame(self.sender[OTHER]));
+                        let light = OTHER;
+                        let presses = last;
+                        (Act::Shows(Seen::Took { light, presses }), finishing)
+                    }
+                    Device::None => {
+                        broken = Some(Rule::OneLane);
+                        (Act::DeviceFails, finishing)
+                    }
+                }
+            }
+            EndAt::Queuing => {
+                if let Some(pro) = next.pro(device) {
+                    pro.queue = Some(frame(self.sender[PRO]));
+                }
+                let then = EndAt::Finishing {
+                    asked: false,
+                    last: false,
+                };
+                (Act::Queues { presses: last }, Some(then))
+            }
+            EndAt::Dropping { asked } => match next.pro(device) {
+                Some(pro) if !asked => {
+                    pro.stop = true;
+                    (Act::StopsPort, Some(EndAt::Dropping { asked: true }))
+                }
+                Some(pro) if pro.at != PortAt::Closed => return,
+                Some(_) | None => {
+                    next.devices[usize::from(device)] = Device::None;
+                    (Act::FreesDevice, None)
+                }
+            },
+        };
+        put(&mut next, then.map(|at| End { at, ..end }));
+        breaks(out, who, act, next, broken);
     }
 
     fn port(&self, device: u8, limits: &Limits, out: Out<'_>) {
@@ -1369,11 +1549,11 @@ impl World {
                             device,
                             asked: false,
                         },
-                        None => OpenerAt::Installing { lane, device: None },
+                        None => OpenerAt::Finished { lane, device: None },
                     };
                     Act::GetsDevice
                 } else if gone {
-                    next.opener.at = OpenerAt::Installing { lane, device: None };
+                    next.opener.at = OpenerAt::Finished { lane, device: None };
                     Act::GetsNoDevice
                 } else {
                     return;
@@ -1385,7 +1565,7 @@ impl World {
                 asked,
             } => match self.finishes(&mut next, device, asked) {
                 Some(act @ (Act::RouteEnds | Act::GivesUpFinish)) => {
-                    next.opener.at = OpenerAt::Installing {
+                    next.opener.at = OpenerAt::Finished {
                         lane,
                         device: Some(device),
                     };
@@ -1401,14 +1581,49 @@ impl World {
                 }
                 None => return,
             },
-            OpenerAt::Installing { lane, device } => {
-                if self.opener.reuse {
-                    next.lane(lane).next = device;
-                } else if let Some(old) = previous {
-                    next.lane(old).retired = device;
+            OpenerAt::Finished { lane, device } => {
+                if self.opener.old != Old::Terminated
+                    && let Some(old) = previous
+                {
+                    next.streams[usize::from(lane)] = self.streams[usize::from(old)];
                 }
+                next.opener.at = OpenerAt::LooksForStop { lane, device };
+                Act::CarriesStream
+            }
+            OpenerAt::LooksForStop { lane, device } => {
+                let Some(old) = previous else {
+                    return;
+                };
+                if self.sends() {
+                    next.streams[usize::from(old)] = false;
+                    if self.opener.old == Old::Terminated {
+                        next.lights[if self.opener.other { PRO } else { OTHER }].leaves();
+                    }
+                    next.opener.at = OpenerAt::Installing { lane, device };
+                    Act::SeesNoStop
+                } else {
+                    let end = device.map(|device| next.end(old, device));
+                    next.opener.at = end.map_or(OpenerAt::Idle, OpenerAt::Ending);
+                    Act::GivesUp
+                }
+            }
+            OpenerAt::Installing { lane, device } => {
                 next.opener.at = OpenerAt::Sealing { lane };
+                if self.opener.old != Old::Reused {
+                    if let Some(old) = previous {
+                        next.lane(old).retired = device;
+                    }
+                } else if next.lane(lane).handle == Handle::Here {
+                    next.lane(lane).next = device;
+                } else if let Some(device) = device {
+                    next.opener.at = OpenerAt::Ending(next.end(lane, device));
+                }
                 Act::Installs
+            }
+            OpenerAt::Ending(end) => {
+                return self.ends(who, end, out, |world, end| {
+                    world.opener.at = end.map_or(OpenerAt::Idle, OpenerAt::Ending);
+                });
             }
             OpenerAt::Sealing { lane } => {
                 if let Some(kept) = &mut next.lane(lane).held {
@@ -1462,7 +1677,11 @@ impl World {
             next.lanes[usize::from(lane)] =
                 Some(Lane::start(device, self.opener.previous.is_none()));
             next.opener.at = OpenerAt::Publishing { lane: Some(lane) };
-            next.opener.reuse = reuse;
+            next.opener.old = match (reuse, same) {
+                (true, _) => Old::Reused,
+                (false, true) => Old::Retired,
+                (false, false) => Old::Terminated,
+            };
             say(out, Who::Opener, Act::StartsLane { lane, reuse }, next);
         }
     }
@@ -1496,6 +1715,7 @@ impl World {
                 next.free = FreeAt::TakingHandle { lane };
                 Act::StopsLane { lane }
             }
+            FreeAt::TakingHandle { lane } | FreeAt::Rest { lane } if self.locked(lane) => return,
             FreeAt::TakingHandle { lane } => {
                 next.lane(lane).handle = Handle::Taken;
                 next.free = FreeAt::Joining { lane };
@@ -1506,86 +1726,39 @@ impl World {
                 if old.at != LaneAt::Ended {
                     return;
                 }
-                next.free = match old.device.take() {
-                    Some(device) => FreeAt::Finishing {
-                        lane,
-                        device,
-                        asked: false,
-                    },
+                let left = old.device.take().or_else(|| old.next.take());
+                next.free = match left {
+                    Some(device) => FreeAt::Ending(next.end(lane, device)),
                     None => FreeAt::Rest { lane },
                 };
                 Act::JoinsLane
             }
-            FreeAt::Finishing {
-                lane,
-                device,
-                asked,
-            } => match self.finishes(&mut next, device, asked) {
-                Some(act @ (Act::RouteEnds | Act::GivesUpFinish)) => {
-                    next.free = FreeAt::Dropping {
-                        lane,
-                        device,
-                        asked: false,
-                    };
-                    act
-                }
-                Some(act) => {
-                    next.free = FreeAt::Finishing {
-                        lane,
-                        device,
-                        asked: true,
-                    };
-                    act
-                }
-                None => return,
-            },
-            FreeAt::Dropping {
-                lane,
-                device,
-                asked,
-            } => match next.pro(device) {
-                Some(pro) if !asked => {
-                    pro.stop = true;
-                    next.free = FreeAt::Dropping {
-                        lane,
-                        device,
-                        asked: true,
-                    };
-                    Act::StopsPort
-                }
-                Some(pro) if pro.at != PortAt::Closed => return,
-                Some(_) | None => {
-                    next.devices[usize::from(device)] = Device::None;
-                    next.free = FreeAt::Rest { lane };
-                    Act::FreesDevice
-                }
-            },
+            FreeAt::Ending(end) => {
+                return self.ends(who, end, out, |world, left| {
+                    world.free = left.map_or(FreeAt::Rest { lane: end.lane }, FreeAt::Ending);
+                });
+            }
             FreeAt::Rest { lane } => {
                 let stopped = !self.sends();
                 let old = next.lane(lane);
-                // The opener can still bring or fetch a device of this lane.
-                let left = old.retired.take().or_else(|| {
-                    let returned = stopped.then(|| old.returned.take().flatten()).flatten();
-                    returned.or_else(|| old.next.take())
-                });
-                next.free = match left {
-                    Some(device) if stopped => FreeAt::Finishing {
-                        lane,
+                let retired = old.retired.take();
+                let returned = stopped.then(|| old.returned.take().flatten()).flatten();
+                next.free = match retired.or(returned) {
+                    Some(device) if stopped => FreeAt::Ending(next.end(lane, device)),
+                    Some(device) => FreeAt::Ending(End {
                         device,
-                        asked: false,
-                    },
-                    Some(device) => FreeAt::Dropping {
                         lane,
-                        device,
-                        asked: false,
-                    },
+                        at: EndAt::Dropping { asked: false },
+                    }),
                     None if self.uses(lane) => return,
                     None => {
                         *old = Lane {
                             at: LaneAt::Freed,
                             stop: true,
+                            handle: Handle::Taken,
                             ..Lane::start(None, true)
                         };
+                        next.streams[usize::from(lane)] = false;
                         FreeAt::Idle
                     }
                 };
@@ -1593,6 +1766,19 @@ impl World {
             }
         };
         say(out, who, act, next);
+    }
+
+    /// Whether the opener has the device of this lane in hand, and with it the lock of the lane.
+    fn locked(&self, lane: u8) -> bool {
+        let in_hand = matches!(
+            self.opener.at,
+            OpenerAt::Finishing { .. }
+                | OpenerAt::Finished { .. }
+                | OpenerAt::LooksForStop { .. }
+                | OpenerAt::Installing { .. }
+                | OpenerAt::Ending(_)
+        );
+        in_hand && self.opener.previous == Some(lane)
     }
 
     /// Whether the opener still works with this lane: it owns one end of it until then.
@@ -1605,7 +1791,10 @@ impl World {
             | OpenerAt::PublishingSwitch { lane }
             | OpenerAt::WaitingForDevice { lane }
             | OpenerAt::Finishing { lane, .. }
+            | OpenerAt::Finished { lane, .. }
+            | OpenerAt::LooksForStop { lane, .. }
             | OpenerAt::Installing { lane, .. }
+            | OpenerAt::Ending(End { lane, .. })
             | OpenerAt::Sealing { lane }
             | OpenerAt::Releasing { lane }
             | OpenerAt::Waking { lane } => Some(lane),
@@ -1657,8 +1846,7 @@ impl World {
                     return;
                 }
                 next.stop = StopAt::Ended;
-                let light = self.light();
-                broken = light.ends();
+                broken = self.lights.iter().find_map(Light::ends);
                 Act::Shows(Seen::Ended)
             }
         };

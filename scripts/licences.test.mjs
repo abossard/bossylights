@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowed, fontFaults } from "./licences.mjs";
+import { allowed, fontFaults, npmLicence } from "./licences.mjs";
 
 const cases = [
   ["MIT", true],
@@ -22,6 +22,19 @@ const cases = [
 for (const [expression, expected] of cases) {
   test(`"${expression}" is ${expected ? "allowed" : "refused"}`, () => {
     assert.equal(allowed(expression), expected);
+  });
+}
+
+// [an npm package: its name and its metadata, its licence]
+const packages = [
+  ["tslib", { version: "2.8.1", license: "0BSD" }, "0BSD"],
+  ["css-value", { version: "0.0.1" }, "MIT"],
+  ["css-value", { version: "0.0.2" }, ""],
+  ["left-pad", { version: "0.0.1" }, ""],
+];
+for (const [name, metadata, expected] of packages) {
+  test(`the package ${name} ${JSON.stringify(metadata)} has the licence "${expected}"`, () => {
+    assert.equal(npmLicence(name, metadata), expected);
   });
 }
 
