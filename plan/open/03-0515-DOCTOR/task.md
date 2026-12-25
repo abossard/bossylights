@@ -27,3 +27,5 @@ Decisions:
 - RIG-CHECK gets no paper. Its steps are the checks with `for RIG-CHECK`, and `scripts/doctor.mjs --release` names what is open before a release. (D3)
 
 The end-to-end test does each check with a robot in the real UI on the garage rig, with the fake devices. The good run finds no fault. Each fault of a check gives the result Not right with the name of its rule. The DMX values before a check and after it are equal.
+
+**The owner approved the simulation on 2026-12-25**: "Build it like this". It gives the words, the steps and the 6 types of question.

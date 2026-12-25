@@ -84,3 +84,4 @@
 - A press in the tab Session log sends only what the operator changed, the choice or the collector, and the engine keeps the other one. (D3, SESSION-LOG)
 - An entry of a list in the load is a value of its metric with the number of its output. An entry with no output has its place in the list as `place`, counted from 1, as the view Engine counts the FX. (D3, SESSION-LOG)
 - A report of a deck is a trace of the collector too, with the name Report. (D3, SESSION-LOG)
+- In the view Delay, a short press on a cue stack has 1 row for the press and its release. (owner, 2026-12-25)

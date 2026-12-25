@@ -1,5 +1,7 @@
 The looks of a laser follow the beat of the desk, and the operator controls the looks from the desk. **It has no place in the order yet.** (owner, 2026-12-24: "artnet and laser output should go into the plan, not prioritized yet") It comes after ART-NET.
 
+**The desk only controls the laser program** (owner, 2026-12-25). It gives the looks and the beat, and the laser program sends to the laser. The desk sends nothing to a laser.
+
 Use `@LASER` on each test. Add the tag of each part that the test covers.
 
 The desk controls a laser application, and this application sends to the laser. The first step is the design: `axiomatic-decompose` on the requirements below, and `axiomatic-select` for the link of the beat. It says for each part which program builds it. (request of the lead of the laser application, 2026-12-24)

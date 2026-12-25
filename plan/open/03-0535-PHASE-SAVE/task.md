@@ -1,3 +1,5 @@
+**Decided on 2026-12-25 by the owner: Save writes only into the shared folder, and the desk never changes a song file.** The lines below that write into or read from the song file are not valid any more.
+
 **Changed on 2026-12-23.** Save writes the corrections into our own file in the folder that Bossylights and Musicky share, and not into a hidden frame of the song file. Each program writes only its own file, and the newest time wins for the grid and for the section list. Both programs show the same corrections, also when one of them changes a phase while the other one runs. The analysis comes from Musicky through SONG-DATA, so each place below that names the bundled Python tool, the Fusion or a stem means the data of Musicky. The form of the shared file is in `harness/out/waves/MUSICKY.md` and in `docs/song-data.md` of Musicky. (owner, 2026-12-23: "Could you synchronize with musicky? I want the iriginal audio phase editor in bossylights")
 
 Save the analysis and edits in a song and read them back. (one work item)
