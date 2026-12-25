@@ -41,7 +41,8 @@ export type Network = {
 };
 
 const open = async (): Promise<Socket> => {
-  const socket = createSocket("udp4");
+  // the default buffer of a Mac holds about 500 frames, and a busy test process then loses the next ones
+  const socket = createSocket({ type: "udp4", recvBufferSize: 4 << 20 });
   await new Promise<void>((bound) => socket.bind(0, "127.0.0.1", bound));
   return socket;
 };
