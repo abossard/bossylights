@@ -352,6 +352,40 @@ test("look.py answers about Rust and TypeScript with the lines and the text", ()
   ]) assert.match(look(root, ...question.split(" ")), answer, question);
 });
 
+/** A function of 155 lines from line 3 on: a loop has 146 of them. */
+const LONG = `use std::io;\n\n/// Bakes.\npub fn bake(\n    oven: &Oven,\n) -> u32 {\n    let mut heat = 0;\n    for step in 0..9 {\n${Array.from({ length: 146 }, (_, n) => `        heat += ${n};\n`).join("")}    }\n    heat\n}\npub fn cool() {}\n`;
+const FOLDED = /pub fn bake\(\n {4}oven: &Oven,\n\) -> u32 \{\n {4}let mut heat = 0;\n {4}for step in 0\.\.9 \{\n {8}\.\.\. 146 lines, 9-154\n {4}\}\n {4}heat\n\}/;
+
+test("look.py folds a long text to the lines at its edge, also in the answer of another command, and a short text stays", () => {
+  const root = project({ "src/bake.rs": LONG }), all = LONG.split("\n");
+  assert.match(look(root, "show", "bake"), FOLDED);
+  assert.match(look(root, "read", "src/bake.rs"), /^use std::io;[^]*\.\.\. 146 lines, 9-154[^]*pub fn cool\(\) \{\}$/);
+  assert.equal(look(root, "read", "src/bake.rs", "9-60"), all.slice(8, 60).join("\n").trimEnd());
+  /** What the agent sees of `answer` after the tool `tool_name`: the new text, or none when the answer stays. */
+  const seen = (tool_name, tool_input, tool_response) => {
+    const { status, said } = run(tmpdir(), "python3", [join(root, "design/look.py"), "hook"], JSON.stringify({ cwd: root, tool_name, tool_input, tool_response }));
+    assert.equal(status, 0, said);
+    return said && JSON.parse(said).hookSpecificOutput.updatedToolOutput;
+  };
+  const bash = (command, stdout) => seen("Bash", { command }, { stdout, stderr: "", interrupted: false });
+  const answer = bash("git status --short; sed -n '1,158p' src/bake.rs; echo end", ` M a\n${LONG}end`);
+  assert.match(answer.stdout, FOLDED);
+  assert.match(answer.stdout, /^ M a\nuse std::io;[^]*\nend$/);
+  assert.equal(answer.interrupted, false);
+  assert.match(bash(`cd ${root}/src && cat bake.rs`, LONG).stdout, FOLDED);
+  assert.equal(bash("sed -n '9,60p' src/bake.rs", all.slice(8, 60).join("\n")), "");
+  assert.equal(bash("sed -n '1,158p' src/bake.rs | grep heat", "heat"), "");
+  const file = { filePath: join(root, "src/bake.rs"), content: LONG, numLines: 159, startLine: 1, totalLines: 159 };
+  const read = seen("Read", { file_path: file.filePath }, { type: "text", file });
+  assert.match(read.file.content, FOLDED);
+  assert.equal(read.file.filePath, file.filePath);
+});
+
+test("look.py log gives the failed tests with their reason and the result lines", () => {
+  const root = project({ "run.log": `   Compiling a\ntest one ... ok\ntest two ... FAILED\n\n---- two stdout ----\nthread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\nnote: run with RUST_BACKTRACE=1\n\ntest result: FAILED. 1 passed; 1 failed\n${"noise\n".repeat(99)}  1) [page] › e2e/a.spec.ts:7:1 › the light\n\n    Error: the light is wrong\n\n    Expected: 255\n    Received: 0\n\n  1 failed\n  4 passed (2.0m)\n` });
+  assert.equal(look(root, "log", "run.log"), `thread 'two' panicked at src/a.rs:3:5:\nassertion failed\n  left: 1\n right: 2\ntest result: FAILED. 1 passed; 1 failed\n  1) [page] › e2e/a.spec.ts:7:1 › the light\n    Error: the light is wrong\n    Expected: 255\n    Received: 0\n  1 failed\n  4 passed (2.0m)`);
+});
+
 /** The compiler of the window in a project with no package and no crate in its top folder. `first` runs before it. */
 const BELOW = (file) => file.replace(/^(src\/|Cargo)/, "heater/$1").replace(/^package/, "web/package");
 const compiler = (root, first) => { write(root, "web/node_modules/.bin/tsc", `#!/bin/sh\n${first}\nexec "${resolve("node_modules/.bin/tsc")}" "$@"\n`); execFileSync("chmod", ["+x", join(root, "web/node_modules/.bin/tsc")]); };

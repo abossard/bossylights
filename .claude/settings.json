@@ -8,6 +8,10 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "Bash|Read",
+        "hooks": [{ "type": "command", "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/design/look.py\" ] || python3 \"$CLAUDE_PROJECT_DIR/design/look.py\" hook", "timeout": 30 }]
+      },
+      {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [{ "type": "command", "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/design/hook.sh\" ] || sh \"$CLAUDE_PROJECT_DIR/design/hook.sh\"", "timeout": 30 }]
       }

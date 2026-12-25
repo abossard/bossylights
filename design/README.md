@@ -63,7 +63,7 @@ window: {
   `"PostToolUse": [{ "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/design/hook.sh\"" }] }]`
 - `--table` prints the owners, `--list [ID]` the places, and `--numbers COMMIT` the counts since a commit as JSON.
 - `--update` after a place moved or went, or after a change of a shape. It refuses a new place in an old row. If you change the text of an old place, it counts as new: ask the owner there. If a wider shape finds more old places, delete the `ID` of the row from `baseline.json` first, and read the new list.
-- Tell each agent: "Ask `look.py` first (`outline FILE`, `show NAME`, `uses NAME`). Read a range of lines only for what it does not show." Agents do not find the tool by themselves.
+- Tell each agent: "Ask `look.py` first (`outline FILE`, `show NAME`, `uses NAME`). Read a range of lines only for what it does not show. Ask `log FILE` for the faults of a log." The hook `look.py hook` puts folds into each long read of code (`PostToolUse` for `Bash|Read` in `.claude/settings.json`). Agents do not find the tool by themselves.
 - For a new version of the tool, copy `README.md`, `check.mjs`, `facts.mjs`, `hook.sh` and `look.py` together from PATH. Your catalog and your baseline stay.
 
 ## Planted faults

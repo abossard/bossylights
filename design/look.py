@@ -2,14 +2,18 @@
 """Small answers about Rust and TypeScript code, in place of reading files. Run it in a checkout.
   look.py outline FILE...            each function, type and test with its lines
   look.py show NAME... [FILE]        only the text of these functions or types. Type::name takes the one of this type
+  look.py read FILE [FIRST-LAST]     these lines, or the full file
+  look.py log FILE...                only the failed tests and the errors of a log, with their reason, and the result lines
   look.py uses NAME [FILE]           each use as file: function: lines. It goes by the name, without comments and texts
   look.py uses --exact NAME [FILE]   the same from the language server, which tells two things with one name apart
   look.py stop                       ends the language servers of this checkout
-The first three need some tenths of a second (ast-grep). --exact needs 5 seconds to 1 minute for its first answer, and then one server
+  look.py hook                       after a command or a read of an agent: long code in its answer gets folds (.claude/settings.json)
+A text of more than 120 lines has folds: "... 24 lines, 812-835" stands for these lines, and read or sed gives them.
+outline, show and uses need some tenths of a second (ast-grep). --exact needs 5 seconds to 1 minute for its first answer, and then one server
 for each checkout and language stays for 15 minutes."""
-import fcntl,hashlib,json,os,pathlib,re,select,signal,socket,subprocess,sys,time
+import fcntl,hashlib,json,os,pathlib,re,select,shlex,signal,socket,subprocess,sys,time
 ROOT=pathlib.Path(subprocess.run(["git","rev-parse","--show-toplevel"],capture_output=True,text=True).stdout.strip() or ".").resolve()
-IDLE=900; MAX=160; ENDED="the language server ended, ask again"
+IDLE=900; WHOLE=120; ROOM=70; LEAST=10; ENDED="the language server ended, ask again"
 def tracked(name): return [f for f in subprocess.run(["git","ls-files","--",name,f"*/{name}"],cwd=ROOT,capture_output=True,text=True).stdout.split("\n") if f]
 def cargo_projects():
     """Nothing when the top folder has a Cargo.toml: the server finds it. Else the workspaces below it, or the crates when there is no workspace."""
@@ -96,6 +100,27 @@ def places(lang,name,file):
     return [(f,a,b) for f,list_ in definitions(lang,files).items() for a,b,n,o in list_ if n==name and (not of or any(re.search(rf"\b{re.escape(of)}\b",x) for x in o))] if files else []
 def words(lang,name):
     return subprocess.run(["git","grep","-lwF","--untracked","-e",name,"--",*(["*.rs"] if lang=="rust" else ["*.ts","*.tsx"])],cwd=ROOT,capture_output=True,text=True).stdout.splitlines()
+def fold(file,a,b):
+    """The lines a to b of a file as (text, whether it has folds). A long text keeps its outer lines and the head of each function:
+    the deepest lines go first, until the rest has room. What is left is never less than the outermost lines.
+    A short block stays, because one more question costs an agent more than its lines."""
+    lines=(ROOT/file).read_text().split("\n"); b=min(b,len(lines)); part=range(a-1,b)
+    if len(part)<=WHOLE: return "\n".join(lines[a-1:b]),False
+    deep=lambda i:len(lines[i])-len(lines[i].lstrip()); heads=set()
+    for x,y,_,_ in definitions(lang_of(file),[file]).get(file,[]) if is_file(file) else []:
+        heads|=set(range(x-1,next((i+1 for i in range(x-1,y) if re.search(r"[{;]\s*$",lines[i])),x)))
+    for level in sorted({deep(i) for i in part if lines[i].strip()},reverse=True):
+        out=[]; hidden=[]
+        def close():
+            if len(hidden)>=LEAST: out.append(" "*min(deep(i) for i in hidden if lines[i].strip())+f"... {len(hidden)} lines, {hidden[0]+1}-{hidden[-1]+1}")
+            else: out.extend(lines[i] for i in hidden)
+            hidden.clear()
+        for i in part:
+            if i not in heads and (deep(i)>level if lines[i].strip() else hidden): hidden.append(i)
+            else: close(); out.append(lines[i])
+        close()
+        if len(out)<=ROOM: break
+    return "\n".join(out),len(out)<len(part)
 def show(names,file):
     out=[]
     for name in names:
@@ -104,7 +129,7 @@ def show(names,file):
         for f,a,b in hits[:4]:
             lines=(ROOT/f).read_text().split("\n")
             while a>1 and re.match(r"\s*(///|//!|#\[|\*|/\*\*)",lines[a-2]): a-=1
-            text=lines[a-1:b]; out.append(f"{f}:{a}-{b}\n"+"\n".join(text[:MAX])+(f"\n... {len(text)-MAX} more lines" if len(text)>MAX else ""))
+            out.append(f"{f}:{a}-{b}\n"+fold(f,a,b)[0])
         if len(hits)>4: out.append(f"{name} is also in "+", ".join(f"{f}:{a}" for f,a,_ in hits[4:]))
     return "\n\n".join(out)
 def grouped(lang,name,by):
@@ -121,6 +146,49 @@ def uses(lang,name,file):
     for f,a,_,_ in scan(lang,{"any":[{"kind":k,"regex":f"^{re.escape(short)}$"} for k in NAMES[lang]]},files) if files else []: by.setdefault(f,set()).add(a)
     made=places(lang,short,None); note=f"{len(made)} definitions have this name: "+", ".join(f"{f}:{a}" for f,a,_ in made[:8])+". Use --exact NAME FILE for one of them.\n" if len(made)>1 else ""
     return note+grouped(lang,short,by)
+
+RESULT=r"\s*test result:|\s+\d+ (passed|failed|flaky|did not run)\b|\s*Summary \["
+FAULT=r"\s+\d+\) \[|error(\[|:)|thread .* panicked at|\S+\(\d+,\d+\): error |✖ "
+def failures(text):
+    """Each fault of a log with the 12 lines after it, one time, and the result lines."""
+    out=[]; left=0; new=True
+    for l in text.split("\n"):
+        if re.match(RESULT,l): left=0; out.append(l)
+        elif re.match(FAULT,l): new=l not in out; left=12; out+=[l] if new else []
+        elif left and l.strip():
+            if re.match(r"\s*(note: run with|at .*node_modules|stack backtrace)|test .* \.\.\. ",l): left=0; continue
+            left-=1; out+=[l] if new else []
+    return "\n".join(out)
+
+# ---- the hook: an agent that reads code by lines gets the same folds
+CODE=r"\.(rs|tsx?|mjs|js)$"
+def ranges(command,cwd):
+    """The code that a shell command prints as (file, first line, last line). A file in a variable or a pipe after the command gives none that the answer has."""
+    for part in re.split(r"&&|;(?![^']*'\s)|\n|\|",command):
+        try: words=shlex.split(part)
+        except ValueError: continue
+        if words[:1]==["cd"] and len(words)>1: cwd=os.path.join(cwd,words[1])
+        files=[os.path.join(cwd,w) for w in words[1:] if re.search(CODE,w)]
+        if words[:1]==["cat"]: yield from ((f,1,10**6) for f in files)
+        if words[:2]==["sed","-n"]: yield from ((f,int(a),int(b)) for f in files[:1] for a,b in re.findall(r"(\d+),(\d+)p",words[2]))
+def folded(text,file,a,b):
+    """`text` with folds in the place of these lines of the file, when it has them."""
+    if not os.path.isfile(file): return text
+    lines=pathlib.Path(file).read_text().split("\n")[a-1:b]; full="\n".join(lines).rstrip("\n")
+    if len(lines)<=WHOLE or full not in text: return text
+    new,smaller=fold(file,a,b); return text.replace(full,new.rstrip("\n"),1) if smaller else text
+def hook():
+    asked=json.load(sys.stdin); to,answer=asked["tool_input"],asked["tool_response"]
+    if not isinstance(answer,dict): return
+    if asked["tool_name"]=="Read":
+        of=answer.get("file") or {}; a=of.get("startLine",1); file=to.get("file_path","")
+        if not re.search(CODE,file) or "content" not in of: return
+        new=folded(of["content"],file,a,a+of.get("numLines",0)-1); same=new==of["content"]; answer={**answer,"file":{**of,"content":new}}
+    else:
+        old=new=answer.get("stdout") or ""
+        for each in ranges(to.get("command",""),asked.get("cwd",".")): new=folded(new,*each)
+        same=new==old; answer={**answer,"stdout":new}
+    if not same: print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":answer}}))
 
 # ---- the language server, only for --exact
 def flat(list_):
@@ -187,7 +255,11 @@ def stop(lang):
 
 is_file=lambda x:bool(re.search(r"\.(rs|tsx?)$",x))
 if __name__=="__main__":
-    v,*a=sys.argv[1:] or ["help"]; by_type="--exact" in a; a=[x for x in a if x!="--exact"]
+    v,*a=sys.argv[1:] or ["help"]
+    if v=="hook": sys.exit(hook())
+    if v=="log": sys.exit(print("\n".join(failures(pathlib.Path(f).read_text(errors="replace")) for f in a)))
+    if v=="read" and a: sys.exit(print(fold(os.path.relpath(pathlib.Path(a[0]).resolve(),ROOT),*map(int,(a[1:] or ["1-1000000"])[0].split("-")))[0].rstrip("\n")))
+    by_type="--exact" in a; a=[x for x in a if x!="--exact"]
     a=[os.path.relpath(pathlib.Path(x).resolve(),ROOT) if is_file(x) else x for x in a]; file=a[-1] if a and is_file(a[-1]) else None; names=[x for x in a if not is_file(x)]
     if gone:=[x for x in a if is_file(x) and not (ROOT/x).exists()]: sys.exit("no such file: "+", ".join(gone))
     if v=="serve": serve(sys.argv[3])
