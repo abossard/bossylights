@@ -64,8 +64,6 @@ A second window, a controller and Learn make the same requests, and one owner in
 | A change that must keep each frame | `npm run compare -- OLD NEW`: the same presses on 2 engines, each frame byte by byte, each answer and each LED. A package that changes an answer on purpose says so in its result | 30 s |
 | Merge | `check.mjs --numbers BASE` for the progress page | 0.4 s |
 
+How the tools work, and all settings: design/README.md.
+
 The catalog holds a small part of all decisions: its rows hit about 70 of the 455 second places that the survey found. A green check is no proof that a decision has one place.
-
-If you change the text of an old place, it counts as new. Ask the owner there. If you only moved or removed it, run `--update`: it refuses each text that the decision did not have, and each copy of an old one.
-
-If a hit is wrong, add `file#name` with the reason to `allowed` of its row. If a row gives wrong hits often, make its shape narrower.

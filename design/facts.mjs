@@ -7,11 +7,13 @@ import { createRequire } from "node:module";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { TEST_ATTRIBUTE, TEST_FILE, TEST_FOLDERS } from "./check.mjs";
 
 const CODE = resolve(process.argv[2]);
 const { facts: OF } = (await import(pathToFileURL(join(CODE, "design/catalog.mjs")))).default;
 const { window: WINDOW } = OF;
-const { contract: CONTRACT, port: PORT } = WINDOW;
+const { contract: CONTRACT = { requests: [] }, port: PORT } = WINDOW ?? {};
+const ASKS = OF.asks ?? [];
 const HERE = join(CODE, OF.out);
 mkdirSync(HERE, { recursive: true });
 const started = Date.now();
@@ -24,7 +26,7 @@ function write(name, columns, rows) {
   writeFileSync(`${HERE}/${name}`, [columns.join("\t"), ...rows.map((row) => columns.map((c) => flat(row[c], 400)).join("\t"))].join("\n") + "\n");
   say(name, rows.length, "rows");
 }
-const isTestFile = (file) => OF.onlyTests?.test(file) || /(^|\/)(tests|examples|benches|e2e)\//.test(file) || /\.test\.(mjs|ts)$/.test(file);
+const isTestFile = (file) => OF.onlyTests?.test(file) || file.split("/").some((part) => part === TEST_FILE || TEST_FOLDERS.includes(part)) || /\.test\.(mjs|ts)$/.test(file);
 
 // ---------- Rust: the syntax tree of rust-analyzer, and the references of its index
 
@@ -70,7 +72,8 @@ const leaves = (n) => { const out = []; for (const x of walk(n)) if (x.leaf && !
 const up = (n, ...kinds) => { let x = n.p; while (x && !kinds.includes(x.k)) x = x.p; return x; };
 function leafAt(tree, at) { let n = tree.root; while (!n.leaf) { const next = n.c.find((c) => c.s <= at && at < c.e); if (!next) return undefined; n = next; } return n; }
 const attrs = (n) => n.c.filter((c) => c.k === "ATTR").map(text).join(" ");
-function inTest(n) { for (let x = n; x; x = x.p) if ((x.k === "MODULE" || x.k === "FN" || x.k === "IMPL") && /cfg\((all\()?test|#\[test\]/.test(attrs(x))) return true; return false; }
+const TESTS = new RegExp(TEST_ATTRIBUTE);
+function inTest(n) { for (let x = n; x; x = x.p) if ((x.k === "MODULE" || x.k === "FN" || x.k === "IMPL") && TESTS.test(attrs(x))) return true; return false; }
 /** The function around a node, with its type and its module: `Front::runs`. */
 function around(n) {
   const fn = up(n, "FN");
@@ -321,10 +324,10 @@ function rustConditions(n) {
   return out.map((c) => flat(c, 130));
 }
 const sends = [];
-for (const row of commandUses) if (OF.asks.some((part) => row.place.startsWith(part))) sends.push({ side: "server", command: `${row.type}::${row.variant}`, form: "made", place: row.place, function: row.function, condition: rustConditions(row.leaf).join(" && "), reads: "", in_test: row.in_test });
+for (const row of commandUses) if (ASKS.some((part) => row.place.startsWith(part))) sends.push({ side: "server", command: `${row.type}::${row.variant}`, form: "made", place: row.place, function: row.function, condition: rustConditions(row.leaf).join(" && "), reads: "", in_test: row.in_test });
 const ownerFns = new Map();
 for (const file of rustFiles.filter((f) => f.startsWith(OF.decides))) for (const n of walk(trees.get(file).root)) if (n.k === "FN" && kid(n, "VISIBILITY")) ownerFns.set(place(kid(n, "NAME")), around(kid(n, "NAME")));
-for (const file of rustFiles.filter((f) => OF.asks.some((part) => f.startsWith(part)))) for (const n of walk(trees.get(file).root)) {
+for (const file of rustFiles.filter((f) => ASKS.some((part) => f.startsWith(part)))) for (const n of walk(trees.get(file).root)) {
   if (n.k !== "METHOD_CALL_EXPR") continue;
   const to = definedIn(kid(n, "NAME_REF").c[0]);
   const called = to && ownerFns.get(`${to.file}:${to.line}`);
@@ -333,13 +336,19 @@ for (const file of rustFiles.filter((f) => OF.asks.some((part) => f.startsWith(p
 
 // ---------- the window: the type checker of TypeScript 7
 
-const need = createRequire(`${CODE}/package.json`);
-const { API } = await import(pathToFileURL(need.resolve("typescript/unstable/sync")));
-const { SyntaxKind: K } = await import(pathToFileURL(need.resolve("typescript/unstable/ast")));
-const api = new API({ cwd: `${CODE}/${WINDOW.folder}` });
-const project = api.updateSnapshot({ openProjects: [`${CODE}/${WINDOW.folder}/tsconfig.json`] }).getProjects()[0];
-const { program, checker } = project;
-const uiFiles = program.getSourceFileNames().filter((f) => f.startsWith(`${CODE}/${WINDOW.source}`)).map((f) => ({ file: relative(CODE, f), source: program.getSourceFile(f) }));
+// With no `window` in the settings there is no window: its files are none, and each table about it is empty.
+let K = {}, uiFiles = [], project, checker, close = () => {};
+if (WINDOW) {
+  const need = createRequire(`${CODE}/package.json`);
+  const { API } = await import(pathToFileURL(need.resolve("typescript/unstable/sync")));
+  ({ SyntaxKind: K } = await import(pathToFileURL(need.resolve("typescript/unstable/ast"))));
+  const api = new API({ cwd: `${CODE}/${WINDOW.folder}` });
+  project = api.updateSnapshot({ openProjects: [`${CODE}/${WINDOW.folder}/tsconfig.json`] }).getProjects()[0];
+  const { program } = project;
+  ({ checker } = project);
+  close = () => api.close();
+  uiFiles = program.getSourceFileNames().filter((f) => f.startsWith(`${CODE}/${WINDOW.source}`)).map((f) => ({ file: relative(CODE, f), source: program.getSourceFile(f) }));
+}
 const kids = (n) => { const out = []; n.forEachChild((c) => { out.push(c); }); return out; };
 const info = new Map(); // a node: its parent, its file
 function* tsWalk(n) { yield n; for (const c of kids(n)) yield* tsWalk(c); }
@@ -367,7 +376,7 @@ const identifiers = [];
 for (const { source } of uiFiles) for (const n of tsWalk(source)) if (n.kind === K.Identifier) identifiers.push(n);
 const symbolOf = new Map(), usesOf = new Map();
 {
-  const found = checker.getSymbolAtLocation(identifiers);
+  const found = checker?.getSymbolAtLocation(identifiers) ?? [];
   const real = new Map();
   found.forEach((symbol, i) => {
     if (!symbol) return;
@@ -381,17 +390,16 @@ const symbolOf = new Map(), usesOf = new Map();
 say("read", uiFiles.length, "files of the window,", identifiers.length, "names");
 const declaredIn = (symbol, file) => symbol?.declarations.some((d) => d.path.endsWith(file.toLowerCase()));
 /** The files with the types of the contract. A path of the type checker is in small letters. */
-const CONTRACT_FILES = [CONTRACT.file, ...(CONTRACT.also ?? [])].map((file) => file.toLowerCase());
+const CONTRACT_FILES = [CONTRACT.file ?? [], CONTRACT.also ?? []].flat().map((file) => file.toLowerCase());
 const isContract = (file) => CONTRACT_FILES.includes(file.toLowerCase());
 const portMethods = new Set();
 const requestNames = new Map(); // "Go" -> "Command"
-const apiSource = uiFiles.find((f) => f.file === CONTRACT.file).source;
-for (const alias of kids(apiSource).filter((n) => n.kind === K.TypeAliasDeclaration && CONTRACT.requests.includes(n.name.text)))
+if (WINDOW) for (const alias of kids(uiFiles.find((f) => f.file === CONTRACT.file).source).filter((n) => n.kind === K.TypeAliasDeclaration && CONTRACT.requests.includes(n.name.text)))
   for (const member of alias.type.types) {
     if (member.kind === K.LiteralType) requestNames.set(member.literal.text, { of: alias.name.text, unit: true });
     else for (const property of member.members ?? []) requestNames.set(property.name.text, { of: alias.name.text, unit: false });
   }
-for (const n of kids(uiFiles.find((f) => f.file === PORT.file).source)) if (n.kind === K.InterfaceDeclaration && n.name.text === PORT.type)
+if (WINDOW) for (const n of kids(uiFiles.find((f) => f.file === PORT.file).source)) if (n.kind === K.InterfaceDeclaration && n.name.text === PORT.type)
   for (const m of n.members) if (!PORT.reads.includes(m.name.text)) portMethods.add(m.name.text);
 /** The type that holds a contract field, for example `Door.state`. */
 const owners = new Map();
@@ -675,7 +683,7 @@ let twins = [...pairs.values()].filter(({ i, j }) => !inside(functions[i], funct
 
 // ---------- the slices
 
-const { slices: SLICES } = OF;
+const SLICES = OF.slices ?? { all: /./g };
 /** The slice with the most words: of the thing (3 times), then of the function and the file (once each). */
 function sliceOf(thing, ...around) {
   const split = (x) => x.replace(/([a-z])([A-Z])/g, "$1_$2");
@@ -685,7 +693,7 @@ function sliceOf(thing, ...around) {
   return best[1] ? best[0] : score.at(-1)[0]; // the last slice takes the rest
 }
 const fileOf = (place) => place.replace(/:\d+$/, "");
-const FOLDERS = new RegExp(`^(crates/|${WINDOW.source})|/src|\\.\\w+$`, "g");
+const FOLDERS = new RegExp(`^(crates/${WINDOW ? `|${WINDOW.source}` : ""})|/src|\\.\\w+$`, "g");
 const shortFile = (place) => fileOf(place).replace(FOLDERS, " ");
 for (const row of states) row.slice = sliceOf(row.type, shortFile(row.owner));
 for (const row of fields) row.slice = sliceOf(row.field, row.function, shortFile(row.place));
@@ -764,7 +772,7 @@ say(`  left out of the contract: ${Math.max(0, contract.length - MOST)} of ${con
 
 const byPackage = new Map();
 const commitsOf = new Map();
-for (const block of git("log", `--since=${OF.since} 00:00`, "--no-merges", "--name-only", "--format=@@%s").split("@@").slice(1)) {
+for (const block of git("log", ...(OF.since ? [`--since=${OF.since} 00:00`] : []), "--no-merges", "--name-only", "--format=@@%s").split("@@").slice(1)) {
   const [subject, ...files] = block.split("\n").filter(Boolean);
   const name = /^([A-Z][A-Z0-9-]{2,}):/.exec(subject)?.[1];
   for (const file of files) {
@@ -779,7 +787,7 @@ const change = [...commitsOf].map(([file, commits]) => ({ row: "file", file, wit
 const share = (a, b, n) => n / (packagesOf.get(a).length + packagesOf.get(b).length - n);
 const pairRows = [...together].map(([key, n]) => { const [a, b] = key.split("\t"); return { row: "pair", file: a, with: b, packages: n, share: share(a, b, n).toFixed(2), commits: "", names: "", in_test: "no" }; }).sort((a, b) => b.packages - a.packages || b.share - a.share).slice(0, 30);
 write("change.tsv", ["row", "file", "with", "packages", "share", "commits", "names", "in_test"], [...pairRows, ...change]);
-say("packages since", OF.since, byPackage.size);
+say("packages", OF.since ? `since ${OF.since}` : "", byPackage.size);
 
 // ---------- the proof: the same counts made from the plain text
 
@@ -810,8 +818,8 @@ for (const { file, source } of uiFiles) {
   for (const m of code.matchAll(/\{\s*([A-Z]\w*)\s*:/g)) if (requestNames.get(m[1])?.unit === false) sentInText.push(`${file}:${textLine(code, m.index)}:${m[1]}`);
   for (const m of code.matchAll(new RegExp(`\\b${PORT.whole}\\(\\)\\??\\.(\\w+)`, "g"))) shownInText.push(`${file}:${textLine(code, m.index + m[0].length - 1)}:${m[1]}`);
 }
-compare("commands made in the window", sends.filter((r) => r.side === "window" && r.form === "made" && requestNames.get(r.command.split("::")[1])?.unit === false).map((r) => `${r.place}:${r.command.split("::")[1]}`), sentInText);
-compare(`reads of ${PORT.whole}().x, with the steps (the table also has reads through a name)`, [...fields, ...steps].filter((r) => new RegExp(`^${CONTRACT.whole}\\.\\w+$`).test(r.field)).map((r) => `${r.place}:${r.field.split(".")[1]}`), shownInText);
+if (WINDOW) compare("commands made in the window", sends.filter((r) => r.side === "window" && r.form === "made" && requestNames.get(r.command.split("::")[1])?.unit === false).map((r) => `${r.place}:${r.command.split("::")[1]}`), sentInText);
+if (WINDOW) compare(`reads of ${PORT.whole}().x, with the steps (the table also has reads through a name)`, [...fields, ...steps].filter((r) => new RegExp(`^${CONTRACT.whole}\\.\\w+$`).test(r.field)).map((r) => `${r.place}:${r.field.split(".")[1]}`), shownInText);
 
 const windowSends = sends.filter((r) => r.side === "window");
 const asksOf = (type) => group(live.filter((r) => r.type === type && !["construct", "full match"].includes(r.way)), (r) => r.asks_at).size;
@@ -823,5 +831,5 @@ console.log("num ", "places in the window that send:", windowSends.length, "; th
 console.log("num ", "reads of a contract field that branch or compare:", fields.filter((r) => ["branched on", "compared"].includes(r.way)).length, "of", fields.length, "in", uniq(fields.filter((r) => ["branched on", "compared"].includes(r.way)).map((r) => r.field)).length, "fields");
 console.log("num ", "fields of the contract with no reader found in the window:", contract.filter((r) => r.counts === "no reader found").length, "of", contract.filter((r) => r.kind === "field").length);
 console.log("num ", "twins:", twins.length, "; equal bodies:", twins.filter((t) => t.body === "1.00").length, "; between Rust and TypeScript:", twins.filter((t) => t.languages === "rust+ts").length);
-api.close();
+close();
 process.exitCode = missed.length ? 1 : 0;

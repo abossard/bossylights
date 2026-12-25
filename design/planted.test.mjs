@@ -1,14 +1,11 @@
 // Faults as a builder in a hurry writes them. The gate must find each one and name its owner. `none` has code that is right.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import settings from "./catalog.mjs";
-import { messageOf, placesIn } from "./check.mjs";
-
-const TOOL = resolve("node_modules/.bin/ast-grep");
+import { messageOf, misses } from "./check.mjs";
 
 const PLANTED = [
   ["play-state", "ui/src/Layers.tsx", `const on = (play: Play) => !(typeof play.state === "object" && "FadingOut" in play.state);`],
@@ -53,26 +50,9 @@ const RIGHT = [
 ];
 
 test("the gate finds each planted fault, names its owner, and says nothing about code that is right", () => {
-  const root = mkdtempSync(join(tmpdir(), "planted-"));
-  try {
-    const lines = {};
-    const planted = [...PLANTED, ...RIGHT.map((right) => [undefined, ...right])].map(([id, file, text]) => {
-      const first = (lines[file] ??= []).push(...text.split("\n")) - text.split("\n").length + 1;
-      return { id, file, text, first, last: lines[file].length };
-    });
-    for (const [file, texts] of Object.entries(lines)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), `${texts.join("\n")}\n`);
-    }
-    const places = placesIn(settings, root, TOOL);
-    for (const { id, file, text, first, last } of planted.filter(({ id }) => id)) {
-      assert.ok(places.some((place) => place.id === id && place.file === file && place.line >= first && place.line <= last), `${id} in ${file}: ${text}`);
-      const { owner } = settings.decisions.find((each) => each.id === id);
-      for (const each of [owner].flatMap((one) => (typeof one === "string" ? one : Object.values(one)))) assert.ok(messageOf(settings, id).includes(each.replace("#", ", ")), `the message for ${file} names ${each}`);
-    }
-    assert.deepEqual(places.filter(({ file }) => RIGHT.some(([right]) => right === file)), []);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  assert.deepEqual(misses(settings, PLANTED, RIGHT), []);
+  for (const { id, owner } of settings.decisions.filter(({ id }) => PLANTED.some(([planted]) => planted === id))) {
+    for (const each of typeof owner === "string" ? [owner] : Object.values(owner)) assert.ok(messageOf(settings, id).includes(each.replace("#", ", ")), `the message of ${id} names ${each}`);
   }
 });
 

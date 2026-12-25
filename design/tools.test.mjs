@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { compare, untrue } from "./check.mjs";
+import { pathToFileURL } from "node:url";
+import { compare, messageOf, misses, placesIn, untrue } from "./check.mjs";
 
 const HERE = import.meta.dirname;
 const CATALOG = `export default {
@@ -17,7 +18,10 @@ const CATALOG = `export default {
     question: "Does the heater heat?",
     owner: "src/heater.rs#heats",
     instead: "Ask the heater: heats.",
-    shapes: [{ language: "rust", any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*Stage::" }] }],
+    shapes: [
+      { language: "rust", any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*Stage::" }, { kind: "binary_expression", regex: "[!=]= Stage::" }, { kind: "let_condition", regex: "Stage::" }] },
+      { language: "ts", any: [{ kind: "binary_expression", regex: '=== "(Warm|Hot)"$' }] },
+    ],
   }],
   facts: {
     out: "out/facts",
@@ -71,27 +75,42 @@ const FILES = {
   "design/catalog.mjs": CATALOG,
 };
 
+const TOOLS = ["README.md", "check.mjs", "facts.mjs", "hook.sh", "look.py"];
+
 const folders = [];
-/** A checkout with the heater. `files` changes it, and `place` says where each file is. */
-function project(files = {}, place = (file) => file) {
+/** A checkout with these files, in its first commit. */
+function checkout(files) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "heater-")));
   folders.push(root);
-  for (const tool of ["check.mjs", "facts.mjs", "hook.sh", "look.py"]) cpSync(join(HERE, tool), join(root, "design", tool));
-  for (const [file, text] of Object.entries({ ...FILES, ...files })) write(root, place(file), text);
+  for (const [file, text] of Object.entries(files)) write(root, file, text);
   cpSync("rust-toolchain.toml", join(root, "rust-toolchain.toml"));
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
   writeFileSync(join(root, ".gitignore"), "node_modules\ntarget\nout\nCargo.lock\n");
   const git = (...args) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdio: "ignore" });
   git("init"); git("add", "."); git("commit", "-m", "Heater");
   return root;
 }
+/** A checkout with the heater and the tools. `files` changes it, and `place` says where each file is. */
+function project(files = {}, place = (file) => file) {
+  const tools = TOOLS.filter((tool) => tool !== "README.md").map((tool) => [`design/${tool}`, original(tool)]);
+  const root = checkout(Object.fromEntries([...tools, ...Object.entries({ ...FILES, ...files }).map(([file, text]) => [place(file), text])]));
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  return root;
+}
+const original = (tool) => readFileSync(join(HERE, tool), "utf8");
 function write(root, file, text) {
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), text);
 }
+/** A table of the facts, one object for each line. */
+const rows = (root, table) => {
+  const [head, ...lines] = readFileSync(join(root, table), "utf8").trimEnd().split("\n").map((line) => line.split("\t"));
+  return lines.map((line) => Object.fromEntries(head.map((name, at) => [name, line[at]])));
+};
 after(() => { for (const root of folders) rmSync(root, { recursive: true, force: true }); });
 
-const run = (root, program, args, input) => { const { status, stdout, stderr } = spawnSync(program, args, { cwd: root, input, encoding: "utf8" }); return { status, said: stdout + stderr }; };
+/** ast-grep is in PATH, as on a computer that has it for all projects. */
+const env = { ...process.env, PATH: `${resolve("node_modules/.bin")}:${process.env.PATH}` };
+const run = (root, program, args, input) => { const { status, stdout, stderr } = spawnSync(program, args, { cwd: root, input, env, encoding: "utf8" }); return { status, said: stdout + stderr }; };
 const check = (root, ...flags) => run(root, "node", ["design/check.mjs", "design/catalog.mjs", ...flags]);
 /** The hook as the settings of Claude Code start it, after an edit of `file` in a session of another checkout. */
 const edited = (root, file) => run(tmpdir(), "sh", [join(HERE, "hook.sh")], JSON.stringify({ tool_input: { file_path: join(root, file) } }));
@@ -158,7 +177,9 @@ test("the hook says only a new second place, in the checkout of the changed file
   assert.equal(edited(root, "link/src/door.rs").status, 2, "the path of the edit goes through a link");
 
   rmSync(join(root, "node_modules"));
-  assert.equal(edited(root, "src/door.rs").status, 0, "ast-grep is not there");
+  write(root, "node_modules/.bin/ast-grep", "#!/bin/sh\nexit 3\n");
+  chmodSync(join(root, "node_modules/.bin/ast-grep"), 0o755);
+  assert.equal(edited(root, "src/door.rs").status, 0, "the ast-grep of the project comes before the one in PATH, and it fails");
   write(root, "design/catalog.mjs", "export default {");
   assert.equal(edited(root, "src/door.rs").status, 0, "the catalog has an error");
   rmSync(join(root, "design"), { recursive: true });
@@ -166,12 +187,127 @@ test("the hook says only a new second place, in the checkout of the changed file
   assert.equal(run(tmpdir(), "sh", [join(HERE, "hook.sh")], "no JSON").status, 0);
 });
 
+/** One fault for each kind of shape, as [file, text]. */
+const FAULTS = {
+  "matches!": ["src/more.rs", `use crate::heater::Stage;\npub fn more(stage: Stage) -> bool { matches!(stage, Stage::Warm | Stage::Hot) }`],
+  "==": ["src/more.rs", `use crate::heater::Stage;\npub fn more(stage: Stage) -> bool { stage == Stage::Hot }`],
+  "if let": ["src/more.rs", `use crate::heater::Stage;\npub fn more(stage: Stage) -> bool { if let Stage::Hot = stage { true } else { false } }`],
+  "===": ["web/src/more.ts", `const hot = (stage: string) => stage === "Hot";`],
+};
+const TESTED = `use crate::heater::Stage;
+
+pub fn pumps(stage: Stage) -> bool {
+    stage.heats()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hot_stage_pumps() {
+        let hot = matches!(Stage::Hot, Stage::Warm | Stage::Hot);
+        assert_eq!(pumps(Stage::Hot), hot);
+    }
+}
+
+use std::prelude::v1 as tokio;
+#[tokio::test]
+fn a_warm_stage_pumps() {
+    assert!(pumps(Stage::Warm) && Stage::Warm != Stage::Hot);
+}
+`;
+
+test("planted faults show that each shape finds its fault, and that right code and test code are no place", async () => {
+  const root = project();
+  const { default: settings } = await import(pathToFileURL(join(root, "design/catalog.mjs")));
+  const planted = Object.values(FAULTS).map((fault) => ["heats", ...fault]);
+  const right = ["src/pump.rs", TESTED];
+  assert.deepEqual(misses(settings, planted, [right]), []);
+  assert.ok(messageOf(settings, "heats").includes("src/heater.rs, heats"));
+
+  const missed = misses(settings, [...planted, ["heats", ...right]]);
+  assert.equal(missed.length, 1, "a fault that no shape finds");
+  assert.match(missed[0], /heats[^]*src\/pump\.rs/);
+  const wrong = misses(settings, planted, [["src/door.rs", SECOND]]);
+  assert.equal(wrong.length, 1, "a place in code that is right");
+  assert.match(wrong[0], /src\/door\.rs/);
+
+  write(root, "as-on-linux", `#!/bin/sh\nfor each; do [ \${#each} -lt 131072 ] || exit 7; done\nexec "${resolve("node_modules/.bin/ast-grep")}" "$@"\n`);
+  chmodSync(join(root, "as-on-linux"), 0o755);
+  const many = Array.from({ length: 200 }, (_, at) => ({ ...settings.decisions[0], id: `heats${at}` }));
+  assert.equal(placesIn({ ...settings, decisions: many }, root, join(root, "as-on-linux")).length, many.length, "Linux takes at most 128 kB for one argument, and a large catalog has more");
+});
+
+const enumOf = (name) => `#[derive(PartialEq)]\npub enum ${name} {\n    Off,\n    On,\n}\n`;
+/** One function for each name, and each one asks for a state of the enum. */
+const asking = (name, ...functions) => functions.map((each) => `pub fn ${each}(it: ${name}) -> bool {\n    it == ${name}::On\n}\n`).join("");
+
+test("a project with only Rust starts with one command", async () => {
+  const root = checkout({
+    "Cargo.toml": FILES["Cargo.toml"],
+    "src/lib.rs": "pub mod door;\npub mod drive;\npub mod fan;\npub mod heater;\npub mod lamp;\npub mod mixer;\npub mod oven;\npub mod pump;\npub mod wheel;\n",
+    "src/heater.rs": OWNER,
+    "src/door.rs": `${SECOND}\n#[cfg(test)]\nmod tests;\n`,
+    "src/door/tests.rs": `use crate::heater::Stage;\n\nfn hot(stage: Stage) -> bool {\n    stage == Stage::Hot\n}\n#[test]\nfn a_cold_stage_is_not_hot() {\n    assert!(!hot(Stage::Cold));\n}\n`,
+    "src/fan.rs": `use crate::heater::Stage;\n\npub fn blows(stage: Stage) -> bool {\n    if let Stage::Hot = stage { true } else { false }\n}\n`,
+    "src/lamp.rs": `use crate::heater::Stage;\n\npub fn shines(stage: Stage) -> bool {\n    stage == Stage::Hot\n}\n`,
+    "src/mixer.rs": enumOf("Mode"),
+    "src/oven.rs": enumOf("Light"),
+    "src/pump.rs": TESTED,
+    "src/wheel.rs": enumOf("Mode"),
+    "src/drive.rs": `use crate::{oven::Light, wheel::Mode};\n${asking("Mode", "runs", "turns", "hums", "blinks")}${asking("Light", "shows", "glows")}`,
+  });
+  const start = () => run(root, "node", [join(HERE, "start.mjs")]);
+  for (const tool of TOOLS) {
+    write(root, `design/${tool}`, "a file of the project\n");
+    const { status, said } = start();
+    assert.equal(status, 1, tool);
+    assert.match(said, new RegExp(`design/${tool}`));
+    assert.deepEqual(readdirSync(join(root, "design")), [tool], "the start writes nothing");
+    assert.equal(readFileSync(join(root, "design", tool), "utf8"), "a file of the project\n");
+    rmSync(join(root, "design", tool));
+  }
+
+  const first = start();
+  assert.equal(first.status, 0, first.said);
+  assert.match(first.said, /^Mode src\/mixer\.rs, src\/wheel\.rs: 4 places in 1 files\nStage src\/heater\.rs: 3 places in 3 files\n1 enums /m, "the enum with the most places comes first, and Light has only 2");
+  for (const tool of TOOLS) assert.equal(readFileSync(join(root, "design", tool), "utf8"), original(tool), tool);
+  const { default: { decisions } } = await import(pathToFileURL(join(root, "design/catalog.mjs")));
+  assert.deepEqual(decisions.map(({ id, owner, shapes }) => ({ id, owner, shapes })), [
+    { id: "Mode", owner: { "src/mixer": "src/mixer.rs#Mode", "src/wheel": "src/wheel.rs#Mode" }, shapes: [{ language: "rust", enum: "Mode" }] },
+    { id: "Stage", owner: "src/heater.rs#Stage", shapes: [{ language: "rust", enum: "Stage" }] },
+  ], "the tool has the shapes of a question about an enum, and the project has only its name");
+
+  const { status, said } = check(root);
+  assert.equal(status, 0, said);
+  assert.match(said, /2 decisions, 7 second places/);
+  for (const kind of ["matches!", "==", "if let"]) {
+    write(root, ...FAULTS[kind]);
+    const refused = check(root);
+    assert.equal(refused.status, 1, kind);
+    assert.match(refused.said, /is a decision of src\/heater\.rs, Stage[^]*src\/more\.rs:2/, kind);
+  }
+  rmSync(join(root, "src/more.rs"));
+
+  const facts = run(root, "node", ["design/facts.mjs", "."]);
+  assert.equal(facts.status, 0, facts.said);
+  const states = rows(root, "target/design-facts/states.tsv");
+  assert.ok(states.some(({ asks_at }) => asks_at === "src/door.rs:4"));
+  assert.deepEqual(states.filter(({ place, variant }) => place.startsWith("src/pump.rs") && variant === "Warm").map(({ place, in_test }) => `${place} ${in_test}`), ["src/pump.rs:13 yes", "src/pump.rs:21 yes", "src/pump.rs:21 yes"], "the facts and the check have one answer to what test code is");
+  assert.deepEqual(rows(root, "target/design-facts/fields.tsv"), [], "without a window there are no fields");
+
+  const own = `${readFileSync(join(root, "design/catalog.mjs"), "utf8")}// changed by the project\n`;
+  write(root, "design/catalog.mjs", own);
+  assert.equal(start().status, 1);
+  assert.equal(readFileSync(join(root, "design/catalog.mjs"), "utf8"), own, "a second start changes nothing");
+});
+
 test("the facts name each place that asks for a state, and what the window decides with", () => {
   const root = project();
   const { status, said } = run(root, "node", ["design/facts.mjs", root]);
   assert.equal(status, 0, said);
-  const rows = (table) => { const [head, ...lines] = readFileSync(join(root, "out/facts", table), "utf8").trimEnd().split("\n").map((line) => line.split("\t")); return lines.map((line) => Object.fromEntries(head.map((name, at) => [name, line[at]]))); };
-  const asks = rows("states.tsv").filter(({ type, way }) => type === "Stage" && way !== "construct").map(({ variant, asks_at, way, compiler_names, not_named }) => [variant, asks_at, way, compiler_names, not_named]).sort((a, b) => `${a[1]} ${a[0]}`.localeCompare(`${b[1]} ${b[0]}`, "en", { numeric: true }));
+  const asks = rows(root, "out/facts/states.tsv").filter(({ type, way }) => type === "Stage" && way !== "construct").map(({ variant, asks_at, way, compiler_names, not_named }) => [variant, asks_at, way, compiler_names, not_named]).sort((a, b) => `${a[1]} ${a[0]}`.localeCompare(`${b[1]} ${b[0]}`, "en", { numeric: true }));
   assert.deepEqual(asks, [
     ["Hot", "src/door.rs:4", "matches!", "no", "Cold"],
     ["Warm", "src/door.rs:4", "matches!", "no", "Cold"],
@@ -179,8 +315,8 @@ test("the facts name each place that asks for a state, and what the window decid
     ["Hot", "src/heater.rs:10", "full match", "yes", ""],
     ["Warm", "src/heater.rs:10", "full match", "yes", ""],
   ]);
-  assert.deepEqual(rows("fields.tsv").map(({ field, place, way }) => [field, place, way]), [["Picture.hot", "web/src/panel.ts:2", "branched on"]]);
-  assert.deepEqual(rows("sends.tsv").filter(({ side }) => side === "window").map(({ command, reads }) => [command, reads]).sort(), [["Command::Cool", "Picture.hot"], ["Command::Heat", "Picture.hot"]]);
+  assert.deepEqual(rows(root, "out/facts/fields.tsv").map(({ field, place, way }) => [field, place, way]), [["Picture.hot", "web/src/panel.ts:2", "branched on"]]);
+  assert.deepEqual(rows(root, "out/facts/sends.tsv").filter(({ side }) => side === "window").map(({ command, reads }) => [command, reads]).sort(), [["Command::Cool", "Picture.hot"], ["Command::Heat", "Picture.hot"]]);
 });
 
 /** A second thing with the name `heats`, and a second one with the name `press`. */
