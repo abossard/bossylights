@@ -16,8 +16,8 @@ use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueFx, Definition, FxFault,
     FxItem, FxKind, FxMove, FxShape, FxSpeed, FxWhite, Gobo, Member, MemberList, Members, OtherEnd,
     PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
-    Real, Refusal, Rgb, SongScope, StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel,
-    When,
+    Real, Refusal, Rgb, SongCueEdit, SongScope, StackTiming, TakeEdit, Target, Text, Universes,
+    Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongShow};
@@ -580,9 +580,11 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         };
         cue
     };
-    let cues: Vec<Cue> = ["Rgb", "Rgbw"].into_iter().map(cue_with).collect();
+    let mut cues: Vec<Cue> = ["Rgb", "Rgbw"].into_iter().map(cue_with).collect();
+    cues.push(Cue::refers(1));
     let songs = [([1; 32], [0, 0, 1]), ([2; 32], [1, 1, 0])];
-    let shows = songs.map(|(song, of)| {
+    let refers = ([3; 32], [2, 2, 2]);
+    let shows = [songs[0], songs[1], refers].map(|(song, of)| {
         let starts = [0, 1_500, 1_500].into_iter().zip(of);
         let cues = starts.map(|(time, at): (u32, usize)| SongCue {
             time,
@@ -624,6 +626,38 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         [&[[0; 3]], &cues[..]].concat()
     };
     assert_eq!(songs.map(|(of, _)| run(of)), [song(1, 2), song(2, 1)]);
+
+    // Cue 1 goes after the cue that plays, or it goes away, and Undo brings it back. Then the cue
+    // that plays gets an earlier start. The script goes on
+    for (song, _) in [songs[1], refers] {
+        sender.open_song(song, None).unwrap();
+        sender.play_song().unwrap();
+        let at = wakes.now() + 4 * BEAT;
+        let mut before = told_at(&mut engine, &wakes, at);
+        let place = |cue, start, end| Command::EditSongCues {
+            edit: SongCueEdit::Place { cue, start, end },
+        };
+        let delete = Command::EditSongCues {
+            edit: SongCueEdit::Delete { cue: 0 },
+        };
+        for change in [
+            place(0, 2_800, 2_900),
+            Command::Undo,
+            delete,
+            Command::Undo,
+            place(2, 1_450, 3_000),
+        ] {
+            sender.send(change).unwrap();
+            for _ in 0..3 {
+                engine.latest();
+                wakes.wake().unwrap();
+                wakes.written().unwrap();
+                let now = told(&mut engine);
+                assert!(now[2] >= before[2], "{now:?} comes after {before:?}");
+                before = now;
+            }
+        }
+    }
     wakes.run();
 }
 

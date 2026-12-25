@@ -117,6 +117,20 @@ export default {
       ],
     },
     {
+      id: "cue-place",
+      question: "Where does a cue of a song play, and in which phase?",
+      owner: "crates/looks/src/song_show.rs#put",
+      instead: "Show the time and the phase that the picture gives, and send EditSongCues: Place, Pin or Copy.",
+      shapes: [{ language: "ts", files: VIEWS, any: ["$CUE.offset", "$CUE?.offset"] }],
+    },
+    {
+      id: "song-grid",
+      question: "On which beat grid do the bars of a song count?",
+      owner: "crates/engine-core/src/model/beat_grid.rs#counts",
+      instead: "Ask BeatGrids::counts. A window shows the `grid` of the song in the picture.",
+      shapes: [{ language: "rust", files: ["crates/*/src/**"], any: ["$GRIDS.virtualdj.or($$$)", "$GRIDS.virtualdj.or_else($$$)", "$GRIDS.analysis.or($$$)", "$GRIDS.analysis.or_else($$$)"] }],
+    },
+    {
       id: "refusal-words",
       question: "Which words does the desk say for a refusal?",
       owner: "ui/src/PlaybackControls.tsx#commandError",

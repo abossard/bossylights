@@ -9,6 +9,9 @@ export function songLength(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** How much time the Timeline shows of `song`, in ms: the length of its audio. A recording has no audio, so it shows full minutes, at least 1, up to `last`: the last time that it has something at. */
+export const shownLength = (song: Song, last: number): number => (song.path === null ? Math.max(1, Math.ceil(last / 60_000)) * 60_000 : song.length);
+
 /** A time as `m:ss.cc`, in whole hundredths of a second. `ms` is the time in ms. */
 export function exactTime(ms: number): string {
   const hundredths = Math.round(ms / 10);
@@ -24,15 +27,6 @@ export interface BeatGrid {
 
 /** The beats in a bar of the beat grid. */
 export const BEATS_IN_BAR = 4;
-
-/**
- * The beat grid of a song: the one that the operator selects, and with no selection the first that is not `null` in the order VirtualDJ, the analysis, the BPM tag
- * (SONG-GRID-SHAPE, A 187). A grid of the song data goes before all of them (SONG-DATA). The selection comes with PHASE-GRID. `undefined` while the song has no beat grid.
- */
-export function gridOf(song: Song): BeatGrid | undefined {
-  if (typeof song.data === "object") return song.data.Read.grid;
-  return song.grids.virtualdj ?? song.grids.analysis ?? song.grids.tag ?? undefined;
-}
 
 /** The decimal time from the picture as an integer and the number of its units per ms. */
 function decimalTime(ms: number) {

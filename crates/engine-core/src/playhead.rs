@@ -186,6 +186,9 @@ pub enum Transport {
     /// deck that has the open song. With no such deck, and when PERFORM turns off, it holds at
     /// its place.
     Perform(bool),
+    /// The show of the song gives light at the place of the Playhead, also when the Playhead holds
+    /// (SONG-CUES). The Playhead goes on as it was.
+    Show,
 }
 
 /// The Playhead of the open song (SONG-PLAY-RUN, A 168): its song time runs on the course of the
@@ -200,7 +203,7 @@ pub struct Playhead {
     /// in which a song opens and VirtualDJ speaks about it does not count.
     song: Option<[u8; 32]>,
     follow: Follow,
-    /// Whether the Playhead ran since the show of the song started.
+    /// Whether the Playhead ran since the show of the song started, or [`Transport::Show`] came.
     shows: bool,
 }
 
@@ -246,7 +249,7 @@ impl Playhead {
 
     /// Whether the show of the song gives light. PERFORM starts the show before a deck plays the
     /// song: it gives light from the first run of the Playhead, and then also while the
-    /// Playhead holds.
+    /// Playhead holds. [`Transport::Show`] gives the light at once.
     pub const fn shows(self) -> bool {
         self.shows
     }
@@ -296,6 +299,10 @@ impl Playhead {
             Transport::Perform(perform) => Self {
                 course: Course::held(here),
                 perform,
+                ..self
+            },
+            Transport::Show => Self {
+                shows: true,
                 ..self
             },
         };

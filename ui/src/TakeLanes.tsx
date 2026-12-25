@@ -29,12 +29,34 @@ interface Selected {
   point: number | undefined;
 }
 
+/** The same thing in the take of Compare, behind the row: an outline while it is on, a thin line for its level, and a hairline for each other action. */
+function drawTrace(trace: Lane, length: number, { context, width, height, ratio, x, paint }: Sheet) {
+  const top = Math.round(MARGIN * ratio);
+  const tall = height - 2 * top;
+  const thin = Math.max(1, Math.round(ratio));
+  const heightOf = (level: number) => top + (1 - level / 255) * tall;
+  paint("--mute");
+  for (const { start, end } of trace.runs) {
+    const [from, to] = [x(start), x(end ?? length)];
+    for (const edge of [from, to - thin]) context.fillRect(edge, top, thin, tall);
+    for (const edge of [top, height - top - thin]) context.fillRect(from, edge, to - from, thin);
+  }
+  for (const { start, end, level } of trace.holds) context.fillRect(x(start), heightOf(level), x(end ?? length) - x(start), thin);
+  for (const action of trace.actions) {
+    const line = lineOf(action);
+    if (!line) context.fillRect(x(action.at), top, thin, tall);
+    else for (const { x: at, low, high } of columnsOf(line, action.at, x, width)) context.fillRect(at, heightOf(high), 1, heightOf(low) - heightOf(high) + thin);
+  }
+}
+
 /**
  * One row for each thing of a take (RECORD-LIVE), as the simulation shows it: a quiet bar while a cue stack, Blackout or a value of the programmer is on, a mark for On and for Off, a full bar for a held press, a triangle for Go and for Back, a diamond for a palette, and
  * a line for the level of a fader or of an intensity, which is thin while the level rests. Release all goes over all rows. The actions
  * of the pass that runs have the colour of the programmer, and the cue stack goes on up to the Playhead `now`. A selected action is paper.
  */
-const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, now: number, length: number, selected: Selected) => ({ context, scale, width, height, ratio, x, paint }: Sheet) => {
+const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, now: number, length: number, selected: Selected) => (sheet: Sheet) => {
+  const { context, scale, width, height, ratio, x, paint } = sheet;
+  if (lane.trace) drawTrace(lane.trace, length, sheet);
   const px = (size: number) => Math.round(size * ratio);
   const top = px(MARGIN);
   const tall = height - 2 * top;

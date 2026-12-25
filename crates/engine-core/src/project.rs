@@ -737,6 +737,12 @@ impl Project {
                     Command::CorrectPhase { change } => {
                         ProjectEffect::Look(LookCommand::CorrectPhase(change))
                     }
+                    Command::EditSongCues { edit } => {
+                        ProjectEffect::Look(LookCommand::EditSongCues(edit))
+                    }
+                    Command::RecordSongCue { at } => {
+                        ProjectEffect::Look(LookCommand::RecordSongCue { at })
+                    }
                     Command::SetStackColour { look, colour } => {
                         ProjectEffect::Look(LookCommand::SetStackColour { look, colour })
                     }

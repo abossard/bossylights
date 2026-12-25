@@ -19,7 +19,8 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
+//! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -484,6 +485,7 @@ where
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
         .route("/song/{hash}/detail", get(songs::detail))
+        .route("/song/{hash}/take/{number}", get(songs::take))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -1809,6 +1811,8 @@ enum Job {
     AddFolder(String),
     /// The song at this place of the Song list opens.
     OpenSong(u32),
+    /// A new recording goes into the Song list and opens.
+    NewRecording,
     /// Play of the open song: the Playhead runs.
     PlaySong,
     /// Pause of the open song: the Playhead holds.
@@ -1839,6 +1843,7 @@ impl Job {
             | Self::SessionLog(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
+            | Self::NewRecording
             | Self::PlaySong
             | Self::PauseSong
             | Self::JumpSong(_)
@@ -1999,6 +2004,7 @@ async fn take(
         }
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
+        Request::NewRecording { show_id } => enqueue(Job::NewRecording, show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
@@ -2106,6 +2112,9 @@ fn worker(
                             }
                             Job::OpenSong(song) => {
                                 said(open_song(Arc::clone(&api), song, show_id, arrived))
+                            }
+                            Job::NewRecording => {
+                                said(new_recording(Arc::clone(&api), show_id, arrived))
                             }
                             Job::PlaySong => said(transport(
                                 Arc::clone(&api),
@@ -2219,7 +2228,20 @@ async fn fx_scripts(api: Arc<Api>) -> Option<String> {
 
 /// The reply to `AddFolder`: the files are read and hashed on the blocking pool ([`songs::add_folder`]).
 async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static> {
-    match songs::add_folder(&api, path, show_id).await {
+    listed(songs::add_folder(&api, path, show_id).await)
+}
+
+/// The reply to `NewRecording`: `Accepted` when the Song list has the recording and it is open.
+async fn new_recording(api: Arc<Api>, show_id: u32, arrived: Arrived) -> Reply<'static> {
+    match songs::add_recording(&api, show_id).await {
+        Ok(song) => open_song(api, song, show_id, arrived).await,
+        Err(ended) => listed(ended),
+    }
+}
+
+/// The reply to a change of the Song list that ended with `outcome`.
+fn listed(outcome: songs::Outcome) -> Reply<'static> {
+    match outcome {
         songs::Outcome::Stale => Reply::Refused {
             reason: Refusal::Stale,
         },
@@ -2350,7 +2372,8 @@ fn song_cues_of(looks: &Looks, facts: &SongFacts) -> Arc<[SongCues]> {
         .map(|(song, _)| SongCues {
             song: AudioHash(*song),
             cues: (looks.song_cues(song, facts.phases_of(song)).into_iter())
-                .map(|each| CueTime {
+                .map(|(cue, each)| CueTime {
+                    cue,
                     time: each.time,
                     length: each.length,
                     look: each.cue.refers_to(),

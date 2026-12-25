@@ -38,9 +38,9 @@ use alloc::vec::Vec;
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    BEATS_PER_BAR, CuePhase, CueSteps, Hands, Held, HoldName, LEVELS, MODIFIERS, PhaseCell,
-    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Refusal, SelectedGrid, Since, SongLevel,
-    SongPart, SongScope, TakeEdit, Text, TimeUnit, When,
+    BEATS_PER_BAR, Cue, CuePhase, CueSteps, Hands, Held, HoldName, LEVELS, MODIFIERS, PhaseCell,
+    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Refusal, SelectedGrid, Since, SongCueEdit,
+    SongLevel, SongPart, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 
 /// What the show file has for the phases with one label: the cue stacks that run through the
@@ -65,7 +65,8 @@ pub struct SongStacks {
 /// What the show has for one song.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SongShow {
-    /// The cues of the song, in the order of their song time (SONG-PLAY-RUN, A 168).
+    /// The cues of the song (SONG-PLAY-RUN, A 168). The place in the list is the number of a cue
+    /// ([`SongCueEdit`]), so an edit does not sort them.
     pub cues: Vec<SongCue>,
     pub stacks: BTreeMap<SongScope, SongStacks>,
     /// The beat grid that the operator selected, `None` while the desk selects it.
@@ -84,7 +85,7 @@ pub struct Sounding<'a> {
     /// The part of the show of a song: `None` for a plan that is no show.
     pub part: Option<SongPart>,
     /// The part that keeps the places of its FX. A Go in a take gives another part, and the FX of its
-    /// cue stack run on.
+    /// cue stack run on, as after an edit of the song ([`Show::keep_fx`]).
     pub fx_of: Option<SongPart>,
     pub plan: &'a Plan,
     /// The time and the beats since its start. In a Fade out they stay just before its end.
@@ -201,18 +202,107 @@ impl SongCue {
         }
     }
 
+    /// The phase of `phases` that it belongs to, and its distance in ms from the start of it.
+    fn phase_in<'a>(&self, phases: &'a [Phase]) -> Option<(&'a Phase, u32)> {
+        let of = self.phase?;
+        let phase =
+            (phases.iter()).find(|each| (each.label, each.number) == (of.label, of.number))?;
+        Some((phase, of.offset))
+    }
+
     /// The song time in ms at which it plays in a song with the phases `phases`. The chain of an
     /// old file is compiled with the stored times, so its cues keep them.
     fn time_in(&self, phases: &[Phase]) -> u32 {
-        (self.phase)
+        (self.phase_in(phases))
             .filter(|_| !self.pinned && !matches!(self.plays(), Plays::Chain))
-            .and_then(|of| {
-                let phase = (phases.iter())
-                    .find(|each| (each.label, each.number) == (of.label, of.number))?;
-                let offset = Duration::from_millis(u64::from(of.offset));
-                Some(millis(phase.start.saturating_add(offset)))
+            .map_or(self.time, |(phase, offset)| {
+                millis(phase.start).saturating_add(offset)
             })
-            .unwrap_or(self.time)
+    }
+
+    /// A new cue at `at` ms, up to the end of the phase there. In no phase it lasts 4 bars of the
+    /// beat `beat`.
+    fn new(at: u32, phases: &[Phase], beat: Duration, cue: Cue) -> Self {
+        let length = phase_at(phases, at).map_or_else(
+            || millis(bar_of(beat).saturating_mul(4)),
+            |phase| millis(phase.end) - at,
+        );
+        Self {
+            time: at,
+            length: Some(length),
+            phase: None,
+            pinned: false,
+            cue,
+        }
+        .put(at, phases)
+    }
+
+    /// This cue at `at` ms: it belongs to the phase there.
+    fn put(self, at: u32, phases: &[Phase]) -> Self {
+        match phase_at(phases, at) {
+            Some(phase) => self.in_phase(phase, at - millis(phase.start)),
+            None => Self {
+                time: at,
+                phase: None,
+                ..self
+            },
+        }
+    }
+
+    /// This cue at the distance `offset` in ms from the start of `phase`, to which it belongs.
+    fn in_phase(self, phase: &Phase, offset: u32) -> Self {
+        Self {
+            time: millis(phase.start).saturating_add(offset),
+            phase: Some(CuePhase {
+                label: phase.label,
+                number: phase.number,
+                offset,
+            }),
+            ..self
+        }
+    }
+
+    /// This cue with the same distance from the start of the next phase that has the label of the
+    /// phase where it plays, up to the end of that phase at the latest.
+    fn in_next(self, phases: &[Phase]) -> Result<Self, Refusal> {
+        let at = self.time_in(phases);
+        let phase = phase_at(phases, at).ok_or(Refusal::NoNextPhase)?;
+        let next = (phases.iter())
+            .find(|each| each.label == phase.label && each.start > phase.start)
+            .ok_or(Refusal::NoNextPhase)?;
+        let copy = self.in_phase(next, at - millis(phase.start));
+        let room = (millis(next.end).checked_sub(copy.time))
+            .filter(|&room| room > 0)
+            .ok_or(Refusal::NoRoomInPhase)?;
+        Ok(Self {
+            length: Some(self.length.map_or(room, |length| length.min(room))),
+            ..copy
+        })
+    }
+
+    /// This cue after the phases `before` of its song became `after`. It keeps its phase, also with
+    /// another label, and so it goes with the border of it. When its phase is gone, or a new phase is
+    /// at its time, it stays at its time and belongs to the phase there.
+    fn followed(self, before: &[Phase], after: &[Phase]) -> Self {
+        if self.phase.is_none() {
+            return self;
+        }
+        let at = self.time_in(before);
+        let is_new = phase_at(after, at).is_some_and(|phase| phase.was(before, after).is_none());
+        (self.phase_in(before))
+            .filter(|_| !is_new)
+            .and_then(|(own, offset)| {
+                let now = (after.iter())
+                    .filter(|each| {
+                        (each.was(before, after)).is_some_and(|was| was.start == own.start)
+                    })
+                    .max_by_key(|each| each.shares(own))?;
+                Some(Self {
+                    time: self.time,
+                    ..self.in_phase(now, offset)
+                })
+            })
+            .unwrap_or_else(|| self.put(at, after))
     }
 }
 
@@ -223,8 +313,12 @@ pub(crate) fn millis(time: Duration) -> u32 {
 
 impl SongShow {
     /// The cues of an old file, in the order of their song time.
-    pub(crate) fn chain(&self) -> impl Iterator<Item = &SongCue> {
-        (self.cues.iter()).filter(|each| matches!(each.plays(), Plays::Chain))
+    pub(crate) fn chain(&self) -> Vec<&SongCue> {
+        let mut chain: Vec<&SongCue> = (self.cues.iter())
+            .filter(|each| matches!(each.plays(), Plays::Chain))
+            .collect();
+        chain.sort_by_key(|each| each.time);
+        chain
     }
 
     /// The cues with their own values and a length, each with its length.
@@ -233,6 +327,18 @@ impl SongShow {
             Plays::Values(length) => Some((each, length)),
             Plays::Chain | Plays::Stack(_) => None,
         })
+    }
+
+    /// Each cue follows its phase, after the phases `before` of the song became `after`.
+    pub(crate) fn follow_phases(
+        &mut self,
+        before: Vec<CorrectedPhase>,
+        after: Vec<CorrectedPhase>,
+    ) {
+        let (before, after) = (numbered(before), numbered(after));
+        for cue in &mut self.cues {
+            *cue = cue.followed(&before, &after);
+        }
     }
 
     /// The cue stacks `gone` leave the show, with the cues that refer to them. A hit with no other
@@ -259,6 +365,37 @@ struct Phase {
     number: u16,
     start: Duration,
     end: Duration,
+}
+
+impl Phase {
+    /// How much time it has together with `other`.
+    fn shares(&self, other: &Self) -> Duration {
+        (self.end.min(other.end)).saturating_sub(self.start.max(other.start))
+    }
+
+    /// The phase of `before` that this phase of `after` was: the one with its start. Where no phase
+    /// started, a border moved to: then it is the phase whose own start is gone and that has the most
+    /// time of this one. `None` for a new phase.
+    fn was<'a>(&self, before: &'a [Self], after: &[Self]) -> Option<&'a Self> {
+        let moved = || {
+            (before.iter())
+                .filter(|each| after.iter().all(|phase| phase.start != each.start))
+                .filter(|each| !self.shares(each).is_zero())
+                .max_by_key(|each| self.shares(each))
+        };
+        (before.iter().find(|each| each.start == self.start)).or_else(moved)
+    }
+}
+
+/// The cue with the number `cue` in the list `cues` of a song.
+fn cue_of(cues: &mut [SongCue], cue: u16) -> Result<&mut SongCue, Refusal> {
+    cues.get_mut(usize::from(cue)).ok_or(Refusal::NotACommand)
+}
+
+/// The phase at the song time `at`. Each border counts in whole ms, as the cues have it: a cue that
+/// starts at a border is in the phase after it.
+fn phase_at(phases: &[Phase], at: u32) -> Option<&Phase> {
+    (phases.iter()).find(|phase| (millis(phase.start)..millis(phase.end)).contains(&at))
 }
 
 /// `phases`, each with its number.
@@ -400,11 +537,14 @@ impl Run {
     }
 }
 
+fn bar_of(beat: Duration) -> Duration {
+    beat.saturating_mul(BEATS_PER_BAR as u32)
+}
+
 /// How long `plan` plays in a song whose beat lasts `beat`, when it stops by itself. A pass with no
 /// length lasts 1 bar.
 fn pass(plan: &Plan, beat: Duration) -> Option<Duration> {
-    let bar = beat.saturating_mul(BEATS_PER_BAR as u32);
-    (plan.pass(beat)).map(|pass| if pass.is_zero() { bar } else { pass })
+    (plan.pass(beat)).map(|pass| if pass.is_zero() { bar_of(beat) } else { pass })
 }
 
 /// The cue stacks of the show for a take, in a song whose data gives `data` and whose beat lasts
@@ -646,6 +786,57 @@ pub(crate) struct Show {
 }
 
 impl Show {
+    /// Each part that goes on from the show `before` keeps the place of its FX ([`Sounding::fx_of`]).
+    /// An edit moves the parts to other places, and the FX that sound must run on. A part goes on
+    /// from the one of its cue stack with its start, else from another one of its cue stack that is
+    /// gone, as after a drag. A new part gets a place that no other one has. The parts of a take
+    /// have the places of its runs.
+    pub(crate) fn keep_fx(&mut self, before: &Self) {
+        let edited = |part: &Part| part.take.is_none() && part.values.is_none();
+        let mut left: BTreeSet<_> = (before.parts.iter())
+            .filter(|part| edited(part))
+            .map(|part| {
+                let place = part.fx_of.place;
+                (part.at.level, part.plan.look(), part.start, place)
+            })
+            .collect();
+        let mut used: BTreeSet<SongPart> = BTreeSet::new();
+        let mut parts: Vec<&mut Part> = (self.parts.iter_mut())
+            .filter(|part| edited(part))
+            .collect();
+        for same_start in [true, false] {
+            parts.retain_mut(|part| {
+                let (from, to) = if same_start {
+                    (part.start, part.start)
+                } else {
+                    (Duration::ZERO, Duration::MAX)
+                };
+                let of = (part.at.level, part.plan.look());
+                let range = (of.0, of.1, from, 0)..=(of.0, of.1, to, u16::MAX);
+                let Some(goes_on) = left.range(range).next().copied() else {
+                    return true;
+                };
+                left.remove(&goes_on);
+                part.fx_of.place = goes_on.3;
+                used.insert(part.fx_of);
+                false
+            });
+        }
+        let mut free: BTreeMap<SongLevel, u16> = BTreeMap::new();
+        for part in parts {
+            let level = part.at.level;
+            let next = free.entry(level).or_default();
+            while used.contains(&SongPart {
+                level,
+                place: *next,
+            }) {
+                *next = next.saturating_add(1);
+            }
+            part.fx_of.place = *next;
+            *next = next.saturating_add(1);
+        }
+    }
+
     /// Each part that sounds at the Playhead `at`, while the hand has what `hands` say.
     pub(crate) fn sounding<'a>(
         &'a self,
@@ -874,31 +1065,98 @@ impl Looks {
     }
 
     /// The cues of the song with the audio hash `song`, whose data gives the phases `data`, each
-    /// with the song time at which it plays, in the order of this time.
-    pub fn song_cues(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Vec<SongCue> {
+    /// with its number in the list of the song and the song time at which it plays, in the order of
+    /// this time.
+    pub fn song_cues(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Vec<(u16, SongCue)> {
         let phases = self.numbered_phases(song, data);
-        let mut cues: Vec<SongCue> = (self.song_shows.get(song).into_iter())
-            .flat_map(|show| &show.cues)
-            .map(|each| SongCue {
-                time: each.time_in(&phases),
-                ..*each
+        let stored = (self.song_shows.get(song).into_iter()).flat_map(|show| &show.cues);
+        let mut cues: Vec<(u16, SongCue)> = (0..=u16::MAX)
+            .zip(stored)
+            .map(|(number, each)| {
+                let time = each.time_in(&phases);
+                (number, SongCue { time, ..*each })
             })
             .collect();
-        cues.sort_by_key(|cue| cue.time);
+        cues.sort_by_key(|(_, cue)| cue.time);
         cues
     }
 
-    /// The place of the song time `at`, in ms, in the corrected phase that holds it: `None` in no
-    /// phase.
-    pub fn cue_phase(&self, song: &[u8; 32], data: &PhaseMap, at: u32) -> Option<CuePhase> {
-        let at = Duration::from_millis(u64::from(at));
-        (numbered(self.phases_of(song, data)).into_iter())
-            .find(|phase| phase.start <= at && at < phase.end)
-            .map(|phase| CuePhase {
-                label: phase.label,
-                number: phase.number,
-                offset: millis(at - phase.start),
-            })
+    /// These looks after `edit` of the cues of the song with the audio hash `song`, whose data gives
+    /// the phases `data` ([`SongCueEdit`]).
+    pub fn with_song_cue_edit(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+        edit: SongCueEdit,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let phases = self.numbered_phases(song, data);
+        self.with_song_cues(song, patch, |cues| {
+            match edit {
+                SongCueEdit::Add { looks, at } => {
+                    for look in (looks.as_slice().iter()).flat_map(|&(first, last)| first..=last) {
+                        self.cue_stack(look)?;
+                        cues.push(SongCue::new(at, &phases, beat_of(data), Cue::refers(look)));
+                    }
+                }
+                SongCueEdit::Place { cue, start, end } => {
+                    let cue = cue_of(cues, cue)?;
+                    let length = end.checked_sub(start).filter(|&length| length > 0);
+                    *cue = SongCue {
+                        length: Some(length.ok_or(Refusal::NotACommand)?),
+                        ..cue.put(start, &phases)
+                    };
+                }
+                SongCueEdit::Pin { cue, on } => {
+                    let cue = cue_of(cues, cue)?;
+                    *cue = SongCue {
+                        pinned: on,
+                        ..cue.put(cue.time_in(&phases), &phases)
+                    };
+                }
+                SongCueEdit::Copy { cue } => {
+                    let cue = *cue_of(cues, cue)?;
+                    cues.push(cue.in_next(&phases)?);
+                }
+                SongCueEdit::Delete { cue } => {
+                    cue_of(cues, cue)?;
+                    cues.remove(usize::from(cue));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// These looks with the values of `cue` as a cue of the song with the audio hash `song` at `at`
+    /// ms, up to the end of the phase there. In no phase it lasts 4 bars.
+    pub fn with_song_cue(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+        at: u32,
+        cue: Cue,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let phases = self.numbered_phases(song, data);
+        self.with_song_cues(song, patch, |cues| {
+            cues.push(SongCue::new(at, &phases, beat_of(data), cue));
+            Ok(())
+        })
+    }
+
+    /// These looks after `change` of the list of the cues of the song with the audio hash `song`.
+    fn with_song_cues(
+        &self,
+        song: &[u8; 32],
+        patch: &Patch,
+        change: impl FnOnce(&mut Vec<SongCue>) -> Result<(), Refusal>,
+    ) -> Result<Self, Refusal> {
+        let mut cues = (self.song_shows.get(song)).map_or_else(Vec::new, |show| show.cues.clone());
+        change(&mut cues)?;
+        let mut next = self.clone();
+        next.change_song(*song, |show| show.cues = cues);
+        next.recompile_songs(patch)?;
+        next.with_take_values(patch)
     }
 
     /// The plan of the show of the song with the audio hash `song`, whose data gives the phases
@@ -1216,6 +1474,23 @@ impl Looks {
         let mut next = self.clone();
         (next.takes).insert(number, Arc::new(edited.ok_or(Refusal::NotACommand)?));
         next.with_take_values(patch)
+    }
+
+    /// The take `number` of the song with the audio hash `song`, and each time in which it has a thing
+    /// on when the song plays it.
+    pub fn take_with_times(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+        number: u16,
+        patch: &Patch,
+    ) -> Option<(Arc<Take>, Vec<TakeTime>)> {
+        let looks = self.with_chosen_take(*song, Some(number), patch).ok()?;
+        let take = looks.take(song)?;
+        Some((
+            Arc::clone(take),
+            looks.song_show(song, data).take_times(take),
+        ))
     }
 
     /// These looks in which the song with the audio hash `song` plays the take `number`, which is one

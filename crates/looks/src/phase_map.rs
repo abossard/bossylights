@@ -15,7 +15,8 @@ use core::ops::Range;
 use core::time::Duration;
 use engine_core::{BEATS_PER_BAR, PhaseChange, PhaseLabel, Refusal, When};
 
-/// The phases of a song as its data gives them, in the order of the song.
+/// The bars of a song on its beat grid, and its phases as its data gives them, in the order of the
+/// song. A song with a grid and no such data has no phases.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhaseMap {
     /// The label and the time of each phase. Bars between 2 phases can have no phase: there no cue
@@ -138,8 +139,12 @@ impl PhaseMap {
     }
 
     /// The phases of the song with `corrections`, each on the nearest bars. A correction with no
-    /// bar left changes nothing, and a later one wins.
+    /// bar left changes nothing, and a later one wins. While the data gives no phase, no correction
+    /// counts.
     fn corrected(&self, corrections: &[Correction]) -> Vec<CorrectedPhase> {
+        if self.phases.is_empty() {
+            return Vec::new();
+        }
         let data = (self.phases.iter().enumerate())
             .map(|(place, (label, time))| CorrectedPhase {
                 label: *label,
@@ -255,7 +260,7 @@ impl Looks {
     }
 
     /// These looks with the change `change` of the phases of the song with the audio hash `song`,
-    /// whose data gives the phases `data`.
+    /// whose data gives the phases `data`. The cues of the song follow their phases.
     pub fn with_phase_change(
         &self,
         song: &[u8; 32],
@@ -263,8 +268,12 @@ impl Looks {
         change: PhaseChange,
     ) -> Result<Self, Refusal> {
         let corrections = data.edit(self.corrections_of(song), change)?;
+        let (before, after) = (self.phases_of(song, data), data.corrected(&corrections));
         let mut next = self.clone();
-        next.change_song(*song, |show| show.corrections = corrections);
+        next.change_song(*song, |show| {
+            show.corrections = corrections;
+            show.follow_phases(before, after);
+        });
         Ok(next)
     }
 }

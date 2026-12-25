@@ -27,6 +27,7 @@ export function openError(reply: Reply | undefined): string | undefined {
  * The Song list: one item for each song, with its title, its length and the strip of its phases (SONG-DATA), in the order that the desk got them. A press on a song
  * opens it (SONG-OPEN): the part Open song in the side of the view shows it (`OpenSong.tsx`). A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
+ * A press on New recording adds a song with no file and opens it (SONG-CUES).
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
  * The decks of VirtualDJ are below the songs, in one scroll with them (VDJ-DECKS).
@@ -51,6 +52,10 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
   async function open(place: number) {
     setReason(openError(await props.engine.openSong(place)) ?? "");
   }
+  async function record() {
+    const failed = openError(await props.engine.newRecording());
+    setReason(failed ? "The engine did not open a new recording. Try again." : "");
+  }
   const drop = (event: Event) => {
     if (!props.shows()) return;
     event.preventDefault();
@@ -62,6 +67,7 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
     <View name="Song list" refused={reason()} side={<OpenSong engine={props.engine} transport={props.transport} song={openSongOf(props.engine.picture())} say={setReason} />}>
       <Row>
         <Button label="Add folder" onPress={() => setFolder(true)} />
+        <Button label="New recording" onPress={() => void record()} />
       </Row>
       <Show when={folder()}>
         <Stack opens>
@@ -74,7 +80,7 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
         <Index each={songs()}>
           {(song, place) => (
             <li>
-              <Item kind="row" title={`${song().title} ${songLength(song().length)}`} onPress={() => void open(place)} />
+              <Item kind="row" title={song().path === null ? song().title : `${song().title} ${songLength(song().length)}`} onPress={() => void open(place)} />
               <Stack tall>
                 <PhaseStrip data={correctedSong(corrected(), song()).data} />
               </Stack>

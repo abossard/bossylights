@@ -188,7 +188,10 @@ impl Sender {
         if let Change::Undo { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } = change {
             return None;
         }
-        let records = matches!(change, Change::Record | Change::RecordCue { .. });
+        let records = matches!(
+            change,
+            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. }
+        );
         Some(Before {
             project: self.project,
             patch: Arc::clone(&self.patch),

@@ -95,6 +95,8 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "QueueFull") return "The engine's command queue is full.";
   if (reason === "PlayFull") return "All playback slots are in use.";
   if (reason === "NoFreeFx") return "8 FX run at the same time. Stop a cue stack first.";
+  if (reason === "NoNextPhase") return "The song has no later phase with this label.";
+  if (reason === "NoRoomInPhase") return "The next phase with this label is too short for this cue.";
   if (reason === "NoSuchLook") return "This look is no longer in the show.";
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";

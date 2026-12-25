@@ -17,7 +17,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -28,7 +28,7 @@ export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, 
 /**
  * The name of its file.
  */
-file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add", }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns", } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", } }, speed: number, size: number, }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Point": { action: number, point: number, ms: number, level: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoint": { action: number, point: number, } } | { "Give": { thing: number, look: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
+file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add", }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns", } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", } }, speed: number, size: number, }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "EditSongCues": { edit: { "Add": { looks: Array<[number, number]>, at: number, } } | { "Place": { cue: number, start: number, end: number, } } | { "Pin": { cue: number, on: boolean, } } | { "Copy": { cue: number, } } | { "Delete": { cue: number, } }, } } | { "RecordSongCue": { at: number, } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Point": { action: number, point: number, ms: number, level: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoint": { action: number, point: number, } } | { "Give": { thing: number, look: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -269,6 +269,10 @@ song: string,
  */
 cues: Array<{ 
 /**
+ * The number of the cue in the list of the song: the edits of the cues name it.
+ */
+cue: number, 
+/**
  * The time in ms from the start of the song at which the cue plays.
  */
 time: number, 
@@ -326,9 +330,9 @@ confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Anal
  */
 songs: Array<{ 
 /**
- * The path of the audio file on the engine.
+ * The path of the audio file on the engine. `null` for a recording: it has no file.
  */
-path: string, 
+path: string | null, 
 /**
  * The audio hash of the file: two files with the same audio are one song.
  */
@@ -382,6 +386,19 @@ bar_1_ms: number,
  * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
  */
 period_ms: number, } | null, }, 
+/**
+ * The grid on which the bars of the song count, in its show and on each screen. `null` while no
+ * source gives one.
+ */
+grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
 /**
  * The data that another program made for the song (SONG-DATA).
  */
@@ -968,6 +985,10 @@ song: string,
  */
 cues: Array<{ 
 /**
+ * The number of the cue in the list of the song: the edits of the cues name it.
+ */
+cue: number, 
+/**
  * The time in ms from the start of the song at which the cue plays.
  */
 time: number, 
@@ -1024,9 +1045,9 @@ confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Anal
  */
 songs: Array<{ 
 /**
- * The path of the audio file on the engine.
+ * The path of the audio file on the engine. `null` for a recording: it has no file.
  */
-path: string, 
+path: string | null, 
 /**
  * The audio hash of the file: two files with the same audio are one song.
  */
@@ -1080,6 +1101,19 @@ bar_1_ms: number,
  * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
  */
 period_ms: number, } | null, }, 
+/**
+ * The grid on which the bars of the song count, in its show and on each screen. `null` while no
+ * source gives one.
+ */
+grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
 /**
  * The data that another program made for the song (SONG-DATA).
  */
@@ -1674,7 +1708,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoFreeFx";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | "NoFreeFx";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -2205,4 +2239,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 81;
+export const API_VERSION = 82;

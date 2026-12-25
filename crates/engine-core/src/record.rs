@@ -189,6 +189,7 @@ impl Act {
                 Transport::Pause => Self::Pause,
                 Transport::Jump(_) => Self::Jump,
                 Transport::Perform(_) => Self::Perform,
+                Transport::Show => Self::Start,
             },
             EngineCommand::Tap => Self::Tap,
             EngineCommand::ReleaseTempo | EngineCommand::Feed { .. } => Self::Tempo,

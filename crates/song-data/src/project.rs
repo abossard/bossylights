@@ -177,6 +177,11 @@ fn nearest(grid: Grid, time: f64) -> u32 {
     (bar + 1e-6 + 0.5).floor().max(0.0) as u32
 }
 
+/// How many bars on `grid` a song has that ends at `end`, in s: at least 1.
+pub fn bars_to(grid: Grid, end: f64) -> u32 {
+    nearest(grid, end).clamp(1, MOST_BARS)
+}
+
 /// What `source` says with its corrections, on the bars of `grid`.
 fn said_by(source: Source, track: &Track, grid: Grid, bars: u32) -> impl Iterator<Item = Phase> {
     track.sections.iter().map(move |part| Phase {
@@ -264,11 +269,10 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
     let (grid_from, grid) = decided.unwrap_or((Source::Analysis, old));
     let end = time_of(old, f64::from(old_bars));
     let bars = if decided.is_some() {
-        nearest(grid, end).max(1)
+        bars_to(grid, end)
     } else {
-        old_bars
-    }
-    .min(MOST_BARS);
+        old_bars.min(MOST_BARS)
+    };
     let to_bar = |bar: u32| {
         if decided.is_some() {
             nearest(grid, time_of(old, f64::from(bar))).min(bars)

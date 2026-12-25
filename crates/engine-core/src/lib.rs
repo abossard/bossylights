@@ -68,8 +68,8 @@ pub use api::{
     LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
     LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange,
     PageSize, Palette, Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat,
-    RunningLed, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View,
-    WaveTarget,
+    RunningLed, SavedLook, Speed, StackRuns, StackTiming, StoredLayout, Swatches, TimeUnit, Use,
+    View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -89,7 +89,8 @@ pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
 pub use model_mix::{GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
 pub use model_song_show::{
-    CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongScope, TakeEdit,
+    CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongCueEdit, SongScope,
+    TakeEdit,
 };
 pub use model_text::Text;
 pub use output::{
@@ -1092,6 +1093,16 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         change: PhaseChange,
     },
+    /// Edit the cues of the open song (SONG-CUES): its show follows at once. Refused with
+    /// `NotACommand` while no song is open.
+    EditSongCues {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        edit: SongCueEdit,
+    },
+    /// Store every value of the programmer as a cue of the open song at `at` ms, up to the end of
+    /// the phase there, and let every direct hold go, in one change (SONG-CUES). In no phase the cue
+    /// lasts 4 bars. Refused with `NotACommand` while no song is open.
+    RecordSongCue { at: u32 },
     /// Edit the take `take` (RECORD-LIVE): each song that plays it follows at once.
     EditTake {
         take: u16,
@@ -1357,6 +1368,8 @@ impl Command {
             | Self::SetNoHit { .. }
             | Self::SetInstead { .. }
             | Self::CorrectPhase { .. }
+            | Self::EditSongCues { .. }
+            | Self::RecordSongCue { .. }
             | Self::EditTake { .. }
             | Self::ChooseTake { .. }
             | Self::SetStackColour { .. }
@@ -1793,7 +1806,10 @@ impl State {
             }
             EngineCommand::Transport(transport) => {
                 self.song = self.song.after(transport, self.now);
-                if !matches!(transport, Transport::Pause | Transport::Perform(false)) {
+                if !matches!(
+                    transport,
+                    Transport::Pause | Transport::Perform(false) | Transport::Show
+                ) {
                     self.hands = Hands::NONE;
                 }
             }

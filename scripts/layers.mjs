@@ -53,6 +53,7 @@ export const UI_FILES = {
   "picture.ts": "calc",
   "layouts.ts": "calc", // the layouts of the desk and the views that each one shows
   "take.ts": "calc", // what the operator did in a song, as the rows and the list of the Timeline show it (RECORD-LIVE)
+  "song-cues.ts": "calc", // the places of the cues of a song on the Timeline, and where the hand puts one (SONG-CUES)
   "time-scale.ts": "calc", // the time scale of the Timeline: ms to px and back
   "song-time.ts": "calc", // the rules of the time of a song: its beat grid, and how the desk writes a time
   "press-time.ts": "engine", // the time of the press that a command comes from
@@ -66,7 +67,7 @@ export const UI_FILES = {
   "TimelineRow.tsx": "view", // one row of the Timeline: its name and its place on the time scale
   "PhaseDetail.tsx": "view", // the rows of the Timeline with what each source says about the song (PHASE-EDIT)
   "PhaseEdit.tsx": "view", // the borders of the phases and their buttons in the tool line of the Timeline: they correct the phases (PHASE-EDIT)
-  "SongCues.tsx": "view", // the cues of a song on the Timeline
+  "SongCues.tsx": "view", // the cues of a song on the Timeline by hand: the drag, and the buttons of the tool line (SONG-CUES)
   "TakeEdit.tsx": "view", // the selected actions of a take on the Timeline, and the edits of them (RECORD-LIVE)
   "TakeLanes.tsx": "view", // the rows of the Timeline with what the operator did (RECORD-LIVE)
   "TakeList.tsx": "view", // the list Actions of the Timeline (RECORD-LIVE)

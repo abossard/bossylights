@@ -275,6 +275,10 @@ pub enum Refusal {
     /// PERFORM is on: the Playhead follows VirtualDJ, so Play, Pause and Jump of the open song
     /// move nothing (SONG-PERFORM, A 175).
     Perform,
+    /// The song has no later phase with the label of the phase of the cue (SONG-CUES).
+    NoNextPhase,
+    /// The next phase with that label ends before the place of the copy (SONG-CUES).
+    NoRoomInPhase,
     /// 8 FX run at the same time, and the command needs one more (FX-ITEM).
     NoFreeFx,
 }

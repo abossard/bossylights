@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
 import { Button, Field, Note, Reading, Row, Stack } from "./kit/index";
 import { NO_SONG, PhaseList } from "./Phases";
-import { barBeat, barsOfGrid, gridOf, songLength } from "./song-time";
+import { barBeat, barsOfGrid, songLength } from "./song-time";
 import { Sound } from "./Sound";
 import { type Transport, transportError } from "./transport";
 
@@ -66,9 +66,8 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
   const playhead = createMemo(() => props.engine.picture()?.open_song.playhead ?? 0);
   /** The Bar . Beat of the open song at the Playhead, or `undefined` while the song has no beat grid. */
   const barBeatText = createMemo(() => {
-    const song = props.song;
-    const grid = song === undefined ? undefined : gridOf(song);
-    return grid === undefined ? undefined : barBeat(grid, playhead());
+    const grid = props.song?.grid;
+    return grid ? barBeat(grid, playhead()) : undefined;
   });
   /** The confidence of the analysis in the beat grid. A grid that a person corrected has none. */
   const gridConfidence = () => {
@@ -87,8 +86,8 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
   const perform = () => props.engine.picture()?.open_song.perform ?? false;
   /** The deck of VirtualDJ that the Playhead follows. */
   const follows = () => props.engine.picture()?.open_song.follows ?? null;
-  /** The address of the file of the open song. */
-  const address = () => (props.song === undefined ? undefined : props.engine.sound(props.song.hash));
+  /** The address of the file of the open song. A recording has none. */
+  const address = () => (typeof props.song?.path === "string" ? props.engine.sound(props.song.hash) : undefined);
   /** The Load line that the engine reports, or `undefined` until a part has run. */
   const load = () => {
     const report = props.engine.picture()?.load;
@@ -138,7 +137,7 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
               <Readout label="Phase" text={phaseNow(song().data, playhead())} />
             </Row>
             <Row>
-              <span>{songLength(song().length)}</span>
+              <Show when={song().path !== null}><span>{songLength(song().length)}</span></Show>
               <Readout label="Grid confidence" text={gridConfidence()} />
             </Row>
             <Stack tall>

@@ -1008,6 +1008,9 @@ pub type ChannelRuns = Runs<128>;
 /// The actions that a command names in a take, counted from 0 (RECORD-LIVE).
 pub type ActionRuns = Runs<512>;
 
+/// The cue stacks that a command names (SONG-CUES).
+pub type StackRuns = Runs<512>;
+
 /// The things that a command names by their numbers: runs from the first number to the last one,
 /// both included. At most `MOST`, 4 bytes each in place, as the members of a target: a longer list
 /// is not a command.

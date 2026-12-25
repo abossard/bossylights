@@ -1207,13 +1207,16 @@ type Sections = [label: string, start_bar: number, confidence: number, end_bar?:
 /**
  * An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end.
  * `events` has each event with the bar at whose start it is, counted from 0. `energy` has the energy of the first bars: each other bar has 0.5.
+ * With another `period` of a beat, in s, the grid has other bars from the same bar 1, and each time stays.
  */
-function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]], events: [kind: string, bar: number][] = [], energy: number[] = []) {
+function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]], events: [kind: string, bar: number][] = [], energy: number[] = [], period = 0.5) {
   const bars = Math.floor((length - 1) / 2);
-  const section = (label: string, start_bar: number, end_bar: number, confidence: number) => ({ label, start_bar, end_bar, start: 1.012 + 2 * start_bar, end: 1.012 + 2 * end_bar, confidence });
+  /** How many bars of the grid a bar of 2 s has. */
+  const bar = 0.5 / period;
+  const section = (label: string, start: number, end: number, confidence: number) => ({ label, start_bar: start * bar, end_bar: end * bar, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence });
   return JSON.stringify({
     schema,
-    grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
+    grid: { bpm: 60 / period, period, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
     sections: sections.map(([label, start_bar, confidence, end_bar], at) => section(label, start_bar, end_bar ?? sections[at + 1]?.[1] ?? bars, confidence)),
     events: events.map(([kind, bar]) => ({ kind, bar, time: 1.012 + 2 * bar })),
     bars: { energy: Array.from({ length: bars }, (_, bar) => energy[bar] ?? 0.5) },
@@ -1586,6 +1589,8 @@ const PHASE_LOOKS = [
 ].map((row) => ({ ...row, name: `Cue stack ${row.look}` }));
 
 const mover = (level: number, [pan, panFine, tilt, tiltFine]: number[]): Lit => ({ "1/1": pan, "1/2": panFine, "1/3": tilt, "1/4": tiltFine, "1/6": level, "1/14": level, "1/21": 5, "1/81": 200 });
+/** The channel of Pan and of Tilt, each with its fine channel. */
+const FINE: Record<string, string> = { "1/1": "1/2", "1/3": "1/4" };
 /** Cue stack 1 in Cue 1, and 3 s after its start, when its Cue 2 is in the middle of its Fade in. */
 const MIDDLE = DROP_START + 3000;
 const DROP_CUE_1 = mover(255, [23, 180, 40, 108]);
@@ -1639,6 +1644,13 @@ const MOVED_PHASES: Sections = [["intro", 0, 91], ["drop", 2, 93], ["breakdown",
 
 const stackButtonOf = (page: Page, look: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("button", { name: new RegExp(`^Cue stack ${look}\\b`) });
 
+/** The buttons of the tool line of the Timeline that are there with each selected phase or cue, and that no new take moves. */
+const NEW_CUES = ["Add a cue", "Record as cue"];
+const LABELS = ["Intro", "Buildup", "Drop", "Breakdown", "Outro"].map((label, at) => `${label} Key ${at + 1}`);
+const VIEW_TOOLS = ["Record live", "Actions", "Whole song", "Detail"];
+/** The places of the buttons `names` of `timeline`. */
+const placesOf = (timeline: Locator, names: string[]) => Promise.all(names.map((name) => boxOf(timeline.getByRole("button", { name: new RegExp(`^${name}\\b`) }))));
+
 /** One pass of the hit: the place in Holds of its cues from the start of the Drop, the output there, and where that is. */
 const HIT_PASS = [
   [0.5, dimmed(DROP_CUE_1, 102), "in Cue 1 of the hit"],
@@ -1664,8 +1676,8 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
 
   const analysisFolder = join(songData!, "QLC+", "edm-analysis");
   const analysed = [{ at: purple, name: PURPLE_HAT }, { at: cola, name: COLA }, { at: deep, name: DEEP_CONTROL }].map(({ at, name }, index) => ({ at, id: `000000000000000${index + 1}`, path: join(MUSIC, name) }));
-  /** A program writes the analysis of the song at `at` of the Song list with `sections`. */
-  const analyse = (at: number, sections: Sections) => writeNew(join(analysisFolder, "final", `${analysed.find((each) => each.at === at)!.id}.json`), analysisOf(songs[at].length / 1000, undefined, sections));
+  /** A program writes the analysis of the song at `at` of the Song list with `sections`, and a beat of `period` s. */
+  const analyse = (at: number, sections: Sections, period?: number) => writeNew(join(analysisFolder, "final", `${analysed.find((each) => each.at === at)!.id}.json`), analysisOf(songs[at].length / 1000, undefined, sections, [], [], period));
   for (const { at } of analysed) analyse(at, PHASES);
   writeNew(join(analysisFolder, "index.json"), JSON.stringify(Object.fromEntries(analysed.map(({ id, at, path }) => [id, { path, title: songs[at].title, duration: songs[at].length / 1000 }]))));
   await afterPicture(engine, (picture) => [purple, cola, deep].map((at) => phaseCountIn(picture, at))).toEqual([PHASES.length, PHASES.length, PHASES.length]);
@@ -2971,7 +2983,7 @@ test.describe("the song data", () => {
 
   // RECORD-LIVE (owner, decisions/beat-audio-and-song.md, "Record live records what the operator triggers"; harness/out/packages/RECORD-LIVE-brief.md): Record live makes a take from a busk. A take has the
   // actions of the operator, each with its song time and the thing that it is for, and never the light of the thing. The desk calculates the light at each place of the song from the take and from the show of
-  // today, so a jump to a place and a run through it give the same light. The Timeline has the toggle Record live (key R), a row for each thing, and the toggle Actions (key A), which shows the list Actions
+  // today, so a jump to a place and a run through it give the same light. The Timeline has the toggle Record live (key R), a row for each thing, and the toggle Actions (key L), which shows the list Actions
   // in place of these rows. A row of the list has the time, Bar . Beat, the phase, the name and the action. The show file has the take in `takes`, and the row of the song in `song_shows` names it.
   test.describe("Record live", () => {
     /** The places of a song in ms, each with its output and with what the operator did there. In a fade a channel can differ by `by` from the output: the last frame before the place can come 1 frame earlier or later. */
@@ -2981,6 +2993,15 @@ test.describe("the song data", () => {
     type Got = { level: number; first: number; last: number }[];
     /** In 1 frame, a fade of 2 s over the full range goes on by 2.1 of 255 at most. Two places of the same time are at most 1 frame and 1 ms from each other. */
     const FRAME = 4;
+    /** In 1 frame, Pan and Tilt go on by 0.34 of 255 at most, in the Fade in of Cue 2 of Cue stack 1. */
+    const MOVE = 0.5;
+    /** The channels of Pan and Tilt that differ by more than `MOVE`, and the other channels that differ by more than `by`. Pan and Tilt have 2 channels each, which are 1 value. */
+    const apart = (out: Lit, lit: Lit, by: number) => {
+      const whole = (all: Lit, channel: string) => (all[channel] ?? 0) + (channel in FINE ? (all[FINE[channel]] ?? 0) / 256 : 0);
+      return Object.keys({ ...lit, ...out })
+        .filter((channel) => !Object.values(FINE).includes(channel) && Math.abs(whole(out, channel) - whole(lit, channel)) > (channel in FINE ? Math.min(by, MOVE) : by))
+        .map((channel) => `${channel} is ${whole(out, channel)}, live ${whole(lit, channel)}`);
+    };
 
     /** What the operator does and sees with a take in the layout Song, with what `phaseSongs` gives. */
     async function takeDesk(rig: Parameters<typeof phaseSongs>[0], testInfo: TestInfo) {
@@ -3005,13 +3026,10 @@ test.describe("the song data", () => {
         await expect(recordLive).toContainText(says);
       };
 
-      const lightIs = ([at, lit, where, by]: Lights[number], how: string) =>
-        by === undefined
-          ? desk.outputIs(lit, `${how} at ${at} ms, ${where}`)
-          : afterEngine(async () => {
-              const out = await litAt(engine);
-              return Object.keys({ ...lit, ...out }).filter((channel) => Math.abs((out[channel] ?? 0) - (lit[channel] ?? 0)) > by).map((channel) => `${channel} is ${out[channel] ?? 0}, live ${lit[channel] ?? 0}`);
-            }, { message: `the output ${how} at ${at} ms, ${where}` }).toEqual([]);
+      const lightIs = ([at, lit, where, by]: Lights[number], how: string, from = engine) => {
+        const message = `the output ${how} at ${at} ms, ${where}`;
+        return by === undefined ? afterEngine(() => litAt(from), { message }).toEqual(lit) : afterEngine(async () => apart(await litAt(from), lit, by), { message }).toEqual([]);
+      };
       /** The Playhead runs from a place before the first one of `lights` to each of them. */
       const runGives = async (lights: Lights, how: string) => {
         for (const light of lights) {
@@ -3047,6 +3065,8 @@ test.describe("the song data", () => {
       /** The pixels of the row of `thing` at each of the song times `times`, from its top to its bottom. */
       const columnsOf = async (thing: Thing, times: number[]) => {
         await settled(page);
+        // The page draws a new row in the first animation frame after the row has its size, and only the clock of the test gives that frame.
+        await rowOf(page, thing).evaluate((row) => new Promise((sized) => new ResizeObserver(sized).observe(row)));
         await clock.advance(STEP);
         const { height, at } = await pixelsOf(rowOf(page, thing));
         const [{ x }, xOf] = [await boxOf(rowOf(page, thing)), await scaleOf(drop, 4000)];
@@ -3065,23 +3085,23 @@ test.describe("the song data", () => {
         const [ground, ...colours] = await coloursOf(thing, [800, ...times]);
         return colours.map((colour) => !sameColour(colour, ground));
       };
-      /** The page opens the song at the second engine `again`, which opened a show file with a take of the song: the same light at each of `lights`, whose places are whole seconds. */
-      const openAgain = async (again: string, lights: Lights) => {
+      /** The page opens the song `title` at the second engine `again`, which opened a show file with a take of the song: the same light at each of `lights`, whose places are whole seconds. */
+      const openAgain = async (again: string, lights: Lights, title = TAG_TITLES[0]) => {
         await afterPicture(again, (picture) => phaseCountIn(picture, desk.purple)).toBe(PHASES.length);
         await openSongs(page, again);
-        await songsOf(page).nth(desk.purple).click();
-        await expect(openSongOf(page).locator("strong")).toHaveText(TAG_TITLES[0]);
+        await songsOf(page).filter({ hasText: title }).click();
+        await expect(openSongOf(page).locator("strong")).toHaveText(title);
         for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
-        for (const [at, lit, where] of lights) {
-          await jumpTo(page, at);
-          await afterEngine(() => litAt(again), { message: `the output of the second engine at ${at} ms, ${where}` }).toEqual(lit);
+        for (const light of lights) {
+          await jumpTo(page, light[0]);
+          await lightIs(light, "of the second engine", again);
         }
       };
       const actions = timeline.getByRole("list", { name: "Actions", exact: true });
-      /** Key A shows the list Actions in place of the rows of the things, with the actions `rows`: with `name`, the actions that have this text. The second press gives the rows back. */
+      /** Key L shows the list Actions in place of the rows of the things, with the actions `rows`: with `name`, the actions that have this text. The second press gives the rows back. */
       const actionsAre = async (thing: Thing, rows: RegExp[], name = "") => {
         await expect(rowOf(page, thing)).toBeVisible();
-        await page.keyboard.press("a");
+        await page.keyboard.press("l");
         await expect(actions.getByRole("listitem").filter({ hasText: name })).toHaveText(rows);
         await expect(rowOf(page, thing), "the list is in place of the rows").toBeHidden();
         await timeline.getByRole("button", { name: /^Actions\b/ }).click();
@@ -3141,7 +3161,7 @@ test.describe("the song data", () => {
           return got;
         };
       };
-      return { ...desk, BUSK, live, reads, fades, does, grab, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, lightIs, runGives, jumpsGive, pressTime, replayGives, coloursOf, heightsOf, barsOf, openAgain, actions, actionsAre, zoomIn };
+      return { ...desk, BUSK, live, reads, fades, does, grab, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, lightIs, runGives, jumpsGive, pressTime, replayGives, columnsOf, coloursOf, heightsOf, barsOf, openAgain, actions, actionsAre, zoomIn };
     }
 
     // Cue stack 6 has 5 FX of one colour. 8 FX run at the same time, so the desk has room for it one time, and not in Execute and in the song.
@@ -3303,7 +3323,7 @@ test.describe("the song data", () => {
       await songsOf(page).nth(cola).click();
       await expect(rowOf(page, "Cue stack 3")).toBeVisible();
       await expect(rowOf(page, "Cue stack 1")).toHaveCount(0);
-      await page.keyboard.press("a");
+      await page.keyboard.press("l");
       await expect(actions.getByRole("listitem")).toHaveCount(200);
       await expect(timeline.getByText("2 more actions.", { exact: true })).toBeVisible();
       await openSongs(page, engine);
@@ -3411,6 +3431,104 @@ test.describe("the song data", () => {
 
     const named = (look: number, cue: object) => ({ look, name: `Cue stack ${look}`, cue });
 
+    // SONG-CUES (Q2, Q6): a recording is a song with no file. It has its own takes and cues, and it is in the show file as each other song.
+    test("@TIMELINE @SONG-SHOW-CUES @UNDO With no open song, the operator presses New recording and busks with Record live on: On of Cue stack 1 at 2 s and Off at 5.5 s. The output has the same light in a run and after a jump, also in the show file from Save as. A cue by hand plays in the recording, a second recording has its own take, and Undo keeps the recording in the Song list", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+      test.slow();
+      const { outputIs, jumpGives, runTo, timeline, press, recordLiveIs, lightIs, runGives, openAgain, actions } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+      const recordingIs = async (title: string) => {
+        await expect(openSongOf(page).locator("strong")).toHaveText(title);
+        await outputIs(REST, `after ${title} opens`);
+      };
+      const newRecording = async (number: number) => {
+        const make = songListOf(page).getByRole("button", { name: "New recording", exact: true });
+        await expect(make).toBeVisible();
+        await make.click();
+        await recordingIs(`Recording ${number}`);
+        await expect(songsOf(page), "the Song list has the recording").toHaveCount(3 + number);
+      };
+      /** A recording has no file, so it has no length: the Song list shows only its title, and the open song only the Playhead `at`. Its takes and cues can get longer and shorter. */
+      const hasNoLength = async (title: string, at: string) => {
+        await expect(songsOf(page).filter({ hasText: title }).getByRole("button"), "the Song list shows no length for a recording").toHaveText(title);
+        expect((await openSongOf(page).innerText()).match(/\d+:\d\d/g), "the open recording shows no length").toEqual([at]);
+      };
+      const HAND: Lit = { ...REST, ...RED };
+      const BEFORE: Lights[number] = [1000, REST, "before On of Cue stack 1"];
+      const ON: Lights[number] = [3000, DROP_CUE_1, "after On of Cue stack 1"];
+      const OFF: Lights[number] = [7000, REST, "after Off of Cue stack 1"];
+      /** The operator records On of Cue stack 1 at 2 s and Off at 5.5 s. The result has the light that the desk played live. */
+      const busk = async (): Promise<Lights> => {
+        await page.keyboard.press("r");
+        await recordLiveIs(true, "Waits for Play");
+        await pressTransport(page, "Play");
+        await recordLiveIs(true, "Records");
+        await runGives([BEFORE], "live");
+        await runTo(2000);
+        await press(1, true);
+        const fade = "in the Fade in of its Cue 2";
+        await runGives([ON, [5000, DROP_MIDDLE, fade, FRAME]], "live");
+        const middle = await litAt(engine);
+        await runTo(5500);
+        await press(1, false);
+        await runGives([OFF], "live");
+        await pressTransport(page, "Pause");
+        await page.keyboard.press("r");
+        await recordLiveIs(false, "Key R");
+        await expect(rowOf(page, "Cue stack 1")).toBeVisible();
+        return [BEFORE, ON, [5000, middle, fade, FRAME], OFF];
+      };
+      const startShow = async () => {
+        for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
+      };
+
+      await expect(timeline.getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
+      await outputIs(REST, "with no open song");
+      await newRecording(1);
+      const live = await busk();
+      await page.keyboard.press("l");
+      await expect(actions.getByRole("listitem")).toHaveText([/^0:02\.\d\d.*Cue stack 1\s*On$/, /^0:05\.\d\d.*Cue stack 1\s*Off$/]);
+      await page.keyboard.press("l");
+      await jumpGives(0, REST, "at the start of the recording");
+      await pressTransport(page, "Play");
+      await runGives(live, "in a run of the recording");
+      await pressTransport(page, "Pause");
+      for (const light of [...live].reverse()) {
+        await jumpTo(page, light[0]);
+        await lightIs(light, "after a jump in the recording");
+      }
+
+      // A recording has no beat grid and no phase. The cue is at the Playhead.
+      await jumpGives(10, REST, "after the take");
+      await page.keyboard.press("a");
+      await stackButtonOf(page, 2).click();
+      await page.keyboard.press("a");
+      await outputIs(HAND, "after Add a cue");
+      await jumpGives(9, REST, "before the cue by hand");
+      await jumpGives(10, HAND, "in the cue by hand");
+      await hasNoLength("Recording 1", "0:10");
+
+      // The second recording has no light of the first one, and Undo of its take keeps it in the Song list.
+      await newRecording(2);
+      await startShow();
+      await jumpGives(3, REST, "in a new recording");
+      await expect(rowOf(page, "Cue stack 1")).toHaveCount(0);
+      await jumpTo(page, 0);
+      await afterEngine(() => playheadAt(engine)).toBe(0);
+      await busk();
+      await jumpGives(3, DROP_CUE_1, "in the take of the second recording");
+      await pressUndo(page);
+      await outputIs(REST, "after Undo of the take");
+      await expect(songsOf(page)).toHaveCount(5);
+      await songsOf(page).filter({ hasText: "Recording 1" }).click();
+      await recordingIs("Recording 1");
+      await startShow();
+      await jumpGives(3, DROP_CUE_1, "in the first recording again");
+
+      const saved = testInfo.outputPath("recording-saved.bossylights");
+      await saveShowAs(page, saved, "Recording 1");
+      await openAgain(await openShow(saved), [...live, [10_000, HAND, "in the cue by hand"]], "Recording 1");
+      await expect(songsOf(page).filter({ hasText: "Recording 2" })).toHaveCount(1);
+    });
+
     test.describe("with faders and steps", () => {
       // Cue stack 5 and Cue stack 6 have Cue timing. In Cue stack 6, only Cue 1 has the colour red, Cue 2 has an FX with the colour blue, and Cue 3 has a channel value for Red of the Strobe (1/81). Cue stack 7 has a fader and a Fade out of 2 s, and it is the UV wash at 1/27.
       const STEP_LOOKS = [
@@ -3433,7 +3551,7 @@ test.describe("the song data", () => {
 
       test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator busks with Record live on: Go and Back, a Go in the middle of a Fade in, a dragged fader and its Fade out, a dragged group master, the Grand Master and Blackout. The take gives the same light after a jump and in a run, and its lines have each value that the desk got. In a replay the hand has the group master, the button of a cue stack and the fader of another one up to the next action of the take on them. Record live makes Take 2 of this, and Take 1 stays", async ({ engine, page, clock, network, songData }, testInfo) => {
         test.slow();
-        const { BUSK, live, fades, does, grab, purple, outputIs, jumpGives, openHeld, runTo, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, pressTime, replayGives, coloursOf, heightsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+        const { BUSK, live, fades, does, grab, purple, outputIs, jumpGives, openHeld, runTo, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, pressTime, replayGives, coloursOf, heightsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const execute = page.getByRole("region", { name: "Execute", exact: true });
         const groupMaster = page.getByRole("region", { name: "Masters", exact: true }).getByRole("slider", { name: "Group master of Heads", exact: true });
         const uvFader = execute.getByRole("slider", { name: "Cue stack 7", exact: true });
@@ -3613,12 +3731,15 @@ test.describe("the song data", () => {
         await pressTime(2500);
         await outputIs(red(102), "after a jump back, where the take has the group master and Cue stack 2 again");
 
-        // With Record live on, the same gestures make Take 2. The actions of Take 1 after the pass are in Take 2 too, and Take 1 stays.
+        // With Record live on, the same gestures make Take 2. The actions of Take 1 after the pass are in Take 2 too, and Take 1 stays. Take 2 comes at the end of the pass and not from a press on the Timeline, so it moves no button there.
+        const buttons = await placesOf(timeline, [...NEW_CUES, ...LABELS, ...VIEW_TOOLS]);
         await page.keyboard.press("r");
         await recordLiveIs(true, "Waits for Play");
         await handPlays("with the hand over the take, while Record live is on");
         await page.keyboard.press("r");
         await recordLiveIs(false, "Key R");
+        await expect(timeline.getByRole("radiogroup", { name: "Compare", exact: true }), "Take 2 brings the choice Compare").toBeVisible();
+        expect(await placesOf(timeline, [...NEW_CUES, ...LABELS, ...VIEW_TOOLS]), "a new take moves no button").toEqual(buttons);
         await replayGives([...BUSK.slice(0, 3), ...HAND, ...BUSK.filter(([at]) => at > 9000)], "Take 2");
         await afterFile(saved, () => fileNow().takes.map(({ take, name }) => [take, name])).toEqual([[1, "Take 1"], [2, "Take 2"]]);
         const { takes, song_shows: [songShow] } = fileNow();
@@ -3632,7 +3753,7 @@ test.describe("the song data", () => {
 
         // The operator presses an action in the list, and a fader gives the pass its next action before the release. The release selects the pressed action.
         await page.keyboard.press("r");
-        await page.keyboard.press("a");
+        await page.keyboard.press("l");
         await pressTransport(page, "Play");
         await recordLiveIs(true, "Records");
         const [pressed, moved] = [actions.getByRole("listitem").first(), actions.getByRole("listitem").filter({ hasText: /^0:02.*Cue stack 7/ })];
@@ -3839,6 +3960,241 @@ test.describe("the song data", () => {
       });
     });
 
+    // SONG-CUES (owner, harness/out/phase-lab/FEEDBACK-3.md; decisions/beat-audio-and-song.md): a cue by hand. Add a cue (key A) is a tool: the presses in Execute select cue stacks, and the second press on it puts
+    // 1 cue for each of them at the bar of the Playhead, up to the end of its phase. Record as cue (Shift+R) puts the values of the programmer there. A drag moves a cue or one of its ends to a bar, and with Shift to
+    // the exact place. A cue moves with its phase, and Pin (key K) holds it. The show has no cue stack for a phase, so each light of the song comes from these cues.
+    test.describe("with cues by hand", () => {
+      test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("hand.bossylights"), [1, 2], { phases: [], groups: HEADS })) });
+
+      test("@SONG-SHOW-CUES @UNDO The operator adds a cue for each of 2 selected cue stacks at 0:05, and the light changes from rest to Cue stack 1 with red. A move by a bar, a longer end, a copy in the second Drop, the values of the programmer and a dragged border of the phase change the light at their places. A pinned cue keeps its time, 1 Undo takes both new cues back, and a second engine opens the cues", async ({ engine, openShow, page, clock, network, songData }, testInfo) => {
+        test.slow();
+        const pictures = await slowPictures(page, engine);
+        const { purple, outputIs, jumpGives, openHeld, timeline, press, pressTime, showSong, openAgain, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+        const HELD_RED: Lit = { ...REST, ...RED };
+        const row = rowOf(page, "Cues");
+        const cues = row.getByRole("button", { name: /^Cue \d/ });
+        const cueOf = (look: number) => row.getByRole("button", { name: new RegExp(`^Cue \\d+: Cue stack ${look}\\b`) });
+        const tool = (name: string) => timeline.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+        const isOn = (name: string, on: boolean) => expect(tool(name)).toHaveAttribute("aria-pressed", String(on));
+        const says = (text: string | RegExp) => expect(timeline.getByText(text, { exact: true }), `the Timeline shows ${text}`).toBeVisible();
+        const placesOfTools = () => placesOf(timeline, [...NEW_CUES, ...LABELS, ...VIEW_TOOLS]);
+        /** The operator selects `cue`, which starts at `time`. No button that is there with each selection moves. */
+        const select = async (cue: Locator, time: string) => {
+          const places = await placesOfTools();
+          await cue.click();
+          await expect(cue).toHaveAttribute("aria-current", "true");
+          await says(`Time ${time}`);
+          expect(await placesOfTools(), "a press on a cue moves no other button").toEqual(places);
+        };
+        const isSelected = (thing: Locator, what: string) => expect(thing, `${what} is selected`).toHaveAttribute("aria-current", "true");
+        /** The operator presses `key` 2 times while the page gets no picture, and then the output is `lit`. The second press comes before the page shows what the first one did, so it does nothing. */
+        const pressTwice = async (key: string, lit: Lit, where: string) => {
+          pictures.hold();
+          for (let press = 0; press < 2; press++) await page.keyboard.press(key);
+          await afterRequests(() => litAt(engine), { message: `the output after 2 fast presses on ${key}, ${where}` }).toEqual(lit);
+          await pictures.free();
+        };
+        /** The operator drags `part` by `px`, from its middle or from 3 px inside one of its ends. The Playhead stays. */
+        const drag = async (part: Locator, from: "start" | "middle" | "end", px: number) => {
+          const before = await playheadAt(engine);
+          const { x, y, width, height } = await boxOf(part);
+          const start = { start: x + 3, middle: x + width / 2, end: x + width - 3 }[from];
+          await page.mouse.move(start, y + height / 2);
+          await page.mouse.down();
+          await page.mouse.move(start + px, y + height / 2, { steps: 4 });
+          await page.mouse.up();
+          expect(await playheadAt(engine), "a drag moves no Playhead").toBe(before);
+        };
+        /** The operator adds a cue for Cue stack 1 and for Cue stack 2, with the Playhead a little after the bar at 0:05. */
+        const addBoth = async () => {
+          await pressTime(5300);
+          await outputIs(REST, "before Add a cue");
+          await page.keyboard.press("a");
+          await isOn("Add a cue", true);
+          await says("Press cue stacks in Execute, then Add a cue.");
+          // The third press takes Cue stack 2 out of the selection, and the last one selects it again.
+          for (const [look, on] of [[1, true], [2, true], [2, false], [2, true]] as const) {
+            await stackButtonOf(page, look).click();
+            const cell = page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell").filter({ has: page.getByRole("button", { name: new RegExp(`^Cue stack ${look}\\b`) }) });
+            await expect(cell, `Cue stack ${look} is ${on ? "" : "not "}selected`).toHaveAttribute("aria-selected", String(on));
+            await expect(stackButtonOf(page, look), `Cue stack ${look} does not start`).toHaveAttribute("aria-pressed", "false");
+          }
+          await outputIs(REST, "with 2 selected cue stacks");
+          await page.keyboard.press("a");
+          await isOn("Add a cue", false);
+          await expect(cues).toHaveCount(2);
+          await isSelected(cueOf(2), "the last new cue");
+          await outputIs({ ...DROP_CUE_1, ...RED }, "after Add a cue");
+          for (const look of [1, 2]) await expect(stackButtonOf(page, look), `Cue stack ${look} is off in Execute`).toHaveAttribute("aria-pressed", "false");
+        };
+
+        // The song is open, and nobody pressed Play, so its show gives no light. With PERFORM on, the show waits for a deck that plays the song. Record as cue takes the values out of the programmer and the show gives light, so the light stays. The Playhead stays too. Undo gives the programmer its values back.
+        for (const perform of [false, true]) {
+          const how = perform ? "with PERFORM on and no deck that plays" : "with no Play before";
+          await songsOf(page).nth(purple).click();
+          await expect(openSongOf(page).locator("strong")).toHaveText(TAG_TITLES[0]);
+          await outputIs(REST, `after the song opens, ${how}`);
+          await zoomIn();
+          await pressTime(1300);
+          const held = await playheadAt(engine);
+          if (perform) await pressPerform(page, true);
+          await moverToFull(page, engine);
+          await showSong();
+          await page.keyboard.press("Shift+R");
+          await expect(cues).toHaveCount(1);
+          await outputIs(moverAt(255), `after Record as cue ${how}`);
+          expect(await playheadAt(engine), `Record as cue moves no Playhead ${how}`).toBe(held);
+          if (perform) await pressPerform(page, false);
+          await jumpGives(4, REST, `after the end of the cue: the programmer is empty, ${how}`);
+          await pressUndo(page);
+          await expect(cues).toHaveCount(0);
+          await outputIs(moverAt(255), `after Undo of Record as cue, from the programmer, ${how}`);
+          await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+          await outputIs(REST, `after Release, ${how}`);
+          await showSong();
+        }
+
+        await openHeld(purple);
+        await zoomIn();
+        // Add a cue ends with Escape, when the Timeline does not show any more, and with its second press. With no selected cue stack it makes no cue, and then a press in Execute starts a cue stack again.
+        for (const [end, how] of [
+          [() => page.keyboard.press("Escape"), "with Escape"],
+          [() => showLayout(page, "Show"), "with another layout"],
+          [async () => { await stackButtonOf(page, 2).click(); await page.keyboard.press("a"); }, "with no selected cue stack"],
+        ] as const) {
+          await page.keyboard.press("a");
+          await isOn("Add a cue", true);
+          await stackButtonOf(page, 2).click();
+          await end();
+          await press(2, true);
+          await outputIs(HELD_RED, `from Execute, after the end of Add a cue ${how}`);
+          await press(2, false);
+          await outputIs(REST, `after Off in Execute ${how}`);
+          await showSong();
+          await isOn("Add a cue", false);
+          await expect(cues, `no cue after the end of Add a cue ${how}`).toHaveCount(0);
+        }
+        await addBoth();
+        await jumpGives(8, REST, "after the end of the Drop, where both cues end");
+        await jumpGives(5, { ...DROP_CUE_1, ...RED }, "at the bar where both cues start");
+        await pressUndo(page);
+        await outputIs(REST, "after 1 Undo");
+        await expect(cues, "1 Undo takes both cues back").toHaveCount(0);
+        await addBoth();
+
+        // Keys ] and [ move the cue by 1 bar.
+        await jumpGives(3, REST, "at the start of the Drop, before both cues");
+        await select(cueOf(2), "0:05.00");
+        for (const [key, time] of [["]", "0:07.00"], ["[", "0:05.00"], ["[", "0:03.00"]]) {
+          await page.keyboard.press(key);
+          await says(`Time ${time}`);
+        }
+        await outputIs(HELD_RED, "after Cue stack 2 moves to 0:03");
+        await jumpGives(5, DROP_CUE_1, "where only Cue stack 1 plays now");
+
+        // The end of the cue goes from 0:07 to 0:09: 3 s after its start, Cue stack 1 is in the Fade in of its Cue 2.
+        await jumpGives(8, REST, "after the end of both cues");
+        await drag(cueOf(1), "end", (await boxOf(cueOf(1))).width);
+        await outputIs(DROP_MIDDLE, "after the drag of the end by 1 bar");
+        // The start goes from 0:05 to 0:07 and back, and the end stays: Cue stack 1 starts at the start of its cue.
+        const oneBar = (await boxOf(cueOf(1))).width / 2;
+        await drag(cueOf(1), "start", oneBar);
+        await outputIs(DROP_CUE_1, "after the drag of the start by 1 bar, 1 s after it");
+        await says("Time 0:07.00");
+        await drag(cueOf(1), "start", -oneBar);
+        await outputIs(DROP_MIDDLE, "after the drag of the start back");
+        await says("Time 0:05.00");
+
+        await jumpGives(11, REST, "in the second Drop, which has no cue");
+        await select(cueOf(1), "0:05.00");
+        await pressTwice("d", DROP_CUE_1, "in the copy, 2 s after the start of the second Drop");
+        await expect(cueOf(1), "the second Drop has 1 copy").toHaveCount(2);
+        await isSelected(cueOf(1).last(), "the copy");
+        await select(cueOf(1).last(), "0:11.00");
+        await page.keyboard.press("Control+d");
+        await expect(timeline.getByRole("alert")).toHaveText("The song has no later phase with this label.");
+        await expect(cues).toHaveCount(3);
+
+        // A cue belongs to its phase and not to the label: the first Drop gets the label Buildup, and each cue stays at its time.
+        const phaseOf = (label: string) => blockOf(rowOf(page, "Phases"), label);
+        await phaseOf("Drop").first().click();
+        await tool(LABELS[1]).click();
+        await expect(phaseOf("Drop"), "the first Drop is a Buildup now").toHaveCount(1);
+        await jumpGives(5, DROP_CUE_1, "in the cue of the phase with another label");
+        await jumpGives(11, DROP_CUE_1, "in the copy, whose Drop is now the first one");
+        await pressUndo(page);
+        await expect(phaseOf("Drop")).toHaveCount(2);
+
+        // The cue has the light of the programmer, and the programmer is empty after it: where the cue does not play, its light is gone.
+        await jumpGives(1, REST, "before the programmer");
+        await moverToFull(page, engine);
+        await showSong();
+        await zoomIn();
+        await pressTime(1300);
+        await outputIs(moverAt(255), "from the programmer");
+        await expect(tool("Record as cue")).toBeVisible();
+        await page.keyboard.press("Shift+R");
+        await expect(cues).toHaveCount(4);
+        await isSelected(blockOf(row, "Cue 1"), "the recorded cue");
+        await isOn("Record live", false);
+        await outputIs(moverAt(255), "after Record as cue");
+        await jumpGives(4, HELD_RED, "after the end of the Intro, where the new cue ends");
+        await jumpGives(1, moverAt(255), "at the bar where the new cue starts");
+        await select(blockOf(row, "Cue 1"), "0:01.00");
+        await page.keyboard.press("Backspace");
+        await outputIs(REST, "after Delete cue");
+        await expect(cues).toHaveCount(3);
+        // Undo gives the cue back. The operator selected another thing before, so the phase stays selected.
+        await phaseOf("Breakdown").click();
+        await isSelected(phaseOf("Breakdown"), "the pressed phase");
+        await pressUndo(page);
+        await outputIs(moverAt(255), "after Undo of Delete cue");
+        await expect(cues).toHaveCount(4);
+        await isSelected(phaseOf("Breakdown"), "the phase, and not the cue that came back,");
+        // Each cue has its number in the list, and a delete changes the numbers of the later cues.
+        await jumpGives(3, HELD_RED, "in Cue stack 2, before Delete cue");
+        await select(cueOf(1).first(), "0:05.00");
+        await pressTwice("Backspace", HELD_RED, "in Cue stack 2, which is not selected");
+        await expect(cues, "only the selected cue is gone").toHaveCount(3);
+        await pressUndo(page);
+        await expect(cues).toHaveCount(4);
+
+        // The start of the first Drop goes from 0:03 to 0:05. Cue stack 1 is 2 s after the start of the Drop and goes with it, and the pinned cue stays.
+        await jumpGives(5, DROP_CUE_1, "before the drag of the border");
+        await select(cueOf(2), "0:03.00");
+        await isOn("Pin", false);
+        await page.keyboard.press("k");
+        await isOn("Pin", true);
+        const bar = (await boxOf(blockOf(rowOf(page, "Phases"), "Drop").first())).width / 2;
+        await drag(rowOf(page, "Phases").getByRole("separator", { name: /^Border at the start of Drop 1\b/ }), "middle", bar);
+        await outputIs(REST, "after the drag of the border by 1 bar");
+        await jumpGives(7, DROP_CUE_1, "at the new place of Cue stack 1");
+        await jumpGives(3, HELD_RED, "in the pinned cue, which keeps its time");
+
+        // Shift gives the exact place. The next drag, with no Shift, goes to the bar again. A pinned cue moves with the hand.
+        await jumpGives(5, REST, "after the end of the pinned cue");
+        await page.keyboard.down("Shift");
+        await drag(cueOf(2), "middle", 0.35 * bar);
+        await page.keyboard.up("Shift");
+        await outputIs(HELD_RED, "after a drag with Shift by a third of a bar");
+        await says(/^Time 0:03\.[67]\d$/);
+        await jumpGives(3, REST, "before the exact place of the cue");
+        await drag(cueOf(2), "middle", -0.3 * bar);
+        await outputIs(HELD_RED, "after a drag with no Shift");
+        await says("Time 0:03.00");
+
+        const saved = testInfo.outputPath("hand-saved.bossylights");
+        await saveShowAs(page, saved, TAG_TITLES[0]);
+        await openAgain(await openShow(saved), [
+          [1000, moverAt(255), "in the recorded cue"],
+          [3000, HELD_RED, "in the pinned cue"],
+          [5000, REST, "after the pinned cue"],
+          [7000, DROP_CUE_1, "in the cue that moved with its phase"],
+          [11_000, DROP_CUE_1, "in the copy"],
+        ]);
+      });
+    });
+
     // The operator selects an action with a press on its mark or on its line of the list Actions, and Shift with a press selects the actions up to it: of 1 thing in its row, and of each thing in the list.
     // The facts show the selected action. A drag moves the selection, and a drag of the end of a held press changes its length. The end of the drag is 1 edit, and 1 step of Undo. A press changes nothing.
     // Key S is Snap: the first selected action goes to its nearest beat, and the others go the same way. Backspace is Delete action. A selected line shows its points: a drag moves a point, 2 fast presses on
@@ -3889,9 +4245,9 @@ test.describe("the song data", () => {
 
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("edits.bossylights"), [], EDIT_PARTS)) });
 
-      test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator edits a take on the Timeline: a drag moves On of Cue stack 1 from 2 s to 4 s, and the light changes at 2.5 s and at 4.5 s. The length of a held press, Snap, the points of a line, Delete action, the choice of the take and another cue stack for one that is not in the show change the light too. Each edit is 1 step of Undo, a press moves no Playhead, and the show file has the edited take", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator edits a take on the Timeline: a drag moves On of Cue stack 1 from 2 s to 4 s, and the light changes at 2.5 s and at 4.5 s. The length of a held press, Snap, the points of a line, Delete action, the choice of the take and another cue stack for one that is not in the show change the light too. Compare draws another take behind the rows and changes no DMX value. Each edit is 1 step of Undo, a press moves no Playhead, and the show file has the edited take", async ({ engine, page, clock, frames, network, songData }, testInfo) => {
         test.slow();
-        const { purple, outputIs, openHeld, timeline, jumpsGive, pressTime, lightIs, barsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+        const { device, purple, analyse, outputIs, openHeld, timeline, jumpsGive, pressTime, lightIs, columnsOf, coloursOf, barsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const drop = blockOf(rowOf(page, "Phases"), "Drop").first();
         const HELD_RED: Lit = { ...REST, ...RED };
         const says = async (...facts: (string | RegExp)[]) => {
@@ -3910,7 +4266,7 @@ test.describe("the song data", () => {
         /** The operator presses the action of `thing` at `ms`. The facts then show `facts`, and the Playhead and the buttons that are there with each selection stay. */
         const select = async (thing: Thing, ms: number, ...facts: (string | RegExp)[]) => {
           const before = await playheadAt(engine);
-          const places = () => Promise.all([/^Record live\b/, /^Actions\b/, /^Whole song\b/, /^Detail\b/].map((name) => boxOf(timeline.getByRole("button", { name }))));
+          const places = () => placesOf(timeline, [...NEW_CUES, ...VIEW_TOOLS]);
           const buttons = await places();
           const [x, y] = await placeOf(thing, ms);
           await page.mouse.click(x + MARK, y);
@@ -4048,12 +4404,12 @@ test.describe("the song data", () => {
 
         // In the list Actions, Shift with a press selects the actions of each thing up to it. A drag of one of them moves all of them.
         const moveFour = async () => {
-          await page.keyboard.press("a");
+          await page.keyboard.press("l");
           await actions.getByRole("listitem").nth(0).click();
           await says("Action Held 0.50 s");
           await actions.getByRole("listitem").nth(3).click({ modifiers: ["Shift"] });
           await says("4 actions", "Time 0:01.00");
-          await page.keyboard.press("a");
+          await page.keyboard.press("l");
           await drag("Cue stack 1", [2000], [3000]);
           await says("4 actions", /^Time 0:0(1\.9|2\.0)\d$/);
         };
@@ -4079,6 +4435,56 @@ test.describe("the song data", () => {
         await takePlays("No take", REST, []);
         await pressUndo(page);
         await takePlays("Take 2", HELD_RED, [2]);
+        await pressUndo(page);
+        await takePlays("Take 1", DROP_CUE_1, [1, 2, 6]);
+
+        // Compare draws another take behind the rows. Take 2 has Cue stack 2 on from 2 s to 4 s, where Take 1 has nothing. The light stays.
+        const compare = timeline.getByRole("radiogroup", { name: "Compare", exact: true });
+        const compared = (name: string) => compare.getByRole("radio", { name, exact: true });
+        const compareWith = async (name: string) => {
+          await compared(name).click();
+          await expect(compared(name)).toHaveAttribute("aria-checked", "true");
+        };
+        const picturesOf = async () => ({ stack1: await columnsOf("Cue stack 1", [1250, 3000, 6000]), stack2: await columnsOf("Cue stack 2", [1250, 5000, 6000]), trace: (await columnsOf("Cue stack 2", [3000]))[0] });
+        await expect(compared("No take")).toHaveAttribute("aria-checked", "true");
+        await expect(compare.getByRole("radio"), "Compare has each take that the song does not play").toHaveText(["No take", "Take 2", "Take 3"]);
+        const alone = await picturesOf();
+        const beforeCompare = await clock.now();
+        await compareWith("Take 2");
+        const both = await picturesOf();
+        expect(both.trace.some((colour, y) => !sameColour(colour, alone.trace[y])), "the row of Cue stack 2 shows the trace of Take 2 at 3 s").toBe(true);
+        const [bar] = await coloursOf("Cue stack 2", [5000]);
+        expect(both.trace.some((colour) => sameColour(colour, bar)), "the trace does not have the colour of a bar").toBe(false);
+        expect({ ...both, trace: alone.trace }, "each other place of the rows stays").toEqual(alone);
+        // Take 3 has things that Take 1 does not have: each gets a row.
+        await expect(rowOf(page, "Cue stack 3")).toHaveCount(0);
+        await compareWith("Take 3");
+        for (const thing of ["Cue stack 3", "Cue stack 5", "Red of Mover"] as const) await expect(rowOf(page, thing)).toHaveCount(1);
+        await compareWith("No take");
+        for (const thing of ["Cue stack 3", "Cue stack 5", "Red of Mover"] as const) await expect(rowOf(page, thing)).toHaveCount(0);
+        expect(await picturesOf(), "with no comparison the rows are as before").toEqual(alone);
+        expect(changesAfter(frames(), device.name, beforeCompare).map(({ lit }) => lit), "Compare changes no DMX value").toEqual([DROP_CUE_1]);
+        // Cue stack 5 of Take 3 waits for its bar. A new analysis with 2 times the bars gives it an earlier bar, and the trace goes there with no press.
+        await compareWith("Take 3");
+        await expect(rowOf(page, "Cue stack 5")).toHaveCount(1);
+        const traces = async () => {
+          const [ground, ...columns] = await columnsOf("Cue stack 5", [1400, 6400, 7400]);
+          return columns.map((column) => column.some((colour, y) => !sameColour(colour, ground[y])));
+        };
+        expect(await traces(), "the trace of Cue stack 5 starts at the bar at 7 s").toEqual([false, true]);
+        const beat = await barBeatOf(page).innerText();
+        analyse(purple, PHASES, 0.25);
+        await expect(barBeatOf(page)).not.toHaveText(beat);
+        expect(await traces(), "the trace of Cue stack 5 starts at the new bar at 6 s").toEqual([true, true]);
+        analyse(purple, PHASES);
+        await expect(barBeatOf(page)).toHaveText(beat);
+        expect(await traces(), "the trace is back at the bar at 7 s").toEqual([false, true]);
+        // The other take in Take changes the light, and the rows of it have no trace of itself.
+        await compareWith("Take 2");
+        await take("Take 2").click();
+        await takePlays("Take 2", HELD_RED, [2]);
+        await expect(compare.getByRole("radio")).toHaveText(["No take", "Take 1", "Take 3"]);
+        await expect(compared("No take")).toHaveAttribute("aria-checked", "true");
         await pressUndo(page);
         await takePlays("Take 1", DROP_CUE_1, [1, 2, 6]);
 
@@ -4249,6 +4655,22 @@ test.describe("the song data", () => {
     rmSync(late);
 
     expect(changesAfter(frames(), device.name, held).map(({ lit }) => lit), "each frame keeps Cue 2, from before the connection of VirtualDJ").toEqual([CUE_2.lit]);
+
+    // Cola has no phases, and its grid is the one of VirtualDJ: a bar lasts 2.625 s. A new cue there lasts 4 of these bars, from the bar at 10.5 s to the bar at 21 s.
+    await songsOf(page).nth(1 - purple).click();
+    await expect(openSongOf(page).locator("strong")).toHaveText(songs[1 - purple].title);
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+    await jumpTo(page, 10_000);
+    await moverToFull(page, engine);
+    await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+    await expect(timelineOf(page)).toBeVisible();
+    await page.keyboard.press("Shift+R");
+    await expect(rowOf(page, "Cues").getByRole("button", { name: /^Cue \d/ })).toHaveCount(1);
+    for (const [seconds, level] of [[10, 0], [11, 255], [20, 255], [22, 0]]) {
+      await jumpTo(page, seconds * 1000);
+      await afterEngine(() => litAt(engine), { message: `the output at ${seconds} s of Cola` }).toEqual(moverAt(level));
+    }
   });
 
   // SONG-FOLLOW (owner, 2026-12-17; harness/out/waves/PLAN.md): while PERFORM is on and a deck of VirtualDJ plays the open song, the reports of the song time move the Playhead, and the show follows it.
@@ -4517,7 +4939,7 @@ test.describe("the song data", () => {
       goesRound(cuesAfter(frames(), device, backward), -1);
     });
 
-    test("@SONG-FOLLOW-LOOP While deck 1 plays in reverse, the cues go down, and then up again, from the recording reverse. They go on down while no report comes. Record live makes a pass of each run forward, and none in reverse", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-LOOP @TIMELINE @SONG-SHOW-CUES While deck 1 plays in reverse, the cues go down, and then up again, from the recording reverse. They go on down while no report comes. Record live makes a pass of each run forward, and none in reverse. After the deck goes back, the take of a busk with PERFORM on gives the live light at the same song times", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "reverse");
       await deck.sendTo(deck.lines.length);
@@ -4547,8 +4969,44 @@ test.describe("the song data", () => {
       await report({ "deck 1 play": "off" });
       await expect(recordLive).toContainText("Waits for Play");
       await page.keyboard.press("r");
-      await page.keyboard.press("a");
+      await page.keyboard.press("l");
       await expect(timelineOf(page).getByRole("list", { name: "Actions", exact: true }).getByRole("listitem")).toHaveText([/^0:20\.0.*Cue stack 4\s*On$/, /^0:20\.[3-7].*Cue stack 4\s*On$/]);
+
+      // A new busk from 0:40, over the cues of the song and with no other take. Deck 1 goes back to 0:40, and the take plays with no press.
+      await page.keyboard.press("l");
+      await stackButtonOf(page, 4).click();
+      await expect(stackButtonOf(page, 4)).toHaveAttribute("aria-pressed", "false");
+      await timelineOf(page).getByRole("radiogroup", { name: "Take", exact: true }).getByRole("radio", { name: "No take", exact: true }).click();
+      const at40 = { "deck 1 play": "on", "deck 1 get_time elapsed absolute": 40_000 };
+      const runTo = async (ms: number) => clock.advance(ms - (await playheadAt(engine)));
+      /** Each place is in the middle of a cue of the song. The Mover is at 20% while Cue stack 4 is on. */
+      const [BEFORE, ON, STILL_ON, AFTER] = [40_550, 41_550, 42_550, 43_550];
+      const cueIs = (at: number, cue: number, how: string) => afterEngine(async () => cueIn(await litAt(engine)), { message: `the cue of the output ${how} at ${at} ms` }).toBe(cue);
+      await page.keyboard.press("r");
+      await expect(recordLive).toContainText("Waits for Play");
+      await report(at40);
+      await expect(recordLive).toContainText("Records");
+      for (const [press, on, places] of [[41_100, true, [BEFORE]], [43_100, false, [ON, STILL_ON]]] as const) {
+        for (const at of places) {
+          await runTo(at);
+          await cueIs(at, on ? cueAt(at) : 20, "live");
+        }
+        await runTo(press);
+        await stackButtonOf(page, 4).click();
+        await expect(stackButtonOf(page, 4)).toHaveAttribute("aria-pressed", String(on));
+      }
+      await runTo(AFTER);
+      await cueIs(AFTER, cueAt(AFTER), "live");
+      await page.keyboard.press("r");
+      await expect(recordLive).toHaveAttribute("aria-pressed", "false");
+      // VirtualDJ gives each new song time. The last one before the way back is where the deck is.
+      await report({ "deck 1 get_time elapsed absolute": AFTER });
+      await report(at40);
+      near(await playheadAt(engine), 40_000, CUE_SPAN / 10, "the Playhead is back at 0:40");
+      for (const [at, cue] of [[BEFORE, cueAt(BEFORE)], [ON, 20], [STILL_ON, 20], [AFTER, cueAt(AFTER)]]) {
+        await runTo(at);
+        await cueIs(at, cue, "after the deck goes back");
+      }
     });
 
     test("@SONG-FOLLOW-TOUCH While the jog wheel of deck 1 is touched, the Playhead is at the last song time that the deck reported and does not run on, and it runs on after the release, from the recording scratch", async ({ engine, page, clock, frames, network }, testInfo) => {

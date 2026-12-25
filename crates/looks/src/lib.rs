@@ -1307,10 +1307,10 @@ impl Looks {
     }
 
     /// These looks with each show of `shows`, by the audio hash of the song, compiled against
-    /// `patch` (SONG-PLAY-RUN, A 168, SONG-SHOW). The cues of a show go in the order of their song
-    /// time, and two cues with one song time keep their order. A cue can refer to each saved look:
-    /// one that is not saved is refused with `NoSuchLook`. The lists are as in
-    /// [`Self::with_phases`]. A take that the looks do not have is refused with `NotACommand`.
+    /// `patch` (SONG-PLAY-RUN, A 168, SONG-SHOW). The cues of a show keep their order, which
+    /// gives each one its number, and two cues with one song time play in this order. A cue can
+    /// refer to each saved look: one that is not saved is refused with `NoSuchLook`. The lists are
+    /// as in [`Self::with_phases`]. A take that the looks do not have is refused with `NotACommand`.
     pub fn with_song_shows(
         &self,
         shows: impl IntoIterator<Item = ([u8; 32], SongShow)>,
@@ -1318,7 +1318,6 @@ impl Looks {
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
         for (song, mut show) in shows {
-            show.cues.sort_by_key(|cue| cue.time);
             let mut refers = show.cues.iter().filter_map(|each| each.cue.refers_to());
             if refers.any(|look| !self.saved.contains_key(&look)) {
                 return Err(Refusal::NoSuchLook);
@@ -1765,11 +1764,11 @@ impl Looks {
 
     /// Compile the cues of each song with own values against `patch`, in the room that the plans
     /// of the looks leave. A cue that refers plays the plan of its cue stack.
-    fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
+    pub(crate) fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
         let mut bytes = self.plans.values().map(|plan| plan.bytes()).sum::<usize>();
         let mut before = core::mem::take(&mut self.song_plans);
         for (song, show) in &self.song_shows {
-            let chain: Vec<(Duration, Cue)> = (show.chain())
+            let chain: Vec<(Duration, Cue)> = (show.chain().into_iter())
                 .map(|each| (Duration::from_millis(u64::from(each.time)), each.cue))
                 .collect();
             let chain = (!chain.is_empty()).then_some((None, chain));

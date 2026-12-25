@@ -6,7 +6,6 @@ import { ENGINE_GONE } from "./kit/situations";
 import { correctedSong, type Song } from "./picture";
 import { PhaseStrip } from "./Phases";
 import { openError } from "./SongList";
-import { gridOf } from "./song-time";
 
 /** The double-click time of macOS with no change by the user, in ms. */
 const DOUBLE_PRESS_MS = 500;
@@ -28,8 +27,7 @@ function titleHas(title: string, words: string[]): boolean {
 }
 
 function marksOf(song: Song): StatusProps[] {
-  const grid = gridOf(song);
-  return grid === undefined ? [] : [{ kind: "value", name: "Tempo", label: String(Math.round(60_000 / grid.period_ms)) }];
+  return song.grid === null ? [] : [{ kind: "value", name: "Tempo", label: String(Math.round(60_000 / song.grid.period_ms)) }];
 }
 
 /**

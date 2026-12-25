@@ -9,7 +9,7 @@ use crate::fx::{LeafFx, place_after};
 use crate::song_show::{Show, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
-use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
@@ -1792,6 +1792,22 @@ impl Plan {
     pub(crate) fn show(show: Show) -> Self {
         let work = show.work();
         Self::new(None, PlanKind::Show(show), work)
+    }
+
+    /// This plan, which takes the place of `before` in a play: the FX of the show of a song that go
+    /// on keep their places.
+    pub fn after(mut self: Arc<Self>, before: &Self) -> Arc<Self> {
+        if let (
+            Some(Self {
+                kind: PlanKind::Show(show),
+                ..
+            }),
+            PlanKind::Show(before),
+        ) = (Arc::get_mut(&mut self), &before.kind)
+        {
+            show.keep_fx(before);
+        }
+        self
     }
 
     fn new(look: Option<u16>, kind: PlanKind, work: usize) -> Self {

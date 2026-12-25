@@ -549,6 +549,11 @@ enum Change {
     RecordCue {
         look: u16,
     },
+    /// The values of the programmer, read when the change is admitted, as a cue of the open song
+    /// at `at` ms (SONG-CUES).
+    RecordSongCue {
+        at: u32,
+    },
     /// The values of `property` that the programmer holds on the lights of `runs`, read when
     /// the change is admitted, as values of the cue `cue` of the cue stack `look`
     /// (UPDATE-CUE).
@@ -1156,6 +1161,7 @@ impl Base {
             })?,
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
+            LookCommand::RecordSongCue { at } => Change::RecordSongCue { at },
             LookCommand::RemoveCue { look, cue } => self.protected(|looks| {
                 let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
                 Ok(Edit::moving(looks, moved))
@@ -1294,6 +1300,12 @@ impl Base {
                 let data = song.phases.as_ref().ok_or(Refusal::NotACommand)?;
                 self.looks
                     .with_phase_change(&song.hash, data, change)?
+                    .into()
+            }
+            LookCommand::EditSongCues(edit) => {
+                let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+                (self.looks)
+                    .with_song_cue_edit(&song.hash, song.phases.as_ref(), edit, &self.patch)?
                     .into()
             }
             LookCommand::EditTake { take, edit } => {
@@ -1596,6 +1608,7 @@ impl Live {
             return None;
         }
         let plan = self.source.plan(looks, song).ok()?;
+        let plan = plan.after(&self.current.plan);
         let shows = moved.is_some_and(|moved| plan.uses(moved.look));
         (shows || plan != self.current.plan).then_some(plan)
     }
@@ -2245,6 +2258,7 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
+            Change::RecordSongCue { at } => self.record_song_cue(at)?,
             Change::UpdateCue {
                 look,
                 cue,
@@ -2552,10 +2566,13 @@ impl Sender {
             commands.push((EngineCommand::CountOnBeat { play }, Brings::Nothing));
         }
         // the show of a song starts with Play or PERFORM: from this frame it samples at the
-        // Playhead, which runs or follows the deck (SONG-PLAY-RUN, SONG-FOLLOW)
+        // Playhead, which runs or follows the deck (SONG-PLAY-RUN, SONG-FOLLOW). Record as cue starts
+        // it too, and the Playhead stays as it is (SONG-CUES)
         if source == Source::Song {
             commands.push((EngineCommand::FollowPlayhead { play }, Brings::Nothing));
-            let press = if self.perform {
+            let press = if record.is_some() {
+                Transport::Show
+            } else if self.perform {
                 Transport::Perform(true)
             } else {
                 Transport::Play
@@ -2853,7 +2870,8 @@ impl Sender {
         if self.has_song_show() {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
-            self.start_song_show(Source::Song.plan(&self.looks, self.song.as_deref())?)?;
+            let plan = Source::Song.plan(&self.looks, self.song.as_deref())?;
+            self.start_song_show(plan, None)?;
         }
         self.did(What::Moved);
         Ok(())
@@ -2866,17 +2884,21 @@ impl Sender {
     }
 
     /// Starts the show of the open song with `plan`. In the chunk of the start, the Playhead runs,
-    /// or it follows the deck while PERFORM is on.
-    fn start_song_show(&mut self, plan: Arc<Plan>) -> Result<(), Refusal> {
+    /// or it follows the deck while PERFORM is on. With `record`, the Playhead stays as it is, and
+    /// the programmer lets go of these values.
+    fn start_song_show(
+        &mut self,
+        plan: Arc<Plan>,
+        record: Option<&Released>,
+    ) -> Result<PlayId, Refusal> {
         self.start(
             (Source::Song, PriorityLevel::Normal),
             (When::Now, false, u8::MAX),
             Use::default(),
             plan,
             None,
-            None,
+            record,
         )
-        .map(drop)
     }
 
     /// Play again (A 213): the Grand Master takes `master`, then each cue stack of `stacks`
@@ -2969,7 +2991,7 @@ impl Sender {
         let before = std::mem::replace(&mut self.perform, on);
         let changed = if on && !self.has_song_show() {
             (Source::Song.plan(&self.looks, self.song.as_deref()))
-                .and_then(|plan| self.start_song_show(plan))
+                .and_then(|plan| self.start_song_show(plan, None).map(drop))
         } else {
             self.push(
                 EngineCommand::Transport(Transport::Perform(on)),
@@ -3018,7 +3040,7 @@ impl Sender {
         }
         self.song = Some(Arc::new(song));
         self.did(What::Moved);
-        starts.map_or(Ok(()), |plan| self.start_song_show(plan))
+        starts.map_or(Ok(()), |plan| self.start_song_show(plan, None).map(drop))
     }
 
     /// The plays of the show of the open song.
@@ -3187,11 +3209,42 @@ impl Sender {
         let (cue, released) = self.programmer_cue()?;
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
-        let moved = Some(CueMove::in_place(look));
-        let raw = (released.raw.iter())
-            .map(|change| PatchEffect::Send(EngineCommand::Raw(*change)))
-            .collect();
-        let begun = self.publish(raw, Some(&looks), None, &released.runs, moved)?;
+        self.store(looks, &released, Some(CueMove::in_place(look)), Vec::new())
+    }
+
+    /// Record as cue: every value of the programmer becomes a cue of the open song at `at` ms
+    /// (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
+    /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is.
+    fn record_song_cue(&mut self, at: u32) -> Result<Begun, Refusal> {
+        let song = self.song.clone().ok_or(Refusal::NotACommand)?;
+        let (cue, released) = self.programmer_cue()?;
+        let data = song.phases.as_ref();
+        let looks = (self.looks).with_song_cue(&song.hash, data, at, cue, &self.patch)?;
+        if self.has_song_show() {
+            let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
+            return self.store(looks, &released, None, vec![light]);
+        }
+        // No play has the cues of this song: the looks need no publish.
+        let plan = Source::Song.plan(&looks, Some(&song))?;
+        let play = self.start_song_show(plan, Some(&released))?;
+        self.looks.set(Arc::new(looks));
+        self.did(What::Did(NOTHING_HELD));
+        Ok(Begun::Started { play })
+    }
+
+    /// The looks `looks`, which have the values `released` of the programmer, and the programmer lets
+    /// these values go in the same change, with `effects`.
+    fn store(
+        &mut self,
+        looks: Looks,
+        released: &Released,
+        moved: Option<CueMove>,
+        mut effects: Vec<PatchEffect>,
+    ) -> Result<Begun, Refusal> {
+        effects.extend(
+            (released.raw.iter()).map(|change| PatchEffect::Send(EngineCommand::Raw(*change))),
+        );
+        let begun = self.publish(effects, Some(&looks), None, &released.runs, moved)?;
         self.looks.set(Arc::new(looks));
         self.did(What::Did(NOTHING_HELD));
         Ok(begun)

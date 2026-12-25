@@ -31,3 +31,10 @@ pub struct BeatGrids {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub tag: Option<BeatGrid>,
 }
+
+impl BeatGrids {
+    /// The grid that counts while no other program made data for the song.
+    pub fn counts(&self) -> Option<BeatGrid> {
+        self.virtualdj.or(self.analysis).or(self.tag)
+    }
+}

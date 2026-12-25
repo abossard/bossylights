@@ -213,16 +213,34 @@ export function TakeTools(props: ToolProps) {
 
 const NO_TAKE = "No take";
 
-/** The choice Take: the take of the open song that the song plays, or none (RECORD-LIVE). It is not there while the song has no take. */
-export function TakeChoice(props: { engine: Engine; takes: { take: number; name: string; plays: boolean }[]; say: (reason: string) => void }) {
+/** A take of the open song in a choice. */
+type NamedTake = { take: number; name: string; plays: boolean };
+
+/** The choice Take: the take of the open song that the song plays, or none (RECORD-LIVE). */
+function TakeChoice(props: { engine: Engine; takes: NamedTake[]; say: (reason: string) => void }) {
   async function choose(name: string) {
     const take = props.takes.find((each) => each.name === name)?.take ?? null;
     props.say(commandError(await props.engine.command({ ChooseTake: { take } })) ?? "");
   }
+  return <Picker kind="segments" label="Take" options={named([NO_TAKE, ...props.takes.map(({ name }) => name)])} picked={props.takes.find(({ plays }) => plays)?.name ?? NO_TAKE} onPick={(name) => void choose(name)} />;
+}
+
+/** The choice Compare: the rows show another take of the song as quiet traces. The song does not play it. */
+function CompareChoice(props: { takes: NamedTake[]; compared: number | undefined; compare: (take: number | undefined) => void }) {
+  const others = () => props.takes.filter(({ plays }) => !plays);
+  const numberOf = (name: string) => others().find((each) => each.name === name)?.take;
+  return <Picker kind="segments" label="Compare" options={named([NO_TAKE, ...others().map(({ name }) => name)])} picked={others().find(({ take }) => take === props.compared)?.name ?? NO_TAKE} onPick={(name) => props.compare(numberOf(name))} />;
+}
+
+/** The line over the rows of the take: Take while the song has a take, and Compare from 2 takes. Each has its half of the line. A new take makes them longer, and here it moves no button of the tool line. */
+export function TakeChoices(props: Parameters<typeof TakeChoice>[0] & Parameters<typeof CompareChoice>[0]) {
   return (
     <Show when={props.takes.length > 0}>
       <div class="timeline-takes">
-        <Picker kind="segments" label="Take" options={named([NO_TAKE, ...props.takes.map(({ name }) => name)])} picked={props.takes.find(({ plays }) => plays)?.name ?? NO_TAKE} onPick={(name) => void choose(name)} />
+        <TakeChoice engine={props.engine} takes={props.takes} say={props.say} />
+        <Show when={props.takes.length > 1}>
+          <CompareChoice takes={props.takes} compared={props.compared} compare={props.compare} />
+        </Show>
       </div>
     </Show>
   );

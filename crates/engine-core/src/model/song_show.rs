@@ -1,7 +1,7 @@
 //! The words of the show of a song (SONG-SHOW): the label of a phase, the phases that a change of
 //! This song is for, a correction of the phases, and the beat grid that the operator selected.
 
-use crate::ActionRuns;
+use crate::{ActionRuns, StackRuns};
 use serde::{Deserialize, Serialize};
 
 /// What a phase is.
@@ -142,6 +142,48 @@ pub enum TakeEdit {
     /// The actions of the cue stack `thing` of the take, which is not in the show, are for the cue
     /// stack `look`.
     Give { thing: u16, look: u16 },
+}
+
+/// One edit of the cues of the open song (SONG-CUES). A cue has its number in the list of the song,
+/// counted from 0, and an edit gives no other cue another number, except that the cues after a
+/// deleted one move up. `NotACommand` when the song does not have the cue. All times are in ms from
+/// the start of the song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "no heap in a client's command: the numbers travel in place"
+)]
+pub enum SongCueEdit {
+    /// Each cue stack of `looks` gets a cue at `at`, up to the end of the phase there. In no phase
+    /// it lasts 4 bars.
+    Add {
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        looks: StackRuns,
+        at: u32,
+    },
+    /// The cue plays from `start` to `end`, and belongs to the phase at `start`. `NotACommand` when
+    /// it would have no length.
+    Place {
+        cue: u16,
+        start: u32,
+        end: u32,
+    },
+    /// The cue keeps its time when its phase moves, while `on`.
+    Pin {
+        cue: u16,
+        on: bool,
+    },
+    /// The next phase with the label of the phase of the cue gets a copy, at the same distance from
+    /// its start and up to its end at the latest. `NoNextPhase` when no such phase comes, and
+    /// `NoRoomInPhase` when it ends before that place.
+    Copy {
+        cue: u16,
+    },
+    Delete {
+        cue: u16,
+    },
 }
 
 /// The beat grid that the operator selected for a song. The show file keeps it.

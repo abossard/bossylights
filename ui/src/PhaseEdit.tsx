@@ -94,6 +94,8 @@ interface ToolProps {
   transport: Transport;
   /** The selected phase. `undefined` while no phase is selected. */
   phase: Phase | undefined;
+  /** Whether a cue is selected. The buttons of `CueTools` then have the place of the 4 buttons that need a phase. */
+  cue: boolean;
   /** The bars of the beat grid. `undefined` while the song has none. */
   bars: Bars | undefined;
   playhead: number;
@@ -103,8 +105,7 @@ interface ToolProps {
   hint: string;
   /** Whether the keys are for the Timeline. */
   keys: () => boolean;
-  held: Held | undefined;
-  /** Ends the selection. */
+  /** What Escape does: it ends the selection. */
   end: () => void;
   /** Shows why the engine refused the last press. An empty text ends it. */
   say: (reason: string) => void;
@@ -123,10 +124,10 @@ interface Tool {
 const isCorrected = (phase: Phase | undefined): boolean => phase?.from === "Bossylights";
 
 /** What a label does with no selected phase, and why a button of `PhaseTools` is off. */
-export function phaseSays({ none, phase, bars, playhead }: Pick<ToolProps, "none" | "phase" | "bars" | "playhead">): string {
+export function phaseSays({ none, phase, cue, bars, playhead }: Pick<ToolProps, "none" | "phase" | "cue" | "bars" | "playhead">): string {
   if (none !== undefined) return none;
   if (phase) return isCorrected(phase) ? "" : "No correction of Bossylights";
-  return bars ? `New phase at bar ${barAt(bars, playhead) + 1}. Press a phase first to use the other buttons.` : "";
+  return bars ? `New phase at bar ${barAt(bars, playhead) + 1}.${cue ? "" : " Press a phase first to use the other buttons."}` : "";
 }
 
 /**
@@ -149,8 +150,10 @@ export function PhaseTools(props: ToolProps) {
     const [grid, phase] = [bars(), props.phase];
     const at = phase?.start_bar ?? (grid && barAt(grid, props.playhead));
     const on = (run: (phase: Phase, grid: Bars) => void) => (grid && phase ? () => run(phase, grid) : undefined);
+    const labels = LABELS.map((label, place) => ({ label, key: String(place + 1), run: grid && at !== undefined ? () => void change({ Put: { at, label } }) : undefined }));
+    if (props.cue) return labels;
     return [
-      ...LABELS.map((label, place) => ({ label, key: String(place + 1), run: grid && at !== undefined ? () => void change({ Put: { at, label } }) : undefined })),
+      ...labels,
       { label: "Accept", key: "Y", run: on((phase) => void change({ Put: { at: phase.start_bar, label: phase.label } })) },
       { label: "Play from 1 bar before", key: "P", run: on((phase, grid) => void playBefore(phase, grid.every)) },
       { label: "Back to analysis", key: "B", run: isCorrected(props.phase) ? on((phase) => void change({ Back: { at: phase.start_bar } })) : undefined },
@@ -163,14 +166,13 @@ export function PhaseTools(props: ToolProps) {
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     if (modified || event.repeat || isTyping(event.target) || !props.keys()) return;
-    // While the operator holds a border, Escape gives the border back.
-    if (event.key === "Escape") return void (props.held || props.end());
+    if (event.key === "Escape") return props.end();
     const pressed = tools().find((tool) => [tool.key, tool.also].some((each) => each?.toLowerCase() === event.key.toLowerCase()));
     if (!pressed?.run) return;
     event.preventDefault();
     pressed.run();
   };
-  // On the way down: the border ends its drag on Escape before the key comes back up to the window.
+  // On the way down: a border or a cue ends its drag on Escape before the key comes back up to the window.
   onMount(() => window.addEventListener("keydown", key, true));
   onCleanup(() => window.removeEventListener("keydown", key, true));
 

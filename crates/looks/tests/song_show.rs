@@ -883,6 +883,8 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
         cues: cues.to_vec(),
         ..SongShow::default()
     };
+    let in_both_drops = [(1, 11_000), (2, 23_000)]
+        .map(|(number, time)| in_drop(number, 1_000, timed(time, Some(500), own)));
     for case in [
         CueCase {
             name: "own values play for their length, above the cue stacks of the phase",
@@ -996,6 +998,77 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
                 (14_000, &[]),
                 (16_000, &["Cues 1.1 at 0"]),
             ],
+        },
+        CueCase {
+            name: "a phase with another label keeps its cues, and the next phase of the old label too",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[PhaseChange::Put {
+                at: 5,
+                label: PhaseLabel::Buildup,
+            }],
+            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+        },
+        CueCase {
+            name: "a phase with another label still takes its cues with its border",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[
+                PhaseChange::Put {
+                    at: 5,
+                    label: PhaseLabel::Buildup,
+                },
+                PhaseChange::Move { from: 5, to: 6 },
+            ],
+            at: &[
+                (11_000, &[]),
+                (13_000, &["Values at 0"]),
+                (23_000, &["Values at 0"]),
+            ],
+        },
+        CueCase {
+            name: "a phase with another label that goes back to the data takes its cues with it",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[
+                PhaseChange::Put {
+                    at: 5,
+                    label: PhaseLabel::Buildup,
+                },
+                PhaseChange::Move { from: 5, to: 6 },
+                PhaseChange::Back { at: 6 },
+            ],
+            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+        },
+        CueCase {
+            name: "a new phase moves no cue of a later phase with the same label",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[PhaseChange::Put {
+                at: 2,
+                label: PhaseLabel::Drop,
+            }],
+            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+        },
+        CueCase {
+            name: "a new phase that goes again moves no cue",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[
+                PhaseChange::Put {
+                    at: 2,
+                    label: PhaseLabel::Drop,
+                },
+                PhaseChange::Back { at: 2 },
+            ],
+            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
+        },
+        CueCase {
+            name: "a deleted phase leaves its cues at their time, and the next phase of its label keeps its own",
+            drop: &[],
+            cues: &in_both_drops,
+            changes: &[PhaseChange::Delete { at: 5 }],
+            at: &[(11_000, &["Values at 0"]), (23_000, &["Values at 0"])],
         },
     ] {
         let drops = PhaseStacks {
@@ -2397,5 +2470,211 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         looks.with_take_edit(3, edit, &patch).err(),
         Some(Refusal::NotACommand),
         "a take that is not in the show"
+    );
+}
+
+struct CueEditCase<'a, 'b> {
+    name: &'a str,
+    edit: SongCueEdit,
+    /// The phases of the song: `None` for a song with no data.
+    data: Option<&'a PhaseMap>,
+    /// The cues after the edit with their numbers, in the order of their song time, or why the desk
+    /// refuses it.
+    after: Result<&'b [(u16, SongCue)], Refusal>,
+}
+
+/// The edits of the cues of a song (SONG-CUES). A cue has its number in the list of the song, and an
+/// edit of a cue gives no other cue another number.
+#[test]
+fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
+    let patch = patch();
+    let data = song_of(0, 2000, &PHASES);
+    let own = red(seconds(1));
+    let looped = |time, length| timed(time, Some(length), Cue::refers(LOOP));
+    let in_the_drop = in_drop(1, 1_000, looped(11_000, 2_000));
+    let free = timed(61_000, Some(500), own);
+    let looks = stacks(&patch)
+        .with_song_shows(
+            [(
+                SONG,
+                SongShow {
+                    cues: vec![free, in_the_drop],
+                    ..SongShow::default()
+                },
+            )],
+            &patch,
+        )
+        .unwrap();
+    let add = |stacks: &[(u16, u16)], at| SongCueEdit::Add {
+        looks: StackRuns::new(stacks).unwrap(),
+        at,
+    };
+    let place = |cue, start, end| SongCueEdit::Place { cue, start, end };
+    let no = Err(Refusal::NotACommand);
+    let song = Some(&data);
+    let edit = |looks: &Looks, data, edit| looks.with_song_cue_edit(&SONG, data, edit, &patch);
+    for case in [
+        CueEditCase {
+            name: "each cue stack gets a cue, up to the end of the phase",
+            edit: add(&[(1, 2)], 16_000),
+            data: song,
+            after: Ok(&[
+                (1, in_the_drop),
+                (2, in_drop(1, 6_000, looped(16_000, 4_000))),
+                (
+                    3,
+                    in_drop(1, 6_000, timed(16_000, Some(4_000), Cue::refers(FADES))),
+                ),
+                (0, free),
+            ]),
+        },
+        CueEditCase {
+            name: "in no phase, a new cue lasts 4 bars of the song",
+            edit: add(&[(1, 1)], 60_000),
+            data: song,
+            after: Ok(&[(1, in_the_drop), (2, looped(60_000, 8_000)), (0, free)]),
+        },
+        CueEditCase {
+            name: "in a song with no data, a beat lasts 1 s",
+            edit: add(&[(1, 1)], 3_000),
+            data: None,
+            after: Ok(&[(2, looped(3_000, 16_000)), (1, in_the_drop), (0, free)]),
+        },
+        CueEditCase {
+            name: "a cue plays a cue stack that the show has",
+            edit: add(&[(1, 1), (99, 99)], 16_000),
+            data: song,
+            after: Err(Refusal::NoSuchLook),
+        },
+        CueEditCase {
+            name: "a cue that goes to another phase belongs to that phase, and keeps its number",
+            edit: place(0, 5_000, 6_000),
+            data: song,
+            after: Ok(&[
+                (
+                    0,
+                    SongCue {
+                        phase: Some(CuePhase {
+                            label: PhaseLabel::Intro,
+                            number: 1,
+                            offset: 5_000,
+                        }),
+                        ..timed(5_000, Some(1_000), own)
+                    },
+                ),
+                (1, in_the_drop),
+            ]),
+        },
+        CueEditCase {
+            name: "a cue that goes out of the phases belongs to none",
+            edit: place(1, 62_000, 63_000),
+            data: song,
+            after: Ok(&[(0, free), (1, looped(62_000, 1_000))]),
+        },
+        CueEditCase {
+            name: "a cue has a length",
+            edit: place(1, 12_000, 12_000),
+            data: song,
+            after: no,
+        },
+        CueEditCase {
+            name: "a place for a cue that the song does not have",
+            edit: place(2, 12_000, 13_000),
+            data: song,
+            after: no,
+        },
+        CueEditCase {
+            name: "a copy has the same distance from the start of the next phase with the label",
+            edit: SongCueEdit::Copy { cue: 1 },
+            data: song,
+            after: Ok(&[
+                (1, in_the_drop),
+                (2, in_drop(2, 1_000, looped(23_000, 2_000))),
+                (0, free),
+            ]),
+        },
+        CueEditCase {
+            name: "a cue with no phase has no next phase",
+            edit: SongCueEdit::Copy { cue: 0 },
+            data: song,
+            after: Err(Refusal::NoNextPhase),
+        },
+        CueEditCase {
+            name: "a deleted cue is gone, and the other one stays",
+            edit: SongCueEdit::Delete { cue: 0 },
+            data: song,
+            after: Ok(&[(0, in_the_drop)]),
+        },
+        CueEditCase {
+            name: "Delete of a cue that the song does not have",
+            edit: SongCueEdit::Delete { cue: 2 },
+            data: song,
+            after: no,
+        },
+        CueEditCase {
+            name: "Pin of a cue that the song does not have",
+            edit: SongCueEdit::Pin { cue: 2, on: true },
+            data: song,
+            after: no,
+        },
+    ] {
+        let edited = edit(&looks, case.data, case.edit);
+        assert_eq!(
+            edited.map(|looks| looks.song_cues(&SONG, case.data)),
+            case.after.map(<[_]>::to_vec),
+            "{}",
+            case.name
+        );
+    }
+
+    // The show of the song follows the edit.
+    let copied = edit(&looks, song, SongCueEdit::Copy { cue: 1 }).unwrap();
+    let plays = |looks: &Looks, at| heard(&looks.song_show(&SONG, Some(&data)), at);
+    assert_eq!(plays(&looks, 23_100), [""; 0]);
+    assert_eq!(plays(&copied, 23_100), ["Cues 1.1 at 100"]);
+
+    // The last Drop has no next one.
+    assert_eq!(
+        edit(&copied, song, SongCueEdit::Copy { cue: 2 }).err(),
+        Some(Refusal::NoNextPhase)
+    );
+
+    // The second Drop is 2 s shorter than the first one. A copy ends with it at the latest, and the desk
+    // refuses a copy that would start after it.
+    let placed = |start, end| edit(&looks, song, place(1, start, end)).unwrap();
+    let full = edit(&placed(10_000, 20_000), song, SongCueEdit::Copy { cue: 1 }).unwrap();
+    assert_eq!(
+        full.song_cues(&SONG, song)[1],
+        (2, in_drop(2, 0, looped(22_000, 8_000)))
+    );
+    let late = edit(&placed(19_000, 20_000), song, SongCueEdit::Copy { cue: 1 });
+    assert!(late.is_err(), "the second Drop has no place at 9 s");
+
+    // Pin holds a cue at the place where it plays, also after its border moved. With no Pin it goes
+    // with the border again, from the place where it was pinned.
+    let border = |looks: &Looks, from, to| {
+        looks
+            .with_phase_change(&SONG, &data, PhaseChange::Move { from, to })
+            .unwrap()
+    };
+    let time_of = |looks: &Looks| {
+        let cues = looks.song_cues(&SONG, Some(&data));
+        cues.iter().find(|(cue, _)| *cue == 1).unwrap().1.time
+    };
+    let pin = |looks: &Looks, on| edit(looks, song, SongCueEdit::Pin { cue: 1, on }).unwrap();
+    let held = pin(&border(&looks, 5, 6), true);
+    assert_eq!(time_of(&held), 13_000);
+    let back = border(&held, 6, 5);
+    assert_eq!(time_of(&back), 13_000, "a pinned cue keeps its time");
+    let let_go = border(&pin(&back, false), 5, 6);
+    assert_eq!(time_of(&let_go), 15_000, "a cue goes with its phase");
+
+    // The values of the programmer are a cue as the others.
+    let recorded = looks
+        .with_song_cue(&SONG, Some(&data), 16_000, own, &patch)
+        .unwrap();
+    assert_eq!(
+        recorded.song_cues(&SONG, Some(&data))[1],
+        (2, in_drop(1, 6_000, timed(16_000, Some(4_000), own)))
     );
 }

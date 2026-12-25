@@ -458,10 +458,13 @@ type StepRowCues = { play: PlayId; level: number; look: number; name: string; ac
 type Tool = "arrange" | "learn" | "move" | "options" | "page" | "remove" | "usedBy";
 
 /** The tool that is on, with the look of the selected button when it has one, or with the selected cell of the view Phases. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
-export type Mode = { tool: Tool; look?: number } | PhaseTool | TakeTool;
+export type Mode = { tool: Tool; look?: number } | PhaseTool | TakeTool | CueTool;
 
 /** Give another cue stack, a tool of the Timeline: the next press on a cue stack gives it to the cue stack `thing` of the take `take`, which is not in the show (RECORD-LIVE). */
 type TakeTool = { tool: "take"; take: number; thing: number };
+
+/** Add a cue, a tool of the Timeline: each press on a cue stack selects it, or takes it out of the selection `looks` (SONG-CUES). */
+type CueTool = { tool: "cue"; looks: number[] };
 
 /** The name of the options of each new cue stack: a view of its own, and a part of the options of a cue stack. */
 const NEW_STACKS = "Options of a new cue stack";
@@ -699,6 +702,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     else if (current.tool === "remove") void remove(look);
     else if (current.tool === "phase") void give(current, look);
     else if (current.tool === "take") void giveTake(current, look);
+    else if (current.tool === "cue") setMode({ ...current, looks: current.looks.includes(look) ? current.looks.filter((each) => each !== look) : [...current.looks, look] });
     else {
       if (current.tool === "options") forget();
       setMode({ tool: current.tool, look });
@@ -717,18 +721,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const edit: TakeEdit = { Give: { thing, look } };
     setReason(commandError(await props.engine.command({ EditTake: { take, edit } })) ?? "");
   };
-  /** While Move, Cue stack options, Remove, Used by, a cell of Phases or Give another cue stack is on, a press selects a cue stack. */
+  /** While Move, Cue stack options, Remove, Used by, a cell of Phases, Give another cue stack or Add a cue is on, a press selects a cue stack. */
   const selecting = () => own() !== undefined;
   /** The selected free cell, while no tool is on and it is on the page that shows and free: Execute shows the list "Control in this cell" for it (A 138). */
   const choosing = createMemo((): GridCell | undefined => {
     const at = chosen();
     return at !== undefined && !selecting() && at.page === shown() && !filled(at.cell) ? at.cell : undefined;
   });
-  /** A cell is selected when Move or Cue stack options has its button, or when it is the free cell of the list "Control in this cell". Used by and Remove select no cell. */
+  /** A cell is selected when Move, Cue stack options or Add a cue has its button, or when it is the free cell of the list "Control in this cell". Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
-    const look = pickedBy("move") ?? pickedBy("options");
+    const current = mode();
+    const looks = current?.tool === "cue" ? current.looks : [pickedBy("move") ?? pickedBy("options")];
+    const look = buttonOn(cell)?.look;
     const free = choosing();
-    return (look !== undefined && buttonOn(cell)?.look === look) || (free !== undefined && sameCell(free, cell));
+    return (look !== undefined && looks.includes(look)) || (free !== undefined && sameCell(free, cell));
   };
   /** Turns the tool `tool` on, or off when it is on. Move is refused while Lock is on, and then the tool that is on stays on. */
   const toggle = (tool: Tool) => {

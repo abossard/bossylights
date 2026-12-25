@@ -37,7 +37,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::watch;
-use wire::AudioHash;
+use wire::{AudioHash, OtherTake};
 
 /// A folder or a file that the engine could not read.
 #[derive(Debug)]
@@ -144,6 +144,17 @@ impl Songs {
         })
     }
 
+    /// Adds a new recording at the end of the list, with the first number that no recording of the
+    /// list has. Gives its place.
+    fn add_recording(&self) -> u32 {
+        let list = self.all();
+        let song = (1..)
+            .map(Song::recording)
+            .find(|song| list.iter().all(|each| each.hash != song.hash));
+        self.add(song.into_iter().collect());
+        u32::try_from(list.len()).unwrap_or(u32::MAX)
+    }
+
     /// Takes the VirtualDJ grids of `grids`, as [`with_grids`] says. Whether the list changed.
     fn take_grids(&self, grids: &[([u8; 32], BeatGrid)]) -> bool {
         self.list
@@ -204,8 +215,7 @@ pub(crate) async fn keep_grids(api: Arc<Api>, mut decks: watch::Receiver<Arc<Dec
 }
 
 /// Adds each MP3 file of `path` to the Song list of `api`, as [`read_path`] and
-/// [`Songs::add`] say. The files are read on the blocking pool. The list changes under an edit
-/// turn, so the last save of the show has each song that an answer told.
+/// [`Songs::add`] say. The files are read on the blocking pool.
 pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Outcome {
     let reading = Arc::clone(api);
     let read =
@@ -213,18 +223,35 @@ pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Ou
     let Ok((found, unread)) = read else {
         return Outcome::Failed;
     };
+    match changed(api, show_id, |songs| songs.add(found)).await {
+        Ok(_) => unread.map_or(Outcome::Added, Outcome::Unread),
+        Err(ended) => ended,
+    }
+}
+
+/// Adds a new recording to the Song list of `api` (SONG-CUES). Gives its place in the list.
+pub(crate) async fn add_recording(api: &Api, show_id: u32) -> Result<u32, Outcome> {
+    changed(api, show_id, Songs::add_recording).await
+}
+
+/// Does `change` to the Song list of the show `show_id`. The list changes under an edit turn, so
+/// the last save of the show has each song that an answer told.
+async fn changed<T>(
+    api: &Api,
+    show_id: u32,
+    change: impl FnOnce(&Songs) -> T,
+) -> Result<T, Outcome> {
     let turn = api.turn(Turn::Edit).await;
     if !api.running() {
-        return Outcome::Stopping;
+        return Err(Outcome::Stopping);
     }
     if turn.publisher.show_id != show_id {
-        return Outcome::Stale;
+        return Err(Outcome::Stale);
     }
-    if api.songs.add(found) {
-        let songs = api.songs.all();
-        api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
-    }
-    unread.map_or(Outcome::Added, Outcome::Unread)
+    let done = change(&api.songs);
+    let songs = api.songs.all();
+    api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
+    Ok(done)
 }
 
 /// The most bytes of a file in one answer to a range. The browser asks for the rest, so the
@@ -238,10 +265,10 @@ pub(crate) async fn file(
     Part(hash): Part<String>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(song) = with_hash(&api, &hash) else {
+    let song = with_hash(&api, &hash);
+    let Some(path) = song.and_then(|song| song.file().map(str::to_owned)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let path = song.path;
     let range = headers
         .get(RANGE)
         .map(|range| range.to_str().unwrap_or_default().to_owned());
@@ -352,6 +379,29 @@ fn files_of(path: &Path) -> io::Result<Vec<PathBuf>> {
         .collect()
 }
 
+/// `GET /song/<audio hash>/take/<number>`: a take of the song and the times in which it has its
+/// things on, as JSON (`wire::OtherTake`). Status 404 when the show has no such take of the song.
+pub(crate) async fn take(
+    State(api): State<Arc<Api>>,
+    Part((hash, number)): Part<(String, u16)>,
+) -> Response {
+    let picture = Arc::clone(&api.pictures.borrow());
+    let found = match with_hash(&api, &hash) {
+        Some(song) => tokio::task::spawn_blocking(move || {
+            let data = picture.finds.facts.phases_of(&song.hash);
+            let looks = picture.source.upgrade()?;
+            let (take, times) = looks.take_with_times(&song.hash, data, number, &picture.patch)?;
+            let (take, times) = (&*take, times.as_slice());
+            serde_json::to_string(&OtherTake { take, times }).ok()
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+    json_of(found)
+}
+
 /// The song of each MP3 file that `path` names, by file name. A file that it cannot read adds no
 /// song, and the other files go on: the first one that failed is the second part of the answer.
 /// A file that is not an MP3 file adds no song. Blocks: call it on the blocking pool.
@@ -397,13 +447,18 @@ pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a Facts) -> Vec<wire::Song<'
     const NONE: &wire::SongData = &wire::SongData::None;
     songs
         .iter()
-        .map(|song| wire::Song {
-            path: &song.path,
-            hash: AudioHash(song.hash),
-            title: &song.title,
-            length: song.length,
-            grids: &song.grids,
-            data: facts.get(&song.hash).map_or(NONE, |read| &read.data),
+        .map(|song| {
+            let read = facts.get(&song.hash);
+            wire::Song {
+                path: song.file(),
+                hash: AudioHash(song.hash),
+                title: &song.title,
+                length: song.length,
+                grids: &song.grids,
+                // the bars on which the show of the song counts, once the desk read its data
+                grid: read.map_or_else(|| song.grids.counts(), |read| read.grid),
+                data: read.map_or(NONE, |read| &read.data),
+            }
         })
         .collect()
 }

@@ -203,9 +203,9 @@ test.describe("Search all", () => {
     expect(await levels(engine), "opening a song keeps the lights").toEqual(FULL);
 
     await page.keyboard.press("Shift");
-    await page.keyboard.press("Shift+R");
+    await page.keyboard.press("Shift+Q");
     await page.keyboard.press("Shift");
-    await noBox(page, "Shift, Shift+R, Shift keeps the box closed");
+    await noBox(page, "Shift, Shift+Q, Shift keeps the box closed");
     await page.keyboard.press("Shift");
     await expect(boxOfSearch(page), "one more Shift opens the box").toBeVisible();
     await page.keyboard.press("Escape");

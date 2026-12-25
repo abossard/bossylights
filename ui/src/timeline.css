@@ -2,12 +2,14 @@
 .timeline-rows {
   /* so low that all rows show in the layout Song at 1280 x 720 */
   --lane: calc(var(--sp-2) + var(--sp-3));
+  /* whole pixels, so a row that scrolls has a sharp drawing at each place */
+  --line-of-text: round(up, 1lh, 1px);
   position: relative;
   display: grid;
   grid-template-columns: var(--col) minmax(0, 1fr);
-  grid-template-rows: auto 1lh repeat(2, minmax(var(--lane), 1fr)) minmax(max(var(--lane), var(--cue-lines) * 1lh), 1fr) var(--source-rows,) var(--take-rows,);
+  grid-template-rows: auto var(--line-of-text) repeat(2, minmax(var(--lane), 1fr)) minmax(max(var(--lane), var(--cue-lines) * var(--line-of-text)), 1fr) var(--source-rows,) var(--choice-row,) var(--take-rows,);
   gap: var(--rule) 0;
-  height: 100%;
+  height: round(down, 100%, 1px);
   padding-inline: var(--sp-2);
 }
 
@@ -215,7 +217,7 @@
 
 /* With Detail, the 5 rows of what each source says are under the others. */
 .timeline-rows:has(.timeline-source) {
-  --source-rows: repeat(3, 1lh) repeat(2, var(--target));
+  --source-rows: repeat(3, var(--line-of-text)) repeat(2, var(--target));
 }
 
 /* The rows of a take, or its list, are below all others. */
@@ -223,24 +225,31 @@
   --take-rows: repeat(var(--takes), minmax(var(--head), auto));
 }
 
+.timeline-rows:has(.timeline-takes) {
+  --choice-row: auto;
+}
+
 /* With these rows, all rows scroll in the body. So the others have their places again when these go. */
-.timeline-rows:is([data-take-rows], :has(.timeline-source)) {
+.timeline-rows:is([data-take-rows], :has(.timeline-source, .timeline-takes)) {
   --lane: var(--head);
   overflow-y: auto;
 }
 
-/* The word Take stands before its choices, so the line stays one button high. */
+/* The choices Take and Compare are over the rows of the take, each in its half of the line, so a new take moves none of them. The line of the Playhead goes behind them. */
 .timeline-takes {
-  display: flex;
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  background: var(--bg);
 }
 
+/* The word stands before its choices, so the line stays one button high. */
 .timeline-takes .k-pick-wrap {
   flex-direction: row;
   align-items: center;
-}
-
-.timeline-takes .k-pick[data-kind="segments"] {
-  flex-wrap: nowrap;
 }
 
 /* The phases of one source, each part at its time. */
@@ -332,6 +341,10 @@
   align-self: stretch;
   width: 100%;
   grid-template-rows: 1lh minmax(0, 1fr);
+}
+
+.pane[data-size="strip"] .timeline-takes {
+  display: none;
 }
 
 .pane[data-size="strip"] .timeline-foot {

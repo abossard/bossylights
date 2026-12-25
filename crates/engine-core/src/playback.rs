@@ -213,6 +213,11 @@ pub enum LookCommand {
     Phase(crate::PhaseEdit),
     /// One correction of the phases of the open song (PHASE-EDIT).
     CorrectPhase(crate::PhaseChange),
+    EditSongCues(crate::SongCueEdit),
+    /// The values of the programmer as a cue of the open song at `at` ms.
+    RecordSongCue {
+        at: u32,
+    },
     EditTake {
         take: u16,
         edit: crate::TakeEdit,

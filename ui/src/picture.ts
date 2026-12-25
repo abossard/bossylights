@@ -485,7 +485,7 @@ const isSessionLog = (log: unknown): boolean =>
 
 /** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack or its note, its phase and Pin. */
 const isSongCues = (shows: unknown): boolean =>
-  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.look === null || number16(cue.look)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
+  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.look === null || number16(cue.look)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
 
 /** The corrected phases of a song take the place of the phases of its data. */
 const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));

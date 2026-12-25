@@ -6,12 +6,12 @@ use engine_core::{BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SongLevel,
 use looks::{Did, Take, TakeTime, Thing};
 use serde::Serialize;
 
-/// One song of the Song list: an audio file that the desk knows.
+/// One song of the Song list: an audio file that the desk knows, or a recording (SONG-CUES).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Song<'a> {
-    /// The path of the audio file on the engine.
-    pub path: &'a str,
+    /// The path of the audio file on the engine. `null` for a recording: it has no file.
+    pub path: Option<&'a str>,
     /// The audio hash of the file: two files with the same audio are one song.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub hash: AudioHash,
@@ -23,6 +23,10 @@ pub struct Song<'a> {
     /// source that has none is `null`, and a song has no grid until a source stores one.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grids: &'a BeatGrids,
+    /// The grid on which the bars of the song count, in its show and on each screen. `null` while no
+    /// source gives one.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grid: Option<BeatGrid>,
     /// The data that another program made for the song (SONG-DATA).
     #[cfg_attr(feature = "ts", ts(inline))]
     pub data: &'a SongData,
@@ -130,6 +134,8 @@ pub struct SongCues {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueTime {
+    /// The number of the cue in the list of the song: the edits of the cues name it.
+    pub cue: u16,
     /// The time in ms from the start of the song at which the cue plays.
     pub time: u32,
     /// How long it plays, in ms: `null` for a cue of an old file.
@@ -305,6 +311,15 @@ pub struct RecordLive<'a> {
     /// than in the last message.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub tail: Vec<Recorded>,
+}
+
+/// A take that the open song does not play, for Compare on the Timeline (SONG-CUES): the answer of
+/// `GET /song/<audio hash>/take/<number>`.
+#[derive(Serialize)]
+pub struct OtherTake<'a> {
+    pub take: &'a Take,
+    /// The times in which it has each of its things on when the song plays it.
+    pub times: &'a [TakeTime],
 }
 
 /// A take of a song by its number.

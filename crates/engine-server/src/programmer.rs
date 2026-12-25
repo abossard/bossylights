@@ -128,7 +128,10 @@ impl Programmer {
     /// values, so the selection ends. A selected group has its name and its fixtures of now, and
     /// when it is gone they stay selected. A fixture that is gone leaves the selection.
     pub fn follow(&self, command: &Command, was: &Patch, patch: &Patch) -> Self {
-        if matches!(command, Command::Record | Command::RecordCue { .. }) {
+        if matches!(
+            command,
+            Command::Record | Command::RecordCue { .. } | Command::RecordSongCue { .. }
+        ) {
             return self.with(self.attribute, Selection::default(), self.channel, patch);
         }
         let before = &self.selection;

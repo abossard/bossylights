@@ -10,6 +10,11 @@ type Did = Recorded["did"];
 export type Take = NonNullable<RecordLive["take"]>;
 /** The times in which a take has each of its things on. A thing is its place in the take. */
 type Times = NonNullable<RecordLive["times"]>;
+/** A take that the song does not play, as the engine answers it for Compare. */
+export interface OtherTake {
+  take: Take;
+  times: Times;
+}
 /** An edit of a take. An action has its place in the take, and a point its place in its line, both counted from 0. */
 export type TakeEdit = Extract<Command, { EditTake: unknown }>["EditTake"]["edit"];
 
@@ -41,6 +46,8 @@ export interface Lane {
   actions: Shown[];
   runs: Run[];
   holds: Hold[];
+  /** The same thing in the take of Compare. */
+  trace?: Lane;
 }
 
 /** One or more actions at one place of a row, in px. */
@@ -206,6 +213,13 @@ export function lanesOf(actions: Shown[], times: Times, groupOf: (look: number |
   }
   const orderOf = ({ thing, actions }: Lane) => (thing === "All" ? Infinity : Math.min(...actions.map(({ order }) => order)));
   return lanes.sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1));
+}
+
+/** `lanes` with the rows `others` of another take as traces. A thing that only the other take has gets a row with only its trace, below the rows of `lanes`. */
+export function tracedLanes(lanes: Lane[], others: Lane[]): Lane[] {
+  const traced = lanes.map((lane) => ({ ...lane, trace: others.find(({ thing }) => same(thing, lane.thing)) }));
+  const only = others.filter(({ thing }) => !lanes.some((lane) => same(lane.thing, thing)));
+  return [...traced, ...only.map((trace) => ({ thing: trace.thing, actions: [], runs: [], holds: [], trace }))];
 }
 
 /** The least width of a mark, and the one of a Go or Back and of a palette, in px. Actions that are closer than this share 1 mark. */

@@ -14,8 +14,8 @@ mod reader;
 mod waveform;
 
 pub use project::{
-    Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, project,
-    time_of,
+    Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, bars_to,
+    project, time_of,
 };
 pub use reader::{Changed, Found, Reader};
 pub use waveform::{BarStems, Waveform};

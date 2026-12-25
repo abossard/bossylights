@@ -8,6 +8,7 @@ import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
+import type { OtherTake } from "./take";
 import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
@@ -54,6 +55,8 @@ export interface Engine {
   addFolder: (path: string) => Promise<Reply | undefined>;
   /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
   openSong: (song: number) => Promise<Reply | undefined>;
+  /** New recording: a song with no file goes into the Song list and opens (SONG-CUES). */
+  newRecording: () => Promise<Reply | undefined>;
   /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
   playSong: () => Promise<Reply | undefined>;
   /** Pause: the Playhead of the open song holds. */
@@ -70,6 +73,8 @@ export interface Engine {
   waveform: (hash: string) => Promise<Waveform | undefined>;
   /** What each source says about the song with this audio hash. `undefined` when the desk has no data of it. */
   detail: (hash: string) => Promise<SongDetail | undefined>;
+  /** The take with this number of the song with this audio hash, for Compare. `undefined` when the song has no such take. */
+  take: (hash: string, number: number) => Promise<OtherTake | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -105,7 +110,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   /** The address of the file of the song with this audio hash. */
   const sound = (hash: string) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined);
   /** The JSON of `part` of a song, or `undefined` when the engine has none. */
-  const ofSong = async <T>(hash: string, part: "waveform" | "detail") => {
+  const ofSong = async <T>(hash: string, part: "waveform" | "detail" | `take/${number}`) => {
     const at = sound(hash);
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
@@ -289,6 +294,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answered({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
+    newRecording: () => answered({ NewRecording: { show_id } }),
     playSong: () => answered("PlaySong"),
     pauseSong: () => answered("PauseSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
@@ -297,6 +303,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     sound,
     waveform: (hash) => ofSong<Waveform>(hash, "waveform"),
     detail: (hash) => ofSong<SongDetail>(hash, "detail"),
+    take: (hash, number) => ofSong<OtherTake>(hash, `take/${number}`),
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),

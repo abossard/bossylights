@@ -28,6 +28,7 @@
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids` and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on. While PERFORM is on, the show of the song starts at once |
+//! | `{"NewRecording": {}}` | `"Accepted"`: the Song list has a new song at its end, and it is the open song, as `OpenSong` says. It is a recording: a song with no file. Its `path` is `null`, its title is "Recording" and the first free number from 1, and it has no data and no beat grid. Its length is the end of the longest pass that Record live put into it |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
@@ -85,8 +86,8 @@ pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
-    Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData, SongDetail,
-    SongEvent, SongParts, SongPhases, SongSource, SongStack, SongStrip, Waveform,
+    OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData,
+    SongDetail, SongEvent, SongParts, SongPhases, SongSource, SongStack, SongStrip, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
@@ -104,7 +105,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 81;
+pub const API_VERSION: u16 = 82;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -242,6 +243,12 @@ pub enum Request {
     /// start (SONG-OPEN).
     OpenSong {
         song: u32,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Puts a new recording at the end of the Song list, a song with no file, and opens it
+    /// (SONG-CUES).
+    NewRecording {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },

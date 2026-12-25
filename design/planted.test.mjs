@@ -32,6 +32,9 @@ const PLANTED = [
   ["limit", "ui/src/Swing.tsx", `const field = <Field kind="number" label="Swing" least={-50} most={50} />;`],
   ["blackout", "crates/engine-server/src/pedal.rs", `fn tap(latched: bool) -> Command { Command::SetBlackoutLatch { on: latched } }`],
   ["lock", "ui/src/Move.tsx", `const move = () => { if (locked()) return setReason("Lock is on."); send({ MoveButton: { look, page, cell } }); };`],
+  ["song-grid", "crates/engine-server/src/bars.rs", `fn grid(song: &Song) -> Option<BeatGrid> { song.grids.analysis.or(song.grids.tag) }`],
+  ["song-grid", "crates/engine-server/src/bars.rs", `fn grid(song: &Song) -> Option<BeatGrid> { song.grids.virtualdj.or_else(|| song.grids.tag) }`],
+  ["cue-place", "ui/src/CueCopy.tsx", `const copyAt = (cue: Cue, next: Phase) => next.start + cue.phase.offset;`],
   ["refusal-words", "ui/src/Words.tsx", `const words = (reason: Refusal) => { if (reason === "NoFreeFx") return "Too many FX."; };`],
 ];
 const RIGHT = [

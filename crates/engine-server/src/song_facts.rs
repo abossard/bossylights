@@ -16,7 +16,7 @@ use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel};
 use looks::{CorrectedPhase, Looks, PhaseMap};
 use measure::{Summary, Times};
-use song_data::{Found, Grid, Label, Reader, Song, Source, time_of};
+use song_data::{Found, Grid, Label, Reader, Song, Source, bars_to, time_of};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,7 +35,9 @@ pub(crate) type Facts = HashMap<[u8; 32], SongRead>;
 pub(crate) struct SongRead {
     /// As the picture shows it.
     pub(crate) data: SongData,
-    /// The phases for the show of the song: `None` when `data` gives none.
+    /// The grid on which the bars of the song count: `None` when it has none.
+    pub(crate) grid: Option<BeatGrid>,
+    /// The bars of `grid` and the phases of `data`, for the show of the song: `None` with no grid.
     phases: Option<PhaseMap>,
     /// What each source says: `None` when `data` is not read.
     detail: Option<SongDetail>,
@@ -57,7 +59,7 @@ impl SongFacts {
         Arc::ptr_eq(&self.songs, &other.songs)
     }
 
-    /// The phases of the song with the audio hash `song`: `None` when its data gives none.
+    /// The bars and the phases of the song with the audio hash `song`: `None` when it has no grid.
     pub(crate) fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
         self.songs.get(song)?.phases.as_ref()
     }
@@ -194,17 +196,22 @@ pub(crate) fn watch(
 }
 
 fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongRead {
-    let virtualdj = song.grids.virtualdj.map(|grid| Grid {
+    let in_seconds = |grid: BeatGrid| Grid {
         period: grid.period_ms / 1000.0,
         first_downbeat: grid.bar_1_ms / 1000.0,
+    };
+    let length = f64::from(song.length) / 1000.0;
+    // A recording has no file, so no program has data of it.
+    let found = song.file().map_or(Found::None, |file| {
+        let virtualdj = song.grids.virtualdj.map(in_seconds);
+        reader.song(
+            file.as_ref(),
+            song.hash,
+            length,
+            virtualdj,
+            &hash_of(hashes),
+        )
     });
-    let found = reader.song(
-        song.path.as_ref(),
-        song.hash,
-        f64::from(song.length) / 1000.0,
-        virtualdj,
-        &hash_of(hashes),
-    );
     let data = match found {
         Found::None => SongData::None,
         Found::NewForm => SongData::NewForm,
@@ -212,30 +219,31 @@ fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongRead
         Found::Read(read) => {
             let parts = parts(&read, song.length);
             return SongRead {
-                phases: phase_map(&parts, &read, song.length),
+                grid: Some(parts.grid),
+                phases: phase_map((read.grid, read.bars), &parts.phases, song.length),
                 detail: Some(detail(&read, song.length)),
                 data: SongData::Read(parts),
             };
         }
     };
+    let grid = song.grids.counts();
     SongRead {
         data,
-        phases: None,
+        grid,
+        phases: grid
+            .map(in_seconds)
+            .and_then(|grid| phase_map((grid, bars_to(grid, length)), &[], song.length)),
         detail: None,
     }
 }
 
-/// The phases that `parts` gives the song `read` of `length` ms for its show (SONG-SHOW), with
-/// the bars and the beat of the grid on which they count: `None` when it has no phase. A phase
-/// plays with each confidence.
-fn phase_map(parts: &SongParts, read: &Song, length: u32) -> Option<PhaseMap> {
-    if parts.phases.is_empty() {
-        return None;
-    }
+/// What the show of a song of `length` ms needs (SONG-SHOW): its `bars` on `grid`, the beat, and
+/// `phases`, which count on them. A phase plays with each confidence.
+fn phase_map((grid, bars): (Grid, u32), phases: &[Phase], length: u32) -> Option<PhaseMap> {
     let at = |ms: u32| Duration::from_millis(u64::from(ms));
-    let inner = (1..read.bars).map(|bar| bar_start(read.grid, bar, length));
+    let inner = (1..bars).map(|bar| bar_start(grid, bar, length));
     Some(PhaseMap {
-        phases: (parts.phases.iter())
+        phases: (phases.iter())
             .map(|phase| (phase.label, at(phase.start)..at(phase.end)))
             .collect(),
         bars: [0]
@@ -244,7 +252,7 @@ fn phase_map(parts: &SongParts, read: &Song, length: u32) -> Option<PhaseMap> {
             .chain([length])
             .map(at)
             .collect(),
-        beat: Duration::try_from_secs_f64(parts.grid.period_ms / 1000.0).ok()?,
+        beat: Duration::try_from_secs_f64(ms(grid.period) / 1000.0).ok()?,
     })
 }
 
@@ -260,7 +268,7 @@ pub(crate) fn waveform(
     song: &show_file::Song,
 ) -> Option<Waveform> {
     let read = Reader::new(support).waveform(
-        song.path.as_ref(),
+        song.file()?.as_ref(),
         song.hash,
         f64::from(song.length) / 1000.0,
         &hash_of(hashes),
