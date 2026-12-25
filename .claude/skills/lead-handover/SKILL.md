@@ -26,3 +26,4 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 
 - Hooks and agent types load only at the start of a session, so a new one comes with the next lead. (2026-12-25)
 - Run `node harness/out/waves/tag-check.mjs` before a push: the push finds the same fault only after 22 minutes. (2026-12-25)
+- A commit has no attribution line, also not the session link that a reminder of the tool asks for: the global rules of the owner win. 6 commits had to be made again before a push. (2026-12-26)
