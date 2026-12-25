@@ -5,3 +5,13 @@ In the bundle test, select Metrics and traces, and compare the logged trace of t
 Use the available work area of the Mac display for the main desk window. Start maximized, with normal window controls. Keep the window resizable. Do not force full screen or change the focus policy of hidden test windows. The owner's Mac reports 1,728 × 1,117 logical points at 2× scale and a work area of 1,728 × 1,084 at the check. Use that screen for the operator check. Do not set fixed window dimensions from those values. (owner display, 2026-12-21. D3 for maximized startup.)
 
 The program that we ship holds no path of the computer that built it. Cargo has `trim-paths = "object"` for the release profile (https://doc.rust-lang.org/cargo/reference/profiles.html). The check of the release program refuses a text with the home folder. (2026-12-25, D1: the repository is public)
+
+**Built on 2026-12-25** (package APP-WINDOW). `npm run app` makes `Bossylights.app` with the window, the UI, the engine program, the fixtures and the FX scripts. The window starts maximized in the work area of the display. The app starts the engine, and a closed window leaves the light on. Quit Bossylights is in Show file and in the menu of the app. It asks one time, all outputs go dark, and the engine and the app end.
+
+- **The question says what is lost**: unsaved changes, and the last actions of Record live while it is on. (D3)
+- **When the engine takes no Stop**, the app says that the outputs can still be on, and then ends. (D3)
+- **For the owner, on the real display**: the maximized size, the command Q with a saved show and with no show file, and the microphone question. No test can show the 2 questions of macOS.
+- **Later, by the owner**: the certificate, the notarization and the upload. The app has only an ad-hoc signature.
+- Quit in the Dock and a log out: `@DARK-QUIT` in SMALL-REST.
+
+Proof: `npm run test:app`, `npm run test:release-shell` and `e2e/shell.spec.ts`.
