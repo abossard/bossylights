@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, on, Show, type Acce
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading as Clock, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow } from "./PlaybackControls";
 import { giveStack, type PhaseTool } from "./Phases";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { createLiveReply } from "./fixture-controls";
@@ -11,8 +11,7 @@ import { fxFaultText, fxLoadLine, loadPart, type ExecuteControl, type ExecutePag
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
-import { Button, Confirm, Fader, Field, FxPreview, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Off, type OwnColour } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
 const NEW_PAGE: ExecutePage = [8, 8];
@@ -145,7 +144,7 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
     const settle = level.expect(percent);
     void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={props.name} learn={learnText({ Level: { Stack: { look: props.look } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={props.name} learn={learnText({ Level: { Stack: { look: props.look } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} onChange={change} />;
 }
 
 /** An FX of a cue, as "PutFx" takes it. */
@@ -234,23 +233,23 @@ function createScripts(engine: Engine) {
 }
 
 /** A list of the values of `of`, by their names. It shows the name of the value `now`. */
-function Choice<T>(props: { label: string; of: Record<string, T>; now: T; off: Off | undefined; onPick: (value: T) => void }) {
+function Choice<T>(props: { label: string; of: Record<string, T>; now: T; onPick: (value: T) => void }) {
   const picked = () => Object.keys(props.of).find((name) => props.of[name] === props.now) ?? "";
   const pick = (name: string) => {
     const value = props.of[name];
     if (value !== undefined) props.onPick(value);
   };
-  return <Picker kind="list" label={props.label} options={named(Object.keys(props.of))} picked={picked()} {...offWith(props.off)} onPick={pick} />;
+  return <Picker kind="list" label={props.label} options={named(Object.keys(props.of))} picked={picked()} onPick={pick} />;
 }
 
 /** The control of one setting of a script itself, by the kind that the script gives it. It shows `value`. */
-function ScriptSettingControl(props: { setting: ScriptSetting; value: string; off: Off | undefined; onValue: (value: string) => void }) {
+function ScriptSettingControl(props: { setting: ScriptSetting; value: string; onValue: (value: string) => void }) {
   const { display, kind } = props.setting;
   const field = (more: { kind: "text" | "number"; least?: number; most?: number; decimals?: boolean }) => (
-    <Field {...more} label={display} value={props.value} saves="enter or leave" {...offWith(props.off)} onText={props.onValue} />
+    <Field {...more} label={display} value={props.value} saves="enter or leave" onText={props.onValue} />
   );
   if (kind === "Text") return field({ kind: "text" });
-  if ("List" in kind) return <Picker kind="list" label={display} options={named(kind.List)} picked={props.value} {...offWith(props.off)} onPick={props.onValue} />;
+  if ("List" in kind) return <Picker kind="list" label={display} options={named(kind.List)} picked={props.value} onPick={props.onValue} />;
   if ("Range" in kind) return field({ kind: "number", least: kind.Range.min, most: kind.Range.max });
   const limits = kind.Float.limits;
   return field({ kind: "number", decimals: true, ...(limits && { least: limits[0], most: limits[1] }) });
@@ -260,7 +259,7 @@ function ScriptSettingControl(props: { setting: ScriptSetting; value: string; of
  * The settings of an FX with a script, below its preview: its colours, what changes its picture, its white, and behind the button Settings the settings of the script itself.
  * A list that does nothing now does not show. White shows for each group: a list that came or went when the FX starts would move the controls below it.
  */
-function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefined; off: Off | undefined; change: (part: Partial<FxScript>) => void }) {
+function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefined; change: (part: Partial<FxScript>) => void }) {
   const [open, setOpen] = createSignal(false);
   const mirror = () => Number(props.held.mirror.horizontal) + 2 * Number(props.held.mirror.vertical);
   const changeColour = (at: number, colour: OwnColour) =>
@@ -274,37 +273,37 @@ function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefi
       <Row>
         <For each={NEW_SCRIPT.colours.slice(0, props.folder?.colours ?? 0)}>
           {(fresh, at) => (
-            <Picker kind="list" label={`Colour ${at() + 1}`} options={named(Object.keys(SCRIPT_COLOURS))} picked={scriptColourName(props.held.colours[at()] ?? fresh)} {...offWith(props.off)}
+            <Picker kind="list" label={`Colour ${at() + 1}`} options={named(Object.keys(SCRIPT_COLOURS))} picked={scriptColourName(props.held.colours[at()] ?? fresh)}
               onPick={(name) => { const colour = SCRIPT_COLOURS[name]; if (colour) changeColour(at(), colour); }} />
           )}
         </For>
       </Row>
       <Row>
-        <Choice label="Turn" of={TURNS} now={props.held.turn} off={props.off} onPick={(turn) => props.change({ turn })} />
-        <Choice label="Mirror" of={MIRRORS} now={mirror()} off={props.off} onPick={(to) => props.change({ mirror: { ...props.held.mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
+        <Choice label="Turn" of={TURNS} now={props.held.turn} onPick={(turn) => props.change({ turn })} />
+        <Choice label="Mirror" of={MIRRORS} now={mirror()} onPick={(to) => props.change({ mirror: { ...props.held.mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
         <Show when={mirror() > 0}>
-          <Choice label="Blend" of={BLENDS} now={props.held.mirror.blend} off={props.off} onPick={(blend) => props.change({ mirror: { ...props.held.mirror, blend } })} />
+          <Choice label="Blend" of={BLENDS} now={props.held.mirror.blend} onPick={(blend) => props.change({ mirror: { ...props.held.mirror, blend } })} />
         </Show>
       </Row>
       <Row>
-        <Choice label="On the beat" of={CHANGES_ON_BEAT} now={props.held.on_beat?.effect ?? null} off={props.off} onPick={(effect) => (effect === null ? props.change({ on_beat: null }) : changeOnBeat({ effect }))} />
+        <Choice label="On the beat" of={CHANGES_ON_BEAT} now={props.held.on_beat?.effect ?? null} onPick={(effect) => (effect === null ? props.change({ on_beat: null }) : changeOnBeat({ effect }))} />
         <Show when={props.held.on_beat}>
           {(onBeat) => (
             <>
-              <Choice label="Beat parts" of={BEAT_PARTS} now={onBeat().selection} off={props.off} onPick={(selection) => changeOnBeat({ selection })} />
-              <Choice label="Along" of={ALONG} now={onBeat().along} off={props.off} onPick={(along) => changeOnBeat({ along })} />
+              <Choice label="Beat parts" of={BEAT_PARTS} now={onBeat().selection} onPick={(selection) => changeOnBeat({ selection })} />
+              <Choice label="Along" of={ALONG} now={onBeat().along} onPick={(along) => changeOnBeat({ along })} />
             </>
           )}
         </Show>
       </Row>
-      <Choice label="White" of={WHITES} now={props.held.white} off={props.off} onPick={(white) => props.change({ white })} />
+      <Choice label="White" of={WHITES} now={props.held.white} onPick={(white) => props.change({ white })} />
       <Show when={props.folder?.properties.length}>
         <Button kind="toggle" local label="Settings" state={open() ? "on" : "off"} onPress={() => setOpen(!open())} />
         <Show when={open()}>
           <Stack label="Settings" opens>
             <For each={props.folder?.properties}>
               {(setting) => (
-                <ScriptSettingControl setting={setting} value={props.held.settings[setting.name] ?? setting.value} off={props.off}
+                <ScriptSettingControl setting={setting} value={props.held.settings[setting.name] ?? setting.value}
                   onValue={(value) => props.change({ settings: { ...props.held.settings, [setting.name]: value } })} />
               )}
             </For>
@@ -319,7 +318,7 @@ function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefi
  * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour, of its movement or of its script, its size and Remove.
  * Each change puts the full FX, from the FX that was sent last. One drag of a fader is one change for Undo.
  */
-function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: FxAt; scripts: Scripts | undefined; firstScripts: () => Promise<Scripts>; opens: boolean; fx: Fx; off: Off | undefined; put: (fx: Fx, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
+function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: FxAt; scripts: Scripts | undefined; firstScripts: () => Promise<Scripts>; opens: boolean; fx: Fx; put: (fx: Fx, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
   const item = inputTarget<Fx>(props);
   const shown = () => item.read(props.fx);
   let step = props.engine.newStep();
@@ -367,15 +366,15 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
   return (
     <Stack group title={`FX ${props.at.at}`} opens={props.opens}>
       <Note>{shown().group}</Note>
-      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES), SCRIPT])} picked={shapeName()} {...offWith(props.off)} onPick={pickShape} />
+      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES), SCRIPT])} picked={shapeName()} onPick={pickShape} />
       <Show when={colour()}>
-        {(held) => <Picker kind="list" label="Colour" options={named(Object.keys(COLOURS))} picked={fxColourName(held())} {...offWith(props.off)} onPick={pickColour} />}
+        {(held) => <Picker kind="list" label="Colour" options={named(Object.keys(COLOURS))} picked={fxColourName(held())} onPick={pickColour} />}
       </Show>
       <Show when={move()}>
         {(held) => (
           <Row>
             <For each={MOVE_FIELDS}>
-              {([field, label, most]) => <Field kind="number" label={label} least={0} most={most} value={String(held()[field])} saves="enter or leave" {...offWith(props.off)} onText={(text) => changeMove({ [field]: Number(text) })} />}
+              {([field, label, most]) => <Field kind="number" label={label} least={0} most={most} value={String(held()[field])} saves="enter or leave" onText={(text) => changeMove({ [field]: Number(text) })} />}
             </For>
           </Row>
         )}
@@ -383,21 +382,21 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
       <Show when={script()}>
         {(held) => (
           <>
-            <Picker kind="list" label={SCRIPT} options={named([...(props.scripts?.keys() ?? [])])} picked={scriptName()} {...offWith(props.off)} onPick={(name) => pickScript(props.scripts?.get(name)?.file)} />
+            <Picker kind="list" label={SCRIPT} options={named([...(props.scripts?.keys() ?? [])])} picked={scriptName()} onPick={(name) => pickScript(props.scripts?.get(name)?.file)} />
             <Note>A script starts again with its cue and after a jump in the song.</Note>
             <FxPreview picture={drawn()} empty="Start the cue stack to see the FX." fault={faultText()} load={loadLine()} />
-            <ScriptSettings held={held()} folder={inFolder()?.[1]} off={props.off} change={changeScript} />
+            <ScriptSettings held={held()} folder={inFolder()?.[1]} change={changeScript} />
           </>
         )}
       </Show>
       {/* A drag or a held key ends here: the next one is another change for Undo. */}
       <div onPointerUp={nextStep} onPointerCancel={nextStep} onKeyUp={nextStep} onWheel={nextStep}>
         <Row>
-          <Show when={!colour()}><Fader label="Speed" most={200} value={shown().speed} {...offWith(props.off)} onChange={(speed) => change({ speed }, step)} /></Show>
-          <Fader label="Size" most={100} value={shown().size} {...offWith(props.off)} onChange={(size) => change({ size }, step)} />
+          <Show when={!colour()}><Fader label="Speed" most={200} value={shown().speed} onChange={(speed) => change({ speed }, step)} /></Show>
+          <Fader label="Size" most={100} value={shown().size} onChange={(size) => change({ size }, step)} />
         </Row>
       </div>
-      <Confirm colour="danger" label={`Remove FX ${props.at.at}`} again={`Press again to remove FX ${props.at.at}`} off={props.off} onAsk={props.onAsk} onPress={props.remove} />
+      <Confirm colour="danger" label={`Remove FX ${props.at.at}`} again={`Press again to remove FX ${props.at.at}`} onAsk={props.onAsk} onPress={props.remove} />
     </Stack>
   );
 }
@@ -413,7 +412,7 @@ function GroupMasterFader(props: { engine: Engine; session: Accessor<symbol | un
     const settle = level.expect(percent);
     void props.send([{ SetGroupMaster: { group: props.group, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={masterName(props.group)} learn={learnText({ Level: { GroupMaster: { group: props.group } } })} most={100} value={level.read(masterPercent(reported()))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={masterName(props.group)} learn={learnText({ Level: { GroupMaster: { group: props.group } } })} most={100} value={level.read(masterPercent(reported()))} onChange={change} />;
 }
 
 /** A cue of a cue stack with Cue timing, by its number from 1, with its note. */
@@ -452,6 +451,11 @@ function CueLine(props: { active: Cue; next: Cue | undefined }) {
   );
 }
 
+/** A tool in the line at the top of Execute. While it is on, it stays in the part of the line that shows, so a second press can turn it off. */
+function LineTool(props: { label: string; sub?: string; colour?: Colour; on: boolean; onPress: () => void }) {
+  return <Button ref={(button) => createEffect(() => props.on && keepInStrip(button))} kind="toggle" {...props} state={props.on ? "on" : "off"} />;
+}
+
 /** A row of Go and Back of a play (A 147): its play, its level, 0 for the row of the cue stack of the play, the cue stack that it steps and its name, its active cue and its next cue. */
 type StepRowCues = { play: PlayId; level: number; look: number; name: string; active: Cue; next: Cue | undefined };
 
@@ -476,8 +480,9 @@ const otherFields = (before: Texts, now: Texts) => (Object.keys({ ...before, ...
 /**
  * Execute: pages of a grid, 8 columns and 8 rows at first, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
- * The tools and the pages are in one line at the top. The tools are first and keep their width, so a second press at the same place turns a tool off, also when the region at the right edge opens and Execute gets narrower.
- * The columns and the rows of the page share the rest of the view, so a cell grows with the display. When a row has less than 58 px, the grid scrolls. A refusal lies over the last row and takes no press (A 243).
+ * The tools and the pages are in one line at the top. The tools are first, so a second press at the same place turns a tool off, also when the region at the right edge opens and Execute gets narrower. In a narrow region the tools scroll to the side.
+ * The columns and the rows of the page share the rest of the view, so a cell grows with the display. When a row has less than 58 px, the view scrolls. A refusal lies over the last row and takes no press (A 243).
+ * A place where press places share one cell has the mark `data-compact`: Go and Back with their name, the palettes of a group, and the speeds.
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
  * The button is pressed while its cue stack runs, and filled. While the cue stack waits for its beat or its bar, the button is not filled and its edge blinks on the beat. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
  * The setting "Held press" of the button applies to a Flash press and to a long Hybrid press: At once or Fade times (A 42).
@@ -548,7 +553,6 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const [tempoShows, setTempoShows] = createSignal(false);
   /** What the operator typed in the fields of the options, until the desk has it or refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Texts>({});
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const pages = createMemo(() => props.engine.picture()?.pages.length ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
   const shown = () => Math.min(page(), pages());
@@ -896,7 +900,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  const DefaultFadeOut = () => <Field kind="text" label="Default Fade out" value={textOf("defaultFadeOut")} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />;
+  const DefaultFadeOut = () => <Field kind="text" label="Default Fade out" value={textOf("defaultFadeOut")} saves="enter or leave" refuse={secondsFault} onText={(text) => void setDefaultFadeOut(text)} />;
   const clock = () => props.engine.picture()?.state.clock;
   /** The Load line of the Link (A 186): the Count, the Median, the 95th percentile and the Worst of its latency, while the Tempo source is VirtualDJ. `undefined` before the first message of VirtualDJ, and with another Tempo source. */
   const link = () => {
@@ -920,7 +924,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const setStartOnAudio = (on: boolean) => void send([{ SetStartOnAudio: { on } }]);
   /** The Tap of the controls of the tempo and the Tap in a cell: a press on each beat sets the tempo, and both send the same tap (A 131, A 140). A tap has no effect while the source is not Number, and the button says so (BEAT-MARKS). */
   const Tap = () => (
-    <Button label="Tap" says="Tap" learn={learnText("TapTempo")} sub={(clock()?.selected ?? "Number") === "Number" ? undefined : NUMBER_ONLY} holds={[NUMBER_ONLY]} {...offWith(off())} onPress={() => void send(["TapTempo"])} />
+    <Button label="Tap" says="Tap" learn={learnText("TapTempo")} sub={(clock()?.selected ?? "Number") === "Number" ? undefined : NUMBER_ONLY} holds={[NUMBER_ONLY]} onPress={() => void send(["TapTempo"])} />
   );
   /** The current beat of the bar on the beat clock of the engine, from 0 to 3 (BEAT-MARKS). */
   const beatOfBar = createMemo(() => {
@@ -1093,40 +1097,40 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(layoutError(reply) ?? "");
   };
   return (
-    <section aria-label="Execute" class="execute">
-      <div class="execute-line">
-        <div class="execute-tools">
-          <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
-          <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
-          <Button kind="toggle" label="Page options" state={active("page") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("page")} />
-          <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
-          <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
-          <Button kind="toggle" label="Tempo" sub={tempo()} state={tempoShows() ? "on" : "off"} {...offWith(off())} onPress={() => setTempoShows(!tempoShows())} />
+    <>
+      <View canvas name="Execute" refused={active("page") ? undefined : reason()} tools={
+        <div class="execute-line">
+          <Row kind="line">
+            <LineTool label="Move" on={active("move")} onPress={() => toggle("move")} />
+            <LineTool label="Cue stack options" on={active("options")} onPress={() => toggle("options")} />
+            <LineTool label="Page options" on={active("page")} onPress={() => toggle("page")} />
+            <LineTool colour="danger" label="Remove" on={active("remove")} onPress={() => toggle("remove")} />
+            <LineTool label="Used by" on={active("usedBy")} onPress={() => toggle("usedBy")} />
+            <LineTool label="Tempo" sub={tempo()} on={tempoShows()} onPress={() => setTempoShows(!tempoShows())} />
+          </Row>
+          <Picker
+            kind="tabs"
+            label="Page"
+            options={tabs()}
+            picked={pageName()}
+            after={{ label: "Add page", onPress: () => void addPage() }}
+            onPick={(name) => {
+              setChosen(undefined);
+              setPage(tabNames().indexOf(name) + 1);
+            }}
+          />
         </div>
-        <Picker
-          kind="tabs"
-          label="Page"
-          options={tabs()}
-          picked={pageName()}
-          {...offWith(off())}
-          after={{ label: "Add page", onPress: () => void addPage() }}
-          onPick={(name) => {
-            setChosen(undefined);
-            setPage(tabNames().indexOf(name) + 1);
-          }}
-        />
-      </div>
-      <div class="execute-stage">
+      }>
         <div class="execute-grid" role="grid" style={{ "--columns": size()[0] }}>
           <For each={cells()}>
             {(row) => (
               <div class="execute-row" role="row">
                 <For each={row}>
                   {(cell) => (
-                    <div class="execute-cell" role="gridcell" data-compact aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
+                    <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
                       <Show when={stackOn(cell)}>
                         {(stack) => (
-                          <div class="execute-button" style={spanOf(buttonOn(cell))}>
+                          <div class="execute-button" data-compact={stepsCues(stack().look) ? "" : undefined} style={spanOf(buttonOn(cell))}>
                             <Show
                               when={buttonOn(cell)?.playback === "Fader"}
                               fallback={
@@ -1137,7 +1141,6 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   own={colourOf(stack().look)?.colour}
                                   state={runs(stack().look).length > 0 ? "on" : "off"}
                                   blink={blinkOf(plays(stack().look), clock()?.beat ?? 0)}
-                                  {...offWith(off())}
                                   held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
                                   onPress={() => {}}
                                 />
@@ -1148,8 +1151,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Show when={stepsCues(stack().look)}>
                               <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().look))}>
                                 <div class="execute-steps">
-                                  <Button filled label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
-                                  <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
+                                  <Button filled label="Go" onPress={() => go(stack().look)} />
+                                  <Button label="Back" onPress={() => back(stack().look)} />
                                 </div>
                                 <Show when={rowsOf(stack().look)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
                               </div>
@@ -1158,8 +1161,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   <div class="execute-level" role="group" aria-label={row().name}>
                                     <CueLine active={row().active} next={row().next} />
                                     <div class="execute-steps">
-                                      <Button filled label="Go" {...offWith(off())} onPress={() => goRow(row())} />
-                                      <Button label="Back" {...offWith(off())} onPress={() => backRow(row())} />
+                                      <Button filled label="Go" onPress={() => goRow(row())} />
+                                      <Button label="Back" onPress={() => backRow(row())} />
                                     </div>
                                   </div>
                                 )}
@@ -1189,17 +1192,17 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                           const held = createMemo(() => padHeld(pad().group));
                           return (
                             <div class="execute-button execute-pad" style={spanOf(undefined)} inert={active("remove")}>
-                              <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} {...offWith(off())} onChange={(across, up) => setPad(pad().group, across, up)} />
+                              <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} onChange={(across, up) => setPad(pad().group, across, up)} />
                             </div>
                           );
                         }}
                       </Show>
                       <Show when={palettesOn(cell)}>
                         {(palettes) => (
-                          <div class="execute-button execute-palettes" style={spanOf(undefined)} inert={active("remove")}>
+                          <div class="execute-button execute-palettes" data-compact style={spanOf(undefined)} inert={active("remove")}>
                             <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
                               <For each={props.engine.picture()?.palettes ?? []}>
-                                {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => applyPalette(palettes().group, palette.name)} />}
+                                {(palette) => <Button label={palette.name} onPress={() => applyPalette(palettes().group, palette.name)} />}
                               </For>
                             </div>
                           </div>
@@ -1207,12 +1210,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       </Show>
                       <Show when={speedOn(cell)}>
                         {(speed) => (
-                          <div class="execute-button execute-speed" style={spanOf(undefined)} inert={active("remove")}>
+                          <div class="execute-button execute-speed" data-compact style={spanOf(undefined)} inert={active("remove")}>
                             <div role="group" aria-label={speedName(speed().look)}>
                               <span class="execute-speed-name">{nameOf(speed().look)}</span>
                               <div class="execute-speeds">
                                 <For each={SPEEDS}>
-                                  {(each) => <Button kind="toggle" size="small" label={each} state={speedOf(speed().look) === each ? "on" : "off"} {...offWith(off())} onPress={() => void setSpeed(speed().look, each)} />}
+                                  {(each) => <Button kind="toggle" label={each} state={speedOf(speed().look) === each ? "on" : "off"} onPress={() => void setSpeed(speed().look, each)} />}
                                 </For>
                               </div>
                             </div>
@@ -1226,11 +1229,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             )}
           </For>
         </div>
-        <div class="execute-over">
-          <Show when={!active("page") && reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-          <Unread engine={props.engine} place="Execute" />
-        </div>
-      </div>
+      </View>
       <Show when={props.optionsIn()}>
         {(mount) => (
           <Portal mount={mount()}>
@@ -1250,19 +1249,19 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Show when={tempoShows()}>
                     <View name="Tempo">
                       <Stack group label="Tempo">
-                        <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
+                        <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" onText={setTempo} />
                         <Row>
                           <Tap />
                           <BeatMarks />
                         </Row>
                         <Row>
-                          <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
+                          <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} onPick={setTempoSource} />
                           <Note shows={clock()?.no_beat === true}>No beat</Note>
                         </Row>
-                        <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
-                        <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
-                        <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
-                        <Picker kind="list" label="Audio input" options={named(inputs())} picked={chosenInput() ?? NO_INPUT} {...offWith(off())} onPick={setAudioInput} />
+                        <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} onPick={setBpmRange} />
+                        <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" onText={setBeatOffset} />
+                        <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
+                        <Picker kind="list" label="Audio input" options={named(inputs())} picked={chosenInput() ?? NO_INPUT} onPick={setAudioInput} />
                         <Note shows={inputFault() !== undefined}>{inputFault() ?? INPUT_TEXTS.Lost}</Note>
                         <Show when={link()}>
                           {(report) => (
@@ -1281,17 +1280,17 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <View name="Control in this cell">
                     <Row label="Control in this cell">
                       <For each={(props.engine.picture()?.group_masters ?? []).map((master) => master.group)}>
-                        {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
+                        {(group) => <Button label={masterName(group)} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
                       </For>
-                      <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
+                      <Button label="Tap tempo" onPress={() => void putControl(cell(), "TapTempo")} />
                       <For each={props.engine.picture()?.groups ?? []}>
-                        {(group) => <Button label={`XY pad of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
+                        {(group) => <Button label={`XY pad of ${group.name}`} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
                       </For>
                       <For each={props.engine.picture()?.groups ?? []}>
-                        {(group) => <Button label={`Colour palettes of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
+                        {(group) => <Button label={`Colour palettes of ${group.name}`} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
                       </For>
                       <For each={stacks().map((stack) => stack.look)}>
-                        {(look) => <Button label={speedName(look)} {...offWith(off())} onPress={() => void putControl(cell(), { Speed: { look } })} />}
+                        {(look) => <Button label={speedName(look)} onPress={() => void putControl(cell(), { Speed: { look } })} />}
                       </For>
                     </Row>
                   </View>
@@ -1301,10 +1300,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             {/* The options of a tool are the last view of the region, so a refusal in them moves no other view. */}
             <Show when={active("page")}>
               <View name={`Options of ${pageName()}`} refused={reason()}>
-                <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[2] ?? ""} saves="enter or leave" {...offWith(off())} onText={(text) => void setPageName(text)} />
+                <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[2] ?? ""} saves="enter or leave" onText={(text) => void setPageName(text)} />
                 <Steps of={pageName()} columns={size()[0]} rows={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
                 {/* A page with nothing on it goes at the first press. */}
-                <Confirm colour="danger" label="Remove page" again={goesWithPage() === undefined ? undefined : `Press again to remove ${pageName()}`} says={goesWithPage()} off={off() ?? (pages() === 1 ? LAST_PAGE : undefined)} onAsk={() => setReason("")} onPress={() => void removePage()} />
+                <Confirm colour="danger" label="Remove page" again={goesWithPage() === undefined ? undefined : `Press again to remove ${pageName()}`} says={goesWithPage()} off={pages() === 1 ? LAST_PAGE : undefined} onAsk={() => setReason("")} onPress={() => void removePage()} />
               </View>
             </Show>
             <Show when={active("options")}>
@@ -1312,20 +1311,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 {(stack) => (
                   <View
                     name={`Options of ${stack().name}`}
-                    foot={<Button filled colour="manual" label={`Record Cue ${stack().cues.length + 1}`} {...offWith(off())} onPress={() => void recordCue(stack().look)} />}
+                    foot={<Button filled colour="manual" label={`Record Cue ${stack().cues.length + 1}`} onPress={() => void recordCue(stack().look)} />}
                   >
-                    <Field kind="text" label="Name" value={textOf("name")} saves="enter or leave" {...offWith(off())} onText={(text) => void setName(stack().look, text)} />
-                    <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
-                    <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
-                    <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
-                    <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} {...offWith(off())} onPick={(name) => void setStart(stack().look, name)} />
-                    <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
-                    <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} {...offWith(off())} onPick={(name) => void setColour(stack().look, name)} />
+                    <Field kind="text" label="Name" value={textOf("name")} saves="enter or leave" onText={(text) => void setName(stack().look, text)} />
+                    <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} onPick={(name) => void setPriority(stack().look, name)} />
+                    <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} onPick={(name) => void setPress(stack().look, name)} />
+                    <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} onPick={(name) => void setHeld(stack().look, name)} />
+                    <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} onPick={(name) => void setStart(stack().look, name)} />
+                    <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} onPick={(name) => void setPlayback(stack().look, name)} />
+                    <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} onPick={(name) => void setColour(stack().look, name)} />
                     <Row>
-                      <Field kind="text" label="Columns" value={textOf("columns")} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
-                      <Field kind="text" label="Rows" value={textOf("rows")} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
+                      <Field kind="text" label="Columns" value={textOf("columns")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().look, { columns: text })} />
+                      <Field kind="text" label="Rows" value={textOf("rows")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().look, { rows: text })} />
                     </Row>
-                    <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} {...offWith(off())} onPick={(name) => void setTimeUnit(stack().look, name)} />
+                    <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} onPick={(name) => void setTimeUnit(stack().look, name)} />
                     <Index each={stack().cues}>
                       {(cue, at) => {
                         const number = at + 1;
@@ -1335,28 +1334,28 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Show when={nameOf(cue().refers_to)}>{(name) => <Note>{name()}</Note>}</Show>
                             <For each={cue().groups ?? []}>{(entry) => <Note>{entry.group}</Note>}</For>
                             <Row>
-                              <Field kind="text" label="Fade in" value={textOf(`fadeIn ${number}`)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
-                              <Field kind="text" label="Hold" value={textOf(`hold ${number}`)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                              <Field kind="text" label="Fade in" value={textOf(`fadeIn ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setFadeIn(stack().look, number, text)} />
+                              <Field kind="text" label="Hold" value={textOf(`hold ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setHold(stack().look, number, text)} />
                             </Row>
-                            <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
+                            <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" onText={(text) => void setNote(stack().look, number, text)} />
                             <Row>
                               <Show when={cue().refers_to === undefined}>
                                 <Button kind="toggle" label="FX" sub={FX_COUNTS[cue().fx?.length ?? 0] ?? ""} holds={FX_COUNTS} state={fxCue() === number ? "on" : "off"} onPress={() => setPickedCue(fxCue() === number ? undefined : number)} />
                               </Show>
-                              <Show when={at > 0}><Button label="Earlier" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
-                              <Show when={number < stack().cues.length}><Button label="Later" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
-                              <Confirm colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined)} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
+                              <Show when={at > 0}><Button label="Earlier" onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
+                              <Show when={number < stack().cues.length}><Button label="Later" onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
+                              <Confirm colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={stack().cues.length === 1 ? LAST_CUE : undefined} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
                             </Row>
                           </Stack>
                         );
                       }}
                     </Index>
-                    <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
-                    <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
-                    <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
-                    <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} {...offWith(off())} onPick={(name) => void setSpeed(stack().look, name)} />
-                    <Field kind="text" label="Fade out" value={textOf("fadeOut")} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
-                    <Field kind="text" label="Solo group" value={textOf("soloGroup")} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
+                    <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" onPick={(name) => void referTo(stack().look, name)} />
+                    <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} onPick={(name) => void setTiming(stack().look, name)} />
+                    <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} onPick={(name) => void setOrder(stack().look, name)} />
+                    <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} onPick={(name) => void setSpeed(stack().look, name)} />
+                    <Field kind="text" label="Fade out" value={textOf("fadeOut")} saves="enter or leave" refuse={secondsFault} onText={(text) => void setFadeOut(stack().look, text)} />
+                    <Field kind="text" label="Solo group" value={textOf("soloGroup")} saves="enter or leave" onText={(text) => void setSoloGroup(stack().look, text)} />
                     <Stack title={NEW_STACKS}>
                       <DefaultFadeOut />
                     </Stack>
@@ -1374,13 +1373,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         return (
                           <Stack title={`FX of Cue ${number}`} opens>
                             <Picker kind="list" label="Add FX" options={named((props.engine.picture()?.groups ?? []).map((group) => group.name))} picked=""
-                              {...offWith(off() ?? (fx().length < MOST_FX ? undefined : `A cue has at most ${MOST_FX} FX.`))}
+                              {...offWith(fx().length < MOST_FX ? undefined : `A cue has at most ${MOST_FX} FX.`)}
                               onPick={add} />
                             {/* The controls of a script need the list of the scripts: they all come with it, so none of them moves. */}
                             <Show when={scripts.all() !== undefined || !fx().some(({ kind }) => "Script" in kind)}>
                               <Index each={fx()}>
                                 {(each, place) => (
-                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place + 1 === added} fx={each()} off={off()}
+                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place + 1 === added} fx={each()}
                                     put={(next, step) => changeFx({ PutFx: { look: stack().look, cue: number, at: place + 1, fx: next } }, step)}
                                     onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place + 1 } })} />
                                 )}
@@ -1397,6 +1396,6 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
           </Portal>
         )}
       </Show>
-    </section>
+    </>
   );
 }

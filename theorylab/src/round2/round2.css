@@ -143,7 +143,7 @@
 .r2-layouts { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .desk .r2-layouts .v-switch-btn { flex: none; height: 52px; padding: 0 10px; font-size: clamp(15px, 1.3vw, 19px); }
 .r2-status { gap: 10px; font-size: 13px; overflow: hidden; }
-.r2-status .k-btn[data-size="small"], .desk .r2-status .k-btn { min-height: 30px; }
+.desk .r2-status .k-btn { min-height: 30px; }
 .r2-store { display: inline-flex; gap: 4px; }
 .r2-store input { width: 130px; height: 30px; padding: 0 8px; background: var(--s1); color: var(--paper); border: 2px solid var(--edge); font: inherit; user-select: text; -webkit-user-select: text; }
 .r2-midi-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mute); font-weight: 600; }

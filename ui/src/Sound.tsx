@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { Note } from "./kit/index";
 
 /** From this distance to the Playhead, in s, the sound goes there in one step. */
 const FAR = 0.25;
@@ -55,7 +56,7 @@ export function Sound(props: { address: string | undefined; playhead: number; pl
     <>
       <audio ref={(element) => (audio = element)} src={address()} preload="auto" onLoadedMetadata={follow} onSeeked={follow} onEmptied={() => setFailed(false)} onError={() => setFailed(true)} />
       <Show when={props.plays && failed()}>
-        <p class="refusal" role="alert">The desk cannot play the file of the song, so you hear no sound.</p>
+        <Note colour="danger" role="alert">The desk cannot play the file of the song, so you hear no sound.</Note>
       </Show>
     </>
   );

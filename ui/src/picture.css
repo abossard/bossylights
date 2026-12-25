@@ -1,0 +1,47 @@
+.frame {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: center;
+}
+
+.frame-universe {
+  display: flex;
+  align-items: start;
+  gap: var(--sp-2);
+}
+
+.frame-name {
+  width: 2.5em;
+  font-size: var(--text-sm);
+  color: var(--mute);
+  text-align: end;
+}
+
+/* 512 channels in 16 rows of 32 channels. The first row has channels 1 to 32. A cell has a widest size, and it gets narrower in a narrow region, so the grid stays in it (A 100). */
+.frame-grid {
+  --size: calc(2.5 * var(--sp-1));
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, var(--size)));
+  gap: var(--hair);
+}
+
+.frame-cell {
+  height: var(--size);
+  background: color-mix(in oklab, var(--paper) calc(var(--v) * 100%), #2b2824);
+}
+
+/* No output sends this channel: diagonal lines over its value. */
+.frame-cell[data-sent="false"] {
+  background-image: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px var(--sp-1));
+}
+
+.frame.is-gone .frame-grid {
+  opacity: 0.45;
+}
+
+.frame-lit {
+  max-width: 40rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}

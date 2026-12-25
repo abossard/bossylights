@@ -1,10 +1,9 @@
-import { createEffect, createUniqueId, For, Index, onCleanup, onMount, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
 import type { Mode } from "./Execute";
-import { Button, Note, offWith, Stack, type Off } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
-import { isTyping, Unread } from "./PlaybackControls";
+import { Button, Note, offWith, Row, Stack, View } from "./kit/index";
+import { commandError, isTyping } from "./PlaybackControls";
 import { openSongOf, type PhaseStacks, type Song, type SongStack } from "./picture";
 import type { Placed } from "./time-scale";
 
@@ -170,15 +169,16 @@ function cellText(cell: Cell): string {
 
 /**
  * Phases: the cue stacks and the hit of each phase label, in the show file and in This song (SONG-SHOW). A press on a cell selects it, and it is a tool of Execute: then a press on a cue stack gives the cue stack to the cell.
- * A press on the cell again, or Escape, ends this. A layout with no view Phases ends it too, because nothing there shows the cell. Shift+O sets This song for one phase only, and O for each phase with the label.
+ * The foot has its place always and is one line of buttons high, so a press on a cell moves nothing. A press on the cell again, or Escape, ends this. A layout with no view Phases ends it too, because nothing there shows the cell. Shift+O sets This song for one phase only, and O for each phase with the label.
  */
 export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefined>; shows: Accessor<boolean> }) {
   const [mode, setMode] = props.mode;
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
+  /** Why the engine did not take the last press on a button of the foot. */
+  const [reason, setReason] = createSignal("");
   const noSong = createUniqueId();
   const open = () => openSongOf(props.engine.picture());
   /** This song is off while no song is open. */
-  const cellOff = (cell: Cell): Off | undefined => off() ?? ("Song" in cell && open() === undefined ? { by: noSong } : undefined);
+  const cellOff = (cell: Cell) => ("Song" in cell && open() === undefined ? { by: noSong } : undefined);
   const selected = (): PhaseTool | undefined => {
     const current = mode();
     return current?.tool === "phase" ? current : undefined;
@@ -186,6 +186,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
   createEffect(() => {
     if (selected() && !props.shows()) setMode(undefined);
   });
+  createEffect(on(selected, () => setReason(""), { defer: true }));
   const stacks = (): PhaseStacks => props.engine.picture()?.phase_stacks ?? { show: [], song: [] };
   const phases = () => phasesIn(open()?.data);
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
@@ -239,82 +240,91 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
     };
     const noHit = () => record()?.hit?.length === 0;
     const instead = () => record()?.instead === true;
-    const send = (command: Command) => void props.engine.command(command);
+    const send = async (command: Command) => setReason(commandError(await props.engine.command(command)) ?? "");
     return (
-      <div class="phase-tools">
-        <span role="status">{cellText(tools.tool.cell)}. Press a cue stack in Execute.</span>
+      <>
         <Show when={song() !== undefined && song()?.of !== "Whole"}>
-          <Button kind="toggle" size="small" label="This phase only" state={numberOf(song()!.of) === undefined ? "off" : "on"} {...offWith(off())} onPress={() => only(numberOf(song()!.of) === undefined)} />
+          <Button kind="toggle" label="This phase only" state={numberOf(song()!.of) === undefined ? "off" : "on"} onPress={() => only(numberOf(song()!.of) === undefined)} />
         </Show>
         <Show when={song()?.hit === false}>
-          <Button kind="toggle" size="small" label={INSTEAD} state={instead() ? "on" : "off"} {...offWith(off())} onPress={() => send({ SetInstead: { of: song()!.of, on: !instead() } })} />
+          <Button kind="toggle" label={INSTEAD} state={instead() ? "on" : "off"} onPress={() => void send({ SetInstead: { of: song()!.of, on: !instead() } })} />
         </Show>
         <Show when={song()?.hit === true}>
-          <Button kind="toggle" size="small" label={NO_HIT} state={noHit() ? "on" : "off"} {...offWith(off())} onPress={() => send({ SetNoHit: { of: song()!.of, on: !noHit() } })} />
+          <Button kind="toggle" label={NO_HIT} state={noHit() ? "on" : "off"} onPress={() => void send({ SetNoHit: { of: song()!.of, on: !noHit() } })} />
         </Show>
         <For each={listOf(stacks(), tools.tool.cell)}>
-          {(look) => <Button size="small" label={`Remove ${nameOf(look)}`} {...offWith(off())} onPress={() => send({ RemovePhaseStack: { cell: tools.tool.cell, look } })} />}
+          {(look) => <Button label={`Remove ${nameOf(look)}`} onPress={() => void send({ RemovePhaseStack: { cell: tools.tool.cell, look } })} />}
         </For>
-      </div>
+      </>
     );
   };
 
   return (
-    <section aria-label="Phases" class="phases">
-      <Unread engine={props.engine} place="Phases" />
-      <div class="phase-table">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Phase</th>
-              <th scope="col">Show file</th>
-              <th scope="col">This song</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Whole song</th>
-              <td />
-              <td>
-                <CellButton name="This song, Whole song" text={thisSong(undefined, false)} cell={{ Song: { of: "Whole", hit: false } }} />
-              </td>
-            </tr>
-            <For each={LABELS}>
-              {(label) => (
-                <>
-                  <tr>
-                    <th scope="row">
-                      {label}
-                      <Index each={phasesWith(phases(), label)}>
-                        {(_, at) => <Button size="small" label={`${label} ${at + 1}`} {...offWith(off())} onPress={() => select({ Song: { of: { Each: { label } }, hit: false } }, at + 1)} />}
-                      </Index>
-                    </th>
-                    <td>
-                      <CellButton name={`Show file, ${label}`} text={names(listOf(stacks(), { Show: { label, hit: false } }))} cell={{ Show: { label, hit: false } }} />
-                    </td>
-                    <td>
-                      <CellButton name={`This song, ${label}`} text={thisSong(label, false)} cell={{ Song: { of: { Each: { label } }, hit: false } }} />
-                    </td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Hit</th>
-                    <td>
-                      <CellButton name={`Show file, Hit of ${label}`} text={names(listOf(stacks(), { Show: { label, hit: true } }))} cell={{ Show: { label, hit: true } }} />
-                    </td>
-                    <td>
-                      <CellButton name={`This song, Hit of ${label}`} text={thisSong(label, true)} cell={{ Song: { of: { Each: { label } }, hit: true } }} />
-                    </td>
-                  </tr>
-                </>
-              )}
-            </For>
-          </tbody>
-        </table>
-      </div>
-      <Show when={open() === undefined}>
-        <small id={noSong} class="label">{NO_SONG}</small>
-      </Show>
-      <Show when={selected()}>{(tool) => <Tools tool={tool()} />}</Show>
-    </section>
+    <View
+      name="Phases"
+      canvas
+      refused={reason()}
+      foot={
+        <Stack>
+          <Show when={open() === undefined}>
+            <Note id={noSong}>{NO_SONG}</Note>
+          </Show>
+          <Show when={selected()} fallback={<Note>Press a cell to give it a cue stack.</Note>}>
+            {(tool) => <Note role="status">{`${cellText(tool().cell)}. Press a cue stack in Execute.`}</Note>}
+          </Show>
+          <Row kind="line">
+            <Show when={selected()}>{(tool) => <Tools tool={tool()} />}</Show>
+          </Row>
+        </Stack>
+      }
+    >
+      <table class="phase-table">
+        <thead>
+          <tr>
+            <th scope="col">Phase</th>
+            <th scope="col">Show file</th>
+            <th scope="col">This song</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Whole song</th>
+            <td />
+            <td>
+              <CellButton name="This song, Whole song" text={thisSong(undefined, false)} cell={{ Song: { of: "Whole", hit: false } }} />
+            </td>
+          </tr>
+          <For each={LABELS}>
+            {(label) => (
+              <>
+                <tr>
+                  <th scope="row">
+                    {label}
+                    <Index each={phasesWith(phases(), label)}>
+                      {(_, at) => <Button label={`${label} ${at + 1}`} onPress={() => select({ Song: { of: { Each: { label } }, hit: false } }, at + 1)} />}
+                    </Index>
+                  </th>
+                  <td>
+                    <CellButton name={`Show file, ${label}`} text={names(listOf(stacks(), { Show: { label, hit: false } }))} cell={{ Show: { label, hit: false } }} />
+                  </td>
+                  <td>
+                    <CellButton name={`This song, ${label}`} text={thisSong(label, false)} cell={{ Song: { of: { Each: { label } }, hit: false } }} />
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Hit</th>
+                  <td>
+                    <CellButton name={`Show file, Hit of ${label}`} text={names(listOf(stacks(), { Show: { label, hit: true } }))} cell={{ Show: { label, hit: true } }} />
+                  </td>
+                  <td>
+                    <CellButton name={`This song, Hit of ${label}`} text={thisSong(label, true)} cell={{ Song: { of: { Each: { label } }, hit: true } }} />
+                  </td>
+                </tr>
+              </>
+            )}
+          </For>
+        </tbody>
+      </table>
+    </View>
   );
 }

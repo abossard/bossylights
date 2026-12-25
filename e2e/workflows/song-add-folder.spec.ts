@@ -2373,6 +2373,7 @@ test.describe("the song data", () => {
       await backTo.click();
       await expect(fact("Confidence 88 %")).toBeVisible();
       await toolsSay([backTo], "after Back to analysis");
+      await expect(fact("No correction of Bossylights"), "the Timeline says with no scroll why Back to analysis is off").toBeInViewport({ ratio: 1 });
 
       // B gives the border of the data back after a drag.
       await drop.click();
@@ -2394,7 +2395,7 @@ test.describe("the song data", () => {
       /** The place in ms where the new Drop starts, at bar 8, and the place 1 bar before it. */
       const [added, barBefore] = [15_000, 13_000];
       await jumpGives(added / 1000, REST, "in the Outro");
-      await expect(timeline.getByText(/^New phase at bar 8\b/)).toBeVisible();
+      await expect(timeline.getByText(/^New phase at bar 8\b/), "the Timeline says with no scroll what a label does").toBeInViewport({ ratio: 1 });
       for (const tool of [accept, playBefore, backTo, deletePhase]) await expect(tool, "a button that needs a phase says so").toHaveAccessibleDescription(/\bPress a phase first\b/);
       await page.keyboard.press("3");
       await outputIs(dimmed(DROP_CUE_1, 102), "after the key 3 with no selected phase: a Drop starts at the Playhead, with its hit");
@@ -2482,9 +2483,9 @@ test.describe("the song data", () => {
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
-      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
+      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY @UI-EXECUTE The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
         test.slow();
-        const { device, purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+        const { device, songs, purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
         const phases = page.getByRole("region", { name: "Phases", exact: true });
         const cell = (name: string) => phases.getByRole("button", { name, exact: true });
         const stack = (look: number) => stackButtonOf(page, look);
@@ -2506,6 +2507,7 @@ test.describe("the song data", () => {
 
         await openHeld(purple);
         for (const view of ["Song list", "Phases", "Running", "Execute"]) await expect(page.getByRole("region", { name: view, exact: true })).toBeVisible();
+        for (const view of ["Phases", "Timeline"]) await expect(page.locator(`[data-view="${view}"] > .k-view[data-canvas]`), `${view} is a canvas in the frame of each view`).toHaveCount(1);
         await checkLayout(page);
         for (const name of ["Show file, Drop", "Show file, Hit of Drop", "This song, Drop", "This song, Hit of Drop", "This song, Whole song"]) await expect(cell(name)).toHaveText("No cue stack");
 
@@ -2515,6 +2517,13 @@ test.describe("the song data", () => {
         await pressed("Show file, Drop", true);
         await give(1, "Show file, Drop", "Cue stack 1");
         await outputIs(DROP_CUE_1, "in the first Drop, after Cue stack 1 went to the show file");
+        // A press on the time in the Timeline gives the light of the phase at that time.
+        const time = rowOf(page, "Time and Bar");
+        const { width } = await boxOf(time);
+        for (const [seconds, lit, where] of [[1.5, REST, "in the Intro"], [5, DROP_CUE_1, "in the first Drop"]] as const) {
+          await time.click({ position: { x: (width * seconds * 1000) / songs[purple].length, y: 6 } });
+          await outputIs(lit, `after a press on the time ${where}`);
+        }
         await jumpGives(1, REST, "in the Intro, where Cue stack 1 does not run from Execute");
         await jumpGives(4, DROP_CUE_1, "in the first Drop again");
         // A later press adds a cue stack, or takes it out. The cell again ends the tool.
@@ -3601,6 +3610,7 @@ test.describe("the song data", () => {
         await expect(other).not.toHaveAttribute("aria-current", "true");
         await expect(hint).toHaveCount(0);
         for (const text of ["0:03.00", ...facts]) await expect(timeline.getByText(text), "the Timeline shows the selected item in its 3 rows").toBeInViewport({ ratio: 1 });
+        await expect(timeline.getByText(/^(New phase at bar|No correction of Bossylights)/), "the Timeline says with no scroll what a label does or why a button is off, also with the Load").toBeInViewport({ ratio: 1 });
         await afterEngine(() => playheadAt(engine), { message: "a press on a block leaves the Playhead" }).toBe(BETWEEN_1_AND_2);
         expect(await litAt(engine), "a press on a block changes no DMX value").toEqual(CUE_1.lit);
       }

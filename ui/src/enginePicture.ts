@@ -17,20 +17,37 @@ const COLUMN: Record<Part["kind"], number> = { engine: 0, window: 0, controller:
 /** The kinds of parts in their order, from the inputs to the lights. */
 export const KINDS = Object.keys(COLUMN);
 
-/** The height of the column names, and the room of one part. */
+/** The height of the column names, the room of one part, and the height of its button. */
 const TOP = 22;
 const ROW = 50;
-/** The height of the picture in the view: 9 parts in a column, as many as the garage rig has lights. A longer column scrolls, so what is below the picture never moves. */
-export const HEIGHT = TOP + 9 * ROW + 8;
+export const NODE = 46;
+/** The room under the last row. */
+const END = 8;
 
-type Column = { name: string; x: number; w: number; /** Where its first row begins. */ top: number };
-export type Layout = { places: Map<string, Box>; columns: Column[]; height: number };
+/** The size of the place that the picture has, in px. */
+export type Room = { width: number; height: number };
+type Column = {
+  name: string;
+  x: number;
+  w: number;
+  /** Where its first row begins. */
+  top: number;
+  /** How many parts it had when it came, and the row of each part, from 0. */
+  first: number;
+  rows: Map<string, number>;
+};
+/** `height` is what all rows need, and `within` is the height of the place. */
+export type Layout = { places: Map<string, Box>; columns: Column[]; height: number; within: number };
+
+/** How many rows a column needs for the parts at `rows`. */
+const rowsOf = (rows: Map<string, number>): number => Math.max(...rows.values()) + 1;
 
 /**
- * Where each part stands in a picture of `width`, and the columns that have a part. A view with fewer columns gives its room to the others.
- * The parts of a new column are in its middle. After that, a part keeps its place from the layout `before` while it shows, and a new part gets the first free row.
+ * Where each part stands in a place of `width` and `height`, and the columns that have a part. A view with fewer columns gives its room to the others.
+ * The parts of a new column are in the middle of the place, so they show with no scroll. After that, a part keeps its row from the layout `before` while it shows, and a new part gets the first free row.
+ * A column moves only when the height of the place changes: it begins where its first parts are in the middle, or higher when its last part needs that. How high the place was before says nothing about it.
  */
-export function layoutOf(parts: readonly Part[], width: number, before?: Layout): Layout {
+export function layoutOf(parts: readonly Part[], { width, height }: Room, before?: Layout): Layout {
   const used = [...new Set(parts.map(({ kind }) => COLUMN[kind]))].sort((a, b) => a - b);
   const room = (width - 24) / Math.max(used.length, 1);
   const w = Math.max(0, Math.min(used.length < 4 ? 240 : 178, room - (width < 900 ? 14 : 26)));
@@ -38,19 +55,23 @@ export function layoutOf(parts: readonly Part[], width: number, before?: Layout)
   const columns = used.map((each, at): Column => {
     const list = parts.filter(({ kind }) => COLUMN[kind] === each).map(idOf);
     const name = COLUMNS[each];
-    const top = before?.columns.find((column) => column.name === name)?.top ?? TOP + Math.max(0, (HEIGHT - TOP - 8 - list.length * ROW) / 2);
-    const kept = new Map(list.flatMap((id) => (before?.places.has(id) ? [[id, before.places.get(id)!.y]] : [])));
-    const taken = new Set(kept.values());
-    let free = top + ROW / 2;
+    const was = before?.columns.find((column) => column.name === name);
+    const rows = new Map(list.flatMap((id) => (was?.rows.has(id) ? [[id, was.rows.get(id)!]] : [])));
+    const taken = new Set(rows.values());
+    let free = 0;
     for (const id of list) {
-      while (!kept.has(id) && taken.has(free)) free += ROW;
-      const y = kept.get(id) ?? free;
-      taken.add(y);
-      places.set(id, { x: 12 + at * room + (room - w) / 2, y, w });
+      if (rows.has(id)) continue;
+      while (taken.has(free)) free += 1;
+      taken.add(free);
+      rows.set(id, free);
     }
-    return { name, x: 12 + at * room, w: room, top };
+    const first = was?.first ?? list.length;
+    const spare = height - TOP - END;
+    const top = was && before?.within === height ? was.top : TOP + Math.max(0, Math.min((spare - first * ROW) / 2, spare - rowsOf(rows) * ROW));
+    for (const [id, row] of rows) places.set(id, { x: 12 + at * room + (room - w) / 2, y: top + (row + 0.5) * ROW, w });
+    return { name, x: 12 + at * room, w: room, top, first, rows };
   });
-  return { places, columns, height: Math.max(HEIGHT, ...[...places.values()].map(({ y }) => y + ROW / 2 + 8)) };
+  return { places, columns, height: Math.max(0, ...columns.map(({ top, rows }) => top + rowsOf(rows) * ROW + END)), within: height };
 }
 
 /** The line from the right side of `from` to the left side of `to`. */

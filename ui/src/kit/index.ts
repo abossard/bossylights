@@ -14,10 +14,10 @@
 // | Handle    | the edge of a thing: only dragged         | edge, corner                            |
 // | Preview   | see it before it plays. Never pressed     | matrix                                  |
 //
-// View, Row, Stack, List, ListRow, Found, Cells, Cell, Reading, Facts, Form and Note are the parts that a view is built from (Layout.tsx, layout.css): only they place things. `DeskContext` gives them, and each control in them, what they ask the desk.
+// View, Row, Stack, List, ListRow, Found, Cells, Cell, Reading, Meter, Facts, Form and Note are the parts that a view is built from (Layout.tsx, layout.css): only they place things. `DeskContext` gives them, and each control in them, what they ask the desk.
 // Confirm is a Button that does its work at the second press.
 //
-// ViewHead, Cover, LayoutButton, SelectionButton, PaletteButton, LivePicture, LivePictures and FxPreview are parts of the desk and not controls, so they are not in the table: the name of a view at the top of its pane, the cover of Arrange on a view,
+// Cover, LayoutButton, SelectionButton, PaletteButton, LivePicture, LivePictures and FxPreview are parts of the desk and not controls, so they are not in the table: the cover of Arrange on a view,
 // the button of one layout in the bar, of one group or fixture and of one palette (each a Button with props), the light of one fixture and of a rig as it is now, and the picture that an FX draws now.
 import "./kit.css";
 import "./layout.css";
@@ -33,7 +33,7 @@ export { Field, type FieldProps } from "./Field.tsx";
 export { FxPreview } from "./FxPreview.tsx";
 export { Handle } from "./Handle.tsx";
 export { Item, type ItemKind, type ItemProps } from "./Item.tsx";
-export { Cell, Cells, Facts, Form, Found, List, ListRow, Note, Reading, Row, Stack, View } from "./Layout.tsx";
+export { Cell, Cells, Facts, Form, Found, List, ListRow, Meter, Note, Reading, Row, Stack, View } from "./Layout.tsx";
 export { LayoutButton } from "./LayoutButton.tsx";
 export { LivePicture, LivePictures } from "./LivePicture.tsx";
 export { PaletteButton } from "./PaletteButton.tsx";
@@ -41,7 +41,6 @@ export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.
 export { Preview, type PreviewProps } from "./Preview.tsx";
 export { SelectionButton } from "./SelectionButton.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
-export { ViewHead } from "./ViewHead.tsx";
 export { XY, type XYKind } from "./XY.tsx";
 export { keepInStrip } from "./strip.ts";
 export { COLOURS, offWith, ownLook, saidOnce, type Colour, type Off, type OwnColour, type Pressable, type Signal, type Standing } from "./common.ts";

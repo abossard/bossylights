@@ -53,12 +53,9 @@ body { background: #0f0e0c; color: var(--paper); font-family: var(--font-ui); fo
 .v-list li { display: flex; align-items: center; gap: 8px; min-height: var(--target); padding: 2px 4px; border-bottom: 1px solid var(--line); }
 .v-list .v-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-swatch { flex: none; width: 10px; align-self: stretch; }
-.desk .k-btn[data-size="small"] { min-height: var(--target); }
 .desk .k-fader-track { height: var(--fader-h); }
 .desk .k-fader { min-width: 0; }
 .desk[data-density="dense"] .k-fader-label { font-size: 11px; font-stretch: var(--tight); white-space: nowrap; }
-.desk[data-density="dense"] .k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 24px; padding: 0 8px; }
-.desk[data-density="sparse"] .k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 40px; padding: 0 14px; font-size: var(--text-md); }
 
 /* ---- status strip */
 .v-status { display: flex; align-items: center; gap: 18px; height: 100%; font-size: 12px; font-weight: 600; white-space: nowrap; }

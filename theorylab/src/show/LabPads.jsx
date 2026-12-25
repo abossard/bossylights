@@ -15,7 +15,6 @@ export function LabPads(props) {
       <div class="lab-pads-modes">
         <Picker
           kind="segments"
-          size="small"
           label="Pad mode"
           options={named(Object.keys(MODES))}
           picked={nameOf(MODES, mode())}
@@ -23,7 +22,6 @@ export function LabPads(props) {
         />
         <Picker
           kind="segments"
-          size="small"
           label="Pad launch"
           options={named(Object.keys(LAUNCHES))}
           picked={nameOf(LAUNCHES, launch())}

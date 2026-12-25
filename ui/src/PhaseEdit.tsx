@@ -1,8 +1,7 @@
 import { type Accessor, createMemo, createUniqueId, Index, onCleanup, onMount, Show, type JSX, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
-import { Button, Handle, type Off } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Button, Handle, offWith, Row, Stack } from "./kit/index";
 import { LABELS, type Phase, phaseKey, phaseNumber } from "./Phases";
 import { commandError, inputTarget, isTyping } from "./PlaybackControls";
 import { barAt, type Bars, barsIn, type Scale, xOf } from "./time-scale";
@@ -107,6 +106,8 @@ interface ToolProps {
   end: () => void;
   /** Shows why the engine refused the last press. An empty text ends it. */
   say: (reason: string) => void;
+  /** What the Timeline says about the selected item. It has one place before the buttons, so another item moves no button. */
+  facts: JSX.Element;
   /** The buttons of the Timeline that share the line, after those of the phases. */
   children: JSX.Element;
 }
@@ -122,7 +123,7 @@ interface Tool {
 
 /**
  * The tool line of the Timeline (PHASE-EDIT): the 5 labels, Accept, Play from 1 bar before, Back to analysis and Delete phase, each with its key. A label goes to the selected phase,
- * and with none to the bar at the Playhead. Escape ends the selection. A button that is off keeps its size: the line after the buttons says why.
+ * and with none to the bar at the Playhead. Escape ends the selection. A button that is off keeps its size: the text before the buttons says why. In a narrow view the line scrolls to the side.
  */
 export function PhaseTools(props: ToolProps) {
   const hint = createUniqueId();
@@ -156,8 +157,8 @@ export function PhaseTools(props: ToolProps) {
     if (props.phase) return corrected() ? "" : "No correction of Bossylights";
     return props.bars ? `New phase at bar ${barAt(props.bars, props.playhead) + 1}. Press a phase first to use the other buttons.` : "";
   };
-  // With no engine, its one banner says why.
-  const off = (tool: Tool): { off?: Off } => (tool.run ? {} : { off: props.engine.ready() ? { by: hint } : ENGINE_GONE });
+  // With no engine, the desk puts each button off.
+  const off = (tool: Tool) => offWith(tool.run || !props.engine.ready() ? undefined : { by: hint });
 
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
@@ -174,10 +175,17 @@ export function PhaseTools(props: ToolProps) {
   onCleanup(() => window.removeEventListener("keydown", key, true));
 
   return (
-    <div class="timeline-tools">
-      <Index each={tools()}>{(tool) => <Button size="small" label={tool().label} sub={`Key ${tool().key}`} {...off(tool())} onPress={() => tool().run?.()} />}</Index>
-      {props.children}
-      <span id={hint}>{says()}</span>
-    </div>
+    <Stack>
+      <Row kind="line">
+        <div class="timeline-panel">
+          <span id={hint}>{says()}</span>
+          {props.facts}
+        </div>
+        <Row>
+          <Index each={tools()}>{(tool) => <Button label={tool().label} sub={`Key ${tool().key}`} {...off(tool())} onPress={() => tool().run?.()} />}</Index>
+          {props.children}
+        </Row>
+      </Row>
+    </Stack>
   );
 }

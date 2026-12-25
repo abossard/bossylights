@@ -5,21 +5,12 @@ import type { Engine } from "./engine";
 import type { Command, MappingAction, Play, Reply } from "./engine-api";
 import { learnText, masterName } from "./mapping";
 import { Button, Confirm, Fader, named, offWith, Picker, Row, Stack, View } from "./kit/index";
-import { type Picture, type Place, unreadIn, unreadText } from "./picture";
+import type { Picture } from "./picture";
 
 export interface ConnectedControl {
   engine: Engine;
   /** Identifies the connection that owns the gesture, from its first picture until it closes. */
   session: Accessor<symbol | undefined>;
-}
-
-/** The fault of a place when the engine sends a part that the place reads and the desk cannot read. The place shows only the values that the desk can read (FR10.1). */
-export function Unread(props: { engine: Engine; place: Place }) {
-  return (
-    <Show when={unreadIn(props.engine.picture(), props.place)}>
-      <p class="refusal" role="alert">{unreadText(props.place)}</p>
-    </Show>
-  );
 }
 
 /** Blackout is on, latched or held. A lost connection says it is off: the last picture can still hold it on. */

@@ -1,0 +1,133 @@
+/* The view Engine (ENGINE-VIEW): the title line, the picture of the parts, the panels at its side, and the timeline, the rules or the session log under it. The colour says how far a fault goes: a light, the show, or only the desk. */
+:is([data-reaches="light"], [data-level="light"]) { --c: var(--danger); }
+:is([data-reaches="show"], [data-level="show"]) { --c: var(--warn); }
+:is([data-reaches="desk"], [data-level="desk"]) { --c: var(--paper); }
+
+/* ---- The title line: what the engine says, the needs of the show, and the views of the picture with the key of its colours */
+.engine-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+/* 2 lines for the title and 2 for what it reaches, also while they need less: other words move no control */
+.engine-says { flex: 1 1 calc(4 * var(--col)); display: flex; flex-direction: column; justify-content: center; height: calc(2 * 1.2 * var(--display-md) + 2 * 1.2 * var(--text-sm)); font-weight: 600; }
+.engine-says > * { display: -webkit-box; flex: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.engine-says h3 { font: 800 var(--display-md) / 1.2 var(--font-display); color: var(--c, var(--paper)); text-wrap: balance; }
+.engine-says p { font-size: var(--text-sm); color: var(--mute); }
+/* its width does not come from its words, so an output that is not connected moves no control */
+.engine-state { flex: 1 1 calc(3 * var(--col)); color: var(--mute); font-size: var(--text-sm); font-weight: 600; font-stretch: var(--tight); }
+.engine-needs { display: grid; gap: var(--rule) var(--sp-4); }
+.engine-needs li { display: flex; align-items: center; gap: var(--sp-2); }
+.engine-lost { color: var(--warn); }
+.engine-views { flex: 0 1 calc(4.5 * var(--col)); display: grid; gap: var(--sp-1); }
+.engine-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+/* 2 lines, also while it needs less */
+.engine-key { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 var(--sp-3); min-height: calc(2 * 1.2 * var(--text-sm)); font-size: var(--text-sm); font-weight: 600; font-stretch: var(--tight); color: var(--mute); }
+.engine-key [data-reaches]::before { content: ""; display: inline-block; width: var(--sp-2); height: var(--sp-2); margin-inline-end: var(--sp-1); border-radius: 50%; background: var(--c); }
+
+/* ---- The picture of the parts: the script places each part and draws each line. It scrolls in the body, so a part more moves nothing beside it */
+.engine-wrap { height: 100%; overflow-y: auto; scrollbar-gutter: stable; }
+.engine-graph { position: relative; }
+.engine-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.engine-graph path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.engine-graph path[data-colour] { stroke: var(--c); stroke-width: 4; }
+.engine-graph[data-focus] path { stroke: var(--s2); }
+.engine-graph path[data-level] { stroke: var(--c); stroke-width: 4; }
+.engine-graph path[data-through] { stroke-width: 2.5; stroke-dasharray: 3 5; }
+.engine-graph path[data-way] { stroke: var(--paper); stroke-width: 4; }
+.engine-graph h4 { position: absolute; top: 0; margin: 0; font-size: var(--text-sm); font-weight: 700; font-stretch: var(--tight); color: var(--mute); text-align: center; }
+
+.engine-node { position: absolute; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); background: var(--s1); border: var(--rule) solid var(--line); color: var(--paper); font: inherit; text-align: start; cursor: pointer; }
+.engine-node:hover { border-color: var(--mute); }
+/* a pixel panel gets the size of a disc, so each name has the same room */
+.engine-graph .engine-node > [data-kind] { flex: none; width: calc(2.5 * var(--sp-2)); height: calc(2.5 * var(--sp-2)); }
+.engine-node-text { min-width: 0; }
+.engine-node :is(b, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.engine-node small { font-size: var(--text-sm); font-weight: 600; font-stretch: 68%; color: var(--mute); }
+/* the name of a light has less room, because its picture is beside it */
+.engine-node > [data-kind] + .engine-node-text { font-size: var(--text-sm); font-stretch: 68%; }
+/* the roles below are after this rule, so a filled part has its own text colour, also when it does not run */
+.engine-node[data-idle], .engine-graph[data-focus] .engine-node:not([data-role]) { color: var(--mute); }
+.engine-node[data-role="cause"] { background: var(--c); border-color: var(--c); }
+.engine-node[data-role="hit"] { border-color: var(--c); background: var(--bg); }
+.engine-node[data-role="hit"] small { color: var(--c); }
+/* the way of the last press, and the output that it waits for */
+.engine-node[data-role="way"] { border-color: var(--paper); background: var(--s2); }
+.engine-node[data-role="way"] small { color: var(--paper); }
+.engine-node[data-role="waits"] { border-color: var(--danger); background: var(--danger); }
+.engine-node:is([data-role="cause"], [data-role="waits"]), .engine-node:is([data-role="cause"], [data-role="waits"]) small { color: var(--ink); }
+.engine-node[data-role="exposed"] { border-style: dashed; border-color: var(--edge); }
+.engine-node[aria-pressed="true"] { outline: var(--rule) solid var(--paper); outline-offset: var(--rule); }
+
+/* ---- The panels at the side: the picked part, who has control, the way of the presses, and the findings */
+.engine-measures, .engine-who { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-weight: 600; }
+.engine-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.engine-head h3 { font: 800 var(--display-sm) / 1.2 var(--font-display); }
+.engine-measures :is(th, td) { padding: var(--hair) 0; text-align: end; }
+.engine-measures :is(th[scope="row"], td:first-child) { text-align: start; }
+.engine-who { table-layout: fixed; }
+.engine-who :is(th, td) { padding: var(--sp-1); overflow-wrap: anywhere; text-align: start; font-stretch: var(--tight); }
+.engine-who th { padding-inline-start: 0; color: var(--mute); }
+.engine-who th:first-child { width: 29%; }
+.engine-who td { border: var(--hair) solid var(--bg); background: var(--s1); color: var(--mute); }
+.engine-who td[data-colour] { background: var(--c); color: var(--ink); }
+/* cue stacks take it from each other */
+.engine-who td[data-more] { background: repeating-linear-gradient(115deg, var(--c) 0 var(--sp-3), color-mix(in oklab, var(--c) 60%, var(--paper)) var(--sp-3) calc(2 * var(--sp-3))); box-shadow: inset 0 0 0 var(--rule) var(--danger); }
+.engine-spark { display: block; width: 100%; height: var(--target); background: var(--room); }
+.engine-spark path { fill: none; stroke: var(--paper); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+.engine-ways, .engine-stages { font-size: var(--text-sm); font-weight: 600; }
+.engine-ways li { display: grid; grid-template-columns: calc(0.65 * var(--col)) minmax(0, 1fr) calc(0.6 * var(--col)); gap: var(--sp-2); align-items: center; padding: var(--rule) 0; }
+.engine-ways b { text-align: end; }
+.engine-ways b[data-waits] { color: var(--danger); }
+.engine-bar { display: flex; gap: var(--rule); height: var(--sp-4); }
+.engine-stages { display: flex; flex-wrap: wrap; gap: var(--rule) var(--sp-3); color: var(--mute); }
+.engine-stages i { display: inline-block; width: var(--sp-3); height: var(--sp-3); margin-inline-end: var(--sp-1); }
+[data-stage="0"] { background: color-mix(in oklab, var(--layer-show) 20%, var(--paper)); }
+[data-stage="1"] { background: color-mix(in oklab, var(--layer-show) 55%, var(--paper)); }
+[data-stage="2"] { background: var(--layer-show); }
+[data-stage="3"] { background: color-mix(in oklab, var(--layer-show) 70%, var(--bg)); }
+[data-stage="4"] { background: color-mix(in oklab, var(--layer-show) 45%, var(--bg)); }
+
+.engine-incident { border-bottom: var(--hair) solid var(--line); }
+.engine-card { display: block; width: 100%; min-height: var(--cell); padding: var(--sp-2) 0; border: 0; background: none; color: var(--paper); font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: start; cursor: pointer; }
+.engine-incident:has([aria-expanded="true"]), .engine-card:hover { background: var(--s1); }
+.engine-card-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-md); font-weight: 700; }
+.engine-card > :not(.engine-card-title) { display: block; padding-inline-start: calc(3 * var(--sp-2)); color: var(--mute); }
+.engine-card > [data-open="true"] { color: var(--c); }
+.engine-steps { padding: 0 0 var(--sp-3) calc(3 * var(--sp-2)); }
+.engine-steps li { position: relative; display: grid; grid-template-columns: calc(0.6 * var(--col)) minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--text-sm); }
+/* the way of the fault: a dot for each step, and a line to the next one */
+.engine-steps li::before, .engine-steps li:not(:last-child)::after { content: ""; position: absolute; background: var(--c); }
+.engine-steps li::before { inset: var(--sp-2) auto auto calc(-1 * var(--sp-4)); width: var(--sp-2); height: var(--sp-2); border-radius: 50%; }
+.engine-steps li:not(:last-child)::after { inset: var(--sp-4) auto calc(-1 * var(--sp-2)) calc(-1 * var(--sp-3) - var(--hair)); width: var(--rule); }
+.engine-steps :is(b, small) { display: block; }
+.engine-steps :is(small, .engine-after) { font-size: var(--text-sm); font-weight: 600; font-stretch: var(--tight); color: var(--mute); }
+
+/* ---- Under the picture: the timeline, the rules or the session log. Each one has the same height and scrolls in it, so its tabs and its buttons keep their places */
+.engine-times { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
+.engine-low { height: max(calc(2 * var(--target)), 16cqh); overflow-y: auto; }
+
+/* the script gives the width of the names, the room at the right end and the height of a row (EngineTimeline.tsx) */
+.engine-timebox { position: relative; min-height: 100%; display: grid; }
+.engine-time { position: relative; font-size: var(--text-sm); font-weight: 600; cursor: crosshair; touch-action: pan-y; user-select: none; }
+.engine-row { display: grid; grid-template-columns: var(--names) minmax(0, 1fr) var(--end); align-items: center; height: var(--row); }
+.engine-row[data-picked] { background: var(--s1); }
+.engine-row-name { overflow: hidden; padding-inline-end: var(--sp-1); white-space: nowrap; text-overflow: ellipsis; }
+.engine-track { position: relative; height: 100%; border-bottom: var(--hair) solid var(--s2); }
+.engine-axis .engine-track span { position: absolute; top: var(--rule); transform: translateX(-50%); color: var(--mute); }
+.engine-track i { position: absolute; inset-block: var(--rule); min-width: var(--rule); background: var(--c); opacity: 0.7; }
+.engine-track i[data-cause] { opacity: 1; }
+.engine-others { padding: var(--sp-1) 0; color: var(--mute); }
+.engine-join { position: absolute; width: var(--rule); background: var(--c); }
+.engine-cursor { position: absolute; inset-block: 0; width: var(--rule); margin-inline-start: calc(-1 * var(--hair)); background: var(--paper); }
+.engine-readout { position: absolute; padding: var(--sp-1) var(--sp-2); background: var(--paper); color: var(--ink); font-size: var(--text-sm); font-weight: 700; white-space: pre; pointer-events: none; }
+.engine-readout small { display: block; font-size: inherit; font-weight: 600; font-stretch: var(--tight); }
+
+.engine-two { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); }
+.engine-two textarea { width: 100%; min-height: calc(2 * var(--target)); padding: var(--sp-2); background: var(--room); border: var(--rule) solid var(--edge); color: var(--paper); font: 500 var(--text-sm) / 1.55 var(--font-ui); white-space: pre; resize: vertical; }
+.engine-counts li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--rule) 0; border-bottom: var(--hair) solid var(--s2); font-size: var(--text-sm); font-weight: 600; }
+.engine-counts .engine-wrong { color: var(--danger); }
+@container view (width < 44rem) { .engine-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- A strip has the title and the needs in one line */
+.pane[data-size="strip"] .engine-title { flex-wrap: nowrap; }
+.pane[data-size="strip"] .engine-says { flex: none; height: auto; }
+.pane[data-size="strip"] .engine-says p { display: none; }
+.pane[data-size="strip"] :is(.engine-state, .engine-needs) { display: flex; gap: var(--sp-4); white-space: nowrap; }

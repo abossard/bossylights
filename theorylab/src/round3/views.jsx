@@ -21,13 +21,13 @@ function Steps(props) {
   return (
     <div class="v-steps">
       <span class="v-label">Columns</span>
-      <Button size="small" glyph="−" label={`Fewer columns of ${props.of}`} onPress={() => props.onStep(0, -1)} />
+      <Button glyph="−" label={`Fewer columns of ${props.of}`} onPress={() => props.onStep(0, -1)} />
       <b>{props.columns}</b>
-      <Button size="small" glyph="+" label={`More columns of ${props.of}`} onPress={() => props.onStep(0, 1)} />
+      <Button glyph="+" label={`More columns of ${props.of}`} onPress={() => props.onStep(0, 1)} />
       <span class="v-label">Rows</span>
-      <Button size="small" glyph="−" label={`Fewer rows of ${props.of}`} onPress={() => props.onStep(1, -1)} />
+      <Button glyph="−" label={`Fewer rows of ${props.of}`} onPress={() => props.onStep(1, -1)} />
       <b>{props.rows}</b>
-      <Button size="small" glyph="+" label={`More rows of ${props.of}`} onPress={() => props.onStep(1, 1)} />
+      <Button glyph="+" label={`More rows of ${props.of}`} onPress={() => props.onStep(1, 1)} />
     </div>
   );
 }
@@ -126,13 +126,13 @@ function Execute(props) {
   const page = () => d.state.pages[d.state.page];
   const grid = () => d.gridOf(d.state.page);
   const cells = createMemo(() => Array.from({ length: grid()[0] * grid()[1] }, (_, i) => ({ col: 1 + (i % grid()[0]), row: 1 + Math.floor(i / grid()[0]) })));
-  const tool = (name) => <Button kind="toggle" size="small" label={name} colour={name === "Remove" ? "danger" : "plain"} state={d.state.tool === name ? "on" : "off"} onPress={() => d.tool(name)} />;
+  const tool = (name) => <Button kind="toggle" label={name} colour={name === "Remove" ? "danger" : "plain"} state={d.state.tool === name ? "on" : "off"} onPress={() => d.tool(name)} />;
   return (
     <div class="v-execute" data-size={props.size}>
       <Show when={props.size === "full"}>
         <div class="v-bar">
           <Picker kind="tabs" label="Page" options={named(d.state.pages.map((p) => p.name))} picked={page().name} onPick={(name) => d.set("page", d.state.pages.findIndex((p) => p.name === name))} />
-          <Button size="small" label="Add page" onPress={d.addPage} />
+          <Button label="Add page" onPress={d.addPage} />
           <span class="v-gap" />
           {tool("Page options")}
           {tool("Cue stack options")}
@@ -266,16 +266,16 @@ function ChannelsPane(props) {
         <div class="v-bar r3-ch-bar">
           <Field kind="text" label="Channels" value="" placeholder="1 to 4, 7" saves="enter or leave" refuse={(t) => (!t.trim() || channelsIn(t, f().channels) ? undefined : `Type channels from 1 to ${f().channels}, for example 1 to 4, 7`)} onText={typed} />
           <Field kind="text" label="Value" value="" placeholder="0 to 255" saves="enter or leave" refuse={(t) => (!t.trim() || (/^\d+$/.test(t.trim()) && Number(t) <= 255) ? undefined : "Type a value from 0 to 255")} onText={(t) => t.trim() && putAll(Number(t))} />
-          <Button size="small" label="All" onPress={() => setPicked(Array.from({ length: f().channels }, (_, i) => i))} />
-          <Button size="small" label="None" onPress={() => setPicked([])} />
-          <Button size="small" label="Full" onPress={() => putAll(255)} />
-          <Button size="small" label="Zero" onPress={() => putAll(0)} />
-          <Button size="small" colour="manual" label="Release channels" onPress={release} />
+          <Button label="All" onPress={() => setPicked(Array.from({ length: f().channels }, (_, i) => i))} />
+          <Button label="None" onPress={() => setPicked([])} />
+          <Button label="Full" onPress={() => putAll(255)} />
+          <Button label="Zero" onPress={() => putAll(0)} />
+          <Button colour="manual" label="Release channels" onPress={release} />
           <span class="v-gap" />
           <Show when={pages() > 1}>
-            <Button size="small" glyph="‹" label="Channels before" onPress={() => setPage(Math.max(0, page() - 1))} />
+            <Button glyph="‹" label="Channels before" onPress={() => setPage(Math.max(0, page() - 1))} />
             <span class="v-sub">{page() * PER_PAGE + 1} to {Math.min(f().channels, (page() + 1) * PER_PAGE)}</span>
-            <Button size="small" glyph="›" label="Channels after" onPress={() => setPage(Math.min(pages() - 1, page() + 1))} />
+            <Button glyph="›" label="Channels after" onPress={() => setPage(Math.min(pages() - 1, page() + 1))} />
           </Show>
         </div>
         <p class="v-sub">{f().name}: {count(f().channels, "channel", "channels")}, universe {f().universe}, address {f().address}. {count(picked().length, "channel", "channels")} selected{same().length > 1 ? `, on ${same().length} fixtures` : ""}. A selected fader moves each selected channel. A channel value by hand comes last, after each cue stack.</p>
@@ -484,9 +484,9 @@ function Visualizer(props) {
       </Show>
       <Show when={failure()}><p class="v-note" role="alert">{failure()}</p></Show>
       <div class="v-cameras r2-vis-bar">
-        <Picker kind="segments" size="small" label="Visualizer kind" options={named(["2D", "3D"])} picked={mode()} onPick={(m) => ctx.setOption("visualizer", "mode", m)} />
+        <Picker kind="segments" label="Visualizer kind" options={named(["2D", "3D"])} picked={mode()} onPick={(m) => ctx.setOption("visualizer", "mode", m)} />
         <Show when={mode() === "3D" && props.size === "full"}>
-          <Picker kind="segments" size="small" label="Camera" options={garageRig.cameras.map((c) => ({ name: c.name }))} picked={lens().name} onPick={(name) => stage()?.cameras.set(garageRig.cameras.find((c) => c.name === name))} />
+          <Picker kind="segments" label="Camera" options={garageRig.cameras.map((c) => ({ name: c.name }))} picked={lens().name} onPick={(name) => stage()?.cameras.set(garageRig.cameras.find((c) => c.name === name))} />
         </Show>
       </div>
     </figure>
@@ -564,7 +564,7 @@ function LayoutData(props) {
     <div class="v-data">
       <p class="v-note">This text is the layout that shows. The show file keeps a stored layout as this text. Change a view or the 4 numbers of a region, then press the button.</p>
       <textarea ref={area} spellcheck={false} aria-label="Layout as data" value={text()} />
-      <div class="v-bar"><Button size="small" filled label="Use this layout" onPress={use} /><Show when={fault()}><span class="v-fault" role="alert">{fault()}</span></Show></div>
+      <div class="v-bar"><Button filled label="Use this layout" onPress={use} /><Show when={fault()}><span class="v-fault" role="alert">{fault()}</span></Show></div>
     </div>
   );
 }
@@ -591,7 +591,7 @@ export function LayoutOptions(props) {
           <p class="v-sub">Column {region().at[0]}, row {region().at[1]}. Press a free cell to move it there.</p>
           <Steps of={VIEW_NAMES[view()]} columns={region().at[2]} rows={region().at[3]} onStep={(axis, by) => c.size(view(), axis, by)} />
           <Show when={view() === "visualizer"}>
-            <Picker kind="segments" size="small" label="Visualizer kind" options={named(["2D", "3D"])} picked={region().mode ?? "2D"} onPick={(m) => c.setOption("visualizer", "mode", m)} />
+            <Picker kind="segments" label="Visualizer kind" options={named(["2D", "3D"])} picked={region().mode ?? "2D"} onPick={(m) => c.setOption("visualizer", "mode", m)} />
           </Show>
           <Button label="Hide view" onPress={() => c.hide(view())} />
           <p class="v-label">View in this region</p>
@@ -659,15 +659,15 @@ export function ToolLine(props) {
   };
   return (
     <div class="v-status r3-line">
-      <Button kind="toggle" size="small" label="Arrange" state={c.arrange() ? "on" : "off"} onPress={c.toggleArrange} />
-      <Button size="small" label="Undo" off={c.canUndo() ? undefined : "No change to undo"} onPress={c.undo} />
-      <Button kind="toggle" size="small" label="Lock" state={d.state.lock ? "on" : "off"} onPress={() => d.tool("Lock")} />
+      <Button kind="toggle" label="Arrange" state={c.arrange() ? "on" : "off"} onPress={c.toggleArrange} />
+      <Button label="Undo" off={c.canUndo() ? undefined : "No change to undo"} onPress={c.undo} />
+      <Button kind="toggle" label="Lock" state={d.state.lock ? "on" : "off"} onPress={() => d.tool("Lock")} />
       <span class="r2-store">
         <input type="text" placeholder="Layout name" aria-label="Layout name" value={c.nameText()} onInput={(e) => c.setNameText(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && c.store()} />
-        <Button size="small" label="Store layout" off={c.nameText().trim() ? undefined : "Type a layout name"} onPress={c.store} />
+        <Button label="Store layout" off={c.nameText().trim() ? undefined : "Type a layout name"} onPress={c.store} />
       </span>
-      <Button kind="toggle" size="small" label="MIDI controller" state={d.state.midi ? "on" : "off"} onPress={() => d.set("midi", !d.state.midi)} />
-      <Button size="small" label="Learn" off={LAB} onPress={() => {}} />
+      <Button kind="toggle" label="MIDI controller" state={d.state.midi ? "on" : "off"} onPress={() => d.set("midi", !d.state.midi)} />
+      <Button label="Learn" off={LAB} onPress={() => {}} />
       <span class="r2-midi-line">{midi()}</span>
       <span class="v-gap" />
       <Show when={d.state.refusal}><span class="v-fault" role="alert">{d.state.refusal}</span></Show>

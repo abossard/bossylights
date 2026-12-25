@@ -2,7 +2,7 @@ import { createSignal, For, Index, Show } from "solid-js";
 import { idOf } from "./enginePicture";
 import { samePart, type Incident, type Part } from "./incidents";
 
-/** The width of the names of the rows, the room at the right end and the height of a row, in px, as `.engine-row` in style.css has them. */
+/** The width of the names of the rows, the room at the right end and the height of a row, in px. `.engine-row` gets them from here. */
 const NAMES = 118;
 const END = 14;
 const ROW = 21;
@@ -92,7 +92,7 @@ export function EngineTimeline(props: {
     event.preventDefault();
   };
   return (
-    <div class="engine-timebox">
+    <div class="engine-timebox" style={{ "--names": `${NAMES}px`, "--end": `${END}px`, "--row": `${ROW}px` }}>
       <div class="engine-time" role="slider" tabindex="0" aria-label="Time" aria-valuemin={props.from} aria-valuemax={props.to} aria-valuenow={props.at} aria-valuetext={props.clock(props.at)} onPointerDown={down} onPointerMove={move} onPointerLeave={() => setOver(undefined)} onKeyDown={key}>
         <div class="engine-row engine-axis">
           <span />

@@ -1,6 +1,6 @@
 import { For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { Field, Note, Row, Stack } from "./kit/index";
+import { Field, Meter, Note, Row, Stack } from "./kit/index";
 import type { Deck } from "./picture";
 import { commandError } from "./PlaybackControls";
 import { songLength } from "./song-time";
@@ -53,7 +53,7 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
           {(percent) => (
             <Row>
               <small aria-hidden="true">Crossfader</small>
-              <span role="meter" aria-label="Crossfader" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent()} class="crossfader-track" style={{ "--place": `${percent()}%` }} />
+              <Meter label="Crossfader" percent={Number(percent())} />
               <span>{`${percent()} %`}</span>
             </Row>
           )}

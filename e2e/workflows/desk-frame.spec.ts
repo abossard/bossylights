@@ -5,8 +5,8 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { query, send, sent } from "../api";
-import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
+import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, putTapTempo, selectFixture, showAttribute, showLayout, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions, fitted, settled } from "../settled";
 import type { Network } from "../ddp";
@@ -3620,6 +3620,9 @@ const putOver = (control: (page: Page) => Locator) => (page: Page) =>
 /** Gives `control` the style `css`. */
 const restyle = (control: (page: Page) => Locator, css: Record<string, string>) => (page: Page) => control(page).evaluate((element, css) => void Object.assign((element as HTMLElement).style, css), css);
 
+/** Gives `place` the mark of a place where a press place may be lower than the target. */
+const markCompact = (place: (page: Page) => Locator) => (page: Page) => place(page).evaluate((element) => element.setAttribute("data-compact", ""));
+
 /** Gives the place of `view` in the layout the style `css`. */
 const restyleView = (view: View, css: Record<string, string>) => (page: Page) => VIEWS[view](page).evaluate((element, css) => void Object.assign(((element.closest(".pane") ?? element) as HTMLElement).style, css), css);
 
@@ -3700,9 +3703,9 @@ const inOptions = (fault: (page: Page) => Promise<void>) =>
     await fault(page);
   });
 
-/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. With `compact`, the text has the mark `data-compact`. */
-const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button", compact = false) => (page: Page) =>
-  VIEWS.Execute(page).evaluate((view, { words, css, ground, holds, compact }) => {
+/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. */
+const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button") => (page: Page) =>
+  VIEWS.Execute(page).evaluate((view, { words, css, ground, holds }) => {
     const cell = document.createElement("div");
     cell.setAttribute("role", "gridcell");
     Object.assign(cell.style, { width: "80px", background: ground });
@@ -3714,10 +3717,9 @@ const addCell = (words: string, css: Record<string, string>, ground: string, hol
     const text = document.createElement(holds === "button" ? "button" : "span");
     text.textContent = words;
     Object.assign(text.style, css);
-    text.toggleAttribute("data-compact", compact);
     cell.append(text);
     view.append(cell);
-  }, { words, css, ground, holds, compact });
+  }, { words, css, ground, holds });
 
 /** Adds to Masters a set of choices that a screen reader hears as "Probe", with the text `over` over it. */
 const addChoices = (over: string) => (page: Page) =>
@@ -3732,7 +3734,24 @@ const addChoices = (over: string) => (page: Page) =>
   }, over);
 
 /** The slot `slot` of a view that is built from the parts of the kit. */
-const slotOf = (page: Page, view: DataView, slot: "head" | "body" | "side") => page.locator(`[data-view="${view}"] .k-view-${slot}`);
+const slotOf = (page: Page, view: DataView | "Phases" | "Timeline" | "Engine", slot: "head" | "tools" | "body" | "side" | "foot") => page.locator(`[data-view="${view}"] .k-view-${slot}`);
+
+/** Makes `fault` in Running after Running is a canvas. The head, the refusal and the empty text of a canvas have the rules of each view. */
+const inCanvas = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
+  await VIEWS.Running(page).evaluate((view) => view.setAttribute("data-canvas", ""));
+  await fault(page);
+};
+
+/** Adds a sentence before the content of Running, as its empty text or as a refusal. */
+const addNote = (css: Record<string, string>, role?: "alert") => (page: Page) =>
+  slotOf(page, "Running", "body").evaluate((body, { css, role }) => {
+    const note = document.createElement("p");
+    note.className = "k-note";
+    note.textContent = "Probe";
+    if (role) note.setAttribute("role", role);
+    Object.assign(note.style, css);
+    body.prepend(note);
+  }, { css, role });
 
 /** A size that is no token: 1 px less than the smallest one. */
 const NO_SIZE = "calc(var(--text-sm) - 1px)";
@@ -3815,9 +3834,10 @@ const READ_ROWS: ReadRow[] = [
   { why: "a control whose border is not in its width and height", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ boxSizing: "content-box" }), presses: ["useLayout"], target: "Show", fails: /Probe has another box model/ },
   { why: "a field that is higher than a button", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ height: "calc(var(--target) + 4px)" }, undefined, "input"), presses: ["useLayout"], target: "Show", fails: /The field Probe is \d+px high/ },
   { why: "the name on a filled button in the colour of its ground cannot be read", tag: ["@UI-BASE"], layout: "Show", fault: addButton({ color: PAPER, background: PAPER }), presses: ["useLayout"], target: "Show", fails: /Probe\W+in Masters has a contrast of 1\.00 to 1/ },
-  { why: "a marked text in a cell of Execute may have another size until UI-EXECUTE", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontSize: NO_SIZE }, INK, undefined, true), presses: ["useLayout"], target: "Show", fails: false },
-  { why: "a text with no mark in a cell of Execute has a size of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontSize: NO_SIZE }, INK), presses: ["useLayout"], target: "Show", fails: /50\W+has a size of 12px/ },
-  { why: "a marked text in a cell of Execute has a font of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontFamily: "Arial" }, INK, undefined, true), presses: ["useLayout"], target: "Show", fails: /50\W+is in the font Arial/ },
+  { why: "a text in a cell of Execute that is smaller than the texts of the desk (A 95)", tag: ["@UI-BASE", "@UI-EXECUTE"], layout: "Show", fault: addCell("50", { fontSize: NO_SIZE }, INK), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a text in a cell of Execute under 10 px (A 95)", tag: ["@UI-BASE", "@UI-EXECUTE"], layout: "Show", fault: addCell("50", { fontSize: "9px" }, INK), presses: ["useLayout"], target: "Show", fails: /50\W+has a size of 9px/ },
+  { why: "a text in a cell of Execute that is larger than a text that the operator reads, and is no size of the desk", tag: ["@UI-BASE", "@UI-EXECUTE"], layout: "Show", fault: addCell("50", { fontSize: "calc(var(--text-md) + 1px)" }, INK), presses: ["useLayout"], target: "Show", fails: /50\W+has a size of \d+px/ },
+  { why: "a text in a cell of Execute has a font of the desk", tag: ["@UI-BASE"], layout: "Show", fault: addCell("50", { fontFamily: "Arial" }, INK), presses: ["useLayout"], target: "Show", fails: /50\W+is in the font Arial/ },
   // ARRANGE-READ: while Arrange is on, a cover on each view takes the press. The check presses the cover of each view, and not the controls under it. The region at the right edge and the free cells are read as the views are.
   { why: "with Arrange on, a control under the cover of its view is not a fault: the check presses the cover", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver(releaseAllOf)), presses: ["useLayout"], target: "Show", fails: false },
   { why: "with Arrange on, a cover that another element covers", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver((page) => coverOf(page, "Execute"))), presses: ["useLayout"], target: "Show", fails: /Arrange: Execute in Execute is covered by/ },
@@ -3844,6 +3864,28 @@ const READ_ROWS: ReadRow[] = [
   { why: "a refusal in a strip of Fixture selection that goes below its row", tag: ["@UI-PARTS"], layout: "Programmer", fault: inStrip(addText((page) => VIEWS["Fixture selection"](page), { position: "absolute", top: "200px" }), "Fixture selection", 1), presses: ["useLayout"], target: "Programmer", fails: /A name that is longer than its place in Fixture selection is not in full in its strip/ },
   { why: "a set of choices that shows no name", tag: ["@UI-PARTS"], layout: "Show", fault: addChoices("Another name"), presses: ["useLayout"], target: "Show", fails: /The choices \W+Probe\W+in Masters show no name/ },
   { why: "a set of choices with its name over it", tag: ["@UI-PARTS"], layout: "Show", fault: addChoices("Probe"), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a canvas with a drawing that has no inset of the desk", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(restyle((page) => slotOf(page, "Running", "body").locator("> *").first(), { marginLeft: "calc(3 * var(--sp-2))" })), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a canvas with an empty text that has another inset", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(addNote({ marginLeft: "calc(3 * var(--sp-2))" })), presses: ["useLayout"], target: "Show", fails: /Probe in Running has an inset of/ },
+  { why: "a canvas with tools that have another inset", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(restyle((page) => slotOf(page, "Running", "tools"), { paddingTop: "calc(3 * var(--sp-2))" })), presses: ["useLayout"], target: "Show", fails: /Release all in Running has an inset of/ },
+  { why: "a canvas with a refusal that takes room in its body", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(addNote({}, "alert")), presses: ["useLayout"], target: "Show", fails: /The refusal \W+Probe\W+ does not lie over the canvas Running/ },
+  { why: "a canvas with a button that is lower than the buttons of the desk", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(restyle(releaseAllOf, { minHeight: "0", height: "30px" })), presses: ["useLayout"], target: "Show", fails: /Release all in Running is \d+px by 30px/ },
+  { why: "a canvas with a low button in a place with the mark data-compact", tag: ["@UI-EXECUTE"], layout: "Show", fault: inCanvas(async (page) => {
+    await restyle(releaseAllOf, { minHeight: "0", height: "30px" })(page);
+    await markCompact(releaseAllOf)(page);
+  }), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a view with a button that is lower than the buttons of the desk", tag: ["@UI-EXECUTE"], layout: "Show", fault: restyle(releaseAllOf, { minHeight: "0", height: "30px" }), presses: ["useLayout"], target: "Show", fails: /Release all in Running is \d+px by 30px/ },
+  { why: "the region at the right edge with a button that is narrower than the buttons of the desk", tag: ["@UI-EXECUTE"], layout: "Show", fault: async (page) => {
+    await toggle(buttonIn(VIEWS.Execute(page), "Page options"), true);
+    await restyle((page) => buttonIn(edgeOf(page), "More columns of Page 1"), { minWidth: "0", width: "30px" })(page);
+  }, presses: ["useLayout"], target: "Show", fails: /More columns of Page 1 in the region at the right edge is 30px by/ },
+  { why: "a cell of Execute with the mark data-compact", tag: ["@UI-EXECUTE"], layout: "Show", fault: markCompact((page) => cellOf(page, 1, 1)), presses: ["useLayout"], target: "Show", fails: /The mark data-compact is on Column 1, row 1 in Execute/ },
+  { why: "a button that has a cell of Execute for itself, with the mark data-compact", tag: ["@UI-EXECUTE"], layout: "Show", fault: async (page) => {
+    const cell = await putTapTempo(page, 1, 1);
+    await markCompact(() => buttonIn(cell, "Tap"))(page);
+  }, presses: ["useLayout"], target: "Show", fails: /The mark data-compact is on Tap in Execute/ },
+  { why: "a view with a body that lies over its tools", tag: ["@UI-EXECUTE"], layout: "Show", fault: restyle((page) => slotOf(page, "Running", "body"), { marginTop: "-60px" }), presses: ["useLayout"], target: "Show", fails: /The tools and the body of Running lie over each other/ },
+  { why: "a line of a view that scrolls to the side and cuts the ring of the focus", tag: ["@UI-EXECUTE"], layout: "Show", fault: restyle((page) => releaseAllOf(page).locator(".."), { overflow: "auto hidden" }), presses: ["useLayout"], target: "Show", fails: /The ring of the focus on Release all in Running is cut/ },
+  { why: "a view with a second head", tag: ["@UI-EXECUTE"], layout: "Show", fault: (page) => slotOf(page, "Running", "head").evaluate((head) => head.after(head.cloneNode(true))), presses: ["useLayout"], target: "Show", fails: /Running shows 2 heads/ },
   { why: "a part of a view with a class of its own", tag: ["@UI-PARTS"], layout: "Show", fault: (page) => slotOf(page, "Masters", "body").locator("> *").first().evaluate((part) => part.classList.add("probe")), presses: ["useLayout"], target: "Show", fails: /A part of Masters has the class probe of its own/ },
   // UI-PARTS: each content of the region at the right edge is a view: its head shows, and its body is the one part that scrolls.
   { why: "a control of the region at the right edge that is in no view", tag: ["@UI-PARTS"], layout: "Show", fault: inOptions(addButton({}, undefined, "button", (page) => edgeOf(page))), presses: ["useLayout"], target: "Show", fails: /Probe in the region at the right edge is in no view with a head/ },
@@ -3937,19 +3979,32 @@ test("the check that no control moves passes when a text lies over the controls 
 /** The refusal of a command that finds no place in the queue of the engine. */
 const QUEUE_FULL = "The engine's command queue is full.";
 
-/** Call the result before a press: the next command of the page gets the refusal QueueFull and does not go to the engine. */
-async function refusing(page: Page, engine: string): Promise<() => void> {
+/** Makes the next command of the page, or its next choice for the session log, get the refusal QueueFull. With `after` the page hears nothing from the engine until then. */
+type RefuseNext = (after?: Promise<void>) => void;
+
+/** Call the result before a press: the command with the refusal does not go to the engine. */
+async function refusing(page: Page, engine: string): Promise<RefuseNext> {
   let next = false;
+  let heard = Promise.resolve();
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
-    client.onMessage((message) => {
-      const refused = next && "Send" in Object(JSON.parse(String(message)));
+    server.onMessage(async (message) => {
+      await heard;
+      client.send(message);
+    });
+    client.onMessage(async (message) => {
+      const request = Object(JSON.parse(String(message)));
+      const refused = next && ("Send" in request || "SessionLog" in request);
       if (!refused) return server.send(message);
       next = false;
+      await heard;
       client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
     });
   });
-  return () => void (next = true);
+  return (after = Promise.resolve()) => {
+    next = true;
+    heard = after;
+  };
 }
 
 /** `view` shows the sentence `words` in the colour `token` of the desk: `--mute` when the view has nothing to show, `--danger` for a refusal. */
@@ -3999,16 +4054,21 @@ type PartsWork = {
   plays: (same: boolean, why: string) => Promise<void>;
   /** A press that the engine refuses: the refusal shows in the view, no control moves and the output stays. */
   refused: (press: () => Promise<void>, says: string) => Promise<void>;
-  /** The next command of the page gets the refusal QueueFull. */
-  refuseNext: () => void;
+  refuseNext: RefuseNext;
 };
 
 type PartsRow = {
-  view: DataView | "Song list";
+  view: DataView | "Song list" | "Phases" | "Timeline" | "Engine";
+  /** The view is a canvas: its body has a drawing of its own, and the rest of its frame is the frame of each view. */
+  canvas?: true;
+  /** More tags of the test of the row. */
+  tag?: string[];
   /** Another view at the right of it, where the operator selects fixtures. */
   beside?: DataView;
+  /** The view under it. It is Execute when the row names no other one. */
+  under?: DataView;
   /** Layouts of the desk that have the view. */
-  layouts: Array<Layout | "Song">;
+  layouts: Array<Layout | "Song" | "Engine">;
   /** The controls of the view that show in full with no scroll in each of these layouts in a window of 1280 x 720. */
   shows: (view: Locator) => Locator[];
   why: string;
@@ -4023,6 +4083,43 @@ const SONGS = [
   "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3",
   "Ugo Banchi - Deep Control (Original Mix) 2025 [127 D Major].mp3",
 ];
+
+/** What Phases and the Timeline say with no open song. */
+const NO_SONG = "No song is open. Press a song of the Song list.";
+
+/** The engine adds the song `file` to the Song list. */
+async function addSong(engine: string, file: string) {
+  const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music", file) });
+  expect(added.ok, `the engine adds ${file}`).toBe(true);
+}
+
+/** The controls that a cell of Execute can hold, in row 1 from column 2 on. */
+const CELL_CONTROLS: Array<Extract<Command, { PutControl: unknown }>["PutControl"]["control"]> = ["TapTempo", { XyPad: { group: "Movers" } }, { ColourPalettes: { group: "Movers" } }, { GroupMaster: { group: "Movers" } }, { Speed: { look: 1 } }];
+
+/** The name of Cue stack 1 with Cue timing, in its cell of Execute. */
+const nameIn = (view: Locator) => view.getByRole("button", { name: /^Cue stack 1\b/ });
+
+/** What is in the cells of 1 by 1, and the sides of its cell that it fills with no free room between, because each target stays as large as its cell permits (EXECUTE-LOOK). */
+const CELL_PLACES: Array<{ what: string; places: (view: Locator) => Locator[]; fills: Array<"width" | "height"> }> = [
+  { what: "the name of Cue stack 1", places: (view) => [nameIn(view)], fills: ["width"] },
+  { what: "Go and Back", places: (view) => ["Go", "Back"].map((name) => buttonIn(view, name)), fills: ["width"] },
+  { what: "the name of Cue stack 1 and Go", places: (view) => [nameIn(view), buttonIn(view, "Go")], fills: ["height"] },
+  { what: "Tap", places: (view) => [buttonIn(view, "Tap")], fills: ["width", "height"] },
+  { what: "the XY pad", places: (view) => [view.getByLabel(/^XY pad of Movers\b/)], fills: ["width", "height"] },
+  { what: "a colour palette", places: (view) => [buttonIn(view, "Warm")], fills: ["width"] },
+  { what: "the speeds and the name over them", places: (view) => [view.locator(".execute-speed-name"), ...["Half", "Normal", "Double"].map((name) => buttonIn(view, name))], fills: ["width", "height"] },
+];
+
+/** The px of the side of `cell` that no one of `boxes` covers. */
+function freeRoom(cell: Rect, boxes: Rect[], side: "width" | "height") {
+  const [from, to] = side === "width" ? (["left", "right"] as const) : (["top", "bottom"] as const);
+  let [free, end] = [0, cell[from]];
+  for (const box of [...boxes].sort((a, b) => a[from] - b[from])) {
+    free += Math.max(0, box[from] - end);
+    end = Math.max(end, box[to]);
+  }
+  return free + Math.max(0, cell[to] - end);
+}
 
 /** The views that are built from the parts of the kit. */
 const PARTS_ROWS: PartsRow[] = [
@@ -4103,7 +4200,7 @@ const PARTS_ROWS: PartsRow[] = [
     layouts: ["Programmer"],
     shows: (view) => [view.getByRole("searchbox", { name: "Search", exact: true }), ...["Mover", "Haze", "UV wash", "Ball", "Strobe", "LED Matrix line 1", "LED Matrix line 2"].map((name) => buttonIn(view, name))],
     why: "a search that finds nothing says so, a press on a fixture moves no control, and a refused palette shows over the fixtures and changes no DMX value, then the palette changes the colour of the Mover",
-    async work({ page, view, where, back, plays, refused, refuseNext }) {
+    async work({ page, view, engine, strip, where, back, plays, refused, refuseNext }) {
       const [search, mover, warm] = [view.getByRole("searchbox", { name: "Search", exact: true }), buttonIn(view, "Mover"), buttonIn(view, "Warm")];
       await search.fill("no such name");
       await expectSentence(view, "No name has this text.", "--mute", where);
@@ -4119,6 +4216,12 @@ const PARTS_ROWS: PartsRow[] = [
       await expect(view.getByRole("alert"), `the refusal goes with the next press: ${where}`).toHaveCount(0);
       await search.fill("");
       await releaseOf(page).click();
+      if (!strip) return;
+      await addGroups(engine, GROUPS, []);
+      await showLayout(page, "Programmer");
+      await toggle(learnOf(page), true);
+      await expect(buttonIn(view, "All"), "the group All shows with no scroll in the layout Programmer while Learn is on").toBeInViewport({ ratio: 1 });
+      await toggle(learnOf(page), false);
     },
   },
   {
@@ -4231,16 +4334,19 @@ const PARTS_ROWS: PartsRow[] = [
     shows: (view) => [buttonIn(view, "Add folder")],
     why: "the 3 songs show with no scroll in the layout Song before a song is open, the opening of a song moves no control, Play, Pause, PERFORM and Jump show with no scroll in the layout Song, and one scroll reaches the songs and the decks",
     async work({ page, view, engine, strip, where, back, plays }) {
-      for (const file of SONGS) {
-        const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music", file) });
-        expect(added.ok, `the engine adds ${file}: ${where}`).toBe(true);
-      }
+      for (const file of SONGS) await addSong(engine, file);
       // The name of the button of a song is its title and its length.
       const songs = view.getByRole("button", { name: / \d+:\d\d$/ });
       await expect(songs).toHaveCount(3);
       if (!strip) {
         await showLayout(page, "Song");
         for (const song of await songs.all()) await expect(song, "a song shows with no scroll in the layout Song before a song is open").toBeInViewport({ ratio: 1 });
+        const [add, folder] = [buttonIn(view, "Add folder"), view.getByRole("textbox", { name: "Folder on the engine", exact: true })];
+        await add.click();
+        for (const control of [folder, add]) await expect(control, "Add folder and its field show with no scroll in the layout Song while the field is open").toBeInViewport({ ratio: 1 });
+        await folder.fill(resolve(".music", SONGS[0]));
+        await folder.press("Enter");
+        await expect(folder).toHaveCount(0);
         await back();
       }
       const titles = (await query(engine)).songs.map((song) => (song as unknown as { title: string }).title);
@@ -4276,13 +4382,14 @@ const PARTS_ROWS: PartsRow[] = [
   },
   {
     view: "Patch",
+    tag: ["@UI-EXECUTE"],
     layouts: ["Patch"],
     shows: (view) => [
       view.getByRole("searchbox", { name: "Fixture type", exact: true }),
       ...["Universe", "Address", "Name", "Quantity", "Columns", "Rows"].map((name) => view.getByRole("textbox", { name, exact: true })),
       ...["Add fixture", "Move fixture", "Fixture options", "Remove fixture", "Add pixel panel"].map((name) => buttonIn(view, name)),
       ...["RGB", "RGBW"].map((name) => view.getByRole("radio", { name, exact: true })),
-      view.getByRole("gridcell", { name: "1/192", exact: true }),
+      ...["1/192", "1/224"].map((name) => view.getByRole("gridcell", { name, exact: true })),
     ],
     why: "a search, a pick of a type and Fixture options show in the side and move no control, Add fixture comes after the types and the modes, a refused Add fixture changes no DMX value, and a lower Maximum intensity lowers the Mover",
     async work({ page, view, where, back, plays, refused, refuseNext }) {
@@ -4356,6 +4463,7 @@ const PARTS_ROWS: PartsRow[] = [
   },
   {
     view: "Programmer",
+    tag: ["@UI-EXECUTE"],
     beside: "Fixture selection",
     layouts: ["Programmer"],
     shows: (view) => [
@@ -4372,6 +4480,14 @@ const PARTS_ROWS: PartsRow[] = [
       await expect(stage).toBeVisible();
       await expectStill(page, () => selectFixture(buttonIn(fixtures, "Mover")), `a press on the Mover: ${where}`);
       await back();
+      // A strip has no room for the 2D preview. A press on a fixture in it changes nothing.
+      const drawn = view.getByRole("group", { name: "2D preview", exact: true }).getByRole("img", { name: /^UV wash\b/ });
+      if (!strip) {
+        await drawn.click();
+        await expect(buttonIn(fixtures, "UV wash")).toHaveAttribute("aria-pressed", "false");
+        await expect(buttonIn(fixtures, "Mover")).toHaveAttribute("aria-pressed", "true");
+        await plays(true, `a press on a fixture of the 2D preview changes no DMX value: ${where}`);
+      }
       await expectStill(page, () => view.getByRole("textbox", { name: "Group name", exact: true }).fill("Front"), `the name of a new group: ${where}`);
       refuseNext();
       await refused(() => buttonIn(view, "Store group").click(), QUEUE_FULL);
@@ -4400,6 +4516,225 @@ const PARTS_ROWS: PartsRow[] = [
         },
         `a press on a cell of the group Stage: ${where}`,
       );
+    },
+  },
+  {
+    view: "Execute",
+    canvas: true,
+    tag: ["@UI-EXECUTE"],
+    under: "Masters",
+    layouts: ["Show", "Song"],
+    shows: (view) => [...[1, 2].flatMap((row) => [1, 2, 3, 4, 5, 6, 7, 8].map((column) => view.getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true }))), buttonIn(view, "Move"), view.getByRole("tab", { name: "Page 1", exact: true })],
+    why: "2 rows of cells, Move and the page show with no scroll in the layout Song too, and each tool in the layout Show, the press places in a cell fill it and Go is twice as wide as Back, Add page covers no page, a press on Cue stack 1 ends it and starts it and moves no control, and a refused press shows over the cells",
+    async work({ page, view, engine, strip, where, back, plays, refused, refuseNext }) {
+      const tools = slotOf(page, "Execute", "tools");
+      if (!strip) {
+        await addGroups(engine, GROUPS, ["Movers"]);
+        for (const [at, control] of CELL_CONTROLS.entries()) expect(await send(engine, { PutControl: { page: 1, cell: [at + 2, 1], control } })).toBe("Accepted");
+        expect(await send(engine, { SetTiming: { look: 1, timing: "Cue" } })).toBe("Accepted");
+        const edge = await page.evaluate(() => 2 * parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--rule")));
+        for (const layout of ["Song", "Show"] as const) {
+          await toggle(barOf(page).getByRole("button", { name: layout, exact: true }), true);
+          for (const { what, places, fills } of CELL_PLACES) {
+            const parts = places(view);
+            for (const part of parts) await expect(part, what).toHaveCount(1);
+            const cell = await rectOf(parts[0].locator('xpath=ancestor::*[@role="gridcell"]'));
+            const boxes = await Promise.all(parts.map(rectOf));
+            for (const side of fills) expect.soft(freeRoom(cell, boxes, side), `${what} fills the ${side} of its cell in the layout ${layout}, and only the edge of the cell is free`).toBeLessThanOrEqual(edge + 1);
+          }
+          // Go has two thirds of the room, so a small miss does not press Back (A 244). Back has room for its word.
+          const [go, step] = await Promise.all(
+            ["Go", "Back"].map((name) =>
+              buttonIn(view, name).evaluate((button) => {
+                const words = document.createRange();
+                words.selectNodeContents(button);
+                return { room: button.clientWidth, words: words.getBoundingClientRect().width };
+              }),
+            ),
+          );
+          expect.soft(go.room, `Go is twice as wide as Back in the layout ${layout}`).toBeGreaterThanOrEqual(2 * step.room - 1);
+          for (const { room, words } of [go, step]) expect.soft(words, `the words of Go and Back show in full in the layout ${layout}`).toBeLessThanOrEqual(room + 1);
+          const [palette, name] = [await rectOf(buttonIn(view, "Warm")), await rectOf(nameIn(view))];
+          expect.soft(palette.bottom - palette.top, `a colour palette is as high as the name of a cue stack with Cue timing in the layout ${layout}`).toBeGreaterThanOrEqual(name.bottom - name.top - 1);
+          const [track, tool] = [await rectOf(view.getByRole("slider", { name: "Group master of Movers", exact: true })), await rectOf(buttonIn(tools, "Move"))];
+          expect.soft(track.right - track.left, `the track of a group master is as wide as a tool is high in the layout ${layout}`).toBeGreaterThanOrEqual(tool.bottom - tool.top);
+        }
+        await checkLayout(page, "Execute in the layout Show");
+        for (const tool of [...["Move", "Cue stack options", "Page options", "Remove", "Used by"].map((name) => buttonIn(tools, name)), tempoOf(page)]) await expect(tool, "a tool of Execute shows with no scroll in the layout Show").toBeInViewport({ ratio: 1 });
+
+        // With 9 pages the tabs do not fit in the line. Each page is reached, its tab shows in full, and Add page is after the tabs. It is the same when the region at the right edge makes Execute narrower.
+        for (let pages = 2; pages <= 9; pages += 1) expect(await send(engine, "AddPage")).toBe("Accepted");
+        expect(await send(engine, { SetPageName: { page: 2, name: "Breakdown and long intro" } })).toBe("Accepted");
+        const [pages, add] = [tools.getByRole("tablist", { name: "Page", exact: true }), buttonIn(tools, "Add page")];
+        await expect(pages.getByRole("tab")).toHaveCount(9);
+        for (const options of [false, true]) {
+          if (options) await toggle(buttonIn(tools, "Page options"), true);
+          for (const name of ["Page 9", "Breakdown and long intro", "Page 1"]) {
+            const tab = pages.getByRole("tab", { name, exact: true });
+            await tab.click();
+            await expect(tab).toHaveAttribute("aria-selected", "true");
+            await expect(tab, `the tab of the page that shows is in the line, with the Page options ${options ? "open" : "closed"}`).toBeInViewport({ ratio: 1 });
+            expect((await rectOf(pages)).right, `Add page covers no tab, with the Page options ${options ? "open" : "closed"}`).toBeLessThanOrEqual((await rectOf(add)).left);
+          }
+        }
+        await toggle(buttonIn(tools, "Page options"), false);
+        for (let last = 9; last >= 2; last -= 1) expect(await send(engine, { RemovePage: { page: last } })).toBe("Accepted");
+        await expect(pages.getByRole("tab")).toHaveCount(1);
+        await back();
+        await plays(true, `the pages and the controls in the cells change no DMX value: ${where}`);
+      }
+      const stack = firstStack(page);
+      for (const on of [false, true]) {
+        await expectStill(page, () => toggle(stack, on), `a press on Cue stack 1: ${where}`);
+        await plays(on, `a press on Cue stack 1 ${on ? "starts" : "ends"} it: ${where}`);
+        await back();
+      }
+      refuseNext();
+      await refused(() => stack.click(), QUEUE_FULL);
+      await expect(stack).toHaveAttribute("aria-pressed", "true");
+      if (strip) return;
+      const place = await rectOf(view.getByRole("alert"));
+      refuseNext();
+      await refused(() => buttonIn(tools, "Add page").click(), QUEUE_FULL);
+      expect(await rectOf(view.getByRole("alert")), `each refusal of the view shows at one place: ${where}`).toEqual(place);
+      await expect(view.getByRole("tab")).toHaveCount(1);
+    },
+  },
+  {
+    view: "Phases",
+    canvas: true,
+    tag: ["@UI-EXECUTE"],
+    layouts: ["Song"],
+    shows: (view) => ["This song, Whole song", "Show file, Intro", "This song, Intro"].map((name) => buttonIn(view, name)),
+    why: "it says that no song is open, a press on a cell shows its tools in the foot and moves no control, a press on Cue stack 1 in Execute gives it to the cell and Cue stack 1 plays on, and a refused Remove shows over the table",
+    async work({ page, view, where, back, plays, refused, refuseNext }) {
+      await expectSentence(view, NO_SONG, "--mute", where);
+      const [cell, foot] = [buttonIn(view, "Show file, Drop"), slotOf(page, "Phases", "foot")];
+      await expect(cell).toHaveText("No cue stack");
+      await expectStill(
+        page,
+        async () => {
+          await toggle(cell, true);
+          await expect(foot.getByRole("status")).toHaveText("Show file, Drop. Press a cue stack in Execute.");
+        },
+        `a press on a cell: ${where}`,
+      );
+      await back();
+      await firstStack(page).click();
+      await expect(cell).toHaveText("Cue stack 1");
+      await plays(true, `Cue stack 1 goes to the cell and plays on: ${where}`);
+      const remove = buttonIn(foot, "Remove Cue stack 1");
+      refuseNext();
+      await refused(() => remove.click(), QUEUE_FULL);
+      await expect(cell).toHaveText("Cue stack 1");
+      await remove.click();
+      await expect(cell).toHaveText("No cue stack");
+      await toggle(cell, false);
+    },
+  },
+  {
+    view: "Timeline",
+    canvas: true,
+    tag: ["@UI-EXECUTE"],
+    layouts: ["Song"],
+    shows: () => [],
+    why: "it says that no song is open, its rows show with no scroll in the layout Song, a press on the time moves the Playhead and no control, and a press that PERFORM refuses shows over the rows",
+    async work({ page, view, engine, strip, where, back, plays, refused }) {
+      const row = (name: string) => view.getByRole("group", { name, exact: true });
+      const open = page.getByLabel("Open song", { exact: true });
+      // The song stays open, so the strip has it from the start.
+      if (!strip) {
+        await expectSentence(view, NO_SONG, "--mute", where);
+        await addSong(engine, SONGS[0]);
+        await showLayout(page, "Song");
+        await page.getByRole("region", { name: "Song list", exact: true }).getByRole("button", { name: / \d+:\d\d$/ }).click();
+        for (const name of ["Whole song", "Time and Bar", "Phases", "Cues"]) await expect(row(name), `the row ${name} shows with no scroll in the layout Song`).toBeInViewport({ ratio: 1 });
+        await expect(slotOf(page, "Timeline", "foot").getByRole("button", { name: /^(Whole song|Detail)\b/ }), "the tools of the Timeline are in its foot").toHaveCount(2);
+        await back();
+      }
+      const playhead = async () => (await query(engine)).open_song.playhead;
+      const before = await playhead();
+      const pressAt = (x: number) => row("Time and Bar").click({ position: { x, y: 6 } });
+      await expectStill(
+        page,
+        async () => {
+          await pressAt(strip ? 400 : 200);
+          await afterEngine(playhead, { message: `a press on the time moves the Playhead: ${where}` }).not.toBe(before);
+        },
+        `a press on the time: ${where}`,
+      );
+      const now = await playhead();
+      await plays(true, `a press on the time changes no DMX value of Cue stack 1: ${where}`);
+      const perform = async (on: boolean) => {
+        await showLayout(page, "Song");
+        await toggle(buttonIn(open, "PERFORM"), on);
+        await back();
+      };
+      await perform(true);
+      await refused(() => pressAt(600), "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.");
+      expect(await playhead(), `a refused press does not move the Playhead: ${where}`).toBe(now);
+      await perform(false);
+    },
+  },
+  {
+    view: "Engine",
+    canvas: true,
+    tag: ["@UI-EXECUTE"],
+    layouts: ["Engine"],
+    shows: (view) => ["Signal", "Control", "Delay", "Timeline", "Rules", "Session log"].map((name) => buttonIn(view, name)),
+    why: "the findings are in the side and the timeline is in the foot, a press on a part of the graph moves no control, and the choice, the collector and its state of the Session log show with no scroll and a refused choice shows over the view",
+    async work({ page, view, strip, where, back, plays, refused, refuseNext }) {
+      // A strip shows what the engine says and no more, as before.
+      if (strip) return expect(view.getByRole("heading", { level: 3 }).first(), `the engine says how it runs: ${where}`).toBeInViewport({ ratio: 1 });
+      const [side, foot] = [slotOf(page, "Engine", "side"), slotOf(page, "Engine", "foot")];
+      await expect(side.getByRole("complementary", { name: "Findings", exact: true })).toHaveCount(1);
+      await expect(buttonIn(foot, "Live"), "the timeline is in the foot").toHaveCount(1);
+      const graph = view.getByRole("group", { name: "Graph", exact: true });
+      const [mover, output] = [/^Mover\b/, /^DDP to\b/].map((name) => graph.getByRole("button", { name }));
+      await expectStill(
+        page,
+        async () => {
+          await mover.click();
+          await expect(side.getByRole("region", { name: "Mover", exact: true })).toHaveCount(1);
+        },
+        `a press on the Mover in the graph: ${where}`,
+      );
+      await back();
+      await plays(true, `a press on the Mover in the graph changes no DMX value: ${where}`);
+      const log = foot.getByRole("group", { name: "Session log", exact: true });
+      const collector = foot.getByRole("textbox", { name: "Collector", exact: true });
+      const state = foot.locator("dt").filter({ hasText: /^Collector$/ }).locator("xpath=following-sibling::dd[1]");
+      await showLayout(page, "Engine");
+      const size = page.viewportSize()!;
+      const places = () => Promise.all([mover, output, graph.getByRole("button", { name: /^Engine frame\b/ })].map(rectOf));
+      const there = await places();
+      // The page loads in a high window, so the parts have their places in the middle of a high picture.
+      await page.setViewportSize({ ...size, height: 2 * size.height });
+      await page.reload();
+      await showLayout(page, "Engine");
+      await expect(output, "the output shows in a high window").toBeInViewport({ ratio: 1 });
+      await page.setViewportSize(size);
+      for (const part of [mover, output]) await expect(part, "a part shows with no scroll after the window gets lower").toBeInViewport({ ratio: 1 });
+      await fitted(page);
+      expect(await places(), "the parts stand where they stood in a window of this height").toEqual(there);
+      await toggle(buttonIn(foot, "Session log"), true);
+      for (const part of [...["Off", "Metrics", "Metrics and traces"].map((name) => buttonIn(log, name)), collector, state]) await expect(part, "a part of the Session log shows with no scroll in the layout Engine").toBeInViewport({ ratio: 1 });
+      await back();
+      await toggle(buttonIn(foot, "Session log"), true);
+      const picked = await log.locator('[aria-pressed="true"]').textContent();
+      const other = log.locator('[aria-pressed="false"]').first();
+      // The refusal comes after the operator went to another tab. The press in Execute shows that the page heard the engine again.
+      let hear = () => {};
+      refuseNext(new Promise((resolve) => (hear = resolve)));
+      await other.click();
+      await toggle(buttonIn(foot, "Timeline"), true);
+      hear();
+      for (const on of [false, true]) await toggle(firstStack(page), on);
+      await expect(view.getByRole("alert"), `a refused choice of the Session log does not lie over the Timeline: ${where}`).toHaveCount(0);
+      await toggle(buttonIn(foot, "Session log"), true);
+      refuseNext();
+      await refused(() => other.click(), "The engine cannot write a file in the folder of the session logs.");
+      await expect(log.locator('[aria-pressed="true"]'), `a refused choice stays as it was: ${where}`).toHaveText(picked!);
     },
   },
 ];
@@ -4436,8 +4771,8 @@ async function playMover(page: Page, engine: string, network: Network) {
 
 // Each view has the same frame in a region: the head, the inset, the sentence when it has nothing to show, and the refusal over its content. With 1 row it is a strip: its controls and its refusal are in the row. `showLayout` and `back` read the layout, with the rules of UI-PARTS in `e2e/layout.ts`.
 // The controls that show with no scroll in a window of 1280 x 720 stay so.
-for (const { view: name, beside, layouts, shows, why, work } of PARTS_ROWS) {
-  test(`the view ${name} is built from the parts of the kit, in a region and in a strip: ${why}`, { tag: ["@UI-PARTS"] }, async ({ page, engine: ENGINE, network }) => {
+for (const { view: name, canvas, tag, beside, under = "Execute", layouts, shows, why, work } of PARTS_ROWS) {
+  test(`the view ${name} is ${canvas ? "a canvas in the frame of the kit" : "built from the parts of the kit"}, in a region and in a strip: ${why}`, { tag: ["@UI-PARTS", ...(tag ?? [])] }, async ({ page, engine: ENGINE, network }) => {
     const { open, plays, refuseNext } = await playMover(page, ENGINE, network);
     const view = page.getByRole("region", { name, exact: true });
     // The page loads again, so the Programmer does not show the line of the new cue stack.
@@ -4447,11 +4782,10 @@ for (const { view: name, beside, layouts, shows, why, work } of PARTS_ROWS) {
       for (const control of shows(view)) await expect(control, `a control of ${name} shows with no scroll in the layout ${layout}`).toBeInViewport({ ratio: 1 });
     }
 
-    for (const rows of [4, 1]) {
-      const own = rows === 1 ? "Strip" : "Region";
+    for (const [own, rows] of [["Region", 4], ["Low region", 2], ["Strip", 1]] as const) {
       const where = `${name} in a ${own.toLowerCase()}`;
       const top: StoredLayout["regions"] = beside ? [{ view: name, at: [1, 1, 8, rows] }, { view: beside, at: [9, 1, 4, rows] }] : [{ view: name, at: [1, 1, 12, rows] }];
-      expect(await send(ENGINE, { StoreLayout: { name: own, columns: 12, rows: 8, regions: [...top, { view: "Execute", at: [1, rows + 1, 12, 8 - rows] }] } })).toBe("Accepted");
+      expect(await send(ENGINE, { StoreLayout: { name: own, columns: 12, rows: 8, regions: [...top, { view: under, at: [1, rows + 1, 12, 8 - rows] }] } })).toBe("Accepted");
       await open();
       const back = async () => {
         const button = barOf(page).getByRole("button", { name: own, exact: true });
@@ -4459,7 +4793,9 @@ for (const { view: name, beside, layouts, shows, why, work } of PARTS_ROWS) {
         await checkLayout(page, where);
       };
       await back();
-      await expect(page.locator(`[data-view="${name}"] > .k-view`), `${where} is built from the parts of the kit`).toHaveCount(1);
+      await expect(page.locator(`[data-view="${name}"] > .k-view${canvas ? "[data-canvas]" : ""}`), `${where} is ${canvas ? "a canvas in the frame of the kit" : "built from the parts of the kit"}`).toHaveCount(1);
+      // In a low region the slots of the view have other places, and `checkLayout` read them.
+      if (rows === 2) continue;
       const refused = async (press: () => Promise<void>, says: string) => {
         await expectStill(
           page,

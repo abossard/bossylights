@@ -1,0 +1,63 @@
+/* The universe grid of the patch: 512 channels in 16 rows of 32, as the frame view. */
+.patch-grid {
+  --height: calc(2 * var(--sp-3));
+  display: grid;
+  gap: var(--hair);
+  width: min(100%, 56rem);
+}
+
+.patch-row {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  gap: var(--hair);
+}
+
+.patch-cell {
+  position: relative;
+  height: var(--height);
+  background: var(--s1);
+  cursor: pointer;
+}
+
+.patch-cell[data-fixture] {
+  background: var(--line);
+}
+
+/* The selected fixture: its block has the mark of a selected option. */
+.patch-cell.patch-chosen {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.patch-cell.patch-chosen .patch-name {
+  border-left-color: var(--ink);
+}
+
+/* The selected channel: the target of "Add fixture" and "Move fixture". */
+.patch-cell.patch-target {
+  z-index: 2;
+  outline: var(--rule) solid var(--paper);
+  outline-offset: calc(-1 * var(--rule));
+}
+
+.patch-cell.patch-chosen.patch-target {
+  outline-color: var(--ink);
+}
+
+/* The name of a fixture on its first cell in a row. It covers the cells of the fixture in that row. */
+.patch-name {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 1;
+  width: calc(var(--run) * 100% + (var(--run) - 1) * var(--hair));
+  padding-inline: var(--sp-1);
+  border-left: var(--rule) solid var(--paper);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: var(--height);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}

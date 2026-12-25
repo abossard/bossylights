@@ -874,7 +874,7 @@ for (const { name, tags, extra = {}, open, ready, before: expectBefore, begin, d
     });
   });
 
-test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, the view Delay names the cue stack that a press ends, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS", "@EDIT-DELAY", "@STOP-PRESS-WAY"] }, async ({ page, engine, clock, show, devices, frames, spanOf }) => {
+test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, the view Delay names the cue stack that a press ends, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS", "@EDIT-DELAY", "@STOP-PRESS-WAY", "@UI-EXECUTE"] }, async ({ page, engine, clock, show, devices, frames, spanOf }) => {
   await light({ page, engine, show });
   const shown = await showEngine(page);
   const { view, cards, expectTitle, expectNeeds } = shown;
@@ -884,7 +884,7 @@ test("60 s with no fault: the view Engine has no finding and no lost record, bot
   expect({ usb: usb.values, strips: strips.values }).toEqual({ usb: [UV_WASH], strips: [RED_LINE] });
   expect({ usb: usb.gaps.length, strips: strips.gaps.length }, "each device gets its frames at one rate").toEqual({ usb: 1, strips: 1 });
   await expectTitle(AS_USUAL);
-  await expect(view.getByText(NO_FINDING, { exact: true })).toHaveCount(1);
+  await expect(page.locator('[data-view="Engine"] > .k-view[data-canvas] > .k-view-side').getByText(NO_FINDING, { exact: true }), "the side of the canvas says that there is no finding").toHaveCount(1);
   await expect(view.getByText(/^Data [\d.]+ s old$/), "the view says how old its data is").toHaveCount(1);
   await expect(view.getByText(/Records lost/), "no record is lost").toHaveCount(0);
   await expect(cards).toHaveCount(0);

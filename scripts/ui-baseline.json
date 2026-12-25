@@ -1,15 +1,15 @@
 {
-  "view-property": 655,
-  "view-container": 5,
+  "view-property": 0,
+  "view-container": 0,
   "window-reaction": 0,
-  "kit-selector": 70,
-  "canvas-px": 0,
-  "canvas-font-size": 0,
-  "small-text": 11,
-  "low-target": 13,
+  "kit-selector": 0,
+  "canvas-px": 9,
+  "canvas-font-size": 4,
+  "small-text": 2,
+  "low-target": 0,
   "kit-import": 2,
-  "raw-element": 43,
-  "tsx-class": 118,
-  "tsx-style": 27,
-  "view-part": 5
+  "raw-element": 30,
+  "tsx-class": 5,
+  "tsx-style": 7,
+  "view-part": 0
 }

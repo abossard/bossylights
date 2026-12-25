@@ -28,8 +28,6 @@ interface Shared extends Pressable {
   own?: OwnColour;
   /** One sign in place of the words: "×". The label is still what a screen reader hears. */
   glyph?: string;
-  /** `small`: 30 px, for an expert screen or inside another part. `large`: LIVE. */
-  size?: "small" | "regular" | "large";
   /** Every line it shows in any of its states. It keeps the width of the widest, so nothing beside it moves. */
   holds?: readonly string[];
   /** Each reason of its own that it can show while it is off. It keeps the room of each one under its name, so it has one box in each state. */
@@ -84,7 +82,7 @@ const LAMP_WORDS = [lampOf("ready").word, lampOf("on").word];
 
 /**
  * The one button. Two kinds: an action fires once, a toggle stays until it is pressed again.
- * 44 px high, square. Off, it is dashed and says why under its label.
+ * 44 px high, square, in each view: only a place with the mark `data-compact` makes it lower. Off, it is dashed and says why under its label.
  */
 export function Button(given: ButtonProps) {
   const props = inDesk(given);
@@ -139,7 +137,6 @@ export function Button(given: ButtonProps) {
       classList={{ "is-filled": filled(), "is-over": props.over === true, "is-glyph": props.glyph !== undefined }}
       data-kind={props.kind ?? "action"}
       data-colour={props.colour ?? "plain"}
-      data-size={props.size ?? "regular"}
       data-mark={mark()}
       data-state={state()}
       data-edge={props.dashed === true ? "dashed" : undefined}

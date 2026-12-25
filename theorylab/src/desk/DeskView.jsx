@@ -34,7 +34,7 @@ export function DeskView(props) {
         }
       >
         <div class="desk-bar">
-          <Picker kind="segments" size="small" label="Desk" options={DESKS.map((d) => ({ name: d.name }))} picked={desk().name} onPick={(name) => props.onSource(DESKS.find((d) => d.name === name).source)} />
+          <Picker kind="segments" label="Desk" options={DESKS.map((d) => ({ name: d.name }))} picked={desk().name} onPick={(name) => props.onSource(DESKS.find((d) => d.name === name).source)} />
           <p class="desk-try"><b>Try: </b>{desk().tryIt}</p>
           <Rate compact id={desk().rating} label={`the ${desk().name} desk`} />
         </div>

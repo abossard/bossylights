@@ -166,7 +166,7 @@ const patchError = (reply: Reply | undefined, picture: Picture | undefined, chan
 function UniverseGrid(props: { universe: number; patch: Patched[]; selected?: number; chosen?: number; onSelect: (at: ChannelNumbers) => void; onChoose: (fixture: number) => void }) {
   const on = createMemo(() => fixturesOn(props.patch, props.universe));
   return (
-    <div class="patch-grid" role="grid" aria-label={`Universe ${props.universe}`} aria-multiselectable="true">
+    <div class="patch-grid" role="grid" data-compact aria-label={`Universe ${props.universe}`} aria-multiselectable="true">
       <For each={ROWS}>
         {(row) => (
           <div class="patch-row" role="row">

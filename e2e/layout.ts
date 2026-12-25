@@ -52,13 +52,17 @@ const FIELDS = 'select, input:not([type="hidden"], [type="range"], [type="checkb
  * - no text is under the frame at the edge of the window that shows the tool that is on (UI-FRAME);
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
  * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT). In each other strip that is built from the parts of the kit, they are in full in the height of the row (UI-PARTS);
- * - each head of a view has the same height, and the first item in each slot of a view has the same inset. A canvas has no inset. Each set of choices shows its name (UI-PARTS);
+ * - each view shows one head. Each head has the same height, and the first item in each slot of a view has the same inset. Only the drawing in the body of a canvas has no inset: its empty text and its other slots have it. Each set of choices shows its name (UI-PARTS, UI-EXECUTE);
+ * - the refusal of a canvas lies over it, as in each view (UI-EXECUTE);
+ * - the tools, the body, the side and the foot of a view lie beside or under each other, also in a low region (UI-EXECUTE);
+ * - a line of a view that scrolls to the side has room for the ring of the focus over and under its press places, so no edge cuts the ring (UI-EXECUTE);
+ * - each button and each choice of a view and of the region at the right edge is at least `--target` high and wide, except in a place with the mark `data-compact` and in a strip. In Execute the mark is only on a place where press places share one cell, for example Go and Back or the palettes of a group, and not on the cell (UI-EXECUTE);
  * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ). Each content of it is a view: its head shows, and its body is the one part that scrolls (UI-PARTS);
  * - each part of a view is a part of the kit, so no view has a layout rule of its own. A canvas and a drawing have classes of their own (UI-PARTS);
  * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
  * - each text on a control, on or off, can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also on a filled control (UI-BASE) and on the colour of a cue stack (STACK-COLOUR). So can each text in the cell of a fader in Execute, also when Cue stack options or Move select the cell (STACK-LABEL-FIT);
- * - each text, and the value of each field, is in one of the 2 fonts and in one of the 4 sizes of the desk (UI-BASE). The tokens come from the root of the page. A text in a cell of Execute that has the mark `data-compact` may have another size until UI-EXECUTE;
+ * - each text, and the value of each field, is in one of the 2 fonts and in one of the 4 sizes of the desk (UI-BASE). The tokens come from the root of the page. A text in a cell of Execute may also have a size between 10 px (A 95) and the smallest text that the operator reads, `--text-md` (UI-EXECUTE);
  * - each list with dots has room for them at its side, so no edge cuts them (UI-BASE);
  * - each control has its border in its width and height, and a field is as high as a button, `--target` (UI-BASE). A field with the mark `data-compact` and a field of a strip may be lower.
  */
@@ -168,14 +172,15 @@ const faultsOf = (page: Page): Promise<string[]> =>
     const familyOf = (list: string) => list.split(",")[0].trim().replace(/^["']|["']$/g, "");
     const fonts = ["--font-ui", "--font-display"].map((name) => familyOf(token(name)));
     const sizes = ["--text-sm", "--text-md", "--display-sm", "--display-md"].map((name) => parseFloat(token(name)));
-    /** The text `words` of `element` has a font and a size of the desk. */
+    const [leastInCell, mostInCell] = [10, parseFloat(token("--text-md"))];
+    /** The text `words` of `element` has a font and a size of the desk. A text in a cell of Execute gets smaller with its cell, down to 10 px (A 95). */
     const readType = (element: Element, words: string) => {
       const style = getComputedStyle(element);
       const family = familyOf(style.fontFamily);
       const size = parseFloat(style.fontSize);
       if (!fonts.includes(family)) faults.push(`The text "${words.slice(0, 40)}" is in the font ${family}, and the desk has ${fonts.join(" and ")}`);
-      const waits = element.closest("[data-compact]")?.closest('[data-view="Execute"] [role="gridcell"]');
-      if (!waits && !sizes.some((each) => Math.abs(each - size) < 0.01)) faults.push(`The text "${words.slice(0, 40)}" has a size of ${size}px, and the desk has ${sizes.join(", ")}px`);
+      const fits = element.closest('[data-view="Execute"] [role="gridcell"]') !== null && size >= leastInCell && size <= mostInCell;
+      if (!fits && !sizes.some((each) => Math.abs(each - size) < 0.01)) faults.push(`The text "${words.slice(0, 40)}" has a size of ${size}px, and the desk has ${sizes.join(", ")}px`);
     };
     /** The text `words` of `element` can be read, when it is on a control or in the cell of a fader. A button changes its colour in a transition, so the check takes each transition to its end. */
     const readContrast = (element: Element, words: string) => {
@@ -325,18 +330,37 @@ const faultsOf = (page: Page): Promise<string[]> =>
       }
     }
 
-    // Each view has the same frame: its head is as high as each other head, and the first item of each of its slots has the same inset. A canvas has no inset, and a strip has no head and no inset (UI-PARTS).
+    // Each view has the same frame: its head is as high as each other head, and the first item of each of its slots has the same inset. A strip has no head and no inset (UI-PARTS).
+    // The drawing in the body of a canvas has no inset. The empty text of a canvas has it, and so have its other slots (UI-EXECUTE).
     const [headHeight, inset] = ["--head", "--sp-2"].map((name) => parseFloat(token(name)));
+    const ring = parseFloat(token("--frame")) + parseFloat(token("--rule"));
     for (const pane of [...panes, ...edges]) {
       const view = edges.includes(pane) ? EDGE : nameOf(pane);
       for (const head of pane.querySelectorAll(".k-view-head")) {
         const { top, bottom } = boxOf(head);
         if (head.checkVisibility() && Math.abs(bottom - top - headHeight) > SLACK) faults.push(`The head of ${view} is ${Math.round(bottom - top)}px high, and each head is ${headHeight}px high`);
       }
+      for (const alert of pane.querySelectorAll('.k-view[data-canvas] [role="alert"]')) {
+        if (alert.checkVisibility() && !alert.closest(".k-view-over")) faults.push(`The refusal "${nameOf(alert)}" does not lie over the canvas ${view}`);
+      }
       if (pane.getAttribute("data-size") === "strip") continue;
-      for (const slot of pane.querySelectorAll(".k-view:not([data-canvas]) > :is(.k-view-tools, .k-view-body, .k-view-side, .k-view-foot)")) {
+      // Only the head stays over the other slots while a view scrolls (UI-EXECUTE).
+      for (const frame of pane.querySelectorAll(".k-view")) {
+        const slots = ["tools", "body", "side", "foot"].flatMap((name) => [...frame.children].filter((slot) => slot.matches(`.k-view-${name}`) && slot.checkVisibility()).map((slot) => ({ name, box: boxOf(slot) })));
+        for (const [at, one] of slots.entries())
+          for (const other of slots.slice(at + 1)) if (overlap(one.box, other.box)) faults.push(`The ${one.name} and the ${other.name} of ${view} lie over each other`);
+      }
+      // The ring of the focus is outside of a press place, and a line that scrolls to the side cuts what is over and under it (UI-EXECUTE).
+      for (const control of controlsIn(pane))
+        for (const line of scrollersOf(control, pane)) {
+          const [at, room] = [boxOf(control), innerOf(line)];
+          if (getComputedStyle(line).overflowY === "hidden" && Math.min(at.top - room.top, room.bottom - at.bottom) < ring - SLACK) faults.push(`The ring of the focus on ${nameOf(control)} in ${view} is cut`);
+        }
+      const heads = [...pane.querySelectorAll(".k-view-head")].filter((head) => head.checkVisibility()).length;
+      if (panes.includes(pane as HTMLElement) && heads !== 1) faults.push(`${view} shows ${heads} heads, and each view shows one`);
+      for (const slot of pane.querySelectorAll(".k-view > :is(.k-view-tools, .k-view-body, .k-view-side, .k-view-foot)")) {
         const first = [...slot.children].find((item) => item.checkVisibility() && boxOf(item).right - boxOf(item).left > SLACK);
-        if (!first) continue;
+        if (!first || (slot.matches("[data-canvas] > .k-view-body") && !first.matches(".k-note"))) continue;
         const [item, edge] = [boxOf(first), innerOf(slot)];
         const [left, top] = [item.left - edge.left + slot.scrollLeft, item.top - edge.top + slot.scrollTop];
         if ([left, top].some((each) => Math.abs(each - inset) > SLACK)) faults.push(`${nameOf(first)} in ${view} has an inset of ${Math.round(left)}px and ${Math.round(top)}px, and each view has ${inset}px`);
@@ -445,6 +469,26 @@ const faultsOf = (page: Page): Promise<string[]> =>
         const { left, top, right, bottom } = boxOf(control);
         if (Math.min(right - left, bottom - top) < target - SLACK) faults.push(`${nameOf(control)} is ${Math.round(right - left)}px by ${Math.round(bottom - top)}px, and a press place is at least ${target}px high and wide`);
       }
+    // So are the buttons and the choices of each view and of the region at the right edge. The drawing of a canvas has press places of its own, for example a phase on the time scale (UI-EXECUTE).
+    for (const pane of [...panes, ...edges]) {
+      if (pane.getAttribute("data-size") === "strip") continue;
+      const view = edges.includes(pane) ? EDGE : nameOf(pane);
+      for (const control of controlsIn(pane)) {
+        if (!control.matches(".k-btn, .k-pick-opt") || control.closest("[data-compact]")) continue;
+        const { left, top, right, bottom } = boxOf(control);
+        if (Math.min(right - left, bottom - top) < target - SLACK) faults.push(`${nameOf(control)} in ${view} is ${Math.round(right - left)}px by ${Math.round(bottom - top)}px, and a press place is at least ${target}px high and wide`);
+      }
+    }
+    // The mark in Execute says that some press places share one cell, so they can be lower. A cell with one press place has room for the whole target (UI-EXECUTE).
+    const isCell = (element: Element) => element.getAttribute("role") === "gridcell";
+    const marks = [...document.querySelectorAll('[data-view="Execute"] [data-compact]')];
+    const cells = marks.filter(isCell);
+    if (cells.length > 0) faults.push(`The mark data-compact is on ${nameOf(cells[0])} in Execute, and on ${cells.length - 1} more cells`);
+    for (const marked of marks.filter((each) => !isCell(each))) {
+      // The palettes of a group are a group in the cell, also when the show has only one palette.
+      const shares = marked.querySelectorAll("button").length > 1 || marked.closest('[role="group"]') !== null || marked.querySelector('[role="group"]') !== null;
+      if (!shares) faults.push(`The mark data-compact is on ${nameOf(marked)} in Execute, and no press places share it`);
+    }
     for (const control of controlsIn(document.body)) {
       if (getComputedStyle(control).boxSizing !== "border-box") faults.push(`${nameOf(control)} has another box model: its border is not in its width and height`);
       if (!control.matches(fields) || control.closest('[data-compact], [data-size="strip"]')) continue;

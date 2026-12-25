@@ -56,7 +56,6 @@ export function StageView(props) {
       <div class="stage-cameras">
         <Picker
           kind="segments"
-          size="small"
           label="Camera"
           options={garageRig.cameras.map((camera) => ({ name: camera.name }))}
           picked={lens().name}

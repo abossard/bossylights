@@ -5,6 +5,7 @@
 @font-face { font-family: "Big Shoulders Display"; src: url("./fonts/BigShouldersDisplay-wght.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
 
 :root {
+  color-scheme: dark;
   --bg: #1c1a17;
   --s1: #26231f;
   --s2: #36322c;
@@ -227,13 +228,8 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-btn.is-glyph:is(:disabled, [aria-disabled="true"]) { padding: 5px 10px; }
 /* a sign that holds its other lines has their side padding in every state: off, it is no wider (#433) */
 .k-btn.is-glyph:has(.k-ghost) { padding-inline: 10px; }
-/* sizes */
-.k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; }
-.k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
-.k-btn[data-size="large"] { min-width: 132px; padding: 0 10px 0 14px; justify-content: space-between; gap: var(--sp-3); }
-.k-btn[data-size="large"] .k-label { font: 900 var(--display-md) / 1 var(--font-display); letter-spacing: 0.02em; }
-/* its other words are as large as its label: "LIVE on" keeps the width of "LIVE off" (#433) */
-.k-btn[data-size="large"] .k-ghost { font: 900 var(--display-md) / 1 var(--font-display); letter-spacing: 0.02em; }
+/* the mark data-compact is on a place where some press places share the room of one: only there a button is lower and narrower than the target */
+[data-compact] .k-btn { min-width: 0; min-height: 0; }
 /* a toggle that shows on by its mark alone: red stays red (recording) */
 .k-btn[data-kind="toggle"][data-state="on"][data-colour="danger"]:not(.is-filled) .k-label { color: var(--danger); }
 /* mark: lamp. A lamp and a word, no box */
@@ -323,13 +319,14 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
 .k-pick[data-kind="tabs"] .k-pick-opt { flex: none; min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
-.k-pick[data-kind="tabs"] .k-label { font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; }
+/* a tab is never wider than its line: its name ends with an ellipsis there */
+.k-pick[data-kind="tabs"] .k-pick-opt { max-width: 100%; }
+.k-pick[data-kind="tabs"] .k-label { overflow: hidden; text-overflow: ellipsis; font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
 /* segments */
 .k-pick[data-kind="segments"] { border: var(--rule) solid var(--edge); }
 .k-pick[data-kind="segments"] .k-pick-opt { min-height: var(--target); min-width: var(--target); justify-content: center; padding: 0 14px; white-space: normal; text-align: center; }
-.k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 26px; padding: 0 10px; }
 .k-pick[data-kind="segments"] .k-pick-opt + .k-pick-opt { border-left: var(--rule) solid var(--line); }
 .k-pick[data-kind="segments"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); }
 .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"], .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"]:hover { background: var(--paper); color: var(--ink); }
@@ -357,6 +354,8 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-pick[data-kind="tabs"] { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 /* a scroller clips what lies past it: room for the whole focus ring (3 px, 2 px off), the strip stays where it was */
 .k-pick[data-kind="tabs"] { padding: 5px; margin: -5px; }
+/* and the action after the tabs lies over none of them */
+.k-pick[data-kind="tabs"]:has(+ .k-pick-after) { margin-inline-end: 0; }
 .k-pick-after { flex: none; height: var(--target); padding: 0 12px; background: none; border: var(--rule) dashed var(--edge); color: var(--paper); cursor: pointer; white-space: nowrap; }
 .k-pick-after:hover:not([aria-disabled="true"]) { border-color: var(--paper); border-style: solid; }
 /* preview: an effect on a small model. Read only */

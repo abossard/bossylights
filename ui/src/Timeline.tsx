@@ -1,15 +1,15 @@
 import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import { Block, Button } from "./kit/index";
+import { Block, Button, Note, View } from "./kit/index";
 import { DetailRows, energyFacts } from "./PhaseDetail";
 import { type Held, PhaseEdges, PhaseTools } from "./PhaseEdit";
 import { NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
 import { openSongData, openSongOf, type Song } from "./picture";
-import { isTyping, Unread } from "./PlaybackControls";
+import { isTyping } from "./PlaybackControls";
 import { cuePlaces } from "./SongCues";
 import { barsOfGrid, type BeatGrid, exactTime, gridOf, songLength, startBeat } from "./song-time";
 import { boxOf, followed, type Placed, type Scale, scrolled, sizeOf, type Span, spanAt, ticksOf, timeAt, xOf, zoomed } from "./time-scale";
-import { place, Row } from "./TimelineRow";
+import { place, TimelineRow } from "./TimelineRow";
 import { type Transport, transportError } from "./transport";
 import { drawingLoad, Stems, Waveform } from "./Waveform";
 
@@ -21,9 +21,10 @@ const BY_CONTENT = { equals: (was: unknown, now: unknown) => JSON.stringify(was)
 
 /**
  * The view Timeline: the open song on one time scale, with the rows Whole song, Time and Bar, Waveform, Phases and Cues and one Playhead (TIMELINE-VIEW).
- * A press on a phase or a cue selects it and sends nothing. The tool line under the facts corrects the phases (PHASE-EDIT). A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
+ * A press on a phase or a cue selects it and sends nothing. The tool line in the foot corrects the phases (PHASE-EDIT). A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
  * Control or Command and the wheel, or a pinch, zoom at the pointer. Two fingers, or Shift and the wheel, scroll. The button Whole song and the key F show the whole
  * song, and then the part from before. Each song starts with the whole song and no selection. The line Load reports the drawings of the rows.
+ * It is a canvas: the rows are its body and scroll when they have no room. A strip has the rows Time and Bar and Phases.
  * The button Detail and the key E show 5 more rows with what each source says (PHASE-EDIT). Detail starts off and stays for the next song.
  */
 export function Timeline(props: { engine: Engine; transport: Transport; arranging: boolean }) {
@@ -31,16 +32,13 @@ export function Timeline(props: { engine: Engine; transport: Transport; arrangin
   const drawing = drawingLoad();
   const detailed = createSignal(false);
   return (
-    <section aria-label="Timeline" class="timeline">
-      <Unread engine={props.engine} place="Timeline" />
-      <Show when={song()} fallback={<small class="label">{NO_SONG}</small>}>
-        {(open) => (
-          <Show when={open().hash} keyed>
-            {(_hash) => <SongLine {...props} song={open()} drawing={drawing} detailed={detailed} />}
-          </Show>
-        )}
-      </Show>
-    </section>
+    <Show when={song()} fallback={<View name="Timeline" canvas><Note>{NO_SONG}</Note></View>}>
+      {(open) => (
+        <Show when={open().hash} keyed>
+          {(_hash) => <SongLine {...props} song={open()} drawing={drawing} detailed={detailed} />}
+        </Show>
+      )}
+    </Show>
   );
 }
 
@@ -52,7 +50,7 @@ function Blocks(props: { places: Placed[]; scale: Scale; selected: string | unde
         <Show when={boxOf(props.scale, each().start, each().end)}>
           {(box) => (
             <div class="timeline-block" data-word={each().word} style={place(box())}>
-              <Block kind="bar" label={each().name} colour={each().colour ?? "plain"} standing={props.selected === each().key ? "picked" : "plain"} onPress={() => props.select(each().key)} />
+              <Block local kind="bar" label={each().name} colour={each().colour ?? "plain"} standing={props.selected === each().key ? "picked" : "plain"} onPress={() => props.select(each().key)} />
             </div>
           )}
         </Show>
@@ -83,7 +81,7 @@ function factsOf(item: Placed, grid: BeatGrid | undefined): [string, string][] {
   ];
 }
 
-/** The rows and the panel of one open song. It owns the span that shows and the selection. */
+/** The view with one open song. It owns the span that shows and the selection. */
 function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean> }) {
   const length = () => props.song.length;
   const whole = (): Span => spanAt(0, length(), length());
@@ -204,18 +202,69 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
 
-  return (
+  /** What the desk says about the selected item, the border that the operator holds and the load of the drawings. */
+  const Facts = () => (
     <>
+      <Show when={held[0]()}>{(border) => <strong>Bar {border().to + 1}</strong>}</Show>
+      <Show when={picked()} fallback={<small>Press a phase or a cue to see its time.</small>}>
+        {(item) => (
+          <>
+            <strong>{item().name}</strong>
+            <For each={[...factsOf(item(), grid()), ...energyFacts(detail.latest, pickedPhase())]}>
+              {([name, value]) => (
+                <span>
+                  <small class="label">{name}</small> {value}
+                </span>
+              )}
+            </For>
+          </>
+        )}
+      </Show>
+      <Show when={props.drawing.line()}>
+        {(line) => (
+          <span>
+            <small class="label" aria-hidden="true">Load</small> <span role="group" aria-label="Load">{line()}</span>
+          </span>
+        )}
+      </Show>
+    </>
+  );
+
+  return (
+    <View
+      name="Timeline"
+      canvas
+      refused={reason()}
+      foot={
+        <PhaseTools
+          engine={props.engine}
+          transport={props.transport}
+          phase={pickedPhase()}
+          bars={bars()}
+          playhead={playhead()}
+          none={noPhases(props.song.data)}
+          keys={() => !props.arranging && width() > 0}
+          held={held[0]()}
+          facts={<Facts />}
+          end={() => setSelected(undefined)}
+          say={setReason}
+        >
+          <Button local kind="toggle" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
+          <Button local kind="toggle" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
+        </PhaseTools>
+      }
+    >
       <div class="timeline-rows" ref={gestures}>
-        <Row
+        <TimelineRow
+          tall
           name="Whole song"
           onPress={(x) => setSpan((was) => spanAt(timeAt(full(), x) - sizeOf(was) / 2, sizeOf(was), length()))}
         >
           <PhaseStrip data={data()} />
           <Show when={boxOf(full(), span().from, span().to)}>{(box) => <div class="timeline-frame" style={place(box())} />}</Show>
           <PlayheadLine class="timeline-at" scale={full()} ms={playhead()} />
-        </Row>
-        <Row name="Time and Bar" head={null} ref={measure} onPress={(x) => void jump(x)}>
+        </TimelineRow>
+        <TimelineRow name="Time and Bar" head={null} ref={measure} onPress={(x) => void jump(x)}>
           <Index each={ticks()}>
             {(tick) => (
               <Show when={boxOf(scale(), tick().ms, tick().end)}>
@@ -227,66 +276,27 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
               </Show>
             )}
           </Index>
-        </Row>
-        <Row
+        </TimelineRow>
+        <TimelineRow
+          tall
           name="Waveform"
           head={<Stems />}
           onPress={(x) => void jump(x)}
         >
           <Waveform wave={wave} grid={grid()} scale={scale()} onDrawn={props.drawing.count} />
-        </Row>
-        <Row name="Phases" onPress={(x) => void jump(x)}>
+        </TimelineRow>
+        <TimelineRow name="Phases" onPress={(x) => void jump(x)}>
           <Blocks places={phases()} scale={scale()} selected={selected()} select={setSelected} />
           <Show when={bars()}>{(bars) => <PhaseEdges engine={props.engine} phases={phasesIn(data())} bars={bars()} scale={scale()} held={held} select={setSelected} say={setReason} />}</Show>
-        </Row>
-        <Row name="Cues" onPress={(x) => void jump(x)}>
+        </TimelineRow>
+        <TimelineRow tall name="Cues" onPress={(x) => void jump(x)}>
           <Blocks places={cues()} scale={scale()} selected={selected()} select={setSelected} />
-        </Row>
+        </TimelineRow>
         <Show when={detailed()}>
           <DetailRows detail={detail} wave={wave} scale={scale()} bars={bars()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />
         </Show>
         <PlayheadLine class="timeline-playhead" scale={scale()} ms={playhead()} />
       </div>
-      <div class="timeline-panel">
-        <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-        <Show when={held[0]()}>{(border) => <strong>Bar {border().to + 1}</strong>}</Show>
-        <Show when={picked()} fallback={<small class="label">Press a phase or a cue to see its time.</small>}>
-          {(item) => (
-            <>
-              <strong>{item().name}</strong>
-              <For each={[...factsOf(item(), grid()), ...energyFacts(detail.latest, pickedPhase())]}>
-                {([name, value]) => (
-                  <span>
-                    <small class="label">{name}</small> {value}
-                  </span>
-                )}
-              </For>
-            </>
-          )}
-        </Show>
-        <Show when={props.drawing.line()}>
-          {(line) => (
-            <span>
-              <small class="label" aria-hidden="true">Load</small> <span role="group" aria-label="Load">{line()}</span>
-            </span>
-          )}
-        </Show>
-      </div>
-      <PhaseTools
-        engine={props.engine}
-        transport={props.transport}
-        phase={pickedPhase()}
-        bars={bars()}
-        playhead={playhead()}
-        none={noPhases(props.song.data)}
-        keys={() => !props.arranging && width() > 0}
-        held={held[0]()}
-        end={() => setSelected(undefined)}
-        say={setReason}
-      >
-        <Button kind="toggle" size="small" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
-        <Button kind="toggle" size="small" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
-      </PhaseTools>
-    </>
+    </View>
   );
 }

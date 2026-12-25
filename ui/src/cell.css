@@ -1,0 +1,569 @@
+/* The view Execute: the line of its tools and pages, its grid, and what is in a cell. Its frame, its head and its refusal are those of each view. */
+
+/* The tools and the pages are in one line, and the grid starts at the end of the line. So 8 rows of cells show with no scroll in the layout Show, and 2 rows in the layout Song.
+   The tools are first and keep their width while the pages have room for a tab and Add page, so each tool stays under the finger when the region at the right edge opens. In a narrower region the tools scroll to the side.
+   The words of a long tool are on 2 lines, so the pages have more room. */
+.k-view[data-canvas] > .k-view-tools:has(> .execute-line) {
+  padding-bottom: 0;
+}
+
+.execute-line {
+  display: flex;
+  gap: var(--sp-3);
+}
+
+.execute-line > .k-row {
+  flex: 0 1 auto;
+  gap: var(--sp-1);
+}
+
+.execute-line > .k-row > .k-btn {
+  max-width: 6.5rem;
+}
+
+.execute-line > .k-pick-wrap {
+  flex: 1 0 calc(2 * var(--col));
+  min-width: 0;
+}
+
+/* The grid of Execute: each cell has room for one button. The columns and the rows share the view, so a cell grows with the display. When the cells have no room, the view scrolls. */
+.execute-grid {
+  --active-row: var(--sp-3);
+  --steps-row: calc(3 * var(--sp-2));
+  /* The texts in a cell: a name follows the width of its button, and a line under a name has one size (A 95). */
+  --text-least: 10px;
+  --text-line: 11px;
+  --text-fit: calc((100cqw - var(--sp-3)) / 6.2);
+  display: grid;
+  grid-auto-rows: minmax(var(--cell), 1fr);
+  gap: var(--hair);
+  min-height: 100%;
+  text-align: center;
+}
+
+/* The focus ring stays in the cell, because the view cuts what is outside of the grid. A dark line inside of it keeps it apart from a filled button. */
+.execute-grid :focus-visible {
+  outline-offset: calc(-1 * var(--hair)) !important;
+  box-shadow: inset 0 0 0 var(--frame) var(--ink);
+}
+
+/* The columns have one width, so the content of a button does not move the other buttons (#433). A column has room for a press place at least. */
+.execute-row {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(calc(var(--target) + 2 * var(--rule)), 1fr));
+  gap: var(--hair);
+}
+
+.execute-cell {
+  position: relative;
+  background: var(--s1);
+  cursor: pointer;
+}
+
+/* A button fills its cell and the cells to its right and below it (A 33), above them, so that a press on each of these cells hits it. */
+.execute-button {
+  position: absolute;
+  top: var(--rule);
+  left: var(--rule);
+  z-index: 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: calc(var(--span-columns) * (100% + var(--hair)) - var(--hair) - 2 * var(--rule));
+  height: calc(var(--span-rows) * (100% + var(--hair)) - var(--hair) - 2 * var(--rule));
+}
+
+.execute-button > .k-btn,
+.execute-button > .k-fader {
+  grid-area: 1 / 1;
+  overflow: hidden;
+}
+
+/* A name that the desk gives, for example "Cue stack 12", shows in full: its size follows the width of its button, down to 10 px (A 95). A name that is still longer than its button
+   ends with an ellipsis: the cell keeps its size (#433, A 94). A strip makes the name go on a second line. */
+.pane:not([data-size="strip"]) .execute-button {
+  container-type: size;
+}
+
+/* A fader and the colour palettes have the full height of their cells, so that the track of a fader, Go and Back beside it and each palette are as high as before the rows shared the free space (A 243). */
+.pane:not([data-size="strip"]) .execute-button:is(.execute-palettes, :has(> .k-fader)) {
+  top: 0;
+  height: calc(var(--span-rows) * (100% + var(--hair)) - var(--hair));
+}
+
+.execute-button:is(.execute-palettes, :has(> .k-fader)) :focus-visible {
+  outline-offset: calc(-1 * var(--frame)) !important;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-btn {
+  padding: 0 var(--sp-1);
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-btn .k-label,
+.pane:not([data-size="strip"]) .execute-button > .k-fader .k-fader-label {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  font-size: clamp(var(--text-least), var(--text-fit), 14px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name of a button that does not fit on one line at 10 px goes on a second line, and an ellipsis ends it after that (A 98). */
+.pane:not([data-size="strip"]) .execute-button > .k-btn .k-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The row of Go and Back of the cue stack of the cell, and the row of each level of reference: their parts take their places in the grid of the button (A 147). */
+.execute-own,
+.execute-level {
+  display: contents;
+}
+
+/* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
+.execute-steps {
+  display: flex;
+  grid-area: 1 / 2;
+  flex-direction: column;
+}
+
+.execute-steps > .k-btn {
+  flex: 1;
+}
+
+/* Go and Back of a button in a cell: a row of their own below the name, so that the name has the full width of the button (A 95).
+   Each level of reference has two rows below them, across the full width of the button: the line of its active cue and its next cue, and its Go and Back (A 147).
+   The name keeps its height, and each row of Go and Back has an equal part of the rest, so Go and Back are higher on a button of more rows (A 244). */
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-own) {
+  grid-template-rows: min(31px, 100% - var(--steps-row)) minmax(var(--steps-row), 1fr);
+  grid-auto-rows: var(--active-row) minmax(var(--steps-row), 1fr);
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-btn ~ .execute-own > .execute-steps {
+  grid-area: 2 / 1;
+  flex-direction: row;
+}
+
+.pane:not([data-size="strip"]) .execute-level > .execute-steps {
+  grid-area: auto / 1 / auto / -1;
+  flex-direction: row;
+}
+
+.pane:not([data-size="strip"]) .execute-steps > .k-btn {
+  padding: 0;
+  justify-content: center;
+  font-size: var(--text-sm);
+}
+
+/* Go has two thirds of the room of Go and Back, so a small miss does not press Back (A 244). */
+.pane:not([data-size="strip"]) .execute-steps > .k-btn:first-child {
+  flex-grow: 2;
+}
+
+/* Go is filled with paper: a dark edge keeps it apart from a button that is filled with paper too. */
+.execute-steps > .k-btn.is-filled {
+  --own-edge: var(--ink);
+}
+
+/* The active cue of a cue stack with cue timing and its note, and the next cue beside it, are on one line across the full width of the cell (A 58, A 146). The tempo in the cell of the Tap has the same line (A 140).
+   The line lies on the lower part of the button and takes no press, so the button has the full height of the cell (A 243). */
+.execute-cues,
+.execute-tempo {
+  --line-text: var(--paper);
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
+  min-width: 0;
+  margin: 0 var(--rule) var(--rule) var(--sp-1);
+  pointer-events: none;
+}
+
+.execute-button > .k-btn.is-filled ~ .execute-own > .execute-cues {
+  --line-text: var(--fill-text, var(--ink));
+}
+
+/* The name of a button that has the line keeps to the part above it, so that it does not move when the cue stack starts. With cue timing this part has room for one line. */
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ :is(.execute-own, .execute-tempo)) > .k-btn {
+  padding-bottom: var(--active-row);
+}
+
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-own) > .k-btn .k-label {
+  display: block;
+  white-space: nowrap;
+}
+
+/* The line of a level has a row of its own above Go and Back of the level. It lies on the ground of the cell, as the line of a fader does. */
+.execute-level > .execute-cues {
+  grid-area: auto / 1 / auto / -1;
+}
+
+.execute-level > .execute-cues,
+.execute-button > .k-fader ~ .execute-own > .execute-cues {
+  margin: 0;
+}
+
+.execute-cell[aria-selected="true"] :is(.execute-level > .execute-cues, .k-fader ~ .execute-own > .execute-cues) {
+  --line-text: var(--ink);
+}
+
+/* Each half of the line is at least as wide as its cue number. */
+.execute-cues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(min-content, 1fr));
+  text-align: start;
+}
+
+.execute-active,
+.execute-next,
+.execute-tempo {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--rule);
+  color: var(--line-text);
+  font-size: var(--text-line);
+  line-height: var(--active-row);
+  white-space: nowrap;
+}
+
+/* The Beat marks are at the right end of the line of the tempo (BEAT-MARKS). */
+.execute-tempo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The 4 Beat marks: the mark of the current beat is lit. */
+.execute-beats {
+  display: inline-flex;
+  flex: none;
+  gap: calc(var(--rule) + var(--hair));
+}
+
+.execute-beats i {
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.execute-beats i[data-on] {
+  background: var(--paper);
+}
+
+/* "Number only" on the Tap of a cell shows in full: its size follows the width of the button, down to 10 px, and then it goes on a second line. */
+.pane:not([data-size="strip"]) .execute-button:has(> .execute-tempo) > .k-btn .k-reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: clamp(var(--text-least), var(--text-fit), var(--text-sm));
+  line-height: 1.1;
+  white-space: normal;
+}
+
+/* The cue number shows in full. Only the note gets shorter, with an ellipsis (A 146). */
+.execute-active,
+.execute-next {
+  display: flex;
+}
+
+.execute-cue-number {
+  flex: none;
+}
+
+.execute-cue-note {
+  flex: 1 1 0;
+  width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The next cue has an arrow before it. */
+.execute-next::before {
+  flex: none;
+  content: "\2192\00a0";
+}
+
+/* A fader in Execute fits in its box: the track has the height of the box, with the value and the name beside it (A 44). */
+.execute-button > .k-fader {
+  flex-direction: row;
+}
+
+.execute-button .k-fader-track {
+  flex: none;
+  align-self: stretch;
+  height: auto;
+  min-height: 0;
+}
+
+/* A fader in a cell: the name has the line at the top across the full width of the button, and the track and the value are below it (A 95). In a low cell the name is smaller, so the track is 46 px high at least.
+   With cue timing, Go and Back are one above the other at the right of the value (A 54), and the active cue and the next cue have the line at the bottom across the full width,
+   so that each cue number shows in full (A 58, A 146). */
+.pane:not([data-size="strip"]) .execute-button:has(> .k-fader) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) var(--active-row);
+  grid-auto-rows: var(--active-row) var(--steps-row);
+  column-gap: var(--sp-1);
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader {
+  display: contents;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-label {
+  grid-area: 1 / 1 / 2 / -1;
+  font-size: clamp(var(--text-least), min(var(--text-fit), 100cqh - 47px), 14px);
+  line-height: 1;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-track {
+  grid-area: 2 / 1 / -1 / 2;
+  width: var(--target);
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-value {
+  grid-area: 2 / 2;
+  align-self: start;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-steps {
+  grid-area: 2 / 3;
+}
+
+/* Back is 15 px high at least, for its word. */
+.pane:not([data-size="strip"]) .execute-button[data-compact] > .k-fader ~ .execute-own > .execute-steps > .k-btn {
+  min-height: 15px;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-cues {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+.pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-track {
+  grid-row: 2;
+}
+
+/* A button that is narrower than the track, the value, Go and Back at their full size, for example in a cell of 1 by 1:
+   the track is narrower, and the value, Go and Back are smaller, so that each one shows in full (A 96). */
+@container (width < 114px) {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-track {
+    width: var(--sp-4);
+  }
+
+  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-value .k-status-label {
+    font-size: var(--display-sm);
+  }
+
+  .pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-steps > .k-btn {
+    font-size: var(--text-line);
+  }
+
+  /* The number of the tempo and the 4 Beat marks show in full, with no word. */
+  .execute-tempo-name {
+    display: none;
+  }
+}
+
+/* The value of a fader is smaller. Beside Go and Back it has no room. */
+@container (width < 80px) {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-value .k-status-label {
+    font-size: var(--display-sm);
+  }
+
+  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-value {
+    display: none;
+  }
+
+  .execute-tempo > .execute-beats {
+    gap: var(--hair);
+  }
+
+  .execute-tempo > .execute-beats i {
+    width: calc(3 * var(--rule));
+    height: calc(3 * var(--rule));
+  }
+}
+
+/* A button that has no room for the value beside the track, or for 2 cues in one line, shows the position of the fader and the active cue. So no part of a number lies under the next cell. */
+@container (width < 72px) {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-value,
+  .execute-next {
+    display: none;
+  }
+
+  .execute-cues {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Beside Go, Back has a third of the room, so the word is as narrow as the font permits. */
+  .pane:not([data-size="strip"]) :is(.k-btn ~ .execute-own, .execute-level) > .execute-steps > .k-btn {
+    font-size: var(--text-least);
+    font-stretch: 62%;
+  }
+}
+
+/* The name of the fader of a group master in a cell, for example "Group master of Stage", goes on a second line when it does not fit on one line, as the name of a button (A 98, A 138). */
+.pane:not([data-size="strip"]) .execute-master > .k-fader > .k-fader-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The XY pad of a group in a cell fills the cell. Its reading is one line at the top of the pad and takes no press, so the pad has the full height (A 243). A strip does not show the reading (A 142). */
+.execute-pad > .k-xy-wrap {
+  position: relative;
+  display: flex;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.execute-pad .k-xy {
+  flex: 1 1 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+}
+
+.execute-pad .k-xy-read {
+  position: absolute;
+  inset: var(--rule) var(--rule) auto;
+  padding: 0 var(--rule);
+  overflow: hidden;
+  pointer-events: none;
+  font-size: var(--text-line);
+  line-height: var(--active-row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The colour palettes of a group in a cell: one small button for each palette, side by side. The buttons wrap and the cell scrolls when it is too small for them (A 144).
+   A line of buttons shares its edge with the line above it, so that two lines show in full in one row of the page. */
+.execute-palettes > [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: var(--rule);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.execute-palettes[data-compact] .k-btn {
+  flex: 1 1 auto;
+  max-width: 100%;
+  min-height: 30px;
+  margin-block-end: calc(-1 * var(--rule));
+  padding: 0 var(--sp-1);
+}
+
+.execute-palettes .k-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The speed of a cue stack in a cell: its name, and Half, Normal and Double side by side below it (CELL-SPEED). In a narrow cell the last button goes on a second line.
+   The buttons share the height below the name, so that each of them shows in full. */
+.execute-speed > [role="group"] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.execute-speed-name {
+  overflow: hidden;
+  font-size: var(--text-least);
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.execute-speeds {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 0;
+}
+
+.execute-speeds > .k-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 var(--rule);
+  font-size: var(--text-least);
+}
+
+/* The selected cell: the button that Move moves. The name and the value of a fader stay dark on its light ground (A 95). */
+.execute-cell[aria-selected="true"] {
+  background: var(--paper);
+}
+
+.execute-cell[aria-selected="true"] .k-fader,
+.execute-cell[aria-selected="true"] .k-fader .k-status-label {
+  color: var(--ink);
+}
+
+/* A strip of Execute has the pages and the first row of cells. A refusal lies over the cells, so they keep their width. */
+.pane[data-size="strip"] .k-view:has(> .k-view-tools > .execute-line) > .k-view-over {
+  position: absolute;
+  inset: auto 0 0 auto;
+}
+
+.pane[data-size="strip"] :is(.execute-line > .k-row, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo, .execute-pad .k-xy-read) {
+  display: none;
+}
+
+.pane[data-size="strip"] .execute-line > .k-pick-wrap {
+  flex: 0 1 auto;
+}
+
+.pane[data-size="strip"] .k-view-body > .execute-grid {
+  flex: 1 1 0;
+  grid-auto-rows: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane[data-size="strip"] .execute-cell {
+  height: 100cqh;
+}
+
+.pane[data-size="strip"] .execute-button {
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: calc(100% - 2 * var(--rule));
+}
+
+/* A fader in a cell of a strip: its track has the height of the cell and is narrow, so its name has room on 2 lines. The value is not in the strip (A 100). */
+.pane[data-size="strip"] .execute-button .k-fader-track {
+  width: calc(7 * var(--sp-1));
+  height: auto;
+}
+
+.pane[data-size="strip"] .execute-button .k-fader-value {
+  display: none;
+}
+
+.pane[data-size="strip"] .execute-button .k-fader-label {
+  font-size: var(--text-line);
+  line-height: 1;
+}
+
+.pane[data-size="strip"] .execute-button .k-btn {
+  min-height: calc(var(--fit) - 2 * var(--rule));
+  padding: 0 var(--sp-1);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.pane[data-size="strip"] .execute-button[data-compact] .k-btn {
+  min-height: 0;
+}

@@ -1,0 +1,57 @@
+/* The view Phases: a row for each phase and for its hit, with a cell for the show file and one for This song. */
+.phase-table { width: calc(100% - var(--sp-1)); table-layout: fixed; border-collapse: collapse; }
+.phase-table :is(th, td) { padding: var(--sp-1) 0 0 var(--sp-1); }
+.phase-table th { padding-inline-start: var(--sp-2); text-align: start; font-size: var(--text-sm); }
+.phase-table :is(th, td) > * { white-space: normal; overflow-wrap: anywhere; }
+.phase-table td > * { width: 100%; }
+.phase-table th > * { margin: 0 var(--sp-1) var(--sp-1); }
+
+/* A strip has the rows one after the other in one line. */
+.pane[data-size="strip"] .phase-table, .pane[data-size="strip"] .phase-table :is(th, td) { display: flex; align-items: center; width: auto; padding: 0; }
+.pane[data-size="strip"] .phase-table { gap: var(--sp-2); }
+.pane[data-size="strip"] .phase-table :is(tbody, tr) { display: contents; }
+.pane[data-size="strip"] .phase-table :is(thead, td:empty) { display: none; }
+.pane[data-size="strip"] .phase-table :is(th, td) > * { white-space: nowrap; }
+
+/* The strip of the phases of a song: a shade of --paper for each label, Drop the brightest. */
+.phase-strip {
+  display: flex;
+  width: 100%;
+}
+
+.phase-strip[data-word]::after,
+:is(.phase-strip, .timeline-source) span::after {
+  content: attr(data-word);
+}
+
+/* One line also in a narrow region, so a reason that comes moves no song. Open song shows it in full. */
+.phase-strip[data-word]::after {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* No padding, gap or border: each one makes a short phase wider than its time. */
+:is(.phase-strip, .timeline-source) span {
+  --shade: 18%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-indent: var(--sp-1);
+  background: color-mix(in oklab, var(--paper) var(--shade), #2b2824);
+  box-shadow: inset -1px 0 var(--bg);
+}
+
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Buildup"] {
+  --shade: 62%;
+  color: #2b2824;
+}
+
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Breakdown"] {
+  --shade: 30%;
+}
+
+:is(.phase-strip span, .timeline-source span, .timeline-block)[data-word="Drop"] {
+  --shade: 100%;
+  color: #2b2824;
+}

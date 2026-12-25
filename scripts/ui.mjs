@@ -5,7 +5,7 @@ import { parse as parseTsx } from "@babel/parser";
 import postcss from "postcss";
 
 /** The CSS files that draw on a canvas of their own: they may set sizes, and `frame.css` also reacts to the window. */
-const CANVAS = ["frame.css", "cell.css", "patch-grid.css", "phases.css", "timeline.css", "picture.css"];
+const CANVAS = ["frame.css", "cell.css", "patch-grid.css", "phases.css", "timeline.css", "picture.css", "engine.css"];
 const KIT_SELECTOR_ALLOWED = ["cell.css", "timeline.css"];
 /** What a view file may set. */
 const PAINT = /^(color|background(-.+)?|border(-.+)?|outline(-.+)?|opacity|box-shadow|text-decoration(-.+)?|text-transform|letter-spacing|font-weight|cursor|transition(-.+)?|fill|stroke(-.+)?)$/;
@@ -14,6 +14,26 @@ const LEAST_TEXT = 13;
 const TARGET = 44;
 
 export const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part"];
+
+/** The last element that `selector` names: what comes after the last combinator that is not in brackets. */
+function subjectOf(selector) {
+  let [depth, start] = [0, 0];
+  for (const [at, sign] of [...selector].entries()) {
+    if ("([".includes(sign)) depth += 1;
+    else if (")]".includes(sign)) depth -= 1;
+    else if (depth === 0 && /[\s>+~]/.test(sign)) start = at + 1;
+  }
+  return selector.slice(start);
+}
+
+/** Whether a rule for `selector` sets the box of a press place, and not only of a text or a sign in it. */
+const setsPressPlace = (selector) => /\.k-(btn|pick-opt)(?![\w-])|(^|[(,\s])button\b/.test(subjectOf(selector));
+
+/** Whether `value` lets a press place get smaller than the target: a shorter length, or a size that another box or a text gives. `--fit` is the target in a strip, or the height of a row that is lower. */
+function isLow(value) {
+  const length = value.match(/^(\d*\.?\d+)(px)?$/);
+  return length ? Number(length[1]) < TARGET : !/var\(--(target|fit)\)/.test(value) || /\b(min|clamp)\(/.test(value);
+}
 
 const cssKind = (file) => (file.startsWith("kit/") ? "kit" : CANVAS.includes(basename(file)) ? "canvas" : "view");
 
@@ -41,10 +61,7 @@ function cssFaults(file, text) {
     // The first length of a size is its floor, also in clamp(10px, ..., 14px). In the short form `font` the size is before the "/" of the line height.
     const size = /^font(-size)?$/.test(prop) && value.split("/")[0].match(/(\d*\.?\d+)px/);
     if (size && Number(size[1]) < LEAST_TEXT) at("small-text", decl);
-    const control = /\.k-btn|\.k-pick-opt|(^|[\s>(,])button\b/.test(selector);
-    const length = value.match(/^(\d*\.?\d+)(px)?$/);
-    const low = length ? Number(length[1]) < TARGET : /var\(--head\)/.test(value);
-    if (control && /^min-(height|width)$/.test(prop) && low && !selector.includes("[data-compact")) at("low-target", decl);
+    if (/^min-(height|width)$/.test(prop) && isLow(value) && (decl.parent.selectors ?? []).some((each) => setsPressPlace(each) && !each.includes("[data-compact"))) at("low-target", decl);
   });
   return faults;
 }
@@ -74,13 +91,19 @@ function tsxFaults(text, canvasClasses) {
   return faults;
 }
 
-/** Each view of `layouts.ts` that no TSX file draws as `<View name=`. */
+/** The names that the `View` of the kit gets in one TSX file. The file may import `View` under another name. */
+function viewsIn(text) {
+  const part = text.match(/import \{[^}]*\bView as (\w+)[^}]*\} from "\.\/kit\/index/)?.[1] ?? "View";
+  return [...text.matchAll(new RegExp(`<${part}\\s(?:[^<>]*\\s)?name="([^"]+)"`, "g"))].map(([, name]) => name);
+}
+
+/** Each view of `layouts.ts` that no TSX file draws with the `View` of the kit. */
 function viewFaults(sources) {
   const list = sources["layouts.ts"]?.match(/export const VIEWS[^=]*=\s*\[([^\]]*)\]/)?.[1];
   if (list === undefined) return [{ rule: "view-part", file: "layouts.ts", line: 0 }];
-  const drawn = Object.entries(sources).filter(([file]) => file.endsWith(".tsx")).map(([, text]) => text).join("\n");
+  const drawn = new Set(Object.entries(sources).filter(([file]) => file.endsWith(".tsx")).flatMap(([, text]) => viewsIn(text)));
   return [...list.matchAll(/"([^"]+)"/g)]
-    .filter(([, view]) => !drawn.includes(`<View name="${view}"`))
+    .filter(([, view]) => !drawn.has(view))
     .map(([, view]) => ({ rule: "view-part", file: `view ${view}`, line: 0 }));
 }
 

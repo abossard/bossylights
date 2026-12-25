@@ -184,7 +184,6 @@ export function RunPanel() {
           <Button
             kind="toggle"
             mark="knob"
-            size="large"
             label="LIVE"
             state={performance().live ? "on" : "off"}
             onPress={() =>

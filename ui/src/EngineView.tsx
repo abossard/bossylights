@@ -1,13 +1,12 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { Engine, LogSetting } from "./engine";
 import { EngineTimeline } from "./EngineTimeline";
-import { controlLines, curve, HEIGHT, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, type Layout, type Line, type Marks, type PartNow } from "./enginePicture";
+import { controlLines, curve, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, NODE, type Layout, type Room, type Line, type Marks, type PartNow } from "./enginePicture";
 import { cardsOf, causeOf, doesOf, listOf, measureName, measureText, pressSteps, reachOf, readoutOf, samePart, STAGES, stepsOf, timeText, titleOf, wayOf, worstOf, type EngineAnswer, type Incident, type Part } from "./incidents";
-import { Button, Facts, Field, LivePicture, Note, offWith, Reading, Row, Stack, Status, type StatusProps } from "./kit/index";
+import { Button, Facts, Field, LivePicture, Note, Reading, Row, Stack, Status, View, type StatusProps } from "./kit/index";
 import type { FixtureLight } from "./output-light";
 import { NOT_CONNECTED } from "./kit/situations";
 import { collectorIn, collectorSays, collectorText, LOG_CHOICES, outputName, type LogChoice } from "./picture";
-import { offFor } from "./selection";
 
 /** The address of a collector on this computer. */
 const COLLECTOR_EXAMPLE = "http://127.0.0.1:4318";
@@ -18,6 +17,9 @@ const SPANS = [
   { name: "2 min", ms: 120_000 },
 ];
 
+/** The tabs under the picture. */
+const LOWS = ["Timeline", "Rules", "Session log"] as const;
+
 /** The lamp of a part that the show plays with. A part that is gone is red only when the show needs it. */
 function lampOf({ need, connected }: EngineAnswer["needs"][number]): Pick<StatusProps, "colour" | "fill"> {
   if (connected) return { colour: "ok" };
@@ -26,7 +28,7 @@ function lampOf({ need, connected }: EngineAnswer["needs"][number]): Pick<Status
 
 /** A button that is pressed while `on`: a tab, or a switch of the timeline. */
 function Tab(props: { name: string; on: boolean; onPress: () => void }) {
-  return <Button kind="toggle" size="small" label={props.name} state={props.on ? "on" : "off"} onPress={props.onPress} />;
+  return <Button local kind="toggle" label={props.name} state={props.on ? "on" : "off"} onPress={props.onPress} />;
 }
 
 /**
@@ -35,14 +37,17 @@ function Tab(props: { name: string; on: boolean; onPress: () => void }) {
  * A press on a card opens it: what came first, and what came from it, each with its time. A second press closes it.
  * The timeline holds the whole view at an earlier time. Live shows the time of now again.
  * The title line also says how old the data is, and how many records the engine lost. Without the engine the view shows its last answer, and the title says so.
+ * It is a canvas: the picture is its body, the findings and the picked part are at the side, and the timeline, the rules and the session log are in the foot. A strip shows only what the title line says.
  */
 export function EngineView(props: { engine: Engine; shows: () => boolean; lights: () => ReadonlyMap<number, FixtureLight> }) {
   const [tab, setTab] = createSignal("Signal");
-  const [low, setLow] = createSignal<"Timeline" | "Rules" | "Session log">("Timeline");
+  const [low, setLow] = createSignal<(typeof LOWS)[number]>("Timeline");
   const [span, setSpan] = createSignal(120_000);
   const [every, setEvery] = createSignal(false);
   const [opened, setOpened] = createSignal<number>();
   const [picked, setPicked] = createSignal<Part>();
+  /** Why the engine did not take the last choice for the session log. It shows only in the tab of the session log. */
+  const [reason, setReason] = createSignal("");
   /** The time that the view holds, and the end of the timeline while it does. */
   const [held, setHeld] = createSignal<{ at: number; end: number }>();
   const [past, setPast] = createSignal<EngineAnswer>();
@@ -133,7 +138,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
       return `${reachOf(now, nameOf)}${others === 0 ? "" : ` ${others} more ${others === 1 ? "finding" : "findings"} now.`}`;
     }
     const last = [...incidents()].sort((a, b) => a.end - b.end).at(-1);
-    return last ? `The last finding ended at ${clock(last.end)}: ${titleOf(last, nameOf)}.` : "There is no finding in this time.";
+    return last ? `The last finding ended at ${clock(last.end)}: ${titleOf(last, nameOf)}.` : "";
   };
   const title = () => {
     if (!props.engine.ready()) return `${NOT_CONNECTED}.`;
@@ -162,166 +167,181 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
   });
 
   return (
-    <section class="engine" aria-label="Engine">
-      <Show when={answer()} fallback={<p class="engine-none">No new reading</p>}>
-        {(now) => (
-          <>
-            <div class="engine-title" data-reaches={props.engine.ready() ? worst()?.reaches : undefined}>
-              <div class="engine-says" aria-live="polite">
-                <h3>{title()}</h3>
-                <p>{props.engine.ready() ? `${more()}${then()}` : `The last reading is from ${clock(now().as_of)}.`}</p>
-              </div>
-              <ul class="engine-needs" aria-label="Needs of the show">
-                <Index each={shown()?.needs ?? []}>
-                  {(each) => (
+    <Show when={answer()} fallback={<View name="Engine" canvas><Note>No new reading</Note></View>}>
+      {(now) => (
+        <View name="Engine" canvas refused={low() === "Session log" ? reason() : undefined} tools={<TitleLine now={now()} />} side={<Panels />} foot={<Low now={now()} />}>
+          <Graph
+            parts={parts()}
+            lines={view()?.lines === "control" ? controlLines(shown()?.parts ?? []) : (shown()?.lines ?? [])}
+            marks={marks()}
+            picked={picked()}
+            nameOf={nameOf}
+            onPick={pick}
+            control={view()?.lines === "control"}
+            subOf={(part) => sub(part)}
+            lightOf={({ kind, number }) => (kind === "light" && !held() ? props.lights().get(number) : undefined)}
+          />
+        </View>
+      )}
+    </Show>
+  );
+
+  /** What the engine says, the needs of the show, the age of the data, and the views of the picture with the key of its lines. */
+  function TitleLine(line: { now: EngineAnswer }) {
+    return (
+      <div class="engine-title" data-reaches={props.engine.ready() ? worst()?.reaches : undefined}>
+        <div class="engine-says" aria-live="polite">
+          <h3>{title()}</h3>
+          <p>{props.engine.ready() ? `${more()}${then()}` : `The last reading is from ${clock(line.now.as_of)}.`}</p>
+        </div>
+        <div class="engine-state">
+          <ul class="engine-needs" aria-label="Needs of the show">
+            <Index each={shown()?.needs ?? []}>
+              {(each) => (
+                <li>
+                  <Status kind="lamp" label={nameOf(each().part)} {...lampOf(each())} />
+                  <span>{`${each().need}${each().connected ? "" : ", not connected"}`}</span>
+                </li>
+              )}
+            </Index>
+          </ul>
+          <p>{newest() ? `Data ${((line.now.at - line.now.as_of) / 1000).toFixed(1)} s old` : "No new reading"}</p>
+          <Show when={line.now.lost > 0}>
+            <p class="engine-lost">{`Records lost: ${line.now.lost}`}</p>
+          </Show>
+        </div>
+        <div class="engine-views" data-tall="">
+          <div class="engine-tabs">
+            <For each={line.now.views.map(({ name }) => name)}>{(name) => <Tab name={name} on={view()?.name === name} onPress={() => setTab(name)} />}</For>
+          </div>
+          <p class="engine-key">
+            <Show when={view()?.shows === "measure"} fallback={<span>{view()?.shows === "control" ? "Each line goes from a part that plays to a light that it controls." : "The way of the last press, with the time of each step."}</span>}>
+              <span data-reaches="light">reaches a light</span>
+              <span data-reaches="show">reaches the show</span>
+              <span data-reaches="desk">stays at the desk</span>
+              <span>Dashed: can get it, and did not change.</span>
+            </Show>
+            <span>{`Other cue stacks: ${shown()?.hidden ?? 0}`}</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  /** The picked part, who has control or the way of the presses, and the findings. */
+  function Panels() {
+    return (
+      <Stack tall>
+        <Show when={picked()}>{(part) => <PartPanel part={part()} />}</Show>
+        <Show when={view()?.shows === "control"}>
+          <ControlPanel />
+        </Show>
+        <Show when={view()?.shows === "press"}>
+          <PressPanel />
+        </Show>
+        <aside aria-label="Findings">
+          <Stack title="Findings">
+            <Show when={cards().length > 0} fallback={<Note>There is no finding in this time.</Note>}>
+              <For each={cards().map(({ id }) => id)}>{(id) => <Finding id={id} />}</For>
+            </Show>
+          </Stack>
+        </aside>
+      </Stack>
+    );
+  }
+
+  /** The card of one incident. Open, it shows what came first and what came from it, each with its time. */
+  function Finding(card: { id: number }) {
+    const incident = createMemo<Incident | undefined>((before) => cards().find((each) => each.id === card.id) ?? before);
+    const open = () => opened() === card.id;
+    return (
+      <Show when={incident()}>
+        {(one) => (
+          <div class="engine-incident" data-reaches={one().reaches}>
+            <button type="button" class="engine-card" aria-expanded={open()} onClick={() => press(one())}>
+              <span class="engine-card-title">
+                <i class="k-lamp" data-fill={one().open ? "solid" : "outline"} aria-hidden="true" />
+                {titleOf(one(), nameOf)}
+              </span>
+              <span data-open={one().open}>{when(one())}</span>
+              <span>{reachOf(one(), nameOf)}</span>
+            </button>
+            <Show when={open()}>
+              <ol class="engine-steps">
+                <Index each={stepsOf(one(), nameOf)}>
+                  {(step) => (
                     <li>
-                      <Status kind="lamp" label={nameOf(each().part)} {...lampOf(each())} />
-                      <span class="engine-need">{`${each().need}${each().connected ? "" : ", not connected"}`}</span>
+                      <span class="engine-after">{step().after}</span>
+                      <div>
+                        <b>{step().names}</b>
+                        <small>{step().says}</small>
+                      </div>
                     </li>
                   )}
                 </Index>
-              </ul>
-              <div class="engine-data">
-                <p>{newest() ? `Data ${((now().at - now().as_of) / 1000).toFixed(1)} s old` : "No new reading"}</p>
-                <Show when={now().lost > 0}>
-                  <p class="engine-lost">{`Records lost: ${now().lost}`}</p>
-                </Show>
-              </div>
-            </div>
-            <div class="engine-mid">
-              <div class="engine-graphbox">
-                <div class="engine-tabs">
-                  <For each={now().views.map(({ name }) => name)}>{(name) => <Tab name={name} on={view()?.name === name} onPress={() => setTab(name)} />}</For>
-                  <p class="engine-key">
-                    <Show when={view()?.shows === "measure"} fallback={<span>{view()?.shows === "control" ? "Each line goes from a part that plays to a light that it controls." : "The way of the last press, with the time of each step."}</span>}>
-                      <span data-reaches="light">reaches a light</span>
-                      <span data-reaches="show">reaches the show</span>
-                      <span data-reaches="desk">stays at the desk</span>
-                      <span>Dashed: can get it, and did not change.</span>
-                    </Show>
-                    <span>{`Other cue stacks: ${shown()?.hidden ?? 0}`}</span>
-                  </p>
-                </div>
-                <Graph
-                  parts={parts()}
-                  lines={view()?.lines === "control" ? controlLines(shown()?.parts ?? []) : (shown()?.lines ?? [])}
-                  marks={marks()}
-                  picked={picked()}
-                  nameOf={nameOf}
-                  onPick={pick}
-                  control={view()?.lines === "control"}
-                  subOf={(part) => sub(part)}
-                  lightOf={({ kind, number }) => (kind === "light" && !held() ? props.lights().get(number) : undefined)}
-                />
-              </div>
-              <div class="engine-side">
-                <Show when={picked()}>{(part) => <PartPanel part={part()} />}</Show>
-                <Show when={view()?.shows === "control"}>
-                  <ControlPanel />
-                </Show>
-                <Show when={view()?.shows === "press"}>
-                  <PressPanel />
-                </Show>
-                <aside class="engine-findings" aria-label="Findings">
-                  <h3>Findings</h3>
-                  <Show when={cards().length > 0} fallback={<p class="engine-none">No finding in this time.</p>}>
-                    <For each={cards().map(({ id }) => id)}>
-                      {(id) => {
-                        const incident = createMemo<Incident | undefined>((before) => cards().find((each) => each.id === id) ?? before);
-                        const open = () => opened() === id;
-                        return (
-                          <Show when={incident()}>
-                            {(one) => (
-                              <div class="engine-incident" data-reaches={one().reaches}>
-                                <button type="button" class="engine-card" aria-expanded={open()} onClick={() => press(one())}>
-                                  <span class="engine-card-title">
-                                    <i class="k-lamp" data-fill={one().open ? "solid" : "outline"} aria-hidden="true" />
-                                    {titleOf(one(), nameOf)}
-                                  </span>
-                                  <span class="engine-when" data-open={one().open}>{when(one())}</span>
-                                  <span class="engine-reach">{reachOf(one(), nameOf)}</span>
-                                </button>
-                                <Show when={open()}>
-                                  <ol class="engine-steps">
-                                    <Index each={stepsOf(one(), nameOf)}>
-                                      {(step) => (
-                                        <li>
-                                          <span class="engine-after">{step().after}</span>
-                                          <div>
-                                            <b>{step().names}</b>
-                                            <small>{step().says}</small>
-                                          </div>
-                                        </li>
-                                      )}
-                                    </Index>
-                                  </ol>
-                                </Show>
-                              </div>
-                            )}
-                          </Show>
-                        );
-                      }}
-                    </For>
-                  </Show>
-                </aside>
-              </div>
-            </div>
-            <div class="engine-low">
-              <div class="engine-tabs">
-                <Tab name="Timeline" on={low() === "Timeline"} onPress={() => setLow("Timeline")} />
-                <Tab name="Rules" on={low() === "Rules"} onPress={() => setLow("Rules")} />
-                <Tab name="Session log" on={low() === "Session log"} onPress={() => setLow("Session log")} />
-                <Show when={low() === "Timeline"}>
-                  <div class="engine-times">
-                    <Tab name="Live" on={!held()} onPress={() => {
-                      setOpened(undefined);
-                      live();
-                    }} />
-                    <For each={SPANS}>
-                      {(each) => (
-                        <Tab name={each.name} on={span() === each.ms} onPress={() => {
-                          setSpan(each.ms);
-                          if (held()) hold(held()!.at);
-                        }} />
-                      )}
-                    </For>
-                    <Tab name="All parts" on={every()} onPress={() => setEvery(!every())} />
-                  </div>
-                </Show>
-              </div>
-              <Show
-                when={low() === "Timeline"}
-                fallback={
-                  <div class="engine-rules">
-                    <Show when={low() === "Rules"} fallback={<SessionLogPanel />}>
-                      <RulesPanel />
-                    </Show>
-                  </div>
-                }
-              >
-                <EngineTimeline
-                  rows={rows()}
-                  others={Math.max(0, now().parts.length - rows().length)}
-                  incidents={now().incidents}
-                  from={(held()?.end ?? now().as_of) - span()}
-                  to={held()?.end ?? now().as_of}
-                  at={held()?.at ?? now().as_of}
-                  picked={picked()}
-                  nameOf={nameOf}
-                  clock={clock}
-                  fine={fine}
-                  readoutOf={(part, at) => readoutOf(part, at, now(), picked(), nameOf)}
-                  onPick={pick}
-                  onHold={hold}
-                  onLive={live}
-                />
-              </Show>
-            </div>
-          </>
+              </ol>
+            </Show>
+          </div>
         )}
       </Show>
-    </section>
-  );
+    );
+  }
+
+  /** The tabs under the picture, and what the pressed one shows: the timeline, the rules or the session log. */
+  function Low(foot: { now: EngineAnswer }) {
+    return (
+      <Stack tall>
+        <div class="engine-tabs">
+          <For each={LOWS}>{(name) => <Tab name={name} on={low() === name} onPress={() => setLow(name)} />}</For>
+          <Show when={low() === "Timeline"}>
+            <div class="engine-times">
+              <Tab name="Live" on={!held()} onPress={() => {
+                setOpened(undefined);
+                live();
+              }} />
+              <For each={SPANS}>
+                {(each) => (
+                  <Tab name={each.name} on={span() === each.ms} onPress={() => {
+                    setSpan(each.ms);
+                    if (held()) hold(held()!.at);
+                  }} />
+                )}
+              </For>
+              <Tab name="All parts" on={every()} onPress={() => setEvery(!every())} />
+            </div>
+          </Show>
+        </div>
+        <div class="engine-low">
+          <Switch>
+            <Match when={low() === "Timeline"}>
+              <EngineTimeline
+                rows={rows()}
+                others={Math.max(0, foot.now.parts.length - rows().length)}
+                incidents={foot.now.incidents}
+                from={(held()?.end ?? foot.now.as_of) - span()}
+                to={held()?.end ?? foot.now.as_of}
+                at={held()?.at ?? foot.now.as_of}
+                picked={picked()}
+                nameOf={nameOf}
+                clock={clock}
+                fine={fine}
+                readoutOf={(part, at) => readoutOf(part, at, foot.now, picked(), nameOf)}
+                onPick={pick}
+                onHold={hold}
+                onLive={live}
+              />
+            </Match>
+            <Match when={low() === "Rules"}>
+              <RulesPanel />
+            </Match>
+            <Match when={low() === "Session log"}>
+              <SessionLogPanel />
+            </Match>
+          </Switch>
+        </div>
+      </Stack>
+    );
+  }
 
   /** The line under the name of a part in the picture. */
   function sub(part: PartNow): string {
@@ -347,7 +367,14 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
   /** What a picked part measures, and what it gets its data from and gives it to. */
   function PartPanel(panel: { part: Part }) {
     const near = (to: boolean) => listOf((shown()?.lines ?? []).filter((line) => samePart(to ? line.from : line.to, panel.part) && line.from.kind !== "engine").map((line) => nameOf(to ? line.to : line.from)));
-    const need = () => shown()?.needs.find((each) => samePart(each.part, panel.part))?.need;
+    const facts = () => {
+      const need = shown()?.needs.find((each) => samePart(each.part, panel.part))?.need;
+      return [
+        { label: "Gets its data from", value: near(false) },
+        { label: "Gives its data to", value: near(true) },
+        { label: "For this show", value: need === undefined ? "" : need === "needed" ? "needed: without it a light does not follow" : "optional: the show runs without it" },
+      ].filter(({ value }) => value !== "");
+    };
     const readings = () => shown()?.readings ?? [];
     /** The line of the first measure: its values of the last 2 minutes, each against the highest one. */
     const spark = () => {
@@ -358,12 +385,12 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
       return values.map(([at, value], n) => `${n === 0 ? "M" : "L"}${((at - first) / Math.max(1, last - first)) * 340} ${43 - (value / most) * 40}`).join("");
     };
     return (
-      <section class="engine-part" aria-label={nameOf(panel.part)}>
-        <div class="engine-part-head">
+      <Stack label={nameOf(panel.part)}>
+        <div class="engine-head">
           <h3>{nameOf(panel.part)}</h3>
-          <Button size="small" label="Close" onPress={() => setPicked(undefined)} />
+          <Button local label="Close" onPress={() => setPicked(undefined)} />
         </div>
-        <table>
+        <table class="engine-measures">
           <thead>
             <tr>
               <td />
@@ -386,30 +413,16 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
         <svg class="engine-spark" viewBox="0 0 340 46" preserveAspectRatio="none" role="img" aria-label="The last 2 minutes">
           <path d={spark()} />
         </svg>
-        <dl>
-          <Show when={near(false)}>
-            <dt>Gets its data from</dt>
-            <dd>{near(false)}</dd>
-          </Show>
-          <Show when={near(true)}>
-            <dt>Gives its data to</dt>
-            <dd>{near(true)}</dd>
-          </Show>
-          <Show when={need()}>
-            <dt>For this show</dt>
-            <dd>{need() === "needed" ? "needed: without it a light does not follow" : "optional: the show runs without it"}</dd>
-          </Show>
-        </dl>
-      </section>
+        <Facts items={facts()} />
+      </Stack>
     );
   }
 
   function ControlPanel() {
     const lights = () => (shown()?.parts ?? []).filter(({ kind }) => kind === "light" || kind === "group");
     return (
-      <section class="engine-who" aria-label="Who has control">
-        <h3>Who has control</h3>
-        <table>
+      <Stack title="Who has control">
+        <table class="engine-who">
           <thead>
             <tr>
               <For each={["Light", "Intensity", "Colour", "Position"]}>{(name) => <th scope="col">{name}</th>}</For>
@@ -436,7 +449,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             </Index>
           </tbody>
         </table>
-      </section>
+      </Stack>
     );
   }
 
@@ -448,8 +461,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
       return totals.length === 0 ? "" : `Usual: ${timeText(totals[totals.length >> 1])}. This is the real delay. The desk gives no verdict on it.`;
     };
     return (
-      <section class="engine-delay" aria-label="Delay">
-        <h3>From the press to the light</h3>
+      <Stack label="Delay" title="From the press to the light">
         <p class="engine-stages">
           <For each={STAGES}>
             {(stage, at) => (
@@ -460,7 +472,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             )}
           </For>
         </p>
-        <ul aria-label="From the press to the light">
+        <ul class="engine-ways" aria-label="From the press to the light">
           <Index each={ways()}>
             {(way) => (
               <li>
@@ -473,14 +485,13 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             )}
           </Index>
         </ul>
-        <p class="engine-none">{usual()}</p>
-      </section>
+        <Note>{usual()}</Note>
+      </Stack>
     );
   }
 
-  /** What the engine writes of this session, the file, and the collector. The reason of a refusal takes the place of the file, so it moves no control. */
+  /** What the engine writes of this session, the file, and the collector. */
   function SessionLogPanel() {
-    const [reason, setReason] = createSignal("");
     const log = () => props.engine.picture()?.session_log;
     const facts = () => {
       const now = log();
@@ -491,17 +502,15 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
       setReason(reply === "Accepted" ? "" : reply === undefined ? "The engine disconnected before answering." : "The engine cannot write a file in the folder of the session logs.");
     };
     return (
-      <>
+      <div class="engine-two">
         <Stack>
           <Row label="Session log">
             <For each={Object.entries(LOG_CHOICES) as [LogChoice, string][]}>
-              {([choice, name]) => <Button kind="toggle" size="small" label={name} state={log()?.choice === choice ? "on" : "off"} {...offWith(offFor(props.engine))} onPress={() => void choose({ Choice: choice })} />}
+              {([choice, name]) => <Button kind="toggle" label={name} state={log()?.choice === choice ? "on" : "off"} onPress={() => void choose({ Choice: choice })} />}
             </For>
           </Row>
           <Reading>
-            <Show when={reason()} fallback={<Facts items={facts()} />}>
-              {(why) => <Note colour="danger" role="alert">{why()}</Note>}
-            </Show>
+            <Facts items={facts()} />
           </Reading>
         </Stack>
         <Stack>
@@ -513,12 +522,11 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             clears
             saves="enter"
             refuse={(text) => (text.trim() === "" || collectorIn(text) ? undefined : `Type http:// with the IP address and the port, for example ${COLLECTOR_EXAMPLE}`)}
-            {...offWith(offFor(props.engine))}
             onText={(text) => void choose({ Collector: collectorIn(text) ?? null })}
           />
           <Note>Metrics writes the load of each part. Metrics and traces also writes the way of each press and each MIDI message. The file has no name of the show, no path and no audio. A collector is a program that uses OpenTelemetry, and it gets the load and the way of each press while the choice is not Off. With no collector, nothing goes over the network. Each start of the engine begins at Off with no collector.</Note>
         </Stack>
-      </>
+      </div>
     );
   }
 
@@ -538,10 +546,12 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     };
     const count = (rule: string) => (answer()?.incidents ?? []).reduce((sum, incident) => sum + incident.findings.filter((finding) => finding.rule === rule).length, 0);
     return (
-      <>
+      <div class="engine-two">
         <textarea ref={(element) => (box = element)} aria-label="Rules and views" spellcheck={false} readOnly={!answer()?.own || !props.engine.ready()} onInput={(event) => void props.engine.writeRules(event.currentTarget.value)} />
-        <div>
-          <Button size="small" label="Default rules" {...offWith(offFor(props.engine))} onPress={() => void restore()} />
+        <Stack>
+          <Row>
+            <Button label="Default rules" onPress={() => void restore()} />
+          </Row>
           <ul class="engine-counts">
             <Index each={answer()?.errors ?? []}>{(error) => <li class="engine-wrong">{error().line === 0 ? error().why : `Line ${error().line}: ${error().why}`}</li>}</Index>
             <Index each={answer()?.rules ?? []}>
@@ -552,8 +562,8 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
               )}
             </Index>
           </ul>
-        </div>
-      </>
+        </Stack>
+      </div>
     );
   }
 }
@@ -573,17 +583,20 @@ function Graph(props: {
   control: boolean;
 }) {
   let box: HTMLDivElement | undefined;
-  const [width, setWidth] = createSignal(0);
+  const [room, setRoom] = createSignal<Room>({ width: 0, height: 0 });
   onMount(() => {
     const wrap = box;
     if (!wrap) return;
     // Now, and not at the next frame: each part stands in its place as soon as it shows.
-    setWidth(wrap.clientWidth);
-    const watch = new ResizeObserver(() => setWidth(wrap.clientWidth));
+    const measure = () => setRoom({ width: wrap.clientWidth, height: wrap.clientHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
     watch.observe(wrap);
     onCleanup(() => watch.disconnect());
   });
-  const layout = createMemo<Layout>((before) => layoutOf(props.parts, width(), before));
+  /** The parts, as soon as they have a place. */
+  const placed = () => (room().width > 0 ? props.parts : []);
+  const layout = createMemo<Layout>((before) => layoutOf(placed(), room(), before));
   const lines = createMemo(
     () =>
       new Map(
@@ -592,9 +605,9 @@ function Graph(props: {
           .map((line) => [lineId(line.from, line.to), line]),
       ),
   );
-  const parts = createMemo(() => new Map((width() > 0 ? props.parts : []).map((part) => [idOf(part), part])));
+  const parts = createMemo(() => new Map(placed().map((part) => [idOf(part), part])));
   return (
-    <div class="engine-wrap" ref={(element) => (box = element)} style={{ height: `${HEIGHT}px` }}>
+    <div class="engine-wrap" data-tall="" ref={(element) => (box = element)}>
       <div class="engine-graph" role="group" aria-label="Graph" data-lines={props.control ? "control" : undefined} data-focus={props.marks.parts.size > 0 ? "" : undefined} style={{ height: `${layout().height}px` }}>
         <svg aria-hidden="true">
           <For each={[...lines().keys()]}>
@@ -623,7 +636,7 @@ function Graph(props: {
                 data-reaches={mark()?.level}
                 data-idle={part().runs ? undefined : ""}
                 aria-pressed={props.picked !== undefined && samePart(props.picked, part())}
-                style={{ left: `${place()?.x ?? 0}px`, top: `${(place()?.y ?? 0) - 23}px`, width: `${place()?.w ?? 0}px` }}
+                style={{ left: `${place()?.x ?? 0}px`, top: `${(place()?.y ?? 0) - NODE / 2}px`, width: `${place()?.w ?? 0}px`, height: `${NODE}px` }}
                 onClick={() => props.onPick({ kind: part().kind, number: part().number })}
               >
                 <Show when={props.lightOf(part())}>{(light) => <LivePicture pixels={light().pixels} columns={light().columns} />}</Show>

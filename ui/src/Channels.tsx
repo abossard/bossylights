@@ -147,7 +147,7 @@ export function Channels(props: { engine: Engine; programmer: ProgrammerState; f
             const capability = () => rule()?.ranges.find(({ low, high }) => now() >= low && now() <= high)?.label ?? "";
             return (
               <Stack group label={`Channel ${channel()}`}>
-                <Button kind="toggle" size="small" label={String(channel())} says={`Select channel ${channel()}`} state={picked().has(channel()) ? "on" : "off"} onPress={() => press(channel())} />
+                <Button kind="toggle" label={String(channel())} says={`Select channel ${channel()}`} state={picked().has(channel()) ? "on" : "off"} onPress={() => press(channel())} />
                 <Fader label={rule()?.name ?? ""} most={255} value={now()} held={props.values.holds(channel())} ring={props.values.ring(channel())} sub={capability()} holds={rule()?.ranges.map(({ label }) => label) ?? []} onChange={(value) => move(channel(), value)} />
               </Stack>
             );

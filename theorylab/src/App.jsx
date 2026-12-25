@@ -57,7 +57,6 @@ export function App() {
         <h1 class="lab-name">Theory Lab</h1>
         <Picker
           kind="segments"
-          size="small"
           label="Source"
           options={SOURCES.map((s) => ({ name: s.name }))}
           picked={SOURCES.find((s) => s.source === source()).name}

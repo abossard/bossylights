@@ -42,8 +42,6 @@ export interface PickerProps extends Pressable {
   label: string;
   options: readonly PickOption[];
   picked: string;
-  /** `small`: 30 px, for an expert screen that is not pressed during a show. */
-  size?: "small" | "regular";
   /** A choice that plays picks on the way down. Every other one on the way up. A list always picks on the way up. */
   fires?: "down" | "up";
   /** Tabs only: one action after the last tab, as "Add page". It is a button, never a tab. */
@@ -103,7 +101,7 @@ function Group(props: Inner) {
       </Show>
       {/* the group and the action after it on one line, the reasons under them */}
       <div class="k-pick-row">
-        <div class="k-pick" data-kind={props.kind} data-size={props.size ?? "regular"} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
+        <div class="k-pick" data-kind={props.kind} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
           <For each={props.options}>
             {(option, at) => (
               <button

@@ -26,12 +26,17 @@ import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
-import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, ViewHead, type Desk } from "./kit/index";
+import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
 import { adapterName, freeOutput, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
 import "./frame.css";
 import "./style.css";
+import "./cell.css";
+import "./phases.css";
 import "./timeline.css";
+import "./patch-grid.css";
+import "./picture.css";
+import "./engine.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
 
@@ -232,9 +237,6 @@ function ViewFault(props: { view: ViewName; again: () => void }) {
   );
 }
 
-/** The views that are not built from the `View` of the kit: the pane draws their head, and each of their controls gets its reason to be off from its view. */
-const OLD_FRAME: readonly ViewName[] = ["Engine", "Execute", "Phases", "Timeline"];
-
 /**
  * The desk is a frame in the window (A 66): the layout fills the window above the bar and the line under it, and the page does not scroll.
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
@@ -371,7 +373,6 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
       reset();
     };
     const region = () => regionOf(shown(), props.view);
-    const old = OLD_FRAME.includes(props.view);
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
     const place = () => {
       const at = region();
@@ -385,10 +386,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           props.failed?.();
           return <ViewFault view={props.view} again={() => again(reset)} />;
         }}>
-          <Show when={old && region() && !isStrip(region())}>
-            <ViewHead name={props.view} />
-          </Show>
-          <DeskContext.Provider value={old ? undefined : desk}>{props.children}</DeskContext.Provider>
+          <DeskContext.Provider value={desk}>{props.children}</DeskContext.Provider>
         </ErrorBoundary>
         <Show when={arranging() && region()}>
           {(at) => <Cover name={props.view} columns={at()[2]} rows={at()[3]} selected={arrangement.view() === props.view} onPress={() => arrangement.select(props.view)} />}
@@ -544,7 +542,7 @@ function App(props: { address: Address; stay: Stay }) {
           </Show>
         </div>
         <Show when={gone()}>
-          <p id={ENGINE_GONE.by} class="refusal" role="alert">The engine does not start. Quit Bossylights, then open it again.</p>
+          <Note id={ENGINE_GONE.by} colour="danger" role="alert">The engine does not start. Quit Bossylights, then open it again.</Note>
         </Show>
       </footer>
     </main>
@@ -555,7 +553,7 @@ function App(props: { address: Address; stay: Stay }) {
 function DeskFault(props: { again: () => void }) {
   return (
     <main class="desk-fault">
-      <p class="refusal" role="alert">The desk stopped again after each start. This does not stop the output.</p>
+      <Note colour="danger" role="alert">The desk stopped again after each start. This does not stop the output.</Note>
       <Button label="Show the desk again" onPress={props.again} />
     </main>
   );

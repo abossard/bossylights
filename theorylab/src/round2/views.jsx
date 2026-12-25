@@ -217,13 +217,13 @@ function Cell(props) {
 function Execute(props) {
   const d = props.ctx.desk;
   const page = () => d.state.pages[d.state.page];
-  const tool = (name) => <Button kind="toggle" size="small" label={name} colour={name === "Remove" ? "danger" : "plain"} state={d.state.tool === name ? "on" : "off"} onPress={() => d.tool(name)} />;
+  const tool = (name) => <Button kind="toggle" label={name} colour={name === "Remove" ? "danger" : "plain"} state={d.state.tool === name ? "on" : "off"} onPress={() => d.tool(name)} />;
   return (
     <div class="v-execute" data-size={props.size}>
       <Show when={props.size === "full"}>
         <div class="v-bar">
           <Picker kind="tabs" label="Page" options={named(d.state.pages.map((p) => p.name))} picked={page().name} onPick={(name) => d.set("page", d.state.pages.findIndex((p) => p.name === name))} />
-          <Button size="small" label="Add page" onPress={d.addPage} />
+          <Button label="Add page" onPress={d.addPage} />
           <span class="v-gap" />
           {tool("Cue stack options")}
           {tool("Move")}
@@ -250,7 +250,7 @@ export function Running(props) {
       <div class="v-bar">
         <span class="v-count">{list().length} {list().length === 1 ? "cue stack" : "cue stacks"}</span>
         <span class="v-gap" />
-        <Button size="small" filled label="Release all" onPress={d.releaseAll} />
+        <Button filled label="Release all" onPress={d.releaseAll} />
       </div>
       <ul class="v-list r2-running">
         <For each={list()} fallback={<li class="v-note">No cue stack plays.</li>}>
@@ -263,7 +263,7 @@ export function Running(props) {
                   <span class="v-name">{stack.name}</span>
                   <span class="v-sub">{stack.cues && stack.at >= 0 ? `Cue ${stack.at + 1} ${stack.cues[stack.at].name} · ` : ""}{stack.level} · {run() ? `${onFor(run().at, now())}, ${startedBy({ by: run().by && { stack: d.state.stacks[run().by.stack], cue: run().by.cue } })}` : ""}{stack.fader !== undefined ? ` · fader ${stack.fader}%` : ""}</span>
                 </span>
-                <Button size="small" label="Stop" onPress={() => (stack.fader !== undefined ? d.fade(stack.id, 0) : d.stop(stack.id))} />
+                <Button label="Stop" onPress={() => (stack.fader !== undefined ? d.fade(stack.id, 0) : d.stop(stack.id))} />
               </li>
             );
           }}
@@ -282,9 +282,9 @@ export function Options(props) {
     <Show when={stack()} fallback={<p class="v-note">Press a button or a fader of a cue stack. Its options show here.</p>}>
       <div class="v-options">
         <Field kind="text" label="Name" value={stack().name} saves="enter or leave" refuse={(t) => (t.trim() ? undefined : "Give a name.")} onText={(t) => d.set("stacks", stack().id, "name", t.trim())} />
-        <Picker kind="segments" size="small" label="Priority level" options={named(LEVELS)} picked={stack().level} onPick={(level) => d.set("stacks", stack().id, "level", level)} />
+        <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().level} onPick={(level) => d.set("stacks", stack().id, "level", level)} />
         <Show when={cell() && !cell().kind}>
-          <Picker kind="segments" size="small" label="Press" options={named(PRESS)} picked={stack().press} onPick={(press) => (d.state.lock ? d.refuse("Execute is locked.") : d.set("stacks", stack().id, "press", press))} />
+          <Picker kind="segments" label="Press" options={named(PRESS)} picked={stack().press} onPick={(press) => (d.state.lock ? d.refuse("Execute is locked.") : d.set("stacks", stack().id, "press", press))} />
         </Show>
         <Show when={stack().cues}>
           <p class="v-label">Cue timing. {stack().cues.length} cues</p>
@@ -293,13 +293,13 @@ export function Options(props) {
         <Show when={cell()}>
           <div class="v-steps">
             <span class="v-label">Columns</span>
-            <Button size="small" glyph="−" label="Fewer columns" onPress={() => step(cell().cols - 1, cell().rows)} />
+            <Button glyph="−" label="Fewer columns" onPress={() => step(cell().cols - 1, cell().rows)} />
             <b>{cell().cols}</b>
-            <Button size="small" glyph="+" label="More columns" onPress={() => step(cell().cols + 1, cell().rows)} />
+            <Button glyph="+" label="More columns" onPress={() => step(cell().cols + 1, cell().rows)} />
             <span class="v-label">Rows</span>
-            <Button size="small" glyph="−" label="Fewer rows" onPress={() => step(cell().cols, cell().rows - 1)} />
+            <Button glyph="−" label="Fewer rows" onPress={() => step(cell().cols, cell().rows - 1)} />
             <b>{cell().rows}</b>
-            <Button size="small" glyph="+" label="More rows" onPress={() => step(cell().cols, cell().rows + 1)} />
+            <Button glyph="+" label="More rows" onPress={() => step(cell().cols, cell().rows + 1)} />
           </div>
         </Show>
       </div>
@@ -382,7 +382,7 @@ export function IntensityPane(props) {
       <Fader label="Strobe" most={100} value={Math.round(100 * (value("strobe") ?? 0))} held={value("strobe") !== undefined} off={props.off} onChange={(v) => d.setValue("strobe", v / 100)} />
       <div class="r2-quick">
         <span class="v-label">Intensity in steps</span>
-        <For each={[1, 0.75, 0.5, 0.25, 0]}>{(v) => <Button size="small" label={pct(v)} onPress={() => a.intensity(v)} />}</For>
+        <For each={[1, 0.75, 0.5, 0.25, 0]}>{(v) => <Button label={pct(v)} onPress={() => a.intensity(v)} />}</For>
       </div>
     </div>
   );
@@ -414,7 +414,7 @@ export function ColourPane(props) {
         <div class="r2-chips">
           <For each={d.state.palettes}>{(name) => <button type="button" class="r2-chip" data-on={d.programmed("colour")?.palette === name ? "" : undefined} style={{ "--own": paletteSwatch(name) }} onClick={() => a.palette(name)}>{name}</button>}</For>
         </div>
-        <Button size="small" label="Store colour palette" off={props.off} onPress={store} />
+        <Button label="Store colour palette" off={props.off} onPress={store} />
       </div>
     </div>
   );
@@ -439,7 +439,7 @@ export function PositionPane(props) {
         <Fader label="Tilt in degrees" most={f()?.tilt ?? 190} value={Math.round(at().tilt * (f()?.tilt ?? 190))} held={f() && d.state.programmer[f().id]?.position !== undefined} off={off()} onChange={(v) => a.position(at().pan, v / f().tilt)} />
       </div>
       <div class="r2-quick">
-        <Button kind="toggle" size="small" label="Fine" off={off()} state={fine() ? "on" : "off"} onPress={() => setFine(fine() ? null : { ...at() })} />
+        <Button kind="toggle" label="Fine" off={off()} state={fine() ? "on" : "off"} onPress={() => setFine(fine() ? null : { ...at() })} />
         <span class="v-note">{fine() ? `Fine: a drag is 10 times finer. The pad covers ${Math.round(0.1 * (f()?.pan ?? 540))} degrees of pan.` : "Fine makes a drag 10 times finer."}</span>
         <span class="v-sub">{f() ? `${f().name}: pan ${Math.round(at().pan * f().pan)}°, tilt ${Math.round(at().tilt * f().tilt)}°` : ""}</span>
       </div>
@@ -477,7 +477,7 @@ export function FxPane(props) {
   return (
     <div class="r2-pane r2-fx">
       <span class="v-label">Kind of FX</span>
-      <Picker kind="segments" size="small" label="Kind of FX" options={named(kinds)} picked={fx().kind} onPick={(kind) => a.setFx({ kind }, 0, kinds.indexOf(kind))} />
+      <Picker kind="segments" label="Kind of FX" options={named(kinds)} picked={fx().kind} onPick={(kind) => a.setFx({ kind }, 0, kinds.indexOf(kind))} />
       <p class="v-note">Tide, run, sparkle and split change the colour. Eight and sweep change the position. Off removes the FX from the selection.</p>
       <For each={[["a", "First colour", 1], ["b", "Second colour", 2]]}>
         {([key, label, col]) => (
@@ -490,7 +490,7 @@ export function FxPane(props) {
         )}
       </For>
       <div class="r2-fx-row">
-        <span class="r2-labelled"><span class="v-label">Time in beats</span><Picker kind="segments" size="small" label="Time in beats" options={named(BEATS.map((b) => `${b}`))} picked={`${fx().beats}`} onPick={(b) => a.setFx({ beats: Number(b) }, 3, BEATS.indexOf(Number(b)))} /></span>
+        <span class="r2-labelled"><span class="v-label">Time in beats</span><Picker kind="segments" label="Time in beats" options={named(BEATS.map((b) => `${b}`))} picked={`${fx().beats}`} onPick={(b) => a.setFx({ beats: Number(b) }, 3, BEATS.indexOf(Number(b)))} /></span>
         <Fader label="Size" most={100} value={Math.round(fx().size * 100)} onChange={(v) => a.setFx({ size: Math.max(5, v) / 100 }, 4, Math.round((1 - v / 100) * 7))} />
       </div>
       <p class="v-sub">{d.state.selection.length ? `The FX goes to ${d.state.selection.length} selected fixtures. Press Record to store it as a cue stack.` : "Select a fixture. Then the FX goes to it."}</p>
@@ -516,9 +516,9 @@ function ChannelsPane(props) {
           <span class="v-label">{f().name}: {f().channels} channels, universe {f().universe}, address {f().address}</span>
           <span class="v-gap" />
           <Show when={pages() > 1}>
-            <Button size="small" glyph="‹" label="Channels before" onPress={() => setPage(Math.max(0, page() - 1))} />
+            <Button glyph="‹" label="Channels before" onPress={() => setPage(Math.max(0, page() - 1))} />
             <span class="v-sub">{page() * PER_PAGE + 1} to {Math.min(f().channels, (page() + 1) * PER_PAGE)}</span>
-            <Button size="small" glyph="›" label="Channels after" onPress={() => setPage(Math.min(pages() - 1, page() + 1))} />
+            <Button glyph="›" label="Channels after" onPress={() => setPage(Math.min(pages() - 1, page() + 1))} />
           </Show>
         </div>
         <div class="r2-channel-faders">
@@ -555,7 +555,7 @@ export function PalettesPane(props) {
   );
   return (
     <div class="r2-pane r2-palette-pane">
-      <div class="v-bar"><Button kind="toggle" size="small" label="Used by" state={used() !== null ? "on" : "off"} onPress={() => setUsed(used() === null ? "" : null)} /><span class="v-note">{used() === null ? "A press applies the palette to the selection." : "Used by is on: a press shows each cue stack that refers to the palette."}</span></div>
+      <div class="v-bar"><Button kind="toggle" label="Used by" state={used() !== null ? "on" : "off"} onPress={() => setUsed(used() === null ? "" : null)} /><span class="v-note">{used() === null ? "A press applies the palette to the selection." : "Used by is on: a press shows each cue stack that refers to the palette."}</span></div>
       {list(d.state.palettes, (name) => (used() !== null ? setUsed(name) : a.palette(name, d.state.selection, d.state.palettes.indexOf(name))), "Colour palettes")}
       {list(Object.keys(POSITIONS), (name) => (used() !== null ? setUsed(name) : a.positionPalette(name, 32 + Object.keys(POSITIONS).indexOf(name))), "Position palettes")}
       <Show when={used()}>
@@ -792,9 +792,9 @@ function Visualizer(props) {
       </Show>
       <Show when={failure()}><p class="v-note" role="alert">{failure()}</p></Show>
       <div class="v-cameras r2-vis-bar">
-        <Picker kind="segments" size="small" label="Visualizer kind" options={named(["2D", "3D"])} picked={mode()} onPick={(m) => { average = 0; setMode(m); }} />
+        <Picker kind="segments" label="Visualizer kind" options={named(["2D", "3D"])} picked={mode()} onPick={(m) => { average = 0; setMode(m); }} />
         <Show when={mode() === "3D" && props.size === "full"}>
-          <Picker kind="segments" size="small" label="Camera" options={garageRig.cameras.map((c) => ({ name: c.name }))} picked={lens().name} onPick={(name) => stage()?.cameras.set(garageRig.cameras.find((c) => c.name === name))} />
+          <Picker kind="segments" label="Camera" options={garageRig.cameras.map((c) => ({ name: c.name }))} picked={lens().name} onPick={(name) => stage()?.cameras.set(garageRig.cameras.find((c) => c.name === name))} />
         </Show>
       </div>
     </figure>
@@ -819,15 +819,15 @@ function Status(props) {
   const midi = () => (!d.state.midi ? "The Lab has no hardware. The toggle connects a simulated APC mini mk2." : c.layout().name === "Programmer" ? "The APC mini mk2 is the control surface of the Programmer." : `The MIDI controller mirrors ${d.state.pages[d.state.page].name} of Execute.`);
   return (
     <div class="v-status r2-status">
-      <Button kind="toggle" size="small" label="Move" state={c.arrange() ? "on" : "off"} onPress={c.toggleArrange} />
-      <Button kind="toggle" size="small" label="Lock" state={d.state.lock ? "on" : "off"} onPress={() => d.tool("Lock")} />
+      <Button kind="toggle" label="Move" state={c.arrange() ? "on" : "off"} onPress={c.toggleArrange} />
+      <Button kind="toggle" label="Lock" state={d.state.lock ? "on" : "off"} onPress={() => d.tool("Lock")} />
       <span class="r2-store">
         <input ref={field} type="text" placeholder="Layout name" aria-label="Layout name" onKeyDown={(e) => e.key === "Enter" && store()} />
-        <Button size="small" label="Store layout" onPress={store} />
+        <Button label="Store layout" onPress={store} />
       </span>
-      <Button kind="toggle" size="small" label="MIDI controller" state={d.state.midi ? "on" : "off"} onPress={() => d.set("midi", !d.state.midi)} />
+      <Button kind="toggle" label="MIDI controller" state={d.state.midi ? "on" : "off"} onPress={() => d.set("midi", !d.state.midi)} />
       <span class="r2-midi-line">{midi()}</span>
-      <Button size="small" label="Learn" off={LAB} onPress={() => {}} />
+      <Button label="Learn" off={LAB} onPress={() => {}} />
       <span class="v-gap" />
       <Show when={d.state.refusal}><span class="v-fault" role="alert">{d.state.refusal}</span></Show>
       <Show when={d.state.tool}><span class="v-armed">{d.state.tool}: {d.state.tool === "Move" && d.state.moving ? "press a free cell" : "press a control"}</span></Show>

@@ -2,7 +2,7 @@ import { createMemo, For, Index, type Resource, Show } from "solid-js";
 import type { SongDetail, Waveform as Wave } from "./engine-api";
 import type { Phase } from "./Phases";
 import { type Bars, boxOf, type Scale } from "./time-scale";
-import { place, Row } from "./TimelineRow";
+import { place, TimelineRow } from "./TimelineRow";
 import { colourOf, Drawing, type Sheet, STEMS } from "./Waveform";
 
 type Strip = SongDetail["strips"][number];
@@ -97,24 +97,24 @@ export function DetailRows(props: Props) {
     <>
       <For each={SOURCES}>
         {(from) => (
-          <Row name={from} onPress={props.onPress}>
+          <TimelineRow tall name={from} onPress={props.onPress}>
             <SourceStrip name={from} phases={props.detail.latest?.strips.find((strip) => strip.from === from)?.phases ?? []} scale={props.scale} />
-          </Row>
+          </TimelineRow>
         )}
       </For>
-      <Row name="Events" onPress={props.onPress}>
+      <TimelineRow tall name="Events" onPress={props.onPress}>
         <Events events={props.detail.latest?.events ?? []} scale={props.scale} />
-      </Row>
-      <Row name="Energy" onPress={props.onPress}>
+      </TimelineRow>
+      <TimelineRow tall name="Energy" onPress={props.onPress}>
         <Show when={props.bars}>
           {(bars) => (
             <Show when={props.detail.latest}>{(detail) => <Drawing name="Energy" scale={props.scale} draw={energyDrawing(detail().energy, bars())} onDrawn={props.onDrawn} />}</Show>
           )}
         </Show>
-      </Row>
-      <Row name="Stems" onPress={props.onPress}>
+      </TimelineRow>
+      <TimelineRow tall name="Stems" onPress={props.onPress}>
         <Show when={props.wave.latest}>{(wave) => <Drawing name="Stems" scale={props.scale} draw={stemDrawing(wave().bars, props.length)} onDrawn={props.onDrawn} />}</Show>
-      </Row>
+      </TimelineRow>
     </>
   );
 }

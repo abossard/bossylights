@@ -9,7 +9,7 @@
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
+  grid-template: "head" auto "tools" auto "body" minmax(var(--least, 0px), 1fr) "foot" auto / minmax(0, 1fr);
   text-align: start;
   overflow-wrap: break-word;
 }
@@ -20,27 +20,36 @@
 .k-view > .k-view-foot { grid-area: foot; border-top: var(--rule) solid var(--line); }
 .k-view-body > * { flex-shrink: 0; }
 /* ---- side: a column of 3 fields, always there. In a narrow view it is under the body, so what comes in it moves no control of the body */
-.k-view:has(> .k-view-side) { grid-template: "head head" auto "tools tools" auto "body side" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) calc(3 * var(--col)); }
+.k-view:has(> .k-view-side) { grid-template: "head head" auto "tools tools" auto "body side" minmax(var(--least, 0px), 1fr) "foot foot" auto / minmax(0, 1fr) calc(3 * var(--col)); }
 .k-view > .k-view-side { grid-area: side; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0; padding: var(--sp-2); overflow: auto; border-left: var(--rule) solid var(--line); }
 .k-view-side > * { flex-shrink: 0; }
 /* under the body, a side with controls has a bit more than half of the height, so its first controls show with no scroll. A side that has only a text is as high as the text */
 @container view (width < 44rem) {
-  .k-view:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
+  .k-view:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(var(--least, 0px), 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
   .k-view > .k-view-side { border: 0; border-top: var(--rule) solid var(--line); }
   .k-view > .k-view-side:has(.k-btn) { height: 55cqh; }
 }
-/* a wide body keeps the width of the view: the side comes under it earlier, with room for a list of 3 names */
+/* a wide body keeps the width of the view: the side comes under it earlier, with room for a list of 3 names, but never more than a third of the view, so a low view keeps its body. The cards of a choice are no higher than their text needs there */
 @container view (width < 64rem) {
-  .k-view[data-wide]:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
-  .k-view[data-wide] > .k-view-side { height: 28cqh; border: 0; border-top: var(--rule) solid var(--line); }
+  .k-view[data-wide]:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(var(--least, 0px), 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
+  .k-view[data-wide] > .k-view-side { height: clamp(25cqh, calc(3 * var(--target) + var(--sp-2) + var(--rule)), 33cqh); border: 0; border-top: var(--rule) solid var(--line); }
+  .k-view[data-wide] > .k-view-side .k-pick[data-kind="cards"] .k-pick-opt { min-height: var(--target); }
 }
-/* a view that is too low for its tools and 2 rows of a list has its tools at the right of the body */
+/* a view that is too low for its tools and 2 rows of a list has its tools at the right of the body. A canvas keeps them over its drawing, so the drawing keeps its width and each slot has a place of its own */
 @container view (width > 20rem) and (height < 180px) {
-  .k-view:has(> .k-view-tools) { grid-template: "head head" auto "body tools" minmax(0, 1fr) / minmax(0, 1fr) fit-content(50%); }
-  .k-view > .k-view-tools { padding-bottom: var(--sp-2); overflow: hidden auto; }
+  .k-view:not([data-canvas]):has(> .k-view-tools) { grid-template: "head head" auto "body tools" minmax(0, 1fr) / minmax(0, 1fr) fit-content(50%); }
+  .k-view:not([data-canvas]) > .k-view-tools { padding-bottom: var(--sp-2); overflow: hidden auto; }
 }
+/* a canvas has room for 2 rows of its drawing at least: the view scrolls as a whole when its slots leave less, and its head and its refusal stay in view. Its side has one height under the body, so what comes in it moves no control */
+.k-view[data-canvas] { --least: calc(2 * var(--target)); overflow: hidden auto; }
+.k-view[data-canvas] > .k-view-head { position: sticky; top: 0; z-index: 3; }
+.k-view[data-canvas] > .k-view-tools { padding-bottom: var(--sp-2); }
+.k-view[data-canvas] > .k-view-body { padding: 0; }
+.k-view[data-canvas] > .k-view-body > .k-note { margin: var(--sp-2); }
+@container view (width < 44rem) { .k-view[data-canvas] > .k-view-side { height: calc(4 * var(--target)); } }
 /* a refused press and unread data lie over the foot of the body. With them the body has room at its end, so a scroll shows what is under them. The room is after the content: a part that is as high as the body keeps its size */
 .k-view > .k-view-over { grid-area: body; align-self: end; z-index: 2; padding: 0 var(--sp-2); background: var(--bg); pointer-events: none; }
+.k-view[data-canvas] > .k-view-over { grid-area: body-start / body-start / foot-start / body-end; position: sticky; bottom: 0; }
 .k-view:has(> .k-view-over) > .k-view-body::after { content: ""; flex: none; height: var(--target); }
 
 /* ---- Row and Stack. A button that is wider than its view has its words on more lines, and a field is 2 columns wide */
@@ -48,10 +57,20 @@
 /* a button beside a field is in the line of its input, and not of its name */
 .k-row:has(> :is(.k-field, .k-pick-wrap)) { align-items: flex-end; }
 .k-row[data-kind="end"] { justify-content: flex-end; }
-/* each part of a line is as high as a control, also while the line is empty */
-.k-row[data-kind="line"] { flex-wrap: nowrap; min-height: var(--target); overflow: auto hidden; }
+/* each part of a line is as high as a control, also while the line is empty. A line that scrolls to the side cuts what is outside of it, so it has room for the whole ring of the focus and stays where it was */
+.k-row[data-kind="line"] {
+  --ring: calc(var(--frame) + var(--rule));
+  flex-wrap: nowrap;
+  min-height: calc(var(--target) + 2 * var(--ring));
+  margin: calc(-1 * var(--ring));
+  padding: var(--ring);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
 .k-row[data-kind="line"], .k-row[data-kind="line"] > .k-row { align-items: stretch; }
 .k-row[data-kind="line"] > * { flex: none; }
+/* the things of one group in a line are close together, so more of them show before a scroll */
+.k-row[data-kind="line"] > .k-row { gap: var(--sp-1); }
 .k-row:has(> :is(.k-stack, .k-fader, .k-lives)) { align-items: flex-start; }
 .k-row > .k-lives { flex: 1 1 var(--col); }
 .k-row > .k-note { align-self: center; }
@@ -138,6 +157,10 @@
 .k-reading { height: 2.5lh; overflow: auto; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .k-view small { font-size: var(--text-sm); color: var(--mute); }
 
+/* ---- Meter: a line with an edge, and its mark */
+.k-meter { position: relative; width: 10rem; height: var(--sp-2); border: var(--rule) solid var(--line); }
+.k-meter::after { content: ""; position: absolute; inset-block: 0; left: calc(var(--at) * 100% - var(--rule)); width: calc(2 * var(--rule)); background: var(--paper); }
+
 /* ---- Facts: the label is beside its value, and above it in the smallest view */
 .k-facts { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-3); }
 .k-facts > * { overflow-wrap: anywhere; }
@@ -180,11 +203,16 @@
 .pane[data-size="strip"] .k-view { display: flex; flex-flow: row nowrap; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .pane[data-size="strip"] .k-view > :is(.k-view-tools, .k-view-body, .k-view-foot, .k-view-over) { align-self: stretch; flex: 0 1 auto; flex-direction: row; align-items: center; padding: 0; overflow: auto hidden; }
 .pane[data-size="strip"] .k-view > .k-view-head { display: none; }
+.pane[data-size="strip"] .k-view > .k-view-foot { border: 0; }
 /* the side comes first and has a fixed width, so what comes in it, a refusal and what comes in the body move no control of it */
 .pane[data-size="strip"] .k-view > .k-view-side { order: -1; align-self: stretch; flex: 0 0 50%; height: auto; flex-direction: row; align-items: center; padding: 0; border: 0; overflow: auto hidden; }
 .pane[data-size="strip"] .k-row > strong { width: calc(2 * var(--col)); }
 .pane[data-size="strip"] .k-entries li { display: flex; align-items: center; }
 .pane[data-size="strip"] .k-view > .k-view-body { flex: 1 1 0; }
+/* the drawing of a canvas has most of the strip, and a slot with only tall parts is not there */
+.pane[data-size="strip"] .k-view[data-canvas] > .k-view-body { flex: 1 0 60%; }
+.pane[data-size="strip"] .k-view[data-canvas] > .k-view-over { flex: none; max-width: 35%; }
+.pane[data-size="strip"] .k-view > :is(.k-view-side, .k-view-body, .k-view-foot):not(:has(> :not([data-tall]))) { display: none; }
 .pane[data-size="strip"] .k-view > .k-view-over { max-width: 50%; padding: 0 var(--sp-2); }
 .pane[data-size="strip"] .k-view > .k-view-body::after { content: none; }
 .pane[data-size="strip"] .k-view :is([data-tall], .k-cells, .k-lives, .k-xy-wrap) { display: none; }

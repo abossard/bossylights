@@ -78,7 +78,7 @@ function Language() {
           <Button filled colour="manual" label="Record" onPress={() => {}} />
           <Button colour="danger" label="Remove" onPress={() => {}} />
           <Button label="Off" off="A control that is off gives its reason" onPress={() => {}} />
-          <Picker kind="segments" size="small" label="Priority level" options={named(["Low", "Normal", "High"])} picked={pick()} onPick={setPick} />
+          <Picker kind="segments" label="Priority level" options={named(["Low", "Normal", "High"])} picked={pick()} onPick={setPick} />
           <Field kind="text" label="Layout name" value="My show" saves="enter or leave" onText={() => {}} />
           <Fader label="Fader" most={100} value={fader()} onChange={setFader} />
           <XY label="XY pad" across={xy()[0]} up={xy()[1]} onChange={(x, y) => setXy([x, y])} />

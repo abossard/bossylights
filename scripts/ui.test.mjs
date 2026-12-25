@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import postcss from "postcss";
 import { compare, countsOf, uiFaults } from "./ui.mjs";
 
 const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part"];
@@ -34,6 +35,11 @@ const cases = [
   ["a text of 13 px in the short form of the font, with a lower line", { "kit/x.css": ".a { font: 800 13px / 12px x; }" }, null],
   ["a press place under the target with no mark", { "kit/x.css": ".k-btn { min-height: 30px; }" }, "low-target"],
   ["a press place as low as the head of a view", { "kit/x.css": ".a button { min-width: var(--head); }" }, "low-target"],
+  ["a press place that is as wide as its word", { "cell.css": ".a > .k-btn { min-width: min-content; }" }, "low-target"],
+  ["a press place that is as high as a low cell", { "cell.css": ".a > .k-btn { min-height: min(var(--target), 100%); }" }, "low-target"],
+  ["a press place that is higher than the target", { "kit/x.css": ".k-btn { min-height: calc(2 * var(--target)); min-width: 132px; }" }, null],
+  ["a press place in a strip has the height of a low row", { "kit/x.css": '.pane[data-size="strip"] .k-btn { min-height: var(--fit); }' }, null],
+  ["a text in a press place gets shorter than the target", { "kit/x.css": ".k-btn-text, .k-btn .k-label, .k-btn:has(.k-sub) > span { min-width: 0; }" }, null],
   ["a marked press place under the target", { "kit/x.css": ".k-btn[data-compact] { min-height: 0; }" }, null],
   ["a view that imports past the index of the kit", { "X.tsx": 'import { a } from "./kit/common";' }, "kit-import"],
   ["a view that imports the index and the situations of the kit", { "X.tsx": 'import { a } from "./kit/index";\nimport { b } from "./kit/situations";' }, null],
@@ -44,6 +50,9 @@ const cases = [
   ["a class and a style that a canvas file selects", { "cell.css": ".a { color: red; }", "X.tsx": 'const a = <div class="a" style={{}} />;' }, null],
   ["a view of the desk with no View", { "layouts.ts": 'export const VIEWS = ["Nowhere"];' }, "view-part"],
   ["a view of the desk with its View", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = <View name="Here" />;' }, null],
+  ["a view of the desk with its View on more lines", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = (\n  <View\n    canvas\n    name="Here"\n  />\n);' }, null],
+  ["a view of the desk with the View under another name", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'import { View as Frame } from "./kit/index";\nconst a = <Frame name="Here" />;' }, null],
+  ["a view of the desk that another part names", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = <Cover name="Here" />;' }, "view-part"],
 ];
 for (const [what, sources, rule] of cases) {
   test(what, () => {
@@ -77,6 +86,31 @@ for (const [user, folders] of [["the desk", ["ui/src"]], ["the Theory Lab", ["th
     const given = new Set(texts.flatMap(([, text]) => [...text.matchAll(/(--[\w-]+)["']?\s*:/g)].map(([, token]) => token)));
     assert.deepEqual(texts.flatMap(([file, text]) => [...text.matchAll(/var\((--[\w-]+)\)/g)].filter(([, token]) => !given.has(token)).map(([, token]) => `${file} ${token}`)), []);
   });
+}
+
+// Each canvas has one file for its own drawing. In `style.css` its classes only get paint.
+for (const [canvas, file, own] of [["Phases", "phases.css", /\.phase/], ["the Timeline", "timeline.css", /\.timeline/], ["the universe grid", "patch-grid.css", /\.patch-/], ["the universe frame", "picture.css", /\.frame/], ["Execute", "cell.css", /\.execute/], ["the view Engine", "engine.css", /\.engine/]]) {
+  test(`${canvas} has its drawing in ${file}`, () => {
+    const read = (name) => readFileSync(join(ROOT, "ui/src", name), "utf8");
+    assert.match(readdirSync(join(ROOT, "ui/src")).includes(file) ? read(file) : "", own, `${file} draws ${canvas}`);
+    const paint = postcss.parse(read("style.css"));
+    paint.walkAtRules((rule) => void (own.test(rule.toString()) || rule.remove()));
+    paint.walkRules((rule) => void (own.test(rule.selector) || rule.remove()));
+    assert.deepEqual(countsOf(uiFaults({ ...NO_VIEWS, "style.css": paint.toString() })), NONE, `style.css only paints ${canvas}`);
+  });
+}
+
+// UI-EXECUTE: each canvas has its file, so the other views have no layout of their own, and no press place is under the target but the marked ones.
+test("the desk has no place that sets layout in a view or makes a press place low", () => {
+  const files = readdirSync(join(ROOT, "ui/src"), { recursive: true }).filter((file) => /\.(tsx|css)$|^layouts\.ts$/.test(file));
+  const faults = uiFaults(Object.fromEntries(files.map((file) => [file, readFileSync(join(ROOT, "ui/src", file), "utf8")])));
+  const gone = ["view-property", "view-container", "window-reaction", "low-target", "view-part"];
+  assert.deepEqual(gone.map((rule) => [rule, [...new Set(faults.filter((fault) => fault.rule === rule).map(({ file }) => file))]]), gone.map((rule) => [rule, []]));
+});
+
+// UI-EXECUTE: a control has the size of the desk, and only its place can make it lower. So a view cannot ask for another size.
+for (const part of ["Button.tsx", "Picker.tsx"]) {
+  test(`${part} takes no size`, () => assert.doesNotMatch(readFileSync(join(ROOT, "ui/src/kit", part), "utf8"), /\bsize\?:|props\.size/));
 }
 
 const CHECK = join(dirname(fileURLToPath(import.meta.url)), "check-ui.mjs");

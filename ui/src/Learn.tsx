@@ -138,7 +138,7 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
           <For each={controls()}>
             {(control) => (
               <li>
-                <Button kind="toggle" size="small" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
+                <Button kind="toggle" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
               </li>
             )}
           </For>

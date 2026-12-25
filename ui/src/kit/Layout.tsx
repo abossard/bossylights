@@ -18,12 +18,14 @@ import { ViewHead } from "./ViewHead.tsx";
  *
  * The fault of data that the desk cannot read lies at the same place. In a region with 1 row the view is a strip: its slots are in one line, and it has no head.
  * A `wide` body has a drawing that needs the width of the view, for example each channel of a universe: the side is under it until the view has room for both.
+ * The body of a `canvas` is a drawing with a CSS file of its own, and it goes to the edges of the view. The head, the empty text, the refusal and the other slots are those of each view.
+ * A canvas that is too low for its slots scrolls as a whole under its head.
  */
-export function View(props: { name: string; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; refused?: string | undefined; children: JSX.Element }) {
+export function View(props: { name: string; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; canvas?: boolean; refused?: string | undefined; children: JSX.Element }) {
   const desk = useContext(DeskContext);
   const faults = () => saidOnce([props.refused, desk?.unread(props.name)]);
   return (
-    <section class="k-view" aria-label={props.name} data-wide={props.wide ? "" : undefined}>
+    <section class="k-view" aria-label={props.name} data-wide={props.wide ? "" : undefined} data-canvas={props.canvas ? "" : undefined}>
       <ViewHead name={props.name} />
       <Show when={props.tools}>{(tools) => <div class="k-view-tools">{tools()}</div>}</Show>
       <div class="k-view-body">{props.children}</div>
@@ -166,6 +168,11 @@ export function Cell(props: { name: string; text: string | undefined; picked: bo
 /** A reading that changes while the desk runs. It has one height, also while it is empty, and its text scrolls: a new value moves nothing. */
 export function Reading(props: { children: JSX.Element }) {
   return <div class="k-reading">{props.children}</div>;
+}
+
+/** A percent as a mark on a line: 0 is at the left end. */
+export function Meter(props: { label: string; percent: number }) {
+  return <span class="k-meter" role="meter" aria-label={props.label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={props.percent} style={{ "--at": props.percent / 100 }} />;
 }
 
 /** Labels with their values. The values start at one edge. */

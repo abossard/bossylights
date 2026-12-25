@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { Field, Item, offWith, type StatusProps } from "./kit/index";
+import { Field, Item, Note, offWith, type StatusProps } from "./kit/index";
 import { neighbour } from "./kit/common";
 import { ENGINE_GONE } from "./kit/situations";
 import { correctedSong, type Song } from "./picture";
@@ -144,7 +144,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
         </ul>
       </Show>
       <Show when={reason()}>
-        <p class="refusal" role="alert">{reason()}</p>
+        <Note colour="danger" role="alert">{reason()}</Note>
       </Show>
     </div>
   );
