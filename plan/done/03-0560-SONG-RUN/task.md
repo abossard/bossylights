@@ -1,1 +1,3 @@
 One workflow test plays a song of 4 minutes in virtual time, with audio and 2D FX, through the real UI. It checks the peaks on the beats with `expectPeaksOnBeats`, on a script that shows a peak on each beat with an exact grid, for example `audiobeatcolors.js`: `audioshot.js` needs an onset level above 0 at the beat and shows a shot on about 1 of 60 beats (review-5 row 20). It checks that no frame is lost, and that 2 runs give equal frames. Put it directly after FX-2D. After CHECK-RULES, BEAT-AUDIO, *FX-2D*. (DESIGN 3.4)
+
+Done with LONG-RUN, 2026-12-25. The first beat of the song is between 2 beats from its start, so the test also shows that a script steps on the beat in the first phase.
