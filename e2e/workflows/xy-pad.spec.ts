@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, lateBy, query, request, send, sent } from "../api";
 import { expectPeaksOnBeats, timeOf } from "../checks";
@@ -453,7 +454,7 @@ async function removeFx(options: Locator, n: number, at = 1) {
 }
 
 /** Types `text` in the field `label` of `part` and presses Enter. The field keeps the text. */
-async function type(part: Locator, label: "Fade in" | "Fade out" | "Solo group" | "Width" | "Height" | "Turn" | "Spread" | "Shift" | "Gain" | "Lift", text: string) {
+async function type(part: Locator, label: "Fade in" | "Hold" | "Fade out" | "Solo group" | "Width" | "Height" | "Turn" | "Spread" | "Shift" | "Gain" | "Lift", text: string) {
   const field = part.getByLabel(label, { exact: true });
   await field.fill(text);
   await field.press("Enter");
@@ -1234,6 +1235,9 @@ async function fadeFrom({ engine, clock }: Pick<Desk, "engine" | "clock">, press
   return { half: () => to(0.5), end: () => to(1) };
 }
 
+/** Runs the frames in which the engine takes a change of a script, loads it and draws its first picture, before its cue starts. */
+const framesToLoad = async ({ engine, clock }: Pick<Desk, "engine" | "clock">) => clock.advance(3 * (await framePeriod(engine)));
+
 /** The desk at the tempo 120, with the group Back of the 4 lines, one below the other, and Cue stack 1, which holds the Mover at 20% and does not run. */
 async function deskWithLines(page: Page, engine: string, to: string, clock: Clock, show: string) {
   const desk = await deskWithBack(page, engine, to, clock, LINES, 1 + ROWS);
@@ -1259,6 +1263,7 @@ test("a script draws on 4 LED Matrix lines: from the press on, each frame of a b
   });
   await expectLit(desk, {}, "An FX in a cue of a cue stack that does not run changes no output");
 
+  await framesToLoad(desk);
   await clock.now();
   const before = frames().length;
   await pressStack(page, 1, true);
@@ -1284,8 +1289,8 @@ test("a script draws on 4 LED Matrix lines: from the press on, each frame of a b
     // Each frame of the bar that the device got.
     const known = new Map([pictureOf(() => [0, 0, 0, 0]), ...pictures].map((picture, at) => [JSON.stringify(picture), at === 0 ? "dark" : `step ${at - 1}`]));
     const bar = frames().slice(before).map(({ channels }) => known.get(JSON.stringify(pictureOn(channels))) ?? "another picture");
-    expect(bar.filter((name, at) => name !== bar[at - 1]), "each frame of the bar has a complete picture of the script, in the order of its steps").toEqual(["dark", "step 0", "step 1", "step 2", "step 3"]);
-    expect(bar.indexOf("step 0"), "the script is dark in the 1 frame in which it draws its first picture").toBe(1);
+    expect(bar.filter((name, at) => name !== bar[at - 1]), "each frame of the bar has a complete picture of the script, in the order of its steps").toEqual(["step 0", "step 1", "step 2", "step 3"]);
+    expect(bar.indexOf("step 0"), "the first frame after the press has the first picture of the script").toBe(0);
 
     await path.change(BEAT_MS / 2, () => speedTo(fx, 200));
     await path.to(5.5);
@@ -1434,6 +1439,102 @@ test("a script fades with its cue: from a cue of one colour and back, below anot
   await expectHalfway(desk, { ...onLines(mixOf([0.25, await now()])), "1/6": 26, "1/14": 26 }, "The script runs on in the Fade out");
   await out.end();
   await expectLit(desk, {}, "After the Fade out the output is at rest");
+});
+
+// SCRIPT-LOAD: the engine loads the script of each cue that can start next, and draws its first picture before the cue starts. So the first frame of a cue has the picture of its script.
+test.describe("The operator has the script \"Other\", and changes its file", () => {
+  /** The text of the script "Other": the script "Steps", with `shift` as its Shift where the cue has no value for it. */
+  const otherWith = (shift: number) => readFileSync("e2e/fx-scripts/steps.js", "utf8").replace('name: "Steps"', 'name: "Other"').replace("var shift = 0;", `var shift = ${shift};`);
+
+  test.use({
+    ownFxScripts: async ({}, use, testInfo) => {
+      const folder = testInfo.outputPath("fx-scripts");
+      cpSync("e2e/fx-scripts", folder, { recursive: true });
+      writeFileSync(join(folder, "other.js"), otherWith(5));
+      await use(folder);
+    },
+  });
+
+  test("a chase with a Fade in of 0 s goes from one script to another and back: each frame has the picture of the script of its cue, from the press on, after a change of the script file, after a change of a setting and after Open. A script that has an error when it starts or in its first picture is black and says so, and the next cue has its picture", { tag: ["@FX-2D"] }, async ({ page, engine, network, clock, show, frames, reopen, ownFxScripts }, testInfo) => {
+    const file = join(ownFxScripts!, "other.js");
+    const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+    await recordCue2(page, "Mover", 20, 1);
+    await inOptions(page, 1, async (options) => {
+      await choose(options, "Timing", "Chase timing");
+      for (const cue of [1, 2]) {
+        await type(cueIn(options, cue), "Fade in", "0");
+        await type(cueIn(options, cue), "Hold", "1.15");
+      }
+      await addScript(options, 1);
+      await pick(await addScript(options, 2), "Script", "Other");
+    });
+
+    /** Each picture that the lines can show, with its name: the script with the settings that the cue or the file gives it, and its step. */
+    const names = new Map([[JSON.stringify(pictureOf(() => [0, 0, 0, 0])), "dark"]]);
+    const scripts: Array<[string, Partial<Settings>]> = [["Steps", {}], ["Other", { Shift: "5" }], ["Changed file", { Shift: "3" }], ["Changed setting", { Shift: "3", Gain: "0.5" }]];
+    for (const [name, set] of scripts) {
+      for (let step = 0; step < STEPS; step++) names.set(JSON.stringify(pictureOf((x, y) => withWhite("RGBW", drawn({ ...NEW_SETTINGS, ...set }, step, x, y)))), `${name} ${step}`);
+    }
+    let read = 0;
+    /** The names of the pictures in the frames that the device got since the last call, in their order. A name shows again only when another one was between. */
+    const shown = async (now: Clock) => {
+      await now.now();
+      const all = frames().slice(read).map(({ channels }) => names.get(JSON.stringify(pictureOn(channels))) ?? "another picture");
+      read += all.length;
+      return all.filter((name, at) => name !== all[at - 1]);
+    };
+
+    // A cue shows for 2.3 beats, and the scripts go 1 step in a beat, from the start of the cue stack on. So Cue 2 comes in the beats 2.3, 6.9, 11.5 and 16.1.
+    await framesToLoad(desk);
+    await shown(clock);
+    await pressStack(page, 1, true);
+    const path = await pathOf(desk, BEAT_MS);
+    await path.to(5.5);
+    expect(await shown(clock), "From the press on, each frame has the picture of the script of its cue").toEqual(["Steps 0", "Steps 1", "Steps 2", "Other 2", "Other 3", "Other 4", "Steps 4", "Steps 5"]);
+
+    writeFileSync(file, otherWith(3));
+    await path.to(10.2);
+    expect(await shown(clock), "The script file changed while Cue 1 shows: each frame of Cue 2 has the new script").toEqual(["Steps 5", "Steps 6", "Changed file 6", "Changed file 7", "Changed file 0", "Changed file 1", "Steps 1", "Steps 2"]);
+
+    await inOptions(page, 1, async (options) => changeSetting(await fxOf(options, 2), "Gain", "0.5"));
+    await path.to(14.9);
+    expect(await shown(clock), "The operator changed a setting of Cue 2 while Cue 1 shows: each frame of Cue 2 has it").toEqual(["Steps 2", "Steps 3", "Changed setting 3", "Changed setting 4", "Changed setting 5", "Steps 5", "Steps 6"]);
+
+    /** While Cue 1 shows, the script file gets the text `text`. At `beat` Cue 2 shows and says `fault`. */
+    const expectFault = async (text: string, beat: number, fault: RegExp, why: string) => {
+      writeFileSync(file, text);
+      await inOptions(page, 1, async (options) => {
+        const fx = await fxOf(options, 2);
+        await path.to(beat);
+        await expect(faultOf(fx), why).toHaveText(fault);
+      });
+    };
+    await expectFault('throw new Error("no start");', 17.2, FAULTS.thrownAtStart, "The script of Cue 2 has an error when it starts");
+    await path.to(19.5);
+    expect(await shown(clock), "Only Cue 2 is black, and the next cue starts with its picture").toEqual(["Steps 6", "Steps 7", "Steps 0", "dark", "Steps 2", "Steps 3"]);
+
+    await expectFault(otherWith(3).replace(/algo\.rgbMap = function \(.*\) \{/, '$& throw new Error("no paint");'), 21.8, FAULTS.thrown, "The script of Cue 2 has an error in its first picture, so it has no last picture");
+    expect(await shown(clock), "Cue 2 is black").toEqual(["Steps 3", "Steps 4", "dark"]);
+
+    writeFileSync(file, otherWith(3));
+    await pressStack(page, 1, false);
+    const saved = testInfo.outputPath("chase.bossylights");
+    await saveAs(page, saved);
+    const [steps, other] = [scriptFx("steps.js"), scriptFx("other.js")];
+    await afterFile(saved, () => fxIn(showIn(saved))).toEqual([[steps], [{ ...other, kind: { Script: { ...other.kind.Script, settings: { gain: "0.5" } } } }]]);
+    const copy = testInfo.outputPath("chase-opened.bossylights");
+    copyFileSync(saved, copy);
+    const again = await reopen(copy);
+    await page.goto(`/?engine=ws://${again.engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await setTempo(page);
+    await framesToLoad(again);
+    await shown(again.clock);
+    await pressStack(page, 1, true);
+    const after = await pathOf(again, BEAT_MS);
+    await after.to(5.5);
+    expect(await shown(again.clock), "After Open, each frame has the picture of the script of its cue").toEqual(["Steps 0", "Steps 1", "Steps 2", "Changed setting 2", "Changed setting 3", "Changed setting 4", "Steps 4", "Steps 5"]);
+  });
 });
 
 test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own column. The lights with no red, green and blue keep the values of the cue", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
@@ -1714,9 +1815,10 @@ const STALE_MS = 250;
 /** The start of a sound that begins after the engine time `now`, `past` ms after a frame of the scripts: so each block of it ends this time after a frame. With a time below 0 it ends just before a frame, which can draw it. */
 const soundStart = (now: number, past = -0.1) => Math.ceil(now / DRAWS_MS + 2) * DRAWS_MS + past;
 
-/** What each FX preview says when its script does not draw. A script that throws keeps its last picture and tries again. After the other faults the picture is black. */
+/** What each FX preview says when its script does not draw. A script that throws when it draws does not change its picture and tries again. After the other faults the picture is black. */
 const FAULTS = {
-  thrown: /^The script has an error, so its last picture stays\. Error: no paint\b/,
+  thrownAtStart: /^The script has an error when it starts, so it is black\. Error: no start\b/,
+  thrown: /^The script has an error when it draws, so its picture does not change\. Error: no paint\b/,
   limit: "The script needs too much work, so it stopped. Start the cue stack again, or select another script.",
   missing: "The desk cannot read the file of the script.",
   /** The script draws on, so it works with the desk. */

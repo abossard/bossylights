@@ -76,7 +76,7 @@ pub use front::{
     Replacement, Sender, ShowBase, ShowHandoff, Unsent, What, play_room,
 };
 use front::{free, recover};
-pub use fx_lane::{Draw, FxFrame, FxPicture, LoadDraw};
+pub use fx_lane::{Draw, FX_SCRIPTS, FxFrame, FxPicture, LoadDraw};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{
@@ -330,7 +330,7 @@ impl Engine {
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (writer, arrivals, records) = records::rings();
-        let (lanes, fx) = fx_lane::lanes(&clock);
+        let (lanes, fx, looks) = fx_lane::lanes(&clock);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
             let shared = Arc::clone(&shared);
@@ -384,6 +384,7 @@ impl Engine {
             Arc::clone(&shared),
             free.thread().clone(),
             clock,
+            looks,
         );
         let engine = Self {
             shared,
@@ -456,8 +457,10 @@ impl Engine {
         self.records.take()
     }
 
-    /// Draws the scripts of the FX with those that `load` gives, on a thread for each FX that can
-    /// run at the same time. Until then an FX with a script is black. Only the first call counts.
+    /// Draws the scripts of the FX with those that `load` gives, on [`FX_SCRIPTS`] threads. The
+    /// scripts of the FX that can start next load before their FX start. An FX whose script did not
+    /// load yet is black, and so is each FX with a script before this call. Only the first call
+    /// counts.
     pub fn draw_with(&mut self, load: &LoadDraw) -> io::Result<()> {
         self.fx.serve(load)
     }

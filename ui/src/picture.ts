@@ -576,7 +576,8 @@ export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
   if ("Syntax" in fault) return `The file of the script is not JavaScript. ${fault.Syntax.text}`;
   if ("Setting" in fault) return `The script does not take the setting "${fault.Setting.name}". It draws with the other settings.`;
   if ("Contract" in fault) return `The script does not work with the desk. ${fault.Contract.text}`;
-  return `The script has an error, so its last picture stays. ${fault.Thrown.text}`;
+  if ("ThrownAtStart" in fault) return `The script has an error when it starts, so it is black. ${fault.ThrownAtStart.text}`;
+  return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;
 }
 
 /** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */

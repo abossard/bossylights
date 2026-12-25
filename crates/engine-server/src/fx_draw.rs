@@ -16,7 +16,8 @@ use looks::FxDrawing;
 use matrix_preview::{Cell, Channels, MatrixPreview};
 use std::sync::Arc;
 
-/// Loads each script from `folders`, as they are at the start of its FX. It hears `input`.
+/// Loads each script from `folders`, as they are at the start of the script, which comes before the
+/// start of its FX. It hears `input`.
 pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
     Arc::new(move |drawing| {
         let (library, source) = fx_scripts::texts(&folders, drawing.script.file.as_str())?;

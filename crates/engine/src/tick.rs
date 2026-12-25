@@ -2,7 +2,7 @@
 //! waits for the front: commands arrive through one-way queues.
 
 use crate::front::{Arrived, Brings, Retired, Sent, Version};
-use crate::fx_lane::{FxFrame, FxLane};
+use crate::fx_lane::{FxFrame, FxLanes, ScriptOf};
 use crate::lane::{Lane, Prefix};
 use crate::publication::Hand;
 use crate::records::Writer;
@@ -179,40 +179,44 @@ struct Own<'a> {
 impl<'a> Own<'a> {
     /// `pressed` is the output at the last press of `play`. The Mixer knows the level of a play.
     fn of(play: &Play, pressed: &'a AtPress, sounding: &Sounding<'a>) -> Self {
-        sounding.own.map_or(
-            Self {
-                level: u8::MAX,
-                steps: play.steps,
-                pressed: Pressed::Output(pressed),
-            },
-            |own| Self {
-                level: own.level,
-                steps: own.steps,
-                pressed: Pressed::Cues(own.before),
-            },
-        )
+        let own = sounding.own;
+        Self {
+            level: own.map_or(u8::MAX, |own| own.level),
+            steps: sounding.steps(play.steps),
+            pressed: own.map_or(Pressed::Output(pressed), |own| Pressed::Cues(own.before)),
+        }
     }
 }
 
+/// The entry that has the places of the FX of `sounding`, which the play with the entry `slot` shows.
+fn fx_entry(slot: usize, sounding: &Sounding<'_>) -> usize {
+    sounding.fx_of.map_or(slot, SongPart::entry)
+}
+
+/// What the FX of `sounding`, which a play shows at `moment`, count from, and the frame `desk` with
+/// the beat for their scripts.
+fn counted(desk: FxFrame, moment: &Moment, sounding: &Sounding<'_>) -> (Since, FxFrame) {
+    let moving = (sounding.part).map_or(moment.moving, |_| sounding.moving);
+    let beat = sounding.beat.unwrap_or(desk.beat);
+    (moving, FxFrame { beat, ..desk })
+}
+
 /// Runs each FX of `sounding`, what `play` shows at `moment` with its `own` level and cues, one
-/// frame in `places`, and gives it to the next one of `running`. A script asks its lane for the frame
-/// `desk`, and adds its picture to `offers` at once, because a play above fades from the value with
-/// the picture.
+/// frame in `places`, and gives it to the next one of `running`. A script asks its thread for the
+/// frame `desk`, and adds its picture to `offers` at once, because a play above fades from the value
+/// with the picture.
 fn run_fx<'a>(
     offers: &mut Offers<'_>,
     (targets, desk): (Targets<'_>, FxFrame),
     (play, moment, sounding, own): (&Play, &Moment, &Sounding<'a>, &Own<'a>),
-    (places, lanes): (&mut FxPlaces, &mut [FxLane]),
+    (places, lanes): (&mut FxPlaces, &mut FxLanes),
     running: &mut IterMut<'_, Option<Running<'a>>>,
 ) {
-    let (entry, moving) = match sounding.part {
-        Some(part) => (part.entry(), sounding.moving),
-        None => (play.play.slot(), moment.moving),
-    };
-    let beat = sounding.beat.unwrap_or(desk.beat);
+    let entry = (sounding.part).map_or(play.play.slot(), SongPart::entry);
+    let (moving, frame) = counted(desk, moment, sounding);
     let fade_out = moment.fade_out.or(sounding.fade_out);
     let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
-    let places_of = sounding.fx_of.map_or(entry, SongPart::entry);
+    let places_of = fx_entry(play.play.slot(), sounding);
     sounding.plan.run_fx(
         (places, places_of),
         (sounding.since, moving, play.at_once || sounding.at_once),
@@ -225,16 +229,13 @@ fn run_fx<'a>(
                 level: own.level,
                 stays,
             };
-            if let (Some(drawing), Some(lane)) = (fx.drawing(), lanes.get_mut(now.place)) {
+            if let Some(drawing) = fx.drawing() {
                 let count = now.count;
-                lane.frame(
-                    (now.run, fx.item),
+                lanes.run(
+                    (now.place, now.run),
+                    ScriptOf::new(places_of, fx.item),
                     drawing,
-                    FxFrame {
-                        beat,
-                        count,
-                        ..desk
-                    },
+                    FxFrame { count, ..frame },
                 );
                 shown.add(offers, targets, lanes);
             }
@@ -266,19 +267,19 @@ impl Running<'_> {
     }
 
     /// Adds what it does to `offers`, with the picture of its script from `lanes`.
-    fn add(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane]) {
+    fn add(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes) {
         self.offer(offers, targets, lanes, self.stays);
     }
 
     /// Takes the picture of its script off `offers` again. A movement stays.
-    fn take_off(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane]) {
+    fn take_off(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes) {
         if self.fx.drawing().is_some() {
             self.offer(offers, targets, lanes, -self.stays);
         }
     }
 
-    fn offer(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane], part: f64) {
-        let picture = lanes.get(self.now.place).and_then(FxLane::shown);
+    fn offer(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes, part: f64) {
+        let picture = lanes.shown(self.now.place);
         let cells = picture.map_or(&[][..], |picture| &picture.cells);
         (self.fx).offer(
             self.now,
@@ -361,8 +362,8 @@ pub(crate) struct Ticker {
     /// What VirtualDJ says about the open song ([`crate::Engine::follows`]).
     follows: rtrb::Consumer<Heard>,
     retired: rtrb::Producer<Retired>,
-    /// The thread that draws the script of the FX at each place.
-    lanes: Vec<FxLane>,
+    /// The scripts of the FX that run and of those that can start next.
+    lanes: FxLanes,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
     switching: Box<[Option<Switch>; MAX_OUTPUTS]>,
@@ -448,7 +449,7 @@ pub(crate) struct TickerStart {
     pub reads: rtrb::Consumer<Decoded>,
     pub follows: rtrb::Consumer<Heard>,
     pub retired: rtrb::Producer<Retired>,
-    pub lanes: Vec<FxLane>,
+    pub lanes: FxLanes,
     pub hand: Hand,
     pub clock: Clock,
     pub trace: Trace,
@@ -916,9 +917,7 @@ impl Ticker {
             let now = self.clock.now();
             let (sleep, spin) = wait(&self.scheduled(), now);
             let next = spin.unwrap_or_else(|| now.saturating_add(sleep));
-            for lane in &mut self.lanes {
-                lane.ask(next);
-            }
+            self.lanes.ask(next);
             self.clock.wait(sleep, spin, &self.shared.life);
             // The cutoff (`wake.rs`): the picture asked for and the commands published
             // so far belong to this wake, then the frame time is read. A command
@@ -1142,7 +1141,7 @@ impl Ticker {
                         latency: *latency,
                         playhead: *playhead,
                         fx,
-                        pictures: std::array::from_fn(|at| lanes.get(at)?.shown()),
+                        pictures: std::array::from_fn(|at| lanes.shown(at)),
                         link: *link,
                         applied: *applied,
                         revision: *revision,
@@ -1924,6 +1923,7 @@ impl Ticker {
             ..
         } = self;
         sounded.clear();
+        lanes.begin_frame(places);
         let count = usize::from(universes.count());
         state.loop_hands();
         let song = state.sounding_plays().find(|play| play.song);
@@ -2074,8 +2074,8 @@ impl Ticker {
                 }
                 start = done;
             }
-            for (lane, ran) in lanes.iter_mut().zip(&mut sounded.fx) {
-                if let (Some(drew), Some((_, took))) = (lane.end_frame(), ran) {
+            for (drew, ran) in lanes.end_frame().into_iter().zip(&mut sounded.fx) {
+                if let (Some(drew), Some((_, took))) = (drew, ran) {
                     *took += drew;
                 }
             }
@@ -2092,6 +2092,23 @@ impl Ticker {
             }
             // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
             raw_leaves.offer(offers, state.now, count);
+        });
+        // a play that is kept or in its Fade out starts no cue
+        let plays = || state.sounding_plays().filter(Play::steps);
+        let next = plays().filter_map(|play| {
+            let moment = Moment::of(state, &play, None)?;
+            let slot = play.play.slot();
+            let version = plans.get(slot)?.as_ref()?;
+            let next = (version.plan).fx_next(&play.steps, moment.since, state.hands());
+            Some(next.map(move |(place, sounding, fx)| {
+                let (moving, frame) = counted(desk, &moment, &sounding);
+                let count = fx.count(moving);
+                let of = ScriptOf::new(fx_entry(slot, &sounding), fx.item);
+                (place, of, fx, FxFrame { count, ..frame })
+            }))
+        });
+        lanes.wait(next.flatten(), desk, |look| {
+            plays().any(|play| play.look == look)
         });
         *framed = state.now;
         runs.then_some(work)

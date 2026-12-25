@@ -41,6 +41,7 @@ A second window, a controller and Learn make the same requests, and one owner in
 | engine `front.rs` | What a press does, whether there is room, Lock | Where a play is |
 | engine `blackout.rs` | Latch and hold of Blackout | |
 | engine `tick.rs` | When an effect comes into a frame | Whether a press is permitted |
+| engine `fx_lane.rs` | Which scripts are loaded, and which FX has which thread | Which FX can start next: `looks` says it |
 | `looks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
 | engine-server `lib.rs` | Connections, the picture, Why | A rule of a play or of Lock |
 | engine-server `programmer.rs` | The selection and what a value goes to | What the mix does with a value |

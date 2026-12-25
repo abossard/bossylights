@@ -135,6 +135,12 @@ impl FxPlaces {
         find(&own).or_else(|| find(&Option::is_none)).or_else(left)
     }
 
+    /// Whether the run `run` of an FX has the place `place`.
+    pub fn holds(&self, place: usize, run: u64) -> bool {
+        let place = self.places.get(place).and_then(Option::as_ref);
+        place.is_some_and(|place| place.run == run)
+    }
+
     /// The FX of the play `entry` that ran in the last frame and do not run in this frame yet.
     pub fn leaving(&self, entry: usize) -> [Option<FxItem>; Cue::FX] {
         self.places.map(|place| {

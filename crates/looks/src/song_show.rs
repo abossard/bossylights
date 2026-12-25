@@ -105,6 +105,13 @@ pub struct Sounding<'a> {
     pub values: Option<HoldName>,
 }
 
+impl Sounding<'_> {
+    /// The cues that it shows: its own, else those of its play, which has `play`.
+    pub fn steps(&self, play: CueSteps) -> CueSteps {
+        self.own.map_or(play, |own| own.steps)
+    }
+}
+
 /// The fader, and Go and Back, of a cue stack of a take at one moment. No play has them. Values of
 /// the take have it after the hand let them go: `steps` has the time of this, and the next value
 /// fades from no value before it.
@@ -631,6 +638,8 @@ impl Part {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Show {
     parts: Box<[Part]>,
+    /// The start of each part, the first one before the others.
+    starts: Box<[Duration]>,
     beat: Duration,
     /// The levels of each master of its take.
     masters: Vec<(Thing, Levels)>,
@@ -728,6 +737,22 @@ impl Show {
         self.parts.iter().map(|part| part.plan.as_ref())
     }
 
+    /// Each part with an FX that starts after the Playhead `at`, as it sounds at its start while the
+    /// hand has what `hands` say, with the number of all parts that start before it from now on.
+    pub(crate) fn coming<'a>(
+        &'a self,
+        at: Duration,
+        hands: &'a Hands,
+    ) -> impl Iterator<Item = (usize, Sounding<'a>)> {
+        let started = self.starts.partition_point(|start| *start <= at);
+        let later = (self.parts.iter()).filter(move |part| at < part.start && part.plan.has_fx());
+        later.filter_map(move |part| {
+            let sounding = part.sounding(part.start, self.beat, hands)?;
+            let before = self.starts.partition_point(|start| *start < part.start);
+            Some((before - started, sounding))
+        })
+    }
+
     /// The most work of the parts that sound together.
     pub(crate) fn work(&self) -> usize {
         self.most(|part| part.plan.work().saturating_mul(part.visits()))
@@ -772,7 +797,8 @@ impl Show {
             .filter_map(|part| part.take.as_ref())
             .map(|_| size_of::<Rows>())
             .sum::<usize>();
-        size_of_val(self.parts.as_ref()) + steps + plans.values().sum::<usize>()
+        let parts = size_of_val(self.parts.as_ref()) + size_of_val(self.starts.as_ref());
+        parts + steps + plans.values().sum::<usize>()
     }
 }
 
@@ -890,15 +916,18 @@ impl Looks {
                 .zip(lists.runs(level, &each))
                 .filter_map(move |(place, run)| self.part(SongPart { level, place }, &run, beat))
         });
-        let parts = stacks
+        let parts: Box<[Part]> = stacks
             .chain(self.cue_parts(song, &each, beat))
             .chain(self.take_parts(song, data, beat))
             .chain(self.held_parts(song))
             .filter(|part| part.start < part.until)
             .collect();
+        let mut starts: Box<[Duration]> = parts.iter().map(|part| part.start).collect();
+        starts.sort_unstable();
         let masters = self.take(song).map_or_else(Vec::new, |take| take.masters());
         Arc::new(Plan::show(Show {
             parts,
+            starts,
             beat,
             masters,
         }))

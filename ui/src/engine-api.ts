@@ -1450,7 +1450,7 @@ refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | {
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */
-path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } }, }>, } } | { "FxPicture": { columns: number, rows: number, 
+path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } }, }>, } } | { "FxPicture": { columns: number, rows: number, 
 /**
  * Red, green and blue of each cell as an operator sees them, row by row: with the white of a
  * light that has one.
@@ -1463,7 +1463,7 @@ white: Array<number>,
 /**
  * The frames that the script did not draw, because it was too slow.
  */
-missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -2203,4 +2203,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 79;
+export const API_VERSION = 80;

@@ -158,7 +158,7 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
         ("endless.js", "Limit", ""),
         ("folder.js", "NotAFile", ""),
         ("gone.js", "CannotRead", "2"),
-        ("thrown.js", "Thrown", "Error: no light"),
+        ("thrown.js", "ThrownAtStart", "Error: no light"),
     ];
 
     let (_running, mut socket) =

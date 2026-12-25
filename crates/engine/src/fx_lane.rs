@@ -1,8 +1,8 @@
-//! The pictures of the scripts of the FX (SCRIPT-FX): each place of a running FX has a thread that
-//! draws them, so a slow script never makes a frame late.
+//! The pictures of the scripts of the FX (SCRIPT-FX): each script has a thread that draws them, so a
+//! slow script never makes a frame late.
 //!
 //! ```text
-//! tick thread                                        thread of the place
+//! tick thread                                        thread of the script
 //!   in each frame: the last frame and this one --asks-->  the newest ask: each frame between them
 //!                                                         older asks: passed over, missed
 //!                                                         rests until shortly before the next frame
@@ -10,21 +10,35 @@
 //! ```
 //!
 //! A script draws [`RATE`] frames in a second of engine time, in order, whatever the rate of the
-//! tick is. The tick shows a picture in the frame after the one that asked for it, so an FX that
-//! starts is dark for 1 frame. The thread draws as late before that frame as the time of its last
-//! pictures lets it, so that the script hears the newest sound. It sleeps until then, and between
-//! 2 asks until the tick wakes it.
+//! tick is. The tick shows a picture in the frame after the one that asked for it. The thread draws
+//! as late before that frame as the time of its last pictures lets it, so that the script hears the
+//! newest sound. It sleeps until then, and between 2 asks until the tick wakes it.
+//!
+//! An FX that starts must not be dark until its script is loaded. So the scripts of the FX that can
+//! start next are loaded before, and wait with their first picture ([`FxLanes::wait`]): the FX takes
+//! the thread with both. A script that waits starts again from time to time, because its file, the
+//! step and the sound change. At most [`FX_SCRIPTS`] scripts are loaded. An FX with no thread is
+//! dark until its script is loaded, and no FX waits for the script of another one.
 //!
 //! The thread keeps each picture until nobody else has it, so the tick frees nothing.
 
+use crate::QUEUE;
 use crate::wake::Clock;
-use engine_core::{Cue, FxFault, FxItem, Text};
-use looks::FxDrawing;
+use engine_core::{Cue, FxFault, FxItem, FxPlaces, Text};
+use looks::{FxDrawing, FxStart, LeafFx, Looks};
 use std::io;
+use std::ops::Deref;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
+/// The most scripts that are loaded at one time, each on its own thread: those of the FX that run
+/// and of the FX that can start next.
+pub const FX_SCRIPTS: usize = 32;
+/// A script that waits starts again only this many times the time later that it needs to start, so a
+/// slow or broken one fills a small part of a core.
+const PAUSE: u32 = 16;
 /// The frames that a script draws in a second of engine time.
 const RATE: u128 = 60;
 const SECOND: u128 = 1_000_000_000;
@@ -73,7 +87,8 @@ pub type LoadDraw = Arc<dyn Fn(&FxDrawing) -> Result<Box<dyn Draw>, FxFault> + S
 /// A complete picture of a script, as the tick showed it in a frame.
 #[derive(Debug)]
 pub struct FxPicture {
-    run: u64,
+    /// The start of the script that drew it ([`FxLane::start`]).
+    start: u64,
     pub item: FxItem,
     /// What it shows. Its size is the size of the picture.
     pub drawing: Arc<FxDrawing>,
@@ -84,19 +99,46 @@ pub struct FxPicture {
     /// Why the script did not draw the last frame.
     pub fault: Option<FxFault>,
     took: Duration,
+    /// The time of the engine that the thread needed for it, with the load of a script that started.
+    needs: Duration,
+}
+
+/// An FX with a script. The FX of a cue stack is the same one in each play, so the script that waits
+/// for it serves the play that starts it first. A cue of a song has no cue stack and its FX have the
+/// names of those of each other cue of a song, so there the entry of its part is a part of the name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptOf {
+    item: FxItem,
+    entry: Option<usize>,
+}
+
+impl ScriptOf {
+    /// The FX `item` that runs with the entry `entry` ([`FxPlaces::run`]).
+    pub(crate) fn new(entry: usize, item: FxItem) -> Self {
+        Self {
+            item,
+            entry: item.look.is_none().then_some(entry),
+        }
+    }
+
+    /// Whether 2 songs can have it, each with another picture.
+    const fn is_of_a_song(&self) -> bool {
+        self.entry.is_some()
+    }
 }
 
 /// The tick asks for the frames of `drawing` after `from`, up to `to`. With no `from` the FX starts.
 struct Ask {
-    run: u64,
+    /// The start of the script ([`FxLane::start`]).
+    start: u64,
     item: FxItem,
     drawing: Arc<FxDrawing>,
     from: Option<FxFrame>,
     to: FxFrame,
 }
 
-/// The tick's end of the thread of a place.
-pub(crate) struct FxLane {
+/// The tick's end of a thread, which has one script at a time.
+struct FxLane {
     asks: rtrb::Producer<Ask>,
     pictures: rtrb::Consumer<Arc<FxPicture>>,
     /// The thread comes once, from [`FxThreads::serve`]. Until then nobody draws, and the tick asks for
@@ -104,87 +146,384 @@ pub(crate) struct FxLane {
     comes: rtrb::Consumer<Thread>,
     thread: Option<Thread>,
     clock: Clock,
-    /// The run of the last ask, and its frame.
-    asked: Option<(u64, FxFrame)>,
+    /// The asks that the thread got, and those that it is done with.
+    handed: u64,
+    done: Arc<AtomicU64>,
+    /// Whether the thread was done with each ask at the start of the frame.
+    free: bool,
+    /// The FX that has the thread, and the file of its script. It runs, or it can start next.
+    script: Option<(ScriptOf, Text)>,
+    /// The place and the run of the FX ([`FxNow`]), while it runs.
+    ///
+    /// [`FxNow`]: engine_core::FxNow
+    serves: Option<(usize, u64)>,
+    /// Whether the FX ran in this frame.
+    runs: bool,
+    /// How many other FX can start before this one. The most for an FX that runs and for no FX.
+    rank: usize,
+    /// The number of the last start of the script.
+    start: u64,
+    /// Whether an FX ran with this start: another FX needs a new one.
+    ran: bool,
+    /// The frame of the last ask.
+    asked: Option<FxFrame>,
     /// What the tick asks at the end of this wake.
     wants: Option<Ask>,
     shown: Option<Arc<FxPicture>>,
-    /// Whether an FX with a script has this place in this frame.
-    runs: bool,
     /// The work of the pictures that came in this frame.
     took: Option<Duration>,
 }
 
+/// An FX that can start next, and the frame that its first picture shows.
+#[derive(Clone, Copy)]
+struct Next<'a> {
+    /// The FX of the lowest places wait ([`looks::Plan::fx_next`]).
+    place: usize,
+    of: ScriptOf,
+    drawing: &'a Arc<FxDrawing>,
+    frame: FxFrame,
+}
+
 impl FxLane {
-    /// The FX `item` runs in the frame `now`, which shows the newest picture of its run `run`: none in
-    /// its first frame. When its beats jump, the FX has a new run of the same drawing, and the last
-    /// picture stays until the first one of this run. Wait-free, and allocates nothing.
-    pub(crate) fn frame(
-        &mut self,
-        (run, item): (u64, FxItem),
-        drawing: &Arc<FxDrawing>,
-        now: FxFrame,
-    ) {
+    /// Whether its thread has no FX that runs.
+    fn waits(&self) -> bool {
+        self.thread.is_some() && self.serves.is_none()
+    }
+
+    fn at_place(&self, place: usize) -> bool {
+        self.serves.is_some_and(|(at, _)| at == place)
+    }
+
+    fn begin_frame(&mut self, places: &FxPlaces) {
         if self.thread.is_none() {
             self.thread = self.comes.pop().ok();
         }
-        if self.thread.is_none() {
-            return;
-        }
-        self.runs = true;
-        self.shown = (self.shown.take())
-            .filter(|picture| picture.run == run || Arc::ptr_eq(&picture.drawing, drawing));
+        // a press can end an FX and start it again at another place
+        self.serves = (self.serves).filter(|(place, run)| places.holds(*place, *run));
+        // before the pictures: then each picture of a thread that is done is here
+        self.free = self.done.load(Ordering::Acquire) == self.handed;
         while let Ok(picture) = self.pictures.pop() {
-            if picture.run == run {
+            if picture.start == self.start {
                 // the work of the script before this one is not the load of this one
-                if picture.drawing.script.file == drawing.script.file {
+                if (self.script).is_some_and(|(_, file)| file == picture.drawing.script.file) {
                     *self.took.get_or_insert_default() += picture.took;
                 }
                 self.shown = Some(picture);
             }
         }
-        let before = self.asked.replace((run, now));
+    }
+
+    /// `of` with the script `file` gets the thread, with no picture of another script.
+    fn give(&mut self, of: ScriptOf, file: Text) {
+        if self.script.replace((of, file)) != Some((of, file)) {
+            self.shown = None;
+            self.ran = true;
+        }
+    }
+
+    /// The FX `of` runs at the place and with the run `serves`.
+    fn run(
+        &mut self,
+        serves: (usize, u64),
+        of: ScriptOf,
+        drawing: &Arc<FxDrawing>,
+        frame: FxFrame,
+    ) {
+        let file = drawing.script.file;
+        if self.serves.is_none() {
+            self.give(of, file);
+        }
+        let before = self.script.replace((of, file));
+        let goes_on = self.serves.replace(serves) == Some(serves);
+        if !goes_on {
+            self.shown = (self.shown.take())
+                .filter(|picture| !of.is_of_a_song() || picture.drawing == *drawing);
+            self.start += u64::from(self.ran);
+        }
+        if !goes_on || before.is_none_or(|(_, before)| before != file) {
+            self.took = None;
+        }
+        self.ran = true;
+        self.runs = true;
+        self.rank = usize::MAX;
+        let from = self.asked.filter(|_| goes_on);
+        self.want(of, drawing, from, frame);
+    }
+
+    /// Whether the picture of its script, which waits, is not the one of `next`: the script starts
+    /// again at once. A script with a fault has no step.
+    fn is_old(&self, next: &Next<'_>) -> bool {
+        let (Some(picture), Some(asked), false) = (&self.shown, self.asked, self.ran) else {
+            return true;
+        };
+        let steps = (asked.count.floor() - next.frame.count.floor()).abs() >= 1.0;
+        picture.drawing != *next.drawing || (steps && picture.fault.is_none())
+    }
+
+    /// The time since its script, which waits, started. `None` while the script has to wait longer
+    /// before it starts again.
+    fn rested(&self, now: Duration) -> Option<Duration> {
+        let since = now.saturating_sub(self.asked?.time);
+        (since >= self.shown.as_ref()?.needs * PAUSE).then_some(since)
+    }
+
+    /// The script starts again and waits with the picture of `next`.
+    fn start(&mut self, next: &Next<'_>) {
+        self.start += 1;
+        self.ran = false;
+        self.want(next.of, next.drawing, None, next.frame);
+    }
+
+    fn want(&mut self, of: ScriptOf, drawing: &Arc<FxDrawing>, from: Option<FxFrame>, to: FxFrame) {
+        self.asked = Some(to);
         self.wants = Some(Ask {
-            run,
-            item,
+            start: self.start,
+            item: of.item,
             drawing: Arc::clone(drawing),
-            from: before
-                .filter(|(asked, _)| *asked == run)
-                .map(|(_, from)| from),
-            to: now,
+            from,
+            to,
         });
     }
 
-    /// At the end of a wake: asks for the frames up to the one of this wake. The next wake, at
-    /// `next`, shows the picture. Wait-free, and allocates nothing.
-    pub(crate) fn ask(&mut self, next: Duration) {
+    fn ask(&mut self, next: Duration) {
         let (Some(mut ask), Some(thread)) = (self.wants.take(), &self.thread) else {
             return;
         };
         ask.to.sound = next;
         if !self.asks.is_abandoned() && self.asks.push(ask).is_ok() {
+            self.handed += 1;
             self.clock.handed();
             thread.unpark();
         }
     }
+}
 
-    /// The picture that shows in this frame.
-    pub(crate) fn shown(&self) -> Option<&Arc<FxPicture>> {
-        self.shown.as_ref()
+/// The scripts that are loaded: the tick's end of each thread. It alone decides which FX has which
+/// thread. Each call is wait-free and allocates nothing.
+pub(crate) struct FxLanes {
+    lanes: Vec<FxLane>,
+    /// What a press can start, from [`LiveLooks::set`], and the newest one.
+    starts: rtrb::Consumer<Arc<[FxStart]>>,
+    listed: Option<Arc<[FxStart]>>,
+}
+
+impl FxLanes {
+    /// Before the FX of a frame, which run in `places`: takes the pictures that came.
+    pub(crate) fn begin_frame(&mut self, places: &FxPlaces) {
+        while let Ok(starts) = self.starts.pop() {
+            self.listed = Some(starts);
+        }
+        for lane in &mut self.lanes {
+            lane.begin_frame(places);
+        }
     }
 
-    /// After each FX of the frame: a place with no script forgets its picture. Gives the work of
-    /// the pictures that came in the frame.
-    pub(crate) fn end_frame(&mut self) -> Option<Duration> {
-        if !std::mem::take(&mut self.runs) {
-            self.asked = None;
-            self.shown = None;
+    /// The FX `of` runs in this frame, `frame`, at `place` with the run `run`. It shows the newest
+    /// picture of its script: the first one that waited for it, when the FX starts, and none when
+    /// its script did not wait. When its beats jump, the FX has a new run: its script starts again,
+    /// and the last picture stays until the first one of this run.
+    pub(crate) fn run(
+        &mut self,
+        (place, run): (usize, u64),
+        of: ScriptOf,
+        drawing: &Arc<FxDrawing>,
+        frame: FxFrame,
+    ) {
+        let script = Some((of, drawing.script.file));
+        for lane in self.lanes.iter_mut().filter(|lane| lane.at_place(place)) {
+            let same = lane.script.is_some_and(|(before, _)| before == of);
+            lane.serves = (lane.serves).filter(|(_, before)| *before == run || same);
         }
-        self.took.take()
+        let find = |is: &dyn Fn(&FxLane) -> bool| self.lanes.iter().position(is);
+        // a thread that still works would hold up the FX
+        let spare = || {
+            (self.lanes.iter().enumerate())
+                .filter(|(_, lane)| lane.waits() && lane.free)
+                .max_by_key(|(_, lane)| lane.rank)
+                .map(|(at, _)| at)
+        };
+        let lane = find(&|lane| lane.at_place(place))
+            .or_else(|| find(&|lane| lane.waits() && lane.script == script))
+            .or_else(spare);
+        if let Some(lane) = lane.and_then(|at| self.lanes.get_mut(at)) {
+            lane.run((place, run), of, drawing, frame);
+        }
+    }
+
+    /// The picture that the FX at `place` shows in this frame.
+    pub(crate) fn shown(&self, place: usize) -> Option<&Arc<FxPicture>> {
+        let lane = self.lanes.iter().find(|lane| lane.at_place(place))?;
+        lane.shown.as_ref()
+    }
+
+    /// After each FX of the frame. Gives for each place the work of the pictures that came in it.
+    pub(crate) fn end_frame(&mut self) -> [Option<Duration>; Cue::FX] {
+        let mut work = [None; Cue::FX];
+        for lane in &mut self.lanes {
+            let took = lane.took.take();
+            if !std::mem::take(&mut lane.runs) {
+                lane.serves = None;
+            }
+            let place = lane.serves.and_then(|(place, _)| work.get_mut(place));
+            if let Some(work) = place {
+                *work = took;
+            }
+        }
+        work
+    }
+
+    /// After [`Self::end_frame`]: the scripts of the FX that can start next get the threads of which
+    /// no FX runs, and load and draw there before their FX starts. `next` has these FX with their
+    /// places ([`looks::Plan::fx_next`]) and the frame of their first picture. After them come those
+    /// that a press can start, in the frame `desk`, without those of a cue stack that `plays`: they
+    /// are in `next`. An FX that runs can be one of them, because another play can start it too, as
+    /// the hand does with a cue stack of a take.
+    pub(crate) fn wait<'a>(
+        &mut self,
+        next: impl Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)>,
+        desk: FxFrame,
+        plays: impl Fn(u16) -> bool,
+    ) {
+        let Self { lanes, listed, .. } = self;
+        let next = next.filter_map(|(place, of, fx, frame)| {
+            Some(Next {
+                place,
+                of,
+                drawing: fx.drawing()?,
+                frame,
+            })
+        });
+        let pressed = (listed.iter().flat_map(|starts| starts.iter()))
+            .filter(|start| !start.item.look.is_some_and(&plays));
+        let pressed = pressed.map(|FxStart { item, drawing }| Next {
+            place: usize::MAX,
+            of: ScriptOf {
+                item: *item,
+                entry: None,
+            },
+            drawing,
+            frame: desk,
+        });
+        let room = lanes.iter().filter(|lane| lane.waits()).count();
+        let wanted = first_of(next.chain(pressed), room);
+        let wanted = || wanted.iter().flatten().enumerate();
+
+        for lane in lanes.iter_mut().filter(|lane| lane.waits()) {
+            lane.rank = usize::MAX;
+        }
+        for (rank, next) in wanted() {
+            // a thread that works for the file before is not the thread of the FX any more
+            let own = |lane: &FxLane| {
+                lane.script.is_some_and(|(of, file)| {
+                    of == next.of && (lane.free || file == next.drawing.script.file)
+                })
+            };
+            // a script that no FX ran has its first picture
+            let own = (lanes.iter_mut())
+                .filter(|lane| lane.waits() && own(lane))
+                .min_by_key(|lane| lane.ran);
+            if let Some(lane) = own {
+                lane.rank = rank;
+            }
+        }
+        for lane in lanes.iter_mut().filter(|lane| lane.waits()) {
+            if lane.rank == usize::MAX {
+                lane.script = None;
+                lane.shown = None;
+            }
+        }
+        let mut turn: Option<(Duration, usize, &Next<'_>)> = None;
+        for (rank, next) in wanted() {
+            let find = |is: &dyn Fn(&FxLane) -> bool| {
+                (lanes.iter()).position(|lane| lane.waits() && is(lane))
+            };
+            let at = find(&|lane| lane.rank == rank)
+                .or_else(|| find(&|lane| lane.rank == usize::MAX && lane.free));
+            let Some((at, lane)) = at.and_then(|at| Some((at, lanes.get_mut(at)?))) else {
+                continue;
+            };
+            lane.rank = rank;
+            lane.give(next.of, next.drawing.script.file);
+            if !lane.free {
+                continue;
+            }
+            if lane.is_old(next) {
+                lane.start(next);
+            } else if let Some(since) = lane.rested(next.frame.time)
+                && turn.is_none_or(|(longest, ..)| since > longest)
+            {
+                turn = Some((since, at, next));
+            }
+        }
+        // one script in each frame, the one that waits longest, takes its file, its step and the
+        // sound again
+        if let Some((_, at, next)) = turn
+            && let Some(lane) = lanes.get_mut(at)
+        {
+            lane.start(next);
+        }
+    }
+
+    /// At the end of a wake: asks for the frames up to the one of this wake. The next wake, at
+    /// `next`, shows the picture.
+    pub(crate) fn ask(&mut self, next: Duration) {
+        for lane in &mut self.lanes {
+            lane.ask(next);
+        }
     }
 }
 
-/// The other end of a [`FxLane`]: what the thread of the place owns, and the way to tell the tick
+/// The `room` FX of `next` with the lowest places, each once at its lowest one. At the same place the
+/// one that comes first is first.
+fn first_of<'a>(
+    next: impl Iterator<Item = Next<'a>>,
+    room: usize,
+) -> [Option<Next<'a>>; FX_SCRIPTS] {
+    let mut first = [None; FX_SCRIPTS];
+    let list = first.get_mut(..room).unwrap_or_default();
+    for next in next {
+        let stays = |one: &Option<Next<'_>>| one.is_some_and(|one| one.place <= next.place);
+        let from = list.partition_point(stays);
+        // the ones after it move up to where it was, to the first free place, or over the end
+        let was = |one: &Option<Next<'_>>| one.is_none_or(|one| one.of == next.of);
+        let to = list.iter().position(was).map_or(room, |at| at + 1);
+        let moves = list.get_mut(from..to).unwrap_or_default();
+        moves.rotate_right(moves.len().min(1));
+        if let Some(place) = moves.first_mut() {
+            *place = Some(next);
+        }
+    }
+    first
+}
+
+/// The saved looks. Only [`Self::set`] changes them, and it tells the tick which scripts a press can
+/// start.
+pub(crate) struct LiveLooks {
+    looks: Arc<Looks>,
+    starts: rtrb::Producer<Arc<[FxStart]>>,
+    /// The tick must never be the last one that has a list, because then it frees it.
+    made: Vec<Arc<[FxStart]>>,
+}
+
+impl LiveLooks {
+    pub(crate) fn set(&mut self, looks: Arc<Looks>) {
+        let starts: Arc<[FxStart]> = looks.fx_starts(FX_SCRIPTS).into();
+        self.looks = looks;
+        self.made.retain(|made| Arc::strong_count(made) > 1);
+        self.made.push(Arc::clone(&starts));
+        let _ = self.starts.push(starts); // full only when the tick stands still
+    }
+}
+
+impl Deref for LiveLooks {
+    type Target = Arc<Looks>;
+
+    fn deref(&self) -> &Arc<Looks> {
+        &self.looks
+    }
+}
+
+/// The other end of a [`FxLane`]: what the thread owns, and the way to tell the tick
 /// this thread.
 struct End {
     worker: Worker,
@@ -194,10 +533,12 @@ struct End {
 struct Worker {
     asks: rtrb::Consumer<Ask>,
     pictures: rtrb::Producer<Arc<FxPicture>>,
+    /// The asks that it is done with, for the tick.
+    done: Arc<AtomicU64>,
     clock: Clock,
 }
 
-/// The threads of the places. Its drop ends them, and comes after the end of the tick, which has
+/// The threads of the scripts. Its drop ends them, and comes after the end of the tick, which has
 /// the other ends.
 pub(crate) struct FxThreads {
     /// Until [`FxThreads::serve`].
@@ -206,8 +547,8 @@ pub(crate) struct FxThreads {
 }
 
 impl FxThreads {
-    /// Starts a thread for each place, which draws with the scripts that `load` gives. Only the
-    /// first call counts.
+    /// Starts the threads, which draw with the scripts that `load` gives. Only the first call
+    /// counts.
     pub(crate) fn serve(&mut self, load: &LoadDraw) -> io::Result<()> {
         for (at, End { worker, mut comes }) in self.ends.drain(..).enumerate() {
             let load = Arc::clone(load);
@@ -230,13 +571,14 @@ impl Drop for FxThreads {
     }
 }
 
-/// The tick's end of each place, and the threads.
-pub(crate) fn lanes(clock: &Clock) -> (Vec<FxLane>, FxThreads) {
+/// The tick's end of the threads, the threads, and the saved looks, which are empty.
+pub(crate) fn lanes(clock: &Clock) -> (FxLanes, FxThreads, LiveLooks) {
     let lane = |_| {
         let (asks, asked) = rtrb::RingBuffer::new(ASKS);
         // room for the picture of each ask that waits and of the one that is drawn
         let (drawn, pictures) = rtrb::RingBuffer::new(ASKS + 1);
         let (starts, comes) = rtrb::RingBuffer::new(1);
+        let done = Arc::new(AtomicU64::new(0));
         (
             FxLane {
                 asks,
@@ -244,38 +586,57 @@ pub(crate) fn lanes(clock: &Clock) -> (Vec<FxLane>, FxThreads) {
                 comes,
                 thread: None,
                 clock: clock.clone(),
+                handed: 0,
+                done: Arc::clone(&done),
+                free: true,
+                script: None,
+                serves: None,
+                runs: false,
+                rank: usize::MAX,
+                start: 0,
+                ran: true,
                 asked: None,
                 wants: None,
                 shown: None,
-                runs: false,
                 took: None,
             },
             End {
                 worker: Worker {
                     asks: asked,
                     pictures: drawn,
+                    done,
                     clock: clock.clone(),
                 },
                 comes: starts,
             },
         )
     };
-    let (lanes, ends) = (0..Cue::FX).map(lane).unzip();
+    let (lanes, ends) = (0..FX_SCRIPTS).map(lane).unzip();
+    let (told, starts) = rtrb::RingBuffer::new(QUEUE);
+    let lanes = FxLanes {
+        lanes,
+        starts,
+        listed: None,
+    };
+    let looks = LiveLooks {
+        looks: Arc::default(),
+        starts: told,
+        made: Vec::new(),
+    };
     let threads = Vec::new();
-    (lanes, FxThreads { ends, threads })
+    (lanes, FxThreads { ends, threads }, looks)
 }
 
 impl Worker {
     fn run(mut self, load: &LoadDraw) {
         let mut last: Option<Scene> = None;
-        let mut needs = Duration::ZERO;
         // The tick must never be the last one that has a picture, because then it frees it.
         let mut made: Vec<Arc<FxPicture>> = Vec::new();
         while !self.asks.is_abandoned() {
             let mut newest = None;
             while let Ok(ask) = self.asks.pop() {
                 if newest.replace(ask).is_some() {
-                    self.clock.done();
+                    self.is_done();
                 }
             }
             let Some(ask) = newest else {
@@ -284,27 +645,42 @@ impl Worker {
             };
             let before = last.take().filter(|scene| scene.goes_on(&ask));
             // how long a script that starts needs is not known, so it starts at once
-            let lead = before.as_ref().map_or(Duration::MAX, |_| needs * 2);
+            let lead = before
+                .as_ref()
+                .map_or(Duration::MAX, |scene| scene.needs * 2);
             let wakes = self.clock.now().max(ask.to.sound.saturating_sub(lead));
             (self.clock).rest((wakes, ask.to.sound), || self.asks.is_abandoned());
             let began = Instant::now();
-            let mut scene = before.unwrap_or_else(|| Scene::new(&ask, load));
-            if scene.draw(&ask) {
+            // the time of the load does not tell when the next picture has to start
+            let (mut scene, draws) = match before {
+                Some(scene) => (scene, wakes),
+                None => (Scene::new(&ask, load), self.clock.now()),
+            };
+            let drew = scene.draw(&ask);
+            let now = self.clock.now();
+            scene.needs = needed(scene.needs, now.saturating_sub(draws));
+            if drew {
                 made.retain(|picture| Arc::strong_count(picture) > 1);
-                let picture = Arc::new(scene.picture(&ask, began));
+                let picture = scene.picture(&ask, began.elapsed(), now.saturating_sub(wakes));
+                let picture = Arc::new(picture);
                 made.push(Arc::clone(&picture));
                 let _ = self.pictures.push(picture); // there is room for the picture of each ask
             }
             last = Some(scene);
-            needs = needed(needs, self.clock.now().saturating_sub(wakes));
-            self.clock.done();
+            self.is_done();
         }
+    }
+
+    /// Done with an ask: its picture went to the tick before.
+    fn is_done(&self) {
+        self.done.fetch_add(1, Ordering::Release);
+        self.clock.done();
     }
 }
 
 /// A script that draws, and its last picture.
 struct Scene {
-    run: u64,
+    start: u64,
     file: Text,
     /// `Err` when the script did not load or needed too much: then the picture is black.
     script: Result<Box<dyn Draw>, FxFault>,
@@ -313,25 +689,28 @@ struct Scene {
     cells: Box<[[u8; 3]]>,
     missed: u64,
     fault: Option<FxFault>,
+    /// The time from the end of its rest to its picture ([`needed`]).
+    needs: Duration,
 }
 
 impl Scene {
     /// A script that starts with `ask`.
     fn new(ask: &Ask, load: &LoadDraw) -> Self {
         Self {
-            run: ask.run,
+            start: ask.start,
             file: ask.drawing.script.file,
             script: load(&ask.drawing),
             drawn: None,
             cells: Box::default(),
             missed: 0,
             fault: None,
+            needs: Duration::ZERO,
         }
     }
 
-    /// Whether `ask` is for the same run of the same script.
+    /// Whether `ask` is for the same start of the same script.
     fn goes_on(&self, ask: &Ask) -> bool {
-        self.run == ask.run && self.file == ask.drawing.script.file
+        self.start == ask.start && self.file == ask.drawing.script.file
     }
 
     /// Draws the frames of `ask`, or only its last one when the scene starts. Whether there was
@@ -375,16 +754,17 @@ impl Scene {
         }
     }
 
-    /// The picture for `ask`, which it began to draw at `began`.
-    fn picture(&self, ask: &Ask, began: Instant) -> FxPicture {
+    /// The picture for `ask`, with its work and the time that the thread needed for it.
+    fn picture(&self, ask: &Ask, took: Duration, needs: Duration) -> FxPicture {
         FxPicture {
-            run: self.run,
+            start: self.start,
             item: ask.item,
             drawing: Arc::clone(&ask.drawing),
             cells: self.cells.clone(),
             missed: self.missed,
             fault: self.fault,
-            took: began.elapsed(),
+            took,
+            needs,
         }
     }
 }

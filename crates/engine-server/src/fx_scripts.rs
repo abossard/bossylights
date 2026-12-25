@@ -66,7 +66,12 @@ pub(crate) fn texts(folders: &FxFolders, file: &str) -> Result<(String, String),
 
 /// The script with the text `source`, as the engine runs it.
 pub(crate) fn load(library: &str, source: &str, seed: u32) -> Result<Script, FxFault> {
-    Script::load(library, source, seed, Limits::default()).map_err(fault)
+    Script::load(library, source, seed, Limits::default()).map_err(|why| match why {
+        Fault::Thrown(why) => FxFault::ThrownAtStart {
+            text: Text::cut(&why),
+        },
+        Fault::Syntax(_) | Fault::Contract(_) | Fault::Limit => fault(why),
+    })
 }
 
 /// The path of each script by the name of its file. `fail` gets each folder that the engine cannot
@@ -143,7 +148,7 @@ fn cannot_read(error: &io::Error) -> FxFault {
     }
 }
 
-/// The fault of a script, as the UI gets it.
+/// The fault of a script that is loaded, as the UI gets it.
 pub(crate) fn fault(of: Fault) -> FxFault {
     let text = |text: String| Text::cut(&text);
     match of {

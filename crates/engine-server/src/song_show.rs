@@ -89,7 +89,7 @@ impl<'a> SongShow<'a> {
         cue_of(
             picture,
             sounding.plan,
-            sounding.own.map_or(self.play.steps, |own| own.steps),
+            sounding.steps(self.play.steps),
             Some(sounding.since),
         )
     }

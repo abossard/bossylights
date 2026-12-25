@@ -13,16 +13,19 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, CueFx, FxFault, FxItem, FxKind,
-    FxMove, FxShape, FxSpeed, Gobo, Member, MemberList, Members, PaletteKind, Percent, PhaseCell,
-    PhaseChange, PhaseLabel, Pixels, Position, Press, Real, Refusal, Rgb, StackTiming, TakeEdit,
-    Target, Text, Universes, Value, Wheel,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueFx, Definition, FxFault,
+    FxItem, FxKind, FxMove, FxShape, FxSpeed, FxWhite, Gobo, Member, MemberList, Members, OtherEnd,
+    PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
+    Real, Refusal, Rgb, SongScope, StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel,
+    When,
 };
 use fx_move::{Move, Shape};
-use looks::{Deed, FxDrawing, Pass, PhaseMap};
+use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongShow};
 use serde_json::json;
-use std::ops::Range;
-use std::sync::{Arc, Barrier};
+use std::ops::{Range, RangeInclusive};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
 /// Ayrton Mistral: a pan of 540 and a tilt of 270 degrees, on 2 channels each in its mode
@@ -199,7 +202,7 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
     wakes.run();
 }
 
-/// What plays Cue stack 1 in the song.
+/// What plays a cue stack in the song.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum By {
     Phase,
@@ -207,21 +210,22 @@ enum By {
     TakeFrom(u32),
 }
 
-/// Plays a song that has 2 beats of Intro, then 8 beats of Drop, in which `by` has Cue stack 1. There
-/// is a bar at beat 2 and at beat 6.
-fn play_drop(sender: &mut Sender, by: By) {
+/// Plays a song that has 2 beats of Intro, then 8 beats of Drop, in which `by` has the cue stack
+/// `look`, then 4 beats of Outro. There is a bar at beat 2 and at beat 6.
+fn play_drop(sender: &mut Sender, by: By, look: u16) {
     let drop = 2 * BEAT..10 * BEAT;
     let phases = PhaseMap {
         phases: vec![
             (PhaseLabel::Intro, Duration::ZERO..drop.start),
             (PhaseLabel::Drop, drop.clone()),
+            (PhaseLabel::Outro, drop.end..14 * BEAT),
         ],
-        bars: [0, 2, 6, 10].map(|beat| beat * BEAT).into(),
+        bars: [0, 2, 6, 10, 14].map(|beat| beat * BEAT).into(),
         beat: BEAT,
     };
     sender.open_song(SONG, Some(phases)).unwrap();
     if let By::TakeFrom(beat) = by {
-        let (look, at_once) = (1, true);
+        let at_once = true;
         let (full, holds) = (None, None);
         let pass = pass_of([
             (beat * BEAT, Deed::On { look, full, holds }),
@@ -236,7 +240,7 @@ fn play_drop(sender: &mut Sender, by: By) {
         };
         let command = Command::PutPhaseStack {
             cell,
-            look: 1,
+            look,
             alone: false,
         };
         sender.send(command).unwrap();
@@ -254,7 +258,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
         let (name, path) = (FxShape::Eight, Shape::Eight);
         sender.send(put(name)).unwrap();
         sender.send(Command::ReleaseAll).unwrap();
-        play_drop(&mut sender, by);
+        play_drop(&mut sender, by, 1);
         let begun = wakes.wake().unwrap();
         let places = [1_100, 1_700, 2_900, 4_600].map(Duration::from_millis);
         let runs = places.map(|place| {
@@ -354,10 +358,16 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
     wakes.run();
 }
 
-/// Puts a script as the FX `at` of the cue `cue` of the cue stack `look`.
-fn put_script_at((look, cue, at): (u16, u16, u16)) -> Command {
+/// The script `file` as the FX 1 of the cue `cue` of the cue stack `look`.
+fn put_script((look, cue): (u16, u16), file: &str) -> Command {
+    put_script_at((look, cue, 1), file, "Rgb")
+}
+
+/// Puts the script `file`, with `white` as its White, as the FX `at` of the cue `cue` of the cue
+/// stack `look`.
+fn put_script_at((look, cue, at): (u16, u16, u16), file: &str, white: &str) -> Command {
     let script = json!({
-        "file": "test.js", "colours": [], "settings": {}, "turn": "None", "white": "Rgb",
+        "file": file, "colours": [], "settings": {}, "turn": "None", "white": white,
         "mirror": {"horizontal": false, "vertical": false, "blend": "Flip"}, "on_beat": null,
     });
     Command::PutFx {
@@ -373,8 +383,9 @@ fn put_script_at((look, cue, at): (u16, u16, u16)) -> Command {
     }
 }
 
-/// A script that shows in the first pixel its step, its beat and how many pictures it drew. When it
-/// has `gate`, it draws its first picture only after the test comes to the gate.
+/// A script that shows in the first pixel its step, its beat and how many pictures it drew, and in the
+/// second one whether its White is Rgb (1) or not (2). When it has `gate`, it draws its first picture
+/// only after the test comes to the gate.
 struct Tells {
     drawn: u8,
     gate: Option<Arc<Barrier>>,
@@ -383,7 +394,7 @@ struct Tells {
 impl Draw for Tells {
     fn draw(
         &mut self,
-        _: &FxDrawing,
+        drawing: &FxDrawing,
         frame: FxFrame,
         cells: &mut [[u8; 3]],
     ) -> Result<(), FxFault> {
@@ -392,18 +403,24 @@ impl Draw for Tells {
         }
         self.drawn += 1;
         cells[0] = [frame.count as u8 + 1, frame.beat as u8 + 1, self.drawn];
+        cells[1][0] = 1 + u8::from(drawing.script.white != FxWhite::Rgb);
         Ok(())
     }
 }
 
-/// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
-fn put_tells(engine: &mut Engine, sender: &mut Sender, gate: Option<Arc<Barrier>>) {
+/// Draws each FX with a script as [`Tells`].
+fn draw_tells(engine: &mut Engine, gate: Option<Arc<Barrier>>) {
     let load: LoadDraw = Arc::new(move |_| {
         let gate = gate.clone();
         Ok(Box::new(Tells { drawn: 0, gate }))
     });
     engine.draw_with(&load).unwrap();
-    sender.send(put_script_at((1, 1, 1))).unwrap();
+}
+
+/// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
+fn put_tells(engine: &mut Engine, sender: &mut Sender, gate: Option<Arc<Barrier>>) {
+    draw_tells(engine, gate);
+    sender.send(put_script((1, 1), "test.js")).unwrap();
 }
 
 /// The step, the beat and the count of pictures that the script shows at the output in the last
@@ -428,13 +445,18 @@ fn told_at(engine: &mut Engine, wakes: &Wakes, at: Duration) -> [u8; 3] {
     told(engine)
 }
 
-/// After a jump in the song the script starts again: it draws its first picture. Its step and its
-/// beat are those of the song, so they are the same as in the run to this place. The step counts from
-/// the start of the cue stack, and the beat from the bar of the song before it. Until this picture
-/// comes the last one stays, so a loop of the deck gives no dark frame. The cue has a movement too, and
-/// after the end of the cue stack neither of them runs.
+/// The first frame of the cue stack in the song has the first picture of its script, also when a press
+/// can start more scripts than the engine loads, and after a jump to a place before it. After a jump
+/// into it the script starts again: it draws its first picture. Its step and its beat are those of the
+/// song, so they are the same as in the run to this place. The step counts from the start of the cue
+/// stack, and the beat from the bar of the song before it. Until this picture comes the last one stays,
+/// so a loop of the deck gives no dark frame. The cue has a movement too. The Outro has the same cue,
+/// which starts again there with no dark frame, and after its end neither the script nor the movement
+/// runs.
 #[test]
-fn a_script_starts_again_after_a_jump_in_the_song_at_the_step_of_the_song() {
+fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_step_of_the_song() {
+    // the first cue of each cue stack before `LAST` has a script
+    const LAST: u8 = FX_SCRIPTS as u8 + 1;
     let on_bar = [[1; 2], [2; 2], [4; 2], [8; 2]];
     for (by, first, shows) in [
         (By::Phase, 1_100, on_bar),
@@ -443,14 +465,45 @@ fn a_script_starts_again_after_a_jump_in_the_song_at_the_step_of_the_song() {
     ] {
         let (mut engine, mut sender, wakes) = movers();
         put_tells(&mut engine, &mut sender, None);
-        sender.send(put_at((1, 1, 2), FxShape::Eight)).unwrap();
-        sender.send(Command::ReleaseAll).unwrap();
-        play_drop(&mut sender, by);
+        for look in 2..=LAST {
+            let desk = (&mut engine, &mut sender, &wakes);
+            put_chase(desk, look.into(), look..=look);
+            let script = put_script((look.into(), 1), "test.js");
+            sender.send(script).unwrap();
+        }
+        let of = LAST.into();
+        sender.send(put_at((of, 1, 2), FxShape::Eight)).unwrap();
+        play_drop(&mut sender, by, of);
+        let outro = SongScope::One {
+            label: PhaseLabel::Outro,
+            number: 1,
+        };
+        let cell = PhaseCell::Song {
+            of: outro,
+            hit: false,
+        };
+        let same = Command::PutPhaseStack {
+            cell,
+            look: of,
+            alone: false,
+        };
+        sender.send(same).unwrap();
+        // the zoom of the cue, and the step and the beat of its script
+        let shown = |engine: &mut Engine| {
+            engine.latest();
+            wakes.wake().unwrap();
+            wakes.written().unwrap();
+            let frame = engine.latest();
+            [FINE + ZOOM - 1, 1, 2].map(|address| frame.sent(1, address))
+        };
         let begun = wakes.wake().unwrap();
+        let rest = heads(&mut engine);
         // beats 0.2 or 1.2, 1.4, 3.8 and 7.2 of the Drop
         let places = [first, 1_700, 2_900, 4_600].map(Duration::from_millis);
-        told_at(&mut engine, &wakes, begun + BEAT);
-        let rest = heads(&mut engine);
+        let starts = places[0] - BEAT / 10;
+        let start = changes_in(&wakes, starts, || shown(&mut engine));
+        let from_dark = [[0; 3], [LAST, shows[0][0], shows[0][1]]];
+        assert_eq!(start, from_dark, "{by:?}: at the start");
         let mut before = 0;
         let runs = places.map(|place| {
             let [step, beat, drawn] = told_at(&mut engine, &wakes, begun + place);
@@ -483,18 +536,95 @@ fn a_script_starts_again_after_a_jump_in_the_song_at_the_step_of_the_song() {
             assert_eq!(drawn, 1, "the script starts again");
             assert_ne!(heads(&mut engine), rest, "{by:?}: the movement runs too");
         }
+        wakes.set_time(now + BEAT);
+        sender.jump_song(BEAT).unwrap();
+        let again = changes_in(&wakes, starts - BEAT, || shown(&mut engine));
+        assert_eq!(again, from_dark, "{by:?}: at the start after a jump");
+        now += 5 * BEAT;
+        wakes.set_time(now);
+        sender.jump_song(places[3]).unwrap();
+        told_at(&mut engine, &wakes, now);
+        let end = changes_in(&wakes, BEAT, || shown(&mut engine));
+        let [step, beat] = runs[3];
+        assert_eq!(
+            end,
+            [[LAST, step, beat], [LAST, 1, 1]],
+            "{by:?}: at the start of the Outro"
+        );
         let item = FxItem {
-            look: Some(1),
+            look: Some(of),
             cue: 0,
             at: 0,
         };
         assert!(engine.latest().fx_picture(item).is_some(), "{by:?}");
-        let end = now + 10 * BEAT - places[1];
-        assert_eq!(told_at(&mut engine, &wakes, end), [0; 3], "{by:?}: the end");
+        now += 14 * BEAT - places[3];
+        assert_eq!(told_at(&mut engine, &wakes, now), [0; 3], "{by:?}: the end");
         assert_eq!(heads(&mut engine), rest, "{by:?}: the movement at the end");
         assert!(engine.latest().fx_picture(item).is_none(), "{by:?}");
         wakes.run();
     }
+}
+
+/// 2 songs have a cue, and then 2 cues that start together, with the same script and another White.
+/// Each cue starts with the picture of its own script: the second song starts in the frame in which
+/// the first one ends, and never shows the last picture of the first one.
+#[test]
+fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
+    let (engine, mut sender, wakes) = movers();
+    let cue_with = |white| {
+        let script = put_script_at((1, 1, 1), "test.js", white);
+        sender.send(script).unwrap();
+        let looks = sender.looks();
+        let Some(Definition::Cue(cue)) = looks.rows().next().map(|row| row.definition) else {
+            panic!("Cue stack 1 has a cue");
+        };
+        cue
+    };
+    let cues: Vec<Cue> = ["Rgb", "Rgbw"].into_iter().map(cue_with).collect();
+    let songs = [([1; 32], [0, 0, 1]), ([2; 32], [1, 1, 0])];
+    let shows = songs.map(|(song, of)| {
+        let starts = [0, 1_500, 1_500].into_iter().zip(of);
+        let cues = starts.map(|(time, at): (u32, usize)| SongCue {
+            time,
+            length: Some(1_500),
+            phase: None,
+            pinned: false,
+            cue: cues[at],
+        });
+        let show = SongShow {
+            cues: cues.collect(),
+            ..Default::default()
+        };
+        (song, show)
+    });
+    let patch = sender.patch();
+    let looks = sender.looks().with_song_shows(shows, &patch).unwrap();
+    wakes.run();
+    drop((sender, engine));
+
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    draw_tells(&mut engine, None);
+    sender.open(Vec::new(), (*patch).clone(), looks).unwrap();
+    let mut run = |song| {
+        sender.open_song(song, None).unwrap();
+        sender.play_song().unwrap();
+        changes_in(&wakes, 5 * BEAT + BEAT / 2, || {
+            engine.latest();
+            wakes.wake().unwrap();
+            wakes.written().unwrap();
+            let frame = engine.latest();
+            [1, 2, 4].map(|address| frame.sent(1, address))
+        })
+    };
+    // the step, the beat and the White: with no song data a beat of the song has 1 s
+    let song = |first, second| {
+        let cues = [[1, 1, first], [2, 2, first], [1, 1, second], [2, 2, second]];
+        [&[[0; 3]], &cues[..]].concat()
+    };
+    assert_eq!(songs.map(|(of, _)| run(of)), [song(1, 2), song(2, 1)]);
+    wakes.run();
 }
 
 /// The script needs more time for its first picture than the engine has for its frames. Each frame
@@ -671,7 +801,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         zoom,
         Command::RecordCue { look: STACK },
         put_at((STACK, 2, 1), FxShape::Circle),
-        put_script_at((STACK, 2, 2)),
+        put_script_at((STACK, 2, 2), "test.js", "Rgb"),
         fade_in(1),
         fade_in(2),
         fade_in(3),
@@ -1342,5 +1472,368 @@ fn an_edit_of_a_take_with_no_room_for_its_fx_changes_nothing() {
     sender.send(start_2(500)).unwrap();
     let later = [first, nothing, nothing].map(Clone::clone);
     assert_eq!(light(&mut sender), later);
+    wakes.run();
+}
+
+/// How long each cue of [`put_chase`] shows.
+const HOLD: Duration = Duration::from_millis(200);
+
+/// The scripts of a chase. The script `n.js` of its Cue n shows n in the first pixel.
+struct Scripts {
+    /// The cues whose scripts are loaded now, and the most that were loaded at one time.
+    loaded: Mutex<Vec<u8>>,
+    most: AtomicUsize,
+    /// The script of Cue 2 loads when nobody holds it.
+    gate: Mutex<()>,
+    /// Tells the test each picture that the script of a cue draws, from Cue 1 on.
+    drew: Vec<mpsc::Sender<()>>,
+}
+
+impl Scripts {
+    fn load(self: &Arc<Self>, drawing: &FxDrawing) -> Script {
+        let file = drawing.script.file.as_str();
+        let cue = file.trim_end_matches(".js").parse().unwrap();
+        if cue == 2 {
+            drop(self.gate.lock());
+        }
+        let mut loaded = self.loaded.lock().unwrap();
+        loaded.push(cue);
+        self.most.fetch_max(loaded.len(), SeqCst);
+        Script {
+            cue,
+            of: Arc::clone(self),
+        }
+    }
+
+    /// The cues whose script is loaded more than one time now.
+    fn twice(&self) -> Vec<u8> {
+        let mut loaded = self.loaded.lock().unwrap().clone();
+        loaded.sort_unstable();
+        let twice = loaded.windows(2).filter(|two| two[0] == two[1]);
+        twice.map(|two| two[0]).collect()
+    }
+}
+
+/// A script that is loaded, until it goes.
+struct Script {
+    cue: u8,
+    of: Arc<Scripts>,
+}
+
+impl Draw for Script {
+    fn draw(&mut self, _: &FxDrawing, _: FxFrame, cells: &mut [[u8; 3]]) -> Result<(), FxFault> {
+        cells[0][0] = self.cue;
+        let _ = self.of.drew[usize::from(self.cue) - 1].send(());
+        Ok(())
+    }
+}
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        let mut loaded = self.of.loaded.lock().unwrap();
+        let place = loaded.iter().position(|cue| *cue == self.cue);
+        loaded.remove(place.unwrap());
+    }
+}
+
+/// Draws the FX with the scripts `1.js` to `count.js`. Gives the pictures that each of them draws.
+fn put_scripts(engine: &mut Engine, count: u8) -> (Arc<Scripts>, Vec<Receiver<()>>) {
+    let (drew, draws) = (0..count).map(|_| mpsc::channel()).unzip();
+    let scripts = Arc::new(Scripts {
+        loaded: Mutex::default(),
+        most: AtomicUsize::new(0),
+        gate: Mutex::new(()),
+        drew,
+    });
+    let load: LoadDraw = {
+        let scripts = Arc::clone(&scripts);
+        Arc::new(move |drawing| Ok(Box::new(scripts.load(drawing))))
+    };
+    engine.draw_with(&load).unwrap();
+    (scripts, draws)
+}
+
+/// The new cue stack `look` is a chase of cues of [`HOLD`], and does not run: 1 cue for each of
+/// `marks`, which it has as the zoom of the first Mistral. The cues have no script.
+fn put_chase(
+    (engine, sender, wakes): (&mut Engine, &mut Sender, &Wakes),
+    look: u16,
+    marks: RangeInclusive<u8>,
+) {
+    for (cue, mark) in (1..).zip(marks) {
+        let mark = Command::SetChannels {
+            target: Target::Fixture { fixture: 2 },
+            channels: ChannelRuns::new(&[(ZOOM, ZOOM)]).unwrap(),
+            value: mark,
+        };
+        let record = match cue {
+            1 => Command::Record,
+            _ => Command::RecordCue { look },
+        };
+        let hold = Command::SetHold {
+            look,
+            cue,
+            seconds: Real::of(u16::MAX / 5, 1).unwrap(),
+        };
+        for command in [mark, record, hold] {
+            sender.send(command).unwrap();
+        }
+        cues_shown(engine, wakes);
+    }
+    sender.send(Command::ReleaseAll).unwrap();
+}
+
+/// Runs the frames in which the engine takes a change, loads the scripts and gets their pictures.
+fn load(engine: &mut Engine, wakes: &Wakes) {
+    for _ in 0..3 {
+        cues_shown(engine, wakes);
+        wakes.written().unwrap();
+    }
+}
+
+/// Starts the cue stack `look`.
+fn start(sender: &mut Sender, look: u16) -> PlayId {
+    let start = Command::StartLook {
+        look,
+        usage: Default::default(),
+        when: When::Now,
+        at_once: false,
+        level: u8::MAX,
+    };
+    let Begun::Started { play } = sender.begin(start, &[]).unwrap() else {
+        panic!("Cue stack {look} starts");
+    };
+    play
+}
+
+/// The script of the cue `cue` of a chase whose cue has the mark `mark`.
+fn put_script_of(cue: (u16, u16), mark: u8) -> Command {
+    put_script(cue, &format!("{mark}.js"))
+}
+
+/// The cue of [`put_chase`] that the zoom shows in the next frame, and the one whose script shows: 0
+/// when no script does.
+fn cues_shown(engine: &mut Engine, wakes: &Wakes) -> [u8; 2] {
+    engine.latest();
+    wakes.wake().unwrap();
+    let frame = engine.latest();
+    [FINE + ZOOM - 1, 1].map(|address| frame.sent(1, address))
+}
+
+/// The time of `cues` cues, from the start of the chase up to the middle of the last cue.
+fn cues_of(cues: u32) -> Duration {
+    cues * HOLD - HOLD / 2
+}
+
+/// Each change of what `shown` gives in the frames of the next `time`.
+fn changes_in<T: PartialEq>(wakes: &Wakes, time: Duration, mut shown: impl FnMut() -> T) -> Vec<T> {
+    let end = wakes.now() + time;
+    let mut changes = Vec::new();
+    while wakes.now() < end {
+        let now = shown();
+        if changes.last() != Some(&now) {
+            changes.push(now);
+        }
+    }
+    changes
+}
+
+/// A cue stack has more scripts than the engine loads at one time. In 2 rounds of its chase the first
+/// frame of each cue has the picture of its script, because the scripts that come next are loaded
+/// before. The same is true in a take with a Go for each cue: from Play on, and from the next Go on
+/// after a jump. The script of the cue that shows is loaded one time.
+#[test]
+fn each_cue_of_40_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of_them() {
+    const CUES: u8 = 40;
+    let (mut engine, mut sender, wakes) = movers();
+    let (scripts, _draws) = put_scripts(&mut engine, CUES);
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
+    for cue in 1..=CUES {
+        sender.send(put_script_of((2, cue.into()), cue)).unwrap();
+    }
+    load(&mut engine, &wakes);
+    start(&mut sender, 2);
+    let mut run = |time| {
+        changes_in(&wakes, time, || {
+            let cues = cues_shown(&mut engine, &wakes);
+            wakes.written().unwrap();
+            assert_eq!(scripts.twice(), [0; 0], "in the frame of {cues:?}");
+            cues
+        })
+    };
+    let shown = run(cues_of(2 * u32::from(CUES)));
+    let round: Vec<_> = (1..=CUES).map(|cue| [cue; 2]).collect();
+    assert_eq!(shown, round.repeat(2), "the chase");
+
+    let (look, timing) = (2, StackTiming::Cue);
+    sender.send(Command::ReleaseAll).unwrap();
+    sender.send(Command::SetTiming { look, timing }).unwrap();
+    let (full, holds) = (None, None);
+    let on = (BEAT, Deed::On { look, full, holds });
+    let goes = (1..CUES).map(|cue| (BEAT + HOLD * u32::from(cue), Deed::Go { look, row: 0 }));
+    sender.open_song(SONG, Some(no_phases())).unwrap();
+    let pass = pass_of([on].into_iter().chain(goes));
+    let take = sender.base().prepare_take(SONG, 1, &pass, true);
+    sender.admit(take).unwrap();
+    sender.play_song().unwrap();
+    let shown = run(BEAT + cues_of(CUES.into()));
+    assert_eq!(shown, [&[[0; 2]], &round[..]].concat(), "the take");
+    sender.jump_song(BEAT + cues_of(20)).unwrap();
+    let shown = run(20 * HOLD);
+    assert!(shown.ends_with(&round[20..]), "after a jump: {shown:?}");
+    let most = scripts.most.load(SeqCst);
+    assert!(most <= FX_SCRIPTS, "{most} scripts were loaded at one time");
+    wakes.run();
+}
+
+/// Cue stack 2 has more scripts than the engine loads at one time. Beside it, the first frame of each
+/// cue of another cue stack has the picture of its script: while Cue stack 2 runs, after its stop, and
+/// after a cue that refers to it. The same is true for a cue stack that starts while a cue of another
+/// one shows it, and after the hand took Cue stack 2 from a take that has a Go for each cue.
+#[test]
+fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() {
+    const CUES: u8 = 40;
+    let (mut engine, mut sender, wakes) = movers();
+    let (_scripts, _draws) = put_scripts(&mut engine, CUES + 4);
+    // Cue stack 3 is a chase of 2 cues. Cue 1 of Cue stack 4 and of Cue stack 5 has a script, and
+    // Cue 2 refers to Cue stack 2 and to Cue stack 3.
+    for (look, marks) in [(2, 1..=CUES), (3, 41..=42), (4, 43..=43), (5, 44..=44)] {
+        let desk = (&mut engine, &mut sender, &wakes);
+        put_chase(desk, look, marks.clone());
+        for (cue, mark) in (1..).zip(marks) {
+            sender.send(put_script_of((look, cue), mark)).unwrap();
+        }
+    }
+    for (look, to) in [(4, 2), (5, 3)] {
+        sender.send(Command::ReferCue { look, to }).unwrap();
+        let timing = StackTiming::Cue;
+        sender.send(Command::SetTiming { look, timing }).unwrap();
+    }
+    let seconds = real(10);
+    let fade_out = Command::SetFadeOut { look: 2, seconds };
+    sender.send(fade_out).unwrap();
+    let mut run = |time| {
+        changes_in(&wakes, time, || {
+            let cues = cues_shown(&mut engine, &wakes);
+            wakes.written().unwrap();
+            cues
+        })
+    };
+    let mut shown = Vec::new();
+
+    for (other_end, case) in [
+        (OtherEnd::Reveal, "in the Fade out of Cue stack 2"),
+        (OtherEnd::Stay, "while Cue stack 2 is kept"),
+    ] {
+        sender.send(Command::SetOtherEnd { other_end }).unwrap();
+        run(HOLD);
+        let play = start(&mut sender, 2);
+        run(cues_of(1));
+        sender.send(Command::StopLook { play }).unwrap();
+        run(cues_of(1));
+        start(&mut sender, 3);
+        shown.push((case, run(cues_of(2))));
+        sender.send(Command::ReleaseAll).unwrap();
+    }
+
+    run(HOLD);
+    start(&mut sender, 2);
+    start(&mut sender, 3);
+    shown.push(("while Cue stack 2 runs", run(cues_of(4))));
+    sender.send(Command::ReleaseAll).unwrap();
+
+    run(HOLD);
+    let of_4 = [1, 2, 1].map(|cues| {
+        sender.send(Command::Go { look: 4 }).unwrap();
+        run(cues_of(cues))
+    });
+    shown.push(("after a cue that refers to Cue stack 2", of_4.concat()));
+    sender.send(Command::ReleaseAll).unwrap();
+
+    run(HOLD);
+    let of_5 = [1, 1].map(|cues| {
+        sender.send(Command::Go { look: 5 }).unwrap();
+        run(cues_of(cues))
+    });
+    start(&mut sender, 3);
+    let own = run(cues_of(1));
+    let case = "while a cue that refers to it shows";
+    shown.push((case, [of_5.concat(), own].concat()));
+
+    sender.send(Command::ReleaseAll).unwrap();
+
+    let (look, timing) = (2, StackTiming::Cue);
+    sender.send(Command::SetTiming { look, timing }).unwrap();
+    let (full, holds) = (None, None);
+    let on = (HOLD, Deed::On { look, full, holds });
+    let goes = (1..CUES).map(|cue| (BEAT * u32::from(cue), Deed::Go { look, row: 0 }));
+    sender.open_song(SONG, Some(no_phases())).unwrap();
+    let pass = pass_of([on].into_iter().chain(goes));
+    let take = sender.base().prepare_take(SONG, 1, &pass, true);
+    sender.admit(take).unwrap();
+    sender.play_song().unwrap();
+    run(2 * HOLD);
+    sender.send(Command::SetFader { look, level: 0 }).unwrap();
+    run(HOLD);
+    start(&mut sender, 3);
+    let case = "after the hand took Cue stack 2 from a take";
+    shown.push((case, run(cues_of(2))));
+
+    let chase = [[41, 41], [42, 42]];
+    let expected = [
+        ("in the Fade out of Cue stack 2", chase.to_vec()),
+        ("while Cue stack 2 is kept", chase.to_vec()),
+        ("while Cue stack 2 runs", chase.repeat(2)),
+        (
+            "after a cue that refers to Cue stack 2",
+            vec![[43, 43], [1, 1], [2, 2], [43, 43]],
+        ),
+        (
+            "while a cue that refers to it shows",
+            vec![[44, 44], [41, 41], [41, 41]],
+        ),
+        (
+            "after the hand took Cue stack 2 from a take",
+            chase.to_vec(),
+        ),
+    ];
+    assert_eq!(shown, expected);
+    wakes.run();
+}
+
+/// Cue 2 and Cue 3 get their scripts while Cue 1 shows, and the script of Cue 2 does not end its
+/// load. The script of Cue 1 draws in each frame, and that of Cue 3 loads in this time: the first
+/// frame of Cue 3 has its picture. Only Cue 2 is dark.
+#[test]
+fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
+    let (mut engine, mut sender, wakes) = movers();
+    let (scripts, draws) = put_scripts(&mut engine, 3);
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=3);
+    sender.send(put_script_of((2, 1), 1)).unwrap();
+    load(&mut engine, &wakes);
+    let closed = scripts.gate.lock().unwrap();
+    start(&mut sender, 2);
+    let mut frames = 0;
+    let shown = changes_in(&wakes, cues_of(3), || {
+        draws[0].try_iter().for_each(drop);
+        let cues = cues_shown(&mut engine, &wakes);
+        // the scripts draw before the next frame, and the test does not wait for Cue 2
+        wakes.set_time(wakes.next_at().unwrap());
+        if cues[0] == 1 {
+            (draws[0].recv()).expect("the script of Cue 1 draws in each frame");
+        }
+        frames += 1;
+        if frames == 1 {
+            for cue in [2, 3] {
+                sender.send(put_script_of((2, cue.into()), cue)).unwrap();
+            }
+        }
+        if frames == 4 {
+            (draws[2].recv()).expect("the script of Cue 3 loads");
+        }
+        cues
+    });
+    assert_eq!(shown, [[1, 1], [2, 0], [3, 3]]);
+    drop(closed);
     wakes.run();
 }

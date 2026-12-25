@@ -60,6 +60,7 @@ impl Engine {
                 .spawn(move || free(retired, &shared))?
         };
         let (records, _, _) = super::records::rings();
+        let (lanes, _, starts) = super::fx_lane::lanes(&clock); // no thread draws: no FX runs here
         let ticker = Ticker::new(TickerStart {
             records,
             universes,
@@ -69,7 +70,7 @@ impl Engine {
             reads: decoded,
             follows: led,
             retired: outgoing,
-            lanes: super::fx_lane::lanes(&clock).0, // no thread draws: no FX runs here
+            lanes,
             hand,
             clock: clock.clone(),
             trace: Trace::none(),
@@ -94,6 +95,7 @@ impl Engine {
             Arc::clone(&shared),
             free.thread().clone(),
             clock,
+            starts,
         );
         let engine = Self {
             shared,

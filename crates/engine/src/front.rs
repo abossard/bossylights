@@ -2,6 +2,7 @@
 //! patch, plays reserved for admission, and output openings before the tick sees them.
 
 use crate::blackout::{self, Blackout};
+use crate::fx_lane::LiveLooks;
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
 use crate::lane::Lane;
 use crate::*;
@@ -111,7 +112,7 @@ pub struct Sender {
     /// makes a new one.
     patch: Arc<Patch>,
     /// The saved looks. Shared with readers as they are: a change makes new ones.
-    looks: Arc<Looks>,
+    looks: LiveLooks,
     /// What Undo takes back (UNDO).
     steps: Steps,
     /// The level of each group master slot of `patch`, as the tick has it once it applied
@@ -1696,6 +1697,10 @@ impl Drop for Sender {
 impl Sender {
     /// The sender, and where its drop leaves the grab boxes on their way to the tick:
     /// the engine keeps that end until its tick thread ended.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is another part of the engine that starts"
+    )]
     pub(crate) fn new(
         universes: Universes,
         open: Open,
@@ -1704,6 +1709,7 @@ impl Sender {
         shared: Arc<Shared>,
         free: Thread,
         clock: Clock,
+        looks: LiveLooks,
     ) -> (Self, rtrb::Consumer<InFlight>) {
         let (abandon, abandoned) = std::sync::mpsc::channel();
         let (in_flight, kept) = rtrb::RingBuffer::new(1);
@@ -1729,7 +1735,7 @@ impl Sender {
                 LIGHTS,
                 Whole(|kind| outputs::limits(kind).whole),
             )),
-            looks: Arc::new(Looks::new()),
+            looks,
             steps: Steps::default(),
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
@@ -2286,7 +2292,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::NameLayout { looks, from, to } => {
-                self.looks = looks;
+                self.looks.set(looks);
                 self.steps.follow_layout(&from, to);
                 Begun::Queued
             }
@@ -2510,7 +2516,7 @@ impl Sender {
             self.patch = patch;
         }
         if let Some(looks) = looks {
-            self.looks = Arc::new(looks);
+            self.looks.set(Arc::new(looks));
         }
         Ok(begun)
     }
@@ -3220,7 +3226,7 @@ impl Sender {
             None,
             Some(&released),
         )?;
-        self.looks = Arc::new(looks);
+        self.looks.set(Arc::new(looks));
         self.started((look, u8::MAX, [0; LEVELS]), None);
         self.did(What::Did(NOTHING_HELD));
         Ok(Begun::Started { play })
@@ -3239,7 +3245,7 @@ impl Sender {
             .map(|change| PatchEffect::Send(EngineCommand::Raw(*change)))
             .collect();
         let begun = self.publish(raw, Some(&looks), None, &released.runs, moved)?;
-        self.looks = Arc::new(looks);
+        self.looks.set(Arc::new(looks));
         self.did(What::Did(NOTHING_HELD));
         Ok(begun)
     }

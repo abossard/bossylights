@@ -29,6 +29,7 @@ mod take_edit;
 mod timed;
 mod trail;
 
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec;
@@ -46,7 +47,7 @@ use rig::Patch;
 
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
-pub use fx::{FxDrawing, LeafFx};
+pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use line::{Line, Values};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
@@ -208,6 +209,27 @@ impl Looks {
 
     pub fn all(&self) -> Vec<SavedLook> {
         self.rows().copied().collect()
+    }
+
+    /// The FX with a script that a press can start, at most `most`: those of the first cue of each
+    /// cue stack, then those of the other cues. A cue of a song is not in them, because only its song
+    /// starts it.
+    pub fn fx_starts(&self, most: usize) -> Box<[FxStart]> {
+        [true, false]
+            .into_iter()
+            .flat_map(|first| {
+                self.plans
+                    .values()
+                    .flat_map(move |plan| plan.fx_starts(first))
+            })
+            .filter_map(|fx| {
+                Some(FxStart {
+                    item: fx.item,
+                    drawing: Arc::clone(fx.drawing()?),
+                })
+            })
+            .take(most)
+            .collect()
     }
 
     /// Authored rows in file order, borrowed while preparing a saved edit: each cue of a

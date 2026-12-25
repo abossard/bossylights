@@ -6,7 +6,8 @@ use alloc::sync::Arc;
 use core::cmp::Ordering;
 use core::mem::{size_of, size_of_val};
 use engine_core::{
-    Cue, CueFx, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Speed,
+    Cue, CueFx, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since, Speed,
+    TimeUnit,
 };
 use fx_move::{Move, Shape};
 use rig::{Axis, Paint, Paints, Patch, Swing, Targets};
@@ -36,6 +37,13 @@ pub struct FxDrawing {
     pub white: bool,
     /// Where what looks random in the picture starts: equal for the same FX of the same cue.
     pub seed: u32,
+}
+
+/// An FX with a script that a press can start, and the picture that the script draws for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FxStart {
+    pub item: FxItem,
+    pub drawing: Arc<FxDrawing>,
 }
 
 /// What an FX changes in time on the lights of its group.
@@ -126,6 +134,11 @@ impl LeafFx {
             Bound::Paints(drawing, _) => Some(drawing),
             Bound::Still | Bound::Heads(..) => None,
         }
+    }
+
+    /// What it counts when it starts now, `moving` after the start of its play.
+    pub fn count(&self, moving: Since) -> f64 {
+        moving.of(TimeUnit::Beats).as_secs_f64() * self.rate()
     }
 
     /// What it counts in one beat: 1 at the speed 100% in a cue stack with the Speed Normal.

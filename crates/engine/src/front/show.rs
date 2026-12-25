@@ -96,7 +96,7 @@ impl Sender {
                     self.set_attached_route(output, None);
                 }
                 self.patch = Arc::new(patch);
-                self.looks = Arc::new(looks);
+                self.looks.set(Arc::new(looks));
                 self.group_masters = group_masters;
                 self.steps.clear();
                 Ok(())
@@ -542,7 +542,7 @@ impl Sender {
         self.project = next.project;
         self.routed = Arc::default();
         self.patch = Arc::new(next.patch);
-        self.looks = Arc::new(next.looks);
+        self.looks.set(Arc::new(next.looks));
         self.group_masters = next.group_masters;
         Ok(ShowHandoff(handoffs))
     }

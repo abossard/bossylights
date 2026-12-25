@@ -12,7 +12,7 @@ use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::array;
 use core::borrow::Borrow;
-use core::iter::{from_fn, once};
+use core::iter::{from_fn, once, successors};
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
@@ -114,6 +114,11 @@ pub(crate) struct Leaf {
 }
 
 impl Leaf {
+    /// Its FX with a script.
+    fn scripts(&self) -> impl Iterator<Item = &LeafFx> {
+        self.fx.iter().filter(|fx| fx.drawing().is_some())
+    }
+
     /// The leaf of `cue`, the cue `at` of the cue stack `look`, which has the Speed `speed`.
     pub fn new(
         cue: &Cue,
@@ -462,6 +467,14 @@ struct Shown {
 }
 
 impl Item {
+    /// The cue. None for a cue that refers to a cue stack.
+    fn leaf(&self) -> Option<&Leaf> {
+        match self {
+            Self::Own(leaf) => Some(leaf),
+            Self::Refers { .. } => None,
+        }
+    }
+
     fn times(&self) -> Times {
         match self {
             Self::Own(leaf) => leaf.times,
@@ -631,10 +644,7 @@ impl Stack {
 
     /// The leaf of each cue that has its own values.
     fn leaves(&self) -> impl Iterator<Item = &Leaf> {
-        self.cues.iter().filter_map(|item| match item {
-            Item::Own(leaf) => Some(leaf),
-            Item::Refers { .. } => None,
-        })
+        self.cues.iter().filter_map(Item::leaf)
     }
 
     /// What the steps, the song times and the words of the cues keep in memory.
@@ -644,6 +654,17 @@ impl Stack {
             Timing::Chase | Timing::Cue => 0,
         };
         size_of_val(self.steps.as_ref()) + times + self.leaves().map(Leaf::bytes).sum::<usize>()
+    }
+
+    /// The cue of its first step.
+    fn first_cue(&self) -> usize {
+        self.steps.first().map_or(0, |step| step.cue)
+    }
+
+    /// The cue that Go starts after the cue `cue` ([`next_cue`]).
+    fn cue_after(&self, cue: usize) -> u16 {
+        let number = |count| u16::try_from(count).unwrap_or(u16::MAX);
+        next_cue(number(cue), number(self.cues.len()))
     }
 
     /// The time of one round: the end of its last step.
@@ -696,6 +717,26 @@ impl Stack {
             .partition_point(|step| step.end <= into)
             .min(last);
         (rounds, at, into.saturating_sub(self.start_of(at)))
+    }
+
+    /// The cues that come after the cue `shown`, `since` the start of the cue stack, in the order
+    /// in which they start: as many as the cue stack has, so one can come 2 times.
+    fn coming(&self, shown: usize, since: Duration) -> impl Iterator<Item = &Item> {
+        let chase = self.timing == Timing::Chase && !self.waits();
+        let after = move |at: usize| {
+            if chase {
+                (at + 1) % self.steps.len()
+            } else {
+                self.cue_after(at).into()
+            }
+        };
+        let at = if chase { self.step(since).1 } else { shown };
+        successors(Some(after(at)), move |at| Some(after(*at)))
+            .take(self.cues.len())
+            .filter_map(move |at| {
+                let cue = if chase { self.steps.get(at)?.cue } else { at };
+                self.cues.get(cue)
+            })
     }
 
     /// The time from the start of the round to the start of the step `at`.
@@ -1152,7 +1193,7 @@ impl Cues {
     fn runs<'a>(
         &'a self,
         top: Option<u16>,
-        steps: &'a CueSteps,
+        steps: &CueSteps,
         since: Since,
     ) -> impl Iterator<Item = Run<'a>> {
         let refers = |stack: &Stack, cue: usize| match stack.cues.get(cue)? {
@@ -1188,6 +1229,66 @@ impl Cues {
                 shown,
             })
         })
+    }
+
+    /// The cues that a play of the cue stack `top` starts after those that it shows `since` its
+    /// start: the next one of each cue stack that steps, by a row of Go and Back or on time, then
+    /// those after it in the deepest one ([`Stack::coming`]). Only the first [`LEVELS`] of them count.
+    /// None before the first cue of the cues of a song.
+    fn coming<'a>(
+        &'a self,
+        top: Option<u16>,
+        steps: &CueSteps,
+        since: Since,
+    ) -> impl Iterator<Item = &'a Leaf> + use<'a> {
+        let of_row = |row: Row<'a>| (row.stack, row.cue, Duration::ZERO);
+        let rows = self.rows(top, steps.cues).map(of_row);
+        let runs = (self.runs(top, steps, since))
+            .filter(|run| !run.stack.waits())
+            .map(|run| {
+                let count = run.stack.count(Some(run.look), run.span, steps);
+                (run.stack, run.shown.cue, count)
+            });
+        let of_song = match top {
+            Some(_) => None,
+            None => self.now(top, steps, since).map(|now| of_row(now.row)),
+        };
+        let mut stacks = rows.chain(runs).chain(of_song);
+        let stacks: [_; LEVELS] = array::from_fn(|_| stacks.next());
+        let coming = |(stack, cue, count): (&'a Stack, _, _)| stack.coming(cue, count);
+        let next = (stacks.into_iter().flatten()).filter_map(move |stack| coming(stack).next());
+        let deepest = stacks.into_iter().flatten().last();
+        next.chain(deepest.into_iter().flat_map(coming))
+            .filter_map(|item| self.starts_with(item))
+    }
+
+    /// The cues that a play of the cue stack `top` can start `since` its start with `steps`: first the
+    /// one that it shows then when it `starts`, else those of [`Self::coming`], then each cue. When a
+    /// Go starts it, only the first one: the play before the Go has the others.
+    fn next<'a>(
+        &'a self,
+        top: Option<u16>,
+        (steps, since): (&CueSteps, Since),
+        starts: bool,
+    ) -> impl Iterator<Item = &'a Leaf> + use<'a> {
+        let first = starts.then(|| self.leaf(top, steps, since)).flatten();
+        let coming = (!starts).then(|| self.coming(top, steps, since));
+        let others = (!starts || steps.at.is_none()).then(|| self.leaves());
+        (first.map(|(leaf, ..)| leaf).into_iter())
+            .chain(coming.into_iter().flatten())
+            .chain(others.into_iter().flatten())
+    }
+
+    /// The cue that shows when `item` starts: `item`, or the first cue of the cue stack that it
+    /// refers to.
+    fn starts_with<'a>(&'a self, item: &'a Item) -> Option<&'a Leaf> {
+        match item {
+            Item::Own(leaf) => Some(leaf),
+            Item::Refers { look, .. } => {
+                let stack = self.stack(*look)?;
+                self.starts_with(stack.cues.get(stack.first_cue())?)
+            }
+        }
     }
 
     /// The cue stacks that show `since` the start of a play of the cue stack `top`, for the first
@@ -1867,12 +1968,10 @@ impl Plan {
         cues.into_iter()
             .flat_map(move |cues| cues.rows(self.look, steps.cues))
             .filter_map(|row| {
-                let cue = u16::try_from(row.cue).unwrap_or(u16::MAX);
-                let cues = u16::try_from(row.stack.cues.len()).unwrap_or(u16::MAX);
                 Some(StepRow {
                     look: row.look?,
-                    cue,
-                    next: Some(next_cue(cue, cues)),
+                    cue: u16::try_from(row.cue).unwrap_or(u16::MAX),
+                    next: Some(row.stack.cue_after(row.cue)),
                 })
             })
     }
@@ -2348,6 +2447,81 @@ impl Plan {
                 }
             }
         }
+    }
+
+    /// The FX with a script that a play of the plan can start next, `since` its start with `steps`,
+    /// each with what sounds of the plan when it starts. Its place is the number of the cues that
+    /// come before its cue: those of the show of a song that start in a later part come after the
+    /// parts before it, and a part in its Fade out starts no cue. The FX of a cue that shows are not
+    /// in them, because they go on when it starts again ([`Self::run_fx`]). An FX can come more than
+    /// once. The hand has what `hands` say of the take of the song. Allocates nothing.
+    pub fn fx_next<'a>(
+        &'a self,
+        steps: &CueSteps,
+        since: Since,
+        hands: &'a Hands,
+    ) -> impl Iterator<Item = (usize, Sounding<'a>, &'a LeafFx)> + use<'a> {
+        let steps = *steps;
+        let mut shown = self
+            .sounding_with(since, hands)
+            .filter_map(move |sounding| {
+                let Sounding { plan, since, .. } = sounding;
+                let (leaf, ..) =
+                    (plan.with_fx()?).leaf(plan.look, &sounding.steps(steps), since)?;
+                leaf.scripts().next()?;
+                Some((sounding.fx_of, leaf))
+            });
+        // each has one of the places of the FX
+        let shown: [_; Cue::FX] = array::from_fn(|_| shown.next());
+        let shows = move |sounding: &Sounding<'_>, cue: &Leaf| {
+            let mut of = (shown.iter().flatten()).filter(|(of, _)| *of == sounding.fx_of);
+            of.any(|(_, leaf)| core::ptr::eq(*leaf, cue))
+        };
+        let now = (self.sounding_with(since, hands))
+            .filter(|sounding| sounding.fade_out.is_none())
+            .map(|sounding| (0, sounding, false));
+        let show = match &self.kind {
+            PlanKind::Show(show) => Some(show),
+            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+        };
+        let later = (show.into_iter())
+            .flat_map(move |show| show.coming(since.of(TimeUnit::Seconds), hands))
+            .map(|(before, sounding)| (before, sounding, true));
+        now.chain(later)
+            .flat_map(move |(before, sounding, starts)| {
+                let Sounding { plan, since, .. } = sounding;
+                let at = (&sounding.steps(steps), since);
+                let cues = plan.with_fx().map(|cues| cues.next(plan.look, at, starts));
+                (cues.into_iter().flatten())
+                    .filter(move |cue| !shows(&sounding, cue))
+                    .enumerate()
+                    .map(move |(place, cue)| (before + place, sounding, cue))
+            })
+            .flat_map(|(place, sounding, cue)| cue.scripts().map(move |fx| (place, sounding, fx)))
+    }
+
+    /// The cue stacks of the plan, when a cue of them has an FX.
+    fn with_fx(&self) -> Option<&Cues> {
+        match &self.kind {
+            PlanKind::Cues(cues) if self.has_fx() => Some(cues),
+            PlanKind::Cues(_) | PlanKind::Timed(_) | PlanKind::Show(_) => None,
+        }
+    }
+
+    /// Whether a cue of the plan has an FX. Not for the show of a song.
+    pub(crate) const fn has_fx(&self) -> bool {
+        self.fx
+    }
+
+    /// The FX with a script of the cues of the cue stack of the plan, without those of a cue stack
+    /// that a cue refers to: of the cue with which it starts (`first`), or of the other cues.
+    pub(crate) fn fx_starts(&self, first: bool) -> impl Iterator<Item = &LeafFx> {
+        (self.with_fx().into_iter()).flat_map(move |Cues { top, .. }| {
+            (top.cues.iter().enumerate())
+                .filter(move |(cue, _)| (*cue == top.first_cue()) == first)
+                .filter_map(|(_, item)| item.leaf())
+                .flat_map(Leaf::scripts)
+        })
     }
 
     /// The FX `item` of this plan as `next` names it, when `next` takes the place of this plan

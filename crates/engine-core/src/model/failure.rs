@@ -25,7 +25,12 @@ pub enum FxFault {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         text: Text,
     },
-    /// The script threw an error.
+    /// The script threw an error when it started, so it draws nothing.
+    ThrownAtStart {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        text: Text,
+    },
+    /// The script threw an error when it drew a frame.
     Thrown {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         text: Text,
