@@ -11,3 +11,4 @@ target/
 
 # Music of the owner: never commit (owner, 2026-12-16)
 /.music/
+__pycache__/

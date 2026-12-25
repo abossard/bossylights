@@ -21,3 +21,4 @@ The builder of a step reads the brief and no other plan. So the brief holds the 
 A line stays only with its evidence. The lead adds a line when an agent proved it, and deletes one that did not help in 3 packages.
 
 - A step with a full brief can go to a smaller model, a hard step cannot. (comparison of the models, 2026-12-25: 0 against 1 serious fault, and 4 or 5 against 1)
+- A command output of more than about 10,000 characters is cut off, and the agent pays to read it again: ask for less in 1 command. (brief of SMALL-REST-SHOW-ON, 2026-12-25: 23 of 96 results cut off, 249k tokens of context at the end, $2.68)
