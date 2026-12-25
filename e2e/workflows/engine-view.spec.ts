@@ -107,7 +107,7 @@ type Desk = { page: Page; engine: string; clock: Clock; own: Own; show: string; 
   /** What `open` and `ready` of a fault give to its later steps. `sound` is the engine time at which the sound or the beats of VirtualDJ started. */
   controller?: Controller; window?: Awaited<ReturnType<typeof slowWindow>>; sound?: number;
   /** The engine time of the presses while the cable was out, the newest first, and how many frames the DMX USB Pro got before them. */
-  late?: { presses: number[]; frames: number } };
+  late?: { presses: Toggled[]; frames: number } };
 
 /** The pages whose messages to the engine wait in the test (`slowWindow`). */
 const slow = new Set<Page>();
@@ -303,27 +303,38 @@ async function expectWay({ graph }: Shown, way: string[], waits?: string) {
   expect(await styleOf("Ball", "color"), "a part that is not on the way is dim").not.toBe(await styleOf("Presses", "color"));
 }
 
-/** The view Delay lists the last presses, at most 9, the newest first, each with its time of day and its way to the light. `pressed` has the engine time of the newest ones. `sent` is the engine time of the first frame of the DMX USB Pro with the last press, and "waits" while there is none. `way` is the way of the last press. */
-async function expectDelays(shown: Shown, engine: string, pressed: number[] = [], sent?: number | "waits", way = WAY) {
+/** A press on the button of Cue stack 1: its engine time, and whether it starts the cue stack. */
+type Toggled = { at: number; on: boolean };
+
+/** The view Delay lists the last presses, at most 9, the newest first, each with its time of day and its way to the light. `pressed` has the newest ones. `sent` is the engine time of the first frame of the DMX USB Pro with the last press, and "waits" while there is none. `way` is the way of the last press. */
+async function expectDelays(shown: Shown, engine: string, pressed: Toggled[] = [], sent?: number | "waits", way = WAY) {
   const { view } = shown;
   await choose(shown, "Delay");
   const { presses } = await projection(engine);
   expect(presses.length, "the last 9 presses at most").toBeLessThanOrEqual(9);
-  // The end of a short press on a button is a press of its own, at the same engine time.
   const times = presses.map(({ at }) => at);
-  expect([...new Set(times)].slice(0, pressed.length), "the time of each press, the newest first").toEqual(pressed.map(Math.floor));
+  expect(times, "the newest press is first").toEqual([...times].sort((a, b) => b - a));
+  // A press that stops the cue stack has 1 row. A press that starts it has 3, the newest first: its release, then the held press and the start at the time of the press. The release can be later, because the engine can run a frame before it.
+  for (const [n, { at, on }] of pressed.entries()) {
+    const own = times.filter((time) => time >= Math.floor(at) && time < Math.floor(pressed[n - 1]?.at ?? Infinity));
+    expect(on ? own.slice(1) : own, `the rows of the press at ${at} without its release`).toEqual(on ? [Math.floor(at), Math.floor(at)] : [Math.floor(at)]);
+  }
   const rows = view.getByRole("list", { name: "From the press to the light", exact: true }).getByRole("listitem");
   await expect(rows).toHaveText(presses.map(({ output }) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d\\s*${output === null ? "waits" : TIME}$`)));
   const shows = (await rows.allInnerTexts()).map((row) => row.slice(0, 8));
   expect(shows, "the newest press is first").toEqual([...shows].sort().reverse());
-  if (sent === "waits") expect(presses.map(({ output }) => output === null), "only the presses after the fault wait").toEqual(times.map((at) => at >= Math.floor(pressed.at(-1)!)));
+  if (sent === "waits") expect(presses.map(({ output }) => output === null), "only the presses after the fault wait").toEqual(times.map((at) => at >= Math.floor(pressed.at(-1)!.at)));
   else if (sent !== undefined) {
-    const [{ read, wait, frame, output }] = presses;
-    expect(output?.part, "the last output that took the press").toEqual({ kind: "output", number: USB_OUTPUT });
-    expect(read + wait + frame + output!.after, "the time from the press to its first frame").toBeCloseTo(sent - pressed[0], 0);
-    // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second for a long time.
-    const [, value, unit] = /([\d.]+) (m?s)$/.exec(await rows.first().innerText())!;
-    expect(Math.abs(Number(value) * (unit === "s" ? 1000 : 1) - (sent - pressed[0])), `the row shows ${value} ${unit}`).toBeLessThanOrEqual(100);
+    for (const [row, { at, read, wait, frame, output }] of presses.slice(0, pressed[0].on ? 3 : 1).entries()) {
+      const release = pressed[0].on && row === 0;
+      const whole = sent - (release ? at : pressed[0].at);
+      expect(output?.part, "the last output that took the press").toEqual({ kind: "output", number: USB_OUTPUT });
+      // The time of a release is known in whole ms.
+      expect(Math.abs(read + wait + frame + output!.after - whole), "the time from the press to its first frame").toBeLessThan(release ? 1 : 0.5);
+      // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second for a long time.
+      const [, value, unit] = /([\d.]+) (m?s)$/.exec(await rows.nth(row).innerText())!;
+      expect(Math.abs(Number(value) * (unit === "s" ? 1000 : 1) - whole), `the row shows ${value} ${unit}`).toBeLessThanOrEqual(100);
+    }
   }
   if (sent !== undefined) await expectWay(shown, way, sent === "waits" ? "DMX USB Pro" : undefined);
   await choose(shown, "Signal");
@@ -332,10 +343,10 @@ async function expectDelays(shown: Shown, engine: string, pressed: number[] = []
 /** The operator stops Cue stack 1 and starts it again while the DMX USB Pro is not there, each press 2 s after the last one. */
 async function pressLate(desk: Desk) {
   const { page, clock, usb, frames } = desk;
-  const presses: number[] = [];
+  const presses: Toggled[] = [];
   for (const on of [false, true]) {
     await clock.advance(SPAN_MS, USB_GONE);
-    presses.unshift(await clock.now(USB_GONE));
+    presses.unshift({ at: await clock.now(USB_GONE), on });
     await toggle(page, 1, on);
   }
   await openEngine(page);
@@ -903,7 +914,7 @@ test("60 s with no fault: the view Engine has no finding and no lost record, bot
     await clock.advance(SPAN_MS);
   });
   expect({ usb: stopped.usb.values, strips: stopped.strips.values }, "the frames after the stop").toEqual({ usb: [AT_REST], strips: [RED_LINE] });
-  await expectDelays(shown, engine, [pressed], frames().filter(({ device }) => device === devices.usb.name)[before].t, END_WAY);
+  await expectDelays(shown, engine, [{ at: pressed, on: false }], frames().filter(({ device }) => device === devices.usb.name)[before].t, END_WAY);
 
   // Only a question reads records. The other layouts ask none.
   await useLayout(page, "Show");
