@@ -13,11 +13,11 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, Definition, FxChange,
-    FxFault, FxItem, FxShape, FxSpeed, FxWhite, Gobo, Member, MemberList, Members, OtherEnd,
-    PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
-    Real, Refusal, Rgb, SongCueEdit, SongScope, StackTiming, TakeEdit, Target, Text, Universes,
-    Value, Wheel, When,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueColour, Definition,
+    FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, Member,
+    MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
+    Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SongCueEdit, SongScope, StackTiming,
+    TakeEdit, Target, Text, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongShow};
@@ -64,6 +64,11 @@ fn real(value: u16) -> Real {
 /// pan and no tilt, then the 2 Mistrals. Cue stack 1 runs and holds them at the middle of their
 /// travel.
 fn movers() -> (Engine, Sender, Wakes) {
+    movers_with(&[])
+}
+
+/// The same, and the cue has `values` too.
+fn movers_with(values: &[Value]) -> (Engine, Sender, Wakes) {
     let (engine, mut sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
@@ -97,18 +102,25 @@ fn movers() -> (Engine, Sender, Wakes) {
             tilt: 0x8000,
         }),
     };
-    for command in [
+    let commands = [
         strip,
         mistral("Standard", FINE),
         mistral("Basic", COARSE),
         group,
         middle(2),
         middle(3),
-        Command::Record,
-    ] {
+    ];
+    let values = values.iter().map(|value| to_all(*value));
+    for command in (commands.into_iter().chain(values)).chain([Command::Record]) {
         sender.begin(command, &library).unwrap();
     }
     (engine, sender, wakes)
+}
+
+/// Gives `value` to each light of the group `all`.
+fn to_all(value: Value) -> Command {
+    let target = Target::Group { group: text("all") };
+    Command::SetProperty { target, value }
 }
 
 /// Gives the FX `at` of the cue `cue` of the cue stack `look` this setting.
@@ -1732,17 +1744,25 @@ fn changes_in<T: PartialEq>(wakes: &Wakes, time: Duration, mut shown: impl FnMut
 /// A cue stack has more scripts than the engine loads at one time. In 2 rounds of its chase the first
 /// frame of each cue has the picture of its script, because the scripts that come next are loaded
 /// before. The same is true in a take with a Go for each cue: from Play on, and from the next Go on
-/// after a jump. The script of the cue that shows is loaded one time.
+/// after a jump. The script of the cue that shows is loaded one time. The picture of a script that waits
+/// stays when the Size of its layer changes, because this changes only the join.
 #[test]
 fn each_cue_of_40_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of_them() {
     const CUES: u8 = 40;
     let (mut engine, mut sender, wakes) = movers();
-    let (scripts, _draws) = put_scripts(&mut engine, CUES);
+    let (scripts, draws) = put_scripts(&mut engine, CUES);
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
     }
     load(&mut engine, &wakes);
+    assert_ne!(draws[0].try_iter().count(), 0, "the script of Cue 1 waits");
+    for size in [50, 100] {
+        let size = FxChange::Size(Percent::new(size).unwrap());
+        sender.send(set((2, 1, 1), size)).unwrap();
+        load(&mut engine, &wakes);
+        assert_eq!(draws[0].try_iter().count(), 0, "pictures after {size:?}");
+    }
     start(&mut sender, 2);
     let mut run = |time| {
         changes_in(&wakes, time, || {
@@ -1927,4 +1947,774 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     assert_eq!(shown, [[1, 1], [2, 0], [3, 3]]);
     drop(closed);
     wakes.run();
+}
+
+/// A script with a still picture. The name of its file has the colours of its cells, which it repeats.
+struct Still(Vec<[u8; 3]>);
+
+impl Still {
+    fn of(drawing: &FxDrawing) -> Self {
+        let cells = drawing.script.file.as_str().split(' ').map(|cell| {
+            let colours = cell.split(',').map(|colour| colour.parse().unwrap());
+            colours.collect::<Vec<_>>().try_into().unwrap()
+        });
+        Self(cells.collect())
+    }
+}
+
+impl Draw for Still {
+    fn draw(&mut self, _: &FxDrawing, _: FxFrame, cells: &mut [[u8; 3]]) -> Result<(), FxFault> {
+        for (cell, colour) in cells.iter_mut().zip(self.0.iter().cycle()) {
+            *cell = *colour;
+        }
+        Ok(())
+    }
+}
+
+/// Draws each FX with a script as [`Still`].
+fn draw_still(engine: &mut Engine) {
+    let load: LoadDraw = Arc::new(|drawing| Ok(Box::new(Still::of(drawing))));
+    engine.draw_with(&load).unwrap();
+}
+
+/// The settings of an FX.
+type Layer = Vec<FxChange>;
+
+/// The script [`Still`] with `cells`, which gives `gives` and joins with `join` at the size `size`.
+fn layer(cells: &str, gives: FxGives, join: FxJoin, size: u8) -> Layer {
+    vec![
+        FxChange::Script(text(cells)),
+        FxChange::White(FxWhite::Rgb),
+        FxChange::Gives(gives),
+        FxChange::Join(join),
+        FxChange::Size(Percent::new(size).unwrap()),
+    ]
+}
+
+/// The same with this White.
+fn white(white: FxWhite, layer: Layer) -> Layer {
+    [layer, vec![FxChange::White(white)]].concat()
+}
+
+/// One colour at the size `size`.
+fn one_colour(rgb: [u8; 3], size: u8) -> Layer {
+    let [red, green, blue] = rgb.map(|byte| Real::of(u16::from(byte) * 257, 100).unwrap());
+    vec![
+        FxChange::Colour(CueColour { red, green, blue }),
+        FxChange::Size(Percent::new(size).unwrap()),
+    ]
+}
+
+/// Adds `layers` to the cue `cue` of the cue stack `look`, which has no FX: the first one is the lowest.
+fn put_layers(sender: &mut Sender, (look, cue): (u16, u16), layers: &[Layer]) {
+    for (at, layer) in (1..).zip(layers) {
+        send_all(sender, add((look, cue, at), layer.iter().copied()));
+    }
+}
+
+fn colour([red, green, blue]: [u8; 3]) -> Value {
+    let [red, green, blue] = [red, green, blue].map(|byte| u16::from(byte) * 257);
+    Value::Colour(Rgb { red, green, blue })
+}
+
+/// The intensity `byte` of 255.
+fn intensity(byte: u8) -> Value {
+    Value::Intensity(u16::from(byte) * 257)
+}
+
+/// The intensity, the red, the green and the blue of a light.
+type Lit = [u8; 4];
+
+/// What the lights of the group `all` show in the last frame: the dimmer and the colour of each
+/// Mistral, which mixes it from cyan, magenta and yellow, then the bytes of each pixel, which has no
+/// dimmer.
+fn lit(engine: &mut Engine) -> ([Lit; 2], [[u8; 3]; 2]) {
+    let frame = engine.latest();
+    let mistral = |dimmer, cyan| {
+        let [red, green, blue] = [0, 1, 2].map(|at| u8::MAX - frame.sent(1, cyan + at));
+        [frame.sent(1, dimmer), red, green, blue]
+    };
+    let pixel = |first: u16| [0, 1, 2].map(|at| frame.sent(1, first + at));
+    (
+        [
+            mistral(FINE + 6, FINE + 15),
+            mistral(COARSE + 4, COARSE + 13),
+        ],
+        [pixel(1), pixel(4)],
+    )
+}
+
+/// The intensity in parts of 1000, then the red, the green and the blue that a light must show.
+type Light = [u16; 4];
+
+/// Checks that the first Mistral and the first pixel show the first one of `lights`, and the others
+/// the second one, up to `near` in each byte. The intensity scales the colour of a pixel in 16 bits, and
+/// a byte at the output is the high one of its word.
+fn assert_lit(engine: &mut Engine, lights: [Light; 2], near: u8, case: &str) {
+    let high = |word: u32| u8::try_from(word >> 8).unwrap();
+    let expected = lights.map(|[intensity, colour @ ..]| {
+        let part = |word: u32| (word * u32::from(intensity) + 500) / 1000;
+        let colour = colour.map(|byte| u32::from(byte) * 257);
+        let [red, green, blue] = colour.map(high);
+        let mistral = [high(part(u32::from(u16::MAX))), red, green, blue];
+        (mistral, colour.map(|word| high(part(word))))
+    });
+    let expected = (
+        expected.map(|(mistral, _)| mistral),
+        expected.map(|(_, pixel)| pixel),
+    );
+    let found = lit(engine);
+    let bytes = |(mistrals, pixels): ([Lit; 2], [[u8; 3]; 2])| {
+        (mistrals.concat().into_iter())
+            .chain(pixels.concat())
+            .collect::<Vec<_>>()
+    };
+    let wrong = (bytes(found).into_iter().zip(bytes(expected)))
+        .any(|(found, expected)| found.abs_diff(expected) > near);
+    assert!(!wrong, "{case}: {found:?} is not {expected:?}");
+}
+
+/// The cells of the pictures: the first one is on the first pixel and the first Mistral.
+const A: &str = "200,100,40 100,200,0";
+const B: &str = "0,30,60 90,0,30";
+const MASK: &str = "255,51,0 102,255,255";
+const STEP: &str = "100,100,100 0,30,60";
+/// The brightness 40% and 100%, and 80% and 20%.
+const GREY: &str = "102,102,102 255,255,255";
+const CROSS: &str = "204,204,204 51,51,51";
+
+/// FX-LAYERS: the FX of a cue join from the lowest to the highest, over the values of the cue. The
+/// intensity and the colour of each light are values calculated by hand. `v` is the value of the layer
+/// from 0 to 1, and `s` its size: Mask gives `below * (1 - s + s * v)`, Add gives `below + s * v` and
+/// Subtract gives `below - s * v`. Between cue stacks the highest intensity wins, and the latest colour.
+#[test]
+fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
+    use FxGives::{Brightness, Colour};
+    use FxJoin::{Add, Mask, Normal, Subtract};
+
+    /// The case, the values of Cue stack 1, those of Cue stack 2, which starts later, the cue stack
+    /// with the layers, the layers, and the light.
+    type Case = (
+        &'static str,
+        Vec<Value>,
+        Vec<Value>,
+        u16,
+        Vec<Layer>,
+        [Light; 2],
+    );
+    let a = |size| layer(A, Colour, Normal, size);
+    let alone = |case, layers, lights| -> Case { (case, vec![], vec![], 1, layers, lights) };
+    let over = |case, values, layers, lights| -> Case { (case, values, vec![], 1, layers, lights) };
+    // the 2 lights with this intensity in a cue with the colour of A in its first cell
+    let same = |first, second| [first, second].map(|level| [level, 200, 100, 40]);
+    // the colours of A at these intensities
+    let of_a = |first, second| [[first, 200, 100, 40], [second, 100, 200, 0]];
+    let cases = [
+        alone("one layer", vec![a(60)], of_a(600, 600)),
+        alone(
+            "Normal covers the layer below",
+            vec![a(100), layer(B, Colour, Normal, 60)],
+            [[600, 0, 30, 60], [600, 90, 0, 30]],
+        ),
+        alone(
+            "Mask",
+            vec![a(100), layer(MASK, Colour, Mask, 100)],
+            [[1000, 200, 20, 0], [1000, 40, 200, 0]],
+        ),
+        alone(
+            "Mask at the size 50%",
+            vec![a(100), layer(MASK, Colour, Mask, 50)],
+            [[1000, 200, 60, 20], [1000, 70, 200, 0]],
+        ),
+        alone(
+            "Add",
+            vec![a(100), layer(STEP, Colour, Add, 100)],
+            [[1000, 255, 200, 140], [1000, 100, 230, 60]],
+        ),
+        alone(
+            "Add at the size 50%",
+            vec![a(100), layer(STEP, Colour, Add, 50)],
+            [[1000, 250, 150, 90], [1000, 100, 215, 30]],
+        ),
+        alone(
+            "Subtract",
+            vec![a(100), layer(STEP, Colour, Subtract, 100)],
+            [[1000, 100, 0, 0], [1000, 100, 170, 0]],
+        ),
+        alone(
+            "Subtract at the size 50%",
+            vec![a(100), layer(STEP, Colour, Subtract, 50)],
+            [[1000, 150, 50, 0], [1000, 100, 185, 0]],
+        ),
+        alone(
+            "a colour that joins leaves the intensity",
+            vec![a(60), layer(MASK, Colour, Mask, 100)],
+            [[600, 200, 20, 0], [600, 40, 200, 0]],
+        ),
+        alone(
+            "Add, then Mask",
+            vec![
+                a(100),
+                layer(STEP, Colour, Add, 100),
+                layer(MASK, Colour, Mask, 100),
+            ],
+            [[1000, 255, 40, 0], [1000, 40, 230, 60]],
+        ),
+        alone(
+            "Mask, then Add",
+            vec![
+                a(100),
+                layer(MASK, Colour, Mask, 100),
+                layer(STEP, Colour, Add, 100),
+            ],
+            [[1000, 255, 120, 100], [1000, 40, 230, 60]],
+        ),
+        alone(
+            "Normal covers the layers below it, also a mask",
+            vec![
+                layer(B, Colour, Normal, 100),
+                layer(GREY, Brightness, Mask, 100),
+                layer(MASK, Colour, Mask, 100),
+                a(60),
+            ],
+            of_a(600, 600),
+        ),
+        alone(
+            "Mask over One colour",
+            vec![
+                one_colour([200, 100, 40], 60),
+                layer(MASK, Colour, Mask, 100),
+            ],
+            [[600, 200, 20, 0], [600, 80, 100, 40]],
+        ),
+        alone(
+            "One colour covers the layers below it",
+            vec![
+                a(100),
+                layer(GREY, Brightness, Mask, 100),
+                one_colour([200, 100, 40], 60),
+            ],
+            same(600, 600),
+        ),
+        alone(
+            "a movement joins nothing",
+            vec![
+                a(100),
+                vec![FxChange::Size(Percent::new(60).unwrap())],
+                layer(MASK, Colour, Mask, 100),
+            ],
+            [[1000, 200, 20, 0], [1000, 40, 200, 0]],
+        ),
+        // a cue that gives a light no intensity and no colour: 100%, from black
+        alone(
+            "only Add",
+            vec![layer(STEP, Colour, Add, 100)],
+            [[1000, 100, 100, 100], [1000, 0, 30, 60]],
+        ),
+        alone(
+            "only Mask",
+            vec![layer(MASK, Colour, Mask, 100)],
+            [[1000, 0, 0, 0]; 2],
+        ),
+        alone(
+            "only Subtract",
+            vec![layer(STEP, Colour, Subtract, 100)],
+            [[1000, 0, 0, 0]; 2],
+        ),
+        alone(
+            "Brightness",
+            vec![a(100), layer(GREY, Brightness, Normal, 100)],
+            of_a(400, 1000),
+        ),
+        // 0.4 x 0.6 = 0.24
+        alone(
+            "Brightness at the size 60%",
+            vec![a(100), layer(GREY, Brightness, Normal, 60)],
+            of_a(240, 600),
+        ),
+        // the brightness of full red is 0.299, and that of full blue is 0.114
+        alone(
+            "the brightness of a colour",
+            vec![a(100), layer("255,0,0 0,0,255", Brightness, Normal, 100)],
+            of_a(299, 114),
+        ),
+        alone(
+            "Brightness as Mask",
+            vec![a(60), layer(GREY, Brightness, Mask, 100)],
+            of_a(240, 600),
+        ),
+        // 0.6 x (0.5 + 0.5 x 0.4) = 0.42
+        alone(
+            "Brightness as Mask at the size 50%",
+            vec![a(60), layer(GREY, Brightness, Mask, 50)],
+            of_a(420, 600),
+        ),
+        alone(
+            "Brightness as Add",
+            vec![a(20), layer(GREY, Brightness, Add, 100)],
+            of_a(600, 1000),
+        ),
+        alone(
+            "Brightness as Subtract",
+            vec![a(60), layer(GREY, Brightness, Subtract, 100)],
+            of_a(200, 0),
+        ),
+        alone(
+            "Normal Brightness covers only the brightness below it",
+            vec![
+                a(60),
+                layer(MASK, Colour, Mask, 100),
+                layer(GREY, Brightness, Subtract, 100),
+                layer(CROSS, Brightness, Normal, 100),
+            ],
+            [[800, 200, 20, 0], [200, 40, 200, 0]],
+        ),
+        alone(
+            "Colour covers the brightness below it",
+            vec![layer(GREY, Brightness, Normal, 100), a(60)],
+            of_a(600, 600),
+        ),
+        over(
+            "Mask over the values of the cue",
+            vec![colour([200, 100, 40]), intensity(153)],
+            vec![layer(MASK, Colour, Mask, 100)],
+            [[600, 200, 20, 0], [600, 80, 100, 40]],
+        ),
+        over(
+            "Brightness as Mask over the values of the cue",
+            vec![colour([200, 100, 40]), intensity(153)],
+            vec![layer(GREY, Brightness, Mask, 100)],
+            same(240, 600),
+        ),
+        over(
+            "Brightness in a cue with only a colour",
+            vec![colour([200, 100, 40])],
+            vec![layer(GREY, Brightness, Normal, 100)],
+            same(400, 1000),
+        ),
+        over(
+            "Brightness as Mask in a cue with only a colour",
+            vec![colour([200, 100, 40])],
+            vec![layer(GREY, Brightness, Mask, 100)],
+            same(0, 0),
+        ),
+        // 80% and 20%, and 60% of another cue stack
+        (
+            "the higher one of a Brightness and another cue stack",
+            vec![],
+            vec![intensity(153)],
+            1,
+            vec![a(100), layer(CROSS, Brightness, Normal, 100)],
+            of_a(800, 600),
+        ),
+        (
+            "the higher one of a Subtract and another cue stack",
+            vec![],
+            vec![intensity(153)],
+            1,
+            vec![a(100), layer(CROSS, Brightness, Subtract, 100)],
+            of_a(600, 800),
+        ),
+        (
+            "a mask is on the values of its own cue stack only",
+            vec![colour([200, 100, 40]), intensity(153)],
+            vec![intensity(255)],
+            2,
+            vec![layer(CROSS, Brightness, Mask, 100)],
+            same(800, 600),
+        ),
+        (
+            "a Brightness over the colour of an earlier cue stack",
+            vec![colour([200, 100, 40]), intensity(51)],
+            vec![intensity(0)],
+            2,
+            vec![layer(GREY, Brightness, Normal, 100)],
+            same(400, 1000),
+        ),
+    ];
+    for (case, first, second, look, layers, lights) in cases {
+        let (mut engine, mut sender, wakes) = movers_with(&first);
+        draw_still(&mut engine);
+        if !second.is_empty() {
+            send_all(&mut sender, second.into_iter().map(to_all).collect());
+            sender.send(Command::Record).unwrap();
+        }
+        put_layers(&mut sender, (look, 1), &layers);
+        load(&mut engine, &wakes);
+        assert_lit(&mut engine, lights, 0, case);
+        wakes.run();
+    }
+}
+
+/// The light of a strip with a white of its own: the layers join red, green and blue, and then the
+/// highest script with a Colour as Normal says how the white shows. RGBW does, when the cue has none.
+#[test]
+fn the_highest_colour_script_says_how_the_joined_colour_uses_the_white() {
+    use FxGives::{Brightness, Colour};
+    use FxJoin::{Add, Mask, Normal, Subtract};
+    use FxWhite::{Rgb, Rgbw, RgbwBrighter};
+    /// The address of the strip.
+    const STRIP: u16 = 301;
+
+    let a = || layer("200,100,40", Colour, Normal, 100);
+    let less = || layer("0,0,20", Colour, Subtract, 100);
+    let cases = [
+        (
+            "the white comes after the join",
+            vec![],
+            vec![
+                white(Rgbw, a()),
+                white(Rgb, layer("55,0,20", Colour, Add, 100)),
+            ],
+            [195, 40, 0, 60],
+        ),
+        (
+            "with the white on top",
+            vec![],
+            vec![white(RgbwBrighter, a()), white(Rgb, less())],
+            [200, 100, 20, 20],
+        ),
+        (
+            "with no white",
+            vec![],
+            vec![white(Rgb, a()), white(Rgbw, less())],
+            [200, 100, 20, 0],
+        ),
+        (
+            "the higher one of 2 colours",
+            vec![],
+            vec![
+                white(Rgb, layer("10,20,30", Colour, Normal, 100)),
+                white(Rgbw, a()),
+                white(Rgb, layer("255,255,255", Colour, Mask, 100)),
+            ],
+            [160, 60, 0, 40],
+        ),
+        (
+            "a brightness says nothing about the white",
+            vec![],
+            vec![
+                white(Rgbw, a()),
+                white(Rgb, layer("255,255,255", Brightness, Normal, 100)),
+            ],
+            [160, 60, 0, 40],
+        ),
+        (
+            "the colour of the cue",
+            vec![colour([200, 100, 40]), intensity(255)],
+            vec![white(Rgb, less())],
+            [180, 80, 0, 20],
+        ),
+    ];
+    for (case, values, layers, strip) in cases {
+        let (mut engine, mut sender, wakes) = movers();
+        draw_still(&mut engine);
+        let at = ChannelNumbers {
+            universe: 1,
+            address: STRIP,
+        };
+        let light = [Member::Fixture { fixture: 4 }];
+        let commands = [
+            Command::PatchStrip {
+                name: text("white"),
+                pixels: Pixels::try_from(1).unwrap(),
+                color: Color::Rgbw,
+                at,
+            },
+            Command::SetGroup {
+                name: text("all"),
+                members: MemberList::Fits(Members::new(&light).unwrap()),
+            },
+        ];
+        send_all(&mut sender, commands.to_vec());
+        // a cue with no value for the strip gets its values from the layers
+        let pan = Command::SetProperty {
+            target: Target::Fixture { fixture: 2 },
+            value: Value::Position(Position { pan: 0, tilt: 0 }),
+        };
+        let values = values.into_iter().map(to_all);
+        send_all(&mut sender, values.chain([pan, Command::Record]).collect());
+        put_layers(&mut sender, (2, 1), &layers);
+        load(&mut engine, &wakes);
+        let frame = engine.latest();
+        let shown = [0, 1, 2, 3].map(|at| frame.sent(1, STRIP + at));
+        assert_eq!(shown, strip, "{case}");
+        wakes.run();
+    }
+}
+
+/// A Brightness acts on each light with a dimmer: on a light with a colour wheel, which no colour of a
+/// script changes, and one time on the dimmer that 4 heads share. The colour of the heads stays.
+#[test]
+fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
+    const SPOT: &[u8] = include_bytes!("../../rig/tests/definitions/American-DJ-Focus-Spot-4Z.qxf");
+    const BAR: &[u8] = include_bytes!("../../rig/tests/definitions/Cameo-CLMPAR3.qxf");
+    let (mut engine, mut sender, wakes) = movers();
+    draw_still(&mut engine);
+    let library = [("spot.qxf", SPOT), ("bar.qxf", BAR)]
+        .map(|(file, text)| fixture_library::parse(file, text).unwrap());
+    let patch = |maker, model, mode, address| Command::Patch {
+        name: text(model),
+        maker: text(maker),
+        model: text(model),
+        mode: text(mode),
+        at: ChannelNumbers {
+            universe: 1,
+            address,
+        },
+    };
+    let members = [4, 5].map(|fixture| Member::Fixture { fixture });
+    let group = Command::SetGroup {
+        name: text("all"),
+        members: MemberList::Fits(Members::new(&members).unwrap()),
+    };
+    for command in [
+        patch("American DJ", "Focus Spot 4Z", "16 Channel", 301),
+        patch("Cameo", "CLMPAR3", "21 Channel", 401),
+        group,
+    ] {
+        sender.begin(command, &library).unwrap();
+    }
+    let a = layer("200,100,40", FxGives::Colour, FxJoin::Normal, 100);
+    let grey = layer("102,102,102", FxGives::Brightness, FxJoin::Normal, 100);
+    // the dimmer of the spot and of the bar, then the red, green and blue of the 1st and the 4th head
+    let mut shown = |layers: &[Layer]| {
+        put_layers(&mut sender, (1, 1), layers);
+        load(&mut engine, &wakes);
+        let frame = engine.latest();
+        let dimmers = [307, 402].map(|at| frame.sent(1, at));
+        let heads = [404, 416].map(|red| [0, 1, 2].map(|at| frame.sent(1, red + at)));
+        for _ in layers {
+            let remove = Command::RemoveFx {
+                look: 1,
+                cue: 1,
+                at: 1,
+            };
+            sender.send(remove).unwrap();
+        }
+        (dimmers, heads)
+    };
+    let heads = [[200, 100, 40]; 2];
+    assert_eq!(
+        shown(std::slice::from_ref(&a)),
+        ([0, 255], heads),
+        "with no brightness"
+    );
+    assert_eq!(
+        shown(&[a, grey]),
+        ([102, 102], heads),
+        "with the brightness"
+    );
+    wakes.run();
+}
+
+/// A Go from a cue with layers to a cue with no FX fades from the light of the layers: before the Go it
+/// shows, in the middle of the Fade in the light is between the 2 cues, and at the end it is the light
+/// of the second cue. Back fades to the light of the layers in the same way. When the second cue has a
+/// channel value on each channel of the pixels, their light goes in a straight line at the output.
+#[test]
+fn a_go_from_layers_fades_from_the_light_that_they_join() {
+    use FxGives::{Brightness, Colour};
+    use FxJoin::{Mask, Normal, Subtract};
+    let a = || layer(A, Colour, Normal, 100);
+    // (case, the layers of Cue 1, its light, the light in the middle)
+    let cases = [
+        (
+            "a colour",
+            vec![a()],
+            [[1000, 200, 100, 40], [1000, 100, 200, 0]],
+            [[1000, 100, 100, 140], [1000, 50, 150, 120]],
+        ),
+        (
+            "Mask",
+            vec![a(), layer(MASK, Colour, Mask, 100)],
+            [[1000, 200, 20, 0], [1000, 40, 200, 0]],
+            [[1000, 100, 60, 120], [1000, 20, 150, 120]],
+        ),
+        (
+            "Subtract, below black",
+            vec![a(), layer("255,40,0 0,255,255", Colour, Subtract, 100)],
+            [[1000, 0, 60, 40], [1000, 100, 0, 0]],
+            [[1000, 0, 80, 140], [1000, 50, 50, 120]],
+        ),
+        // 0.4 and 1 give 0.7
+        (
+            "Brightness",
+            vec![a(), layer(GREY, Brightness, Normal, 100)],
+            [[400, 200, 100, 40], [1000, 100, 200, 0]],
+            [[700, 100, 100, 140], [1000, 50, 150, 120]],
+        ),
+        (
+            "Brightness as Mask",
+            vec![a(), layer(GREY, Brightness, Mask, 100)],
+            [[400, 200, 100, 40], [1000, 100, 200, 0]],
+            [[700, 100, 100, 140], [1000, 50, 150, 120]],
+        ),
+    ];
+    let direct = [(1, 0), (2, 100), (3, 240)].map(|(at, value)| Command::SetChannels {
+        target: Target::Fixture { fixture: 1 },
+        channels: ChannelRuns::new(&[(at, at), (at + 3, at + 3)]).unwrap(),
+        value,
+    });
+    let runs = (cases.iter()).flat_map(|case| [(case, &[][..]), (case, &direct[..])]);
+    for ((case, layers, before, middle), direct) in runs {
+        let case = match direct {
+            [] => String::from(*case),
+            _ => format!("{case}, to channel values"),
+        };
+        let (mut engine, mut sender, wakes) = movers();
+        draw_still(&mut engine);
+        let second = [colour([0, 100, 240]), intensity(255)].map(to_all);
+        send_all(&mut sender, [&second, direct].concat());
+        let timing = StackTiming::Cue;
+        let fade_in = |cue| Command::SetFadeIn {
+            look: 1,
+            cue,
+            seconds: Real::of(u16::MAX, 1).unwrap(),
+        };
+        for command in [
+            Command::RecordCue { look: 1 },
+            Command::ReleaseAll,
+            Command::SetTiming { look: 1, timing },
+            fade_in(2),
+        ] {
+            sender.send(command).unwrap();
+        }
+        put_layers(&mut sender, (1, 1), layers);
+        load(&mut engine, &wakes);
+        let play = start(&mut sender, 1);
+        load(&mut engine, &wakes);
+        assert_lit(&mut engine, *before, 0, &case);
+        let (_, first) = lit(&mut engine);
+        let end = [[1000, 0, 100, 240]; 2];
+        for (command, from, to) in [
+            (Command::Go { look: 1 }, *before, end),
+            (Command::Back { play }, end, *before),
+        ] {
+            let case = format!("{case}: {command:?}");
+            sender.send(command).unwrap();
+            engine.latest();
+            let begun = wakes.wake().unwrap();
+            wakes.written().unwrap();
+            assert_lit(&mut engine, from, 1, &format!("{case}, at the start"));
+            told_at(&mut engine, &wakes, begun + Duration::from_millis(500));
+            if direct.is_empty() {
+                assert_lit(&mut engine, *middle, 2, &format!("{case}, in the middle"));
+            } else {
+                let (_, found) = lit(&mut engine);
+                let half = first
+                    .map(|[red, green, blue]| [red / 2, green.midpoint(100), blue.midpoint(240)]);
+                let wrong = (found.as_flattened().iter().zip(half.as_flattened()))
+                    .any(|(found, half)| found.abs_diff(*half) > 2);
+                assert!(!wrong, "{case}, in the middle: {found:?} is not {half:?}");
+            }
+            told_at(&mut engine, &wakes, begun + Duration::from_millis(1_500));
+            assert_lit(&mut engine, to, 0, &format!("{case}, at the end"));
+            // for Back: Cue 1 starts with no Fade in, so that it shows at once
+            sender.send(fade_in(1)).unwrap();
+        }
+        wakes.run();
+    }
+}
+
+/// MoveFx changes the order of the layers, and the light with it. Undo gives both back.
+#[test]
+fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
+    let (mut engine, mut sender, wakes) = movers();
+    draw_still(&mut engine);
+    let layers = [
+        layer(A, FxGives::Colour, FxJoin::Normal, 100),
+        layer(GREY, FxGives::Brightness, FxJoin::Normal, 100),
+        layer(MASK, FxGives::Colour, FxJoin::Mask, 100),
+    ];
+    put_layers(&mut sender, (1, 1), &layers);
+    let of = |at, to| Command::MoveFx {
+        look: 1,
+        cue: 1,
+        at,
+        to,
+    };
+    let remove = Command::RemoveFx {
+        look: 1,
+        cue: 1,
+        at: 1,
+    };
+    let all = [[400, 200, 20, 0], [1000, 40, 200, 0]];
+    let below_the_colour = [[1000, 200, 100, 40], [1000, 100, 200, 0]];
+    let with_no_mask = [[400, 200, 100, 40], [1000, 100, 200, 0]];
+    load(&mut engine, &wakes);
+    assert_lit(&mut engine, all, 0, "the 3 layers");
+    for (case, command, lights) in [
+        ("the mask 1 layer down", of(3, 2), all),
+        ("the mask below the colour", of(2, 1), with_no_mask),
+        (
+            "the brightness below the colour",
+            of(3, 1),
+            below_the_colour,
+        ),
+        ("Undo", Command::Undo, with_no_mask),
+        ("Undo again", Command::Undo, all),
+        ("the mask down again", of(2, 1), with_no_mask),
+        ("no mask", remove, with_no_mask),
+    ] {
+        sender.send(command).unwrap();
+        load(&mut engine, &wakes);
+        assert_lit(&mut engine, lights, 0, case);
+    }
+    // 2 FX are left
+    for (at, to) in [(0, 1), (1, 0), (3, 1), (1, 3)] {
+        let stale = Err(Unsent::Refused(Refusal::Stale));
+        assert_eq!(sender.send(of(at, to)), stale, "from {at} to {to}");
+    }
+    wakes.run();
+}
+
+/// A script goes on when its FX or another one moves: it draws its next picture, and not its first one.
+#[test]
+fn a_move_keeps_the_step_of_each_script() {
+    let files = ["1.js", "2.js", "3.js"];
+    for (at, to, order) in [
+        (1, 2, [1, 0, 2]),
+        (2, 1, [1, 0, 2]),
+        (1, 3, [1, 2, 0]),
+        (3, 1, [2, 0, 1]),
+        (2, 3, [0, 2, 1]),
+    ] {
+        let (mut engine, mut sender, wakes) = movers();
+        draw_tells(&mut engine, None);
+        for (fx, file) in (1..).zip(files) {
+            send_all(&mut sender, put_script_at((1, 1, fx), file));
+        }
+        // the file of each FX, and how many pictures its script drew
+        let mut drawn = || {
+            for _ in 0..5 {
+                load(&mut engine, &wakes);
+            }
+            let frame = engine.latest();
+            [0, 1, 2].map(|at| {
+                let item = FxItem {
+                    look: Some(1),
+                    cue: 0,
+                    at,
+                };
+                let (picture, _) = frame.fx_picture(item).unwrap();
+                (picture.drawing.script.file, picture.cells[0][2])
+            })
+        };
+        let before = drawn();
+        assert_eq!(before.map(|(file, _)| file), files.map(text));
+        let (look, cue) = (1, 1);
+        for (command, order) in [
+            (Command::MoveFx { look, cue, at, to }, order),
+            (Command::Undo, [0, 1, 2]),
+        ] {
+            sender.send(command).unwrap();
+            let after = drawn();
+            for (now, was) in after.into_iter().zip(order.map(|at| before[at])) {
+                assert_eq!(now.0, was.0, "the FX {at} at the place {to}");
+                assert!(now.1 > was.1, "{now:?} goes on after {was:?}");
+            }
+        }
+        wakes.run();
+    }
 }

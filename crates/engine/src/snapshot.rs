@@ -13,7 +13,9 @@ use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, PLAYS, Play, Since,
     SongPart, SourceBeat, SourceTag, TempoSource,
 };
+use looks::Preview;
 use measure::{Summary, Times};
+use std::array;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -359,6 +361,18 @@ impl Snapshot {
             let picture = picture.as_deref().filter(|picture| picture.item == item)?;
             Some((picture, load.summary()?))
         })
+    }
+
+    /// The joined picture of the cue of the FX `item`, on the cells of this FX (FX-LAYERS). `None` for
+    /// an FX that shows no picture.
+    pub fn fx_preview(&self, item: FxItem) -> Option<Preview> {
+        let (own, _) = self.fx_picture(item)?;
+        let pictures = array::from_fn(|at| {
+            let shown = self.fx_picture(FxItem { at, ..item });
+            let cells = shown.map_or(&[][..], |(picture, _)| &picture.cells);
+            (cells, 1.0.into())
+        });
+        Some(own.drawing.layers.preview(item.at, &pictures))
     }
 
     /// The load of the last FX at each place: the work of each frame since it started, or since its

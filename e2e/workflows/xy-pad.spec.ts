@@ -1183,7 +1183,7 @@ const placesBelow = async (fx: Locator) => Promise.all([faderOf(fx, "Speed"), fa
 /** A new FX of the script `file` for the group Back, as the show file and a command have it, with the Speed 100% and the Size 100%. */
 function scriptFx(file: string) {
   const colours = [[100, 0, 0], [0, 100, 0], [0, 0, 100], [100, 100, 100], [0, 0, 0]].map(([red, green, blue]) => ({ red, green, blue }));
-  const script = { file, colours, settings: {}, turn: "None" as const, mirror: { horizontal: false, vertical: false, blend: "Flip" as const }, on_beat: null, white: "Rgbw" as const };
+  const script = { file, colours, settings: {}, turn: "None" as const, mirror: { horizontal: false, vertical: false, blend: "Flip" as const }, on_beat: null, white: "Rgbw" as const, gives: "Colour" as const, join: "Normal" as const };
   return { group: BACK, kind: { Script: script }, speed: 100, size: 100 };
 }
 
@@ -1646,6 +1646,8 @@ const NEW_SETTINGS = {
   "Colour 3": "Blue",
   "Colour 4": "White",
   "Colour 5": "Black",
+  Gives: "Colour",
+  Layer: "Normal",
   Turn: "0°",
   Mirror: "Off",
   Blend: "Flip",
@@ -1787,7 +1789,7 @@ async function settingsOf(fx: Locator) {
 
 /** The control of each setting of the controls `fx` shows its value in `set`. A list that does nothing does not show. */
 async function expectControls(fx: Locator, set: Settings, group: typeof RGBW_GROUP) {
-  const hidden: Setting[] = [...(set.Mirror === "Off" ? (["Blend"] as const) : []), ...(set["On the beat"] === "Off" ? (["Beat parts", "Along"] as const) : [])];
+  const hidden: Setting[] = [...(set.Mirror === "Off" ? (["Blend"] as const) : []), ...(set["On the beat"] === "Off" ? (["Beat parts", "Along"] as const) : []), ...(set.Gives === "Colour" && set.Layer === "Normal" ? [] : (["White"] as const))];
   // On a group with no white light the setting White does nothing, so the test does not say whether it shows.
   for (const label of (Object.keys(set) as Setting[]).filter((each) => each !== "White" || group.white)) {
     const part = OF_SCRIPT.includes(label) ? await settingsOf(fx) : fx;
@@ -1802,6 +1804,7 @@ async function changeSetting(fx: Locator, label: Setting, value: string) {
   const part = OF_SCRIPT.includes(label) ? await settingsOf(fx) : fx;
   if (label === "Shift" || label === "Gain" || label === "Lift") await type(part, label, value);
   else {
+    await expect(listOf(part, label), `the FX has the list ${label}`).toHaveCount(1);
     await listOf(part, label).click();
     await part.getByRole("option", { name: value, exact: true }).click();
   }
@@ -2150,6 +2153,208 @@ test("each script of the script folder runs from the desk: with the sound of the
   });
   // Some scripts wait for a beat or for a new sound. A desk that gives them no sound moves 29 scripts.
   expect(moves.length, `the scripts that change their picture in 6 frames: ${moves.join(", ")}`).toBeGreaterThan(50);
+});
+
+/** How a layer joins the value `below` it, each from 0 to 1 (FX-LAYERS). */
+const JOINS: Record<string, (below: number, value: number) => number> = {
+  Normal: (_, value) => value,
+  Mask: (below, value) => below * value,
+  Add: (below, value) => Math.min(1, below + value),
+  Subtract: (below, value) => Math.max(0, below - value),
+};
+
+/** The picture of the 4 lines with the scripts "Steps" of `layers`, from the lowest to the highest, over a cue with no value for them, in the step `step` and at the beat `beat` of the desk. */
+const joinedOf = (layers: Settings[], step: number, beat: number): Paint => (x, y) => {
+  let [colour, intensity]: [Colour, number] = [[0, 0, 0], 1];
+  for (const set of layers) {
+    const cell = placed(set, [COLUMNS, ROWS], step, beat, x, y).map((value) => value / 255) as Colour;
+    const join = JOINS[set.Layer];
+    if (set.Gives === "Brightness") intensity = join(intensity, 0.299 * cell[0] + 0.587 * cell[1] + 0.114 * cell[2]);
+    else {
+      colour = colour.map((below, part) => join(below, cell[part])) as Colour;
+      if (set.Layer === "Normal") intensity = 1;
+    }
+  }
+  return withWhite("RGBW", colour.map((part) => 255 * part * intensity) as Colour);
+};
+
+/** The values of the universes 2 to 5 with `paint` on the 4 lines. */
+function bytesOf(paint: Paint): number[] {
+  const bytes = Array<number>(512 * ROWS).fill(0);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLUMNS; x++) bytes.splice(512 * y + 4 * x, 4, ...paint(x, y));
+  return bytes;
+}
+
+/**
+ * The values `is`, where a value counts as equal to the calculated one in `should` when only the cuts to a whole byte are between them. Each cut takes less than 1.
+ * The FX preview has 1 cut. The output has 2: the colour goes into its channel, and then the intensity scales this channel.
+ */
+const cutAs = (should: number[], is: number[], cuts: 1 | 2) => is.map((value, at) => (Math.abs(value - should[at]) < cuts + 0.01 ? should[at] : value));
+
+test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each beat of the animation the output, the FX preview of each layer and the WLED simulator have the joined picture, also where the beat changes the mask. Layer down puts the mask below the colour, Remove takes it out, and Undo brings each back. After Save as and Open the layers have the same order, settings and light", { tag: ["@FX-LAYERS", "@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, wled, clock, show, reopen }, testInfo) => {
+  test.slow();
+  const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  // A line has 80 lights in a universe of 128.
+  const simulator = await wled(128, ROWS);
+  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: { first: 2, count: ROWS }, rate: "60" } })).toBe("Accepted");
+
+  const COLOUR: Settings = NEW_SETTINGS;
+  const BRIGHTNESS: Settings = { ...NEW_SETTINGS, Gives: "Brightness", Follow: "Columns" };
+  const MASK: Settings = { ...NEW_SETTINGS, Layer: "Mask", Mirror: "Left and right", "On the beat": "Invert" };
+  const ALL = [COLOUR, BRIGHTNESS, MASK];
+
+  const layerButton = (fx: Locator, to: "down" | "up") => fx.getByRole("button", { name: `Layer ${to}`, exact: true });
+  /** The FX of the cue are `layers`, FX 1 is the lowest one, and a layer at an end of the list cannot go on. */
+  const expectLayers = async (options: Locator, layers: Settings[]) => {
+    await expect((await fxPart(options, 1)).getByRole("group", { name: /^FX \d$/ })).toHaveCount(layers.length);
+    for (const [index, set] of layers.entries()) {
+      const fx = await fxOf(options, 1, index + 1);
+      await expectControls(fx, set, RGBW_GROUP);
+      for (const [to, off] of [["down", index === 0], ["up", index === layers.length - 1]] as const) {
+        await expect(layerButton(fx, to)).toHaveCount(1);
+        if (off) await expect(layerButton(fx, to), `Layer ${to} of FX ${index + 1} is off`).toHaveAttribute("aria-disabled", "true");
+        else await expect(layerButton(fx, to), `Layer ${to} of FX ${index + 1} is not off`).not.toHaveAttribute("aria-disabled", "true");
+      }
+    }
+  };
+  /** Presses Layer down or Layer up of FX `at`. */
+  const move = async (options: Locator, at: number, to: "down" | "up") => layerButton(await fxOf(options, 1, at), to).click();
+
+  /** Starts Cue stack 1 just after the start of a bar, so the step 0 of the scripts is at the first beat of a bar. It gives the checks of the light. */
+  const start = async (on: Pick<Desk, "engine" | "clock" | "rest">) => {
+    const deskBeat = async () => (await query(on.engine)).state.clock.beat;
+    await on.clock.advance(Math.ceil((4.25 - ((await deskBeat()) % 4)) * BEAT_MS));
+    await pressStack(page, 1, true);
+    const path = await pathOf(on, BEAT_MS);
+    /** The place in the bar where the beat changes the mask: the step of the scripts changes a short time later. */
+    const maskChanges = 3 - ((await deskBeat()) % 1);
+    let turns = 0;
+    const lightNow = async (layers: Settings[]) => joinedOf(layers, Math.floor(await path.now()) % STEPS, Math.floor(await deskBeat()));
+    const lines = async () => {
+      const { bytes } = await sent(on.engine, OUTPUT);
+      expect(changes(on.rest, litOf(bytes.slice(0, 512))), "the Mover keeps the value of the cue").toEqual(MOVER_20);
+      return bytes.slice(512, 512 * (1 + ROWS));
+    };
+    /** The output and the FX preview of each FX have the joined light of `layers` at the place `place` of the scripts. It gives the light of the lines. */
+    const expectAt = async (options: Locator, layers: Settings[], place: number, why: string) => {
+      await path.to(place);
+      const paint = await lightNow(layers);
+      const [bytes, wanted, picture] = [await lines(), bytesOf(paint), pictureOf(paint)];
+      expect(cutAs(wanted, bytes, 2), `${why}: the output at the place ${place}`).toEqual(wanted);
+      for (const at of layers.keys()) {
+        const shown = await previewOf(await fxOf(options, 1, at + 1));
+        expect({ columns: shown.columns, light: cutAs(picture.light, shown.light, 1), white: cutAs(picture.white, shown.white, 1) }, `${why}: the FX preview of FX ${at + 1} at the place ${place}`).toEqual(picture);
+      }
+      return bytes;
+    };
+    return {
+      /** The light of `layers` in the beats 0 to `beats` - 1 of the next 8 steps, and just before and after the beat that changes the mask. */
+      expectBeats: async (options: Locator, layers: Settings[], why: string, beats = 5) => {
+        const from = STEPS * turns++;
+        for (let beat = 0; beat < beats; beat++) {
+          await expectAt(options, layers, from + beat + 0.3, why);
+          expect(Math.floor(await deskBeat()) % 4, `${why}: the desk is at beat ${beat} of the test`).toBe(beat % 4);
+          if (simulator && on === desk) {
+            const { sent: last, shown } = await simulator.shows(async () => {
+              await on.clock.advance(await framePeriod(on.engine));
+              return { bytes: (await sent(on.engine, 2)).bytes, count: (await query(on.engine)).state.outputs[1]!.counters.accepted };
+            });
+            const wanted = bytesOf(await lightNow(layers));
+            expect(shown, `${why}: the WLED simulator shows the frame of the desk at beat ${beat}`).toEqual(last);
+            expect(cutAs(wanted, shown, 2), `${why}: the WLED simulator shows the joined picture at beat ${beat}`).toEqual(wanted);
+          }
+          if (beat !== 2) continue;
+          const before = await expectAt(options, layers, from + maskChanges - 0.1, `${why}, before the beat changes the mask`);
+          const after = await expectAt(options, layers, from + maskChanges + 0.1, `${why}, after the beat changed the mask`);
+          const masks = layers.findIndex(({ Layer }) => Layer === "Mask") > layers.indexOf(COLOUR);
+          expect(isDeepStrictEqual(before, after), `${why}: the beat ${masks ? "changes the light in the same step" : "changes no light, because no mask shows"}`).toBe(!masks);
+        }
+      },
+    };
+  };
+
+  // Each change of the layers must change the light at each beat, or the checks below prove nothing about it.
+  for (const beat of [0, 1, 2, 3, 4]) {
+    const wanted = bytesOf(joinedOf(ALL, beat, beat));
+    for (const other of [[COLOUR], [COLOUR, BRIGHTNESS], [COLOUR, MASK], [MASK, COLOUR, BRIGHTNESS], [COLOUR, BRIGHTNESS, { ...MASK, Mirror: "Off" }]]) {
+      expect(cutAs(wanted, bytesOf(joinedOf(other, beat, beat)), 2), `beat ${beat}: other layers give another light`).not.toEqual(wanted);
+    }
+  }
+
+  await inOptions(page, 1, async (options) => {
+    for (const [index, set] of ALL.entries()) {
+      const fx = await addScript(options, 1, index + 1);
+      for (const label of Object.keys(set) as Setting[]) if (set[label] !== NEW_SETTINGS[label]) await changeSetting(fx, label, set[label]);
+    }
+    await expectLayers(options, ALL);
+  });
+  await framesToLoad(desk);
+  await expectLit(desk, {}, "Before the press the output is at rest");
+
+  const { expectBeats } = await start(desk);
+  await inOptions(page, 1, async (options) => {
+    await expectBeats(options, ALL, "The 3 layers", STEPS);
+
+    // The finger stays at its place and presses 2 times: the mask, whose Settings are open, goes down 2 times.
+    const settingsButton = async (at: number) => (await fxOf(options, 1, at)).getByRole("button", { name: /^Settings\b/ });
+    await (await settingsButton(3)).click();
+    const down = layerButton(await fxOf(options, 1, 3), "down");
+    await down.scrollIntoViewIfNeeded();
+    const place = (await down.boundingBox())!;
+    const covered = [MASK, COLOUR, BRIGHTNESS];
+    for (const [press, layers] of [[COLOUR, MASK, BRIGHTNESS], covered].entries()) {
+      await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+      for (const [index, set] of layers.entries()) {
+        await expect(listOf(await fxOf(options, 1, index + 1), "Layer"), `FX ${index + 1} after press ${press + 1} at the same place`).toHaveAccessibleName(new RegExp(`^Layer ${set.Layer}$`));
+        await expect(await settingsButton(index + 1), `Settings of FX ${index + 1} after press ${press + 1}: only those of the mask are open`).toHaveAttribute("aria-pressed", String(set === MASK));
+      }
+    }
+    await expectLayers(options, covered);
+    await expectBeats(options, covered, "With the mask below the colour");
+
+    await pressUndo(page);
+    await expectLayers(options, [COLOUR, MASK, BRIGHTNESS]);
+    await pressUndo(page);
+    await expectLayers(options, ALL);
+    await expectBeats(options, ALL, "After Undo of the 2 moves");
+
+    await move(options, 1, "up");
+    await expectLayers(options, [BRIGHTNESS, COLOUR, MASK]);
+    await expectBeats(options, [BRIGHTNESS, COLOUR, MASK], "With the colour over the brightness");
+    await move(options, 2, "down");
+    await expectLayers(options, ALL);
+
+    await removeFx(options, 1, 3);
+    await expectLayers(options, [COLOUR, BRIGHTNESS]);
+    await expectBeats(options, [COLOUR, BRIGHTNESS], "With no mask");
+    await pressUndo(page);
+    await expectLayers(options, ALL);
+  });
+  await pressStack(page, 1, false);
+  await expectLit(desk, {}, "After the stop the output is at rest");
+
+  const saved = testInfo.outputPath("layers.bossylights");
+  await saveAs(page, saved);
+  const steps = scriptFx("steps.js");
+  const inFile = (changed: object) => ({ ...steps, kind: { Script: { ...steps.kind.Script, ...changed } } });
+  await afterFile(saved, () => fxIn(showIn(saved))).toEqual([[
+    steps,
+    inFile({ gives: "Brightness", settings: { follow: "Columns" } }),
+    inFile({ join: "Mask", mirror: { horizontal: true, vertical: false, blend: "Flip" }, on_beat: { effect: "Invert", selection: "Downbeat", along: "Rows" } }),
+  ]]);
+  const copy = testInfo.outputPath("layers-opened.bossylights");
+  copyFileSync(saved, copy);
+  const again = await reopen(copy);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const opened = { ...desk, engine: again.engine, clock: again.clock };
+  await setTempo(page);
+  await framesToLoad(opened);
+  const after = await start(opened);
+  await inOptions(page, 1, async (options) => {
+    await expectLayers(options, ALL);
+    await after.expectBeats(options, ALL, "After Open");
+  });
 });
 
 /** The folder of the film strips for the owner, one for each of these scripts. */

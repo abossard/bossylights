@@ -31,6 +31,8 @@ pub struct FxNow {
     pub run: u64,
     pub count: f64,
     pub part: f64,
+    /// The part that it has at the end of the Fade in.
+    pub to: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +118,7 @@ impl FxPlaces {
             run: now.run,
             count: beats * rate + now.ahead,
             part: now.part,
+            to: fade.to,
         })
     }
 

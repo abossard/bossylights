@@ -228,7 +228,7 @@ impl Leaf {
             patch.bind_cue(&cue).is_ok_and(|words| words == self.words)
                 && (patch.bind_channels(&cue))
                     .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
-                && self.fx.iter().all(|fx| fx.matches(&cue, patch))
+                && LeafFx::match_all(&self.fx, &cue, patch)
         })
     }
 }

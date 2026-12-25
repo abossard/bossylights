@@ -42,3 +42,27 @@ fn a_saved_row_holds_exactly_one_definition() {
         }
     }
 }
+
+/// FX-LAYERS: a show file from before the layers has no `gives` and no `join` for a script. It gives
+/// its colours and covers the layers below it, as before.
+#[test]
+fn a_script_with_no_layer_settings_gives_its_colours_and_covers() {
+    let of = |changes: &[FxChange]| {
+        (changes.iter()).fold(CueFx::added(Text::new("all").unwrap()), |fx, change| {
+            fx.with(*change).unwrap()
+        })
+    };
+    let script = FxChange::Script(Text::new("fx.js").unwrap());
+    let new = of(&[script]);
+    let set = [
+        FxChange::Gives(FxGives::Colour),
+        FxChange::Join(FxJoin::Normal),
+    ];
+    assert_eq!(new, of(&[&[script][..], &set].concat()));
+    let mut row = serde_json::to_value(new).unwrap();
+    let settings = row["kind"]["Script"].as_object_mut().unwrap();
+    for setting in ["gives", "join"] {
+        assert!(settings.remove(setting).is_some(), "{setting}");
+    }
+    assert_eq!(serde_json::from_value::<CueFx>(row).unwrap(), new);
+}

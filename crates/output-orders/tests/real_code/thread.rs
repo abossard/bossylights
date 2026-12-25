@@ -125,6 +125,11 @@ impl Builder {
         Self(name)
     }
 
+    /// A thread of a run keeps the usual stack of a thread.
+    pub fn stack_size(self, _: usize) -> Self {
+        self
+    }
+
     pub fn spawn_scoped<T>(self, _: &Scope, run: impl FnOnce() -> T) -> io::Result<T> {
         Ok(run())
     }

@@ -44,7 +44,7 @@
 
 use crate::channel::{
     ADDRESSES, CHANNELS, Channels, Dimmed, Field, Levels, Pair, SPACE, Scale, SourceTag,
-    intensity_scale, level_scale, scale,
+    intensity_scale, level_scale, put_word, scale, scale_step,
 };
 use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
@@ -779,7 +779,37 @@ pub struct Fade {
     pub fade_out: Option<Progress>,
 }
 
+/// A value of a picture in this frame, and at the end of the Fade in of its play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InFade<T> {
+    pub now: T,
+    pub to: T,
+}
+
+impl<T: Copy> From<T> for InFade<T> {
+    /// A value that does not fade.
+    fn from(value: T) -> Self {
+        Self {
+            now: value,
+            to: value,
+        }
+    }
+}
+
 impl Fade {
+    /// What the pictures of a play, which add `by`, add at the start and at the end of this fade: the
+    /// part of each one goes in a straight line, and the Fade out takes the same part of all.
+    fn picture_ends(self, by: InFade<i32>) -> (i32, i32) {
+        let done = self.fade_in.part();
+        let stays = 1.0 - self.fade_out.map_or(0.0, Progress::part);
+        if done >= 1.0 || stays <= 0.0 {
+            return (0, by.to);
+        }
+        let from = (f64::from(by.now) / stays - done * f64::from(by.to)) / (1.0 - done);
+        // a cast cuts the decimals
+        ((from + 0.5_f64.copysign(from)) as i32, by.to)
+    }
+
     /// The same fade from a value at the output.
     fn at_output(self) -> Self {
         let from = match self.from {
@@ -865,19 +895,23 @@ impl Offers<'_> {
         } else {
             (value, fade)
         };
+        let picture = self.picture_at(at, tag);
         let line = match self.channels.light_of(at) {
             Some(light) => {
                 let line = (self.crosses(at, value, fade))
                     .then(|| self.line((slot, tag), (at, light), value, fade, levels))
                     .flatten();
-                let (word, fade) = line.map_or((value.word(), Some(fade)), |word| (word, None));
-                self.offer(slot, at, word, (fade, None));
+                let (word, fade, by) = line
+                    .map_or((value.word(), Some(fade), picture), |(word, by)| {
+                        (word, None, by.into())
+                    });
+                self.offer(slot, at, (word, by), (fade, None));
                 self.channels.hold_levels(at, tag, levels);
                 line
             }
             None => {
                 let by = level_scale(fader, level);
-                self.offer(slot, at, value.word(), (Some(fade), Some(by)));
+                self.offer(slot, at, (value.word(), picture), (Some(fade), Some(by)));
                 None
             }
         };
@@ -929,6 +963,9 @@ impl Offers<'_> {
     ///
     /// While the programmer holds the intensity, it scales the word after the mix
     /// ([`Self::dim`]).
+    ///
+    /// The second value is what the pictures of the play add to this word: each end has its own part of
+    /// them, on the colour and on the intensity (FX-LAYERS).
     fn line(
         &self,
         (slot, tag): (usize, SourceTag),
@@ -936,8 +973,9 @@ impl Offers<'_> {
         value: CueWord,
         fade: Fade,
         levels: [u8; 2],
-    ) -> Option<u16> {
+    ) -> Option<(u16, i32)> {
         let channels = &*self.channels;
+        let pictures = fade.picture_ends(self.picture_at(at, tag));
         let (at, fine) = at.channels();
         let at = at.filter(|at| channels.flags.get(*at).is_some_and(|flags| flags.fades()))?;
         let grabbed = channels.grabbed(light);
@@ -983,9 +1021,12 @@ impl Offers<'_> {
         )) = cue
             && channels.intensity_source(light) != Some(tag)
         {
-            lights.from = self.with_intensity(slot, light, scale(intensity, 0, true, level));
+            let at = Field::Word(Pair::intensity(light));
+            let (by, _) = fade.picture_ends(self.picture_at(at, tag));
+            let intensity = scale(moved(intensity, by, u16::MAX), 0, true, level);
+            lights.from = self.with_intensity(slot, light, intensity);
         }
-        let word = fade.word(Ends {
+        let ends = Ends {
             below: below(lights.below),
             from: match fade.from {
                 FadeStart::Below => below(lights.from),
@@ -1005,8 +1046,23 @@ impl Offers<'_> {
             } else {
                 cued(value, lights.to)
             },
+        };
+        // the pictures at an end, scaled by the intensity there, as `lit` scales a word
+        let most = taken(u16::MAX, fine);
+        let with_picture = |word, by: i32, intensity| {
+            let by = if fine.is_some() { by } else { by / 256 };
+            let size = u16::try_from(by.unsigned_abs()).map_or(most, |size| size.min(most));
+            let at = |word| i32::from(lit(word, intensity, levels));
+            moved(word, (at(size) - at(0)) * by.signum(), most)
+        };
+        let shown = fade.word(Ends {
+            below: ends.below,
+            from: with_picture(ends.from, pictures.0, lights.from),
+            to: with_picture(ends.to, pictures.1, lights.to),
         });
-        Some(if fine.is_some() { word } else { word << 8 })
+        let wide = |word: u16| if fine.is_some() { word } else { word << 8 };
+        let word = wide(fade.word(ends));
+        Some((word, i32::from(wide(shown)) - i32::from(word)))
     }
 
     /// The intensity of light `light`, a light that no dimmer carries, if the play in `slot`
@@ -1032,6 +1088,12 @@ impl Offers<'_> {
     /// the rows of the intensities ([`crate::ROWS`]).
     pub fn values(&self) -> &[Levels] {
         &self.channels.value
+    }
+
+    /// [`Self::values`] without the pictures ([`Self::picture`]): where a source has a channel with its
+    /// picture, the word of this source below it.
+    pub fn values_below_pictures(&self) -> &[Levels] {
+        &self.channels.plain
     }
 
     /// Who has each channel after the offers so far.
@@ -1074,33 +1136,33 @@ impl Offers<'_> {
         }
     }
 
-    /// Adds the part `by` of the way from the word `from` to the word `to` to the value of `at`,
-    /// where the play in `slot` has the channel: a part of a colour above black (SCRIPT-FX). With
-    /// `by` below 0 it takes the same part off again. The level of the play does not act on it,
-    /// because the intensity of the light has this level.
-    pub fn add(&mut self, slot: usize, at: Field, (from, to): (u16, u16), by: f64) {
-        let Some((coarse, fine)) = places(at) else {
-            return;
-        };
-        let source = self.channels.source.get(coarse);
-        if source.and_then(|tag| tag.entry()) != Some(slot) {
-            return;
+    /// The picture of a script of the play in `slot` adds `by` to the word of this play on `at`, in 16
+    /// bits and at the part that the picture has (SCRIPT-FX). It comes before the word of the
+    /// play, because the Mixer compares the play with its pictures (FX-LAYERS). A field keeps the
+    /// pictures of one play only, so the words of a play come before the pictures of the next play.
+    /// It does nothing where the play has no word. An intensity follows the level of the play, and a colour does not:
+    /// the intensity of its light has this level.
+    pub fn picture(&mut self, slot: usize, at: Field, by: impl Into<InFade<i32>>) {
+        if let (Some((coarse, _)), Some(tag)) = (places(at), SourceTag::of(slot)) {
+            self.channels.add_picture(coarse, tag, by.into());
         }
-        let part = by * (f64::from(taken(to, fine)) - f64::from(taken(from, fine)));
-        // a cast cuts the decimals
-        let step = (part.abs() + 0.5) as u16;
-        let now = self.channels.value_word(coarse, fine);
-        let word = if part < 0.0 {
-            now.saturating_sub(step)
-        } else {
-            now.saturating_add(step).min(taken(u16::MAX, fine))
-        };
-        self.channels.put(coarse, fine, word);
+    }
+
+    /// What the pictures of the play with the tag `tag` add to its word on `at`.
+    fn picture_at(&self, at: Field, tag: SourceTag) -> InFade<i32> {
+        places(at).map_or_else(InFade::default, |(coarse, _)| {
+            self.channels.picture_of(coarse, tag)
+        })
     }
 
     /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
-        self.offer(PLAYS + entry.index(), at, word, (fade, None));
+        self.offer(
+            PLAYS + entry.index(),
+            at,
+            (word, InFade::default()),
+            (fade, None),
+        );
     }
 
     /// `word` on `at` from the source `by`, a grab or the raw holds, which let go of it, as far
@@ -1115,7 +1177,7 @@ impl Offers<'_> {
         self.place(
             (Source { level, order: 0 }, by),
             at,
-            word,
+            (word, InFade::default()),
             (Some(fade), None),
         );
     }
@@ -1165,8 +1227,14 @@ impl Offers<'_> {
         self.source(entry)
     }
 
-    /// `word` on `at` from entry `by`, as far as `fade` is, and at `level` for a play.
-    fn offer(&mut self, by: usize, at: Field, word: u16, with: (Option<Fade>, Option<Scale>)) {
+    /// `word` on `at` from entry `by`, with its pictures, as far as `fade` is, and at `level` for a play.
+    fn offer(
+        &mut self,
+        by: usize,
+        at: Field,
+        word: (u16, InFade<i32>),
+        with: (Option<Fade>, Option<Scale>),
+    ) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -1174,12 +1242,12 @@ impl Offers<'_> {
     }
 
     /// `word` on `at` from the source `new` with the tag `tag`, as far as `fade` is, and at
-    /// `level` for a play.
+    /// `level` for a play. The pictures of the play add `picture`.
     fn place(
         &mut self,
         (new, tag): (Source, SourceTag),
         at: Field,
-        word: u16,
+        (word, picture): (u16, InFade<i32>),
         (fade, level): (Option<Fade>, Option<Scale>),
     ) {
         let Some((coarse, fine)) = places(at) else {
@@ -1198,6 +1266,15 @@ impl Offers<'_> {
             (word, _) => word,
         };
         let full = taken(word);
+        // `plain` with a picture that adds `by`
+        let pictured = |plain: u16, by: i32| {
+            let by = step_at(word, by, fine);
+            let by = match level {
+                Some(level) if flags.intensity() && flags.fades() => scale_step(by, level),
+                Some(_) | None => by,
+            };
+            moved(plain, by, self::taken(u16::MAX, fine))
+        };
         // the ends of the fade of an intensity of a light that no dimmer carries
         let mut lights = None;
         let offered = match fade {
@@ -1214,11 +1291,15 @@ impl Offers<'_> {
                 let to = if fade.to_below { now } else { full };
                 if coarse >= CHANNELS {
                     let below = held.map(|_| now);
-                    let end = |is_below, word| if is_below { below } else { Some(word) };
+                    let end = |is_below, word, by| {
+                        let word = if is_below { below } else { Some(word) };
+                        word.map(|word| pictured(word, by))
+                    };
+                    let (from_by, to_by) = fade.picture_ends(picture);
                     lights = Some(Ends {
                         below,
-                        from: end(fade.from == FadeStart::Below, from),
-                        to: end(fade.to_below, to),
+                        from: end(fade.from == FadeStart::Below, from, from_by),
+                        to: end(fade.to_below, to, to_by),
                     });
                 }
                 fade.word(Ends {
@@ -1237,6 +1318,8 @@ impl Offers<'_> {
             ) => return,
             Some(_) | None => full,
         };
+        let plain = offered;
+        let offered = pictured(plain, picture.now);
         if !takes(
             new,
             held,
@@ -1251,6 +1334,7 @@ impl Offers<'_> {
         }
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
+        put_word(&mut channels.plain, coarse, fine, plain);
         // the values for Record are the values below a raw channel in its Fade: it leaves them
         if new.level != OfferLevel::Raw {
             for at in core::iter::once(coarse).chain(fine) {
@@ -1301,6 +1385,22 @@ fn taken(word: u16, fine: Option<usize>) -> u16 {
     match fine {
         Some(_) => word,
         None => word >> 8,
+    }
+}
+
+/// `word` moved by `by`, from 0 to `most`.
+fn moved(word: u16, by: i32, most: u16) -> u16 {
+    let to = i32::from(word).saturating_add(by).clamp(0, i32::from(most));
+    u16::try_from(to).unwrap_or(word)
+}
+
+/// The step of a channel when its word goes from `word` by `by`: a byte takes the high byte of each
+/// ([`taken`]).
+fn step_at(word: u16, by: i32, fine: Option<usize>) -> i32 {
+    let word = i32::from(word);
+    match fine {
+        Some(_) => by,
+        None => (word.saturating_add(by) >> 8) - (word >> 8),
     }
 }
 

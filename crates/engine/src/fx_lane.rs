@@ -237,7 +237,7 @@ impl FxLane {
         let goes_on = self.serves.replace(serves) == Some(serves);
         if !goes_on {
             self.shown = (self.shown.take())
-                .filter(|picture| !of.is_of_a_song() || picture.drawing == *drawing);
+                .filter(|picture| !of.is_of_a_song() || picture.drawing.draws_as(drawing));
             self.start += u64::from(self.ran);
         }
         if !goes_on || before.is_none_or(|(_, before)| before != file) {
@@ -257,7 +257,7 @@ impl FxLane {
             return true;
         };
         let steps = (asked.count.floor() - next.frame.count.floor()).abs() >= 1.0;
-        picture.drawing != *next.drawing || (steps && picture.fault.is_none())
+        !picture.drawing.draws_as(next.drawing) || (steps && picture.fault.is_none())
     }
 
     /// The time since its script, which waits, started. `None` while the script has to wait longer

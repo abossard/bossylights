@@ -57,10 +57,10 @@ mod table;
 pub mod writer;
 
 pub use capabilities::{gobos, supports};
-pub use fields::LightFields;
+pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
-    Axis, Given, GroupHold, Limit, Paint, Paints, PaletteNumbers, Patch, PatchEffect, Placed,
-    Swing, Unplaced, WaveBinding, Whole, properties_in,
+    Axis, Cells, Given, GroupHold, LayerLight, LayerLights, LayerStep, Limit, PaletteNumbers,
+    Patch, PatchEffect, Placed, Swing, Unplaced, WaveBinding, Whole, properties_in,
 };
 pub use table::{FieldPlan, Targets, Words};
 

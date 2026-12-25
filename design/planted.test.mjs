@@ -46,6 +46,8 @@ const PLANTED = [
   ["head-light", "ui/src/Beams.tsx", `const ADDS: Readonly<Record<string, Mix>> = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], White: [1, 1, 1], Amber: [1, 0.75, 0] };`],
   ["head-light", "ui/src/beams.ts", `const TAKES = { Cyan: [1, 0, 0], Magenta: [0, 1, 0], Yellow: [0, 0, 1] };`],
   ["refusal-words", "ui/src/Words.tsx", `const words = (reason: Refusal) => { if (reason === "NoFreeFx") return "Too many FX."; };`],
+  ["layer-join", "crates/engine-server/src/joined.rs", `fn joined(script: &FxScript, below: u32, value: u32) -> u32 { match script.join { FxJoin::Mask => below * value / 65535, _ => value } }`],
+  ["layer-join", "ui/src/Joined.tsx", `const joined = (below: number, value: number) => (props.held.join === "Mask" ? (below * value) / 255 : value);`],
   ["test-hooks", "shell/src/page.rs", `#[cfg(all(debug_assertions, target_os = "macos"))]\nfn page() {}`],
   ["test-hooks", "shell/src/start.rs", `fn hidden() -> bool { cfg!(debug_assertions) }`],
 ];
@@ -53,6 +55,7 @@ const RIGHT = [
   ["ui/src/stay.ts", `const MOST_FAILURES = 4;`],
   ["ui/src/Switch.tsx", `const lock = () => void engine.command({ LockExecute: { on: !locked() } });`],
   ["ui/src/Good.tsx", `const press = () => void send([{ PressButton: { look } }]);\nconst shown = (play: Play) => (play.waits ? "Waits" : "");\nconst size = (size: number) => send({ SetFxSize: { look, cue, at, size } });\nconst texts = { ...typed() };\nconst rename = (name: string) => { if (name === shown()) return; send({ SetName: { look, name } }); };`],
+  ["ui/src/GoodLayer.tsx", `const layer = <Choice label="Layer" of={LAYERS} now={props.held.join} onPick={(join) => props.change({ Join: join })} />;`],
   ["crates/engine-server/src/good.rs", `fn lit(play: &Play) -> bool { play.runs() && !matches!(press, Press::Flash) }`],
 ];
 

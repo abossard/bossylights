@@ -41,7 +41,8 @@
 use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
 use alloc::vec::Vec;
 use engine_core::{
-    Dimmed, DimmerCurve, Field, FixtureOptions, Light, Pair, Position, Property, Rgb, Wheel,
+    Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position, Property, Rgb,
+    Wheel,
 };
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
@@ -59,6 +60,57 @@ pub struct LightFields {
 struct Dimming {
     curve: DimmerCurve,
     maximum: u8,
+}
+
+/// A field of a light that shows the joined layers of a cue (FX-LAYERS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayerField {
+    /// Its place in the targets of the light ([`LightFields::targets`]).
+    pub place: usize,
+    pub shows: Shows,
+}
+
+/// What the field takes from the layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Colour(ColourTake),
+    Intensity(IntensityTake),
+}
+
+/// How a field takes a part of a colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColourTake(Take);
+
+impl ColourTake {
+    /// The word for `colour`, whole. On a light with a white of its own `white` says how the colour
+    /// uses it.
+    pub fn word(&self, colour: Rgb, white: FxWhite) -> u16 {
+        let Self(take) = self;
+        let Rgb { red, green, blue } = colour;
+        let [red, green, blue, shared] = white.of([red, green, blue]);
+        take.laid(match take.of {
+            Part::Red => red,
+            Part::Green => green,
+            Part::Blue => blue,
+            Part::Shared => shared,
+            Part::Intensity | Part::Pan | Part::Tilt | Part::Zoom => 0,
+        })
+    }
+}
+
+/// How a dimmer takes an intensity. `None` for the intensity in the Mixer of a light that no dimmer
+/// carries, which has it as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntensityTake(Option<(Take, Dimming)>);
+
+impl IntensityTake {
+    /// The word for `intensity`.
+    pub fn word(&self, intensity: u16) -> u16 {
+        let Self(dimmer) = self;
+        dimmer.map_or(intensity, |(take, dimming)| {
+            take.laid(dimming.intensity(intensity))
+        })
+    }
 }
 
 /// What a light shows on one field.
@@ -171,6 +223,17 @@ impl LightFields {
         self.takes().any(|(_, take)| take.of == Part::Shared)
     }
 
+    /// How a colour of a cue uses the white of the light.
+    pub(crate) fn white_of_a_cue(&self) -> FxWhite {
+        let less = self.takes().any(|(_, take)| take.less == Less::Shared);
+        match (self.has_white(), less) {
+            (false, _) => FxWhite::Rgb,
+            (true, true) => FxWhite::Rgbw,
+            // cyan, magenta and yellow keep the part that the white has
+            (true, false) => FxWhite::RgbwBrighter,
+        }
+    }
+
     /// What a grab of `value` offers for `property` alone, on each of its targets
     /// ([`Self::targets`]): `None` on a field of another property. On a light that no dimmer
     /// carries, a grab of the intensity offers it as it is on the pair of the Mixer, as a
@@ -248,6 +311,27 @@ impl LightFields {
                 Feed::Takes(take) => Some((place, *at, *take)),
                 Feed::Picks(_) => None,
             })
+    }
+
+    /// Each field that shows a part of a colour or the intensity, and how it takes this part.
+    pub(crate) fn layered(&self) -> impl Iterator<Item = (Field, LayerField)> + '_ {
+        let own = self.intensity().map(|pair| {
+            let shows = Shows::Intensity(IntensityTake(None));
+            (Field::Word(pair), LayerField { place: 0, shows })
+        });
+        let fields = self.travels().filter_map(|(place, at, take)| {
+            let shows = match take.of.property() {
+                Property::Colour => Shows::Colour(ColourTake(take)),
+                Property::Intensity if self.dimmerless.is_none() => {
+                    Shows::Intensity(IntensityTake(Some((take, self.dimming))))
+                }
+                Property::Intensity | Property::Position | Property::Zoom | Property::Gobo(_) => {
+                    return None;
+                }
+            };
+            Some((at, LayerField { place, shows }))
+        });
+        own.into_iter().chain(fields)
     }
 
     /// What `value` offers: a word on each field it has one for, in channel order.

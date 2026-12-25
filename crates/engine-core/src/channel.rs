@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::mix::Ends;
+use crate::mix::{Ends, InFade};
 use crate::{DimmerCurve, FadeStart, GrabEntry, MAX_LIGHTS, Refusal};
 use core::time::Duration;
 use serde::{Deserialize, Serialize, Serializer};
@@ -598,7 +598,7 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
     }
 }
 
-/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 7 bytes
+/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 14 bytes
 /// each and 4 more for each channel, as a struct of arrays: a pass touches only the arrays
 /// it needs. Made once, before the tick starts; the frame writes `value` and `source`, the
 /// patch the others (owner decision q1, `docs/design/channel-model.md`).
@@ -618,6 +618,12 @@ pub struct Channels {
     pub(crate) flags: [Flags; SPACE],
     pub(crate) follows: [Follows; SPACE],
     pub(crate) source: [SourceTag; SPACE],
+    /// `value` without the pictures of the scripts (FX-LAYERS).
+    pub(crate) plain: [Levels; ROWS],
+    /// What the pictures of the scripts of a play add to its word on a field, in 16 bits, at the
+    /// coarse channel of the field, and the play.
+    picture: [PictureStep; SPACE],
+    pictured: [SourceTag; SPACE],
     /// The light (an index) of a colour channel that its intensity scales ([`Dimmed`]),
     /// else [`NO_LIGHT`].
     pub(crate) light: [u16; CHANNELS],
@@ -636,6 +642,31 @@ pub struct Channels {
     direct: [ChannelSet; MAX_UNIVERSES as usize],
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: Raw,
+}
+
+/// What pictures add to a word, from -65535 to 65535, in 4 bytes, because [`Channels`] has one for each
+/// field and must fit on a stack: 17 bits for this frame, then 15 bits for the end of the
+/// Fade in, in steps of 4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PictureStep(i32);
+
+impl PictureStep {
+    const LOW: i32 = 15;
+    const HIGH: i32 = 32 - Self::LOW;
+    const END: i32 = 4;
+
+    fn new(InFade { now, to }: InFade<i32>) -> Self {
+        let most = i32::from(u16::MAX);
+        let [now, to] = [now, to].map(|step| step.clamp(-most, most));
+        Self((now << Self::LOW) | ((to / Self::END) & ((1 << Self::LOW) - 1)))
+    }
+
+    fn steps(self) -> InFade<i32> {
+        InFade {
+            now: self.0 >> Self::LOW,
+            to: ((self.0 << Self::HIGH) >> Self::HIGH) * Self::END,
+        }
+    }
 }
 
 /// A channel that the intensity of no light scales.
@@ -666,6 +697,19 @@ pub(crate) struct Raw {
     any: bool,
 }
 
+/// The step `by` of an intensity that follows `scale`, as [`scale()`] moves it.
+pub(crate) fn scale_step(by: i32, scale: Scale) -> i32 {
+    match scale {
+        Scale::Full => by,
+        Scale::Dark => 0,
+        Scale::Part { product, whole } => {
+            let distance = i128::from(by) * product;
+            let moved = (2 * distance.abs() + whole) / (2 * whole);
+            i32::try_from(distance.signum() * moved).unwrap_or(by)
+        }
+    }
+}
+
 impl Channels {
     /// Every channel has rest 0, dark 0, jumping, no owner, and follows Blackout only.
     /// Under Blackout, a raw hold on a channel that no light uses goes dark.
@@ -676,6 +720,9 @@ impl Channels {
         flags: [Flags::NONE; SPACE],
         follows: [Follows::BLACKOUT; SPACE],
         source: [SourceTag::REST; SPACE],
+        plain: [Levels::ZERO; ROWS],
+        picture: [PictureStep(0); SPACE],
+        pictured: [SourceTag::REST; SPACE],
         light: [NO_LIGHT; CHANNELS],
         dimming: [(DimmerCurve::Linear, 100); MAX_LIGHTS as usize],
         levels: [[u8::MAX; 2]; CHANNELS],
@@ -730,8 +777,10 @@ impl Channels {
         };
         for at in old.iter().filter_map(|c| usize::try_from(c.at).ok()) {
             self.set(at, NOBODYS);
-            if let Some(value) = byte(&mut self.value, at) {
-                *value = 0;
+            for rows in [&mut self.value, &mut self.plain] {
+                if let Some(value) = byte(rows, at) {
+                    *value = 0;
+                }
             }
             if let Some(source) = self.source.get_mut(at) {
                 *source = SourceTag::REST;
@@ -955,12 +1004,15 @@ impl Channels {
         let held = held(&self.raw);
         let ats = patched.iter().filter_map(|c| usize::try_from(c.at).ok());
         for at in ats.chain(held) {
-            if let (Some(value), Some(rest), Some(source)) = (
+            if let (Some(value), Some(plain), Some(rest), Some(source), Some(pictured)) = (
                 byte(&mut self.value, at),
+                byte(&mut self.plain, at),
                 self.rest.get(at),
                 self.source.get_mut(at),
+                self.pictured.get_mut(at),
             ) {
-                (*value, *source) = (*rest, SourceTag::REST);
+                (*value, *plain) = (*rest, *rest);
+                (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
             }
         }
     }
@@ -1079,6 +1131,26 @@ impl Channels {
         }
     }
 
+    /// The pictures of the source `tag` add `by` more to its word at `coarse`.
+    pub(crate) fn add_picture(&mut self, coarse: usize, tag: SourceTag, by: InFade<i32>) {
+        let before = self.picture_of(coarse, tag);
+        if let (Some(picture), Some(of)) =
+            (self.picture.get_mut(coarse), self.pictured.get_mut(coarse))
+        {
+            let all = InFade {
+                now: before.now.saturating_add(by.now),
+                to: before.to.saturating_add(by.to),
+            };
+            (*picture, *of) = (PictureStep::new(all), tag);
+        }
+    }
+
+    /// What the pictures of the source `tag` add to its word at `coarse`.
+    pub(crate) fn picture_of(&self, coarse: usize, tag: SourceTag) -> InFade<i32> {
+        let of = self.pictured.get(coarse).filter(|of| **of == tag);
+        (of.and(self.picture.get(coarse))).map_or_else(InFade::default, |step| step.steps())
+    }
+
     /// The value at `coarse`, or with `fine` the pair's word.
     pub(crate) fn value_word(&self, coarse: usize, fine: Option<usize>) -> u16 {
         let at = |at: usize| {
@@ -1103,22 +1175,19 @@ impl Channels {
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
     pub(crate) fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
-        let [high, low] = out.to_be_bytes();
-        match fine {
-            Some(fine) => {
-                if let Some(value) = byte(&mut self.value, coarse) {
-                    *value = high;
-                }
-                if let Some(value) = byte(&mut self.value, fine) {
-                    *value = low;
-                }
-            }
-            None => {
-                if let Some(value) = byte(&mut self.value, coarse) {
-                    *value = low;
-                }
-            }
-        }
+        put_word(&mut self.value, coarse, fine, out);
+    }
+}
+
+/// Writes `out` in `rows` at `coarse`, or with `fine` as a pair's word.
+pub(crate) fn put_word(rows: &mut [Levels], coarse: usize, fine: Option<usize>, out: u16) {
+    let [high, low] = out.to_be_bytes();
+    let first = if fine.is_some() { high } else { low };
+    if let Some(value) = byte(rows, coarse) {
+        *value = first;
+    }
+    if let Some(value) = fine.and_then(|fine| byte(rows, fine)) {
+        *value = low;
     }
 }
 

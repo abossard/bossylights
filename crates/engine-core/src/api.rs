@@ -284,14 +284,63 @@ pub enum FxWhite {
 }
 
 impl FxWhite {
-    /// Red, green, blue and white of a light that shows the colour `rgb`.
-    pub fn of(self, [red, green, blue]: [u8; 3]) -> [u8; 4] {
+    /// Red, green, blue and white, in 16 bits, of a light that shows the colour `rgb`.
+    pub fn of(self, [red, green, blue]: [u16; 3]) -> [u16; 4] {
         let shared = red.min(green).min(blue);
         match self {
             Self::Rgb => [red, green, blue, 0],
             Self::Rgbw => [red - shared, green - shared, blue - shared, shared],
             Self::RgbwBrighter => [red, green, blue, shared],
         }
+    }
+}
+
+/// What a script gives the lights of its group (FX-LAYERS): the colours of its cells, or their
+/// brightness as the intensity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxGives {
+    #[default]
+    Colour,
+    Brightness,
+}
+
+/// How a script joins the layers below it in its cue (FX-LAYERS), as a HUE matrix of QLC+ does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxJoin {
+    /// It covers them.
+    #[default]
+    Normal,
+    /// The value below times the value of the script.
+    Mask,
+    Add,
+    Subtract,
+}
+
+impl FxJoin {
+    /// Whether it hides what is below it.
+    pub fn hides(self) -> bool {
+        self == Self::Normal
+    }
+
+    /// The value of the layers up to this one, rounded to the nearest: `value` of this layer at the
+    /// size `size` over the value `below` of the layers below it.
+    pub fn of(self, below: u16, value: u16, size: Percent) -> u16 {
+        const FULL: u64 = u16::MAX as u64;
+        let (below, size) = (u64::from(below), u64::from(size.get()));
+        let part = size * u64::from(value);
+        let step = (part + 50) / 100;
+        let joined = match self {
+            Self::Normal => step,
+            Self::Mask => {
+                let stays = (100_u64.saturating_sub(size)) * FULL + part;
+                (below * stays + 50 * FULL) / (100 * FULL)
+            }
+            Self::Add => below + step,
+            Self::Subtract => below.saturating_sub(step),
+        };
+        u16::try_from(joined).unwrap_or(u16::MAX)
     }
 }
 
@@ -315,6 +364,13 @@ pub struct FxScript {
     pub on_beat: Option<FxOnBeat>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub white: FxWhite,
+    /// A show file from before the layers has no `gives` and no `join`.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub gives: FxGives,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub join: FxJoin,
 }
 
 impl FxScript {
@@ -348,6 +404,8 @@ impl FxScript {
             },
             on_beat: None,
             white: FxWhite::Rgbw,
+            gives: FxGives::Colour,
+            join: FxJoin::Normal,
         }
     }
 
@@ -467,6 +525,8 @@ pub enum FxChange {
     BeatParts(#[cfg_attr(feature = "ts", ts(inline))] FxSelection),
     Along(#[cfg_attr(feature = "ts", ts(inline))] FxAlong),
     White(#[cfg_attr(feature = "ts", ts(inline))] FxWhite),
+    Gives(#[cfg_attr(feature = "ts", ts(inline))] FxGives),
+    Join(#[cfg_attr(feature = "ts", ts(inline))] FxJoin),
 }
 
 impl Default for CueFx {
@@ -556,24 +616,43 @@ impl CueFx {
             FxChange::BeatParts(selection) => self.kind.on_beat()?.selection = selection,
             FxChange::Along(along) => self.kind.on_beat()?.along = along,
             FxChange::White(white) => self.kind.script()?.white = white,
+            FxChange::Gives(gives) => self.kind.script()?.gives = gives,
+            FxChange::Join(join) => self.kind.script()?.join = join,
         }
         Some(self)
     }
 
-    /// The values that the FX gives each light of its group: its size as the intensity, and its
-    /// colour. A script adds its picture to black. `None` for a movement, which changes the values
-    /// below it (M11).
+    /// The values that the FX gives each light of its group, below the picture of a script: its size
+    /// as the intensity, and its colour, or black for a script. A script that does not cover the
+    /// layers below it ([`Self::covers`]) has what a light shows with no value of its cue: a
+    /// Brightness starts at 0%, and a Colour at black with 100% (FX-LAYERS). `None` for a movement,
+    /// which changes the values below it (M11).
     pub fn values(&self) -> Option<CueValues> {
-        let colour = match self.kind {
-            FxKind::Colour(colour) => colour,
-            FxKind::Script(_) => CueColour::default(),
+        let black = CueColour::default();
+        let (percent, colour) = match self.kind {
+            FxKind::Colour(colour) => (self.size.get(), Some(colour)),
+            FxKind::Script(_) if self.covers() => (self.size.get(), Some(black)),
+            FxKind::Script(script) => match script.gives {
+                FxGives::Colour => (100, Some(black)),
+                FxGives::Brightness => (0, None),
+            },
             FxKind::Move(_) => return None,
         };
         Some(CueValues {
-            intensity: Some(Real(u32::from(self.size.get()) * Real::UNIT)),
-            colour: Some(colour),
+            intensity: Some(Real(u32::from(percent) * Real::UNIT)),
+            colour,
             ..CueValues::default()
         })
+    }
+
+    /// Whether it hides all layers below it on its lights (FX-LAYERS): one colour, and a script that
+    /// gives its colours as Normal. The others change what is below them.
+    pub fn covers(&self) -> bool {
+        match self.kind {
+            FxKind::Colour(_) => true,
+            FxKind::Script(script) => script.gives == FxGives::Colour && script.join.hides(),
+            FxKind::Move(_) => false,
+        }
     }
 
     fn too_many(&self) -> bool {
@@ -927,7 +1006,7 @@ pub struct Cue {
     #[cfg_attr(
         feature = "ts",
         ts(
-            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: \"None\" | \"Quarter\" | \"Half\" | \"ThreeQuarters\", mirror: { horizontal: boolean, vertical: boolean, blend: \"Flip\" | \"Max\" | \"Average\" | \"Add\" }, on_beat: { effect: \"Mirror\" | \"Invert\" | \"Blackout\" | \"Whiteout\", selection: \"Downbeat\" | \"Walk\" | \"Random\", along: \"Rows\" | \"Columns\" } | null, white: \"Rgb\" | \"Rgbw\" | \"RgbwBrighter\" } }, speed: number, size: number }>",
+            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: \"None\" | \"Quarter\" | \"Half\" | \"ThreeQuarters\", mirror: { horizontal: boolean, vertical: boolean, blend: \"Flip\" | \"Max\" | \"Average\" | \"Add\" }, on_beat: { effect: \"Mirror\" | \"Invert\" | \"Blackout\" | \"Whiteout\", selection: \"Downbeat\" | \"Walk\" | \"Random\", along: \"Rows\" | \"Columns\" } | null, white: \"Rgb\" | \"Rgbw\" | \"RgbwBrighter\", gives: \"Colour\" | \"Brightness\", join: \"Normal\" | \"Mask\" | \"Add\" | \"Subtract\" } }, speed: number, size: number }>",
             optional = nullable
         )
     )]

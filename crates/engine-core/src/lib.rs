@@ -50,7 +50,8 @@ mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
     CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding,
-    Leaves, OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept, wins,
+    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept,
+    wins,
 };
 mod output;
 mod patch;
@@ -63,13 +64,13 @@ mod show;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition,
-    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxKind, FxMirror,
-    FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight,
-    HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
-    MappingChange, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press,
-    ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackRuns, StackTiming,
-    StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
+    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin,
+    FxKind, FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
+    HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    MappingAction, MappingChange, OutOfRange, PageSize, Palette, Pattern, Percent, Period,
+    Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackRuns,
+    StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -970,6 +971,14 @@ pub enum Command {
     /// Remove the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM). Each FX after it
     /// moves 1 number down.
     RemoveFx { look: u16, cue: u16, at: u16 },
+    /// Move the FX `at` of the cue `cue` of the cue stack `look` to the place `to` (FX-LAYERS): FX 1
+    /// is the lowest layer. The others keep their order.
+    MoveFx {
+        look: u16,
+        cue: u16,
+        at: u16,
+        to: u16,
+    },
     /// Set the note of the cue `cue` of the cue stack `look` to `note` (A 57): Cue 1 is
     /// `cue` 1. An empty `note` is valid.
     SetNote {
@@ -1333,6 +1342,7 @@ impl Command {
             | Self::AddFx { .. }
             | Self::SetFx { .. }
             | Self::RemoveFx { .. }
+            | Self::MoveFx { .. }
             | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }

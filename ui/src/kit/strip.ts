@@ -1,4 +1,4 @@
-// The picked button of a line that scrolls: the operator sees it.
+// What scrolls so that the operator keeps a control: the picked button of a line, and a control that moves in its view.
 import { onCleanup } from "solid-js";
 
 /** How far a line scrolls until `low` to `high` is in its part `from` to `to` that shows: 0 when it is there. */
@@ -16,4 +16,14 @@ export function keepInStrip(button: HTMLElement) {
   });
   sizes.observe(strip);
   onCleanup(() => sizes.disconnect());
+}
+
+/** Keeps the place of `control` on the screen: the answer scrolls its view until `control` is there again, and gives the focus back to the control that had it. */
+export function keepPlace(control: HTMLElement): () => void {
+  const { top } = control.getBoundingClientRect();
+  const focus = document.activeElement;
+  return () => {
+    control.closest(".k-view-body")?.scrollBy(0, control.getBoundingClientRect().top - top);
+    if (focus instanceof HTMLElement) focus.focus({ preventScroll: true });
+  };
 }

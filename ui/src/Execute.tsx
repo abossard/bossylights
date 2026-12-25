@@ -1,7 +1,7 @@
-import { createEffect, createMemo, createSignal, For, Index, on, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, Show, untrack, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import { LIMITS } from "./engine-api";
+import { JOIN_HIDES, LIMITS } from "./engine-api";
 import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading as Clock, Reply, Speed, StackTiming, When } from "./engine-api";
 import { inputTarget, masterLevel, masterPercent, playOf } from "./PlaybackControls";
 import { commandError, WORDS } from "./refusals";
@@ -14,7 +14,7 @@ import { fxFaultText, fxLoadLine, loadPart, type ExecuteControl, type ExecutePag
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
-import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
+import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, keepPlace, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
 const NEW_PAGE: ExecutePage = [8, 8];
@@ -145,6 +145,10 @@ const MOVE_FIELDS: ReadonlyArray<[field: "width" | "height" | "turn" | "spread",
   ["width", "Width", 720, (Width) => ({ Width })], ["height", "Height", 720, (Height) => ({ Height })], ["turn", "Turn", 360, (Turn) => ({ Turn })], ["spread", "Spread", 100, (Spread) => ({ Spread })],
 ];
 
+/** Why Layer down and Layer up are off. */
+const LOWEST_LAYER = "This is the lowest layer";
+const HIGHEST_LAYER = "This is the highest layer";
+
 /** What the button FX of a cue says: how many FX the cue has. */
 const FX_COUNTS = Array.from({ length: LIMITS.fx_of_a_cue + 1 }, (_, count) => `${count} of ${LIMITS.fx_of_a_cue}`);
 
@@ -161,6 +165,35 @@ const scriptColourName = (colour: FxColour): string => (colour.red + colour.gree
 const TURNS: Record<string, FxScript["turn"]> = { "0°": "None", "90°": "Quarter", "180°": "Half", "270°": "ThreeQuarters" };
 /** A mirror as 1 number: 1 is the left and the right half, 2 is the top and the bottom half. */
 const MIRRORS: Record<string, number> = { Off: 0, "Left and right": 1, "Top and bottom": 2, Both: 3 };
+/** The place in `before` of each of the FX `now`, both as text: the same FX, else the one FX that a control changed. `undefined` for an FX that is new. */
+function placesBefore(before: readonly string[], now: readonly string[]): (number | undefined)[] {
+  const free = new Set(before.keys());
+  const take = (at: number | undefined) => (at !== undefined && free.delete(at) ? at : undefined);
+  const stay = now.map((fx, at) => (before[at] === fx ? take(at) : undefined));
+  const moved = now.map((fx, at) => stay[at] ?? take([...free].find((from) => before[from] === fx)));
+  return moved.map((from, at) => from ?? take(at) ?? take([...free][0]));
+}
+
+/** A row for each FX of `fx`. The row goes with its FX to another place, so its controls keep what the hand did in them. */
+function createFxRows(fx: Accessor<readonly Fx[]>) {
+  const newRow = (first: Fx) => {
+    const [now, tell] = createSignal(first);
+    return { fx: now, tell };
+  };
+  return createMemo<ReturnType<typeof newRow>[]>((before) => {
+    const now = fx();
+    const places = placesBefore(untrack(() => before.map((row) => JSON.stringify(row.fx()))), now.map((each) => JSON.stringify(each)));
+    return now.map((each, at) => {
+      const row = before[places[at] ?? -1];
+      row?.tell(() => each);
+      return row ?? newRow(each);
+    });
+  }, []);
+}
+
+/** What the picture of a script gives its lights, and how it joins the layers below it (FX-LAYERS). */
+const GIVES: Record<string, FxScript["gives"]> = { Colour: "Colour", Brightness: "Brightness" };
+const LAYERS: Record<string, FxScript["join"]> = { Normal: "Normal", Mask: "Mask", Add: "Add", Subtract: "Subtract" };
 const BLENDS: Record<string, FxScript["mirror"]["blend"]> = { Flip: "Flip", Highest: "Max", Average: "Average", Add: "Add" };
 type OnBeat = NonNullable<FxScript["on_beat"]>;
 const CHANGES_ON_BEAT: Record<string, OnBeat["effect"] | null> = { Off: null, Mirror: "Mirror", Invert: "Invert", Blackout: "Blackout", Whiteout: "Whiteout" };
@@ -220,14 +253,18 @@ function ScriptSettingControl(props: { setting: ScriptSetting; value: string; on
 }
 
 /**
- * The settings of an FX with a script, below its preview: its colours, what changes its picture, its white, and behind the button Settings the settings of the script itself.
- * A list that does nothing now does not show. White shows for each group: a list that came or went when the FX starts would move the controls below it.
+ * The settings of an FX with a script, below its preview: what it gives and how it joins the layers below, its colours, what changes its picture, its white, and behind the button Settings the settings of the script itself.
+ * A list that does nothing now does not show. White shows only for a script that gives its colour and hides the layers below, and then for each group: a list that came or went when the FX starts would move the controls below it.
  */
 function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefined; change: (change: FxChange) => void }) {
   const [open, setOpen] = createSignal(false);
   const mirror = () => Number(props.held.mirror.horizontal) + 2 * Number(props.held.mirror.vertical);
   return (
     <>
+      <Row>
+        <Choice label="Gives" of={GIVES} now={props.held.gives} onPick={(gives) => props.change({ Gives: gives })} />
+        <Choice label="Layer" of={LAYERS} now={props.held.join} onPick={(join) => props.change({ Join: join })} />
+      </Row>
       <Row>
         <Index each={props.held.colours.slice(0, props.folder?.colours ?? 0)}>
           {(held, at) => (
@@ -254,7 +291,9 @@ function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefi
           )}
         </Show>
       </Row>
-      <Choice label="White" of={WHITES} now={props.held.white} onPick={(white) => props.change({ White: white })} />
+      <Show when={props.held.gives === "Colour" && JOIN_HIDES[props.held.join]}>
+        <Choice label="White" of={WHITES} now={props.held.white} onPick={(white) => props.change({ White: white })} />
+      </Show>
       <Show when={props.folder?.properties.length}>
         <Button kind="toggle" local label="Settings" state={open() ? "on" : "off"} onPress={() => setOpen(!open())} />
         <Show when={open()}>
@@ -273,10 +312,10 @@ function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefi
 }
 
 /**
- * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour, of its movement or of its script, its size and Remove.
+ * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour, of its movement or of its script, its size, its place in the `layers` FX of the cue and Remove.
  * Each control sends the one setting that the hand changed. One drag of a fader is one change for Undo.
  */
-function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: FxAt; scripts: Scripts | undefined; firstScripts: () => Promise<Scripts>; opens: boolean; fx: Fx; change: (change: FxChange, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
+function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: FxAt; scripts: Scripts | undefined; firstScripts: () => Promise<Scripts>; opens: boolean; fx: Fx; change: (change: FxChange, step?: number) => Promise<boolean>; layers: number; moveTo: (at: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
   const change = (change: FxChange) => void props.change(change);
   let step = props.engine.newStep();
   const nextStep = () => { step = props.engine.newStep(); };
@@ -317,6 +356,16 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
     const own = COLOURS[name];
     if (own !== undefined) change({ Colour: cueColour(own) });
   };
+  /** The end of the controls: the buttons of the layer are below it. */
+  let end: HTMLDivElement | undefined;
+  /** Puts the controls back under the finger after a press on Layer down or Layer up. */
+  let putBack: (() => void) | undefined;
+  const place = createMemo(() => props.at.at);
+  createEffect(on(place, () => { putBack?.(); putBack = undefined; }, { defer: true }));
+  const moveTo = async (at: number) => {
+    putBack = end && keepPlace(end);
+    if (!(await props.moveTo(at))) putBack = undefined;
+  };
   return (
     <Stack group title={`FX ${props.at.at}`} opens={props.opens}>
       <Note>{props.fx.group}</Note>
@@ -344,12 +393,16 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
         )}
       </Show>
       {/* A drag or a held key ends here: the next one is another change for Undo. */}
-      <div onPointerUp={nextStep} onPointerCancel={nextStep} onKeyUp={nextStep} onWheel={nextStep}>
+      <div ref={(element) => (end = element)} onPointerUp={nextStep} onPointerCancel={nextStep} onKeyUp={nextStep} onWheel={nextStep}>
         <Row>
           <Show when={!colour()}><Fader label="Speed" most={LIMITS.fx_speed[1]} value={speed.value()} onChange={speed.set} /></Show>
           <Fader label="Size" most={100} value={size.value()} onChange={size.set} />
         </Row>
       </div>
+      <Row>
+        <Button label="Layer down" reasons={[LOWEST_LAYER]} {...offWith(props.at.at > 1 ? undefined : LOWEST_LAYER)} onPress={() => void moveTo(props.at.at - 1)} />
+        <Button label="Layer up" reasons={[HIGHEST_LAYER]} {...offWith(props.at.at < props.layers ? undefined : HIGHEST_LAYER)} onPress={() => void moveTo(props.at.at + 1)} />
+      </Row>
       <Confirm colour="danger" label={`Remove FX ${props.at.at}`} again={`Press again to remove FX ${props.at.at}`} onAsk={props.onAsk} onPress={props.remove} />
     </Stack>
   );
@@ -1326,6 +1379,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                     <Show keyed when={fxCue()}>
                       {(number) => {
                         const fx = () => stack().cues[number - 1]?.fx ?? [];
+                        const rows = createFxRows(fx);
                         void scripts.read();
                         /** The FX that the operator added last: the options scroll to it. */
                         let added = 0;
@@ -1340,13 +1394,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                               onPick={add} />
                             {/* The controls of a script need the list of the scripts: they all come with it, so none of them moves. */}
                             <Show when={scripts.all() !== undefined || !fx().some(({ kind }) => "Script" in kind)}>
-                              <Index each={fx()}>
-                                {(each, place) => (
-                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place + 1 === added} fx={each()}
-                                    change={(change, step) => changeFx({ SetFx: { look: stack().look, cue: number, at: place + 1, change } }, step)}
-                                    onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place + 1 } })} />
+                              <For each={rows()}>
+                                {(row, place) => (
+                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place() + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place() + 1 === added} fx={row.fx()}
+                                    change={(change, step) => changeFx({ SetFx: { look: stack().look, cue: number, at: place() + 1, change } }, step)}
+                                    layers={fx().length} moveTo={(to) => changeFx({ MoveFx: { look: stack().look, cue: number, at: place() + 1, to } })}
+                                    onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place() + 1 } })} />
                                 )}
-                              </Index>
+                              </For>
                             </Show>
                           </Stack>
                         );

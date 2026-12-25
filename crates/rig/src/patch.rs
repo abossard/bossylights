@@ -52,9 +52,10 @@
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
 use crate::channels::{self, Lowered};
+use crate::fields::{LayerField, Shows};
 use crate::stage::{self, Lamps};
 use crate::table::coarse;
-use crate::writer::{Part, Take, Writer};
+use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, has_own, lights_of, panel,
     strip, supports, unflat,
@@ -66,17 +67,17 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::mem::size_of;
+use core::mem::{size_of, size_of_val};
 use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
-    CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, FxKind,
-    FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light,
-    LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange, OutputKind, Pair,
-    PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project, Property, RawChange,
-    Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
+    CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, FxGives,
+    FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
+    Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange,
+    OutputKind, Pair, PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project,
+    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -183,51 +184,142 @@ pub struct Swing {
     pub degrees: u16,
 }
 
-/// The cells that a script draws for a group (SCRIPT-FX), and what they do to its lights.
+/// The cells that a script draws for a group (SCRIPT-FX).
 #[derive(Debug, PartialEq, Eq)]
-pub struct Paints {
+pub struct Cells {
     /// A fixture with n lights has n columns, and a column of the grid of the group is as wide as
     /// its widest fixture.
     pub columns: u16,
     pub rows: u16,
     /// A light of the group has a white of its own.
     pub white: bool,
-    pub paints: Box<[Paint]>,
+    /// The place in the [`LayerLights`] of each light of the group that is there, and its cell, from
+    /// 0, row by row.
+    pub lights: Box<[(usize, usize)]>,
 }
 
-/// A field that shows a part of the colour of a cell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Paint {
-    /// The light, an index, and the place of the field in its fields, as in [`Swing`].
+/// The lights of a cue that show layers (FX-LAYERS): lists with no list in them, because a cue can
+/// have thousands of lights.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LayerLights {
+    lights: Vec<LightLayers>,
+    /// The steps of each light in the order of the lights: those of its colour, then those of its
+    /// intensity.
+    steps: Vec<LayerStep>,
+    /// The fields of each light in the order of the lights.
+    fields: Vec<LayerField>,
+}
+
+/// A light in [`LayerLights`], with the number of its steps and fields.
+#[derive(Debug, PartialEq, Eq)]
+struct LightLayers {
+    light: u16,
+    colour: Option<Rgb>,
+    intensity: u16,
+    white: FxWhite,
+    colours: usize,
+    intensities: usize,
+    fields: usize,
+}
+
+/// A light that shows layers of a cue, the lowest one first. A layer that another one hides is not
+/// there.
+pub struct LayerLight<'a> {
+    /// The light, an index.
     pub light: u16,
-    pub field: usize,
-    /// The cell, from 0, row by row.
-    pub cell: usize,
-    take: Take,
-    /// The light has a white of its own.
-    white: bool,
+    /// What its cue shows below the layers: `None` for a cue with no colour for it.
+    pub colour: Option<Rgb>,
+    pub intensity: u16,
+    /// How the joined colour uses the white of the light.
+    pub white: FxWhite,
+    /// The layers of its colour, and those of its intensity.
+    pub colours: &'a [LayerStep],
+    pub intensities: &'a [LayerStep],
+    pub fields: &'a [LayerField],
 }
 
-impl Paint {
-    /// The words of black and of the colour `rgb` on the field. A light with a white of its own
-    /// shows `rgb` as `white` says, and each other light shows it whole.
-    pub fn ends(&self, rgb: [u8; 3], white: FxWhite) -> (u16, u16) {
-        let white = if self.white { white } else { FxWhite::Rgb };
-        let [red, green, blue, shared] = white.of(rgb);
-        let value = match self.take.of {
-            Part::Red => red,
-            Part::Green => green,
-            Part::Blue => blue,
-            Part::Shared => shared,
-            Part::Intensity | Part::Pan | Part::Tilt | Part::Zoom => 0,
-        };
-        let laid = |value: u8| self.take.laid(u16::from_be_bytes([value; 2]));
-        (laid(0), laid(value))
+/// A layer on a light: the FX of the cue, from 0, and the cell of its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayerStep {
+    pub fx: usize,
+    pub cell: usize,
+}
+
+impl LayerLights {
+    pub fn iter(&self) -> impl Iterator<Item = LayerLight<'_>> {
+        let (mut steps, mut fields) = (self.steps.as_slice(), self.fields.as_slice());
+        self.lights.iter().map(move |own| LayerLight {
+            light: own.light,
+            colour: own.colour,
+            intensity: own.intensity,
+            white: own.white,
+            colours: split(&mut steps, own.colours),
+            intensities: split(&mut steps, own.intensities),
+            fields: split(&mut fields, own.fields),
+        })
+    }
+
+    /// What it keeps in memory.
+    pub fn bytes(&self) -> usize {
+        size_of_val(self.lights.as_slice())
+            + size_of_val(self.steps.as_slice())
+            + size_of_val(self.fields.as_slice())
     }
 }
 
-/// The lights of one entry of a cue, counted from 1, and its values.
-type Layer = (Vec<Range<u32>>, CueValues);
+/// Takes the first `count` of `list` off it.
+fn split<'a, T>(list: &mut &'a [T], count: usize) -> &'a [T] {
+    let (first, rest) = list.split_at_checked(count).unwrap_or_default();
+    *list = rest;
+    first
+}
+
+/// The cells of a script, and each light of its group, an index, with its cell.
+type GroupCells = (Cells, Vec<(u16, usize)>);
+
+/// The layers of the light `light`, an index, while the patch goes from the lowest FX of a cue to the
+/// highest.
+struct Steps {
+    light: u16,
+    colours: Vec<LayerStep>,
+    intensities: Vec<LayerStep>,
+    white: Option<FxWhite>,
+}
+
+impl Steps {
+    fn of(light: u16) -> Self {
+        Self {
+            light,
+            colours: Vec::new(),
+            intensities: Vec::new(),
+            white: None,
+        }
+    }
+
+    fn has(&self, fx: usize) -> bool {
+        let last = [self.colours.last(), self.intensities.last()];
+        last.into_iter().flatten().any(|step| step.fx == fx)
+    }
+}
+
+/// The lights of one entry or one FX of a cue, counted from 1, and its values.
+struct Layer {
+    lights: Vec<Range<u32>>,
+    values: CueValues,
+    /// Its values have priority over those below it. Else it only gives those that are not there.
+    covers: bool,
+}
+
+impl Layer {
+    /// The values of a light with this layer over `below`.
+    fn over(&self, below: CueValues) -> CueValues {
+        if self.covers {
+            below.with_held(&self.values)
+        } else {
+            self.values.with_held(&below)
+        }
+    }
+}
 
 /// A value that the programmer set on a group with its group button (M6), as Record reads
 /// it: the group, the property of the value, and the lights where the value still holds.
@@ -1484,17 +1576,25 @@ impl Patch {
     /// Each entry of `cue` with its lights counted from 1, lowest priority first: the group
     /// entries in their order, the head entries (M6), then each FX on the lights of its group,
     /// in the order of its layers (FX-ITEM). A script gives values only to some of them
-    /// (Q18, [`Entry::takes_picture`]). Refused when one of them names no group.
+    /// (Q18, [`Self::takes_layer`]). Refused when one of them names no group.
     fn layers(&self, cue: &Cue) -> Result<Vec<Layer>, Refusal> {
         let mut layers = Vec::with_capacity(cue.groups().len() + cue.as_slice().len());
         for entry in cue.groups() {
             let heads = self.runs(Target::Group { group: entry.group })?;
-            layers.push((heads.iter().map(|run| ranged(*run)).collect(), entry.values));
+            layers.push(Layer {
+                lights: heads.iter().map(|run| ranged(*run)).collect(),
+                values: entry.values,
+                covers: true,
+            });
         }
         for entry in cue.as_slice() {
             let first = u32::from(entry.light);
             let lights = core::iter::once(first..first + u32::from(entry.count));
-            layers.push((lights.collect(), entry.values));
+            layers.push(Layer {
+                lights: lights.collect(),
+                values: entry.values,
+                covers: true,
+            });
         }
         for fx in cue.fx() {
             let heads = self.runs(Target::Group { group: fx.group })?;
@@ -1503,33 +1603,101 @@ impl Patch {
             };
             let lights = heads.iter().map(|run| ranged(*run));
             let lights = match fx.kind {
-                FxKind::Script(_) => (lights.flatten())
+                FxKind::Script(script) => (lights.flatten())
                     .filter(|light| {
-                        let light = u16::try_from(*light).unwrap_or_default();
-                        self.fixtures.iter().any(|e| e.takes_picture(light))
+                        self.takes_layer(&script, u16::try_from(*light).unwrap_or_default())
                     })
                     .map(|light| light..light + 1)
                     .collect(),
                 FxKind::Colour(_) | FxKind::Move(_) => lights.collect(),
             };
-            layers.push((lights, values));
+            layers.push(Layer {
+                lights,
+                values,
+                covers: fx.covers(),
+            });
         }
         Ok(layers)
     }
 
-    /// The lights, counted from 1, that get their values from the FX `at` of `cue`, a script: those
-    /// of its group that it gives values, without those of an FX above it.
-    fn painted(&self, cue: &Cue, at: usize) -> Result<BTreeSet<u32>, Refusal> {
-        let above = cue.fx().get(at..).unwrap_or_default();
-        // the layers are in the order of the FX, and a movement has none
-        let only = Cue::new(&[]).and_then(|cue| cue.with_fx(above));
-        let layers = only.map_or_else(|| Ok(Vec::new()), |cue| self.layers(&cue))?;
-        let mut lights = layers.into_iter().map(|(lights, _)| lights);
-        let mut painted: BTreeSet<u32> = lights.next().into_iter().flatten().flatten().collect();
-        for light in lights.flatten().flatten() {
-            painted.remove(&light);
+    /// Whether `script` changes the light `light`, counted from 1: its colours are for a
+    /// light that [`Entry::takes_picture`], and its brightness for each light with an intensity.
+    fn takes_layer(&self, script: &FxScript, light: u16) -> bool {
+        match script.gives {
+            FxGives::Brightness => light
+                .checked_sub(1)
+                .and_then(|index| LightNumber::new(index, self.lights))
+                .and_then(|light| self.fields(light))
+                .is_some_and(|fields| fields.shows(Property::Intensity)),
+            FxGives::Colour => self.fixtures.iter().any(|e| e.takes_picture(light)),
         }
-        Ok(painted)
+    }
+
+    /// The cells that each FX of `cue` with a script draws, each with its light, and the layers of each
+    /// light that shows one, in the order of the cells. A layer covers the ones below it as
+    /// [`CueFx::covers`] says, and a brightness as Normal covers the brightness below it.
+    fn layer_steps(&self, cue: &Cue) -> Result<(Vec<Option<GroupCells>>, Vec<Steps>), Refusal> {
+        let mut grids = Vec::with_capacity(cue.fx().len());
+        let mut lights: Vec<Steps> = Vec::new();
+        let mut places: BTreeMap<u16, usize> = BTreeMap::new();
+        for (number, fx) in cue.fx().iter().enumerate() {
+            let FxKind::Script(script) = fx.kind else {
+                grids.push(None);
+                if fx.covers() {
+                    let runs = self.runs(Target::Group { group: fx.group })?;
+                    for light in runs.into_iter().flat_map(ranged) {
+                        let index = u16::try_from(light - 1).map_err(|_| Refusal::NoSuchLight)?;
+                        if let Some(own) = places.get(&index).and_then(|at| lights.get_mut(*at)) {
+                            *own = Steps::of(index);
+                        }
+                    }
+                }
+                continue;
+            };
+            let group = self.group(fx.group.as_str())?;
+            let (columns, cells) = self.cells(group)?;
+            let mut white = false;
+            for &(light, cell) in &cells {
+                let index = LightNumber::new(light, self.lights).ok_or(Refusal::NoSuchLight)?;
+                let Some(fields) = self
+                    .fields(index)
+                    .filter(|_| self.takes_layer(&script, light + 1))
+                else {
+                    continue;
+                };
+                white |= fields.has_white();
+                let at = *places.entry(light).or_insert_with(|| {
+                    lights.push(Steps::of(light));
+                    lights.len() - 1
+                });
+                let Some(own) = lights.get_mut(at).filter(|own| !own.has(number)) else {
+                    continue;
+                };
+                let step = LayerStep { fx: number, cell };
+                if fx.covers() {
+                    *own = Steps::of(light);
+                    own.white = fields.has_white().then_some(script.white);
+                }
+                match script.gives {
+                    FxGives::Colour if fields.mixes_colour() => own.colours.push(step),
+                    FxGives::Colour => {}
+                    FxGives::Brightness => {
+                        if script.join.hides() {
+                            own.intensities.clear();
+                        }
+                        own.intensities.push(step);
+                    }
+                }
+            }
+            let grid = Cells {
+                columns: u16::try_from(columns).map_err(|_| Refusal::WorkLimit)?,
+                rows: group.rows,
+                white,
+                lights: Box::default(),
+            };
+            grids.push(Some((grid, cells)));
+        }
+        Ok((grids, lights))
     }
 
     /// The values that the entries of `cue` hold for each of its lights, by light counted from
@@ -1545,11 +1713,11 @@ impl Patch {
     /// FX on top.
     fn shown_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
         let mut values: BTreeMap<u16, CueValues> = BTreeMap::new();
-        for (lights, over) in self.layers(cue)? {
-            for light in lights.into_iter().flatten() {
+        for layer in self.layers(cue)? {
+            for light in layer.lights.iter().cloned().flatten() {
                 let light = u16::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
-                *below = below.with_held(&over);
+                *below = layer.over(*below);
             }
         }
         Ok(values)
@@ -1561,10 +1729,11 @@ impl Patch {
         let light = u32::from(light);
         self.layers(cue)
             .ok()?
-            .into_iter()
-            .filter(|(lights, _)| lights.iter().any(|range| range.contains(&light)))
-            .map(|(_, values)| values)
-            .reduce(|below, over| below.with_held(&over))
+            .iter()
+            .filter(|layer| layer.lights.iter().any(|range| range.contains(&light)))
+            .fold(None, |below, layer| {
+                Some(layer.over(below.unwrap_or_default()))
+            })
     }
 
     /// Check a cue's entries and give each light of the cue with its values on that light,
@@ -1589,16 +1758,15 @@ impl Patch {
 
     /// Check a cue's entries and bind each entry's values to its lights, in light order.
     pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
-        let mut painted = BTreeSet::new();
-        for (at, fx) in cue.fx().iter().enumerate() {
-            if matches!(fx.kind, FxKind::Script(_)) {
-                painted.extend(self.painted(cue, at)?);
-            }
-        }
+        let (_, steps) = self.layer_steps(cue)?;
+        let painted: BTreeSet<u16> = (steps.into_iter())
+            .filter(|own| !own.colours.is_empty())
+            .map(|own| own.light)
+            .collect();
         Ok(Words::new(self.cue_lights(cue)?.into_iter().map(
             |(run, values)| {
                 let words = |fields: &LightFields| {
-                    if painted.contains(&(u32::from(run.first().index()) + 1)) {
+                    if painted.contains(&run.first().index()) {
                         fields.words_below_paint(&values)
                     } else {
                         fields.words(&values).collect()
@@ -1717,51 +1885,69 @@ impl Patch {
         Ok((heads, swings.into()))
     }
 
-    /// Bind the lights of the group of the FX `at` of `cue`, a script (SCRIPT-FX), to the cells
-    /// that it draws. The FX above it and the channel values of the cue have priority.
-    pub fn bind_paint(&self, cue: &Cue, at: usize) -> Result<Paints, Refusal> {
-        let fx = cue.fx().get(at).ok_or(Refusal::NotACommand)?;
-        let group = self.group(fx.group.as_str())?;
-        let painted = self.painted(cue, at)?;
+    /// Bind the FX of `cue` to its lights as layers (FX-LAYERS): the cells of each FX with a script,
+    /// and the layers that each light shows. The channel values of the cue have priority over them.
+    pub fn bind_layers(&self, cue: &Cue) -> Result<(Vec<Option<Cells>>, LayerLights), Refusal> {
+        let (grids, steps) = self.layer_steps(cue)?;
+        if steps.is_empty() {
+            let cells = grids.into_iter().map(|grid| Some(grid?.0));
+            return Ok((cells.collect(), LayerLights::default()));
+        }
         let direct: BTreeSet<u32> = (self.bind_channels(cue)?.into_iter())
             .map(|(channel, _)| channel)
             .collect();
-        let (columns, cells) = self.cells(group)?;
-        let mut paints = Vec::new();
+        let held = |at: Field| match at {
+            Field::Byte(at) => direct.contains(&at),
+            Field::Word(Pair { coarse, fine }) => {
+                direct.contains(&coarse) || direct.contains(&fine)
+            }
+        };
+        let below: BTreeMap<u16, Light> = (self.cue_lights(cue)?.into_iter())
+            .map(|(run, values)| (run.first().index(), values))
+            .collect();
         let mut bound = BTreeSet::new();
-        for (number, cell) in cells {
-            let light = LightNumber::new(number, self.lights).ok_or(Refusal::NoSuchLight)?;
-            let fields = (self.fields(light))
-                .filter(|_| painted.contains(&(u32::from(number) + 1)))
-                .filter(|fields| fields.mixes_colour());
-            let Some(fields) = fields else {
+        let mut places = BTreeMap::new();
+        let mut all = LayerLights::default();
+        for own in steps {
+            let index = LightNumber::new(own.light, self.lights).ok_or(Refusal::NoSuchLight)?;
+            let Some(fields) = self.fields(index) else {
                 continue;
             };
-            for (field, at, take) in fields.travels() {
-                let held = match at {
-                    Field::Byte(at) => direct.contains(&at),
-                    Field::Word(Pair { coarse, fine }) => {
-                        direct.contains(&coarse) || direct.contains(&fine)
-                    }
-                };
-                let colour = take.of.property() == Property::Colour;
-                if colour && !held && bound.insert(coarse(at)) {
-                    paints.push(Paint {
-                        light: number,
-                        field,
-                        cell,
-                        take,
-                        white: fields.has_white(),
-                    });
-                }
+            if own.colours.is_empty() && own.intensities.is_empty() {
+                continue;
             }
+            let before = all.fields.len();
+            all.fields
+                .extend(fields.layered().filter_map(|(at, field)| {
+                    let steps = match field.shows {
+                        Shows::Colour(_) => &own.colours,
+                        Shows::Intensity(_) => &own.intensities,
+                    };
+                    (!steps.is_empty() && !held(at) && bound.insert(coarse(at))).then_some(field)
+                }));
+            let values = below.get(&own.light);
+            places.insert(own.light, all.lights.len());
+            all.lights.push(LightLayers {
+                light: own.light,
+                colour: values.and_then(|values| values.colour),
+                intensity: values.and_then(|values| values.intensity).unwrap_or(0),
+                white: own.white.unwrap_or_else(|| fields.white_of_a_cue()),
+                colours: own.colours.len(),
+                intensities: own.intensities.len(),
+                fields: all.fields.len() - before,
+            });
+            all.steps.extend(own.colours);
+            all.steps.extend(own.intensities);
         }
-        Ok(Paints {
-            columns: u16::try_from(columns).map_err(|_| Refusal::WorkLimit)?,
-            rows: group.rows,
-            white: paints.iter().any(|paint: &Paint| paint.white),
-            paints: paints.into(),
-        })
+        let grids = grids.into_iter().map(|grid| {
+            let (grid, cells) = grid?;
+            let there = |(light, cell)| Some((*places.get(&light)?, cell));
+            Some(Cells {
+                lights: cells.into_iter().filter_map(there).collect(),
+                ..grid
+            })
+        });
+        Ok((grids.collect(), all))
     }
 
     /// The columns of the picture that a script draws for `group`, and the cell of each light, an

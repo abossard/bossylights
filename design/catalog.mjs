@@ -141,6 +141,16 @@ export default {
       shapes: [{ language: "ts", files: ["ui/src/**"], any: [{ kind: "pair", regex: "^(Red|Green|Blue|White|Amber|Uv|Indigo|Lime|Cyan|Magenta|Yellow): *\\[ *[0-9.]+ *, *[0-9.]+ *, *[0-9.]+ *\\]$" }] }],
     },
     {
+      id: "layer-join",
+      question: "How do the layers of a cue join?",
+      owner: { "all layers of a light": "crates/looks/src/layers.rs#Layers", "one layer over the light below it": "crates/looks/src/layers.rs#Layer" },
+      instead: "Ask Layers: offsets for the output, preview for the desk. A window shows the picture that the engine joined.",
+      shapes: [
+        { language: "rust", files: ["crates/*/src/**"], any: [{ kind: "match_pattern", regex: "\\bFxJoin::(Mask|Add|Subtract)\\b" }] },
+        { language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: '\\bjoin [!=]== "(Normal|Mask|Add|Subtract)"$' }] },
+      ],
+    },
+    {
       id: "refusal-words",
       question: "Which words does the desk say for a refusal?",
       owner: { "a reason": "ui/src/refusals.ts#WORDS", "a reason in one place": "ui/src/refusals.ts#AT" },

@@ -605,9 +605,9 @@ fn a_source_that_does_not_sound_offers_nothing() {
             |offer| {
                 offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000, None);
                 for (slot, at) in offers {
+                    offer.picture(*slot, *at, 0x4000);
                     offer.play(*slot, *at, 0x5000, NO_FADE);
                     offer.shift(*slot, *at, (0, u16::MAX), 0.25);
-                    offer.add(*slot, *at, (0, u16::MAX), 0.25);
                 }
             },
         );
@@ -622,10 +622,9 @@ fn a_source_that_does_not_sound_offers_nothing() {
     }
 }
 
-/// A shift or an add by the play in slot `shifts` over the word of the play in slot `below`.
+/// A shift by the play in slot `shifts` over the word of the play in slot `below`.
 #[derive(Clone, Copy)]
 struct Shift {
-    with: fn(&mut Offers<'_>, usize, Field, (u16, u16), f64),
     at: Field,
     below: Option<(usize, u16)>,
     shifts: usize,
@@ -638,9 +637,8 @@ struct Shift {
 }
 
 /// FX-MOVE: a movement FX adds a part of the travel of its channel to the value below it.
-/// SCRIPT-FX: a script adds a part of a colour above black to the value of its own play.
 #[test]
-fn a_shift_and_an_add_move_the_value_below_them() {
+fn a_shift_moves_the_value_below_it() {
     /// The value at rest of both channels.
     const REST: u8 = 10;
     // the plays, in the order of their starts: the second one is at High, the others at Normal
@@ -652,7 +650,6 @@ fn a_shift_and_an_add_move_the_value_below_them() {
     let [first, high, latest] = [0, 1, 2];
     // 30 of 540 degrees on a pair: 3 640.83 of 65 535
     let word = Shift {
-        with: |offer, slot, at, ends, by| offer.shift(slot, at, ends, by),
         at: Field::Word(Pair {
             coarse: AT,
             fine: BESIDE,
@@ -677,15 +674,7 @@ fn a_shift_and_an_add_move_the_value_below_them() {
         below: Some((slot, 0x8000)),
         ..word
     };
-    // the byte 200 of a colour, over the black of its own play: a shift gives 201 of it
-    let paint = Shift {
-        with: |offer, slot, at, ends, by| offer.add(slot, at, ends, by),
-        below: Some((first, 0)),
-        travel: (0, 200 * 257),
-        by: 1.0,
-        ..byte
-    };
-    // (case, the shift or the add, the bytes out, the play that has the channel)
+    // (case, the shift, the bytes out, the play that has the channel)
     let cases = [
         ("a word", word, [142, 57], first),
         // 128 + 0.1 x 65 535 / 256 = 153.6
@@ -762,73 +751,6 @@ fn a_shift_and_an_add_move_the_value_below_them() {
             [24, 67],
             first,
         ),
-        ("a colour on a byte", paint, [200, REST], first),
-        (
-            "a colour on a word",
-            Shift {
-                at: word.at,
-                ..paint
-            },
-            [200, 200],
-            first,
-        ),
-        // 201 / 2 = 100.5
-        (
-            "half of a colour",
-            Shift {
-                travel: (0, 201 * 257),
-                by: 0.5,
-                ..paint
-            },
-            [101, REST],
-            first,
-        ),
-        (
-            "a colour over the value of its own play",
-            Shift {
-                below: Some((first, 0x3200)),
-                ..paint
-            },
-            [250, REST],
-            first,
-        ),
-        (
-            "a colour to the end of its channel",
-            Shift {
-                below: Some((first, 0x8000)),
-                ..paint
-            },
-            [255, REST],
-            first,
-        ),
-        (
-            "a colour on a channel that runs the other way",
-            Shift {
-                below: Some((first, u16::MAX)),
-                travel: (u16::MAX, 55 * 257),
-                ..paint
-            },
-            [55, REST],
-            first,
-        ),
-        (
-            "a colour has no fader: its intensity has it",
-            Shift {
-                level: 128,
-                ..paint
-            },
-            [200, REST],
-            first,
-        ),
-        (
-            "a later start holds the channel of a colour",
-            Shift {
-                below: Some((latest, 0x3200)),
-                ..paint
-            },
-            [50, REST],
-            latest,
-        ),
     ];
     let flags = Flags::FADE.with(Flags::PAIR);
     let patch = [AT, BESIDE].map(|at| patched(at, REST, 0, flags, Follows::NONE));
@@ -856,12 +778,252 @@ fn a_shift_and_an_add_move_the_value_below_them() {
             if let Some((slot, word)) = shift.below {
                 offer.play(slot, shift.at, word, NO_FADE);
             }
-            (shift.with)(offer, shift.shifts, shift.at, shift.travel, shift.by);
+            offer.shift(shift.shifts, shift.at, shift.travel, shift.by);
         });
         assert_eq!(
             (&all.values()[0].0[6..8], all.source(channel(AT))),
             (&out[..], SourceTag::of(source).unwrap()),
             "{case}"
         );
+    }
+}
+
+/// The word of a play on a channel, the pictures of its scripts there, and its fade.
+type Pictured = (usize, Option<u8>, &'static [i32], Fade);
+
+/// SCRIPT-FX: the picture of a script moves the word of its own play, before the Mixer compares this
+/// play with the others (FX-LAYERS). The bytes of the pictures and of the words are in full steps of
+/// 257, so a byte and a pair show the same.
+#[test]
+fn a_picture_moves_the_word_of_its_own_play() {
+    /// The value at rest of the channels.
+    const REST: u8 = 10;
+    /// The middle of the Fade in, from the value at rest.
+    const HALF: Fade = Fade {
+        fade_in: Progress {
+            elapsed: Duration::from_secs(1),
+            time: Duration::from_secs(2),
+        },
+        ..NO_FADE
+    };
+    // the plays, in the order of their starts: the second one is at High, the others at Normal
+    let priorities = [
+        PriorityLevel::Normal,
+        PriorityLevel::High,
+        PriorityLevel::Normal,
+    ];
+    let [first, high, latest] = [0, 1, 2];
+    let colour = Flags::FADE;
+    let intensity = Flags::FADE.with(Flags::HIGHEST).with(Flags::INTENSITY);
+    let full = u8::MAX;
+    let on = |slot, word, by| -> Pictured { (slot, Some(word), by, NO_FADE) };
+    /// The case, the channel, the fader of the first play, the plays, the byte out, and the play that
+    /// has it.
+    type Case = (&'static str, Flags, u8, Vec<Pictured>, u8, Option<usize>);
+    let cases: [Case; 20] = [
+        (
+            "over black",
+            colour,
+            full,
+            vec![on(first, 0, &[200])],
+            200,
+            Some(first),
+        ),
+        (
+            "over a value",
+            colour,
+            full,
+            vec![on(first, 50, &[200])],
+            250,
+            Some(first),
+        ),
+        (
+            "2 pictures of one play",
+            colour,
+            full,
+            vec![on(first, 0, &[120, 80])],
+            200,
+            Some(first),
+        ),
+        (
+            "to the end",
+            colour,
+            full,
+            vec![on(first, 128, &[200])],
+            255,
+            Some(first),
+        ),
+        (
+            "down",
+            colour,
+            full,
+            vec![on(first, 255, &[-200])],
+            55,
+            Some(first),
+        ),
+        (
+            "down to 0",
+            colour,
+            full,
+            vec![on(first, 50, &[-200])],
+            0,
+            Some(first),
+        ),
+        (
+            "in a Fade in: the picture already has its part",
+            colour,
+            full,
+            vec![(first, Some(110), &[40], HALF)],
+            100,
+            Some(first),
+        ),
+        (
+            "a colour has no fader: its intensity has it",
+            colour,
+            51,
+            vec![on(first, 0, &[200])],
+            200,
+            Some(first),
+        ),
+        (
+            "a later start covers it",
+            colour,
+            full,
+            vec![on(first, 0, &[200]), on(latest, 50, &[])],
+            50,
+            Some(latest),
+        ),
+        (
+            "a later start with a picture of its own",
+            colour,
+            full,
+            vec![on(first, 0, &[200]), on(latest, 50, &[30])],
+            80,
+            Some(latest),
+        ),
+        (
+            "a higher priority level covers it",
+            colour,
+            full,
+            vec![on(high, 50, &[]), on(first, 0, &[200])],
+            50,
+            Some(high),
+        ),
+        (
+            "a picture with no word of its play",
+            colour,
+            full,
+            vec![(first, None, &[200], NO_FADE)],
+            REST,
+            None,
+        ),
+        (
+            "only another play has a word",
+            colour,
+            full,
+            vec![(first, None, &[200], NO_FADE), on(latest, 50, &[])],
+            50,
+            Some(latest),
+        ),
+        (
+            "a brightness below another intensity",
+            intensity,
+            full,
+            vec![on(first, 0, &[51]), on(latest, 153, &[])],
+            153,
+            Some(latest),
+        ),
+        (
+            "a brightness above another intensity",
+            intensity,
+            full,
+            vec![on(first, 0, &[204]), on(latest, 153, &[])],
+            204,
+            Some(first),
+        ),
+        (
+            "a brightness above an earlier intensity",
+            intensity,
+            full,
+            vec![on(first, 153, &[]), on(latest, 0, &[204])],
+            204,
+            Some(latest),
+        ),
+        (
+            "a mask that brings its play below another intensity",
+            intensity,
+            full,
+            vec![on(first, 255, &[-204]), on(latest, 153, &[])],
+            153,
+            Some(latest),
+        ),
+        (
+            "a mask that keeps its play above another intensity",
+            intensity,
+            full,
+            vec![on(first, 255, &[-51]), on(latest, 153, &[])],
+            204,
+            Some(first),
+        ),
+        (
+            "a brightness with its fader",
+            intensity,
+            51,
+            vec![on(first, 50, &[100])],
+            30,
+            Some(first),
+        ),
+        (
+            "a mask with its fader",
+            intensity,
+            51,
+            vec![on(first, 250, &[-200])],
+            10,
+            Some(first),
+        ),
+    ];
+    let byte = Field::Byte(AT);
+    let pair = Field::Word(Pair {
+        coarse: AT,
+        fine: BESIDE,
+    });
+    for (case, flags, fader, plays, out, source) in cases {
+        let commands: Vec<_> = (0..)
+            .zip(priorities)
+            .map(|(slot, priority)| EngineCommand::Start {
+                play: play(slot),
+                look: 7,
+                priority,
+                when: When::Now,
+                at_once: false,
+                level: if slot == first { fader } else { full },
+            })
+            .collect();
+        let (state, (raw, holds), grabs) = after(&commands);
+        for (field, flags, beside) in [(byte, flags, REST), (pair, flags.with(Flags::PAIR), out)] {
+            // an intensity is dark at 0
+            let patch = [AT, BESIDE].map(|at| patched(at, REST, 0, flags, Follows::NONE));
+            let mut all = Box::new(Channels::NEW);
+            all.configure(&[], &patch);
+            let patch = (&patch[..], &[][..], &[][..]);
+            frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
+                for (slot, word, by, fade) in &plays {
+                    for by in *by {
+                        offer.picture(*slot, field, by * 257);
+                    }
+                    if let Some(word) = word {
+                        offer.play(*slot, field, u16::from(*word) * 257, *fade);
+                    }
+                }
+            });
+            assert_eq!(
+                (&all.values()[0].0[6..8], all.source(channel(AT))),
+                (
+                    &[out, beside][..],
+                    source.map_or(SourceTag::REST, |slot| SourceTag::of(slot).unwrap())
+                ),
+                "{case} on {field:?}"
+            );
+        }
     }
 }

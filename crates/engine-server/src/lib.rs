@@ -2811,29 +2811,19 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
     })
 }
 
-/// The answer to `FxPicture`: the picture that the script of `item` showed in the frame of
-/// `snapshot`, as an operator sees it on lights that have a white of their own.
+/// The answer to `FxPicture`: the joined picture of the cue of `item` in the frame of `snapshot`, on
+/// the cells of `item`, as an operator sees it on lights that have a white of their own.
 fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
-    let Some((shown, load)) = snapshot.fx_picture(item) else {
+    let shown = snapshot.fx_picture(item).zip(snapshot.fx_preview(item));
+    let Some(((shown, load), preview)) = shown else {
         return json(&Reply::FxPicture(None));
     };
     let drawing = &shown.drawing;
-    let mut cells = Vec::with_capacity(shown.cells.len() * 3);
-    let mut whites = Vec::new();
-    for rgb in &shown.cells {
-        if drawing.white {
-            let [red, green, blue, white] = drawing.script.white.of(*rgb);
-            cells.extend([red, green, blue].map(|part| part.saturating_add(white)));
-            whites.push(white);
-        } else {
-            cells.extend(rgb);
-        }
-    }
     json(&Reply::FxPicture(Some(wire::FxPicture {
         columns: drawing.columns,
         rows: drawing.rows,
-        cells: &cells,
-        white: &whites,
+        cells: preview.cells.as_flattened(),
+        white: &preview.white,
         missed: shown.missed,
         fault: shown.fault,
         load,

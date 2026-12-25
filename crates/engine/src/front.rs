@@ -1315,6 +1315,11 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
+            LookCommand::MoveFx { look, cue, at, to } => {
+                let looks = (self.looks).move_fx((look, cue), (at, to), &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                looks.into()
+            }
             LookCommand::SetNote { look, cue, note } => {
                 let looks = self.looks.note((look, cue), note)?;
                 self.patch.fits_looks(looks.rows())?;

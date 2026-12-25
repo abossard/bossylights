@@ -722,6 +722,9 @@ impl Project {
                     Command::RemoveFx { look, cue, at } => {
                         ProjectEffect::Look(LookCommand::RemoveFx { look, cue, at })
                     }
+                    Command::MoveFx { look, cue, at, to } => {
+                        ProjectEffect::Look(LookCommand::MoveFx { look, cue, at, to })
+                    }
                     Command::SetHold { look, cue, seconds } => {
                         ProjectEffect::Look(LookCommand::SetHold { look, cue, seconds })
                     }

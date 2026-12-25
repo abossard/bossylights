@@ -9,7 +9,9 @@ use engine_core::{
     TimeUnit,
 };
 use fx_move::{Move, Shape};
-use rig::{Axis, Paint, Paints, Patch, Swing, Targets};
+use rig::{Axis, Patch, Swing, Targets};
+
+use crate::layers::Layers;
 
 /// The beats of one cycle of a movement at the speed 100%.
 const CYCLE: f64 = 4.0;
@@ -32,10 +34,25 @@ pub struct FxDrawing {
     /// The size of the picture in cells.
     pub columns: u16,
     pub rows: u16,
-    /// A light of the group has a white of its own.
-    pub white: bool,
     /// Where what looks random in the picture starts: equal for the same FX of the same cue.
     pub seed: u32,
+    /// The layers of its cue, which its picture joins.
+    pub layers: Arc<Layers>,
+}
+
+impl FxDrawing {
+    /// Whether its script draws the same picture as `other`: the layers of the cue take the picture and
+    /// do not change it.
+    pub fn draws_as(&self, other: &Self) -> bool {
+        let Self {
+            script,
+            columns,
+            rows,
+            seed,
+            layers: _,
+        } = self;
+        (script, columns, rows, seed) == (&other.script, &other.columns, &other.rows, &other.seed)
+    }
 }
 
 /// An FX with a script that a press can start, and the picture that the script draws for it.
@@ -52,13 +69,13 @@ enum Bound {
     Still,
     /// The movement, the number of heads of the group, and each field that moves one.
     Heads(FxMove, u16, Box<[Swing]>),
-    /// The picture, and each field that shows a part of it.
-    Paints(Arc<FxDrawing>, Box<[Paint]>),
+    /// The picture, which joins the layers of its cue.
+    Script(Arc<FxDrawing>),
 }
 
 impl Bound {
-    /// What the FX `at` of `cue` changes, which is `item` of the plan.
-    fn of(cue: &Cue, item: FxItem, fx: &CueFx, patch: &Patch) -> Result<Self, Refusal> {
+    /// What `fx` changes, which is `item` of the plan in a cue with `layers`.
+    fn of(layers: &Arc<Layers>, item: FxItem, fx: &CueFx, patch: &Patch) -> Result<Self, Refusal> {
         Ok(match &fx.kind {
             FxKind::Colour(_) => Self::Still,
             FxKind::Move(path) => {
@@ -69,20 +86,14 @@ impl Bound {
                 if script.colours().iter().any(|each| each.rgb().is_none()) {
                     return Err(Refusal::OutsideTravel);
                 }
-                let Paints {
-                    columns,
-                    rows,
-                    white,
-                    paints,
-                } = patch.bind_paint(cue, item.at)?;
-                let drawing = FxDrawing {
+                let (columns, rows) = layers.size(item.at).ok_or(Refusal::NotACommand)?;
+                Self::Script(Arc::new(FxDrawing {
                     script: *script,
                     columns,
                     rows,
-                    white,
                     seed: u32::try_from(item.cue * Cue::FX + item.at).unwrap_or_default(),
-                };
-                Self::Paints(Arc::new(drawing), paints)
+                    layers: Arc::clone(layers),
+                }))
             }
         })
     }
@@ -96,6 +107,7 @@ impl LeafFx {
         speed: Speed,
         patch: &Patch,
     ) -> Result<Box<[Self]>, Refusal> {
+        let layers = Arc::new(Layers::bind(cue, patch)?);
         let bound = cue.fx().iter().enumerate().map(|(number, fx)| {
             let item = FxItem {
                 look,
@@ -106,23 +118,30 @@ impl LeafFx {
                 item,
                 fx: *fx,
                 speed,
-                bound: Bound::of(cue, item, fx, patch)?,
+                bound: Bound::of(&layers, item, fx, patch)?,
             })
         });
         bound.collect()
     }
 
-    /// Whether it still does the same to the same lights on `patch`. It is an FX of `cue`.
-    pub(crate) fn matches(&self, cue: &Cue, patch: &Patch) -> bool {
-        Bound::of(cue, self.item, &self.fx, patch).is_ok_and(|bound| bound == self.bound)
+    /// Whether `all`, the FX of `cue`, still do the same to the same lights on `patch`.
+    pub(crate) fn match_all(all: &[Self], cue: &Cue, patch: &Patch) -> bool {
+        all.first().is_none_or(|first| {
+            let FxItem { look, cue: at, .. } = first.item;
+            Self::bind(cue, (look, at), first.speed, patch).is_ok_and(|fx| *fx == *all)
+        })
     }
 
-    /// What it keeps in memory.
+    /// What it keeps in memory. The first FX with a script counts the layers of the cue.
     pub(crate) fn bytes(&self) -> usize {
         let bound = match &self.bound {
             Bound::Still => 0,
             Bound::Heads(_, _, swings) => size_of_val(swings.as_ref()),
-            Bound::Paints(_, paints) => size_of::<FxDrawing>() + size_of_val(paints.as_ref()),
+            Bound::Script(drawing) => {
+                let layers = &drawing.layers;
+                let counts = layers.first_script() == Some(self.item.at);
+                size_of::<FxDrawing>() + if counts { layers.bytes() } else { 0 }
+            }
         };
         size_of::<Self>() + bound
     }
@@ -130,7 +149,7 @@ impl LeafFx {
     /// The picture that a script draws for it. `None` for an FX with no script.
     pub fn drawing(&self) -> Option<&Arc<FxDrawing>> {
         match &self.bound {
-            Bound::Paints(drawing, _) => Some(drawing),
+            Bound::Script(drawing) => Some(drawing),
             Bound::Still | Bound::Heads(..) => None,
         }
     }
@@ -150,24 +169,20 @@ impl LeafFx {
         f64::from(self.fx.speed.get()) / 100.0 * stack
     }
 
-    /// Adds what it does, as it is `now`, to the values in `offers`, for the play with the entry
-    /// `entry`: a movement to the values below it (M11), and a script the colours of `cells`, its
-    /// picture row by row, to the values of its own play. A colour adds nothing, and so does a script
-    /// with no picture yet. `level` is the level of the item ([`Offers::item`]). It does not act on a
-    /// script, because the intensity of the light has it ([`Offers::add`]). `stays` is the part that
-    /// the Fade out of the play leaves, and the same part below 0 takes a script off again. Allocates
+    /// Adds its movement, as it is `now`, to the values below it in `offers`, for the play with the
+    /// entry `entry` (M11). Another FX adds nothing. `level` is the level of the item
+    /// ([`Offers::item`]), and `stays` the part that the Fade out of the play leaves. Allocates
     /// nothing.
     pub fn offer(
         &self,
         now: FxNow,
         targets: Targets<'_>,
-        cells: &[[u8; 3]],
         (offers, entry): (&mut Offers<'_>, usize),
         (level, stays): (u8, f64),
     ) {
         let part = now.part * stays;
         match &self.bound {
-            Bound::Still => {}
+            Bound::Still | Bound::Script(_) => {}
             Bound::Heads(path, count, swings) => {
                 let level = f64::from(level) / f64::from(u8::MAX);
                 let size = f64::from(self.fx.size.get()) / 100.0 * part * level;
@@ -190,22 +205,14 @@ impl LeafFx {
                     }
                 }
             }
-            Bound::Paints(drawing, paints) => {
-                for paint in paints {
-                    let field = targets.of(paint.light).0.get(paint.field);
-                    if let (Some(field), Some(rgb)) = (field, cells.get(paint.cell)) {
-                        let ends = paint.ends(*rgb, drawing.script.white);
-                        offers.add(entry, *field, ends, part);
-                    }
-                }
-            }
         }
     }
 }
 
 /// The place in `next` of the FX at the place `at` of `now`, the FX of a cue before and after a
-/// change. The FX before the first change and after the last one stay in their order, and an FX
-/// that only got other settings keeps its place. `None` for an FX that is gone. Allocates nothing.
+/// change. The FX before the first change and after the last one stay in their order. Between them an
+/// FX that moved is at the place of its equal, and an FX that only got other settings keeps its
+/// place. `None` for an FX that is gone. Allocates nothing.
 pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<usize> {
     let same = |(now, next): &(&LeafFx, &LeafFx)| now.fx == next.fx;
     let start = now.iter().zip(next).take_while(same).count();
@@ -219,7 +226,14 @@ pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<
     } else if at + end >= now.len() {
         (next.len() + at).checked_sub(now.len())
     } else {
-        (now.len() == next.len()).then_some(at)
+        let fx = &now.get(at)?.fx;
+        let changed = |all: &'_ [LeafFx]| start..all.len() - end;
+        let equal = |all: &'_ [LeafFx], place: &usize| all.get(*place).is_some_and(|e| e.fx == *fx);
+        // the first one of 2 equal FX stays the first one
+        let before = (start..at).filter(|place| equal(now, place)).count();
+        let mut places = changed(next).filter(|place| equal(next, place));
+        let moved = places.nth(before);
+        moved.or_else(|| (now.len() == next.len()).then_some(at))
     }
 }
 

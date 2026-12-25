@@ -1,13 +1,13 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, Button, ChannelNumbers, ChaseOrder, Color, Counters,
-    Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo, Grid,
-    GridCell, HeldPress, Home, Layout, LayoutViews, Light, Limits, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction, Member, MixRules, OpenFailure,
-    OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, Playback, Position,
-    Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, Repeat, Rgb,
-    Run, RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout, Swatches, Target,
-    Unopened, Use, Value, View, WaveTarget, Wheel, When,
+    Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, FxJoin, Gobo,
+    Grid, GridCell, HeldPress, Home, Layout, LayoutViews, Light, Limits, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction, Member, MixRules,
+    OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play,
+    Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
+    ReadyLed, Repeat, Rgb, Run, RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout,
+    Swatches, Target, Unopened, Use, Value, View, WaveTarget, Wheel, When,
 };
 use engine_core::{BeatOffset, FxSpeed, Percent, Period, Real, ReportPeriod};
 use engine_core::{
@@ -23,8 +23,9 @@ use wire::*;
 /// The UI's types for the engine API, generated from these types and the core's.
 const TYPESCRIPT: &str = "../../ui/src/engine-api.ts";
 
-/// The limits of the engine, and the layouts of the desk in the order of their buttons: the window
-/// reads them, so that each of them has one place. A pair is the least and the most.
+/// The limits of the engine, the layouts of the desk in the order of their buttons, and whether each
+/// join of a script hides the layers below it: the window reads them, so that each of them has one
+/// place. A pair is the least and the most.
 fn limits() -> String {
     let limits = [
         ("beat_offset", json!([BeatOffset::LEAST, BeatOffset::MOST])),
@@ -51,11 +52,14 @@ fn limits() -> String {
         ),
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
     ];
+    let joins = [FxJoin::Normal, FxJoin::Mask, FxJoin::Add, FxJoin::Subtract];
+    let hides = joins.map(|join| format!("  {join:?}: {},\n", join.hides()));
     let lines = limits.map(|(name, limit)| format!("  {name}: {limit},\n"));
     format!(
-        "\nexport const LIMITS = {{\n{}}} as const;\n\nexport const LAYOUTS = {} as const;\n",
+        "\nexport const LIMITS = {{\n{}}} as const;\n\nexport const LAYOUTS = {} as const;\n\nexport const JOIN_HIDES = {{\n{}}} as const;\n",
         lines.concat(),
         json!(StoredLayout::BUILT_IN),
+        hides.concat(),
     )
 }
 

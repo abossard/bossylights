@@ -13,36 +13,39 @@ use engine_core::record::{
 };
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow, FxPlaces,
-    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
-    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay,
-    TempoSource, Text, TimeUnit,
+    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS,
+    Offers, Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag,
+    StopWay, TempoSource, Text, TimeUnit,
 };
-use looks::{CueMove, LeafFx, Pressed, Sounding};
+use looks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
 use measure::Times;
 use rig::{FieldPlan, Targets, Words};
-use std::slice::IterMut;
 use std::time::Instant;
+use std::{io, thread};
 
-/// Every channel at rest, on the heap. Its own frame: the 804 KiB a debug build passes
-/// through the stack is gone again before the engine starts its threads.
-#[inline(never)]
-fn channels() -> Box<Channels> {
-    Box::new(Channels::NEW)
+/// Every channel at rest, on the heap. A debug build passes the 1252 KiB through the stack, which is
+/// more than the thread that starts the engine has left, so a thread with its own stack makes them.
+fn channels() -> io::Result<Box<Channels>> {
+    let made = thread::Builder::new()
+        .stack_size(4 * size_of::<Channels>())
+        .spawn(|| Box::new(Channels::NEW))?;
+    (made.join()).map_err(|_| io::Error::other("the channels were not made"))
 }
 
-/// No grab started with a Fade, on the heap, in its own frame as [`channels`].
+/// No grab started with a Fade, on the heap. Its own frame: what a debug build passes through the stack
+/// is gone again before the engine starts its threads.
 #[inline(never)]
 fn starts() -> Box<GrabStarts> {
     Box::new(GrabStarts::NONE)
 }
 
-/// No field let go with a Fade, on the heap, in its own frame as [`channels`].
+/// No field let go with a Fade, on the heap, in its own frame as [`starts`].
 #[inline(never)]
 fn leaves() -> Box<Leaves> {
     Box::new(Leaves::NONE)
 }
 
-/// A reader of the records that knows nothing, on the heap, in its own frame as [`channels`].
+/// A reader of the records that knows nothing, on the heap, in its own frame as [`starts`].
 #[inline(never)]
 fn told() -> Box<Told> {
     Box::new(Told::NOTHING)
@@ -211,15 +214,13 @@ fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
 }
 
 /// Runs each FX of `sounding`, what the play with the entry `slot` shows with its `own` level and cues, one
-/// frame in `places`, and gives it to the next one of `running`. A script asks its thread for the
-/// frame `desk`, and adds its picture to `offers` at once, because a play above fades from the value
-/// with the picture.
+/// frame in `places`, and gives it a free place in `running`. A script asks its thread for the
+/// frame `desk`.
 fn run_fx<'a>(
-    offers: &mut Offers<'_>,
-    (targets, desk): (Targets<'_>, FxFrame),
+    desk: FxFrame,
     (slot, sounding, own): (usize, &Sounding<'a>, &Own<'a>),
     (places, lanes): (&mut FxPlaces, &mut FxLanes),
-    running: &mut IterMut<'_, Option<Running<'a>>>,
+    running: &mut [Option<Running<'a>>],
 ) {
     let entry = (sounding.part).map_or(slot, SongPart::entry);
     let frame = frame_of(desk, sounding);
@@ -230,13 +231,6 @@ fn run_fx<'a>(
         (sounding.since, sounding.moving, sounding.at_once),
         (&own.steps, own.pressed),
         |fx, now| {
-            let shown = Running {
-                fx,
-                now,
-                entry,
-                level: own.level,
-                stays,
-            };
             if let Some(drawing) = fx.drawing() {
                 let count = now.count;
                 lanes.run(
@@ -245,57 +239,99 @@ fn run_fx<'a>(
                     drawing,
                     FxFrame { count, ..frame },
                 );
-                shown.add(offers, targets, lanes);
             }
-            if let Some(place) = running.next() {
-                *place = Some(shown);
+            if let Some(place) = running.iter_mut().find(|place| place.is_none()) {
+                *place = Some(Running {
+                    fx,
+                    now,
+                    entry,
+                    level: own.level,
+                    stays,
+                    took: Duration::ZERO,
+                });
             }
         },
     );
 }
 
 /// An FX in a frame: the entry of its play, the level of its item, and the part of it that the Fade
-/// out of the play leaves.
+/// out of the play leaves, and the time that its picture took in the frame.
 struct Running<'a> {
     fx: &'a LeafFx,
     now: FxNow,
     entry: usize,
     level: u8,
     stays: f64,
+    took: Duration,
 }
 
 /// The number of a run of an FX, and the file of its script: the load of an FX is that of one of
 /// these.
 type FxRun = (u64, Option<Text>);
 
-impl Running<'_> {
+impl<'a> Running<'a> {
+    /// The layers of its cue, which the picture of its script joins.
+    fn layers(&self) -> Option<&'a Arc<Layers>> {
+        Some(&self.fx.drawing()?.layers)
+    }
+
     fn run(&self) -> FxRun {
         let file = self.fx.drawing().map(|drawing| drawing.script.file);
         (self.now.run, file)
     }
+}
 
-    /// Adds what it does to `offers`, with the picture of its script from `lanes`.
-    fn add(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes) {
-        self.offer(offers, targets, lanes, self.stays);
-    }
-
-    /// Takes the picture of its script off `offers` again. A movement stays.
-    fn take_off(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes) {
-        if self.fx.drawing().is_some() {
-            self.offer(offers, targets, lanes, -self.stays);
+/// The layers that the FX in `running` of the play with the entry `entry` have, each one time.
+fn layers_of<'a>(
+    running: &[Option<Running<'a>>],
+    entry: usize,
+) -> [Option<&'a Arc<Layers>>; Cue::FX] {
+    let mut all: [Option<&Arc<Layers>>; Cue::FX] = [None; Cue::FX];
+    let own = running.iter().flatten().filter(|fx| fx.entry == entry);
+    for layers in own.filter_map(Running::layers) {
+        let mut places = all.iter_mut();
+        let place = places.find(|held| held.is_none_or(|held| Arc::ptr_eq(held, layers)));
+        if let Some(place) = place {
+            *place = Some(layers);
         }
     }
+    all
+}
 
-    fn offer(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &FxLanes, part: f64) {
-        let picture = lanes.shown(self.now.place);
-        let cells = picture.map_or(&[][..], |picture| &picture.cells);
-        (self.fx).offer(
-            self.now,
-            targets,
-            cells,
-            (offers, self.entry),
-            (self.level, part),
-        );
+/// Joins the layers of the cues that the play with the entry `entry` shows, with the pictures of the
+/// scripts of `running` from `lanes`: `emit` takes what they add to each field. The scripts of a cue
+/// have equal parts of the time that `now` gives for the join.
+fn join_layers(
+    running: &mut [Option<Running<'_>>],
+    entry: usize,
+    (targets, lanes): (Targets<'_>, &FxLanes),
+    now: impl Fn() -> Duration,
+    mut emit: impl FnMut(Field, InFade<i32>),
+) {
+    for layers in layers_of(running, entry).into_iter().flatten() {
+        let began = now();
+        let mut pictures: Pictures<'_> = Default::default();
+        let joins = |fx: &Running<'_>| {
+            fx.entry == entry && fx.layers().is_some_and(|of| Arc::ptr_eq(of, layers))
+        };
+        let mut count = 0;
+        for fx in running.iter().flatten().filter(|fx| joins(fx)) {
+            if let Some(part) = pictures.get_mut(fx.fx.item.at) {
+                let picture = lanes.shown(fx.now.place);
+                let cells = picture.map_or(&[][..], |picture| &picture.cells);
+                let part_of = InFade {
+                    now: fx.now.part * fx.stays,
+                    to: fx.now.to,
+                };
+                *part = (cells, part_of);
+            }
+            count += 1;
+        }
+        layers.offsets(&pictures, targets, &mut emit);
+        let took = now().saturating_sub(began).checked_div(count);
+        for fx in running.iter_mut().flatten().filter(|fx| joins(fx)) {
+            fx.took += took.unwrap_or_default();
+        }
     }
 }
 
@@ -838,7 +874,7 @@ fn ring(n: u64) -> usize {
 impl Ticker {
     pub(crate) fn new(start: TickerStart) -> io::Result<Self> {
         // Before the frame of `with`, which is large too: a thread has 2 MiB for all of them.
-        let channels = channels();
+        let channels = channels()?;
         Self::with(start, channels)
     }
 
@@ -1896,11 +1932,11 @@ impl Ticker {
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
     /// playing play samples now, a kept one at its frozen moment. The programmer offers the
     /// intensity of each light that no dimmer carries first, so it dims the colour of a play as a
-    /// dimmer does. Each script adds its picture to the values of its own play. After the plays,
-    /// each movement FX moves the values that they gave (M11), and this intensity scales the
-    /// colour; the grabs offer their other values after that. The values after the offers of the
-    /// plays, with no picture of a script, stay for the next Go or Back (A 55), and the values
-    /// after all offers for the next grab with a Fade (A 64).
+    /// dimmer does. Each script adds its picture to the words of its own play, and the Mixer compares
+    /// the plays with their pictures. After the plays, each movement FX moves the values that they
+    /// gave (M11), and this intensity scales the colour; the grabs offer their other values after
+    /// that. The values after the offers of the plays, with no picture of a script, stay for the next
+    /// Go or Back (A 55), and the values after all offers for the next grab with a Fade (A 64).
     ///
     /// While the Playhead of the open song runs, it gives the time that the Playhead took in
     /// the frame: the sample of the show of the open song at it (SONG-PLAYHEAD-LOAD, A 173).
@@ -1994,8 +2030,7 @@ impl Ticker {
             };
             // the FX of this frame, in the order of the plays
             let mut running: [Option<Running<'_>>; Cue::FX] = [const { None }; Cue::FX];
-            let mut free = running.iter_mut();
-            for &intensities in passes {
+            for (pass, &intensities) in passes.iter().enumerate() {
                 for play in state.sounding_plays() {
                     let slot = play.play.slot();
                     let mut start = clock.now();
@@ -2024,6 +2059,22 @@ impl Ticker {
                                 fade_out,
                                 ..
                             } = sounding;
+                            // a picture comes before the words of its play
+                            if pass == 0 {
+                                let fx = (&mut *places, &mut *lanes);
+                                run_fx(desk, (slot, &sounding, &own), fx, &mut running);
+                            }
+                            join_layers(
+                                &mut running,
+                                entry,
+                                (targets, lanes),
+                                || clock.now(),
+                                |field, by| {
+                                    if intensities.is_none_or(|only| only == field.is_intensity()) {
+                                        offers.picture(entry, field, by);
+                                    }
+                                },
+                            );
                             sounding.plan.offer(
                                 (moment.at, version.usage),
                                 (since, at_once),
@@ -2045,13 +2096,6 @@ impl Ticker {
                                         offers.channel(entry, at, value, fade, own.level);
                                     },
                                 );
-                                run_fx(
-                                    offers,
-                                    (targets, desk),
-                                    (slot, &sounding, &own),
-                                    (&mut *places, &mut *lanes),
-                                    &mut free,
-                                );
                             }
                         }
                         sounded.took(slot, clock.now().saturating_sub(start));
@@ -2064,11 +2108,9 @@ impl Ticker {
             places.end_frame();
             // the values of the plays before the intensity scales the colour (A 55): the
             // rows of the universes, then the rows of the intensities. A script runs on while its
-            // cue fades out after a Go, so its picture is not in them.
-            for fx in running.iter().flatten() {
-                fx.take_off(offers, targets, lanes);
-            }
-            let after = offers.values();
+            // cue fades out after a Go, so its picture is not in them: the light goes from the word
+            // below it, and the picture adds its own part.
+            let after = offers.values_below_pictures();
             for (row, value) in played.iter_mut().zip(after).take(count) {
                 *row = *value;
             }
@@ -2078,10 +2120,15 @@ impl Ticker {
             }
             let mut start = clock.now();
             for fx in running.iter().flatten() {
-                fx.add(offers, targets, lanes);
+                (fx.fx).offer(
+                    fx.now,
+                    targets,
+                    (&mut *offers, fx.entry),
+                    (fx.level, fx.stays),
+                );
                 let done = clock.now();
                 if let Some(ran) = sounded.fx.get_mut(fx.now.place) {
-                    *ran = Some((fx.run(), done.saturating_sub(start)));
+                    *ran = Some((fx.run(), fx.took + done.saturating_sub(start)));
                 }
                 start = done;
             }

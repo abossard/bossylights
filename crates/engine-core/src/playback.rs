@@ -186,6 +186,12 @@ pub enum LookCommand {
         cue: u16,
         at: u16,
     },
+    MoveFx {
+        look: u16,
+        cue: u16,
+        at: u16,
+        to: u16,
+    },
     SetFadeOut {
         look: u16,
         seconds: crate::Real,

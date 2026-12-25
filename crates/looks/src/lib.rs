@@ -17,6 +17,7 @@ extern crate alloc;
 mod compile;
 mod fx;
 mod holds;
+mod layers;
 mod line;
 mod over;
 mod pages;
@@ -48,6 +49,7 @@ use rig::Patch;
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 pub use fx::{FxDrawing, FxStart, LeafFx};
+pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
@@ -1240,6 +1242,29 @@ impl Looks {
             each.with_fx(&list).ok_or(Refusal::Stale)
         };
         self.change_cue((look, cue), change, patch)
+    }
+
+    /// The looks with the FX `at` of the cue `cue` of the cue stack `look` at the place `to`: the
+    /// order of the FX of a cue is the order of its layers, the lowest one first (FX-LAYERS). `Stale`
+    /// when the cue has no such FX or no such place.
+    pub fn move_fx(
+        &self,
+        cue: (u16, u16),
+        (at, to): (u16, u16),
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let change = |each: Cue| {
+            let mut list = each.fx().to_vec();
+            let place = |number: u16| {
+                let at = usize::from(number).checked_sub(1);
+                at.filter(|at| *at < list.len()).ok_or(Refusal::Stale)
+            };
+            let (at, to) = (place(at)?, place(to)?);
+            let fx = list.remove(at);
+            list.insert(to, fx);
+            each.with_fx(&list).ok_or(Refusal::Stale)
+        };
+        self.change_cue(cue, change, patch)
     }
 
     /// The looks with the cue `cue` of the cue stack `look` changed by `change`.

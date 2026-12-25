@@ -44,5 +44,5 @@ export { Preview, type PreviewProps } from "./Preview.tsx";
 export { SelectionButton } from "./SelectionButton.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
 export { XY, type XYKind } from "./XY.tsx";
-export { keepInStrip } from "./strip.ts";
+export { keepInStrip, keepPlace } from "./strip.ts";
 export { COLOURS, offWith, ownLook, saidOnce, type Colour, type Off, type OwnColour, type Pressable, type Signal, type Standing } from "./common.ts";
