@@ -1,6 +1,6 @@
 //! From the unit tests of the front: an output that restarts on a longer run, through the
-//! engine and real stream packets. Expected values from output-cutover.md (T4, T9) and
-//! docs/engine.md ("No invalid patch": `StreamsFixture`).
+//! engine and real stream packets. Expected values from output-cutover.md (T4, T9);
+//! `StreamsFixture` is no invalid patch.
 
 #![deny(warnings)]
 

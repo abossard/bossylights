@@ -8,7 +8,7 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
-# docs/coding.md: rule 3 (state machines) and rule 6 (errors). Every package uses these.
+# A state is closed and a match names each stage (design/RULES.md, rule 2), and errors are values. Every package uses these.
 # The core crates add unwrap_used, expect_used, panic and indexing_slicing in their lib.rs.
 [workspace.lints.rust]
 unsafe_code = "deny" # each crate root forbids it; only rt-thread, the test window of the shell (debug builds) and the allocation guard test may expect it

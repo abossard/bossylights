@@ -1,6 +1,5 @@
 //! From the unit tests of the front: what the front books for each play, through the
-//! engine. Expected values from docs/engine.md ("Released", `StopLook`, `SetOtherEnd`,
-//! `use.repeat`) and #416.
+//! engine: a release, `StopLook`, `SetOtherEnd`, `use.repeat` and #416.
 
 #![deny(warnings)]
 
@@ -103,7 +102,7 @@ enum Gesture {
     ReleaseKept,
 }
 
-/// docs/engine.md, "Released": a release needs only a place in the queue, also while
+/// A release needs only a place in the queue, also while
 /// no box on its way back is freed.
 #[test]
 fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
@@ -360,7 +359,7 @@ fn room_of_one_wave() -> u16 {
     most
 }
 
-/// A saved Wave plays alone at the room of the cue stacks (`WorkLimit`, docs/engine.md);
+/// A saved Wave plays alone at the room of the cue stacks (`WorkLimit`);
 /// a stop under `Stay` samples it at the stop. The reserve of the programmer, a palette
 /// store and Record comes out of the work limit (WORK-RESERVE), so a Wave over the full
 /// panel does not start.

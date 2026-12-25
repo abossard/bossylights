@@ -1345,7 +1345,6 @@ impl Version {
 }
 
 /// What the front reserves for a play: its own fact, never the tick's play state.
-/// Table in `docs/engine.md` ("What the front reserves for a play").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hold {
     Playing,
@@ -1579,7 +1578,7 @@ impl Live {
 
 impl Drop for Sender {
     /// The grab boxes on their way to the tick go to the engine, which frees them after
-    /// its tick thread ended (`docs/engine.md`, "The tick never frees a box").
+    /// its tick thread ended: the tick never frees a box.
     fn drop(&mut self) {
         // one place and one drop: it always fits
         let _ = self.in_flight.push(self.grabs.in_flight());

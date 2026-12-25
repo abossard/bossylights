@@ -1,0 +1,263 @@
+// The tools on a small project that is not this one: a heater with a door, and a panel in the browser.
+import assert from "node:assert/strict";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { compare, untrue } from "./check.mjs";
+
+const HERE = import.meta.dirname;
+const CATALOG = `export default {
+  roots: ["src", "web/src"],
+  product: ["src/*.rs", "web/src/*.ts"],
+  decisions: [{
+    id: "heats",
+    question: "Does the heater heat?",
+    owner: "src/heater.rs#heats",
+    instead: "Ask the heater: heats.",
+    shapes: [{ language: "rust", any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*Stage::" }] }],
+  }],
+  facts: {
+    out: "out/facts",
+    rust: ["src"],
+    since: "2020-01-01",
+    decides: "src/heater.rs",
+    asks: ["src/door.rs"],
+    state: "Stage",
+    window: {
+      folder: "web",
+      source: "web/src/",
+      contract: { file: "web/src/api.ts", requests: ["Command", "Request"], reply: "Reply", whole: "Picture" },
+      port: { file: "web/src/port.ts", type: "Port", whole: "picture", reads: ["picture", "ready"], carries: ["command"] },
+    },
+    slices: { heat: /heat|stage|hot/gi, door: /door|open/gi },
+  },
+};
+`;
+const OWNER = `#[derive(Clone, Copy, PartialEq)]
+pub enum Stage {
+    Cold,
+    Warm,
+    Hot,
+}
+
+impl Stage {
+    pub fn heats(self) -> bool {
+        match self {
+            Stage::Cold => false,
+            Stage::Warm | Stage::Hot => true,
+        }
+    }
+}
+`;
+const SECOND = `use crate::heater::Stage;
+
+pub fn locked(stage: Stage) -> bool {
+    matches!(stage, Stage::Warm | Stage::Hot)
+}
+`;
+const FILES = {
+  "Cargo.toml": `[package]\nname = "heater"\nversion = "0.1.0"\nedition = "2021"\n`,
+  "src/lib.rs": "pub mod door;\npub mod heater;\n",
+  "src/heater.rs": OWNER,
+  "src/door.rs": SECOND,
+  "package.json": `{ "name": "heater" }\n`,
+  "web/tsconfig.json": `{ "compilerOptions": { "strict": true, "noEmit": true, "module": "esnext", "moduleResolution": "bundler", "types": [] }, "include": ["src"] }\n`,
+  "web/src/api.ts": `export type Command = { Heat: { degrees: number } } | "Cool";\nexport type Request = "Query" | { Send: { command: Command } };\nexport type Picture = { hot: boolean };\nexport type Reply = { Picture: Picture } | "Done";\n`,
+  "web/src/port.ts": `import type { Command, Picture } from "./api";\nexport interface Port { picture(): Picture; ready(): boolean; command(command: Command): void }\n`,
+  "web/src/panel.ts": `import type { Port } from "./port";\nexport const press = (port: Port) => { if (port.picture().hot) port.command("Cool"); else port.command({ Heat: { degrees: 20 } }); };\n`,
+  "design/catalog.mjs": CATALOG,
+};
+
+const folders = [];
+/** A checkout with the heater. `files` changes it, and `place` says where each file is. */
+function project(files = {}, place = (file) => file) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "heater-")));
+  folders.push(root);
+  for (const tool of ["check.mjs", "facts.mjs", "hook.sh", "look.py"]) cpSync(join(HERE, tool), join(root, "design", tool));
+  for (const [file, text] of Object.entries({ ...FILES, ...files })) write(root, place(file), text);
+  cpSync("rust-toolchain.toml", join(root, "rust-toolchain.toml"));
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  writeFileSync(join(root, ".gitignore"), "node_modules\ntarget\nout\nCargo.lock\n");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@b", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdio: "ignore" });
+  git("init"); git("add", "."); git("commit", "-m", "Heater");
+  return root;
+}
+function write(root, file, text) {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(join(root, file), text);
+}
+after(() => { for (const root of folders) rmSync(root, { recursive: true, force: true }); });
+
+const run = (root, program, args, input) => { const { status, stdout, stderr } = spawnSync(program, args, { cwd: root, input, encoding: "utf8" }); return { status, said: stdout + stderr }; };
+const check = (root, ...flags) => run(root, "node", ["design/check.mjs", "design/catalog.mjs", ...flags]);
+/** The hook as the settings of Claude Code start it, after an edit of `file` in a session of another checkout. */
+const edited = (root, file) => run(tmpdir(), "sh", [join(HERE, "hook.sh")], JSON.stringify({ tool_input: { file_path: join(root, file) } }));
+
+test("the check refuses a new second place, names the owner, and lets the number only fall", () => {
+  const root = project();
+  assert.equal(check(root, "--update").status, 0);
+  assert.equal(check(root).status, 0, "the old place is in the baseline");
+
+  write(root, "src/door.rs", `${SECOND}pub fn warns(stage: Stage) -> bool {\n    matches!(stage, Stage::Hot)\n}\n`);
+  const refused = check(root);
+  assert.equal(refused.status, 1);
+  assert.match(refused.said, /"Does the heater heat\?" is a decision of src\/heater\.rs, heats\. Ask the heater: heats\./);
+  assert.match(refused.said, /src\/door\.rs:7: matches!\(stage, Stage::Hot\)/);
+  assert.equal(check(root, "--update").status, 1, "the number cannot rise");
+
+  const other = SECOND.replace("Warm | Stage::", "");
+  write(root, "src/door.rs", "");
+  write(root, "src/fan.rs", other);
+  const replaced = check(root);
+  assert.equal(replaced.status, 1);
+  assert.match(replaced.said, /src\/fan\.rs:4: matches!\(stage, Stage::Hot\)/);
+  assert.doesNotMatch(replaced.said, /--update/, "the check offers no command that stores the new place");
+  assert.equal(check(root, "--update").status, 1, "a new place cannot replace an old one, also not in another file");
+  assert.equal(check(root).status, 1, "the new place is not in the baseline");
+
+  write(root, "src/fan.rs", SECOND);
+  assert.equal(check(root, "--update").status, 0, "an old place can move to another file");
+  write(root, "src/fan.rs", SECOND + SECOND.replace("locked", "shut") + SECOND.replace("locked", "stuck"));
+  assert.match(check(root).said, /src\/fan\.rs:4,9,14: matches!\(stage, Stage::Warm \| Stage::Hot\)/, "each line that has the text, because one of them is the new place");
+  assert.equal(check(root, "--update").status, 1, "a copy of an old place is a new one");
+
+  write(root, "src/fan.rs", "");
+  const gone = check(root).said;
+  assert.match(gone, /gone from src\/fan\.rs/);
+  assert.match(gone, /--update/);
+  assert.equal(check(root, "--update").status, 0);
+  assert.equal(check(root).status, 0);
+
+  const long = `pub fn vents(stage: Stage) -> bool {\n    matches!(\n        stage,\n        Stage::Warm | Stage::Hot\n    )\n}\n`;
+  write(root, "design/baseline.json", "{}");
+  write(root, "src/fan.rs", long);
+  assert.equal(check(root, "--update").status, 0);
+  write(root, "src/fan.rs", long.replaceAll("    ", "  "));
+  assert.equal(check(root).status, 0, "only the spaces changed");
+  write(root, "src/fan.rs", long.replace("Warm | Stage::", ""));
+  assert.match(check(root).said, /new second place[^]*src\/fan\.rs:2: matches!\( stage, Stage::Hot \)/, "a place on more lines is known by its full text");
+
+  write(root, "src/heater.rs", OWNER.replace("heats", "warms"));
+  assert.match(check(root).said, /the catalog is not true: heats: src\/heater\.rs has no "heats"/);
+});
+
+test("the hook says only a new second place, in the checkout of the changed file, and stops no edit when the tool fails", () => {
+  const root = project();
+  check(root, "--update");
+  assert.deepEqual(edited(root, "src/door.rs"), { status: 0, said: "" });
+
+  write(root, "src/door.rs", SECOND.replace("Warm | Stage::", ""));
+  const { status, said } = edited(root, "src/door.rs");
+  assert.equal(status, 2, "Claude Code gives the text to the agent");
+  assert.match(said, /is a decision of src\/heater\.rs, heats/);
+  assert.deepEqual(edited(root, "web/src/panel.ts"), { status: 0, said: "" }, "the new place is in a file that this edit did not change");
+  symlinkSync(root, join(root, "link"));
+  assert.equal(edited(root, "link/src/door.rs").status, 2, "the path of the edit goes through a link");
+
+  rmSync(join(root, "node_modules"));
+  assert.equal(edited(root, "src/door.rs").status, 0, "ast-grep is not there");
+  write(root, "design/catalog.mjs", "export default {");
+  assert.equal(edited(root, "src/door.rs").status, 0, "the catalog has an error");
+  rmSync(join(root, "design"), { recursive: true });
+  assert.deepEqual(edited(root, "src/door.rs"), { status: 0, said: "" });
+  assert.equal(run(tmpdir(), "sh", [join(HERE, "hook.sh")], "no JSON").status, 0);
+});
+
+test("the facts name each place that asks for a state, and what the window decides with", () => {
+  const root = project();
+  const { status, said } = run(root, "node", ["design/facts.mjs", root]);
+  assert.equal(status, 0, said);
+  const rows = (table) => { const [head, ...lines] = readFileSync(join(root, "out/facts", table), "utf8").trimEnd().split("\n").map((line) => line.split("\t")); return lines.map((line) => Object.fromEntries(head.map((name, at) => [name, line[at]]))); };
+  const asks = rows("states.tsv").filter(({ type, way }) => type === "Stage" && way !== "construct").map(({ variant, asks_at, way, compiler_names, not_named }) => [variant, asks_at, way, compiler_names, not_named]).sort((a, b) => `${a[1]} ${a[0]}`.localeCompare(`${b[1]} ${b[0]}`, "en", { numeric: true }));
+  assert.deepEqual(asks, [
+    ["Hot", "src/door.rs:4", "matches!", "no", "Cold"],
+    ["Warm", "src/door.rs:4", "matches!", "no", "Cold"],
+    ["Cold", "src/heater.rs:10", "full match", "yes", ""],
+    ["Hot", "src/heater.rs:10", "full match", "yes", ""],
+    ["Warm", "src/heater.rs:10", "full match", "yes", ""],
+  ]);
+  assert.deepEqual(rows("fields.tsv").map(({ field, place, way }) => [field, place, way]), [["Picture.hot", "web/src/panel.ts:2", "branched on"]]);
+  assert.deepEqual(rows("sends.tsv").filter(({ side }) => side === "window").map(({ command, reads }) => [command, reads]).sort(), [["Command::Cool", "Picture.hot"], ["Command::Heat", "Picture.hot"]]);
+});
+
+/** A second thing with the name `heats`, and a second one with the name `press`. */
+const TWINS = {
+  "src/lib.rs": "pub mod cook;\npub mod door;\npub mod heater;\npub mod oven;\n",
+  "src/oven.rs": `pub struct Oven;\n\nimpl Oven {\n    /// An oven is on or off.\n    pub fn heats(&self) -> bool {\n        true // heats\n    }\n}\n`,
+  "src/cook.rs": `use crate::{heater::Stage, oven::Oven};\n\npub fn cooks(oven: &Oven) -> bool {\n    oven.heats()\n}\npub fn warms(stage: Stage) -> bool {\n    stage.heats()\n}\n`,
+  "web/src/bell.ts": `export class Bell {\n  press() { return "ring"; }\n}\nexport const ring = (bell: Bell) => bell.press();\n`,
+  "web/src/main.ts": `import { press } from "./panel";\nexport const start = () => press;\n`,
+};
+const look = (root, ...args) => run(root, "python3", ["design/look.py", ...args]).said.trimEnd();
+
+test("look.py answers about Rust and TypeScript with the lines and the text", () => {
+  const root = project(TWINS);
+  for (const [question, answer] of [
+    ["outline src/heater.rs", /^2-6 Stage\n8-15 impl Stage\n {2}9-14 heats$/],
+    ["outline web/src/panel.ts", /^2-2 press$/],
+    ["show locked", /^src\/door\.rs:3-5\npub fn locked[^]*Stage::Hot\)\n\}$/],
+    ["show press web/src/panel.ts", /^web\/src\/panel\.ts:2-2\n.*port\.command\("Cool"\)/],
+    ["show heats", /^src\/heater\.rs:9-14\n[^]*\n\nsrc\/oven\.rs:4-7\n/],
+    ["show Oven::heats", /^src\/oven\.rs:4-7\n {4}\/\/\/ An oven is on or off\.\n[^]*\}$/],
+    ["show Door::heats", /^no definition of Door::heats$/],
+    ["uses Stage", /^src\/door\.rs {2}-: 1; locked: 3,4$/m],
+    ["uses heats", /^2 definitions have this name: src\/heater\.rs:9, src\/oven\.rs:5\.[^]*^src\/cook\.rs {2}cooks: 4; warms: 7$[^]*^src\/oven\.rs {2}-: 5$/m],
+    ["uses press web/src/panel.ts", /^2 definitions have this name: web\/src\/bell\.ts:2, web\/src\/panel\.ts:2\.[^]*^web\/src\/main\.ts {2}-: 1; start: 2$/m],
+    ["uses --exact heats", /^several definitions, name the file or Type::name: src\/heater\.rs:9, src\/oven\.rs:5$/],
+    ["outline src/fan.rs", /^no such file: src\/fan\.rs$/],
+  ]) assert.match(look(root, ...question.split(" ")), answer, question);
+});
+
+/** The compiler of the window in a project with no package and no crate in its top folder. `first` runs before it. */
+const BELOW = (file) => file.replace(/^(src\/|Cargo)/, "heater/$1").replace(/^package/, "web/package");
+const compiler = (root, first) => { write(root, "web/node_modules/.bin/tsc", `#!/bin/sh\n${first}\nexec "${resolve("node_modules/.bin/tsc")}" "$@"\n`); execFileSync("chmod", ["+x", join(root, "web/node_modules/.bin/tsc")]); };
+
+test("look.py --exact tells two things with one name apart, below the top folder, and a caller that ends early stops no other", () => {
+  const root = project(TWINS, BELOW);
+  compiler(root, "echo start >> starts");
+  try {
+    assert.equal(look(root, "uses", "--exact", "Stage::heats"), "heats, 1 lines in 1 files\nheater/src/cook.rs  warms: 7");
+    const press = "press, 1 lines in 1 files\nweb/src/main.ts  start: 2";
+    assert.equal(look(root, "uses", "--exact", "press", "web/src/panel.ts"), press);
+    const early = `import look, socket; c = socket.socket(socket.AF_UNIX); c.connect(look.sock("ts")); c.sendall(b'["press", "web/src/panel.ts", 2]\\n'); c.close()`;
+    for (const code of [early, early.replace(/c\.sendall.*?; /, "")]) assert.equal(run(join(root, "design"), "python3", ["-c", code]).said, "");
+    assert.equal(look(root, "uses", "--exact", "press", "web/src/panel.ts"), press);
+    assert.equal(readFileSync(join(root, "starts"), "utf8"), "start\n", "one server gave all the answers");
+  } finally {
+    look(root, "stop");
+  }
+});
+
+test("look.py says why a server does not start, and stop ends a server in the middle of its start", async () => {
+  const root = project(TWINS, BELOW);
+  const question = ["design/look.py", "uses", "--exact", "press", "web/src/panel.ts"];
+  const asked = () => new Promise((done) => execFile("python3", question, { cwd: root }, (_, stdout) => done(stdout.trimEnd())));
+  compiler(root, `echo start >> starts\necho "error: no language server in this version" >&2\nexit 1`);
+  for (const said of await Promise.all([asked(), asked()])) assert.match(said, /^error: no language server in this version\nthe server of ts did not start: /);
+
+  execFileSync("mkfifo", ["open", "never"], { cwd: root });
+  compiler(root, `exec 3> open\necho start >&3\ncat never`);
+  const waiting = asked();
+  const server = createReadStream(join(root, "open"));
+  const closed = once(server, "close"); // no process of the server has the pipe
+  await once(server, "data"); // the server is in the middle of its start
+  look(root, "stop");
+  assert.equal(await waiting, "the language server ended, ask again");
+  await closed;
+});
+
+test("the catalog is not true when an owner or the file of a shape is gone", () => {
+  const decisions = [{ id: "heats", owner: "src/heater.rs#heats" }];
+  assert.deepEqual(untrue({ decisions }, () => "fn other() {}"), ['heats: src/heater.rs has no "heats"']);
+  assert.deepEqual(untrue({ decisions }, () => undefined), ["heats: src/heater.rs is not there"]);
+  const shapes = [{ files: ["src/door.rs", "src/*.rs"] }];
+  assert.deepEqual(untrue({ decisions: decisions.map((each) => ({ ...each, shapes })) }, (file) => (file === "src/heater.rs" ? "fn heats() {}" : undefined)), ["heats: src/door.rs is not there"], "a shape that reads one file");
+});
+
+test("a new second place is found when an old one goes from the same file", () => {
+  const before = { heats: { "a.rs": ["one", "one", "two"] } };
+  assert.deepEqual(compare({ heats: { "a.rs": ["one", "one", "three"] } }, before), { added: [{ id: "heats", file: "a.rs", text: "three" }], gone: [{ id: "heats", file: "a.rs", text: "two" }] });
+});

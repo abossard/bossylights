@@ -1,7 +1,7 @@
 //! Saved looks and the plays of them, as the tick thread keeps them: fixed in size.
 //!
 //! A play is off, `Waiting`, `Playing` or `Kept`. Every tick event and what it does to
-//! each is one table: "A play on the tick" in `docs/engine.md`, walked by a test. A new
+//! each is one table, the `match` of each function here, walked by a test. A new
 //! plan for a play installs only where [`Plays::takes_plan`] says so.
 //!
 //! A stop the Mixer would keep cancels a waiting play: it ends, and its plan goes back.

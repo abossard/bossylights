@@ -19,7 +19,7 @@
 //! Records::take <--- what the tick did, 24 bytes each --- queue <-- tick thread
 //! ```
 //!
-//! The tick thread does five things less (`docs/coding.md`, rule 7). Each has a check:
+//! The tick thread does five things less. Each has a check:
 //!
 //! | No | Check |
 //! |---|---|

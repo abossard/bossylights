@@ -1,0 +1,210 @@
+{
+  "play-state": {
+    "crates/engine-core/src/mix.rs": [
+      "matches!(state, PlayState::Kept)"
+    ],
+    "crates/engine-server/src/controller.rs": [
+      "matches!(play.state, PlayState::FadingOut { .. })",
+      "matches!(play.state, PlayState::Waiting { .. })"
+    ],
+    "crates/engine-server/src/lib.rs": [
+      "PlayState::FadingOut",
+      "PlayState::Playing",
+      "PlayState::Waiting"
+    ],
+    "crates/engine-server/src/played.rs": [
+      "matches!(play.state, PlayState::FadingOut { .. })"
+    ],
+    "crates/engine-server/src/update.rs": [
+      "matches!(play.state, PlayState::FadingOut { .. })"
+    ],
+    "crates/engine/src/front.rs": [
+      "PlayState::Kept",
+      "PlayState::Playing",
+      "fading: bool",
+      "l.hold",
+      "live.fading",
+      "live.fading",
+      "live.fading",
+      "live.fading",
+      "live.hold",
+      "live.hold",
+      "live.hold",
+      "live.hold",
+      "live.waits",
+      "self.hold",
+      "self.hold",
+      "self.hold",
+      "self.waits",
+      "waits: bool"
+    ],
+    "crates/engine/src/tick.rs": [
+      "PlayState::FadingOut",
+      "PlayState::FadingOut",
+      "PlayState::FadingOut",
+      "PlayState::FadingOut",
+      "PlayState::Kept",
+      "PlayState::Playing",
+      "PlayState::Playing",
+      "PlayState::Playing",
+      "PlayState::Playing",
+      "PlayState::Playing",
+      "PlayState::Playing",
+      "PlayState::Waiting",
+      "PlayState::Waiting",
+      "matches!(play.state, PlayState::FadingOut { .. })",
+      "matches!(play.state, PlayState::Waiting { .. })",
+      "matches!(state, Some(PlayState::Waiting { .. }))"
+    ],
+    "ui/src/Execute.tsx": [
+      "\"Waiting\" in play.state"
+    ],
+    "ui/src/picture.ts": [
+      "play.state === \"Kept\""
+    ],
+    "ui/src/PlaybackControls.tsx": [
+      "\"FadingOut\" in play.state"
+    ]
+  },
+  "chosen-command": {
+    "ui/src/kit/machines.ts": [
+      "\"Blackout\" in c ? \"Blackout\" : \"SetBlackoutLatch\""
+    ],
+    "ui/src/Programmer.tsx": [
+      "if (palette.kind === \"position_palette\") return [{ SetPositionPalette: { name: palette.name, members: lightsOf(sources) } }];"
+    ]
+  },
+  "command-for-each": {
+    "ui/src/Execute.tsx": [
+      "runs(look).map((each) => ({ Back: { play: each.play } }))"
+    ],
+    "ui/src/PlaybackControls.tsx": [
+      "running.map((play) => engine.command({ StopLook: { play: play.play } }))"
+    ],
+    "ui/src/Programmer.tsx": [
+      "[...fixtures.values()].map((held): Command => ({ UpdateCueChannels: held }))",
+      "selection().fixtures.map((each) => ({ Fixture: { fixture: each } }))",
+      "{ Members: { members } }"
+    ],
+    "ui/src/selection.ts": [
+      "fixtures.map((fixture) => ({ Fixture: { fixture } }))",
+      "selection.fixtures.map((fixture) => ({ Fixture: { fixture } }))"
+    ]
+  },
+  "old-object": {
+    "ui/src/Execute.tsx": [
+      "...NEW_FX",
+      "...part",
+      "next = { ...shown(), ...part }"
+    ],
+    "ui/src/Learn.tsx": [
+      "...part"
+    ],
+    "ui/src/Patch.tsx": [
+      "...change"
+    ],
+    "ui/src/Programmer.tsx": [
+      "...colour",
+      "...heldColour()",
+      "...next"
+    ]
+  },
+  "limit": {
+    "ui/src/Decks.tsx": [
+      "most={1000}"
+    ],
+    "ui/src/Execute.tsx": [
+      "MOST_FX = 8",
+      "most={200}",
+      "most={200}",
+      "most={300}"
+    ],
+    "ui/src/kit/machines.ts": [
+      "LONG_PRESS_MS = 350"
+    ],
+    "ui/src/layouts.ts": [
+      "GRID_LIMITS = [[6, 16], [4, 12]] as const"
+    ],
+    "ui/src/picture.ts": [
+      "MOST_CELLS = 512"
+    ]
+  },
+  "name": {
+    "ui/src/Patch.tsx": [
+      "new TextEncoder().encode(text).length <= 100"
+    ]
+  },
+  "blackout": {
+    "crates/engine-server/src/controller.rs": [
+      "Command::SetBlackoutLatch { on: !held.latched }",
+      "Command::SetBlackoutLatch { on: !latched }"
+    ],
+    "ui/src/kit/machines.ts": [
+      "SetBlackoutLatch",
+      "SetBlackoutLatch",
+      "SetBlackoutLatch"
+    ],
+    "ui/src/PlaybackControls.tsx": [
+      "SetBlackoutLatch"
+    ]
+  },
+  "lock": {
+    "crates/engine-server/src/controller.rs": [
+      "picture.snapshot.performance().locked"
+    ],
+    "crates/engine-server/src/lib.rs": [
+      "Refusal::Locked"
+    ],
+    "ui/src/Arrange.tsx": [
+      "if (!props.arranging && (props.engine.picture()?.locked ?? false)) return setReason(LAYOUT_LOCKED);",
+      "if (props.engine.picture()?.locked ?? false) return setReason(LAYOUT_LOCKED);"
+    ],
+    "ui/src/Execute.tsx": [
+      "if (tool === \"move\" && !active(\"move\") && locked()) { setReason(LOCKED); return; }"
+    ],
+    "ui/src/Learn.tsx": [
+      "if (props.engine.picture()?.locked ?? false) setRefusal(MAPPINGS_LOCKED); else props.set(true);"
+    ]
+  },
+  "refusal-words": {
+    "ui/src/Arrange.tsx": [
+      "reply.Refused.reason === \"Locked\""
+    ],
+    "ui/src/Execute.tsx": [
+      "\"LookInUse\" in reply.Refused.reason",
+      "\"PageColumns\" in reason",
+      "\"PageRows\" in reason",
+      "reason === \"CellTaken\"",
+      "reason === \"ControlInLastColumn\"",
+      "reason === \"ControlInLastRow\"",
+      "reason === \"InvalidPageName\"",
+      "reason === \"LastPage\"",
+      "reason === \"OutsideGrid\"",
+      "reply.Refused.reason === \"LookCycle\""
+    ],
+    "ui/src/Learn.tsx": [
+      "reply.Refused.reason === \"Locked\""
+    ],
+    "ui/src/Patch.tsx": [
+      "\"NoSuchUniverse\" in reason",
+      "\"NotSent\" in reason",
+      "\"NotStreamed\" in reason",
+      "\"Overlaps\" in reason",
+      "\"StreamsFixture\" in reason",
+      "\"StreamsFixture\" in reason",
+      "\"TooManyEntries\" in reason",
+      "\"Unsupported\" in reason",
+      "reason === \"NoLightsLeft\"",
+      "reason === \"Opening\""
+    ],
+    "ui/src/picture.ts": [
+      "reply.Refused?.reason === \"Stale\""
+    ],
+    "ui/src/Programmer.tsx": [
+      "\"TooManyEntries\" in reply.Refused.reason"
+    ],
+    "ui/src/transport.ts": [
+      "reply.Refused.reason === \"Perform\""
+    ]
+  }
+}

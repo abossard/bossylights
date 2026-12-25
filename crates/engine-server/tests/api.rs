@@ -460,7 +460,7 @@ fn delay(output: u8, delay_us: Value) -> Value {
     json!({"Send": {"command": {"SetAcceptableDelay": {"output": output, "delay_us": delay_us}}}})
 }
 
-/// The socket table in docs/engine.md: a press after a pending device open on the same
+/// The socket table (`on_message`): a press after a pending device open on the same
 /// connection waits for the admission of that edit, not for the open (#530).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_press_behind_a_pending_open_on_its_connection_reaches_the_output_at_once() {

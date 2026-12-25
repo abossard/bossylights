@@ -9,7 +9,7 @@ use crate::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
-/// (`NotACommand`, docs/coding.md rule 5).
+/// (`NotACommand`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutOfRange;
 impl core::fmt::Display for OutOfRange {

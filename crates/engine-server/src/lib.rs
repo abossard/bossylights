@@ -527,7 +527,7 @@ fn failed_engine(engine: Engine, front: impl Send + 'static) -> io::Error {
     io::Error::other(engine::TickFailed)
 }
 
-/// The API state table in docs/engine.md. A failure supersedes a clean Stop.
+/// The states of the API. A failure supersedes a clean Stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ServerLife {
     Running,
@@ -1409,7 +1409,7 @@ impl Slot {
     }
 }
 
-/// The slots of one connection, in request order (the socket table in docs/engine.md).
+/// The slots of one connection, in request order. `on_message` is their table.
 struct Waiting {
     slots: VecDeque<Slot>,
     /// The `Slot::Working` in `slots`: this connection's requests on its worker.
@@ -1515,7 +1515,7 @@ enum Read {
     TooManyWaiting,
 }
 
-/// The socket table in docs/engine.md: while `SLOTS` wait (`full`) each message is refused,
+/// The socket table: while `SLOTS` wait (`full`) each message is refused,
 /// `Stop` excepted while the engine runs. A calculation.
 const fn on_message(full: bool, running: bool, heard: Heard) -> Read {
     match (full, heard) {
@@ -1545,7 +1545,7 @@ enum Later {
 /// with every new snapshot. Never waits on the tick thread, the tick thread never waits
 /// on a client. A pending edit or device open never stops it reading: edits, and presses
 /// behind them, go to the connection's worker, one after another; any other press runs at
-/// once (the socket table in docs/engine.md, API).
+/// once (`on_message`).
 async fn talk(socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     let mut life = api.life.subscribe();
     tokio::select! {
@@ -2611,7 +2611,7 @@ struct Publisher {
     grabs: u64,
 }
 
-/// Who takes a turn at the front (docs/engine.md, under the socket table). A press turn:
+/// Who takes a turn at the front. A press turn:
 /// a press, `Stop`, a new hand, a let-go. An edit turn: the base read and the admission of
 /// an edit, the publish of an opened device, a save. An edit turn passes the gate first, so
 /// a press waits for at most one edit turn queued before it.

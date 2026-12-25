@@ -1,5 +1,5 @@
 //! The engine's life and the tick's wake phase: two small machines every thread of
-//! the engine reads. Tables in `docs/engine.md` ("Engine life").
+//! the engine reads.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};

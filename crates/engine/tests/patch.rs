@@ -238,7 +238,7 @@ enum Front {
     OtherMixerSettings,
 }
 
-/// The rows of the open in `docs/engine.md` (Show file): a front not as it starts (a
+/// The rows of the open of a show file: a front not as it starts (a
 /// fixture, Mixer settings other than the defaults) is refused `Stale`, a look that names
 /// nothing in the patch is refused as a rebind is (the look that would no longer play),
 /// and a refused open changes nothing. An unpatch lets its grabs go: nothing is left to

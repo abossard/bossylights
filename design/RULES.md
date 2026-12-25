@@ -1,0 +1,71 @@
+# Design rules
+
+Read this page before you write a brief, code or a review.
+The owner of each decision: `node design/check.mjs design/catalog.mjs --table`.
+
+A **decision** is a rule about the show, the lights, the plays, names, limits, permission or what a press means. Two places that answer it can give different answers.
+No decision: how a value looks, and the state of a hand that is still on a control.
+
+## The rules
+
+The examples of rules 1 to 4 come with PLAY-ANSWERS, which removes this line. Until then `PlayState` is open and has no `runs`, `waits`, `after` or `Stage`: ask the play with `sounds` and `steps`.
+
+1. **One decision has one owner, and all others ask it.** "Does this cue stack run?" was in 5 places. PLAY-ANSWERS makes it 1: `PlayState::runs` in `engine-core/src/playback.rs`.
+2. **A state is closed.** Its stages are private to its module, and each question about it is a method with a full `match`. Example: `PlayState` has the private enum `Stage`. A new stage does not compile until each question has an answer. The type has no `==` and no public constant, so `matches!` and `==` outside do not compile. No bool field beside it.
+3. **One table says how a state changes.** Example: `PlayState::after` serves the engine thread and `front.rs`. Outside the owner a state is made only by `start`, `after` and `reached`. A test compares the front with the engine thread after each command.
+4. **The engine sends answers, not states.** Example: the picture has only the plays that run, each with `waits`. The window cannot find out that a play is in its Fade out. It can still select a request from the list of plays: rule 5 forbids it, and the row `chosen-command` finds it.
+5. **A request says what the hand did.** No value that the engine can calculate, no list that the window made from the picture, no full object for one changed setting. Example: `PressButton { look }`. A switch sends on or off, as the hand selected (`LockExecute { on }`), so 2 presses from 2 windows do no harm.
+6. **A limit is a constant of the engine.** The window reads it from `engine-api.ts`. Wrong today: `MOST_FX = 8` in `Execute.tsx` and `Cue::FX = 8` in `api.rs`. Names are the same: a name has at most 128 bytes in `text.rs`, and 100 in `Patch.tsx`.
+7. **Size is no fault.** A file can be long when it has one responsibility and a small interface. Example: `mix.rs`. Do not split `front.rs` for its length. Move a rule out only to its owner.
+8. **A new decision comes with its owner.** The brief names it. If a second place is easy to write, the same package adds a row to `design/catalog.mjs` and a planted fault to `design/planted.test.mjs`.
+
+## The window
+
+It shows what the engine says and sends what the hand did.
+
+It keeps:
+- how a value looks: format, position, colour, the blink of a control that waits, and the words of a refusal (one table);
+- the state of a hand: drag, long press, open menu, zoom, selected tool, text that is not entered;
+- the value of the hand until the next picture (`inputTarget`), so that a press shows at once.
+
+A second window, a controller and Learn make the same requests, and one owner in the engine answers them. So the result is the same.
+
+## Who decides what
+
+| Module | Decides | Must not decide |
+| --- | --- | --- |
+| engine-core `playback.rs` | Where a play is, and each answer about it | Room in the queue, Lock |
+| engine-core `api.rs`, `lib.rs` | The requests, the limits, tap and long press | Which control sends a request |
+| engine-core `mix.rs` | Which source gives each channel | What a stage of a play means |
+| engine-core `clock.rs` | The source of the tempo, the beat | Which play starts |
+| engine `front.rs` | What a press does, whether there is room, Lock | Where a play is |
+| engine `blackout.rs` | Latch and hold of Blackout | |
+| engine `tick.rs` | When an effect comes into a frame | Whether a press is permitted |
+| `looks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
+| engine-server `lib.rs` | Connections, the picture, Why | A rule of a play or of Lock |
+| engine-server `programmer.rs` | The selection and what a value goes to | What the mix does with a value |
+| engine-server `controller.rs`, `midi` | Which control sends which request, how an LED shows an answer | What a press means |
+| engine-server `update.rs`, `played.rs` | What Update stores, what Play again starts | Whether a play runs |
+| `projection` | Which part has a fault, and how far it goes | A rule of the show |
+| `wire` | The form of a message | A rule |
+| ui `picture.ts` | Whether a message has the correct form | A rule of the show |
+| ui `kit` | The state of a hand | A request |
+| ui views | How a value looks, which request the hand sends | All of the above |
+
+## The checks
+
+| When | What | Time |
+| --- | --- | --- |
+| Compile | Closed states, types of the requests | |
+| After each edit of an agent | `check.mjs --hook`: a new second place in the changed file, with the name of the owner | 0.3 s |
+| `npm run test:checks` | The same against `design/baseline.json`, which has the text of each old place. An old place can go or move, and a new one cannot come in | 0.3 s |
+| `npm run test:tools` | The planted faults, and each tool on a small project of another kind | 20 s |
+| Review | What no tool sees: a rule with new words in a second place, a second answer made from 2 answers, an `if` around one request, an object that is copied field by field, a flag with a new name, a default value that the window makes, a new state that the window must show, a wrong owner. A design finding of a review is repaired in its package or becomes a line in the plan | |
+| A change that must keep each frame | `npm run compare -- OLD NEW`: the same presses on 2 engines, each frame byte by byte, each answer and each LED. A package that changes an answer on purpose says so in its result | 30 s |
+| Merge | `check.mjs --numbers BASE` for the progress page | 0.4 s |
+
+The catalog holds a small part of all decisions: its rows hit about 70 of the 455 second places that the survey found. A green check is no proof that a decision has one place.
+
+If you change the text of an old place, it counts as new. Ask the owner there. If you only moved or removed it, run `--update`: it refuses each text that the decision did not have, and each copy of an old one.
+
+If a hit is wrong, add `file#name` with the reason to `allowed` of its row. If a row gives wrong hits often, make its shape narrower.

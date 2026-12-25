@@ -56,3 +56,4 @@ These decisions are for features that open items build or name. The standing rul
 - Undo of a removed fixture gives its values back to the cues. A value that the programmer held for it does not come back. (D3, UNDO)
 - The open Update list follows the show. After Remove palette its line names the cue, and Confirm stores the held value into the cue. (D3, PALETTE-REMOVE)
 - The line of the new cue stack also goes when its cue stack is no longer in the show. (D3, RECORD-RESULT)
+- The checks find a second place with ast-grep, and the baseline has the text of each old place, so a new place that replaces an old one is found, and `--update` refuses it. A place that only moves to another file is an old one. facts.mjs is a tool for a study and no part of the checks, and the known places of the first study are not in it, because later packages change them. look.py stays Python in design/, because it is one file with no package. (D3, DESIGN-GATES)

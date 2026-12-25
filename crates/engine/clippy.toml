@@ -1,4 +1,4 @@
-# The tick thread does five things less (docs/coding.md, rule 7).
+# The tick thread does five things less (the table in src/lib.rs).
 # This crate holds the real-time core, so anything that can lock, block, do I/O or log is banned here.
 disallowed-types = [
   { path = "std::sync::Mutex", reason = "the tick thread never locks" },

@@ -1,4 +1,4 @@
-// The allowed edges between crates and between the layers of ui/ (docs/coding.md, rules 1, 4, 7).
+// The allowed edges between crates and between the layers of ui/.
 // An edge that is not written here fails `npm test`. Add one on purpose, never to make a test pass.
 
 /**
@@ -14,7 +14,7 @@
  *
  * core runs per tick. calc holds calculations that need the heap. tick is an action
  * whose code runs on the tick thread: an outside dependency there could lock, allocate
- * or log (docs/coding.md, rule 7), so each is listed.
+ * or log, so each is listed.
  * host runs a script that the operator loads, off the tick thread. Its clippy.toml bans
  * files, sockets, processes and clocks: equal inputs give an equal picture.
  */

@@ -8,7 +8,7 @@
 //! ```
 //!
 //! One output, as the project sees it, is one machine (`Setup`): every state and event
-//! in the table "An output in the project" in `docs/engine.md`, walked by a test.
+//! in the `match` below, walked by a test.
 
 use crate::{
     BlackoutAsk, ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList,

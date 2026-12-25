@@ -15,12 +15,13 @@
     "ui": "vite ui",
     "build": "tsc -p ui && vite build ui && cargo build --workspace",
     "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e",
-    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs",
+    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs && node design/check.mjs design/catalog.mjs",
     "test:rust": "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",
     "test:e2e": "playwright install chromium && node scripts/e2e-run.mjs --grep-invert \"@slow|@hardware\"",
-    "test:tools": "node --test scripts/*.test.mjs",
+    "test:tools": "node --test scripts/*.test.mjs scripts/compare/*.test.mjs design/*.test.mjs",
+    "compare": "node scripts/compare/frames.mjs",
     "test:mutants": "npm run test:mutants:rust; rust=$?; npm run test:mutants:ui && exit $rust",
     "test:mutants:rust": "cargo mutants --workspace --test-workspace=true --jobs 3 --output reports",
     "test:mutants:ui": "stryker run"
@@ -29,6 +30,7 @@
     "solid-js": "1.9.18"
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.42.3",
     "@babel/parser": "7.29.13",
     "@playwright/test": "1.65.0",
     "@stryker-mutator/core": "10.1.1",

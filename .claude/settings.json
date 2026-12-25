@@ -6,6 +6,12 @@
         "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hook.mjs\"", "timeout": 30 }]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/design/hook.sh\" ] || sh \"$CLAUDE_PROJECT_DIR/design/hook.sh\"", "timeout": 30 }]
+      }
+    ],
     "Stop": [
       {
         "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hook.mjs\"", "timeout": 900 }]

@@ -1104,7 +1104,7 @@ enum Room {
     OneShort,
 }
 
-/// Every row of the open (`docs/engine.md`, Show file): all or nothing. Each
+/// Every row of the open of a show file: all or nothing. Each
 /// `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start;
 /// only `Kept` takes them, together. The open needs room in the queue for its writers
 /// and settings in one chunk. The test fills the queue until the open is refused, then
@@ -1412,7 +1412,7 @@ async fn a_new_show_can_retry_after_its_missing_folder_is_created() {
 /// The locator of a test: `show-location` in a folder of its own.
 const LOCATOR: &str = "show-location";
 
-/// Most bytes of a show path, in Save as and in a locator: 128 KiB (docs/engine.md).
+/// Most bytes of a show path, in Save as and in a locator: 128 KiB.
 const MOST_PATH: usize = 128 * 1024;
 
 /// What an engine that has ended wrote to stderr.

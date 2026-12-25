@@ -7,6 +7,8 @@ Read only what the task needs:
 - `PRODUCT.md`: the scope.
 - `GLOSSARY.md`: the words of the UI, and the words that must not be in it. Read it before you change UI text. Add a new term there first.
 - `DECISIONS.md` and `decisions/`: the reason for each rule. Look up the marks that your task names, such as (Q 50).
+- `design/RULES.md`: the design rules, and who decides what. Read it before you write a brief, code or a review.
+- `design/look.py`: small answers about Rust and TypeScript code. Ask `outline FILE`, `show NAME` or `uses NAME` before you read a file. When 2 things have one name, `uses --exact` tells them apart.
 - `plan/`: one folder for each item. `node harness/run.mjs plan-index` prints the index.
 - `harness/prompts/orchestrator.md`: only for the lead of a harness run.
 

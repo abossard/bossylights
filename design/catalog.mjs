@@ -1,0 +1,155 @@
+// The decisions of Bossylights and their owners. check.mjs reads it. A shape is a pattern of ast-grep that shows the decision in a second place.
+// A row comes in when an operator can see the fault of a second place, or when a later package changes the rule. A row with no shape has a type as its gate.
+// `owner` and `allowed` are file#name: the check fails when the name is gone from the file. An `allowed` place has its reason in a comment.
+import { readFileSync } from "node:fs";
+
+/** `*` also takes in the folders. */
+const VIEWS = ["ui/src/*.ts", "ui/src/*.tsx"];
+const SERVER = ["crates/engine-server/src/**"];
+
+/** The types of what a window sends. `Act` comes with INTENT-ONLY. */
+const REQUESTS = ["Command", "Request", "Act"];
+
+/** The names of the requests, from the types that the wire crate writes: the keys that are not inside another object. `Fixture` is also a target: a list of targets is a second place too. */
+function requests() {
+  const text = readFileSync(new URL("../ui/src/engine-api.ts", import.meta.url), "utf8").replace(/\/\*.*?\*\//gs, "");
+  return [...text.matchAll(new RegExp(`export type (?:${REQUESTS.join("|")}) = (.*?);\n`, "gs"))].flatMap(([, type]) => {
+    let depth = 0;
+    const outer = [...type].map((char) => { if (char === "{") depth += 1; const at = depth; if (char === "}") depth -= 1; return at <= 1 ? char : ""; }).join("");
+    return [...outer.matchAll(/"(\w+)"/g)].map(([, name]) => name);
+  });
+}
+const PAIR = { kind: "pair", has: { field: "key", regex: `^(${requests().join("|")})$` } };
+const COMMAND = { any: [{ kind: "string", regex: `^"(${requests().join("|")})"$` }, { kind: "object", has: PAIR }, { kind: "array", has: { kind: "object", has: PAIR } }] };
+const SENDS = { ...PAIR, stopBy: "end" };
+/** An `if` with no `else` that sends, with a statement before or after it that sends too. */
+const OTHER = { all: [{ has: SENDS }, { not: { kind: "if_statement" } }], stopBy: "end" };
+
+export default {
+  roots: ["crates", "ui/src"],
+  product: ["crates/*/src/*.rs", "shell/src/*.rs", "ui/src/*.ts", "ui/src/*.tsx", "ui/src/*.css", ":!ui/src/engine-api.ts", ":!crates/output-orders"],
+  ignore: ["**/tests/**", "**/examples/**", "crates/output-orders/**", "ui/src/engine-api.ts", "**/*.test.mjs", "ui/src/engine.ts"], // engine.ts carries a request and selects none
+  decisions: [
+    {
+      id: "play-state",
+      question: "Does a play run, wait, step or give light?",
+      owner: "crates/engine-core/src/playback.rs#sounds",
+      instead: "Ask the play: sounds, steps. A new question is a method there, with a full match.",
+      shapes: [
+        { language: "rust", any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*PlayState::(Waiting|Playing|Kept|FadingOut|Paused)" }, { any: [{ kind: "scoped_identifier" }, { kind: "scoped_type_identifier" }], regex: "^(\\w+::)*PlayState::(Waiting|Playing|Kept|FadingOut|Paused)" }, { kind: "use_declaration", regex: "PlayState::(\\*|\\{)" }] },
+        { language: "rust", files: ["crates/engine/src/**", "crates/engine-server/src/**"], any: [{ kind: "field_declaration", regex: "^(pub(\\(\\w+\\))? )?(\\w+_)?(waits|waiting|fading|paused|kept|stopping|running)(_\\w+)?: (bool|\\[bool|(std::collections::)?(HashSet|BTreeSet)<(u16|PlayId))" }, "$PLAY.fade().is_none()", "$PLAY.fade().is_some()"] },
+        { language: "rust", files: ["crates/engine-core/src/playback.rs"], any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*Stage::" }, { kind: "let_condition", regex: "^let Stage::" }] },
+        { language: "rust", files: ["crates/engine/src/front.rs"], any: [{ kind: "field_expression", regex: "^(live|l|old|self)\\.(fading|waits|hold)$", not: { inside: { kind: "call_expression", field: "function" } } }] },
+        { language: "ts", files: VIEWS, any: ['"FadingOut" in $PLAY', '"Waiting" in $PLAY', { kind: "binary_expression", regex: '\\.state === "(Kept|Playing|Paused)"$' }] },
+      ],
+    },
+    {
+      id: "chosen-command",
+      question: "Which command does a press give in this state?",
+      owner: "crates/engine/src/front.rs#press_button",
+      instead: "Send what the hand did. The engine selects. A switch is the exception: it sends on or off, as the hand selected.",
+      // The hand selected the cue stack on or off in the cell, and the kind of the palette. No rule of the engine answers these.
+      allowed: ["ui/src/Phases.tsx#RemovePhaseStack", "ui/src/selection.ts#ApplyPositionPalette"],
+      shapes: [
+        { language: "ts", files: VIEWS, any: [{ kind: "ternary_expression", all: [{ has: { field: "consequence", ...COMMAND } }, { has: { field: "alternative", ...COMMAND } }] }, { kind: "if_statement", all: [{ has: { field: "consequence", has: { ...PAIR, stopBy: "end" } } }, { has: { field: "alternative", has: { ...PAIR, stopBy: "end" } } }] }] },
+        { language: "ts", files: VIEWS, any: [{ kind: "if_statement", all: [{ has: { field: "consequence", has: SENDS } }, { not: { has: { field: "alternative", kind: "else_clause" } } }], any: [{ precedes: OTHER }, { follows: OTHER }] }] },
+      ],
+    },
+    {
+      id: "command-for-each",
+      question: "On which plays, lights or fixtures does an act work?",
+      owner: { "the selection": "crates/engine-server/src/programmer.rs#each", "the play of a cue stack": "crates/engine/src/front.rs#runs", "the values of Update": "crates/engine-server/src/update.rs#sources" },
+      instead: "Name the cue stack or the selection in one request. The engine finds the parts.",
+      shapes: [{ language: "ts", files: VIEWS, any: [{ pattern: "$LIST.map($EACH)", has: { field: "arguments", has: { kind: "object", has: PAIR, stopBy: "end" }, stopBy: "end" } }, "{ Members: $LIST }"] }],
+    },
+    {
+      id: "old-object",
+      question: "What are the other settings after one setting changes?",
+      owner: { "an FX": "crates/looks/src/lib.rs#put_fx", "a mapping": "crates/looks/src/lib.rs#with_mapping", "a fixture": "crates/rig/src/patch.rs#SetOptions" },
+      instead: "Send only the setting that the hand changed. Another window can have changed the others.",
+      // Store layout stores the arrangement of this window, and a rename sends only the 2 names.
+      allowed: ["ui/src/Arrange.tsx#copy", "ui/src/Arrange.tsx#renamed"],
+      shapes: [
+        { language: "ts", files: VIEWS, any: [{ kind: "spread_element", inside: SENDS }] },
+        // the object is made first, and the request takes its name
+        { language: "ts", files: VIEWS, any: [{ kind: "variable_declarator", all: [{ has: { field: "name", regex: "^[a-z]" } }, { has: { field: "value", kind: "object", all: [{ has: { kind: "spread_element" } }, { has: { nthChild: 2 } }] } }] }, "Object.assign({}, $$$)"] },
+      ],
+    },
+    {
+      id: "limit",
+      question: "What is the least, the most or the time limit of a value?",
+      owner: { "the FX of a cue": "crates/engine-core/src/api.rs#FX", "a long press": "crates/engine-core/src/api.rs#LONG_PRESS", "another value": "crates/engine-core/src/api.rs#MOST" },
+      instead: "Read it from engine-api.ts. If it is not there, let crates/wire/tests/wire.rs write it from the constant of the engine, beside API_VERSION.",
+      // The faults of a view before it goes to its start: no value of the show.
+      allowed: ["ui/src/stay.ts#MOST_FAILURES"],
+      shapes: [
+        { language: "ts", files: VIEWS, any: [{ kind: "variable_declarator", all: [{ has: { field: "name", regex: "^((MOST|LEAST|MAX|MIN|LONG_PRESS)_|[A-Z_]*LIMITS?$)" } }, { has: { field: "value", regex: "[0-9]" } }] }] },
+        { language: "tsx", files: VIEWS, any: [{ kind: "jsx_attribute", regex: "^(least|most)=\\{-?[0-9]+\\}$", not: { regex: "=\\{(0|100|255)\\}$" } }] },
+      ],
+    },
+    {
+      id: "name",
+      question: "Is this name right, and is it free?",
+      owner: { "a cue stack": "crates/looks/src/lib.rs#with_name", "a layout": "crates/looks/src/lib.rs#with_layout_renamed", "a group or a palette": "crates/rig/src/patch.rs#rename", "the length": "crates/engine-core/src/model/text.rs#MOST" },
+      instead: "Send the name as the hand typed it and show the refusal of the engine.",
+      shapes: [
+        { language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: "name(\\.trim\\(\\))?(\\.toLowerCase\\(\\))? [=!]== .*(trim|toLowerCase)\\(\\)$" }, { kind: "binary_expression", regex: "(encode\\(\\w+\\)|\\.trim\\(\\))\\.length [<>]=? [0-9]{2,}$" }] },
+        { language: "tsx", files: VIEWS, any: [{ kind: "jsx_attribute", regex: "^(maxlength|maxLength)=" }] },
+      ],
+    },
+    {
+      id: "blackout",
+      question: "Is a press on Blackout a tap or a hold, and does it latch?",
+      owner: "crates/engine/src/blackout.rs#Blackout",
+      instead: "Send that the press goes down and comes up.",
+      shapes: [
+        { language: "ts", files: ["ui/src/**"], any: [{ kind: "property_identifier", regex: "^SetBlackoutLatch$" }] },
+        { language: "rust", files: SERVER, any: ["Command::SetBlackoutLatch { $$$ }"] },
+      ],
+    },
+    {
+      id: "lock",
+      question: "Does Lock refuse a change?",
+      owner: "crates/engine/src/front.rs#unlocked",
+      instead: "Send the change and show the refusal of the engine.",
+      shapes: [
+        { language: "ts", files: VIEWS, any: [{ kind: "if_statement", has: { field: "condition", regex: "\\blocked\\b" } }] },
+        { language: "rust", files: SERVER, any: ["Refusal::Locked"] },
+        { language: "rust", files: ["crates/engine-server/src/controller.rs"], any: ["$STATE.locked"] },
+      ],
+    },
+    {
+      id: "refusal-words",
+      question: "Which words does the desk say for a refusal?",
+      owner: "ui/src/PlaybackControls.tsx#commandError",
+      instead: "Add the words to the table there.",
+      shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: '^"[A-Z][A-Za-z]+" in [\\w.]*(reason|refusal)$' }, { kind: "binary_expression", regex: '(reason|refusal) === "[A-Z]\\w+"$' }] }],
+    },
+  ],
+  // What facts.mjs reads for a study.
+  facts: {
+    out: "harness/out/facts",
+    rust: ["crates", "shell"],
+    onlyTests: /^crates\/output-orders\//, // "Tests only", as its Cargo.toml says
+    since: "2026-12-20",
+    decides: "crates/engine/src/",
+    asks: ["crates/midi/", "crates/engine-server/"],
+    // Crates that read files and drive devices: they hold no rule about a play or the show.
+    devices: /^crates\/(fixture-library|outputs|audio|os2l|rt-thread|song-data|song-fingerprint|measure|beat-input|matrix-preview)\//,
+    state: "PlayState",
+    window: {
+      folder: "ui",
+      source: "ui/src/",
+      contract: { file: "ui/src/engine-api.ts", also: ["ui/src/picture.ts"], requests: REQUESTS, reply: "Reply", whole: "Picture", changed: "Changed" },
+      port: { file: "ui/src/engine.ts", type: "Engine", whole: "picture", reads: ["picture", "connection", "ready", "sound", "newStep", "observeOutputs", "observeEngine", "close"], carries: ["command", "save"] },
+      sends: new RegExp(`(${REQUESTS.join("|")})(?![a-z])|"Query"|Undo`), // not `MappingAction`
+      noRule: /^"\w+" in (reply|request|body|event)|^Reply\.(Refused|SaveFailed|OpenFailed)/,
+    },
+    slices: {
+      play: /play(?!head)|look|cue|stack|blackout|hold|latch|fade|fading|press|button|priority|solo|chase|speed|running|\bruns?\b|\bstop|\bstart|execute|release|\bback\b|\bgo\b|flash|toggle|record/gi,
+      song: /song|phase|playhead|perform|deck|virtual_?dj|os2l|tempo|clock|beat|bpm|waveform|output|universe|adapter|ddp|usb|stem|audio|transport|handoff|cutover|lane|device|route|rate\b|follow|timeline|frame_?rate|dating|recovery|life|wake/gi,
+      light: /program|patch|fixture|attribute|palette|light|colou?r|\bfx|fx\b|effect|pan\b|tilt|zoom|gobo|channel|group|member|dimmer|position|strobe|axis|pixel|rig\b|wheel|sense|grab|projection|script|matrix|encoder|ring|value/gi,
+      names: /name|limit|refus|too_?many|unopened|taken|layout|undo|show_?file|copies|recent|save|new_?show|open_?show|open_?failed|recover_?copy|page|mapping|learn|lock|unread|incident|session_?log|\blog|search|found|library|protect|engine_?view|reply\.engine|history|question/gi,
+    },
+  },
+};

@@ -1,5 +1,5 @@
 //! #530: a press behind a slow output edit on its own connection reaches the output while
-//! the edit waits. The socket table in docs/engine.md.
+//! the edit waits.
 
 use crate::wire_common::{answer, connect, send, serve};
 

@@ -1,5 +1,5 @@
-//! From the unit tests of the front: #251, Blackout, through the engine. Expected values
-//! from docs/engine.md, `Blackout` and `SetBlackoutLatch`.
+//! From the unit tests of the front: #251, Blackout, through the engine:
+//! `Blackout` and `SetBlackoutLatch`.
 
 #![deny(warnings)]
 

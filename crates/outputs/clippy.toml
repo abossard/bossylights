@@ -1,4 +1,4 @@
-# `take` runs on the output thread (docs/coding.md, rule 7): nothing here may lock, wait
+# `take` runs on the output thread: nothing here may lock, wait
 # on others or log. Sockets are allowed: an output is the one place that sends. The full
 # list for the rest of the tick thread is crates/engine/clippy.toml.
 disallowed-types = [
