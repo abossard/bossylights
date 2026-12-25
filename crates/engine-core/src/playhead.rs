@@ -229,9 +229,19 @@ impl Playhead {
         self.course.runs()
     }
 
+    /// Whether it runs forward: a deck can play in reverse.
+    pub const fn runs_forward(self) -> bool {
+        self.course.way() > 0
+    }
+
     /// Whether PERFORM is on.
     pub const fn perform(self) -> bool {
         self.perform
+    }
+
+    /// The audio hash of the open song.
+    pub const fn song(self) -> Option<[u8; 32]> {
+        self.song
     }
 
     /// Whether the show of the song gives light. PERFORM starts the show before a deck plays the

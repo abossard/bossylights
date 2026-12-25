@@ -7,17 +7,20 @@
 
 use crate::fx::{LeafFx, place_after};
 use crate::song_show::{Show, Sounding};
+use crate::take::{Take, TakeTime};
+use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::array;
+use core::borrow::Borrow;
 use core::iter::{from_fn, once};
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, AtPress, Binding, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
-    CueChannels, CueEntry, CueFx, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart,
-    Field, FxFade, FxItem, FxNow, FxPlaces, LEVELS, Light, LightNumber, Lights, Node, Pair,
-    Program, Progress, Refusal, Sampled, Since, Speed, StackTiming, StepRow, Swatches, TimeUnit,
-    Use, next_cue,
+    ADDRESSES, Binding, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue, CueChannels,
+    CueEntry, CueFx, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart, Field, FxFade,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Light, LightNumber, Lights, MODIFIERS, Node,
+    Pair, Program, Progress, Refusal, Sampled, Since, Speed, StackTiming, StepRow, Swatches, Text,
+    TimeUnit, Use, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -171,7 +174,7 @@ impl Leaf {
 
     /// What the cue gives `field`: on a pair, the word of its two channels in the form of the
     /// coarse channel.
-    fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
+    pub fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
         let Pair { coarse, fine } = match field {
             Field::Byte(at) => return self.channel_at(at, targets),
             Field::Word(pair) => pair,
@@ -185,6 +188,14 @@ impl Leaf {
             },
             CueWord::Channel { word } => CueWord::Channel { word: paired(word) },
         })
+    }
+
+    /// Each field that the cue holds.
+    pub fn fields(&self, targets: Targets<'_>, mut emit: impl FnMut(Field)) {
+        self.words.offer(targets, |field, _| emit(field));
+        for &(at, _) in &self.direct {
+            emit(Field::Byte(at));
+        }
     }
 
     /// The visits of a sample: its lights and its channel values. Its FX book a place
@@ -542,8 +553,8 @@ impl Stack {
     /// The item of each cue of `cues`, the cues of the cue stack `look`, with the times that `speed`
     /// gives: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
     /// [`Self::compile`] says. Each item takes its storage from `room`.
-    fn items<'a>(
-        cues: impl IntoIterator<Item = &'a Cue>,
+    fn items<C: Borrow<Cue>>(
+        cues: impl IntoIterator<Item = C>,
         (look, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
@@ -552,6 +563,7 @@ impl Stack {
         let cues = cues.into_iter();
         let mut items = Vec::with_capacity(cues.size_hint().0);
         for (at, cue) in cues.enumerate() {
+            let cue = cue.borrow();
             let item = match cue.refers_to() {
                 None => Item::Own(Leaf::new(cue, (look, at), speed, patch)?),
                 Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
@@ -766,7 +778,7 @@ impl Stack {
         let place = self.place(look, span.start, steps);
         let since = self.count(look, span, steps);
         let (cue, before, fade_in) = match &self.timing {
-            Timing::Song(times) => self.song(times, since)?,
+            Timing::Song(times) => self.song(times, since, steps)?,
             Timing::Chase | Timing::Cue if self.waits() => {
                 let cue = place.and_then(ChasePlace::waits_on).unwrap_or(0);
                 let fade_in = Progress {
@@ -819,16 +831,32 @@ impl Stack {
     /// The cue of the show of a song at the Playhead `at` (SONG-PLAY-RUN, A 168): the cue with
     /// the latest song time of `times` at or before it, the cue before it, and how far its
     /// Fade in is from its song time. `None` before the first song time: no cue plays. Only the
-    /// Playhead gives the cue, so the show at a place does not depend on the way there.
-    fn song(&self, times: &[Duration], at: Duration) -> Option<(usize, Option<usize>, Progress)> {
+    /// Playhead gives the cue, so the show at a place does not depend on the way there. No cue
+    /// fades in from one that the hand let go ([`stays`]).
+    fn song(
+        &self,
+        times: &[Duration],
+        at: Duration,
+        steps: &CueSteps,
+    ) -> Option<(usize, Option<usize>, Progress)> {
         let cue = times.partition_point(|time| *time <= at).checked_sub(1)?;
         let start = times.get(cue)?;
         let fade_in = Progress {
             elapsed: at.saturating_sub(*start),
             time: self.fade_in(cue),
         };
-        Some((cue, cue.checked_sub(1), fade_in))
+        let before = cue.checked_sub(1).filter(|cue| *cue >= stays(times, steps));
+        Some((cue, before, fade_in))
     }
+}
+
+/// The first cue of the show of a song with the song times `times` that the hand did not let go
+/// ([`CueSteps::at`]).
+fn stays(times: &[Duration], steps: &CueSteps) -> usize {
+    steps.at.map_or(0, |gone| {
+        let gone = gone.of(TimeUnit::Seconds);
+        times.partition_point(|time| *time <= gone)
+    })
 }
 
 /// A row of Go and Back (A 147): the cue stack that it steps, its cue, counted from 0, and
@@ -1192,6 +1220,31 @@ impl Cues {
             .map(|(leaf, _)| leaf)
     }
 
+    /// Where the cue stack `look` fades in from with `steps`, when [`Self::leaf`] gives `before` and
+    /// `fade_in`. A Fade in that is over needs no cue before it.
+    fn origin<'a>(
+        &'a self,
+        look: Option<u16>,
+        (before, fade_in): (Before<'a>, Progress),
+        (pressed, steps): (Pressed<'a>, &CueSteps),
+        at_once: bool,
+    ) -> Origin<'a> {
+        match (before, pressed) {
+            (Before::Leaf(earlier), _) => Origin::Cue(earlier),
+            (Before::Song { cue }, _) => {
+                Origin::Trail(Trail::new(self.passed(cue, steps), at_once))
+            }
+            (Before::Output { .. }, Pressed::Output(pressed)) => Origin::Output(pressed),
+            (Before::Output { .. }, Pressed::Cues(_)) if fade_in.elapsed >= fade_in.time => {
+                Origin::Cue(None)
+            }
+            (Before::Output { .. }, Pressed::Cues(before)) => {
+                let cues = self.trail(look, before, steps.at.unwrap_or_default());
+                Origin::Trail(Trail::new(cues, at_once))
+            }
+        }
+    }
+
     /// The leaf whose values the cue stack `look` of the plan offers `since` its start with
     /// `steps`, where they fade in from, and how far this Fade in is.
     fn leaf(
@@ -1218,6 +1271,12 @@ impl Cues {
                 let lets_go = self.top.timing == Timing::Cue;
                 (Before::Output { lets_go }, from.fade_in)
             }
+            (Later::None, None)
+                if fade_in.elapsed < fade_in.time
+                    && (self.passed(row.cue, steps).next()).is_some_and(|last| last.part < 1.0) =>
+            {
+                (Before::Song { cue: row.cue }, fade_in)
+            }
             (Later::None, None) => {
                 let earlier = before
                     .filter(|_| fade_in.elapsed < fade_in.time)
@@ -1227,6 +1286,74 @@ impl Cues {
             }
         };
         Some((leaf, before, fade_in))
+    }
+
+    /// The cues of the show of a song before its cue `cue`, the newest one first: each as far as it
+    /// came in its Fade in when the cue after it started, back to one that came to its end, or to the
+    /// first one that the hand did not let go ([`stays`]). The oldest of too many counts as at its
+    /// end.
+    fn passed(&self, cue: usize, steps: &CueSteps) -> impl Iterator<Item = Showed<'_>> {
+        let times: &[Duration] = match &self.top.timing {
+            Timing::Song(times) => times,
+            Timing::Chase | Timing::Cue => &[],
+        };
+        let first = stays(times, steps);
+        let mut ended = false;
+        (1..=TRAIL).map_while(move |back| {
+            let at = (cue.checked_sub(back)).filter(|at| !ended && *at >= first)?;
+            let (Item::Own(leaf), [from, until]) = (self.top.cues.get(at)?, times.get(at..at + 2)?)
+            else {
+                return None;
+            };
+            let fade_in = Progress {
+                elapsed: until.saturating_sub(*from),
+                time: leaf.times.fade_in,
+            };
+            let part = if back == TRAIL && at > 0 {
+                1.0
+            } else {
+                fade_in.part()
+            };
+            ended = part >= 1.0;
+            let level = u8::MAX;
+            Some(Showed { leaf, part, level })
+        })
+    }
+
+    /// The cues that the cue of the last press at `pressed` fades from, the newest one first, when a
+    /// take showed `before` up to this press, and how many of `before` they are.
+    fn trail<'a>(
+        &'a self,
+        look: Option<u16>,
+        before: Passed<'a>,
+        pressed: Since,
+    ) -> impl Iterator<Item = Showed<'a>> {
+        let mut until = pressed;
+        let mut rest = before;
+        let mut earlier = None;
+        from_fn(move || {
+            if earlier.is_some() {
+                return earlier.take();
+            }
+            let (step, level, older) = rest.split_last()?;
+            rest = older;
+            let (leaf, from, fade_in) = self.leaf(look, &CueSteps::from(*step), until)?;
+            let showed = |leaf, part| Showed { leaf, part, level };
+            let part = fade_in.part();
+            match from {
+                _ if part >= 1.0 => rest = Passed::default(),
+                // the oldest of them counts as at the end of its Fade in
+                Before::Output { .. } if rest.is_empty() => return Some(showed(leaf, 1.0)),
+                Before::Output { .. } => until = step.at.unwrap_or_default(),
+                Before::Leaf(cue) => {
+                    earlier = cue.map(|cue| showed(cue, 1.0));
+                    rest = Passed::default();
+                }
+                // a take has rows of cue stacks, and none of the show of a song
+                Before::Song { .. } => rest = Passed::default(),
+            }
+            Some(showed(leaf, part))
+        })
     }
 
     /// The start of the cue that shows and of the cue before it, `since` the start of the play
@@ -1277,22 +1404,13 @@ impl Cues {
 enum Before<'a> {
     /// The values of this leaf, the one of the cue before it, else the value below (A 50).
     Leaf(Option<&'a Leaf>),
-    /// The output at the last press on Go or Back (A 55), or at a change of the cues
+    /// The cues of the show of a song before its cue `cue`, which came in the Fade in of the one
+    /// before it ([`Cues::passed`]).
+    Song { cue: usize },
+    /// What the cue stack showed at the last press on Go or Back (A 55), or at a change of the cues
     /// ([`FromOutput`]). `lets_go`: each other channel that the cue stack had control of then
     /// goes to the value below.
     Output { lets_go: bool },
-}
-
-impl Before<'_> {
-    /// Where the Fade in of `field` starts, in a plan with channel values.
-    fn start(&self, field: Field, pressed: &AtPress, targets: Targets<'_>) -> FadeStart {
-        match self {
-            Before::Leaf(earlier) => earlier
-                .and_then(|earlier| earlier.word_at(field, targets))
-                .map_or(FadeStart::Below, FadeStart::Cue),
-            Before::Output { .. } => pressed.start(field),
-        }
-    }
 }
 
 /// A Fade in from `from`, as far as `fade_in` is, with no Fade out. With `at_once` there is no
@@ -1308,6 +1426,7 @@ fn fades_in(from: FadeStart, fade_in: Progress, at_once: bool) -> Fade {
             },
             FadeStart::Below
             | FadeStart::Cue(_)
+            | FadeStart::Mix(_)
             | FadeStart::Output(_)
             | FadeStart::OutputDirect(_) => fade_in,
         },
@@ -1501,25 +1620,30 @@ impl Plan {
     /// The plan of the show of a song (SONG-PLAY-RUN, A 168): `cues`, each with its song time,
     /// in the order of time. A play of it offers the cue with the latest song time at or before
     /// the Playhead, its sample time, and nothing before the first song time. A cue replaces the
-    /// cue before it: it fades in from it in its Fade in, and a channel that it does not hold
-    /// goes to the value below (Q20). A cue holds its own values: a cue that refers to a cue
-    /// stack is refused with `NoSuchLook`, because the show of a song knows no cue stack.
-    pub(crate) fn song(
-        cues: &[(Duration, &Cue)],
+    /// cue before it: it fades in from it in its Fade in, from as far as that one came, and a
+    /// channel that it does not hold goes to the value below (Q20). A cue of this plan holds its own values: a cue that refers
+    /// to a cue stack is refused with `NoSuchLook`, because the show of a song plays it with the
+    /// plan of that look.
+    pub(crate) fn song<C: Borrow<Cue>>(
+        cues: impl Iterator<Item = (Duration, C)>,
         patch: &Patch,
         room: usize,
     ) -> Result<Self, Refusal> {
         let mut left = room;
         let mut shared = BTreeMap::new();
+        let mut times = Vec::new();
         let items = Stack::items(
-            cues.iter().map(|(_, cue)| *cue),
+            cues.map(|(time, cue)| {
+                times.push(time);
+                cue
+            }),
             (None, Speed::Normal),
             &|_| Err(Refusal::NoSuchLook),
             patch,
             (&mut Vec::new(), &mut left, &mut shared),
         )?;
         let top = Stack {
-            timing: Timing::Song(cues.iter().map(|(time, _)| *time).collect()),
+            timing: Timing::Song(times.into()),
             unit: TimeUnit::Seconds,
             cues: items,
             steps: Box::default(),
@@ -1592,23 +1716,93 @@ impl Plan {
     /// plan itself, or each part of the show of a song at the Playhead `since`, with its own time
     /// and its Fade out (SONG-SHOW). Allocates nothing.
     pub fn sounding(&self, since: Since) -> impl Iterator<Item = Sounding<'_>> {
+        self.sounding_with(since, &Hands::NONE)
+    }
+
+    /// As [`Self::sounding`], while the hand has what `hands` say of the take of the song.
+    pub fn sounding_with<'a>(
+        &'a self,
+        since: Since,
+        hands: &'a Hands,
+    ) -> impl Iterator<Item = Sounding<'a>> {
         let (itself, show) = match &self.kind {
             PlanKind::Show(show) => (None, Some(show)),
             PlanKind::Cues(_) | PlanKind::Timed(_) => {
                 let itself = Sounding {
                     part: None,
+                    fx_of: None,
                     plan: self,
                     since,
                     moving: since,
+                    beat: None,
                     fade_out: None,
+                    at_once: false,
+                    own: None,
+                    values: None,
                 };
                 (Some(itself), None)
             }
         };
         let parts = show
             .into_iter()
-            .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds)));
+            .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds), hands));
         itself.into_iter().chain(parts)
+    }
+
+    /// The level that the take of the song gives each modifier slot ([`engine_core::MODIFIERS`]) at
+    /// the Playhead `since`, while the hand has what `hands` say (RECORD-LIVE). `slot` gives the
+    /// place of the group master of a group.
+    pub fn master_levels(
+        &self,
+        since: Since,
+        hands: &Hands,
+        slot: impl Fn(&Text) -> Option<usize>,
+    ) -> [Option<u8>; MODIFIERS] {
+        match &self.kind {
+            PlanKind::Show(show) => show.master_levels(since.of(TimeUnit::Seconds), hands, slot),
+            PlanKind::Cues(_) | PlanKind::Timed(_) => [None; MODIFIERS],
+        }
+    }
+
+    /// Each time in which `take`, which this show of a song plays, has a thing on ([`TakeTime`]).
+    pub fn take_times(&self, take: &Take) -> Vec<TakeTime> {
+        match &self.kind {
+            PlanKind::Show(show) => show.take_times(take),
+            PlanKind::Cues(_) | PlanKind::Timed(_) => Vec::new(),
+        }
+    }
+
+    /// The cue of each row of Go and Back after a press in the row `row` of the cues `cues`, a Back
+    /// when `back`. `None` when the plan has no such row.
+    pub(crate) fn stepped(
+        &self,
+        cues: [u16; LEVELS],
+        (row, back): (u8, bool),
+    ) -> Option<[u16; LEVELS]> {
+        let steps = CueSteps {
+            cues,
+            ..CueSteps::default()
+        };
+        let look = self.rows(steps).nth(usize::from(row))?.look;
+        let row = (row, self.cue_steps(look)?);
+        if back {
+            rows_after_back(cues, row)
+        } else {
+            rows_after_go(cues, row)
+        }
+    }
+
+    /// The place in `steps` of the first cue that the cue at `shows` fades from in a take.
+    pub(crate) fn fades_from(&self, steps: &[Rows], shows: usize) -> usize {
+        let first = shows.saturating_sub(TRAIL);
+        let (PlanKind::Cues(cues), Some(at)) = (&self.kind, steps.get(shows).and_then(|s| s.at))
+        else {
+            return shows;
+        };
+        let steps = steps.get(first..=shows).unwrap_or_default();
+        // which cues they are does not depend on the fader
+        let before = Passed::new(steps, |_| u8::MAX);
+        shows - (cues.trail(self.look, before, at).count()).min(shows - first)
     }
 
     /// A frozen play retains its original linked IDs even when the saved graph changes.
@@ -1809,6 +2003,32 @@ impl Plan {
         (steps, fades)
     }
 
+    /// The song time of the cue that shows at the Playhead `at`, in the plan of the cues of a song
+    /// ([`Self::song`]).
+    pub(crate) fn cue_since(&self, at: Duration) -> Option<Duration> {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return None;
+        };
+        let Timing::Song(times) = &cues.top.timing else {
+            return None;
+        };
+        let next = times.partition_point(|time| *time <= at);
+        times.get(next.checked_sub(1)?).copied()
+    }
+
+    /// The lights of the values `name` that the take of the song holds, as runs of light numbers
+    /// counted from 1.
+    pub fn held(&self, name: HoldName) -> Option<impl Iterator<Item = (u16, u16)> + '_> {
+        let PlanKind::Show(show) = &self.kind else {
+            return None;
+        };
+        let PlanKind::Cues(cues) = &show.held(name)?.kind else {
+            return None;
+        };
+        let entries = &cues.leaves().next()?.entries;
+        Some(entries.iter().map(|entry| (entry.light, entry.count)))
+    }
+
     /// Whether the plan can stop by itself: a cue stack with chase timing and the order One
     /// time (A 52).
     pub fn ends(&self) -> bool {
@@ -1847,7 +2067,7 @@ impl Plan {
         match &self.kind {
             PlanKind::Cues(cues) => cues.fx_at(&cues.top, &rows).0,
             PlanKind::Timed(timed) => timed.leaves.iter().map(|leaf| leaf.fx.len()).sum(),
-            PlanKind::Show(show) => show.most(|plan| plan.fx_places([0; LEVELS])),
+            PlanKind::Show(show) => show.fx_places(),
         }
     }
 
@@ -1920,12 +2140,18 @@ impl Plan {
     /// (A 60), with the Fade in of the cue. After it, a later cue of that cue stack fades from
     /// the cue before it (A 63).
     ///
+    /// In a take `pressed` has the cues before the press in place of the output.
+    ///
     /// The show of a song offers nothing itself: each of its parts offers ([`Self::sounding`]).
-    pub fn offer(
+    pub fn offer<'a>(
         &self,
         (elapsed, usage): (Elapsed, Use),
         (since, at_once): (impl Into<Since>, bool),
-        (steps, pressed, unclaimed): (impl Into<CueSteps>, &AtPress, &mut [ChannelSet]),
+        (steps, pressed, unclaimed): (
+            impl Into<CueSteps>,
+            impl Into<Pressed<'a>>,
+            &mut [ChannelSet],
+        ),
         (targets, scratch): (Targets<'_>, &mut [Option<u16>]),
         mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
@@ -1954,17 +2180,21 @@ impl Plan {
                 let leaves = matches!(before, Before::Output { lets_go: true })
                     && fade_in.elapsed < fade_in.time
                     && !at_once;
+                let origin = cues.origin(
+                    self.look,
+                    (before, fade_in),
+                    (pressed.into(), &steps),
+                    at_once,
+                );
                 if leaves {
-                    for (set, controlled) in unclaimed.iter_mut().zip(pressed.controlled()) {
-                        *set = *controlled;
-                    }
+                    origin.controlled(unclaimed, targets);
                 }
                 leaf.words.offer(targets, |field, word| {
                     if leaves {
                         field.take_from(unclaimed);
                     }
                     for part in leaf.free(field) {
-                        let from = before.start(part, pressed, targets);
+                        let from = origin.start(part, targets);
                         let word = field.part(part, word);
                         each(part, word, fades_in(from, fade_in, at_once));
                     }
@@ -1974,10 +2204,11 @@ impl Plan {
                         Field::Byte(*at).take_from(unclaimed);
                     }
                     for field in left(unclaimed, targets) {
-                        if let Some(word) = pressed.word(field) {
+                        let from = origin.start(field, targets);
+                        if let Some(word) = from.word() {
                             let fade = Fade {
                                 to_below: true,
-                                ..fades_in(pressed.start(field), fade_in, at_once)
+                                ..fades_in(from, fade_in, at_once)
                             };
                             each(field, word, fade);
                         }
@@ -2022,10 +2253,10 @@ impl Plan {
     /// takes its channel, counted from 0 over the space, the value, and how far its fade is, as
     /// `offer` gives it. A channel has one of the two: `offer` gives no word on a channel with a
     /// channel value of the same cue (PROGRAMMER-CHANNELS). A timed plan has none.
-    pub fn offer_channels(
+    pub fn offer_channels<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
-        (steps, pressed, targets): (impl Into<CueSteps>, &AtPress, Targets<'_>),
+        (steps, pressed, targets): (impl Into<CueSteps>, impl Into<Pressed<'a>>, Targets<'_>),
         mut emit: impl FnMut(u32, u8, Fade),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
@@ -2034,12 +2265,18 @@ impl Plan {
         if !self.direct {
             return;
         }
-        let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps.into(), since.into())
-        else {
+        let steps = steps.into();
+        let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps, since.into()) else {
             return;
         };
+        let origin = cues.origin(
+            self.look,
+            (before, fade_in),
+            (pressed.into(), &steps),
+            at_once,
+        );
         for &(at, value) in &leaf.direct {
-            let from = before.start(Field::Byte(at), pressed, targets);
+            let from = origin.start(Field::Byte(at), targets);
             emit(at, value, fades_in(from, fade_in, at_once));
         }
     }
@@ -2054,7 +2291,7 @@ impl Plan {
         &'a self,
         (places, entry): (&mut FxPlaces, usize),
         (since, moving, at_once): (Since, Since, bool),
-        steps: &CueSteps,
+        (steps, pressed): (&CueSteps, impl Into<Pressed<'a>>),
         mut emit: impl FnMut(&'a LeafFx, FxNow),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
@@ -2071,13 +2308,32 @@ impl Plan {
                 emit(fx, now);
             }
         };
-        let (from, earlier) = match before {
-            Before::Output { .. } => (None, None),
-            Before::Leaf(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
+        let origin = cues.origin(
+            self.look,
+            (before, fade_in),
+            (pressed.into(), steps),
+            at_once,
+        );
+        let (from, earlier) = match origin {
+            Origin::Trail(trail) => {
+                let own = trail.shares().find(|(cue, _)| core::ptr::eq(*cue, leaf));
+                for fx in &leaf.fx {
+                    run(places, fx, (Some(own.map_or(0.0, |(_, share)| share)), 1.0));
+                }
+                let others = trail.shares().filter(|(cue, _)| !core::ptr::eq(*cue, leaf));
+                for (cue, share) in others {
+                    for fx in &cue.fx {
+                        run(places, fx, (Some(share), 0.0));
+                    }
+                }
+                return;
+            }
+            Origin::Output(_) => (None, None),
+            Origin::Cue(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
                 (Some(0.0), Some(earlier))
             }
-            Before::Leaf(None) if !at_once => (Some(0.0), None),
-            Before::Leaf(_) => (Some(1.0), None),
+            Origin::Cue(None) if !at_once => (Some(0.0), None),
+            Origin::Cue(_) => (Some(1.0), None),
         };
         for fx in &leaf.fx {
             run(places, fx, (from, 1.0));

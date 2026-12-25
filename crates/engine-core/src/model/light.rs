@@ -18,7 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// One property of a light: one winner each, never half of one. Each gobo wheel is its
 /// own property: two wheels show two gobos at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Property {
     Intensity,
@@ -54,7 +54,7 @@ impl Property {
 
 /// A gobo wheel of a light, counted from 1 in the definition's order, at most
 /// [`Wheel::COUNT`]. Another number is no wheel: refused where it is read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Wheel(u8);

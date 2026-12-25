@@ -1,0 +1,184 @@
+//! Where a cue fades in from (A 50, A 55, RECORD-LIVE). Only calculations.
+//!
+//! A play takes the output at each press on Go or Back. A take has no such output, because the
+//! Playhead can be at each place at once: so the values at the press come from the cues before it.
+
+use crate::compile::Leaf;
+use core::time::Duration;
+use engine_core::{AtPress, ChannelSet, CueMix, CueSteps, FadeStart, Field, LEVELS, Since};
+use rig::Targets;
+
+/// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
+/// of these cues counts as at the end of its Fade in.
+pub(crate) const TRAIL: usize = 8;
+
+/// The cue of each row of Go and Back from a press of a take on, or from the start of the cue stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rows {
+    pub(crate) cues: [u16; LEVELS],
+    pub(crate) row: u8,
+    pub(crate) at: Option<Since>,
+    /// The song time of it.
+    pub(crate) place: Duration,
+}
+
+impl From<Rows> for CueSteps {
+    fn from(rows: Rows) -> Self {
+        Self {
+            cues: rows.cues,
+            row: rows.row,
+            at: rows.at,
+            ..Self::default()
+        }
+    }
+}
+
+/// The cues of a take up to a press, the oldest one first: each one faded in up to the press after
+/// it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Passed<'a> {
+    rows: &'a [Rows],
+    /// The level of the fader at the end of each one.
+    ends: [u8; TRAIL],
+}
+
+impl<'a> Passed<'a> {
+    /// `rows` but the last one, which came at the press. `level` gives the level of the fader at a
+    /// song time.
+    pub(crate) fn new(rows: &'a [Rows], level: impl Fn(Duration) -> u8) -> Self {
+        let mut ends = [0; TRAIL];
+        for (end, press) in ends.iter_mut().zip(rows.iter().skip(1)) {
+            *end = level(press.place);
+        }
+        let rows = rows.split_last().map_or(rows, |(_, before)| before);
+        Self { rows, ends }
+    }
+
+    /// The newest one with the level at its end, and those before it.
+    pub(crate) fn split_last(self) -> Option<(&'a Rows, u8, Self)> {
+        let (last, rows) = self.rows.split_last()?;
+        Some((last, *self.ends.get(rows.len())?, Self { rows, ..self }))
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// What a cue stack showed at the last press on Go or Back.
+#[derive(Clone, Copy)]
+pub enum Pressed<'a> {
+    /// The output, which the play took.
+    Output(&'a AtPress),
+    /// The cues of a take.
+    Cues(Passed<'a>),
+}
+
+impl<'a> From<&'a AtPress> for Pressed<'a> {
+    fn from(at: &'a AtPress) -> Self {
+        Self::Output(at)
+    }
+}
+
+/// A cue at the press after it.
+#[derive(Clone, Copy)]
+pub(crate) struct Showed<'a> {
+    pub(crate) leaf: &'a Leaf,
+    /// How far it was in its Fade in.
+    pub(crate) part: f64,
+    /// The level of the fader.
+    pub(crate) level: u8,
+}
+
+/// The cues that a cue of a take fades from, the oldest one first.
+pub(crate) struct Trail<'a> {
+    cues: [Option<Showed<'a>>; TRAIL + 1],
+    /// The cue stack has no Fade in from the value below.
+    at_once: bool,
+}
+
+impl<'a> Trail<'a> {
+    /// `cues` gives the cues from the newest one.
+    pub(crate) fn new(cues: impl Iterator<Item = Showed<'a>>, at_once: bool) -> Self {
+        let mut trail = Self {
+            cues: [None; TRAIL + 1],
+            at_once,
+        };
+        for (place, cue) in trail.cues.iter_mut().rev().zip(cues) {
+            *place = Some(cue);
+        }
+        trail
+    }
+
+    /// Where `field` was at the press.
+    fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
+        let mut now = None;
+        for cue in self.cues.iter().flatten() {
+            let part = if self.at_once && now.is_none() {
+                1.0
+            } else {
+                cue.part
+            };
+            let value = cue.leaf.word_at(field, targets);
+            let to = value.map(|value| CueMix::new(value, cue.level));
+            now = CueMix::between(now, to, part);
+        }
+        now.map_or(FadeStart::Below, FadeStart::Mix)
+    }
+
+    /// Each cue once, the newest one first, with the part of it that showed at the press.
+    pub(crate) fn shares(&self) -> impl Iterator<Item = (&'a Leaf, f64)> {
+        let cues = || self.cues.iter().flatten();
+        cues().rev().enumerate().filter_map(move |(at, last)| {
+            let same = |cue: &Showed<'_>| core::ptr::eq(cue.leaf, last.leaf);
+            let newer = cues().rev().take(at).any(same);
+            let share = cues().fold(0.0, |share, cue| {
+                let to = if same(cue) { cue.part } else { 0.0 };
+                share * (1.0 - cue.part) + to
+            });
+            (!newer).then_some((last.leaf, share))
+        })
+    }
+}
+
+/// Where the values of the cue that shows fade in from.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "it stays on the stack for one part of one frame, and a box takes memory in each frame"
+)]
+pub(crate) enum Origin<'a> {
+    /// The values of the cue before it, else the value below (A 50).
+    Cue(Option<&'a Leaf>),
+    /// The output that the play took (A 55).
+    Output(&'a AtPress),
+    Trail(Trail<'a>),
+}
+
+impl Origin<'_> {
+    pub(crate) fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
+        match self {
+            Self::Cue(earlier) => earlier
+                .and_then(|earlier| earlier.word_at(field, targets))
+                .map_or(FadeStart::Below, FadeStart::Cue),
+            Self::Output(pressed) => pressed.start(field),
+            Self::Trail(trail) => trail.start(field, targets),
+        }
+    }
+
+    /// The channels that the cue stack had control of at the press, one set for each row of `sets`.
+    pub(crate) fn controlled(&self, sets: &mut [ChannelSet], targets: Targets<'_>) {
+        let pressed = match self {
+            Self::Output(pressed) => pressed.controlled(),
+            Self::Cue(_) | Self::Trail(_) => &[],
+        };
+        let none = core::iter::repeat(&ChannelSet::NONE);
+        for (set, controlled) in sets.iter_mut().zip(pressed.iter().chain(none)) {
+            *set = *controlled;
+        }
+        if let Self::Trail(trail) = self {
+            for cue in trail.cues.iter().flatten() {
+                cue.leaf.fields(targets, |field| field.put_in(sets));
+            }
+        }
+    }
+}

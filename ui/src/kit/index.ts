@@ -28,6 +28,7 @@ export { Button, type ButtonProps, type ToggleMark, type ToggleState } from "./B
 export { Confirm } from "./Confirm.tsx";
 export { Cover } from "./Cover.tsx";
 export { DeskContext, type Desk } from "./desk.ts";
+export { type DragEnds, dragHandlers } from "./dragging.ts";
 export { Fader } from "./Fader.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
 export { FxPreview } from "./FxPreview.tsx";

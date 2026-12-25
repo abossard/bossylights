@@ -13,10 +13,10 @@ use engine_core::record::{
 };
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow,
-    FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress,
-    ROWS, RawChange, Reading, Since, SongPart, SourceTag, Text, TimeUnit,
+    FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MODIFIERS, Offers,
+    Play, Progress, ROWS, RawChange, Reading, Since, SongPart, SourceTag, Text, TimeUnit,
 };
-use looks::{CueMove, LeafFx, Sounding};
+use looks::{CueMove, LeafFx, Pressed, Sounding};
 use measure::Times;
 use rig::{FieldPlan, Targets, Words};
 use std::slice::IterMut;
@@ -59,6 +59,9 @@ struct Sounded {
     fx: [Option<(FxRun, Duration)>; Cue::FX],
     /// The play that each channel has while the programmer does not hold it.
     plays: Box<[SourceTag; CHANNELS]>,
+    /// Each cue stack that the take of the open song has on, and each part of the values that it holds
+    /// in the programmer. It never grows past [`SOUNDS`].
+    take: Vec<Held>,
 }
 
 impl Sounded {
@@ -69,6 +72,7 @@ impl Sounded {
             playhead: None,
             fx: [None; Cue::FX],
             plays: Box::new([SourceTag::REST; CHANNELS]),
+            take: Vec::with_capacity(SOUNDS),
         }
     }
 
@@ -77,6 +81,7 @@ impl Sounded {
         self.took = [None; PLAYS];
         self.playhead = None;
         self.fx = [None; Cue::FX];
+        self.take.clear();
     }
 
     /// The cue stack `look` gave values from the entry `entry` of the source table. `None` is for
@@ -86,6 +91,18 @@ impl Sounded {
             && self.cue_stacks.len() < SOUNDS
         {
             self.cue_stacks.push(Sound { entry, look });
+        }
+    }
+
+    /// `sounding` gave values. A cue stack in its Fade out is not on.
+    fn part(&mut self, sounding: &Sounding<'_>) {
+        let held = match (sounding.values, sounding.own, sounding.fade_out) {
+            (Some(name), ..) => Some(Held::Values(name)),
+            (_, Some(_), None) => sounding.plan.look().map(Held::Stack),
+            _ => None,
+        };
+        if self.take.len() < SOUNDS {
+            self.take.extend(held);
         }
     }
 
@@ -151,13 +168,40 @@ impl Moment {
     }
 }
 
-/// Runs each FX of `sounding`, what `play` shows at `moment`, one frame in `places`, and gives it to
-/// the next one of `running`. A script asks its lane for the frame `desk`, and adds its picture to
-/// `offers` at once, because a play above fades from the value with the picture.
+/// The level, the cues and the last press on Go or Back of what sounds: of the play, or of the part
+/// of a take, which has its own (RECORD-LIVE).
+struct Own<'a> {
+    level: u8,
+    steps: CueSteps,
+    pressed: Pressed<'a>,
+}
+
+impl<'a> Own<'a> {
+    /// `pressed` is the output at the last press of `play`. The Mixer knows the level of a play.
+    fn of(play: &Play, pressed: &'a AtPress, sounding: &Sounding<'a>) -> Self {
+        sounding.own.map_or(
+            Self {
+                level: u8::MAX,
+                steps: play.steps,
+                pressed: Pressed::Output(pressed),
+            },
+            |own| Self {
+                level: own.level,
+                steps: own.steps,
+                pressed: Pressed::Cues(own.before),
+            },
+        )
+    }
+}
+
+/// Runs each FX of `sounding`, what `play` shows at `moment` with its `own` level and cues, one
+/// frame in `places`, and gives it to the next one of `running`. A script asks its lane for the frame
+/// `desk`, and adds its picture to `offers` at once, because a play above fades from the value with
+/// the picture.
 fn run_fx<'a>(
     offers: &mut Offers<'_>,
     (targets, desk): (Targets<'_>, FxFrame),
-    (play, moment, sounding): (&Play, &Moment, &Sounding<'a>),
+    (play, moment, sounding, own): (&Play, &Moment, &Sounding<'a>, &Own<'a>),
     (places, lanes): (&mut FxPlaces, &mut [FxLane]),
     running: &mut IterMut<'_, Option<Running<'a>>>,
 ) {
@@ -165,22 +209,20 @@ fn run_fx<'a>(
         Some(part) => (part.entry(), sounding.moving),
         None => (play.play.slot(), moment.moving),
     };
-    // the bars of a part of a song count from its start
-    let beat = match sounding.part {
-        Some(_) => moving.of(TimeUnit::Beats).as_secs_f64(),
-        None => desk.beat,
-    };
+    let beat = sounding.beat.unwrap_or(desk.beat);
     let fade_out = moment.fade_out.or(sounding.fade_out);
     let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
+    let places_of = sounding.fx_of.map_or(entry, SongPart::entry);
     sounding.plan.run_fx(
-        (places, entry),
-        (sounding.since, moving, play.at_once),
-        &play.steps,
+        (places, places_of),
+        (sounding.since, moving, play.at_once || sounding.at_once),
+        (&own.steps, own.pressed),
         |fx, now| {
             let shown = Running {
                 fx,
                 now,
                 entry,
+                level: own.level,
                 stays,
             };
             if let (Some(drawing), Some(lane)) = (fx.drawing(), lanes.get_mut(now.place)) {
@@ -203,11 +245,13 @@ fn run_fx<'a>(
     );
 }
 
-/// An FX in a frame: the entry of its play, and the part of it that the Fade out of the play leaves.
+/// An FX in a frame: the entry of its play, the level of its item, and the part of it that the Fade
+/// out of the play leaves.
 struct Running<'a> {
     fx: &'a LeafFx,
     now: FxNow,
     entry: usize,
+    level: u8,
     stays: f64,
 }
 
@@ -236,7 +280,13 @@ impl Running<'_> {
     fn offer(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane], part: f64) {
         let picture = lanes.get(self.now.place).and_then(FxLane::shown);
         let cells = picture.map_or(&[][..], |picture| &picture.cells);
-        (self.fx).offer(self.now, targets, cells, (offers, self.entry, part));
+        (self.fx).offer(
+            self.now,
+            targets,
+            cells,
+            (offers, self.entry),
+            (self.level, part),
+        );
     }
 }
 
@@ -252,7 +302,8 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         // The show of the open song starts with the look 0 ([`Play::song`]).
         EngineCommand::Start { look: 0, .. }
         | EngineCommand::FollowPlayhead { .. }
-        | EngineCommand::Transport(_) => Some(Part::only(PartKind::Song)),
+        | EngineCommand::Transport(_)
+        | EngineCommand::HandTakes { .. } => Some(Part::only(PartKind::Song)),
         EngineCommand::Start { look, .. } | EngineCommand::Priority { look, .. } => {
             Some(Part::cue_stack(look))
         }
@@ -1081,7 +1132,7 @@ impl Ticker {
                 hand.fill(
                     asked,
                     Publication {
-                        state: state.with_rows(rows),
+                        state: state.in_picture(rows),
                         universes: *universes,
                         held,
                         holds,
@@ -1819,6 +1870,12 @@ impl Ticker {
             .iter()
             .map(|dimmed| dimmed.light)
             .filter(|light| last.replace(*light) != Some(*light));
+        let given = |slot: &usize| self.state.take_level(*slot).is_some();
+        let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
+        let stacks = self.sounded.take.iter().copied();
+        self.shared
+            .before_masters
+            .write_take(modifiers.chain(stacks));
         self.shared.before_masters.write(
             (
                 self.mixed.get(..count).unwrap_or_default(),
@@ -1868,6 +1925,15 @@ impl Ticker {
         } = self;
         sounded.clear();
         let count = usize::from(universes.count());
+        state.loop_hands();
+        let song = state.sounding_plays().find(|play| play.song);
+        let song = song.and_then(|play| Some((play, plans.get(play.play.slot())?.as_ref()?)));
+        let masters = song.map(|(play, version)| {
+            let group = |group: &Text| table.group_master(group);
+            (version.plan).master_levels(state.sample_since(&play), state.hands(), group)
+        });
+        state.set_take_levels(masters.unwrap_or_default());
+        let state = &*state;
         let (patch, targets, scratch) = table.parts();
         let raw = (
             held.get(..count).unwrap_or_default(),
@@ -1937,36 +2003,41 @@ impl Ticker {
                         (moment, plans.get(slot), pressed.get(slot))
                     {
                         // the play itself, or each part of the show of the open song
-                        for sounding in version.plan.sounding(moment.since) {
+                        for sounding in version.plan.sounding_with(moment.since, state.hands()) {
                             let entry = sounding.part.map_or(slot, SongPart::entry);
                             if intensities != Some(true) {
                                 sounded.cue_stack(entry, sounding.plan.look());
+                                sounded.part(&sounding);
                             }
+                            let own = Own::of(&play, pressed, &sounding);
                             let since = sounding.since;
+                            let at_once = play.at_once || sounding.at_once;
                             let fade_out = moment.fade_out.or(sounding.fade_out);
                             sounding.plan.offer(
                                 (moment.at, version.usage),
-                                (since, play.at_once),
-                                (play.steps, pressed, &mut unclaimed[..]),
+                                (since, at_once),
+                                (own.steps, own.pressed, &mut unclaimed[..]),
                                 (targets, &mut *scratch),
                                 |field, word, fade| {
                                     if intensities.is_none_or(|only| only == field.is_intensity()) {
-                                        offers.play(entry, field, word, Fade { fade_out, ..fade });
+                                        let fade = Fade { fade_out, ..fade };
+                                        offers.item(entry, field, word, fade, own.level);
                                     }
                                 },
                             );
                             if intensities != Some(true) {
                                 sounding.plan.offer_channels(
-                                    (since, play.at_once),
-                                    (play.steps, pressed, targets),
+                                    (since, at_once),
+                                    (own.steps, own.pressed, targets),
                                     |at, value, fade| {
-                                        offers.channel(entry, at, value, Fade { fade_out, ..fade });
+                                        let fade = Fade { fade_out, ..fade };
+                                        offers.channel(entry, at, value, fade, own.level);
                                     },
                                 );
                                 run_fx(
                                     offers,
                                     (targets, desk),
-                                    (&play, &moment, &sounding),
+                                    (&play, &moment, &sounding, &own),
                                     (&mut *places, &mut *lanes),
                                     &mut free,
                                 );

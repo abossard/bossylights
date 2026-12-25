@@ -33,6 +33,8 @@ export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   const song = openSongData(picture);
   return song && correctedSong(picture?.song_phases, song);
 };
+/** Record live, the take that the open song plays and the actions that are in no take yet. */
+type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"];
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 /** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
 export type SessionLog = Extract<Reply, { Picture: unknown }>["Picture"]["session_log"];
@@ -156,6 +158,7 @@ export interface Picture {
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
   open_song: OpenSong;
+  record_live: RecordLive;
   /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
   controller: Controller;
   /** What the engine writes of this session, and its file. */
@@ -394,6 +397,36 @@ const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
   (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows));
 
+/** A thing of a take is a word, a group master, a cue stack, a palette or values of the programmer. What the operator did with it is a word, or 1 word with its values or with the points of a line. */
+const isPoint = (point: unknown): boolean => Array.isArray(point) && point.length === 2 && unsigned(point[0], 0xffff_ffff) && between(point[1], 0, 255);
+const isLine = (line: unknown): boolean => Array.isArray(line) && line.length > 0 && line.every(isPoint);
+/** The values of the programmer in an action, each with its time. */
+const isValues = (values: unknown): boolean => Array.isArray(values) && values.length > 0 && values.every((each) => Array.isArray(each) && each.length === 2 && unsigned(each[0], 0xffff_ffff) && isObject(each[1]));
+const isDone = (action: unknown): action is Record<string, unknown> =>
+  isObject(action) && unsigned(action.at, 0xffff_ffff) && (action.did === "Release all" || action.did === "Release" || (isObject(action.did) && Object.entries(action.did).every(([word, values]) => (word === "Line" ? isLine(values) : word === "Values" ? isValues(values) : isObject(values)))));
+const isThing = (thing: unknown): boolean =>
+  ["All", "Blackout", "Grand Master"].includes(thing as string) ||
+  (isObject(thing) && (typeof thing.GroupMaster === "string" || isObject(thing.Programmer) || (isObject(thing.Palette) && isText(thing.Palette.name) && isObject(thing.Palette.target)) || (isObject(thing.Stack) && typeof thing.Stack.name === "string" && (thing.Stack.look === undefined || number16(thing.Stack.look)))));
+const isTake = (take: unknown): boolean => {
+  if (!isObject(take) || !Array.isArray(take.things) || !Array.isArray(take.actions)) return false;
+  const { things, actions } = take;
+  return typeof take.name === "string" && things.every(isThing) && actions.every((action: unknown) => isDone(action) && between(action.thing, 0, things.length - 1));
+};
+const isNamedTake = (take: unknown): boolean => isObject(take) && number16(take.take) && typeof take.name === "string" && typeof take.plays === "boolean";
+const isTakeTime = (time: unknown): boolean => isObject(time) && unsigned(time.thing, 0xffff) && unsigned(time.start, 0xffff_ffff) && (time.end === null || unsigned(time.end, 0xffff_ffff));
+/** Record live is on or off. A message with no take has only the actions that are other. */
+const isRecordLive = (live: unknown): boolean =>
+  isObject(live) && (live.takes === undefined || (Array.isArray(live.takes) && live.takes.every(isNamedTake))) && (live.times === undefined || (Array.isArray(live.times) && live.times.every(isTakeTime))) && typeof live.on === "boolean" && (live.take === undefined || live.take === null || isTake(live.take)) && Array.isArray(live.tail) &&
+  live.tail.every((action: unknown) => isDone(action) && unsigned(action.number, 0xffff_ffff) && isThing(action.thing));
+
+/** Record live after a message: with a take, `now` has all of it. With none, the take stays, and each action of `now` comes at its number. */
+function recordedAfter(before: RecordLive, now: RecordLive): RecordLive {
+  if (now.take !== undefined) return now;
+  const tail = [...before.tail];
+  for (const action of now.tail) tail[action.number] = action;
+  return { ...now, take: before.take, takes: before.takes, times: now.times ?? before.times, tail };
+}
+
 /** A value of VirtualDJ that did not come is null. */
 const isTextOrNull = (text: unknown): boolean => text === null || typeof text === "string";
 const isNumberOrNull = (number: unknown): boolean => number === null || typeof number === "number";
@@ -450,9 +483,9 @@ const isController = (controller: unknown): boolean =>
 const isSessionLog = (log: unknown): boolean =>
   isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean");
 
-/** The Timeline shows each cue of the show of a song at its time, with its note. */
+/** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack or its note, its phase and Pin. */
 const isSongCues = (shows: unknown): boolean =>
-  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && typeof cue.note === "string"));
+  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.look === null || number16(cue.look)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
 
 /** The corrected phases of a song take the place of the phases of its data. */
 const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));
@@ -734,6 +767,7 @@ const RIG = {
   song_phases: isSongPhases,
   songs: isSongs,
   open_song: isOpenSong,
+  record_live: isRecordLive,
   controller: isController,
   session_log: isSessionLog,
   virtualdj: isVirtualDj,
@@ -779,6 +813,7 @@ const READERS: Record<Part, Place[]> = {
   song_phases: ["Song list", "Timeline"],
   songs: ["Song list", "Timeline"],
   open_song: ["Song list", "Timeline"],
+  record_live: ["Timeline"],
   controller: [],
   session_log: ["Engine"],
   virtualdj: ["Song list"],
@@ -830,6 +865,7 @@ const blank = (library: Library): Picture => ({
   song_phases: [],
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
+  record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null },
   virtualdj: { report_period: 10, mixer: null },
@@ -859,7 +895,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   const rig = delta(RIG, picture, reply.Changed);
   const lights = readLights(picture, reply.Changed.lights, false);
   const outputs = readOutputs(picture, reply.Changed, false);
-  return { ...outputs.parts, library, ...read.parts, ...rig.parts, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
+  const record_live = rig.parts.record_live === picture.record_live ? picture.record_live : recordedAfter(picture.record_live, rig.parts.record_live);
+  return { ...outputs.parts, library, ...read.parts, ...rig.parts, record_live, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
 /** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
@@ -894,7 +931,8 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
 }
 
 const isSongStack = (stack: unknown): boolean =>
-  isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.look) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load);
+  isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.look) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load) &&
+  (stack.take === null || between(stack.take, 0, 255));
 
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.

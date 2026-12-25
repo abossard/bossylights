@@ -213,6 +213,13 @@ pub enum LookCommand {
     Phase(crate::PhaseEdit),
     /// One correction of the phases of the open song (PHASE-EDIT).
     CorrectPhase(crate::PhaseChange),
+    EditTake {
+        take: u16,
+        edit: crate::TakeEdit,
+    },
+    ChooseTake {
+        take: Option<u16>,
+    },
     SetStackColour {
         look: u16,
         colour: Option<crate::Rgb>,
@@ -453,7 +460,8 @@ pub struct CueSteps {
     /// The row of the last press, counted from 0.
     pub row: u8,
     /// The time and the beats from the start of the play to the last press. The cue of its row
-    /// and the cue of each row below it start there. At the start no press came yet.
+    /// and the cue of each row below it start there. At the start no press came yet. In the values
+    /// of a take, the time at which the hand let them go: those up to it are gone.
     pub at: Option<Since>,
     /// The start of the cue that shows and of the cue before it, from the start of the play, for
     /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start

@@ -110,6 +110,34 @@ fn patch() -> Patch {
     .unwrap()
 }
 
+/// [`patch`] with the group Heads, which has the strip, and the colour palette Red.
+fn lit_patch() -> Patch {
+    let strip = [Member::Fixture { fixture: 1 }];
+    [
+        PatchCommand::SetGroup {
+            name: Text::new("Heads").unwrap(),
+            members: Members::new(&strip).unwrap(),
+        },
+        PatchCommand::SetColourPalette {
+            name: Text::new("Red").unwrap(),
+            colour: Rgb {
+                red: u16::MAX,
+                green: 0,
+                blue: 0,
+            },
+        },
+    ]
+    .into_iter()
+    .fold(patch(), |patch, command| {
+        patch.update(command, &[]).unwrap().0.unwrap()
+    })
+}
+
+fn on_heads() -> Target {
+    let group = Text::new("Heads").unwrap();
+    Target::Group { group }
+}
+
 fn stacks(patch: &Patch) -> Looks {
     let looks = [
         (LOOP, 2, 1),
@@ -161,18 +189,56 @@ fn stacks(patch: &Patch) -> Looks {
         .unwrap()
 }
 
-/// What sounds at `at` ms of the song, from the lowest to the highest: the level, the cue stack
-/// and its cue, its own time, and how far its Fade out is. The cues of the song are no cue stack.
+/// What the hand did with a thing of the take: the song time in ms, the thing, and the level that it
+/// gave it, or `None` for a stop at once.
+type ByHand = (u64, Held, Option<u8>);
+
+/// The hand after each thing of `did` up to the song time `at` in ms.
+fn hands_at(at: u64, did: &[ByHand]) -> Hands {
+    let (mut raw, mut holds) = ([Levels::ZERO], [ChannelSet::NONE]);
+    let mut grabs = Box::new(Grabs::NONE);
+    let presses =
+        (did.iter().filter(|(when, ..)| *when <= at)).flat_map(|&(when, thing, level)| {
+            let now = Duration::from_millis(when);
+            [
+                EngineCommand::Tick { now },
+                EngineCommand::HandTakes { thing, level },
+            ]
+        });
+    let play = EngineCommand::Transport(Transport::Play);
+    let state = [play]
+        .into_iter()
+        .chain(presses)
+        .fold(State::new(Priority::RealTime), |state, command| {
+            update(state, &mut raw, &mut holds, &mut grabs, command)
+        });
+    *state.hands()
+}
+
+/// As [`heard_with`], with nothing in the hand.
 fn heard(show: &looks::Plan, at: u64) -> Vec<String> {
+    heard_with(show, at, &Hands::NONE)
+}
+
+/// What sounds at `at` ms of the song, from the lowest to the highest, while the hand has what
+/// `hands` say: the level, the cue stack and its cue, its own time, the level of its fader below
+/// full, whether its Fade in is over at once, and how far its Fade out is. The cues of the song are
+/// no cue stack. Then each master that the take has, with its level.
+fn heard_with(show: &looks::Plan, at: u64, hands: &Hands) -> Vec<String> {
     let mut places = Vec::new();
+    let since = Since::from(Duration::from_millis(at));
     let heard = show
-        .sounding(Since::from(Duration::from_millis(at)))
+        .sounding_with(since, hands)
         .map(|sounding| {
             let part = sounding.part.expect("a part of the show of the song");
             places.push((part.level, part.place));
+            let steps = (sounding.own).map_or_else(CueSteps::default, |own| own.steps);
+            let level = (sounding.own.map(|own| own.level))
+                .filter(|level| *level < u8::MAX)
+                .map_or(String::new(), |level| format!(" level {level}"));
             let cue = sounding
                 .plan
-                .shown_cue(CueSteps::default(), Some(sounding.since))
+                .shown_cue(steps, Some(sounding.since))
                 .map_or(String::new(), |(look, cue)| format!(" {look}.{}", cue + 1));
             // In its Fade out a part holds the time just before its end, so its last cue stays.
             // How long before is not a rule, so this time is rounded up to 10 ms.
@@ -185,14 +251,24 @@ fn heard(show: &looks::Plan, at: u64) -> Vec<String> {
                     fade.time.as_millis()
                 )
             });
-            format!("{:?}{cue} at {since}{fade_out}", part.level)
+            let at_once = if sounding.at_once { " at once" } else { "" };
+            format!("{:?}{cue} at {since}{level}{at_once}{fade_out}", part.level)
         })
-        .collect();
+        .collect::<Vec<String>>();
     assert!(
         places.is_sorted_by(|a, b| a < b),
         "at {at} ms: a later part wins, so each part has a higher place: {places:?}"
     );
-    heard
+    let group = |group: &Text| (group.as_str() == "Heads").then_some(0);
+    let masters = show.master_levels(since, hands, group);
+    let named = [
+        (MASTER, "Grand Master"),
+        (BLACKOUT, "Blackout"),
+        (GROUP_MASTER, "Group master"),
+    ]
+    .into_iter()
+    .filter_map(|(slot, name)| Some(format!("{name} {}", masters[slot]?)));
+    heard.into_iter().chain(named).collect()
 }
 
 /// The cue stacks and the hit of a phase label in the show file.
@@ -401,6 +477,9 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
         // The cues of the song win over each cue stack. With no phases, a song has only its cues.
         let cue = SongCue {
             time: 5_000,
+            length: None,
+            phase: None,
+            pinned: false,
             cue: red(seconds(1)),
         };
         let with_cues = looks
@@ -748,4 +827,1575 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             assert_eq!(heard(&plays, at), expected, "{change:?} at {at} ms");
         }
     }
+}
+
+/// A cue of the song at `time` ms from its start, with its length in ms.
+fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
+    SongCue {
+        time,
+        length,
+        phase: None,
+        pinned: false,
+        cue,
+    }
+}
+
+/// `cue` as a cue of the Drop `number`, `offset` ms after its start.
+fn in_drop(number: u16, offset: u32, cue: SongCue) -> SongCue {
+    let phase = CuePhase {
+        label: PhaseLabel::Drop,
+        number,
+        offset,
+    };
+    SongCue {
+        phase: Some(phase),
+        ..cue
+    }
+}
+
+fn pinned(cue: SongCue) -> SongCue {
+    SongCue {
+        pinned: true,
+        ..cue
+    }
+}
+
+struct CueCase<'a> {
+    name: &'a str,
+    /// The cue stacks of each Drop in the show file.
+    drop: &'a [u16],
+    cues: &'a [SongCue],
+    /// What the operator corrects in the phases.
+    changes: &'a [PhaseChange],
+    /// What sounds at each place of the song, in ms.
+    at: &'a [(u64, &'a [&'a str])],
+}
+
+#[test]
+fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
+    let patch = patch();
+    let looks = stacks(&patch)
+        .prioritise(BY_GO, PriorityLevel::High)
+        .unwrap();
+    let data = song_of(0, 2000, &PHASES);
+    let own = red(seconds(1));
+    let show = |cues: &[SongCue]| SongShow {
+        cues: cues.to_vec(),
+        ..SongShow::default()
+    };
+    for case in [
+        CueCase {
+            name: "own values play for their length, above the cue stacks of the phase",
+            drop: &[LOOP],
+            cues: &[timed(11_000, Some(1_000), own)],
+            changes: &[],
+            at: &[
+                (10_999, &["ShowFile 1.1 at 999"]),
+                (11_000, &["ShowFile 1.2 at 1000", "Values at 0"]),
+                (11_999, &["ShowFile 1.2 at 1999", "Values at 999"]),
+                (12_000, &["ShowFile 1.1 at 2000"]),
+            ],
+        },
+        CueCase {
+            name: "of 2 cues with own values, the later start wins",
+            drop: &[],
+            cues: &[
+                timed(11_000, Some(3_000), own),
+                timed(12_000, Some(1_000), own),
+            ],
+            changes: &[],
+            at: &[
+                (12_500, &["Values at 1500", "Values at 500"]),
+                (13_000, &["Values at 2000"]),
+            ],
+        },
+        CueCase {
+            name: "a cue that refers plays its cue stack from its start, for its length, and then its Fade out",
+            drop: &[],
+            cues: &[
+                timed(11_000, Some(1_500), Cue::refers(LOOP)),
+                timed(30_000, Some(1_000), Cue::refers(FADES)),
+            ],
+            changes: &[],
+            at: &[
+                (10_999, &[]),
+                (11_000, &["Cues 1.1 at 0"]),
+                (12_000, &["Cues 1.2 at 1000"]),
+                (12_500, &[]),
+                (31_500, &["Cues 2.1 at 1000 out 500 of 2000"]),
+            ],
+        },
+        CueCase {
+            name: "a cue that refers and has no length plays to the end of the song",
+            drop: &[],
+            cues: &[timed(11_000, None, Cue::refers(LOOP))],
+            changes: &[],
+            at: &[(59_000, &["Cues 1.1 at 48000"])],
+        },
+        CueCase {
+            name: "a cue of an old file stays below each cue with a length",
+            drop: &[],
+            cues: &[
+                timed(5_000, None, own),
+                timed(11_000, Some(2_000), Cue::refers(LOOP)),
+                timed(12_000, Some(500), own),
+            ],
+            changes: &[],
+            at: &[
+                (
+                    12_000,
+                    &["Cues at 12000", "Cues 1.2 at 1000", "Values at 0"],
+                ),
+                (13_000, &["Cues at 13000"]),
+            ],
+        },
+        CueCase {
+            name: "of the cues that refer, the priority level wins, then the later start",
+            drop: &[],
+            cues: &[
+                timed(11_000, Some(4_000), Cue::refers(BY_GO)),
+                timed(12_000, Some(4_000), Cue::refers(LOOP)),
+                timed(13_000, Some(4_000), Cue::refers(BEATS)),
+            ],
+            changes: &[],
+            at: &[(
+                13_600,
+                &["Cues 1.2 at 1600", "Cues 8.2 at 600", "Cues 7.1 at 2600"],
+            )],
+        },
+        CueCase {
+            name: "a cue of a phase plays at its place in the phase, a pinned cue and a cue of a phase that is not there at their time",
+            drop: &[],
+            cues: &[
+                in_drop(2, 1_000, timed(3_000, Some(2_000), own)),
+                pinned(in_drop(2, 1_000, timed(4_000, Some(500), own))),
+                in_drop(3, 0, timed(5_000, Some(500), own)),
+                timed(22_500, Some(2_000), own),
+            ],
+            changes: &[],
+            at: &[
+                (3_000, &[]),
+                (4_000, &["Values at 0"]),
+                (5_000, &["Values at 0"]),
+                (23_200, &["Values at 700", "Values at 200"]),
+            ],
+        },
+        CueCase {
+            name: "a cue of a phase moves with a border that the operator drags",
+            drop: &[],
+            cues: &[
+                in_drop(1, 500, timed(10_500, Some(500), own)),
+                pinned(in_drop(1, 1_500, timed(11_500, Some(500), own))),
+                in_drop(1, 4_000, timed(14_000, Some(500), Cue::refers(LOOP))),
+            ],
+            changes: &[PhaseChange::Move { from: 5, to: 6 }],
+            at: &[
+                (10_500, &[]),
+                (11_500, &["Values at 0"]),
+                (12_500, &["Values at 0"]),
+                (14_000, &[]),
+                (16_000, &["Cues 1.1 at 0"]),
+            ],
+        },
+    ] {
+        let drops = PhaseStacks {
+            cue_stacks: case.drop.to_vec(),
+            hit: Vec::new(),
+        };
+        let looks = looks
+            .with_phases([(PhaseLabel::Drop, drops)], &patch)
+            .unwrap()
+            .with_song_shows([(SONG, show(case.cues))], &patch)
+            .unwrap();
+        let looks = case.changes.iter().fold(looks, |looks, change| {
+            looks.with_phase_change(&SONG, &data, *change).unwrap()
+        });
+        let plays = looks.song_show(&SONG, Some(&data));
+        for (at, expected) in case.at {
+            assert_eq!(heard(&plays, *at), *expected, "{} at {at} ms", case.name);
+        }
+    }
+
+    // A cue stack that is removed takes the cues that refer to it, and no other cue.
+    let both = show(&[
+        timed(11_000, Some(2_000), Cue::refers(LOOP)),
+        timed(11_000, Some(2_000), own),
+    ]);
+    let kept = looks
+        .with_song_shows([(SONG, both)], &patch)
+        .unwrap()
+        .remove(LOOP)
+        .unwrap();
+    let cues: Vec<SongCue> = (kept.song_shows())
+        .flat_map(|(_, show)| show.cues.clone())
+        .collect();
+    assert_eq!(cues, [timed(11_000, Some(2_000), own)]);
+    assert_eq!(
+        heard(&kept.song_show(&SONG, Some(&data)), 11_500),
+        ["Values at 500"]
+    );
+
+    let nothing = show(&[timed(11_000, Some(2_000), Cue::refers(99))]);
+    assert_eq!(
+        looks.with_song_shows([(SONG, nothing)], &patch),
+        Err(Refusal::NoSuchLook),
+        "a cue refers to a cue stack that the show has"
+    );
+}
+
+struct TakeCase<'a> {
+    name: &'a str,
+    /// The cue stacks of each Drop in the show file.
+    drop: &'a [u16],
+    /// The cues of the song.
+    cues: &'a [SongCue],
+    /// The actions of the take: the song time in ms, the cue stack or another thing, and what the
+    /// operator did with it, each as the show file has it.
+    actions: &'a [(u32, u16, &'a str)],
+    /// What the hand does while the take plays.
+    hands: &'a [ByHand],
+    /// What sounds at each place of the song, in ms.
+    at: &'a [(u64, &'a [&'a str])],
+}
+
+/// The thing of Release all.
+const ALL: u16 = 0;
+/// The things of the masters: the group master of the group Heads, the Grand Master and Blackout.
+const HEADS: u16 = 9;
+const GRAND: u16 = 10;
+const DARK: u16 = 11;
+/// The things of the programmer: the colour palette Red on the group Heads, the intensity and the
+/// colour of this group, and each value of each light.
+const RED: u16 = 12;
+const BRIGHT: u16 = 13;
+const COLOUR: u16 = 14;
+const HELD: u16 = 15;
+/// A cue stack that is not in the show.
+const GONE: u16 = 16;
+
+/// The actions of the show file with no settings.
+const ON: &str = r#"{"On":{}}"#;
+const OFF: &str = r#"{"Off":{}}"#;
+const GO: &str = r#"{"Go":{}}"#;
+const BACK: &str = r#"{"Back":{}}"#;
+const APPLY: &str = r#"{"Apply":{}}"#;
+const RELEASE: &str = r#""Release""#;
+
+/// The take 1 with `actions`, in the form of the show file. Its things are `ALL` and each cue
+/// stack of the show, at the place of its number, and the other things up to the last one of
+/// `actions`. The text of what an action did can have the key `over` of the action after it.
+fn take_of(actions: &[(u32, u16, &str)]) -> Take {
+    let stack = |look| format!(r#"{{"Stack":{{"look":{look},"name":"stack"}}}}"#);
+    let others = [
+        r#"{"GroupMaster":"Heads"}"#,
+        r#""Grand Master""#,
+        r#""Blackout""#,
+        r#"{"Palette":{"kind":"Colour","name":"Red","target":{"Group":{"group":"Heads"}}}}"#,
+        r#"{"Programmer":{"target":{"Group":{"group":"Heads"}},"property":"Intensity"}}"#,
+        r#"{"Programmer":{"target":{"Group":{"group":"Heads"}},"property":"Colour"}}"#,
+        r#"{"Programmer":{}}"#,
+        r#"{"Stack":{"name":"stack"}}"#,
+    ];
+    let last = actions.iter().map(|(_, thing, _)| *thing).max();
+    let things: Vec<String> = [r#""All""#.to_owned()]
+        .into_iter()
+        .chain((LOOP..=BEATS).map(stack))
+        .chain(others.map(str::to_owned))
+        .take(usize::from(last.unwrap_or(ALL).max(BEATS)) + 1)
+        .collect();
+    let actions: Vec<String> = (actions.iter())
+        .map(|(at, thing, did)| format!(r#"{{"at":{at},"thing":{thing},"did":{did}}}"#))
+        .collect();
+    serde_json::from_str(&format!(
+        r#"{{"name":"Take 1","things":[{}],"actions":[{}]}}"#,
+        things.join(","),
+        actions.join(",")
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
+    const RELEASE_ALL: &str = r#""Release all""#;
+    let patch = patch();
+    let button = |look, start| Button {
+        look,
+        page: 1,
+        cell: GridCell(look, 1),
+        columns: 1,
+        rows: 1,
+        press: Press::default(),
+        held: HeldPress::default(),
+        playback: Playback::default(),
+        start,
+    };
+    let group = Text::new("Back").unwrap();
+    // LOOP and BY_GO are in one solo group. BEATS starts on a beat, and ONCE_BEATS on a bar.
+    let looks = stacks(&patch)
+        .with_solo_group(LOOP, group)
+        .and_then(|looks| looks.with_solo_group(BY_GO, group))
+        .and_then(|looks| looks.place(button(BEATS, When::Beat)))
+        .and_then(|looks| looks.place(button(ONCE_BEATS, When::Bar)))
+        .unwrap();
+    // The bars of 2 s start at 1 s.
+    let data = song_of(1000, 2000, &PHASES);
+    let of_song = |looks: &Looks, drop: &[u16], cues: &[SongCue], take: Take| {
+        let drops = PhaseStacks {
+            cue_stacks: drop.to_vec(),
+            hit: Vec::new(),
+        };
+        let show = SongShow {
+            cues: cues.to_vec(),
+            takes: vec![1],
+            plays: Some(1),
+            ..SongShow::default()
+        };
+        looks
+            .with_phases([(PhaseLabel::Drop, drops)], &patch)
+            .and_then(|looks| looks.with_takes([(1, take)]))
+            .and_then(|looks| looks.with_song_shows([(SONG, show)], &patch))
+            .unwrap()
+    };
+    for case in [
+        TakeCase {
+            name: "On plays a cue stack up to Off, and the next On starts it again",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, LOOP, ON), (3_500, LOOP, OFF), (5_000, LOOP, ON)],
+            hands: &[],
+            at: &[
+                (1_999, &[]),
+                (2_000, &["Take 1.1 at 0"]),
+                (3_499, &["Take 1.2 at 1499"]),
+                (3_500, &[]),
+                (6_500, &["Take 1.2 at 1500"]),
+            ],
+        },
+        TakeCase {
+            name: "On while the cue stack plays starts it again",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, LOOP, ON), (3_500, LOOP, ON)],
+            hands: &[],
+            at: &[
+                (3_499, &["Take 1.2 at 1499"]),
+                (3_500, &["Take 1.1 at 0"]),
+                (5_000, &["Take 1.2 at 1500"]),
+            ],
+        },
+        TakeCase {
+            name: "a held press plays for its length",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, LOOP, r#"{"Held":{"length":500}}"#)],
+            hands: &[],
+            at: &[(2_499, &["Take 1.1 at 499"]), (2_500, &[])],
+        },
+        TakeCase {
+            name: "the Fade in ends at the time that the press gave it",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, FADES, r#"{"On":{"full":350}}"#),
+                (
+                    3_000,
+                    FADES,
+                    r#"{"Held":{"length":500,"full":0,"at_once":true}}"#,
+                ),
+            ],
+            hands: &[],
+            at: &[
+                (2_349, &["Take 2.1 at 349"]),
+                (2_350, &["Take 2.1 at 350 at once"]),
+                (3_000, &["Take 2.1 at 0 at once"]),
+                (3_499, &["Take 2.1 at 499 at once"]),
+                (3_500, &[]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack that is on at the start has the time that it played before",
+            drop: &[],
+            cues: &[],
+            actions: &[(0, LOOP, r#"{"On":{"age":1500}}"#), (1_000, LOOP, OFF)],
+            hands: &[],
+            at: &[
+                (0, &["Take 1.2 at 1500"]),
+                (600, &["Take 1.1 at 2100"]),
+                (1_000, &[]),
+            ],
+        },
+        TakeCase {
+            name: "Off starts the Fade out, and Off at once has none",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, FADES, ON),
+                (3_000, FADES, OFF),
+                (6_000, FADES, ON),
+                (7_000, FADES, r#"{"Off":{"at_once":true}}"#),
+            ],
+            hands: &[],
+            at: &[
+                (3_500, &["Take 2.1 at 1000 out 500 of 2000"]),
+                (5_000, &[]),
+                (6_500, &["Take 2.1 at 500"]),
+                (7_000, &[]),
+            ],
+        },
+        TakeCase {
+            name: "On stops the other cue stacks of its solo group and no other cue stack",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, LOOP, ON), (2_200, FADES, ON), (3_000, BY_GO, ON)],
+            hands: &[],
+            at: &[
+                (2_999, &["Take 1.1 at 999", "Take 2.1 at 799"]),
+                (3_000, &["Take 2.1 at 800", "Take 7.1 at 0"]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack with the order One time ends after its pass, and a later Off does nothing",
+            drop: &[],
+            cues: &[],
+            actions: &[(2_000, ONCE, ON), (4_500, ONCE, OFF)],
+            hands: &[],
+            at: &[
+                (3_500, &["Take 3.2 at 1500"]),
+                (4_400, &["Take 3.2 at 2000 out 400 of 2000"]),
+                (5_000, &["Take 3.2 at 2000 out 1000 of 2000"]),
+                (6_000, &[]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack waits for the next beat or bar of the song, and an Off before it leaves nothing",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_200, BEATS, ON),
+                (3_000, BEATS, r#"{"Off":{"at_once":true}}"#),
+                (3_400, ONCE_BEATS, ON),
+                (7_400, BEATS, ON),
+                (7_450, BEATS, r#"{"Off":{"at_once":true}}"#),
+            ],
+            hands: &[],
+            at: &[
+                (2_499, &[]),
+                (2_500, &["Take 8.1 at 0"]),
+                (4_999, &[]),
+                (5_600, &["Take 4.2 at 600"]),
+                (7_600, &[]),
+            ],
+        },
+        TakeCase {
+            name: "the later press is above, and Release all ends each cue stack of the take at once",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, FADES, ON),
+                (2_500, LOOP, ON),
+                (3_000, FADES, ON),
+                (4_000, ALL, RELEASE_ALL),
+            ],
+            hands: &[],
+            at: &[
+                (2_600, &["Take 2.1 at 600", "Take 1.1 at 100"]),
+                (3_600, &["Take 1.2 at 1100", "Take 2.1 at 600"]),
+                (4_000, &[]),
+            ],
+        },
+        TakeCase {
+            name: "the take is above the cue stacks of the phases and the cues of the song, and its Release all leaves them",
+            drop: &[LOOP],
+            cues: &[
+                timed(11_000, None, Cue::refers(BY_GO)),
+                timed(11_600, Some(2_000), red(seconds(1))),
+            ],
+            actions: &[(11_500, FADES, ON), (12_500, ALL, RELEASE_ALL)],
+            hands: &[],
+            at: &[
+                (
+                    12_000,
+                    &[
+                        "ShowFile 1.2 at 1000",
+                        "Cues 7.1 at 1000",
+                        "Values at 400",
+                        "Take 2.1 at 500",
+                    ],
+                ),
+                (
+                    12_500,
+                    &["ShowFile 1.2 at 1500", "Cues 7.1 at 1500", "Values at 900"],
+                ),
+            ],
+        },
+        TakeCase {
+            name: "a level of a fader starts its cue stack, the next level goes on with it, and 0 stops it",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, FADES, r#"{"Line":[[0,51],[1000,204]]}"#),
+                (4_000, FADES, r#"{"Line":[[0,100]]}"#),
+                (5_000, FADES, r#"{"Line":[[0,0]]}"#),
+            ],
+            hands: &[],
+            at: &[
+                (1_999, &[]),
+                (2_000, &["Take 2.1 at 0 level 51"]),
+                (2_500, &["Take 2.1 at 500 level 128"]),
+                (4_500, &["Take 2.3 at 2500 level 100"]),
+                (5_500, &["Take 2.3 at 3000 level 100 out 500 of 2000"]),
+                (7_100, &[]),
+            ],
+        },
+        TakeCase {
+            name: "a fader moves the level of a cue stack that a press started, and a start in its solo group stops it",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, LOOP, ON),
+                (2_500, LOOP, r#"{"Line":[[0,128],[500,255]]}"#),
+                (3_800, BY_GO, r#"{"Line":[[0,10],[500,255]]}"#),
+            ],
+            hands: &[],
+            at: &[
+                (2_750, &["Take 1.1 at 750 level 192"]),
+                (3_400, &["Take 1.2 at 1400"]),
+                (3_900, &["Take 7.1 at 100 level 59"]),
+            ],
+        },
+        TakeCase {
+            name: "the line of a group master plays and stops no cue stack",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, LOOP, ON),
+                (2_200, HEADS, r#"{"Line":[[0,255],[100,0]]}"#),
+            ],
+            hands: &[],
+            at: &[
+                (2_250, &["Take 1.1 at 250", "Group master 128"]),
+                (2_600, &["Take 1.1 at 600", "Group master 0"]),
+            ],
+        },
+        TakeCase {
+            name: "Go and Back go through the cues of a cue stack, whose time goes on",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, BY_GO, ON),
+                (3_000, BY_GO, GO),
+                (4_000, BY_GO, GO),
+                (5_000, BY_GO, BACK),
+            ],
+            hands: &[],
+            at: &[
+                (2_500, &["Take 7.1 at 500"]),
+                (3_000, &["Take 7.2 at 1000"]),
+                (4_500, &["Take 7.1 at 2500"]),
+                (5_200, &["Take 7.2 at 3200"]),
+            ],
+        },
+        TakeCase {
+            name: "Go and Back do nothing on a cue stack that is off, and on one with no cue timing",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (1_000, BY_GO, GO),
+                (2_000, LOOP, ON),
+                (2_500, LOOP, GO),
+                (3_800, BY_GO, BACK),
+            ],
+            hands: &[],
+            at: &[
+                (1_500, &[]),
+                (2_600, &["Take 1.1 at 600"]),
+                (3_900, &["Take 1.2 at 1900"]),
+            ],
+        },
+        TakeCase {
+            name: "a Go puts its cue stack above the others, and a Back leaves the order",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, BY_GO, ON),
+                (2_500, FADES, ON),
+                (3_000, BY_GO, GO),
+                (3_500, FADES, ON),
+                (4_000, BY_GO, BACK),
+            ],
+            hands: &[],
+            at: &[
+                (2_600, &["Take 7.1 at 600", "Take 2.1 at 100"]),
+                (3_100, &["Take 2.1 at 600", "Take 7.2 at 1100"]),
+                (3_600, &["Take 7.2 at 1600", "Take 2.1 at 100"]),
+                (4_100, &["Take 7.1 at 2100", "Take 2.1 at 600"]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack that is on at the start has its cue and the level of its fader",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (
+                    0,
+                    BY_GO,
+                    r#"{"On":{"age":700,"cues":[1,0,0,0,0,0,0,0],"level":51}}"#,
+                ),
+                (1_000, BY_GO, GO),
+            ],
+            hands: &[],
+            at: &[
+                (500, &["Take 7.2 at 1200 level 51"]),
+                (1_500, &["Take 7.1 at 2200 level 51"]),
+            ],
+        },
+        TakeCase {
+            name: "the Grand Master has its levels and Blackout its On and Off from their first action on",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, GRAND, r#"{"Line":[[0,255],[1000,55]]}"#),
+                (3_500, DARK, ON),
+                (4_000, DARK, OFF),
+                (4_200, GRAND, r#"{"Line":[[0,255]]}"#),
+            ],
+            hands: &[],
+            at: &[
+                (1_999, &[]),
+                (2_500, &["Grand Master 155"]),
+                (3_600, &["Grand Master 55", "Blackout 0"]),
+                (4_100, &["Grand Master 55", "Blackout 255"]),
+                (4_300, &["Grand Master 255", "Blackout 255"]),
+            ],
+        },
+        TakeCase {
+            name: "the hand has the fader of a cue stack up to the next level of the take, and at 0 the cue stack goes out from the last level of the hand",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, FADES, ON),
+                (4_000, FADES, r#"{"Line":[[0,100]]}"#),
+                (5_200, FADES, r#"{"Line":[[0,200]]}"#),
+                (6_000, FADES, ON),
+            ],
+            hands: &[
+                (3_000, Held::Stack(FADES), Some(30)),
+                (3_200, Held::Stack(FADES), Some(60)),
+                (4_500, Held::Stack(FADES), Some(40)),
+                (5_000, Held::Stack(FADES), Some(0)),
+            ],
+            at: &[
+                (2_900, &["Take 2.1 at 900"]),
+                (3_100, &["Take 2.2 at 1100 level 30"]),
+                (3_500, &["Take 2.2 at 1500 level 60"]),
+                (4_200, &["Take 2.3 at 2200 level 100"]),
+                (4_600, &["Take 2.3 at 2600 level 40"]),
+                (5_500, &["Take 2.3 at 3000 level 40 out 500 of 2000"]),
+                (6_500, &["Take 2.1 at 500"]),
+            ],
+        },
+        TakeCase {
+            name: "a cue stack that the hand stopped is off up to its next On in the take, also after a Go",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, LOOP, ON),
+                (4_000, LOOP, ON),
+                (5_000, BY_GO, ON),
+                (6_000, BY_GO, GO),
+                (7_000, BY_GO, ON),
+            ],
+            hands: &[
+                (3_000, Held::Stack(LOOP), None),
+                (5_500, Held::Stack(BY_GO), Some(0)),
+            ],
+            at: &[
+                (2_900, &["Take 1.1 at 900"]),
+                (3_000, &[]),
+                (4_000, &["Take 1.1 at 0"]),
+                (5_400, &["Take 7.1 at 400"]),
+                (5_500, &[]),
+                (6_100, &[]),
+                (7_100, &["Take 7.1 at 100"]),
+            ],
+        },
+        TakeCase {
+            name: "the take is silent on a master of the hand up to its next action on it, and not on the others",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (2_000, HEADS, r#"{"Line":[[0,100]]}"#),
+                (3_000, GRAND, r#"{"Line":[[0,80]]}"#),
+                (4_000, HEADS, r#"{"Line":[[0,50]]}"#),
+            ],
+            hands: &[(2_500, Held::Modifier(GROUP_MASTER), Some(200))],
+            at: &[
+                (2_400, &["Group master 100"]),
+                (2_600, &[]),
+                (3_500, &["Grand Master 80"]),
+                (4_100, &["Grand Master 80", "Group master 50"]),
+            ],
+        },
+    ] {
+        let plays = of_song(&looks, case.drop, case.cues, take_of(case.actions))
+            .song_show(&SONG, Some(&data));
+        for (at, expected) in case.at {
+            let hands = hands_at(*at, case.hands);
+            let heard = heard_with(&plays, *at, &hands);
+            assert_eq!(heard, *expected, "{} at {at} ms", case.name);
+        }
+    }
+
+    // A cue stack that is removed does nothing in the take, also when a new cue stack gets its
+    // number, and each other action plays as before.
+    let both = take_of(&[(2_000, LOOP, ON), (2_200, FADES, ON)]);
+    let kept = of_song(&looks, &[], &[], both).remove(LOOP).unwrap();
+    let new = SavedLook {
+        look: LOOP,
+        name: Text::new("new").unwrap(),
+        definition: Definition::Cue(red(seconds(1))),
+    };
+    for looks in [kept.put(new, &patch).unwrap(), kept] {
+        assert_eq!(
+            heard(&looks.song_show(&SONG, Some(&data)), 2_600),
+            ["Take 2.1 at 400"]
+        );
+    }
+}
+
+/// A pass over a take: what the operator did in one run of the Playhead.
+struct PassCase<'a> {
+    name: &'a str,
+    /// The actions of the take that the song plays.
+    before: &'a [(u32, u16, &'a str)],
+    /// The cue stacks that ran at the start of the pass, each with the time that it played, in ms.
+    on: &'a [(u16, u64)],
+    /// The masters at the start of the pass.
+    masters: &'a [Deed],
+    /// The start of the pass, the song time of each press and of its release, and the end, in ms.
+    start: u64,
+    presses: &'a [(u64, Deed)],
+    end: u64,
+    /// The actions of the take with the pass over it.
+    after: &'a [(u32, u16, &'a str)],
+}
+
+#[test]
+fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
+    let ms = Duration::from_millis;
+    let stack = |_| Text::new("stack").unwrap();
+    let on = |look, full: Option<u64>, holds: Option<u64>| Deed::On {
+        look,
+        full: full.map(ms),
+        holds: holds.map(ms),
+    };
+    let up = |look, at_once| Deed::Up { look, at_once };
+    let level = |look, level| Deed::Level { look, level };
+    let heads = |level| Deed::GroupMaster {
+        group: Text::new("Heads").unwrap(),
+        level,
+    };
+    let red_in = |fade| Deed::Palette {
+        kind: PaletteKind::Colour,
+        palette: Text::new("Red").unwrap(),
+        target: on_heads(),
+        fade: ms(fade),
+    };
+    let set = |value| Deed::Value {
+        target: on_heads(),
+        value,
+    };
+    let bright = |level| set(Value::Intensity(level));
+    let blue = |blue| {
+        set(Value::Colour(Rgb {
+            red: 0,
+            green: 0,
+            blue,
+        }))
+    };
+    let release = |property: Option<Property>| Deed::Release {
+        target: property.map(|_| on_heads()),
+        property,
+    };
+    let data = song_of(0, 2000, &PHASES);
+    let patch = patch();
+    let of_song = |actions| {
+        let show = SongShow {
+            takes: vec![1],
+            plays: Some(1),
+            ..SongShow::default()
+        };
+        (stacks(&patch).with_takes([(1, take_of(actions))]))
+            .and_then(|looks| looks.with_song_shows([(SONG, show)], &patch))
+            .unwrap()
+    };
+    let pass_of = |case: &PassCase<'_>| {
+        let runs = case
+            .on
+            .iter()
+            .map(|(look, age)| (*look, stack(*look), ms(*age)));
+        let mut pass = Pass::starting(ms(case.start), runs)
+            .with_masters(ms(case.start), case.masters.to_vec());
+        for (at, deed) in case.presses {
+            pass.press(ms(*at), *deed, stack);
+        }
+        pass.end(ms(case.end));
+        pass
+    };
+    for case in [
+        PassCase {
+            name: "the hand adds its actions, and what ran at the start is on from there",
+            before: &[(1_000, LOOP, ON), (4_000, LOOP, OFF)],
+            on: &[(FADES, 700)],
+            masters: &[],
+            start: 500,
+            presses: &[
+                (2_000, on(BY_GO, None, None)),
+                (
+                    3_000,
+                    Deed::Off {
+                        look: FADES,
+                        at_once: false,
+                    },
+                ),
+                (5_000, Deed::ReleaseAll),
+            ],
+            end: 6_000,
+            after: &[
+                (500, FADES, r#"{"On":{"age":700}},"over":500"#),
+                (1_000, LOOP, ON),
+                (2_000, BY_GO, ON),
+                (3_000, FADES, OFF),
+                (4_000, LOOP, OFF),
+                (5_000, ALL, r#""Release all""#),
+            ],
+        },
+        PassCase {
+            name: "a held press takes the place of the actions of its cue stack up to the release, and of no other cue stack",
+            before: &[
+                (1_500, LOOP, r#"{"Held":{"length":1000}}"#),
+                (2_500, FADES, ON),
+                (2_700, LOOP, ON),
+                (3_500, LOOP, OFF),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[(2_000, on(LOOP, Some(0), Some(0))), (3_000, up(LOOP, true))],
+            end: 6_000,
+            after: &[
+                (1_500, LOOP, r#"{"Held":{"length":500}}"#),
+                (
+                    2_000,
+                    LOOP,
+                    r#"{"Held":{"length":1000,"full":0,"at_once":true}},"over":500"#,
+                ),
+                (2_500, FADES, ON),
+                (3_500, LOOP, OFF),
+            ],
+        },
+        PassCase {
+            name: "a tap keeps the Fade in, and a long press ends it and is held",
+            before: &[],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_000, on(LOOP, Some(350), Some(350))),
+                (1_100, Deed::Tap { look: LOOP }),
+                (2_000, on(FADES, Some(350), Some(350))),
+                (2_600, up(FADES, true)),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, LOOP, ON),
+                (
+                    2_000,
+                    FADES,
+                    r#"{"Held":{"length":600,"full":350,"at_once":true}}"#,
+                ),
+            ],
+        },
+        PassCase {
+            name: "a press that the operator still holds at the end of the pass ends there",
+            before: &[],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[(2_000, on(LOOP, None, Some(0)))],
+            end: 2_800,
+            after: &[(2_000, LOOP, r#"{"Held":{"length":800}}"#)],
+        },
+        PassCase {
+            name: "the release of a press from before the pass is Off",
+            before: &[],
+            on: &[(LOOP, 700)],
+            masters: &[],
+            start: 500,
+            presses: &[(1_000, up(LOOP, true))],
+            end: 6_000,
+            after: &[
+                (500, LOOP, r#"{"On":{"age":700}}"#),
+                (1_000, LOOP, r#"{"Off":{"at_once":true}}"#),
+            ],
+        },
+        PassCase {
+            name: "a fader makes a line with the points that it needs: a short rest is a step, and a long one ends the move",
+            before: &[],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_000, level(FADES, 10)),
+                (1_040, level(FADES, 20)),
+                (1_080, level(FADES, 30)),
+                (1_300, level(FADES, 40)),
+                (1_801, level(FADES, 50)),
+                (1_900, level(FADES, 0)),
+            ],
+            end: 6_000,
+            after: &[
+                (
+                    1_000,
+                    FADES,
+                    r#"{"Line":[[0,10],[80,30],[299,30],[300,40]]}"#,
+                ),
+                (1_801, FADES, r#"{"Line":[[0,50],[98,50],[99,0]]}"#),
+            ],
+        },
+        PassCase {
+            name: "a level is no new On, and Go and Back have their row",
+            before: &[],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_000, on(BY_GO, None, None)),
+                (1_200, level(BY_GO, 128)),
+                (
+                    1_300,
+                    Deed::Go {
+                        look: BY_GO,
+                        row: 0,
+                    },
+                ),
+                (1_350, level(BY_GO, 100)),
+                (
+                    1_400,
+                    Deed::Back {
+                        look: BY_GO,
+                        row: 1,
+                    },
+                ),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, BY_GO, ON),
+                (1_200, BY_GO, r#"{"Line":[[0,128]]}"#),
+                (1_300, BY_GO, GO),
+                (1_350, BY_GO, r#"{"Line":[[0,100]]}"#),
+                (1_400, BY_GO, r#"{"Back":{"row":1}}"#),
+            ],
+        },
+        PassCase {
+            name: "a cue stack that is on at the start has its level and its cues",
+            before: &[],
+            on: &[(BY_GO, 700)],
+            masters: &[],
+            start: 500,
+            presses: &[(
+                500,
+                Deed::Shows {
+                    look: BY_GO,
+                    level: 128,
+                    cues: [1, 0, 0, 0, 0, 0, 0, 0],
+                },
+            )],
+            end: 6_000,
+            after: &[(
+                500,
+                BY_GO,
+                r#"{"On":{"age":700,"cues":[1,0,0,0,0,0,0,0],"level":128}}"#,
+            )],
+        },
+        PassCase {
+            name: "a master that the hand moves has its level of the start too, and the other masters are not in the pass",
+            before: &[],
+            on: &[],
+            masters: &[
+                Deed::Master { level: 200 },
+                heads(255),
+                Deed::Blackout { on: true },
+            ],
+            start: 500,
+            presses: &[
+                (2_000, heads(128)),
+                (3_000, heads(60)),
+                (4_000, Deed::Master { level: 51 }),
+            ],
+            end: 6_000,
+            after: &[
+                (500, HEADS, r#"{"Line":[[0,255]]}"#),
+                (500, GRAND, r#"{"Line":[[0,200]]}"#),
+                (2_000, HEADS, r#"{"Line":[[0,128]]}"#),
+                (3_000, HEADS, r#"{"Line":[[0,60]]}"#),
+                (4_000, GRAND, r#"{"Line":[[0,51]]}"#),
+            ],
+        },
+        PassCase {
+            name: "the hand cuts the line of the take that runs, and Blackout of the hand takes the place of the one of the take",
+            before: &[
+                (1_000, HEADS, r#"{"Line":[[0,255],[1000,0]]}"#),
+                (1_500, DARK, ON),
+                (3_000, HEADS, r#"{"Line":[[0,100]]}"#),
+            ],
+            on: &[],
+            masters: &[],
+            start: 500,
+            presses: &[(1_500, heads(60)), (1_500, Deed::Blackout { on: false })],
+            end: 6_000,
+            after: &[
+                (1_000, HEADS, r#"{"Line":[[0,255],[500,128]]}"#),
+                (1_500, HEADS, r#"{"Line":[[0,60]]}"#),
+                (1_500, DARK, OFF),
+                (3_000, HEADS, r#"{"Line":[[0,100]]}"#),
+            ],
+        },
+        PassCase {
+            name: "after a fader of the hand at 0 the levels and the steps of the take go up to its next start",
+            before: &[
+                (1_000, BY_GO, ON),
+                (2_000, BY_GO, GO),
+                (3_000, BY_GO, r#"{"Line":[[0,50]]}"#),
+                (4_000, BY_GO, ON),
+                (5_000, BY_GO, BACK),
+            ],
+            on: &[],
+            masters: &[],
+            start: 500,
+            presses: &[(1_500, level(BY_GO, 0))],
+            end: 6_000,
+            after: &[
+                (1_000, BY_GO, ON),
+                (1_500, BY_GO, r#"{"Line":[[0,0]]}"#),
+                (4_000, BY_GO, ON),
+                (5_000, BY_GO, BACK),
+            ],
+        },
+        PassCase {
+            name: "the values of one property are one action up to a rest of the hand, a Release and a palette are one action each, and an equal value is none",
+            before: &[(9_000, HELD, RELEASE)],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_000, red_in(1_500)),
+                (1_200, bright(100)),
+                (1_300, bright(200)),
+                (1_400, bright(200)),
+                (1_500, blue(7)),
+                (1_600, bright(50)),
+                (2_200, bright(50)),
+                (3_000, release(Some(Property::Intensity))),
+                (3_100, bright(70)),
+                (4_000, release(None)),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, RED, r#"{"Apply":{"fade":1500}}"#),
+                (
+                    1_200,
+                    BRIGHT,
+                    r#"{"Values":[[0,{"Intensity":100}],[100,{"Intensity":200}],[400,{"Intensity":50}]]}"#,
+                ),
+                (
+                    1_500,
+                    COLOUR,
+                    r#"{"Values":[[0,{"Colour":{"red":0,"green":0,"blue":7}}]]}"#,
+                ),
+                (2_200, BRIGHT, r#"{"Values":[[0,{"Intensity":50}]]}"#),
+                (3_000, BRIGHT, RELEASE),
+                (3_100, BRIGHT, r#"{"Values":[[0,{"Intensity":70}]]}"#),
+                (4_000, HELD, RELEASE),
+                (9_000, HELD, RELEASE),
+            ],
+        },
+        PassCase {
+            name: "the programmer of the hand has a property from its first value to its Release or to the end of the pass, over the palettes and the values of the take",
+            before: &[
+                (1_000, RED, APPLY),
+                (
+                    1_000,
+                    BRIGHT,
+                    r#"{"Values":[[0,{"Intensity":10}],[1000,{"Intensity":20}]]}"#,
+                ),
+                (2_410, RED, APPLY),
+                (
+                    2_500,
+                    COLOUR,
+                    r#"{"Values":[[0,{"Colour":{"red":9,"green":0,"blue":0}}]]}"#,
+                ),
+                (2_600, BRIGHT, r#"{"Values":[[0,{"Intensity":30}]]}"#),
+                (2_900, BRIGHT, r#"{"Values":[[0,{"Intensity":40}]]}"#),
+                (3_000, RED, APPLY),
+                (7_000, RED, APPLY),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_500, bright(90)),
+                (2_400, blue(1)),
+                (2_550, blue(2)),
+                (2_700, release(Some(Property::Intensity))),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, RED, APPLY),
+                (1_000, BRIGHT, r#"{"Values":[[0,{"Intensity":10}]]}"#),
+                (1_500, BRIGHT, r#"{"Values":[[0,{"Intensity":90}]]}"#),
+                (
+                    2_400,
+                    COLOUR,
+                    r#"{"Values":[[0,{"Colour":{"red":0,"green":0,"blue":1}}],[150,{"Colour":{"red":0,"green":0,"blue":2}}]]}"#,
+                ),
+                (2_700, BRIGHT, RELEASE),
+                (2_900, BRIGHT, r#"{"Values":[[0,{"Intensity":40}]]}"#),
+                (7_000, RED, APPLY),
+            ],
+        },
+        PassCase {
+            name: "a cue stack that the hand starts is in Execute up to the Off of the hand, and the actions of the take on it go",
+            before: &[
+                (1_000, LOOP, ON),
+                (2_200, LOOP, ON),
+                (2_300, FADES, ON),
+                (2_500, LOOP, r#"{"Line":[[0,50]]}"#),
+                (2_800, FADES, OFF),
+                (3_000, LOOP, OFF),
+                (3_100, FADES, ON),
+                (5_000, LOOP, ON),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_500, level(FADES, 100)),
+                (2_000, on(LOOP, None, None)),
+                (3_500, level(FADES, 0)),
+                (
+                    4_000,
+                    Deed::Off {
+                        look: LOOP,
+                        at_once: false,
+                    },
+                ),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, LOOP, ON),
+                (1_500, FADES, r#"{"Line":[[0,100]]}"#),
+                (2_000, LOOP, ON),
+                (3_500, FADES, r#"{"Line":[[0,0]]}"#),
+                (4_000, LOOP, OFF),
+                (5_000, LOOP, ON),
+            ],
+        },
+        PassCase {
+            name: "a cue stack that Execute has on from the start to the end of the pass has no action of the take between them",
+            before: &[(1_000, LOOP, ON), (3_000, LOOP, OFF), (5_000, LOOP, ON)],
+            on: &[(LOOP, 700)],
+            masters: &[],
+            start: 500,
+            presses: &[],
+            end: 4_000,
+            after: &[(500, LOOP, r#"{"On":{"age":700}}"#), (5_000, LOOP, ON)],
+        },
+        PassCase {
+            name: "after a Release all of the hand no level of the take starts a cue stack again",
+            before: &[
+                (1_000, FADES, r#"{"Line":[[0,255]]}"#),
+                (3_000, FADES, r#"{"Line":[[0,150]]}"#),
+                (5_000, FADES, ON),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[(2_000, Deed::ReleaseAll)],
+            end: 4_000,
+            after: &[
+                (1_000, FADES, r#"{"Line":[[0,255]]}"#),
+                (2_000, ALL, r#""Release all""#),
+                (5_000, FADES, ON),
+            ],
+        },
+        PassCase {
+            name: "the hand stops a cue stack, and its fader starts it again after the Release all of the take",
+            before: &[
+                (1_000, FADES, r#"{"Line":[[0,255]]}"#),
+                (3_000, ALL, r#""Release all""#),
+                (4_000, FADES, r#"{"Line":[[0,255]]}"#),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[(2_000, level(FADES, 0))],
+            end: 6_000,
+            after: &[
+                (1_000, FADES, r#"{"Line":[[0,255]]}"#),
+                (2_000, FADES, r#"{"Line":[[0,0]]}"#),
+                (3_000, ALL, r#""Release all""#),
+                (4_000, FADES, r#"{"Line":[[0,255]]}"#),
+            ],
+        },
+    ] {
+        let looks = of_song(case.before);
+        let pass = pass_of(&case);
+        // The same use of Record live goes on in its take.
+        let same = looks.with_pass(SONG, looks.take_for(&SONG, Some(1)), &pass, true);
+        assert_eq!(
+            same.take(&SONG).map(AsRef::as_ref),
+            Some(&take_of(case.after)),
+            "{}",
+            case.name
+        );
+        // A new use makes a new take, which starts as the take that the song plays. This one stays.
+        let number = looks.take_for(&SONG, None);
+        for plays in [true, false] {
+            let next = looks.with_pass(SONG, number, &pass, plays);
+            let new = Take {
+                name: Text::new("Take 2").unwrap(),
+                ..take_of(case.after)
+            };
+            let takes: Vec<(u16, &Take)> = next.takes().collect();
+            assert_eq!(
+                takes,
+                [(1, &take_of(case.before)), (2, &new)],
+                "{}",
+                case.name
+            );
+            let shown = if plays { &new } else { &take_of(case.before) };
+            assert_eq!(
+                next.take(&SONG).map(AsRef::as_ref),
+                Some(shown),
+                "{}",
+                case.name
+            );
+            // Its plan is the plan of this take.
+            let light = |looks: &Looks| heard(&looks.song_show(&SONG, Some(&data)), 2_550);
+            let like = if plays { &same } else { &looks };
+            assert_eq!(light(&next), light(like), "{}", case.name);
+        }
+    }
+}
+
+/// The values of a fader are exact (RECORD-LIVE): the group master of the take has each level that
+/// the desk got, at the time of it. A line has only the points that this needs.
+#[test]
+fn the_line_of_a_fader_gives_back_each_level_that_the_desk_got() {
+    /// A gesture: the time from one level to the next in ms, how many levels, each level, and the
+    /// most points that its lines need: one for each level, and one more for each rest.
+    type Gesture<'a> = (&'a str, u32, u32, fn(u32) -> f64, usize);
+    let gestures: [Gesture<'_>; 5] = [
+        (
+            "an even move over the full range",
+            10,
+            256,
+            |at| f64::from(at),
+            // it leaves 0 in a step
+            4,
+        ),
+        (
+            "a move with a soft start and a soft end",
+            7,
+            300,
+            |at| 127.5 - 127.5 * (f64::from(at) / 95.5).cos(),
+            300,
+        ),
+        ("a slow move", 90, 120, |at| f64::from(at / 7), 120),
+        (
+            "a shake with a new direction at each level",
+            13,
+            700,
+            |at| f64::from(at * 97 % 256),
+            700,
+        ),
+        (
+            "steps with a rest between them",
+            350,
+            60,
+            |at| f64::from(at * 41 % 256),
+            120,
+        ),
+    ];
+    let looks = stacks(&patch());
+    let group = Text::new("Heads").unwrap();
+    for (name, step, count, level, most) in gestures {
+        let got: Vec<(u64, u8)> = (0..count)
+            .map(|at| (u64::from(500 + at * step), (level(at) + 0.5) as u8))
+            .collect();
+        let mut pass = Pass::starting(Duration::ZERO, []);
+        for (at, level) in &got {
+            let deed = Deed::GroupMaster {
+                group,
+                level: *level,
+            };
+            pass.press(Duration::from_millis(*at), deed, |_| group);
+        }
+        let looks = looks.with_pass(SONG, 1, &pass, true);
+        let show = looks.song_show(&SONG, None);
+        let wrong: Vec<(u64, u8, Vec<String>)> = (got.iter())
+            .map(|&(at, level)| (at, level, heard(&show, at)))
+            .filter(|(_, level, heard)| *heard != [format!("Group master {level}")])
+            .collect();
+        assert_eq!(
+            wrong,
+            [],
+            "{name}: the levels that the take does not give back"
+        );
+        let points: usize = (looks.take(&SONG).unwrap().actions.iter())
+            .map(|action| {
+                let Did::Line(line) = &action.did else {
+                    panic!("{name}: {action:?} is no level");
+                };
+                line.points().len()
+            })
+            .sum();
+        assert!(points <= most, "{name}: {points} points for {count} levels");
+    }
+}
+
+/// An edit of a take, and what it gives.
+struct EditCase<'a> {
+    name: &'a str,
+    edit: TakeEdit,
+    /// The actions of the take after the edit, or why the desk refuses it.
+    after: Result<&'a [(u32, u16, &'a str)], Refusal>,
+}
+
+/// The edits of a take (RECORD-LIVE), and the choice of the take that a song plays.
+#[test]
+fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
+    const HALF: &str = r#"{"Held":{"length":500}}"#;
+    const LINE: &str = r#"{"Line":[[0,0],[1000,200]]}"#;
+    const BEFORE: [(u32, u16, &str); 7] = [
+        (1_000, LOOP, HALF),
+        (2_000, FADES, ON),
+        (3_000, HEADS, LINE),
+        (4_000, LOOP, ON),
+        (5_000, GONE, ON),
+        (6_000, GONE, OFF),
+        (7_000, RED, APPLY),
+    ];
+    /// `BEFORE` with the action `place` in another form.
+    fn with(place: usize, did: &str) -> Vec<(u32, u16, &str)> {
+        let mut actions = BEFORE.to_vec();
+        actions[place].2 = did;
+        actions
+    }
+    let no = Err(Refusal::NotACommand);
+    let runs = |runs: &[(u16, u16)]| ActionRuns::new(runs).unwrap();
+    let moved = |by, actions: &[(u16, u16)]| TakeEdit::Move {
+        actions: runs(actions),
+        by,
+    };
+    let delete = |actions: &[(u16, u16)]| TakeEdit::Delete {
+        actions: runs(actions),
+    };
+    let length = |action, length| TakeEdit::Length { action, length };
+    let point = |action, point, ms, level| TakeEdit::Point {
+        action,
+        point,
+        ms,
+        level,
+    };
+    let add = |action, ms| TakeEdit::AddPoint { action, ms };
+    let remove = |action, point| TakeEdit::RemovePoint { action, point };
+    let give = |thing, look| TakeEdit::Give { thing, look };
+
+    let patch = lit_patch();
+    let show = |takes: &[u16]| SongShow {
+        takes: takes.to_vec(),
+        plays: Some(1),
+        ..SongShow::default()
+    };
+    let only_red = [(500, RED, APPLY), (1_500, HELD, RELEASE)];
+    let looks = stacks(&patch)
+        .with_takes([(1, take_of(&BEFORE)), (2, take_of(&only_red))])
+        .and_then(|looks| looks.with_song_shows([(SONG, show(&[1, 2]))], &patch))
+        .unwrap();
+    let plays = |looks: &Looks, at| heard(&looks.song_show(&SONG, None), at);
+    let red_is_on = |looks: &Looks, at| plays(looks, at).contains(&format!("TakeValues at {at}"));
+    for case in [
+        EditCase {
+            name: "an action goes to a later place, past the ones after it",
+            edit: moved(2_500, &[(1, 1)]),
+            after: Ok(&[
+                BEFORE[0],
+                BEFORE[2],
+                BEFORE[3],
+                (4_500, FADES, ON),
+                BEFORE[4],
+                BEFORE[5],
+                BEFORE[6],
+            ]),
+        },
+        EditCase {
+            name: "2 runs of actions go the same way, up to the start of the song",
+            edit: moved(-1_000, &[(0, 1), (6, 6)]),
+            after: Ok(&[
+                (0, LOOP, HALF),
+                (1_000, FADES, ON),
+                BEFORE[2],
+                BEFORE[3],
+                BEFORE[4],
+                BEFORE[5],
+                (6_000, RED, APPLY),
+            ]),
+        },
+        EditCase {
+            name: "no action goes before the start of the song",
+            edit: moved(-1_001, &[(0, 1)]),
+            after: no,
+        },
+        EditCase {
+            name: "a move of no action",
+            edit: moved(100, &[]),
+            after: no,
+        },
+        EditCase {
+            name: "a move of an action that the take does not have",
+            edit: moved(100, &[(6, 7)]),
+            after: no,
+        },
+        EditCase {
+            name: "2 runs of actions go away, and the others stay",
+            edit: delete(&[(0, 1), (4, 6)]),
+            after: Ok(&[BEFORE[2], BEFORE[3]]),
+        },
+        EditCase {
+            name: "a held press gets another length",
+            edit: length(0, 900),
+            after: Ok(&with(0, r#"{"Held":{"length":900}}"#)),
+        },
+        EditCase {
+            name: "a held press with no length",
+            edit: length(0, 0),
+            after: no,
+        },
+        EditCase {
+            name: "the length of an action that is no held press",
+            edit: length(1, 900),
+            after: no,
+        },
+        EditCase {
+            name: "a point goes to another time and level",
+            edit: point(2, 1, 1_500, 100),
+            after: Ok(&with(2, r#"{"Line":[[0,0],[1500,100]]}"#)),
+        },
+        EditCase {
+            name: "the first point keeps its time",
+            edit: point(2, 0, 400, 50),
+            after: Ok(&with(2, r#"{"Line":[[0,50],[1000,200]]}"#)),
+        },
+        EditCase {
+            name: "a point stays after the one before it",
+            edit: point(2, 1, 0, 100),
+            after: no,
+        },
+        EditCase {
+            name: "a point that the line does not have",
+            edit: point(2, 2, 2_000, 100),
+            after: no,
+        },
+        EditCase {
+            name: "a point of an action that is no line",
+            edit: point(1, 0, 0, 100),
+            after: no,
+        },
+        EditCase {
+            name: "a new point has the level of the line there",
+            edit: add(2, 500),
+            after: Ok(&with(2, r#"{"Line":[[0,0],[500,100],[1000,200]]}"#)),
+        },
+        EditCase {
+            name: "a new point at the time of another one",
+            edit: add(2, 1_000),
+            after: no,
+        },
+        EditCase {
+            name: "a point goes away",
+            edit: remove(2, 1),
+            after: Ok(&with(2, r#"{"Line":[[0,0]]}"#)),
+        },
+        EditCase {
+            name: "the first point of a line stays",
+            edit: remove(2, 0),
+            after: no,
+        },
+        EditCase {
+            name: "the actions of a cue stack that is not in the show go to one that the take has already",
+            edit: give(GONE, LOOP),
+            after: Ok(&[
+                BEFORE[0],
+                BEFORE[1],
+                BEFORE[2],
+                BEFORE[3],
+                (5_000, LOOP, ON),
+                (6_000, LOOP, OFF),
+                BEFORE[6],
+            ]),
+        },
+        EditCase {
+            name: "a cue stack of the show keeps its actions",
+            edit: give(FADES, LOOP),
+            after: no,
+        },
+        EditCase {
+            name: "no actions go to a cue stack that is not in the show",
+            edit: give(GONE, 99),
+            after: no,
+        },
+    ] {
+        let edited = looks.with_take_edit(1, case.edit, &patch);
+        assert_eq!(
+            edited.map(|looks| looks.take(&SONG).unwrap().actions.clone()),
+            case.after.map(|after| take_of(after).actions),
+            "{}",
+            case.name
+        );
+    }
+
+    // The plan of the song follows, also for a palette.
+    let later = looks
+        .with_take_edit(1, moved(500, &[(6, 6)]), &patch)
+        .unwrap();
+    let red_at = |looks: &Looks| [7_200, 7_600].map(|at| red_is_on(looks, at));
+    assert_eq!(red_at(&looks), [true, true]);
+    assert_eq!(red_at(&later), [false, true]);
+
+    // A cue stack that the take does not have yet takes the place of the one that is not in the show.
+    let gone = r#"{"name":"Take 1","things":[{"Stack":{"name":"old"}}],"actions":[{"at":2000,"thing":0,"did":{"On":{}}}]}"#;
+    let given = looks
+        .with_takes([(1, serde_json::from_str(gone).unwrap())])
+        .and_then(|looks| looks.with_take_edit(1, give(0, LOOP), &patch))
+        .unwrap();
+    assert_eq!(given.take(&SONG).unwrap().things, take_of(&[]).things[1..2]);
+    assert_eq!(plays(&given, 2_100), ["Take 1.1 at 100"]);
+
+    // The song plays another one of its takes, or none.
+    let choose = |song, take| looks.with_chosen_take(song, take, &patch);
+    let other = choose(SONG, Some(2)).unwrap();
+    assert!(red_is_on(&other, 1_000));
+    assert_eq!(plays(&other, 2_100), [""; 0]);
+    assert_eq!(plays(&choose(SONG, None).unwrap(), 2_100), [""; 0]);
+    for (song, take) in [(SONG, 3), ([8; 32], 1)] {
+        assert_eq!(choose(song, Some(take)).err(), Some(Refusal::NotACommand));
+    }
+    let edit = moved(100, &[(0, 0)]);
+    assert_eq!(
+        looks.with_take_edit(3, edit, &patch).err(),
+        Some(Refusal::NotACommand),
+        "a take that is not in the show"
+    );
 }

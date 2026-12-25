@@ -2,7 +2,8 @@
 
 use crate::AudioHash;
 use alloc::vec::Vec;
-use engine_core::{BeatGrid, BeatGrids, PhaseLabel, SongLevel, SongScope, Text};
+use engine_core::{BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SongLevel, SongScope, Text};
+use looks::{Did, Take, TakeTime, Thing};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows.
@@ -129,11 +130,20 @@ pub struct SongCues {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueTime {
-    /// The time of the cue in ms from the start of the song.
+    /// The time in ms from the start of the song at which the cue plays.
     pub time: u32,
+    /// How long it plays, in ms: `null` for a cue of an old file.
+    pub length: Option<u32>,
+    /// The cue stack or the Wave that it plays: `null` for a cue with its own values.
+    pub look: Option<u16>,
     /// The note of the cue, empty when it has none.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub note: Text,
+    /// The phase that it belongs to.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub phase: Option<CuePhase>,
+    /// It keeps its time when its phase moves.
+    pub pinned: bool,
 }
 
 /// The waveform of a song, as `/song/<audio hash>/waveform` gives it (TIMELINE-VIEW). It is
@@ -269,6 +279,59 @@ pub struct ScopeStacks {
     pub instead: bool,
 }
 
+/// Record live of the open song (RECORD-LIVE).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RecordLive<'a> {
+    pub on: bool,
+    /// The take that the open song plays, `null` when it plays none. No key when only `tail` is
+    /// other than in the last message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Option<Take>>", inline))]
+    pub take: Option<Option<&'a Take>>,
+    /// The takes of the open song, in the order in which it got them. It comes with `take`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, inline))]
+    pub takes: Option<&'a [NamedTake]>,
+    /// The times in which `take` has each of its things on, as the desk plays it. No key when they are
+    /// as in the last message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, inline))]
+    pub times: Option<&'a [TakeTime]>,
+    /// Why the song does not play the last pass, or why the last pass is in no take.
+    #[cfg_attr(feature = "ts", ts(type = "Refusal | null"))]
+    pub refused: Option<Refusal>,
+    /// The actions that are in no take yet. With `take` all of them, else those that are other
+    /// than in the last message.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub tail: Vec<Recorded>,
+}
+
+/// A take of a song by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct NamedTake {
+    pub take: u16,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub name: Text,
+    /// The song plays it.
+    pub plays: bool,
+}
+
+/// An action that is in no take yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Recorded {
+    /// Its number, counted from 0. It keeps the number when it changes.
+    pub number: u32,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub thing: Thing,
+    /// The song time in ms.
+    pub at: u32,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub did: Did,
+}
+
 /// A cue stack of the show of the open song that sounds at the Playhead (SONG-SHOW).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -280,4 +343,7 @@ pub struct SongStack {
     pub control: u8,
     /// The values that it gives in each frame at most.
     pub load: u32,
+    /// The level of its fader while the take has it on: `null` in its Fade out, and for each cue
+    /// stack that the take does not play.
+    pub take: Option<u8>,
 }

@@ -9,12 +9,13 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, OtherEnd, Palette, Pattern,
-    PhaseCell, PhaseLabel, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers,
-    SongScope, StackTiming, Swatches, Target, Text, Universes, Use, WaveTarget, When,
+    Bpm, ChannelNumbers, Color, Command, HeldPress, LONG_PRESS, Member, MemberList, Members,
+    OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId, Press, Property, Rate,
+    Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches, Target, Text, Universes,
+    Use, Value, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
-use looks::PhaseMap;
+use looks::{Deed, PhaseMap};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -651,6 +652,491 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
             assert_eq!(sender.drop_hand(hand), Ok(()), "{case}: the drop");
         }
         assert_eq!(reds(held), [red, red], "{case}: after the let-go");
+        wakes.run();
+    }
+}
+
+/// RECORD-LIVE: the front says what each press did, at the time of the press, so that Record live can
+/// make an action of it. An edit, a refused press and a stop that a start causes are no actions, and
+/// a release that ends nothing is none.
+#[test]
+fn the_front_says_what_each_accepted_press_did() {
+    #[derive(Clone, Copy, Debug)]
+    enum Hands {
+        Down(u16),
+        Up(u16),
+        /// The control goes away while it holds its buttons.
+        Gone,
+        Start(u16),
+        Stop,
+        ReleaseHold,
+        ReleaseAll,
+        /// Play again of the Grand Master at 204, and of Cue stack 3 at the level 51 in its Cue 2.
+        PlayAgain,
+        Remove,
+        Fader(u16, u8),
+        PlayLevel(u8),
+        Go(u16),
+        Back,
+        GoRow,
+        BackRow,
+        Master(u8),
+        GroupMaster(u8),
+        Blackout(bool),
+        Latch(bool),
+        Song,
+        /// This palette with a Fade of 1 s, on the group.
+        Palette(Text),
+        /// An intensity on the group, or on this light.
+        Intensity(Option<u16>, u16),
+        /// The last value that the programmer took goes to this intensity.
+        Drag(u16),
+        /// A control gives this intensity to the group and to a fixture that is not in the show.
+        Hold(u16),
+        ReleaseIntensity,
+        Release,
+        Record,
+        /// Record a cue into Cue stack 3.
+        RecordCue,
+    }
+    use Hands::*;
+    let on = |look, full, holds| Some(Deed::On { look, full, holds });
+    let up = |at_once| Some(Deed::Up { look: 1, at_once });
+    let off = |at_once| Some(Deed::Off { look: 1, at_once });
+    let tap = |look| Some(Deed::Tap { look });
+    let level = |look, level| Some(Deed::Level { look, level });
+    let dark = |on| Some(Deed::Blackout { on });
+    let heads = Text::new("Heads").unwrap();
+    let group = Target::Group { group: heads };
+    let palette = Text::new("Red").unwrap();
+    let on_light = |light: Option<u16>| light.map_or(group, |light| Target::Light { light });
+    let value = |light, level| {
+        let (target, value) = (on_light(light), Value::Intensity(level));
+        Some(Deed::Value { target, value })
+    };
+    let release = |target, property| Some(Deed::Release { target, property });
+    let mut second = [0; engine_core::LEVELS];
+    second[0] = 1;
+    let at_once = Some(Duration::ZERO);
+    let long = Some(LONG_PRESS);
+    /// What the front says: the time in ms, and the deed, or `None` for a Playhead that has another
+    /// course.
+    type Said = (u64, Option<Deed>);
+    /// The case, the settings Press and Held press of the buttons, what the hands do, each at its
+    /// time in ms, and what the front says.
+    type Case<'a> = (&'a str, Press, HeldPress, &'a [(u64, Hands)], &'a [Said]);
+    let cases: [Case<'_>; 18] = [
+        (
+            "Toggle",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (100, Up(1)), (900, Down(1)), (950, Up(1))],
+            &[(0, on(1, None, None)), (100, tap(1)), (900, off(false))],
+        ),
+        (
+            "Flash, At once",
+            Press::Flash,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (500, Up(1))],
+            &[(0, on(1, at_once, at_once)), (500, up(true))],
+        ),
+        (
+            "Flash, Fade times",
+            Press::Flash,
+            HeldPress::FadeTimes,
+            &[(0, Down(1)), (500, Up(1))],
+            &[(0, on(1, None, at_once)), (500, up(false))],
+        ),
+        (
+            "Hybrid, a tap",
+            Press::Hybrid,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (100, Up(1))],
+            &[(0, on(1, long, long)), (100, tap(1))],
+        ),
+        (
+            "Hybrid, a long press on a control that goes away",
+            Press::Hybrid,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (400, Gone)],
+            &[(0, on(1, long, long)), (400, up(true))],
+        ),
+        (
+            "a start that stops the other cue stack of the solo group",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (500, Down(2))],
+            &[(0, on(1, None, None)), (500, on(2, None, None))],
+        ),
+        (
+            "a start, a Stop, a Stop of what is gone, and Release",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Start(1)),
+                (100, Stop),
+                (200, Stop),
+                (300, Start(1)),
+                (400, ReleaseHold),
+            ],
+            &[
+                (0, on(1, None, None)),
+                (100, off(false)),
+                (300, on(1, None, None)),
+                (400, off(true)),
+            ],
+        ),
+        (
+            "Release all while a button is down",
+            Press::Flash,
+            HeldPress::AtOnce,
+            &[(0, Down(1)), (100, ReleaseAll), (200, Up(1))],
+            &[(0, on(1, at_once, at_once)), (100, Some(Deed::ReleaseAll))],
+        ),
+        (
+            "Play again",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, PlayAgain)],
+            &[
+                (0, Some(Deed::Master { level: 204 })),
+                (0, on(3, None, None)),
+                (
+                    0,
+                    Some(Deed::Shows {
+                        look: 3,
+                        level: 51,
+                        cues: second,
+                    }),
+                ),
+            ],
+        ),
+        (
+            "a fader starts, moves and stops its cue stack, and at 0 it does nothing on one that is off",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Fader(1, 51)),
+                (100, Fader(1, 204)),
+                (200, PlayLevel(40)),
+                (300, Fader(1, 0)),
+                (400, Fader(1, 0)),
+                (500, Down(1)),
+                (600, Fader(1, 100)),
+            ],
+            &[
+                (0, level(1, 51)),
+                (100, level(1, 204)),
+                (200, level(1, 40)),
+                (300, level(1, 0)),
+                (500, on(1, None, None)),
+                (600, level(1, 100)),
+            ],
+        ),
+        (
+            "Go starts a cue stack and then goes to its next cue, and Back goes to the one before",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Go(3)),
+                (100, Go(3)),
+                (200, Back),
+                (300, GoRow),
+                (400, BackRow),
+            ],
+            &[
+                (0, on(3, None, None)),
+                (100, Some(Deed::Go { look: 3, row: 0 })),
+                (200, Some(Deed::Back { look: 3, row: 0 })),
+                (300, Some(Deed::Go { look: 3, row: 0 })),
+                (400, Some(Deed::Back { look: 3, row: 0 })),
+            ],
+        ),
+        (
+            "Go does nothing with chase timing, and a cue stack in its Fade out takes no level and no Back",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Start(1)),
+                (100, Go(1)),
+                (200, Go(3)),
+                (300, Fader(3, 0)),
+                (400, PlayLevel(10)),
+                (500, Back),
+            ],
+            &[
+                (0, on(1, None, None)),
+                (200, on(3, None, None)),
+                (300, level(3, 0)),
+            ],
+        ),
+        (
+            "the masters, and Blackout when it changes between on and off",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Master(51)),
+                (100, GroupMaster(102)),
+                (200, Blackout(true)),
+                (300, Latch(true)),
+                (400, Blackout(false)),
+                (500, Latch(false)),
+                (600, Blackout(true)),
+                (700, Gone),
+            ],
+            &[
+                (0, Some(Deed::Master { level: 51 })),
+                (
+                    100,
+                    Some(Deed::GroupMaster {
+                        group: heads,
+                        level: 102,
+                    }),
+                ),
+                (200, dark(true)),
+                (500, dark(false)),
+                (600, dark(true)),
+                (700, dark(false)),
+            ],
+        ),
+        (
+            "a refused press, then an edit that stops a cue stack",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, Down(9)), (100, Down(1)), (200, Remove)],
+            &[(100, on(1, None, None))],
+        ),
+        (
+            "a palette with its Fade, the values of a drag on the lights of its start, and Release of what the programmer holds",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Palette(palette)),
+                (100, Intensity(None, 100)),
+                (200, Drag(200)),
+                (300, Intensity(Some(2), 50)),
+                (400, Drag(60)),
+                (500, ReleaseIntensity),
+                (600, Drag(70)),
+                (700, ReleaseIntensity),
+                (800, Release),
+                (900, Release),
+            ],
+            &[
+                (
+                    0,
+                    Some(Deed::Palette {
+                        kind: PaletteKind::Colour,
+                        palette,
+                        target: group,
+                        fade: Duration::from_secs(1),
+                    }),
+                ),
+                (100, value(None, 100)),
+                (200, value(None, 200)),
+                (300, value(Some(2), 50)),
+                (400, value(Some(2), 60)),
+                (500, release(Some(group), Some(Property::Intensity))),
+                (800, release(None, None)),
+            ],
+        ),
+        (
+            "Record is the On of the new cue stack and a Release, and a new cue is a Release",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Intensity(None, 100)),
+                (100, Record),
+                (200, Intensity(None, 200)),
+                (300, RecordCue),
+            ],
+            &[
+                (0, value(None, 100)),
+                (100, on(4, None, None)),
+                (100, release(None, None)),
+                (200, value(None, 200)),
+                (300, release(None, None)),
+            ],
+        ),
+        (
+            "a palette that is not in the show, and a control with a value for a fixture that is not in the show",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, Palette(heads)), (100, Hold(100))],
+            &[(100, value(None, 100))],
+        ),
+        (
+            "Play, a jump and Pause",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[(0, Song)],
+            &[(0, None), (0, None), (0, None)],
+        ),
+    ];
+    for (case, press, held, does, said) in cases {
+        let (_engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("buttons", 2)).unwrap();
+        for look in [1, 2] {
+            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+            sender.send(Command::ReleaseAll).unwrap();
+            for command in [
+                Command::SetButtonPress { look, press },
+                Command::SetHeldPress { look, held },
+                Command::SetSoloGroup {
+                    look,
+                    group: Text::new("solo").unwrap(),
+                },
+            ] {
+                sender.send(command).unwrap();
+            }
+        }
+        // Cue stack 3 has 2 cues, cue timing and a Fade out.
+        let light = Target::Light { light: 1 };
+        red_cue(&mut sender, light, Some(u16::MAX));
+        let red = Command::SetColour {
+            target: light,
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        let strip = [Member::Fixture { fixture: 1 }];
+        for command in [
+            red,
+            Command::RecordCue { look: 3 },
+            Command::SetTiming {
+                look: 3,
+                timing: StackTiming::Cue,
+            },
+            Command::SetFadeOut {
+                look: 3,
+                seconds: Real::of(u16::MAX, 2).unwrap(),
+            },
+            Command::SetGroup {
+                name: heads,
+                members: MemberList::Fits(Members::new(&strip).unwrap()),
+            },
+            Command::AddGroupMaster { group: heads },
+            Command::SetColourPalette {
+                name: palette,
+                red: u16::MAX,
+                green: 0,
+                blue: 0,
+            },
+            Command::ReleaseAll,
+        ] {
+            sender.send(command).unwrap();
+        }
+        sender.open_song([7; 32], None).unwrap();
+        let begun_at = wakes.wake().unwrap();
+        sender.take_done();
+        let hand = sender.hand();
+        let (mut play, mut grab) = (None, None);
+        for (at, hands) in does {
+            wakes.set_time(begun_at + Duration::from_millis(*at));
+            let command = match *hands {
+                Down(look) => Command::PressButton { look },
+                Up(look) => Command::ReleaseButton { look },
+                Start(look) => start(look, Repeat::default()),
+                Stop => Command::StopLook {
+                    play: play.unwrap(),
+                },
+                ReleaseHold => Command::ReleaseHold {
+                    play: play.unwrap(),
+                },
+                ReleaseAll => Command::ReleaseAll,
+                Remove => Command::RemoveLook { look: 1 },
+                Fader(look, level) => Command::SetFader { look, level },
+                PlayLevel(level) => Command::SetPlayLevel {
+                    play: play.unwrap(),
+                    level,
+                },
+                Go(look) => Command::Go { look },
+                Back => Command::Back {
+                    play: play.unwrap(),
+                },
+                GoRow => Command::GoRow {
+                    play: play.unwrap(),
+                    level: 0,
+                    look: 3,
+                },
+                BackRow => Command::BackRow {
+                    play: play.unwrap(),
+                    level: 0,
+                    look: 3,
+                },
+                Master(level) => Command::SetMaster { level },
+                GroupMaster(level) => Command::SetGroupMaster {
+                    group: heads,
+                    level,
+                },
+                Blackout(on) => Command::Blackout { on },
+                Latch(on) => Command::SetBlackoutLatch { on },
+                Gone => {
+                    sender.drop_hand(hand).unwrap();
+                    continue;
+                }
+                PlayAgain => {
+                    sender.play_again(204, [(3, 51, second)]).unwrap();
+                    continue;
+                }
+                Song => {
+                    sender.play_song().unwrap();
+                    sender.jump_song(Duration::from_secs(1)).unwrap();
+                    sender.pause_song().unwrap();
+                    continue;
+                }
+                Palette(palette) => Command::ApplyPalette {
+                    target: group,
+                    palette,
+                    fade: Real::of(u16::MAX, 1).unwrap(),
+                },
+                Intensity(light, intensity) => Command::SetIntensity {
+                    target: on_light(light),
+                    intensity,
+                },
+                ReleaseIntensity => Command::ReleaseIntensity { target: group },
+                Release => Command::Release {
+                    target: None,
+                    fade: Real::default(),
+                },
+                Record => Command::Record,
+                RecordCue => Command::RecordCue { look: 3 },
+                Drag(level) => Command::UpdateGrab {
+                    grab: grab.unwrap(),
+                    value: Value::Intensity(level),
+                },
+                Hold(level) => {
+                    let gone = Target::Fixture { fixture: 9 };
+                    let values = [gone, group].map(|target| (target, Value::Intensity(level)));
+                    sender.hold(&values).unwrap();
+                    continue;
+                }
+            };
+            let taken = sender.begin_as(hand, command, &[]);
+            assert_eq!(
+                taken.is_err(),
+                matches!(hands, Down(9)) || matches!(hands, Palette(palette) if *palette == heads),
+                "{case}: {hands:?}"
+            );
+            if let Ok(Begun::Started { play: started }) = taken {
+                play = Some(started);
+            } else if let Ok(Begun::Grabbed { grab: grabbed }) = taken {
+                grab = Some(grabbed);
+            }
+        }
+        let done: Vec<Said> = (sender.take_done().into_iter())
+            .map(|done| {
+                let at = done.at - begun_at;
+                let deed = match done.what {
+                    What::Did(deed) => Some(deed),
+                    What::Moved => None,
+                };
+                (u64::try_from(at.as_millis()).unwrap(), deed)
+            })
+            .collect();
+        assert_eq!(done, said, "{case}");
         wakes.run();
     }
 }

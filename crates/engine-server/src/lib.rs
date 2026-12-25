@@ -19,7 +19,7 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -50,6 +50,7 @@ mod hashes;
 mod library;
 mod played;
 mod programmer;
+mod record_live;
 mod report_line;
 mod rules_file;
 mod session_log;
@@ -79,8 +80,8 @@ use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use engine::{
-    Arrived, Begun, Engine, Hand, OutputWaits, ProjectView, Readings, Sender, Sends, Snapshot,
-    TickStatus,
+    Arrived, Base, Begun, Engine, Hand, OutputWaits, Prepared, ProjectView, Readings, Sender,
+    Sends, Snapshot, TickStatus,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -93,13 +94,14 @@ use engine_core::{
     StoredLayout, Target, Text, Value,
 };
 use library::Shelf;
-use looks::{Looks, Plan};
+use looks::{Looks, Plan, Take, TakeTime};
 use measure::Summary;
 use programmer::Programmer;
 use projection::Question;
+use record_live::{RecordLive, Told};
 use rig::Patch;
 use song_facts::SongFacts;
-use song_show::SongShow;
+use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
 use std::io;
@@ -119,8 +121,8 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
-    LinkLoad, Load, LogSetting, OpenSong, OutputLoad, PhaseStacks, Reply, Request, SaveFailure,
-    ScopeStacks, SongCues, SongPhases, SongStack,
+    LinkLoad, Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, Reply, Request,
+    SaveFailure, ScopeStacks, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -343,6 +345,7 @@ where
     if let Some(way) = engine.follows() {
         sources.virtualdj.lead(way);
     }
+    let (record_live, told) = RecordLive::new();
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
     let session_log = watch::channel(Arc::default()).0;
@@ -354,6 +357,7 @@ where
             songs: songs.watch(),
             open: songs.watch_open(),
             offer: offer.watch(),
+            record_live: record_live.watch(),
             place: place.subscribe(),
             session_log: session_log.subscribe(),
         },
@@ -430,6 +434,7 @@ where
         facts,
         song_data,
         offer,
+        record_live,
         place,
         session_log,
         engine_view: questions,
@@ -469,6 +474,7 @@ where
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
+    let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))
@@ -504,6 +510,7 @@ where
     let _ = controller.await;
     let _ = facts.await;
     let _ = grids.await;
+    let _ = recorder.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
@@ -589,6 +596,7 @@ struct Api {
     song_data: Option<PathBuf>,
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
+    record_live: RecordLive,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
     /// The choice for the session log. The log owns it (`session_log.rs`).
@@ -651,8 +659,13 @@ struct Picture {
     /// The cue stacks of the phases of the show file and of This song of each song: the open
     /// song can change with no new revision ([`phase_stacks_of`]).
     phase_rows: Arc<PhaseRows>,
+    /// The show of the open song, `None` while no song is open.
+    song_plan: Option<SongPlan>,
     /// The cue stacks of the show of the open song that sound in the frame.
     song_stacks: Vec<SongStack>,
+    /// The take that the open song plays, and all of its takes.
+    take: Option<Arc<Take>>,
+    takes: Vec<NamedTake>,
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
     audio_input: Option<Text>,
@@ -681,15 +694,30 @@ impl Picture {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
         let source = Arc::downgrade(&moment.looks);
-        let song_phases = last
+        let (song_cues, song_phases) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or_else(
-                || finds.facts.corrected(&moment.looks),
-                |last| Arc::clone(&last.song_phases),
+                || {
+                    let cues = song_cues_of(&moment.looks, &finds.facts);
+                    (cues, finds.facts.corrected(&moment.looks))
+                },
+                |last| (Arc::clone(&last.song_cues), Arc::clone(&last.song_phases)),
             );
-        let song_stacks = SongShow::of(&snapshot, &moment.looks, &finds)
+        let song_plan = SongPlan::of(&moment.looks, &finds, last);
+        let song_stacks = SongShow::of(&snapshot, song_plan.as_ref())
             .map_or_else(Vec::new, |song| song.stacks(&snapshot));
+        let take = (finds.open_song()).and_then(|song| moment.looks.take(song).cloned());
+        let takes = finds.open_song().map_or_else(Vec::new, |song| {
+            let plays = moment.looks.playing_take(song);
+            (moment.looks.takes_of(song))
+                .map(|(number, take)| NamedTake {
+                    take: number,
+                    name: take.name,
+                    plays: plays == Some(number),
+                })
+                .collect()
+        });
         Self {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
@@ -702,7 +730,10 @@ impl Picture {
             },
             snapshot,
             finds,
+            song_plan,
             song_stacks,
+            take,
+            takes,
             project,
             patch: Arc::clone(&moment.patch),
             undo: moment.undo,
@@ -780,7 +811,7 @@ impl Picture {
                     .mappings
                     .get_or_init(|| moment.looks.mappings().collect()),
             ),
-            song_cues: Arc::clone(moment.song_cues.get_or_init(|| song_cues_of(&moment.looks))),
+            song_cues,
             song_phases,
             source,
             held: Arc::clone(&moment.held),
@@ -817,6 +848,7 @@ struct Finds {
     open: Option<u32>,
     /// What Play again starts, while the desk shows it.
     offer: Option<Arc<played::Played>>,
+    record_live: record_live::View,
     /// What the MIDI controller mirrors.
     place: controller::Place,
     /// The choice for the session log, and its file.
@@ -840,12 +872,19 @@ impl Finds {
             facts: found.facts.borrow().clone(),
             open: *found.asked.open.borrow(),
             offer: found.asked.offer.borrow().clone(),
+            record_live: found.asked.record_live.borrow().clone(),
             place: found.asked.place.borrow().clone(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
         }
+    }
+
+    /// The audio hash of the open song.
+    fn open_song(&self) -> Option<&[u8; 32]> {
+        let song = self.songs.0.get(self.open? as usize)?;
+        Some(&song.hash)
     }
 
     /// The cue stacks that Play again starts, in the order of their starts.
@@ -913,7 +952,6 @@ struct Moment {
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     mappings: OnceLock<Arc<[Mapping]>>,
-    song_cues: OnceLock<Arc<[SongCues]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -1000,7 +1038,6 @@ impl Moment {
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
             mappings: OnceLock::new(),
-            song_cues: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -1780,6 +1817,8 @@ enum Job {
     JumpSong(u32),
     /// PERFORM of the open song turns on or off.
     PerformSong(bool),
+    /// Record live turns on or off.
+    RecordLive(bool),
     /// The cue stacks that played before the engine ended start again.
     PlayAgain,
     /// The desk shows Play again no more.
@@ -1804,6 +1843,7 @@ impl Job {
             | Self::PauseSong
             | Self::JumpSong(_)
             | Self::PerformSong(_)
+            | Self::RecordLive(_)
             | Self::PlayAgain
             | Self::ClosePlayAgain => false,
         }
@@ -1963,6 +2003,7 @@ async fn take(
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
+        Request::RecordLive { on } => enqueue(Job::RecordLive(on), None),
         Request::PlayAgain { show_id } => enqueue(Job::PlayAgain, show_id),
         Request::ClosePlayAgain { show_id } => enqueue(Job::ClosePlayAgain, show_id),
         Request::ShowPlace { layout, page, turn } => {
@@ -2092,6 +2133,10 @@ fn worker(
                                 arrived,
                                 move |sender| sender.perform_song(on),
                             )),
+                            Job::RecordLive(on) => {
+                                api.record_live.tell(Told::On(on));
+                                said(std::future::ready(Reply::Accepted))
+                            }
                             Job::PlayAgain => said(play_again(Arc::clone(&api), show_id, arrived)),
                             Job::ClosePlayAgain => {
                                 said(close_play_again(Arc::clone(&api), show_id))
@@ -2295,19 +2340,23 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
     }
 }
 
-/// The cues of each song that has them, as the picture shows them. A song can also have a show
-/// with cue stacks for its phases only: it has no row here.
-fn song_cues_of(looks: &Looks) -> Arc<[SongCues]> {
+/// The cues of each song that has them, as the picture shows them, each at the time at which it
+/// plays with the data of `facts`. A song can also have a show with cue stacks for its phases
+/// only: it has no row here.
+fn song_cues_of(looks: &Looks, facts: &SongFacts) -> Arc<[SongCues]> {
     looks
         .song_shows()
         .filter(|(_, show)| !show.cues.is_empty())
-        .map(|(song, show)| SongCues {
+        .map(|(song, _)| SongCues {
             song: AudioHash(*song),
-            cues: (show.cues)
-                .iter()
+            cues: (looks.song_cues(song, facts.phases_of(song)).into_iter())
                 .map(|each| CueTime {
                     time: each.time,
+                    length: each.length,
+                    look: each.cue.refers_to(),
                     note: each.cue.note(),
+                    phase: each.phase,
+                    pinned: each.pinned,
                 })
                 .collect(),
         })
@@ -2328,6 +2377,50 @@ fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
             pitch: deck.pitch,
             linked: playhead.linked(),
         }),
+    }
+}
+
+/// Whether the open song has the same takes and plays the same one in both pictures.
+fn same_takes(last: &Picture, now: &Picture) -> bool {
+    let same = match (&last.take, &now.take) {
+        (Some(last), Some(now)) => Arc::ptr_eq(last, now),
+        (None, None) => true,
+        _ => false,
+    };
+    same && last.takes == now.takes && last.finds.open_song() == now.finds.open_song()
+}
+
+/// The times in which the take of the open song has each of its things on. An edit of a cue stack
+/// changes them too.
+fn take_times(picture: &Picture) -> &[TakeTime] {
+    (picture.song_plan.as_ref()).map_or(&[], |song| &song.take_times)
+}
+
+/// Whether Record live of `now` is as in `last`.
+fn same_record_live(last: &Picture, now: &Picture) -> bool {
+    last.finds.record_live == now.finds.record_live
+        && same_takes(last, now)
+        && take_times(last) == take_times(now)
+}
+
+/// Record live of `now` for the messages, after the message of `last`. The take does not go out with
+/// each action: then the message has only the actions that are other.
+fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordLive<'a> {
+    let view = &now.finds.record_live;
+    let known =
+        last.filter(|last| same_takes(last, now) && last.finds.record_live.refused == view.refused);
+    let old = known.map_or(&[][..], |last| &last.finds.record_live.tail);
+    wire::RecordLive {
+        on: view.on,
+        take: known.is_none().then_some(now.take.as_deref()),
+        takes: known.is_none().then_some(&*now.takes),
+        times: (known.is_none_or(|last| take_times(last) != take_times(now)))
+            .then_some(take_times(now)),
+        refused: view.refused.map(|(_, reason)| reason),
+        tail: (view.tail.iter().enumerate())
+            .filter(|(at, action)| old.get(*at) != Some(action))
+            .map(|(_, action)| action.clone())
+            .collect(),
     }
 }
 
@@ -3003,47 +3096,12 @@ async fn edit(
             }
             tokio::time::sleep(engine_core::BEAT).await;
         };
-        // Bound in-flight edits too. A full history refuses before compiling.
-        let mut credit = match reserve(&api.history, REVISION_BYTES) {
-            Ok(credit) => credit,
-            Err(reason) => return Edited::Refused(reason),
-        };
         let shelf = Arc::clone(shelf);
-        let history = Arc::clone(&api.history);
         #[cfg(feature = "test-support")]
         handed(&command);
-        let prepared = tokio::task::spawn_blocking(move || {
-            let prepared = base.prepare(command, shelf.fixtures())?.part_of(step);
-            let extra = prepared
-                .replaced_plan_bytes()
-                .saturating_sub(credit.num_permits());
-            if extra > 0 {
-                credit.merge(reserve(&history, extra)?);
-            }
-            Ok((prepared, credit))
-        })
-        .await;
-        if !api.running() {
-            return Edited::Stopped;
-        }
-        begun = match prepared {
-            Ok(Ok((prepared, credit))) => {
-                let mut credit = Some(credit);
-                let admitted = api
-                    .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
-                        sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
-                    })
-                    .await;
-                if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
-                    // The pending open has no visible change yet. Keep its place
-                    // in history until the device is ready and finish publishes it.
-                    *opening_credit = credit;
-                }
-                admitted.map_or(Edited::Stopped, Edited::from_result)
-            }
-            Ok(Err(reason)) => Edited::Refused(reason),
-            Err(_) => Edited::Failed,
-        };
+        let prepare = move |base: &Base| base.prepare(command, shelf.fixtures());
+        let by = (hand, step);
+        begun = admit(api, base, by, arrived, show_id, opening_credit, prepare).await;
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
             break;
         }
@@ -3064,6 +3122,58 @@ async fn edit(
         api.program(|programmer, patch| programmer.follow(&command, &before, patch));
     }
     begun
+}
+
+/// Prepares an edit on `base` with `prepare`, on the blocking pool, and admits it for the hand and as
+/// a part of its step of Undo. Load counts it from `arrived`. `Stale` when another change replaced the
+/// base. `opening_credit` gets the place in the history that the edit keeps while its device opens.
+async fn admit(
+    api: &Api,
+    base: Base,
+    (hand, step): (Hand, Option<u32>),
+    arrived: Arrived,
+    show_id: u32,
+    opening_credit: &mut Option<OwnedSemaphorePermit>,
+    prepare: impl FnOnce(&Base) -> Result<Prepared, Refusal> + Send + 'static,
+) -> Edited {
+    // Bound in-flight edits too. A full history refuses before compiling.
+    let mut credit = match reserve(&api.history, REVISION_BYTES) {
+        Ok(credit) => credit,
+        Err(reason) => return Edited::Refused(reason),
+    };
+    let history = Arc::clone(&api.history);
+    let prepared = tokio::task::spawn_blocking(move || {
+        let prepared = prepare(&base)?.part_of(step);
+        let extra = prepared
+            .replaced_plan_bytes()
+            .saturating_sub(credit.num_permits());
+        if extra > 0 {
+            credit.merge(reserve(&history, extra)?);
+        }
+        Ok((prepared, credit))
+    })
+    .await;
+    if !api.running() {
+        return Edited::Stopped;
+    }
+    match prepared {
+        Ok(Ok((prepared, credit))) => {
+            let mut credit = Some(credit);
+            let admitted = api
+                .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
+                    sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
+                })
+                .await;
+            if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
+                // The pending open has no visible change yet. Keep its place
+                // in history until the device is ready and finish publishes it.
+                *opening_credit = credit;
+            }
+            admitted.map_or(Edited::Stopped, Edited::from_result)
+        }
+        Ok(Err(reason)) => Edited::Refused(reason),
+        Err(_) => Edited::Failed,
+    }
 }
 
 impl Api {
@@ -3200,6 +3310,10 @@ impl Api {
         } else {
             let sent = sender.sent();
             publisher.through.store(sent, Ordering::Release);
+        }
+        let done = publisher.sender.take_done();
+        if !done.is_empty() {
+            self.record_live.tell(Told::Done(done));
         }
         changed
     }
@@ -3429,6 +3543,7 @@ fn picture(
         song_phases: &now.song_phases,
         songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
+        record_live: record_live_of(now, None),
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
         programmer: now.finds.place.programmer().shown(),
@@ -3538,17 +3653,20 @@ fn changed(
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let mappings = new_looks.then_some(now.mappings.as_ref());
-    let song_cues = new_looks.then_some(now.song_cues.as_ref());
     // Most frames have the same list, so its content counts only when it was made again.
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
         .then_some(now.song_phases.as_ref());
+    let song_cues = (!Arc::ptr_eq(&last.song_cues, &now.song_cues)
+        && last.song_cues != now.song_cues)
+        .then_some(now.song_cues.as_ref());
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
     let songs = (last.finds.songs != now.finds.songs
         || !last.finds.facts.same_songs(&now.finds.facts))
     .then(|| songs::views(&now.finds.songs.0, &now.finds.facts.songs));
+    let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
@@ -3590,6 +3708,7 @@ fn changed(
         song_phases,
         songs: songs.as_deref(),
         open_song,
+        record_live,
         controller: (last.finds.place.shown() != now.finds.place.shown())
             .then(|| now.finds.place.shown()),
         session_log: (last.finds.session_log != now.finds.session_log)

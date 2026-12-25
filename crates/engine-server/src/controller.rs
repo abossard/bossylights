@@ -1017,7 +1017,9 @@ const fn level_command(level: Level, to: u8) -> Command {
 fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
-        Level::Stack { look } => runs(&state, look).next().map_or(0, |play| play.level),
+        Level::Stack { look } => (runs(&state, look).next().map(|play| play.level))
+            .or_else(|| take_level(picture, look))
+            .unwrap_or(0),
         Level::GroupMaster { group } => {
             let slot = picture.patch.group_master_slot(group.as_str());
             slot.map_or(u8::MAX, |slot| state.group_masters[slot])
@@ -1225,7 +1227,7 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
-        Does::Act(MappingAction::Stack { look }) => return Some(stack_shows(&state, look)),
+        Does::Act(MappingAction::Stack { look }) => return Some(stack_shows(picture, look)),
         Does::Act(MappingAction::TapTempo) => false,
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
@@ -1252,12 +1254,21 @@ fn runs(state: &State, look: u16) -> impl Iterator<Item = &Play> {
         .filter(move |play| play.look == look && !matches!(play.state, PlayState::FadingOut { .. }))
 }
 
+/// The level of the fader of the cue stack `look` while the take of the open song has it on.
+fn take_level(picture: &Picture, look: u16) -> Option<u8> {
+    let stacks = picture.song_stacks.iter();
+    stacks
+        .filter(|stack| stack.look == look)
+        .find_map(|stack| stack.take)
+}
+
 /// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
-/// off, and it waits when each of its plays waits.
-fn stack_shows(state: &State, look: u16) -> Shows {
+/// off, and it waits when each of its plays waits. One that the take of the open song has on runs.
+fn stack_shows(picture: &Picture, look: u16) -> Shows {
+    let state = &picture.snapshot.performance();
     let waits = |play: &Play| matches!(play.state, PlayState::Waiting { .. });
     if runs(state, look).next().is_none() {
-        Shows::Ready
+        take_level(picture, look).map_or(Shows::Ready, |_| Shows::Running)
     } else if runs(state, look).all(waits) {
         Shows::Waiting
     } else {

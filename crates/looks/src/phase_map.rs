@@ -13,7 +13,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
-use engine_core::{PhaseChange, PhaseLabel, Refusal};
+use engine_core::{BEATS_PER_BAR, PhaseChange, PhaseLabel, Refusal, When};
 
 /// The phases of a song as its data gives them, in the order of the song.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +106,35 @@ impl PhaseMap {
             (Some(earlier), Some(later)) if at.abs_diff(*earlier) >= at.abs_diff(*later) => after,
             _ => before,
         }
+    }
+
+    /// The first beat or bar of the song from `at` on, as `when` says: `at` itself after the last
+    /// bar. The beats count back from the next bar, because the first bar of a song can have more
+    /// time than its beats.
+    pub(crate) fn next(&self, when: When, at: Duration) -> Duration {
+        let after = self.bars.partition_point(|bar| *bar < at);
+        let Some(bar) = self.bars.get(after).filter(|_| when != When::Now) else {
+            return at;
+        };
+        let beats = if when == When::Beat {
+            (*bar - at).as_nanos().checked_div(self.beat.as_nanos())
+        } else {
+            None
+        };
+        let beats = beats.and_then(|beats| u32::try_from(beats).ok());
+        *bar - self.beat.saturating_mul(beats.unwrap_or(0))
+    }
+
+    /// How long after a bar of the song a cue stack started that is `age` old at `at`. The beats count
+    /// back from the next bar, as in [`Self::next`], and after the last bar on from it.
+    pub(crate) fn since_bar(&self, at: Duration, age: Duration) -> Duration {
+        let after = self.bars.partition_point(|bar| *bar <= at);
+        let bar = (self.bars.get(after).or(self.bars.last())).map_or(at, |bar| *bar);
+        let ahead = bar.saturating_sub(at).saturating_add(age).as_nanos();
+        let behind = at.saturating_sub(bar).as_nanos();
+        let every = self.beat.saturating_mul(BEATS_PER_BAR as u32).as_nanos();
+        let since = (ahead.checked_rem(every)).map_or(0, |ahead| (behind + every - ahead) % every);
+        Duration::from_nanos(u64::try_from(since).unwrap_or(0))
     }
 
     /// The phases of the song with `corrections`, each on the nearest bars. A correction with no

@@ -1,7 +1,7 @@
-import { type Accessor, createMemo, createUniqueId, Index, onCleanup, onMount, Show, type JSX, type Signal } from "solid-js";
+import { type Accessor, createMemo, Index, onCleanup, onMount, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
-import { Button, Handle, offWith, Row, Stack } from "./kit/index";
+import { Button, Handle, offWith } from "./kit/index";
 import { LABELS, type Phase, phaseKey, phaseNumber } from "./Phases";
 import { commandError, inputTarget, isTyping } from "./PlaybackControls";
 import { barAt, type Bars, barsIn, type Scale, xOf } from "./time-scale";
@@ -99,6 +99,8 @@ interface ToolProps {
   playhead: number;
   /** Why the song has no phases, or `undefined` while it has them. */
   none: string | undefined;
+  /** The id of the text of `phaseSays`. */
+  hint: string;
   /** Whether the keys are for the Timeline. */
   keys: () => boolean;
   held: Held | undefined;
@@ -106,10 +108,6 @@ interface ToolProps {
   end: () => void;
   /** Shows why the engine refused the last press. An empty text ends it. */
   say: (reason: string) => void;
-  /** What the Timeline says about the selected item. It has one place before the buttons, so another item moves no button. */
-  facts: JSX.Element;
-  /** The buttons of the Timeline that share the line, after those of the phases. */
-  children: JSX.Element;
 }
 
 /** One button of the tool line. `run` is `undefined` while the button is off. */
@@ -121,15 +119,23 @@ interface Tool {
   run: (() => void) | undefined;
 }
 
+/** Whether the operator corrected `phase`. */
+const isCorrected = (phase: Phase | undefined): boolean => phase?.from === "Bossylights";
+
+/** What a label does with no selected phase, and why a button of `PhaseTools` is off. */
+export function phaseSays({ none, phase, bars, playhead }: Pick<ToolProps, "none" | "phase" | "bars" | "playhead">): string {
+  if (none !== undefined) return none;
+  if (phase) return isCorrected(phase) ? "" : "No correction of Bossylights";
+  return bars ? `New phase at bar ${barAt(bars, playhead) + 1}. Press a phase first to use the other buttons.` : "";
+}
+
 /**
- * The tool line of the Timeline (PHASE-EDIT): the 5 labels, Accept, Play from 1 bar before, Back to analysis and Delete phase, each with its key. A label goes to the selected phase,
- * and with none to the bar at the Playhead. Escape ends the selection. A button that is off keeps its size: the text before the buttons says why. In a narrow view the line scrolls to the side.
+ * The buttons of the tool line of the Timeline for the phases (PHASE-EDIT): the 5 labels, Accept, Play from 1 bar before, Back to analysis and Delete phase, each with its key. A label goes to the selected phase,
+ * and with none to the bar at the Playhead. Escape ends the selection. A button that is off keeps its size: the text of `phaseSays` says why.
  */
 export function PhaseTools(props: ToolProps) {
-  const hint = createUniqueId();
   /** The bars, while the song takes a change. */
   const bars = () => (props.engine.ready() && props.none === undefined ? props.bars : undefined);
-  const corrected = () => props.phase?.from === "Bossylights";
 
   async function change(to: PhaseChange) {
     props.say(commandError(await props.engine.command({ CorrectPhase: { change: to } })) ?? "");
@@ -147,18 +153,12 @@ export function PhaseTools(props: ToolProps) {
       ...LABELS.map((label, place) => ({ label, key: String(place + 1), run: grid && at !== undefined ? () => void change({ Put: { at, label } }) : undefined })),
       { label: "Accept", key: "Y", run: on((phase) => void change({ Put: { at: phase.start_bar, label: phase.label } })) },
       { label: "Play from 1 bar before", key: "P", run: on((phase, grid) => void playBefore(phase, grid.every)) },
-      { label: "Back to analysis", key: "B", run: corrected() ? on((phase) => void change({ Back: { at: phase.start_bar } })) : undefined },
+      { label: "Back to analysis", key: "B", run: isCorrected(props.phase) ? on((phase) => void change({ Back: { at: phase.start_bar } })) : undefined },
       { label: "Delete phase", key: "Backspace", also: "Delete", run: on((phase) => void change({ Delete: { at: phase.start_bar } })) },
     ];
   };
-  /** What a label does with no selected phase, and why a button is off. */
-  const says = (): string => {
-    if (props.none !== undefined) return props.none;
-    if (props.phase) return corrected() ? "" : "No correction of Bossylights";
-    return props.bars ? `New phase at bar ${barAt(props.bars, props.playhead) + 1}. Press a phase first to use the other buttons.` : "";
-  };
   // With no engine, the desk puts each button off.
-  const off = (tool: Tool) => offWith(tool.run || !props.engine.ready() ? undefined : { by: hint });
+  const off = (tool: Tool) => offWith(tool.run || !props.engine.ready() ? undefined : { by: props.hint });
 
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
@@ -174,18 +174,5 @@ export function PhaseTools(props: ToolProps) {
   onMount(() => window.addEventListener("keydown", key, true));
   onCleanup(() => window.removeEventListener("keydown", key, true));
 
-  return (
-    <Stack>
-      <Row kind="line">
-        <div class="timeline-panel">
-          <span id={hint}>{says()}</span>
-          {props.facts}
-        </div>
-        <Row>
-          <Index each={tools()}>{(tool) => <Button label={tool().label} sub={`Key ${tool().key}`} {...off(tool())} onPress={() => tool().run?.()} />}</Index>
-          {props.children}
-        </Row>
-      </Row>
-    </Stack>
-  );
+  return <Index each={tools()}>{(tool) => <Button label={tool().label} sub={`Key ${tool().key}`} {...off(tool())} onPress={() => tool().run?.()} />}</Index>;
 }

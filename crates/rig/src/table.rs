@@ -15,7 +15,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::iter::once;
 use engine_core::{
-    Configured, Dimmed, Field, Flags, Follows, LightRun, Limited, Pair, PatchedChannels,
+    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited, Pair,
+    PatchedChannels, Text,
 };
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
@@ -30,7 +31,7 @@ pub struct FieldPlan {
     /// The follower index: every channel that follows a modifier, in channel order, a
     /// pair as one word. The modifier pass visits only these.
     followers: Vec<Field>,
-    limited: Vec<Limited>,
+    limited: Box<[Limited]>,
     dimmers: Vec<u32>,
     /// The colour channels that the intensity of their light scales after the mix, in the
     /// order of their light.
@@ -43,6 +44,8 @@ pub struct FieldPlan {
     by_channel: Box<[(u32, Owner)]>,
     /// Room to sample the light with the most fields.
     scratch: Box<[Option<u16>]>,
+    /// The group of each group master, by its slot.
+    group_masters: Box<[Option<Text>; GROUP_MASTERS]>,
 }
 
 impl fmt::Debug for FieldPlan {
@@ -181,7 +184,7 @@ impl FieldPlan {
         let mut plan = Self {
             configured,
             followers,
-            limited,
+            limited: limited.into_boxed_slice(),
             dimmed: dimmed.into_boxed_slice(),
             ..Self::default()
         };
@@ -255,6 +258,19 @@ impl FieldPlan {
     /// [`engine_core::Channels::scaled`].
     pub fn dimmed(&self) -> &[Dimmed] {
         &self.dimmed
+    }
+
+    /// This table with the group masters of the groups `groups`, in the order of their slots.
+    pub(crate) fn with_group_masters(mut self, groups: impl Iterator<Item = Text>) -> Self {
+        for (slot, group) in self.group_masters.iter_mut().zip(groups) {
+            *slot = Some(group);
+        }
+        self
+    }
+
+    /// The slot of the group master of the group `group`.
+    pub fn group_master(&self, group: &Text) -> Option<usize> {
+        (self.group_masters.iter()).position(|name| name.as_ref() == Some(group))
     }
 
     /// Each light's fields, and the scratch to sample one light into.

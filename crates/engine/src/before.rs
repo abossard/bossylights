@@ -2,8 +2,15 @@
 //! writes it after each frame, and the front reads it when Record stores the output (Record
 //! option Touched fixtures or Full output). A sequence lock of atomics: the tick never
 //! waits, and the front reads again while the tick writes.
+//!
+//! With it comes what the take of the open song has in the frame (RECORD-LIVE): the front reads it
+//! for a press, because the hand then takes the thing from the take.
 
-use engine_core::{ADDRESSES, CHANNELS, ChannelSet, Field, Levels, LightNumber, MAX_LIGHTS};
+use engine_core::record::SOUNDS;
+use engine_core::{
+    ADDRESSES, CHANNELS, ChannelSet, Field, Held, HoldName, Levels, LightNumber, MAX_LIGHTS,
+    Property,
+};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 /// Bytes in one word of [`BeforeMasters::channels`].
@@ -25,6 +32,47 @@ pub(crate) struct BeforeMasters {
     /// The intensity of each light that no dimmer carries, by light index: 0 when no source
     /// offered one, else `OFFERED` with the word.
     intensities: Box<[AtomicU32]>,
+    /// What the take has ([`code`]), and 0 in each other place. Each place is right on its own, so
+    /// it needs no lock.
+    take: Box<[AtomicU64]>,
+}
+
+/// The marks of a modifier slot and of values in [`code`].
+const MODIFIER: u64 = 1 << 62;
+const VALUES: u64 = 1 << 63;
+
+/// A thing as one number, which is not 0: a cue stack has its own number. Values have their time in
+/// the lowest 32 bits, then their light and their property.
+fn code(thing: Held) -> u64 {
+    match thing {
+        Held::Stack(look) => u64::from(look),
+        Held::Modifier(slot) => MODIFIER | slot as u64,
+        Held::Values(HoldName {
+            property,
+            from,
+            light,
+        }) => {
+            let property = property.index() as u64;
+            VALUES | property << 48 | u64::from(light) << 32 | u64::from(from)
+        }
+    }
+}
+
+fn thing_of(code: u64) -> Option<Held> {
+    if code & MODIFIER != 0 {
+        usize::try_from(code & !MODIFIER).ok().map(Held::Modifier)
+    } else if code & VALUES != 0 {
+        let place = usize::try_from((code & !VALUES) >> 48).ok()?;
+        Some(Held::Values(HoldName {
+            property: *Property::ALL.get(place)?,
+            // each cast takes its own bits
+            from: code as u32,
+            light: (code >> 32) as u16,
+        }))
+    } else {
+        let look = u16::try_from(code).ok()?;
+        (look > 0).then_some(Held::Stack(look))
+    }
 }
 
 /// The mark of an intensity that a source offered.
@@ -45,7 +93,21 @@ impl BeforeMasters {
             channels: (0..CHANNELS / BYTES).map(|_| AtomicU64::new(0)).collect(),
             direct: (0..CHANNELS / BITS).map(|_| AtomicU64::new(0)).collect(),
             intensities: (0..MAX_LIGHTS).map(|_| AtomicU32::new(0)).collect(),
+            take: (0..SOUNDS).map(|_| AtomicU64::new(0)).collect(),
         }
+    }
+
+    /// The tick, after a frame: the take has `things`.
+    pub(crate) fn write_take(&self, things: impl Iterator<Item = Held>) {
+        let codes = things.map(code).chain(std::iter::repeat(0));
+        for (slot, code) in self.take.iter().zip(codes) {
+            slot.store(code, Ordering::Relaxed);
+        }
+    }
+
+    /// The front: what the take had in the last frame.
+    pub(crate) fn take(&self) -> impl Iterator<Item = Held> + '_ {
+        (self.take.iter()).filter_map(|slot| thing_of(slot.load(Ordering::Relaxed)))
     }
 
     /// The tick, after a frame: `rows`, the bytes of the universes, `direct`, the channels

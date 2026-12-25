@@ -72,8 +72,8 @@ mod tick;
 mod timing;
 
 pub use front::{
-    Arrived, Base, Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Replacement,
-    Sender, ShowBase, ShowHandoff, Unsent, play_room,
+    Arrived, Base, Begun, Done, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView,
+    Replacement, Sender, ShowBase, ShowHandoff, Unsent, What, play_room,
 };
 use front::{free, recover};
 pub use fx_lane::{Draw, FxFrame, FxPicture, LoadDraw};

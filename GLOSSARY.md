@@ -7,6 +7,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | 2D preview | The small picture of the rig in the Programmer: each pixel panel as a line of pixels and each other fixture as a disc, with the colour and the intensity at the output. Each selected fixture has a mark. | 2D View |
 | 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. | none |
 | Accept | The button of the tool line of the Timeline, key Y. It keeps the selected phase as it is, as a correction. | none |
+| Action | One thing that you did while Record live was on, with its time in the song: On, Off, Held, Go, Back, the line of a fader, Apply, the values of the programmer, Release, or Release all. An action names what you triggered, for example a cue stack, and not its light. So it plays the content that this cue stack has now. | none |
+| Actions | The button of the tool line of the Timeline, key A. It shows a list with each action of the take in place of the rows of the take: the time, Bar . Beat, the phase, the name and the action. | none |
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Add FX | The list of the groups in the FX of a cue. Pick a group to add an FX of the group to the cue. A new FX is a movement FX with the Shape Circle, 60° wide and 40° high, at the Speed 100% and the Size 100%. | none |
@@ -15,6 +17,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
 | Along | The list of an FX with a Script for the 4 parts that On the beat changes: Rows or Columns. It shows while On the beat is not Off. | none |
 | Analysis | The data that Musicky makes about the sound of a song: its beat grid, its phases, its events and the energy of each bar. The row Analysis of the Timeline shows its phases alone, with no correction. | none |
+| Apply | The action of a palette in a take: the lights got the palette, for example Red of Heads. The text shows the Fade when it had one, for example Apply, Fade 2 s. The take plays the palette as it is now. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
@@ -55,7 +58,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Copies | The list in Show file of the last 10 different saved states of the show, the newest first, each with its date and time. Press one and choose a new file to open it. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Playhead error, it is the number of song times that the deck reported while it played the open song. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. For an FX with a Script, it is the number of frames of the engine in which the FX ran. This count starts again when the FX or its script starts again. | none |
 | Crossfader | The crossfader of VirtualDJ, as Decks shows it: 0 % is all the way to the first deck of the mix, and 100 % is all the way to the second. The desk shows it and does not move it. | none |
-| Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
+| Cue | A stored set of values for heads and groups. It is one entry of a cue stack. A song can also have cues. Such a cue has its time in the song, its length, and its own values or a cue stack or an FX that it plays, and it can belong to a phase. A cue of a phase moves when its phase moves. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
@@ -66,6 +69,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Default rules | In the view Engine, the rules that the desk has at first. The button removes the own file of rules of the operator. | none |
 | Delay | In the view Engine, the tab that shows the way of the last presses to the light, with the time of each step: Read, Wait for the next frame, Engine frame, Wait for the output and DMX cable. A press that an output has not taken shows "waits". The Graph marks the way of the last press: "press" at the part that gave it, then the time of each step. An output that has not taken the press shows "still waits here", and its lights show "not there yet". | none |
+| Delete action | The button of the tool line of the Timeline, key Backspace or Delete. It takes the selected actions out of the take, with no second press. While a point of a line is selected, the key takes this point away. | none |
 | Desk bar | The part under the views, in each layout: Blackout, the layout buttons, Release, a button for each group master below 100%, and the Grand Master. The name is for a screen reader. | none |
 | Desk window | In the view Engine, the window with the desk. It is slower than usual when it shows a picture late. The output does not wait for it. | none |
 | Delete phase | The button of the tool line of the Timeline, key Backspace or Delete. It takes the selected phase away, with no second press: the phase before it goes on over its time, and the next phase for the first one. | none |
@@ -98,6 +102,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | FX | An item of a cue that moves each head of a group on a Shape, gives each light of the group a colour, or draws a picture on the group with a Script, at the level of its Size. The button FX of a cue in the Cue stack options says how many FX the cue has, and shows them at the end of the options. There Add FX adds an FX, and Remove FX takes one from the cue. It goes with its cue through the fades and the levels. In the view Engine, each FX that runs is a part with its time. 8 FX run at the same time, and a press that needs one more shows a fault. A cue holds at most 8. | EFX, RGB Matrix |
 | FX preview | The picture that the Script of an FX draws now, one pixel for each light of the group. It shows the full level, before the Size and the fades. For lights with a white, a second picture with the name White shows the white alone. It shows only while the FX runs. Below it is the line Load of the FX, and a fault says why the script draws no new picture, or which setting it does not take. | RGB Matrix preview |
 | Gets its data from | In the view Engine, the line of a picked part that names the parts that give it data. | none |
+| Give another cue stack | The button of the tool line of the Timeline for an action whose cue stack is not in the show. Press it, then press a cue stack in Execute: all actions of this row are for that cue stack from then on. The press starts nothing. | none |
 | Gives its data to | In the view Engine, the line of a picked part that names the parts that get its data. | none |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
@@ -108,6 +113,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. The bar also says how many group masters are below 100%, for example "6 below 100%". | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Height | The setting of a movement FX: how high its Shape is, in degrees of tilt. | Height |
+| Held | The action of a button that you held: the cue stack was on from the press to the release. The text shows for how long, for example Held 0.50 s. | none |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
 | Hit | The cue stacks that fire once when a phase starts. Each plays one pass, from Cue 1 to its last cue, and wins over the cue stacks of the phase. | none |
@@ -127,8 +133,10 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
+| Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. | none |
 | Level | In Why and Running, where a value of the show of a song comes from: Show file, This song, This song, Whole song, This song, This phase only, Hit or Cues (the cues of the song). Why shows it as a line, and no Playback. | none |
 | Lift | An event of the analysis: a lift. The row Events of the Timeline shows it at its bar. | none |
+| Line | The level of a fader over the time, as one action of a take. The text shows its first and its last level and how long it is, for example 98% to 40%, 0.7 s. A cue stack starts where its line leaves 0%, and it stops at 0%. | none |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
 | Live | In the view Engine, the button of the timeline that shows the time of now again. | none |
@@ -163,13 +171,17 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
 | No song | The state of a deck with no song, for example after an eject. The line of the deck keeps the values of its last song. | none |
 | No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
+| No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
+| Not in the show | The text in a row of a take whose cue stack, group, group master or palette you removed. Its actions stay in the take and do nothing. | none |
 | Not steady | In the view Engine, the beats of the Tempo source are farther from the beats of the tempo than usual. FX and cue stacks with the Time unit Beats can move with them. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Nothing new comes | In the view Engine, an input that sent data sends none for longer than usual, for example VirtualDJ while its deck holds. The tempo goes on. | none |
 | Number only | The text on Tap while the Tempo source is not Number. A press on Tap then has no effect. Select Number to use Tap. | none |
+| Off | The action that stops a cue stack in a take, or that turns Blackout off. | none |
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
+| On | The action that starts a cue stack in a take, or that turns Blackout on. A cue stack that ran when the recording started has On at that place. | none |
 | On the beat | The list of an FX with a Script for what each beat does to its picture: Off, Mirror, Invert, Blackout or Whiteout. Beat parts and Along say which part it changes. | none |
 | One colour | The Shape of an FX that gives a colour and no movement. The list Colour sets the colour, which is White at first. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
@@ -191,6 +203,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | PERFORM | The switch in the transport of the open song in the layout Song. While it is on, the Playhead follows the deck of VirtualDJ that plays the open song. The show of the song gives light from the time when the deck starts to play. A press on Play, Pause or Jump changes no Playhead and no output, and the desk gives the reason. A second press sets it off, and Play plays the open song again. Release all sets it off too. It is off at first. | none |
 | Phases | The parts of a song that another program made: Intro, Buildup, Drop, Breakdown and Outro, each with its first bar. You can correct them on the Timeline. The Song list and Search all show them as a strip, Open song as one line for each, and the Timeline as one block for each on the time of the song. A phase shows its confidence, or the program in which a person corrected it: Musicky or Bossylights. Phases is also the view with the cue stacks of each phase: a row for the Whole song, and for each label a row and a row Hit, with the columns Phase, Show file and This song. Press a cell, then a cue stack in Execute: the first press sets the cue stack of the cell, and each later press adds it or takes it out. A press on the cell again, or Escape, ends this. | none |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
+| Pin | The setting of a cue of a song that keeps its time when its phase moves. The facts of such a cue show Pin On. | none |
 | Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
 | Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. While PERFORM is off, the window where you press Play also plays the sound of the song at the Playhead, until the Playhead holds. | Play |
@@ -199,6 +212,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type or press in the Timeline. While PERFORM is on, the song time of the deck that has the open song moves it. Only a time moves it: the time of the desk, the time of Jump, or the song time of the deck. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
 | Playhead error | In the Load line: the time between the place that the desk calculated for the deck and the song time that the deck reported, in whole ns. A jump of the deck counts too. The desk counts it while the deck that has the open song plays, also while PERFORM is off. It is a report and not a limit. | none |
+| Point | One place of a line, with its time and its level. Press a line to see its points. Drag a point to move it, and press 2 times on the line to make a new one. | none |
+| Points | The number of points of the selected line of a take. | none |
 | Position | The attribute with the pan and the tilt of a fixture, in degrees. | Position |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Presses | In the view Engine, the commands that come from the desk and from the MIDI controller. | none |
@@ -209,6 +224,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Ready LED | The setting of a mapping for its LED while its function is off: Off, Dim or Bright. | none |
 | Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
+| Record live | The button of the tool line of the Timeline, key R. While it is on and the Playhead runs, the desk records what you trigger as actions of a new take of the open song. It shows "Waits for Play" while the Playhead holds, and "Records" while it runs. The song plays the new take from then on. One Undo takes back all that one use of Record live gave a song. | none |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
 | Reconnecting | In Outputs and in the line at the bottom of the desk, the state of an output that lost its device. The desk tries to connect again by itself. | none |
 | Records lost | In the view Engine, the number of records of the engine that nobody read in time. The output does not wait for a reader, so it goes on. | none |
@@ -251,6 +267,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |
 | Size | The fader of an FX: the level of its light or of its picture, or how far a movement FX goes, 100% at the top. The fader of the cue stack and the fades act on it too. | none |
+| Snap | The button of the tool line of the Timeline, key S. The first selected action goes to its nearest beat, and the other selected actions go the same way. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
@@ -264,6 +281,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Stem | One of the 5 parts of the sound of a song: Kick, Bass, Instruments, Vocal and Hihat. Each has its colour, and the legend of the row Waveform names them. The waveform shows in each bar how much of the sound each stem has. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. A cue stack that waits does not start. | none |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
+| Take | What you did with the desk while a song ran, as a list of actions. The Timeline shows one row for each thing that you triggered. A take plays with its song, above the cue stacks of the phases and the cues, and below the cue stacks that you start in Execute. A value or a palette of the programmer that the take has is above the cue stacks of the take. You select, move and delete actions on the Timeline. When you move or press a thing that the take has, you have it up to the next action of the take on it. A cue stack that you turn off stays off up to its next On. Play and a jump give all of it back to the take. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. The desk takes the average of the last 8 taps. After a pause of more than 2 seconds, or a tap that is clearly a new tempo, it starts again. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with the Time unit Beats and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
@@ -271,7 +289,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | This song | The column of the view Phases with what the open song has in place of or over the show file: cue stacks and hits for the Whole song, for each phase with a label, or for one phase. | none |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Time unit | The setting of a cue stack: Seconds or Beats. It gives the unit of the Fade in and the Hold of its cues. With Beats, the cue stack follows the tempo. Seconds is the first value. | none |
-| Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. A drag of a border corrects the phases, and so does the tool line under the facts: the 5 labels with the keys 1 to 5, Accept, Back to analysis and Delete phase. A label goes to the selected phase, and with no selected phase it starts a new one at the bar nearest to the Playhead. Escape ends the selection. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. Detail shows 5 more rows with what each source says. In the view Engine, Timeline is the tab with one row for each part with a finding over the last 30 s or 2 min: a press on a row shows the desk at that time, and Live shows the time of now again. | none |
+| Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. Cues that sound at one time are on separate lines. A drag of a border corrects the phases, and so does the tool line under the facts: the 5 labels with the keys 1 to 5, Accept, Back to analysis and Delete phase. A label goes to the selected phase, and with no selected phase it starts a new one at the bar nearest to the Playhead. Escape ends the selection. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. Detail shows 5 more rows with what each source says. In the view Engine, Timeline is the tab with one row for each part with a finding over the last 30 s or 2 min: a press on a row shows the desk at that time, and Live shows the time of now again. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Tool options | The region at the right edge, with the options of the tool that is on: for example the Layout options, the Cue stack options and Learn. The name is for a screen reader. | none |

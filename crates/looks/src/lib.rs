@@ -3,7 +3,7 @@
 //! the layouts that the operator stored. Edits compile off the tick thread. A new
 //! revision shares every plan outside the edited look's parent chain.
 
-#![no_std]
+#![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -16,32 +16,43 @@ extern crate alloc;
 
 mod compile;
 mod fx;
+mod holds;
+mod line;
+mod over;
 mod pages;
 mod pattern;
 mod phase_map;
+mod replay;
 mod song_show;
+mod take;
+mod take_edit;
 mod timed;
+mod trail;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, Definition,
-    ExecuteControl, ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, MappingAction, MixRules, NameChange, PageSize, PhaseLabel, Playback, Press,
-    PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed, StackTiming, StoredLayout,
-    TempoSource, Text, TimeUnit, When,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase, Definition,
+    ExecuteControl, ExecutePage, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
+    LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
+    LookTiming, Mapping, MappingAction, MixRules, NameChange, PageSize, PhaseLabel, Playback,
+    Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed, StackTiming,
+    StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 pub use fx::{FxDrawing, LeafFx};
+pub use line::{Line, Values};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
-pub use song_show::{PhaseStacks, SongShow, SongStacks, Sounding};
+pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding};
+pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
+pub use trail::{Pressed, Rows};
 
 /// Why the saved looks of a show file are not restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,11 +63,19 @@ pub enum Unrestored {
     Refused(Refusal),
 }
 
-/// One cue of the show of a song (SONG-PLAY-RUN, A 168): its song time in ms from the start of
-/// the song, and the cue.
+/// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
+/// values or refers to a look: a cue stack or a Wave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SongCue {
+    /// Its song time in ms from the start of the song. A cue of a phase plays at its place in the
+    /// phase, and at this time when it is pinned or the phase is not there.
     pub time: u32,
+    /// How long it plays, in ms: `None` for a cue of an old file.
+    pub length: Option<u32>,
+    /// The phase that it belongs to.
+    pub phase: Option<CuePhase>,
+    /// It keeps its time when its phase moves.
+    pub pinned: bool,
     pub cue: Cue,
 }
 
@@ -113,10 +132,29 @@ pub struct Looks {
     /// What the show has for each song, by the audio hash of the song (SONG-PLAY-RUN, A 168,
     /// SONG-SHOW). A change of the tags of a song keeps it.
     song_shows: BTreeMap<[u8; 32], Arc<SongShow>>,
+    /// The takes of the songs, by their numbers (RECORD-LIVE).
+    takes: BTreeMap<u16, Arc<Take>>,
+    /// The plan of each hold of the programmer in the takes that the songs play.
+    take_plans: BTreeMap<HoldKey, Arc<Plan>>,
     /// The plan of the cues of each song that has cues, by the audio hash of the song.
-    song_plans: BTreeMap<[u8; 32], Arc<Plan>>,
+    /// The plans of the cues of each song: with `None` the chain of the cues of an old file, and
+    /// with `Some(n)` the cue `n` of [`SongShow::own_values`].
+    song_plans: BTreeMap<([u8; 32], Option<usize>), Arc<Plan>>,
     /// The plan of each cue stack that is a hit: one pass from Cue 1 to its last cue.
     hit_plans: BTreeMap<u16, Arc<Plan>>,
+}
+
+/// What a take holds in the programmer at one time: one property of some lights. The intensities come
+/// first, because a colour reads the intensity of its light.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct HoldKey {
+    take: u16,
+    name: HoldName,
+    until: Duration,
+    /// The names of the holds that had its lights before a split, with these values.
+    split_from: Vec<HoldName>,
+    /// The thing whose values it has from each song time in ms on, by its place in the take.
+    of: Vec<(u32, u16)>,
 }
 
 /// The plan `plan` for `key`. A plan that stays the same keeps its place, so a play of it keeps
@@ -1248,9 +1286,9 @@ impl Looks {
 
     /// These looks with each show of `shows`, by the audio hash of the song, compiled against
     /// `patch` (SONG-PLAY-RUN, A 168, SONG-SHOW). The cues of a show go in the order of their song
-    /// time, and two cues with one song time keep their order. A cue of a show holds its own
-    /// values: one that refers to a cue stack is refused with `NoSuchLook`. The lists are as in
-    /// [`Self::with_phases`].
+    /// time, and two cues with one song time keep their order. A cue can refer to each saved look:
+    /// one that is not saved is refused with `NoSuchLook`. The lists are as in
+    /// [`Self::with_phases`]. A take that the looks do not have is refused with `NotACommand`.
     pub fn with_song_shows(
         &self,
         shows: impl IntoIterator<Item = ([u8; 32], SongShow)>,
@@ -1259,6 +1297,15 @@ impl Looks {
         let mut next = self.clone();
         for (song, mut show) in shows {
             show.cues.sort_by_key(|cue| cue.time);
+            let mut refers = show.cues.iter().filter_map(|each| each.cue.refers_to());
+            if refers.any(|look| !self.saved.contains_key(&look)) {
+                return Err(Refusal::NoSuchLook);
+            }
+            if !(show.takes.iter()).all(|take| self.takes.contains_key(take))
+                || show.plays.is_some_and(|take| !show.takes.contains(&take))
+            {
+                return Err(Refusal::NotACommand);
+            }
             for stacks in show.stacks.values_mut() {
                 stacks.cue_stacks = self.cue_stacks(core::mem::take(&mut stacks.cue_stacks))?;
                 stacks.hit = (stacks.hit.take())
@@ -1268,6 +1315,7 @@ impl Looks {
             next.song_shows.insert(song, Arc::new(show));
         }
         next.recompile_songs(patch)?;
+        next.recompile_takes(patch)?;
         next.recompile_hits(patch)?;
         Ok(next)
     }
@@ -1286,6 +1334,7 @@ impl Looks {
         replaced(&self.plans, &next.plans)
             + replaced(&self.song_plans, &next.song_plans)
             + replaced(&self.hit_plans, &next.hit_plans)
+            + replaced(&self.take_plans, &next.take_plans)
     }
 
     /// A replacement is atomic across every parent, even when the change makes a
@@ -1322,6 +1371,7 @@ impl Looks {
             plans: live.plans.clone(),
             song_plans: live.song_plans.clone(),
             hit_plans: live.hit_plans.clone(),
+            take_plans: live.take_plans.clone(),
             layouts: live.layouts.clone(),
             ..self
         }
@@ -1487,7 +1537,8 @@ impl Looks {
     }
 
     /// The looks without the definitions `gone`: `LookInUse` when one that stays refers to one
-    /// of them. A cue stack that goes leaves each phase and each song (SONG-SHOW).
+    /// of them. A cue stack that goes leaves each phase and each song (SONG-SHOW). A take keeps its
+    /// actions, which do nothing (RECORD-LIVE).
     fn without(&self, gone: &[u16]) -> Result<Self, Refusal> {
         if let Some(parent) = self.rows().find(|saved| {
             !gone.contains(&saved.look) && references(&saved.definition, |id| gone.contains(&id))
@@ -1515,6 +1566,11 @@ impl Looks {
         });
         for show in next.song_shows.values_mut() {
             Arc::make_mut(show).remove(gone);
+        }
+        for take in next.takes.values_mut() {
+            if take.looks().any(|look| gone.contains(&look)) {
+                Arc::make_mut(take).remove(gone, |look| Some(self.get(look)?.name));
+            }
         }
         Ok(next)
     }
@@ -1585,6 +1641,9 @@ impl Looks {
                 Some(Mapping { action, ..*mapping })
             })
             .collect();
+        for take in named.takes.values_mut() {
+            Arc::make_mut(take).rename(change);
+        }
         named.pruned(patch, |cue| patch.cue_after(before, cue))
     }
 
@@ -1642,6 +1701,7 @@ impl Looks {
             .filter(|(look, _)| !roots.contains(look))
             .map(|(_, plan)| plan.bytes())
             .chain(self.song_plans.values().map(|plan| plan.bytes()))
+            .chain(self.take_plans.values().map(|plan| plan.bytes()))
             .sum::<usize>();
         for &look in roots {
             let room = Plan::content_room(PLAN_BYTES - bytes).map_err(|reason| {
@@ -1676,29 +1736,73 @@ impl Looks {
         }
         if rebinding {
             self.recompile_songs(patch)?;
+            self.recompile_takes(patch)?;
         }
         self.recompile_hits(patch)
     }
 
-    /// Compile the cues of each song against `patch`, in the room that the plans of the looks
-    /// leave.
+    /// Compile the cues of each song with own values against `patch`, in the room that the plans
+    /// of the looks leave. A cue that refers plays the plan of its cue stack.
     fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
         let mut bytes = self.plans.values().map(|plan| plan.bytes()).sum::<usize>();
-        self.song_plans.retain(|song, _| {
-            (self.song_shows.get(song)).is_some_and(|show| !show.cues.is_empty())
-        });
-        for (song, show) in self
-            .song_shows
-            .iter()
-            .filter(|(_, show)| !show.cues.is_empty())
-        {
-            let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
-            let timed: Vec<(Duration, &Cue)> = (show.cues.iter())
-                .map(|each| (Duration::from_millis(u64::from(each.time)), &each.cue))
+        let mut before = core::mem::take(&mut self.song_plans);
+        for (song, show) in &self.song_shows {
+            let chain: Vec<(Duration, Cue)> = (show.chain())
+                .map(|each| (Duration::from_millis(u64::from(each.time)), each.cue))
                 .collect();
-            let plan = Plan::song(&timed, patch, room)?;
-            bytes += plan.bytes();
-            keep_plan(&mut self.song_plans, *song, plan);
+            let chain = (!chain.is_empty()).then_some((None, chain));
+            let own = (show.own_values().enumerate())
+                .map(|(n, (each, _))| (Some(n), vec![(Duration::ZERO, each.cue)]));
+            for (of, cues) in chain.into_iter().chain(own) {
+                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
+                let plan = Plan::song(cues.into_iter(), patch, room)?;
+                bytes += plan.bytes();
+                let key = (*song, of);
+                // an equal plan stays the one that it was
+                if let Some(prior) = before.remove(&key) {
+                    self.song_plans.insert(key, prior);
+                }
+                keep_plan(&mut self.song_plans, key, plan);
+            }
+        }
+        Ok(())
+    }
+
+    /// Compile what each take that a song plays holds in the programmer against `patch`, in the room
+    /// that the other plans leave (RECORD-LIVE).
+    fn recompile_takes(&mut self, patch: &Patch) -> Result<(), Refusal> {
+        let plans = [&self.plans, &self.hit_plans];
+        let plans = plans.into_iter().flat_map(BTreeMap::values);
+        let mut bytes = (plans.chain(self.song_plans.values()))
+            .map(|plan| plan.bytes())
+            .sum::<usize>();
+        let mut before = core::mem::take(&mut self.take_plans);
+        let played: BTreeSet<u16> = (self.song_shows.values())
+            .filter_map(|show| show.plays)
+            .collect();
+        for number in played {
+            let Some(take) = self.takes.get(&number) else {
+                continue;
+            };
+            for hold in take.holds(patch) {
+                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
+                let Some(plan) = hold.plan(patch, room)? else {
+                    continue;
+                };
+                bytes += plan.bytes();
+                let key = HoldKey {
+                    take: number,
+                    name: hold.name,
+                    until: hold.until,
+                    of: hold.things(),
+                    split_from: hold.split_from,
+                };
+                // an equal plan stays the one that it was
+                if let Some(prior) = before.remove(&key) {
+                    self.take_plans.insert(key.clone(), prior);
+                }
+                keep_plan(&mut self.take_plans, key, plan);
+            }
         }
         Ok(())
     }
@@ -1710,6 +1814,7 @@ impl Looks {
         self.hit_plans.retain(|look, _| hits.contains(look));
         let mut bytes = (self.plans.values())
             .chain(self.song_plans.values())
+            .chain(self.take_plans.values())
             .map(|plan| plan.bytes())
             .sum::<usize>();
         for look in hits {

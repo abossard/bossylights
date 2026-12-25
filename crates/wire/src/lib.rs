@@ -32,6 +32,7 @@
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. While it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song, its show gives light from the first run of the Playhead (SONG-FOLLOW), and Play, Pause and Jump are refused (SONG-PERFORM). When it turns off, the Playhead holds at its place, and the show of the song keeps its cue there. `{"Refused": {"reason": "NotACommand"}}` while no song is open |
+//! | `{"RecordLive": {"on": ...}}` | `"Accepted"`: Record live turns `on` or off (RECORD-LIVE). While it is on and the Playhead of the open song runs, what each press does with a cue stack, a fader, a master, Blackout, a palette or a value of the programmer becomes an action of a take of the song, and `record_live` of the picture has it. The actions come into the take when the Playhead stops or jumps, and when Record live turns off. All that one use of Record live gives a song is 1 step of Undo |
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
@@ -83,9 +84,9 @@ pub use lowering::{speeds, with_cells, zoom};
 pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
-    BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, OpenSong, Phase,
-    PhaseStacks, ScopeStacks, Song, SongCues, SongData, SongDetail, SongEvent, SongParts,
-    SongPhases, SongSource, SongStack, SongStrip, Waveform,
+    BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
+    Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData, SongDetail,
+    SongEvent, SongParts, SongPhases, SongSource, SongStack, SongStrip, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
@@ -103,7 +104,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 78;
+pub const API_VERSION: u16 = 79;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -255,6 +256,9 @@ pub enum Request {
     /// PERFORM: turns `on` or off. The Playhead of the open song holds at its place. While it is
     /// on, Play, Pause and Jump are refused (SONG-PERFORM).
     PerformSong { on: bool },
+    /// Record live turns `on` or off: while the Playhead of the open song runs, what each press
+    /// does becomes an action of a take (RECORD-LIVE).
+    RecordLive { on: bool },
     /// The cue stacks that played before the engine ended start again (A 213).
     PlayAgain {
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -423,6 +427,9 @@ pub enum Reply<'a> {
         /// The open song of the layout Song and its Playhead (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: OpenSong,
+        /// Record live of the open song (RECORD-LIVE).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        record_live: RecordLive<'a>,
         /// The MIDI controller, and what it mirrors (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Controller<'a>,
@@ -573,6 +580,9 @@ pub enum Reply<'a> {
         /// (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: Option<OpenSong>,
+        /// Record live when it changed since the last message, else `None` (RECORD-LIVE).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        record_live: Option<RecordLive<'a>>,
         /// The MIDI controller, and what it mirrors, when they changed since the last message,
         /// else `None` (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]

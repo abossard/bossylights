@@ -654,6 +654,11 @@ impl Real {
         self.word(of).unwrap_or(if of == 0 { 0 } else { u16::MAX })
     }
 
+    /// `ms` in seconds.
+    pub const fn of_millis(ms: u32) -> Self {
+        Self(ms.saturating_mul(Self::UNIT / 1_000))
+    }
+
     /// The number of units.
     pub fn units(self) -> f64 {
         f64::from(self.0) / f64::from(Self::UNIT)
@@ -997,18 +1002,27 @@ pub struct CueChannels {
     pub value: u8,
 }
 
-/// The channels that a command names in a fixture: runs from the first number to the last one,
-/// both included, counted from 1. At most [`ChannelRuns::MOST`]: a longer list is not a command.
+/// The channels that a command names in a fixture, counted from 1.
+pub type ChannelRuns = Runs<128>;
+
+/// The actions that a command names in a take, counted from 0 (RECORD-LIVE).
+pub type ActionRuns = Runs<512>;
+
+/// The things that a command names by their numbers: runs from the first number to the last one,
+/// both included. At most `MOST`, 4 bytes each in place, as the members of a target: a longer list
+/// is not a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct ChannelRuns(Items<(u16, u16), { ChannelRuns::MOST }>);
+pub struct Runs<const MOST: usize>(Items<(u16, u16), MOST>);
 
-impl ChannelRuns {
-    /// The most runs of one command, 4 bytes each in place, as the members of a target.
-    pub const MOST: usize = 128;
-
-    /// `None` when there are more than [`ChannelRuns::MOST`].
+impl<const MOST: usize> Runs<MOST> {
+    /// `None` when there are more than `MOST`.
     pub fn new(runs: &[(u16, u16)]) -> Option<Self> {
         Items::new(runs).map(Self)
+    }
+
+    pub fn has(&self, number: usize) -> bool {
+        (self.as_slice().iter())
+            .any(|(first, last)| (usize::from(*first)..=usize::from(*last)).contains(&number))
     }
 
     pub fn as_slice(&self) -> &[(u16, u16)] {
@@ -1016,11 +1030,11 @@ impl ChannelRuns {
     }
 }
 
-impl<'de> Deserialize<'de> for ChannelRuns {
+impl<'de, const MOST: usize> Deserialize<'de> for Runs<MOST> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let runs = Items::deserialize(d)?;
         if runs.too_many() {
-            return Err(serde::de::Error::custom("too many runs of channels"));
+            return Err(serde::de::Error::custom("too many runs"));
         }
         Ok(Self(runs))
     }
@@ -1030,7 +1044,7 @@ impl<'de> Deserialize<'de> for ChannelRuns {
 /// count, so that the check refuses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Items<T, const MOST: usize> {
-    len: u8,
+    len: u16,
     items: [T; MOST],
 }
 
@@ -1038,7 +1052,7 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
     fn new(items: &[T]) -> Option<Self> {
         let mut storage = Self::default();
         storage.items.get_mut(..items.len())?.copy_from_slice(items);
-        storage.len = u8::try_from(items.len()).ok()?;
+        storage.len = u16::try_from(items.len()).ok()?;
         Some(storage)
     }
 
@@ -1329,6 +1343,17 @@ impl Press {
             },
             (Self::Hybrid | Self::Toggle, true) => ButtonDown::Stop,
             (Self::Flash, true) => ButtonDown::Nothing,
+        }
+    }
+
+    /// Returns the time from a press that started a cue stack to the moment from which its
+    /// release stops the cue stack ([`Self::up`]): `None` when it never does.
+    #[must_use]
+    pub const fn holds(self) -> Option<core::time::Duration> {
+        match self {
+            Self::Flash => Some(core::time::Duration::ZERO),
+            Self::Hybrid => Some(LONG_PRESS),
+            Self::Toggle => None,
         }
     }
 

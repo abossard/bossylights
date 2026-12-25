@@ -1,6 +1,7 @@
 //! The words of the show of a song (SONG-SHOW): the label of a phase, the phases that a change of
 //! This song is for, a correction of the phases, and the beat grid that the operator selected.
 
+use crate::ActionRuns;
 use serde::{Deserialize, Serialize};
 
 /// What a phase is.
@@ -33,6 +34,18 @@ pub enum SongScope {
         label: PhaseLabel,
         number: u16,
     },
+}
+
+/// The place of a cue of a song in its phase (SONG-SHOW-CUES): the phase `number` of the phases
+/// with the label, counted from 1, and `offset` ms after its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CuePhase {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub label: PhaseLabel,
+    pub number: u16,
+    pub offset: u32,
 }
 
 /// A cell of the view Phases: one list of cue stacks of the show of a song.
@@ -93,6 +106,42 @@ pub enum PhaseChange {
     Delete { at: u32 },
     /// The phase that starts at the bar `at` is again as the data gives it.
     Back { at: u32 },
+}
+
+/// One edit of a take (RECORD-LIVE). An action has its number in the take, and a point its number in
+/// the line of its action, both counted from 0. `NotACommand` when the take does not have them, and
+/// when an action would come before the start of the song or a point beside its neighbours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TakeEdit {
+    /// Each of `actions` comes `by` ms later.
+    Move {
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        actions: ActionRuns,
+        by: i32,
+    },
+    Delete {
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        actions: ActionRuns,
+    },
+    /// The operator held the cue stack for `length` ms.
+    Length { action: u16, length: u32 },
+    /// The point goes to `ms` after the start of its line, and to `level`. The first one keeps its
+    /// time.
+    Point {
+        action: u16,
+        point: u16,
+        ms: u32,
+        level: u8,
+    },
+    /// The line has a point of its own at `ms`.
+    AddPoint { action: u16, ms: u32 },
+    /// The first point of a line stays.
+    RemovePoint { action: u16, point: u16 },
+    /// The actions of the cue stack `thing` of the take, which is not in the show, are for the cue
+    /// stack `look`.
+    Give { thing: u16, look: u16 },
 }
 
 /// The beat grid that the operator selected for a song. The show file keeps it.

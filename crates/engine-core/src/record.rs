@@ -7,8 +7,8 @@
 //! show needs it.
 
 use crate::{
-    ADDRESSES, CHANNELS, EngineCommand, MAX_OUTPUTS, Outcome, Output, OutputNumber, SourceTag,
-    Status, Transport,
+    ADDRESSES, BLACKOUT, CHANNELS, EngineCommand, Held, MASTER, MAX_OUTPUTS, Outcome, Output,
+    OutputNumber, SourceTag, Status, Transport,
 };
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -175,6 +175,14 @@ impl Act {
             EngineCommand::GroupMasters { .. } => Self::GroupMaster,
             EngineCommand::Lock { .. } => Self::Lock,
             EngineCommand::RecordOption { .. } => Self::RecordOption,
+            EngineCommand::HandTakes { thing, level } => match (thing, level) {
+                (Held::Stack(_), Some(1..)) => Self::Fader,
+                (Held::Stack(_), Some(0) | None) => Self::Stop,
+                (Held::Modifier(MASTER), _) => Self::GrandMaster,
+                (Held::Modifier(BLACKOUT), _) => Self::Blackout,
+                (Held::Modifier(_), _) => Self::GroupMaster,
+                (Held::Values(_), _) => Self::Programmer,
+            },
             EngineCommand::Fields => Self::Patch,
             EngineCommand::Transport(transport) => match transport {
                 Transport::Open(_) => Self::OpenSong,

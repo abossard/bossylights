@@ -72,6 +72,20 @@ export function boxOf(scale: Scale, start: number, end: number): { left: number;
   return { left, width: Math.max(1, Math.min(scale.width, xOf(scale, end)) - left) };
 }
 
+/** The line of each place of `places`, which go in the order of their start: the first line that is free at its start, counted from 0. */
+export function linesOf(places: Placed[]): number[] {
+  const ends: number[] = [];
+  return places.map(({ start, end }) => {
+    const free = ends.findIndex((each) => each <= start);
+    const line = free < 0 ? ends.length : free;
+    ends[line] = end;
+    return line;
+  });
+}
+
+/** The number of lines of a row whose places are on `lines`: 1 at least. */
+export const lineCount = (lines: number[]): number => Math.max(0, ...lines) + 1;
+
 /** The whole number of bars nearest to `dx` px. */
 export const barsIn = (scale: Scale, bars: Bars, dx: number): number => Math.round(((dx / scale.width) * sizeOf(scale)) / bars.every);
 

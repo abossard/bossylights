@@ -62,6 +62,8 @@ export interface Engine {
   jumpSong: (at: number) => Promise<Reply | undefined>;
   /** PERFORM: turns on or off. While it is on, the engine refuses Play, Pause and Jump. */
   performSong: (on: boolean) => Promise<Reply | undefined>;
+  /** Record live turns on or off (RECORD-LIVE). */
+  recordLive: (on: boolean) => Promise<Reply | undefined>;
   /** The address of the file of the song with this audio hash, for the sound. */
   sound: (hash: string) => string | undefined;
   /** The waveform of the song with this audio hash. `undefined` when the song has none. */
@@ -291,6 +293,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     pauseSong: () => answered("PauseSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
+    recordLive: (on) => answered({ RecordLive: { on } }),
     sound,
     waveform: (hash) => ofSong<Waveform>(hash, "waveform"),
     detail: (hash) => ofSong<SongDetail>(hash, "detail"),

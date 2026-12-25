@@ -22,9 +22,9 @@ export const CRATES = {
   "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
   rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
-  looks: { kind: "calc", deps: ["engine-core", "fx-move", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
+  looks: { kind: "calc", deps: ["engine-core", "fx-move", "rig", "serde", "ts-rs"] }, // saved looks: checked against the patch, compiled into plans for the core. serde: a take has one form in the show file and in the API. ts-rs: optional, feature `ts`, as in engine-core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
-  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
+  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "looks", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe of a release build: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "output-orders": { kind: "action", deps: [] }, // tests: every order of events from a press to the frame that a device takes
@@ -52,6 +52,7 @@ export const UI_FILES = {
   "connection.ts": "calc",
   "picture.ts": "calc",
   "layouts.ts": "calc", // the layouts of the desk and the views that each one shows
+  "take.ts": "calc", // what the operator did in a song, as the rows and the list of the Timeline show it (RECORD-LIVE)
   "time-scale.ts": "calc", // the time scale of the Timeline: ms to px and back
   "song-time.ts": "calc", // the rules of the time of a song: its beat grid, and how the desk writes a time
   "press-time.ts": "engine", // the time of the press that a command comes from
@@ -64,8 +65,11 @@ export const UI_FILES = {
   "Timeline.tsx": "view", // the open song on one time scale (TIMELINE-VIEW)
   "TimelineRow.tsx": "view", // one row of the Timeline: its name and its place on the time scale
   "PhaseDetail.tsx": "view", // the rows of the Timeline with what each source says about the song (PHASE-EDIT)
-  "PhaseEdit.tsx": "view", // the borders of the phases and the tool line of the Timeline: they correct the phases (PHASE-EDIT)
+  "PhaseEdit.tsx": "view", // the borders of the phases and their buttons in the tool line of the Timeline: they correct the phases (PHASE-EDIT)
   "SongCues.tsx": "view", // the cues of a song on the Timeline
+  "TakeEdit.tsx": "view", // the selected actions of a take on the Timeline, and the edits of them (RECORD-LIVE)
+  "TakeLanes.tsx": "view", // the rows of the Timeline with what the operator did (RECORD-LIVE)
+  "TakeList.tsx": "view", // the list Actions of the Timeline (RECORD-LIVE)
   "Waveform.tsx": "view", // the waveform of the open song on the Timeline, in the colours of its stems
   "Decks.tsx": "view", // the decks of VirtualDJ in the Song list (VDJ-DECKS)
   "SearchAll.tsx": "view", // the search box over the screen, in each view (SEARCH-ALL)

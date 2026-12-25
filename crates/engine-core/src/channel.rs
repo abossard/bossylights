@@ -84,7 +84,7 @@ pub const MASTER: usize = 0;
 /// The Blackout slot: 0 while Blackout is on, 255 while off.
 pub const BLACKOUT: usize = 1;
 /// The slot of the first group master (A 37).
-pub(crate) const GROUP_MASTER: usize = 2;
+pub const GROUP_MASTER: usize = 2;
 /// How many group masters the modifier slots hold.
 pub const GROUP_MASTERS: usize = MODIFIERS - GROUP_MASTER;
 
@@ -185,10 +185,19 @@ impl Field {
 
     /// Takes its channels, both channels of a pair, from `sets`, one set for each universe.
     pub fn take_from(self, sets: &mut [ChannelSet]) {
+        self.put(sets, false);
+    }
+
+    /// Puts its channels, both channels of a pair, into `sets`, one set for each universe.
+    pub fn put_in(self, sets: &mut [ChannelSet]) {
+        self.put(sets, true);
+    }
+
+    fn put(self, sets: &mut [ChannelSet], on: bool) {
         let (coarse, fine) = self.channels();
         for at in [coarse, fine].into_iter().flatten() {
             if let Some(set) = sets.get_mut(at / ADDRESSES) {
-                set.put(at % ADDRESSES, false);
+                set.put(at % ADDRESSES, on);
             }
         }
     }
@@ -549,7 +558,7 @@ pub(crate) fn level_scale(play: u8, item: u8) -> Scale {
 }
 
 /// The scale of a 16-bit intensity, `u16::MAX` full.
-fn intensity_scale(intensity: u16) -> Scale {
+pub(crate) fn intensity_scale(intensity: u16) -> Scale {
     match intensity {
         0 => Scale::Dark,
         u16::MAX => Scale::Full,

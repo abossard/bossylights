@@ -73,7 +73,7 @@ use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
     CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, FxKind,
     FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber,
-    LightRun, Lights, Limited, Limits, Member, NameChange, OutputKind, Pair, PaletteKind,
+    LightRun, Lights, Limited, Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind,
     PatchCommand, Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb,
     Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
@@ -799,6 +799,9 @@ impl Patch {
                 let masters = patch.group_masters.iter_mut();
                 for master in masters.filter(|group| *group == from.as_str()) {
                     *master = to.as_str().to_string();
+                }
+                if self.mastered(from.as_str()) {
+                    patch = patch.remastered();
                 }
                 Ok((Some(patch), vec![]))
             }
@@ -1819,6 +1822,39 @@ impl Patch {
         })
     }
 
+    /// The target that names `lights`: the group `group` when these are its lights, else each fixture
+    /// with all of its lights, and each other light. `None` when a target has no room for them.
+    pub fn target_of(&self, group: Option<Text>, lights: &[LightRun]) -> Option<Target> {
+        let runs = self.joined(lights.to_vec());
+        let group = group.map(|group| Target::Group { group });
+        let named = group.filter(|group| self.runs(*group).is_ok_and(|all| all == runs));
+        if named.is_some() {
+            return named;
+        }
+        let mut members = Vec::new();
+        for entry in &self.fixtures {
+            let of = |light: &u32| u16::try_from(*light).is_ok_and(|light| entry.has(light));
+            let held: Vec<u32> = numbers(&runs).filter(of).collect();
+            if held.len() == usize::from(entry.lights) {
+                let fixture = entry.number;
+                members.push(Member::Fixture { fixture });
+            } else {
+                members.extend((held.into_iter()).filter_map(|light| {
+                    let light = u16::try_from(light).ok()?;
+                    Some(Member::Light { light })
+                }));
+            }
+        }
+        let members = Members::new(&members).filter(|_| !members.is_empty())?;
+        Some(Target::Members { members })
+    }
+
+    /// The name of the palette `number` of `kind`, counted from 1.
+    pub fn palette_name(&self, kind: PaletteKind, number: u16) -> Option<Text> {
+        let names = self.palette_names(kind);
+        Text::new(names.get(usize::from(number.checked_sub(1)?))?)
+    }
+
     /// The lights of `members` as the fewest runs, lowest first.
     fn members_runs(&self, members: &[Member]) -> Result<Vec<LightRun>, Refusal> {
         let runs = members
@@ -2015,8 +2051,8 @@ impl Patch {
             return (self.mastered(group.as_str()))
                 .then_some(NameChange::GroupMasterRemoved { group });
         }
-        if let PatchCommand::RenamePalette { .. } = command {
-            return Some(NameChange::PaletteRenamed);
+        if let PatchCommand::RenamePalette { kind, from, to } = *command {
+            return Some(NameChange::PaletteRenamed { kind, from, to });
         }
         if let PatchCommand::RemovePalette { kind, name } = *command {
             return (self.palette_names(kind).contains(&name.as_str()))
@@ -2560,6 +2596,7 @@ impl Patch {
                 .flat_map(|e| (e.first.index()..).zip(&e.fields)),
             fixtures.iter().flat_map(|e| e.limited()).collect(),
         )
+        .with_group_masters((self.group_masters.iter()).filter_map(|group| Text::new(group)))
     }
 
     /// This patch with `change` made to fixture `number`.

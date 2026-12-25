@@ -19,6 +19,7 @@ mod channel;
 mod clock;
 mod evaluate;
 mod fx;
+mod hands;
 pub mod health;
 #[path = "model/beat_grid.rs"]
 mod model_beat_grid;
@@ -48,8 +49,8 @@ pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
-    CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves,
-    OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept, wins,
+    CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding,
+    Leaves, OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -60,21 +61,23 @@ pub mod record;
 mod show;
 
 pub use api::{
-    Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue, CueChannels,
-    CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
-    ExecutePage, FxAlong, FxBlend, FxEffect, FxKind, FxMirror, FxMove, FxOnBeat, FxScript,
-    FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress, InputState, LONG_PRESS,
-    LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
-    LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange, PageSize, Palette,
-    Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed,
-    SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
+    ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
+    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition,
+    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxKind, FxMirror, FxMove, FxOnBeat,
+    FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress, InputState,
+    LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange,
+    PageSize, Palette, Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat,
+    RunningLed, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View,
+    WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
     Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
     Limited, MAX_UNIVERSES, Pair, ROWS, RawChange, SourceTag, Universes, changes, dimmed, hold_raw,
 };
-use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
+pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
+pub use hands::{HandStop, Hands, Held, HoldName};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
 pub use model_failure::{FxFault, OpenFailure, Refusal};
 pub use model_fx_settings::FxSettings;
@@ -85,7 +88,9 @@ pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
 pub use model_mix::{GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
-pub use model_song_show::{PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongScope};
+pub use model_song_show::{
+    CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongScope, TakeEdit,
+};
 pub use model_text::Text;
 pub use output::{
     Counters, OFF_BEAT, Output, ROUTE_MOST, RouteFault, Run, RunNumbers, SPANS_MOST, Span, bounds,
@@ -169,6 +174,14 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     song: Playhead,
+    /// What the hand took from the take of the open song (RECORD-LIVE).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    hands: Hands,
+    /// The level that the take gives each modifier slot in this frame, over the one of the hand.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    take: [Option<u8>; MODIFIERS],
 }
 
 impl State {
@@ -194,6 +207,8 @@ impl State {
             launches: Launches::from(1).0,
             clock: Clock::START,
             song: Playhead::START,
+            hands: Hands::NONE,
+            take: [None; MODIFIERS],
         }
     }
 
@@ -225,12 +240,54 @@ impl State {
     }
 
     /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
-    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]).
-    pub fn with_rows<I: IntoIterator<Item = StepRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
+    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), and the masters and
+    /// Blackout as they show in the frame ([`Self::levels`]).
+    pub fn in_picture<I: IntoIterator<Item = StepRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
+        let [master, _, group_masters @ ..] = self.levels();
+        let blackout_hold =
+            (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
+                latched: level == 0,
+                holders: 0,
+            });
         Self {
             plays: self.plays.with_rows(rows),
+            master,
+            group_masters,
+            blackout: blackout_hold.dark(),
+            blackout_hold,
             ..self
         }
+    }
+
+    /// The level of each modifier slot: the one of the hand, and over it the one of the take of the
+    /// open song (RECORD-LIVE).
+    fn levels(&self) -> [u8; MODIFIERS] {
+        let mut levels = [u8::MAX; MODIFIERS];
+        let [master, blackout, group_masters @ ..] = &mut levels;
+        *master = self.master;
+        *group_masters = self.group_masters;
+        if self.blackout {
+            *blackout = 0;
+        }
+        for (level, take) in levels.iter_mut().zip(self.take) {
+            *level = take.unwrap_or(*level);
+        }
+        levels
+    }
+
+    /// The level that the take of the open song gives the modifier slot `slot` in this frame.
+    pub fn take_level(&self, slot: usize) -> Option<u8> {
+        self.take.get(slot).copied().flatten()
+    }
+
+    /// In this frame the take of the open song gives the modifier slots the levels `take`.
+    pub fn set_take_levels(&mut self, take: [Option<u8>; MODIFIERS]) {
+        self.take = take;
+    }
+
+    /// What the hand took from the take of the open song.
+    pub const fn hands(&self) -> &Hands {
+        &self.hands
     }
 
     /// The state with the steps `steps` of `play`, which its plan gives.
@@ -343,6 +400,12 @@ impl State {
     /// VirtualDJ said `follow`: while PERFORM is on, the Playhead follows it (SONG-FOLLOW).
     pub fn hear(&mut self, follow: Follow) {
         self.song = self.song.heard(follow, self.now);
+    }
+
+    /// The Playhead is at its place of this frame: after a loop back the take has each thing again
+    /// that the hand took later in the song.
+    pub fn loop_hands(&mut self) {
+        self.hands.at(self.song.at(self.now));
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
@@ -1029,6 +1092,15 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         change: PhaseChange,
     },
+    /// Edit the take `take` (RECORD-LIVE): each song that plays it follows at once.
+    EditTake {
+        take: u16,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        edit: TakeEdit,
+    },
+    /// The open song plays the take `take`, which is one of its takes, or no take (RECORD-LIVE).
+    /// Refused with `NotACommand` while no song is open.
+    ChooseTake { take: Option<u16> },
     /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
@@ -1285,6 +1357,8 @@ impl Command {
             | Self::SetNoHit { .. }
             | Self::SetInstead { .. }
             | Self::CorrectPhase { .. }
+            | Self::EditTake { .. }
+            | Self::ChooseTake { .. }
             | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
@@ -1534,6 +1608,13 @@ pub enum EngineCommand {
     /// From this frame the Playhead of the open song runs, holds, stands at the start or
     /// follows VirtualDJ (SONG-PLAY-RUN, SONG-FOLLOW).
     Transport(Transport),
+    /// The hand takes `thing` from the take of the open song, up to the next action of the take on
+    /// it, and gives it `level` (RECORD-LIVE). A cue stack goes out in its Fade out at 0, and at
+    /// once with `None`.
+    HandTakes {
+        thing: Held,
+        level: Option<u8>,
+    },
     ReleaseTempo,
     Feed {
         bpm: Bpm,
@@ -1736,6 +1817,12 @@ impl State {
             }
             EngineCommand::Transport(transport) => {
                 self.song = self.song.after(transport, self.now);
+                if !matches!(transport, Transport::Pause | Transport::Perform(false)) {
+                    self.hands = Hands::NONE;
+                }
+            }
+            EngineCommand::HandTakes { thing, level } => {
+                self.hands.take(thing, self.song.at(self.now), level);
             }
             EngineCommand::ReleaseTempo => {
                 self.clock = self.clock.release();
@@ -1798,27 +1885,7 @@ pub fn frame(
         grabs,
     });
     channels.limit(limited);
-    channels.apply_winners(followers, raw, holds, modifiers(state));
-}
-
-/// The level of each modifier slot this frame: Master as `SetMaster` left it, Blackout 0
-/// while on, each group master as `SetGroupMaster` left it.
-fn modifiers(state: &State) -> [u8; MODIFIERS] {
-    let mut levels = [u8::MAX; MODIFIERS];
-    if let Some(master) = levels.get_mut(MASTER) {
-        *master = state.master;
-    }
-    for (slot, level) in levels
-        .iter_mut()
-        .skip(GROUP_MASTER)
-        .zip(state.group_masters)
-    {
-        *slot = level;
-    }
-    if let Some(blackout) = levels.get_mut(BLACKOUT) {
-        *blackout = if state.blackout { 0 } else { u8::MAX };
-    }
-    levels
+    channels.apply_winners(followers, raw, holds, state.levels());
 }
 
 /// How many frames late the tick may fall before it gives up catching up.

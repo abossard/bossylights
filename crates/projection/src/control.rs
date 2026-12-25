@@ -131,7 +131,7 @@ impl Control {
 /// The open song, when `tag` is one of its own cues, which are in no cue stack.
 fn cues_of_song(tag: SourceTag) -> Option<Part> {
     let part = SongPart::at(tag.entry()?)?;
-    (part.level == SongLevel::Cues).then_some(Part::only(PartKind::Song))
+    matches!(part.level, SongLevel::Cues | SongLevel::Values).then_some(Part::only(PartKind::Song))
 }
 
 impl Channel {

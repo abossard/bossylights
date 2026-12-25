@@ -728,6 +728,12 @@ impl Project {
                     Command::SetInstead { of, on } => {
                         ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Instead { of, on }))
                     }
+                    Command::EditTake { take, edit } => {
+                        ProjectEffect::Look(LookCommand::EditTake { take, edit })
+                    }
+                    Command::ChooseTake { take } => {
+                        ProjectEffect::Look(LookCommand::ChooseTake { take })
+                    }
                     Command::CorrectPhase { change } => {
                         ProjectEffect::Look(LookCommand::CorrectPhase(change))
                     }

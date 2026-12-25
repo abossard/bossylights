@@ -308,7 +308,11 @@ pub enum NameChange {
     GroupMasterRemoved {
         group: Text,
     },
-    PaletteRenamed,
+    PaletteRenamed {
+        kind: PaletteKind,
+        from: Text,
+        to: Text,
+    },
     PaletteRemoved,
 }
 
@@ -318,9 +322,9 @@ impl NameChange {
         match self {
             Self::GroupRenamed { from, to } => Some(if from == group { to } else { group }),
             Self::GroupRemoved { group: gone } => Some(group).filter(|group| *group != gone),
-            Self::GroupMasterRemoved { .. } | Self::PaletteRenamed | Self::PaletteRemoved => {
-                Some(group)
-            }
+            Self::GroupMasterRemoved { .. }
+            | Self::PaletteRenamed { .. }
+            | Self::PaletteRemoved => Some(group),
         }
     }
 
@@ -333,13 +337,25 @@ impl NameChange {
         }
     }
 
+    /// The name of the palette `palette` of `kind` after the change. A palette that goes keeps it.
+    pub fn palette(self, kind: PaletteKind, palette: Text) -> Text {
+        match self {
+            Self::PaletteRenamed { kind: of, from, to } if (of, from) == (kind, palette) => to,
+            Self::PaletteRenamed { .. }
+            | Self::PaletteRemoved
+            | Self::GroupRenamed { .. }
+            | Self::GroupRemoved { .. }
+            | Self::GroupMasterRemoved { .. } => palette,
+        }
+    }
+
     /// Whether the change takes something out of the show, which Lock refuses.
     pub const fn removes(self) -> bool {
         match self {
             Self::GroupRemoved { .. } | Self::GroupMasterRemoved { .. } | Self::PaletteRemoved => {
                 true
             }
-            Self::GroupRenamed { .. } | Self::PaletteRenamed => false,
+            Self::GroupRenamed { .. } | Self::PaletteRenamed { .. } => false,
         }
     }
 }

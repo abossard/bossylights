@@ -102,6 +102,9 @@ export const LEVEL_TEXT: Record<SongStack["level"], string> = {
   OnePhase: "This song, This phase only",
   Hit: "Hit",
   Cues: "Cues",
+  Values: "Cues",
+  Take: "Take",
+  TakeValues: "Take",
 };
 
 /** The 2 settings of This song for a phase: the words of their buttons and of the table. */

@@ -141,20 +141,24 @@ impl LeafFx {
     /// Adds what it does, as it is `now`, to the values in `offers`, for the play with the entry
     /// `entry`: a movement to the values below it (M11), and a script the colours of `cells`, its
     /// picture row by row, to the values of its own play. A colour adds nothing, and so does a script
-    /// with no picture yet. `stays` is the part that the Fade out of the play leaves, and the same
-    /// part below 0 takes a script off again. Allocates nothing.
+    /// with no picture yet. `level` is the level of the item ([`Offers::item`]). It does not act on a
+    /// script, because the intensity of the light has it ([`Offers::add`]). `stays` is the part that
+    /// the Fade out of the play leaves, and the same part below 0 takes a script off again. Allocates
+    /// nothing.
     pub fn offer(
         &self,
         now: FxNow,
         targets: Targets<'_>,
         cells: &[[u8; 3]],
-        (offers, entry, stays): (&mut Offers<'_>, usize, f64),
+        (offers, entry): (&mut Offers<'_>, usize),
+        (level, stays): (u8, f64),
     ) {
         let part = now.part * stays;
         match &self.bound {
             Bound::Still => {}
             Bound::Heads(path, count, swings) => {
-                let size = f64::from(self.fx.size.get()) / 100.0 * part;
+                let level = f64::from(level) / f64::from(u8::MAX);
+                let size = f64::from(self.fx.size.get()) / 100.0 * part * level;
                 let path = path_of(path);
                 // the fields of a head come one after the other
                 let mut last = None;

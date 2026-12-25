@@ -44,7 +44,7 @@
 
 use crate::channel::{
     ADDRESSES, CHANNELS, Channels, Dimmed, Field, Levels, Pair, SPACE, Scale, SourceTag,
-    level_scale, scale,
+    intensity_scale, level_scale, scale,
 };
 use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
@@ -84,7 +84,7 @@ pub const fn wins(order: u64, over: u64) -> bool {
 pub const SOURCES: usize = 1024;
 
 /// Entries of the source table for each level of the show of a song.
-const PLACES: usize = 8192;
+const PLACES: usize = 7000;
 
 /// All entries of the source table.
 pub(crate) const ENTRIES: usize = SOURCES + SongLevel::ALL.len() * PLACES;
@@ -98,7 +98,8 @@ pub const GRABS: usize = SOURCES - PLAYS;
 
 /// The levels of the show of a song, from the lowest (SONG-SHOW): the show
 /// file, then This song for the full song, for each phase with a label and for one phase, then the
-/// hit of a phase, then the cues of the song.
+/// hit of a phase, then the cues of the song, then those of them that hold their own values, then
+/// the take that the song plays, and then what this take holds in the programmer (RECORD-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SongLevel {
@@ -108,17 +109,23 @@ pub enum SongLevel {
     OnePhase,
     Hit,
     Cues,
+    Values,
+    Take,
+    TakeValues,
 }
 
 impl SongLevel {
     /// Each level, from the lowest.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::ShowFile,
         Self::WholeSong,
         Self::EachPhase,
         Self::OnePhase,
         Self::Hit,
         Self::Cues,
+        Self::Values,
+        Self::Take,
+        Self::TakeValues,
     ];
 }
 
@@ -625,6 +632,20 @@ impl CueWord {
         }
     }
 
+    /// The same value with the word `word`.
+    #[must_use]
+    pub fn with_word(self, word: u16) -> Self {
+        match self {
+            Self::Attribute { intensity, .. } => Self::Attribute { word, intensity },
+            Self::Channel { .. } => Self::Channel { word },
+        }
+    }
+
+    /// The same word as a value at the output.
+    fn at_output(self) -> Self {
+        Self::Channel { word: self.word() }
+    }
+
     fn is_channel(self) -> bool {
         matches!(self, Self::Channel { .. })
     }
@@ -638,11 +659,101 @@ pub enum FadeStart {
     /// The value of the cue before in a cue stack with chase timing (A 50): the channel
     /// takes it as it takes the value of the cue.
     Cue(CueWord),
+    /// The light of the cues before a press of a take (RECORD-LIVE).
+    Mix(CueMix),
     /// The value of the channel at the output at a press on Go or Back, as the channel has
     /// it: a byte, or the word of a pair (A 55).
     Output(u16),
     /// The same, of a channel that had its value at the output ([`Channels::direct`]).
     OutputDirect(u16),
+}
+
+impl FadeStart {
+    /// The word of it, `None` for the value below.
+    pub fn word(self) -> Option<u16> {
+        match self {
+            Self::Below => None,
+            Self::Cue(value) => Some(value.word()),
+            Self::Mix(mix) => Some(mix.value.word()),
+            Self::Output(word) | Self::OutputDirect(word) => Some(word),
+        }
+    }
+}
+
+/// What a cue stack of a take showed at a press on Go or Back: the mean of the values of its cues,
+/// each with its share (RECORD-LIVE). A press can come in a Fade in, so it is a part of the way from
+/// the value below. In each number `u16::MAX` is all of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CueMix {
+    /// The mean on a channel that does not follow the fader.
+    value: CueWord,
+    /// The mean of each value times the level that the fader had, and the mean of these levels.
+    lit: u16,
+    level: u16,
+    part: u16,
+}
+
+impl CueMix {
+    /// All of `value`, with the fader at `level`.
+    pub fn new(value: CueWord, level: u8) -> Self {
+        let level = u16::from_be_bytes([level; 2]);
+        Self {
+            value,
+            lit: part_way(0, value.word(), level),
+            level,
+            part: u16::MAX,
+        }
+    }
+
+    /// The part `part` of the way from `from` to `to`, from 0 to 1. `None` is the value below.
+    #[must_use]
+    pub fn between(from: Option<Self>, to: Option<Self>, part: f64) -> Option<Self> {
+        let whole = f64::from(u16::MAX);
+        let share = |end: Option<Self>, of: f64| end.map_or(0.0, |end| f64::from(end.part) * of);
+        let (stays, comes) = (share(from, 1.0 - part), share(to, part));
+        let over = stays + comes;
+        // a cast cuts the decimals
+        let rounded = |number: f64| (number.clamp(0.0, whole) + 0.5) as u16;
+        let all = rounded(over);
+        if all == 0 {
+            return None;
+        }
+        let (Some(from), Some(to)) = (from, to) else {
+            let one = to.or(from)?;
+            return Some(Self { part: all, ..one });
+        };
+        let mean = |of: fn(&Self) -> u16| {
+            rounded((f64::from(of(&from)) * stays + f64::from(of(&to)) * comes) / over)
+        };
+        Some(Self {
+            value: to.value.with_word(mean(|end| end.value.word())),
+            lit: mean(|end| end.lit),
+            level: mean(|end| end.level),
+            part: all,
+        })
+    }
+
+    /// Its value on a channel, or on a pair with the fine channel `fine`. One that follows the fader
+    /// goes to its `dark` with the level.
+    fn word(self, fine: Option<usize>, dark: Option<u16>) -> u16 {
+        let word = dark.map_or(self.value.word(), |dark| {
+            let dark = if fine.is_some() { dark } else { dark * 0x101 };
+            self.lit.saturating_add(part_way(dark, 0, self.level))
+        });
+        taken(word, fine)
+    }
+
+    /// Whether a part of the value below shows.
+    fn shows_below(self) -> bool {
+        self.part < u16::MAX
+    }
+}
+
+/// The word that is `part` in 65535 of the way from `below` to `word`, rounded to the nearest.
+fn part_way(below: u16, word: u16, part: u16) -> u16 {
+    let [below, word, part, whole] = [below, word, part, u16::MAX].map(u64::from);
+    let mixed = below * (whole - part) + word * part;
+    u16::try_from((mixed + whole / 2) / whole).unwrap_or(u16::MAX)
 }
 
 /// The value below, the start and the end of a [`Fade`].
@@ -669,6 +780,19 @@ pub struct Fade {
 }
 
 impl Fade {
+    /// The same fade from a value at the output.
+    fn at_output(self) -> Self {
+        let from = match self.from {
+            FadeStart::Cue(value) => FadeStart::Cue(value.at_output()),
+            FadeStart::Mix(mix) => FadeStart::Mix(CueMix {
+                value: mix.value.at_output(),
+                ..mix
+            }),
+            from @ (FadeStart::Below | FadeStart::Output(_) | FadeStart::OutputDirect(_)) => from,
+        };
+        Self { from, ..self }
+    }
+
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
     /// back to `below` the part of the Fade out, rounded to the nearest.
     fn word(self, Ends { below, from, to }: Ends<u16>) -> u16 {
@@ -694,7 +818,7 @@ impl Fade {
 /// only for a play in its Fade in or Fade out: it blends with the value that the channel
 /// has when it offers. An offer past the space, or of a source that is not sounding, does
 /// nothing. A `slot` is the slot of a play, or the entry of a part of the show of the open song
-/// ([`SongPart::entry`]), which offers at full level.
+/// ([`SongPart::entry`]).
 pub struct Offers<'a> {
     pub(crate) channels: &'a mut Channels,
     pub(crate) plays: &'a Plays,
@@ -722,13 +846,13 @@ impl Offers<'_> {
     }
 
     /// `value` on the channel `at` from a channel value of the cue of the play in `slot`, as far
-    /// as `fade` is (PROGRAMMER-CHANNELS). It follows the level of the play on an intensity and
-    /// on a colour of a light that no dimmer carries.
-    pub fn channel(&mut self, slot: usize, at: u32, value: u8, fade: Fade) {
+    /// as `fade` is (PROGRAMMER-CHANNELS). It follows the level of the play times `level` on an
+    /// intensity and on a colour of a light that no dimmer carries.
+    pub fn channel(&mut self, slot: usize, at: u32, value: u8, fade: Fade, level: u8) {
         let word = CueWord::Channel {
             word: u16::from_be_bytes([value; 2]),
         };
-        self.cue(slot, Field::Byte(at), word, fade, u8::MAX);
+        self.cue(slot, Field::Byte(at), word, fade, level);
     }
 
     fn cue(&mut self, slot: usize, at: Field, value: CueWord, fade: Fade, level: u8) {
@@ -736,6 +860,11 @@ impl Offers<'_> {
             return;
         };
         let levels = [fader, level];
+        let (value, fade) = if self.holds_output(slot, at) {
+            (value.at_output(), fade.at_output())
+        } else {
+            (value, fade)
+        };
         let line = match self.channels.light_of(at) {
             Some(light) => {
                 let line = (self.crosses(at, value, fade))
@@ -762,6 +891,17 @@ impl Offers<'_> {
         }
     }
 
+    /// Whether the word on `at` from the source in `slot` is a value at the output: a colour that a
+    /// take holds in the programmer, while the take holds no intensity of its light. As for a colour
+    /// of the programmer, the intensity of a cue stack does not scale it (RECORD-LIVE).
+    fn holds_output(&self, slot: usize, at: Field) -> bool {
+        let holds =
+            |slot| matches!(SongPart::at(slot), Some(part) if part.level == SongLevel::TakeValues);
+        let light = holds(slot).then(|| self.channels.light_of(at)).flatten();
+        let by = |light| self.channels.intensity_source(light)?.entry();
+        light.is_some_and(|light| !by(light).is_some_and(holds))
+    }
+
     /// Whether `fade` uses a value at the output ([`Channels::direct`]) at one of its ends on
     /// `at`: the value below, its start, or `value`.
     fn crosses(&self, at: Field, value: CueWord, fade: Fade) -> bool {
@@ -769,6 +909,7 @@ impl Offers<'_> {
         let from = match fade.from {
             FadeStart::Below => below,
             FadeStart::Cue(value) => value.is_channel(),
+            FadeStart::Mix(mix) => (mix.shows_below() && below) || mix.value.is_channel(),
             FadeStart::Output(_) => false,
             FadeStart::OutputDirect(_) => true,
         };
@@ -823,10 +964,23 @@ impl Offers<'_> {
             word => lit(word, intensity, channels.levels_of(at)),
         };
         let mut lights = channels.intensity_ends(light, tag);
-        if let FadeStart::Cue(CueWord::Attribute {
-            intensity: Some(intensity),
-            ..
-        }) = fade.from
+        let cue = match fade.from {
+            FadeStart::Cue(value) => Some((value, level)),
+            FadeStart::Mix(mix) if !mix.shows_below() => {
+                Some((mix.value, intensity_scale(mix.level)))
+            }
+            FadeStart::Below
+            | FadeStart::Mix(_)
+            | FadeStart::Output(_)
+            | FadeStart::OutputDirect(_) => None,
+        };
+        if let Some((
+            CueWord::Attribute {
+                intensity: Some(intensity),
+                ..
+            },
+            level,
+        )) = cue
             && channels.intensity_source(light) != Some(tag)
         {
             lights.from = self.with_intensity(slot, light, scale(intensity, 0, true, level));
@@ -836,6 +990,13 @@ impl Offers<'_> {
             from: match fade.from {
                 FadeStart::Below => below(lights.from),
                 FadeStart::Cue(value) => cued(value, lights.from),
+                FadeStart::Mix(mix) => {
+                    let word = match mix.value {
+                        CueWord::Attribute { .. } => cued(mix.value, lights.from),
+                        CueWord::Channel { .. } => mix.word(fine, (!grabbed).then_some(dark)),
+                    };
+                    part_way(below(lights.from), word, mix.part)
+                }
                 FadeStart::Output(word) => lit(word, lights.from, levels),
                 FadeStart::OutputDirect(word) => word,
             },
@@ -953,8 +1114,8 @@ impl Offers<'_> {
         );
     }
 
-    /// The level of the fader of the play in `slot`: full for a part of the show of a song, which
-    /// has no fader.
+    /// The level of the fader of the play in `slot`: full for a part of the show of a song, whose
+    /// level comes with each of its offers.
     fn fader(&self, slot: usize) -> Option<u8> {
         match SongPart::at(slot) {
             Some(_) => Some(u8::MAX),
@@ -1034,6 +1195,10 @@ impl Offers<'_> {
                 let from = match fade.from {
                     FadeStart::Below => now,
                     FadeStart::Cue(value) => taken(value.word()),
+                    FadeStart::Mix(mix) => {
+                        let follows = level.is_some() && flags.intensity();
+                        part_way(now, mix.word(fine, follows.then_some(dark)), mix.part)
+                    }
                     FadeStart::Output(word) | FadeStart::OutputDirect(word) => word,
                 };
                 let to = if fade.to_below { now } else { full };

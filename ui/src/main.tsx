@@ -430,7 +430,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <PhaseTable engine={engine} mode={tool} shows={() => shows("Phases")} />
           </Pane>
           <Pane view="Timeline">
-            <Timeline engine={engine} transport={transport} arranging={arranging()} />
+            <Timeline engine={engine} transport={transport} arranging={arranging()} mode={tool} />
           </Pane>
           <Pane view="Engine">
             <EngineView engine={engine} shows={() => shows("Engine")} lights={lights} />

@@ -170,6 +170,7 @@ impl Base {
             looks: Some(looks),
             effects,
             invalid,
+            holds: None,
             protected: false,
         })
     }

@@ -1,11 +1,11 @@
-/* The view Timeline: the rows of the open song on one time scale. The names are on the left, the time on the right. The rows Waveform, Phases and Cues take the height that the others leave, and the rows scroll when they have no room. */
+/* The view Timeline: the rows of the open song on one time scale. The names are on the left, the time on the right. The rows Waveform, Phases and Cues take the height that the others leave, the row Cues grows with its lines, and the rows scroll when they have no room. */
 .timeline-rows {
   /* so low that all rows show in the layout Song at 1280 x 720 */
   --lane: calc(var(--sp-2) + var(--sp-3));
   position: relative;
   display: grid;
   grid-template-columns: var(--col) minmax(0, 1fr);
-  grid-template-rows: auto 1lh repeat(3, minmax(var(--lane), 1fr));
+  grid-template-rows: auto 1lh repeat(2, minmax(var(--lane), 1fr)) minmax(max(var(--lane), var(--cue-lines) * 1lh), 1fr) var(--source-rows,) var(--take-rows,);
   gap: var(--rule) 0;
   height: 100%;
   padding-inline: var(--sp-2);
@@ -77,12 +77,15 @@
   margin-inline-end: var(--sp-1);
 }
 
-/* The canvas takes the height of its row and gives it none, so the row has one height with a waveform and without. */
+/* The canvas takes the height of its row and gives it none, so the row has one height with a waveform and without. The words in a drawing have the size and the font of the desk. */
 .timeline-lane canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  touch-action: pan-y;
 }
 
 .timeline-tick {
@@ -95,10 +98,11 @@
   white-space: nowrap;
 }
 
-/* A block is as wide as its time, also when that is narrow. Below 40 px it shows no words: a screen reader still reads them. */
+/* A block is as wide as its time, also when that is narrow. Below 40 px it shows no words: a screen reader still reads them. Cues that sound at one time are on lines below each other: a block with no `--line` takes the whole height of its row. */
 .timeline-block {
   position: absolute;
-  inset-block: 0;
+  top: calc(var(--line, 0) * 100% / var(--lines, 1));
+  height: calc(100% / var(--lines, 1));
   container-type: inline-size;
 }
 
@@ -177,13 +181,27 @@
   outline: var(--rule) solid var(--ink);
 }
 
-/* What the desk says before the buttons of the tool line. It is as high as a button in each state, so that a selection moves nothing. It has the room that the buttons leave. */
-.k-row[data-kind="line"] > .timeline-panel {
-  flex-grow: 1;
+/* The foot: the text at the left edge, and the buttons of the view at the right one, so a selection moves none of them. Between them the tools of the selected thing scroll to the side. */
+.timeline-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
 
+.timeline-foot > .k-row {
+  flex: none;
+  gap: var(--sp-1);
+  align-items: stretch;
+}
+
+.timeline-foot > .k-row[data-kind="line"] {
+  flex: 1 1 calc(4 * var(--col));
+}
+
+/* What the desk says. Its 3 lines hold the facts of a phase. It is as high as a button in each state, so that a selection moves nothing. In a wide view it has the room that the tools do not need. */
 .timeline-panel {
-  width: calc(2 * var(--col));
+  flex: none;
+  width: max(2.25 * var(--col), 100% - 15 * var(--col));
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -195,11 +213,34 @@
   line-height: 1.1;
 }
 
-/* With Detail, the 5 rows of what each source says are under the others, and the rows scroll in the body. So the rows have their places again when Detail goes off. */
+/* With Detail, the 5 rows of what each source says are under the others. */
 .timeline-rows:has(.timeline-source) {
+  --source-rows: repeat(3, 1lh) repeat(2, var(--target));
+}
+
+/* The rows of a take, or its list, are below all others. */
+.timeline-rows[data-take-rows] {
+  --take-rows: repeat(var(--takes), minmax(var(--head), auto));
+}
+
+/* With these rows, all rows scroll in the body. So the others have their places again when these go. */
+.timeline-rows:is([data-take-rows], :has(.timeline-source)) {
   --lane: var(--head);
   overflow-y: auto;
-  grid-template-rows: auto 1lh repeat(3, minmax(var(--lane), 1fr)) repeat(3, 1lh) repeat(2, var(--target));
+}
+
+/* The word Take stands before its choices, so the line stays one button high. */
+.timeline-takes {
+  display: flex;
+}
+
+.timeline-takes .k-pick-wrap {
+  flex-direction: row;
+  align-items: center;
+}
+
+.timeline-takes .k-pick[data-kind="segments"] {
+  flex-wrap: nowrap;
 }
 
 /* The phases of one source, each part at its time. */
@@ -227,12 +268,74 @@
   padding-inline: var(--sp-1);
 }
 
+.timeline-name strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-gone {
+  position: absolute;
+  inset-block: 0;
+  align-content: center;
+  padding-inline: var(--sp-1);
+  background: var(--bg);
+}
+
+/* A place where the hand can take an action. */
+.timeline-lane[data-grip] {
+  cursor: grab;
+}
+
+/* The list Actions takes the place of the rows of a take, from the left edge. */
+.timeline-actions {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.timeline-actions :is(li, .label) {
+  display: grid;
+  grid-template-columns: 5em 6em 7em minmax(8em, 14em) minmax(0, 1fr);
+  gap: var(--sp-1);
+  align-items: center;
+  min-height: 1.5lh;
+}
+
+.timeline-actions li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-actions li {
+  cursor: pointer;
+  user-select: none;
+}
+
+.timeline-actions li[aria-current] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.timeline-actions li[data-fresh] {
+  color: var(--layer-manual);
+}
+
 /* A strip has the rows Time and Bar and Phases, and the tools beside them. */
 .pane[data-size="strip"] .timeline-rows {
   flex: 1 0 auto;
   align-self: stretch;
   width: 100%;
   grid-template-rows: 1lh minmax(0, 1fr);
+}
+
+.pane[data-size="strip"] .timeline-foot {
+  display: contents;
 }
 
 .pane[data-size="strip"] .timeline-playhead {

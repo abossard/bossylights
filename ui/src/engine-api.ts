@@ -17,7 +17,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -28,7 +28,7 @@ export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, 
 /**
  * The name of its file.
  */
-file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add", }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns", } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", } }, speed: number, size: number, }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
+file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add", }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns", } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", } }, speed: number, size: number, }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Point": { action: number, point: number, ms: number, level: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoint": { action: number, point: number, } } | { "Give": { thing: number, look: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -226,7 +226,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song that sound now, from the lowest level.
  * None while the show does not play (SONG-SHOW).
  */
-song_stacks: Array<{ level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues", look: number, 
+song_stacks: Array<{ level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", look: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -234,7 +234,12 @@ control: number,
 /**
  * The values that it gives in each frame at most.
  */
-load: number, }>, 
+load: number, 
+/**
+ * The level of its fader while the take has it on: `null` in its Fade out, and for each cue
+ * stack that the take does not play.
+ */
+take: number | null, }>, 
 /**
  * The colour of each saved cue stack that has one, by look (A 242).
  */
@@ -264,13 +269,29 @@ song: string,
  */
 cues: Array<{ 
 /**
- * The time of the cue in ms from the start of the song.
+ * The time in ms from the start of the song at which the cue plays.
  */
 time: number, 
 /**
+ * How long it plays, in ms: `null` for a cue of an old file.
+ */
+length: number | null, 
+/**
+ * The cue stack or the Wave that it plays: `null` for a cue with its own values.
+ */
+look: number | null, 
+/**
  * The note of the cue, empty when it has none.
  */
-note: string, }>, }>, 
+note: string, 
+/**
+ * The phase that it belongs to.
+ */
+phase: { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, offset: number, } | null, 
+/**
+ * It keeps its time when its phase moves.
+ */
+pinned: boolean, }>, }>, 
 /**
  * The phases of each song that has corrections of the operator. `songs` has them as the
  * data gives them.
@@ -449,6 +470,118 @@ pitch: number,
  * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
  */
 linked: boolean, } | null, }, 
+/**
+ * Record live of the open song (RECORD-LIVE).
+ */
+record_live: { on: boolean, 
+/**
+ * The take that the open song plays, `null` when it plays none. No key when only `tail` is
+ * other than in the last message.
+ */
+take?: { name: string, 
+/**
+ * Each thing one time.
+ */
+things: Array<{ "Stack": { 
+/**
+ * The number of the cue stack: `None` when it is not in the show.
+ */
+look?: number, 
+/**
+ * The name that it had last.
+ */
+name: string, } } | { "GroupMaster": string } | "Grand Master" | "Blackout" | { "Palette": { kind: "Colour" | "Position", name: string, target: Target, } } | { "Programmer": { target?: Target, property?: Property, } } | "All">, actions: Array<{ 
+/**
+ * The song time in ms.
+ */
+at: number, 
+/**
+ * The place in [`Take::things`].
+ */
+thing: number, did: { "On": { 
+/**
+ * It started so many ms before: it was on before the pass.
+ */
+age?: number, 
+/**
+ * The cue of each of its rows of Go and Back, counted from 0.
+ */
+cues?: Array<number>, 
+/**
+ * The level of its fader: `None` is full.
+ */
+level?: number, 
+/**
+ * Its Fade in ends so many ms after the action, or at its own end.
+ */
+full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: number, full?: number, at_once?: boolean, } } | { "Line": Array<[number, number]> } | { "Go": { row?: number, } } | { "Back": { row?: number, } } | { "Apply": { fade?: number, } } | { "Values": Array<[number, Value]> } | "Release" | "Release all", 
+/**
+ * The hand had the thing over the take, up to so many ms after the action. So what other actions
+ * do up to then goes below it.
+ */
+over?: number, }>, } | null, 
+/**
+ * The takes of the open song, in the order in which it got them. It comes with `take`.
+ */
+takes?: Array<{ take: number, name: string, 
+/**
+ * The song plays it.
+ */
+plays: boolean, }>, 
+/**
+ * The times in which `take` has each of its things on, as the desk plays it. No key when they are
+ * as in the last message.
+ */
+times?: Array<{ 
+/**
+ * The place in [`Take::things`].
+ */
+thing: number, 
+/**
+ * The song times in ms: `end` is `null` when it stays on.
+ */
+start: number, end: number | null, }>, 
+/**
+ * Why the song does not play the last pass, or why the last pass is in no take.
+ */
+refused: Refusal | null, 
+/**
+ * The actions that are in no take yet. With `take` all of them, else those that are other
+ * than in the last message.
+ */
+tail: Array<{ 
+/**
+ * Its number, counted from 0. It keeps the number when it changes.
+ */
+number: number, thing: { "Stack": { 
+/**
+ * The number of the cue stack: `None` when it is not in the show.
+ */
+look?: number, 
+/**
+ * The name that it had last.
+ */
+name: string, } } | { "GroupMaster": string } | "Grand Master" | "Blackout" | { "Palette": { kind: "Colour" | "Position", name: string, target: Target, } } | { "Programmer": { target?: Target, property?: Property, } } | "All", 
+/**
+ * The song time in ms.
+ */
+at: number, did: { "On": { 
+/**
+ * It started so many ms before: it was on before the pass.
+ */
+age?: number, 
+/**
+ * The cue of each of its rows of Go and Back, counted from 0.
+ */
+cues?: Array<number>, 
+/**
+ * The level of its fader: `None` is full.
+ */
+level?: number, 
+/**
+ * Its Fade in ends so many ms after the action, or at its own end.
+ */
+full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: number, full?: number, at_once?: boolean, } } | { "Line": Array<[number, number]> } | { "Go": { row?: number, } } | { "Back": { row?: number, } } | { "Apply": { fade?: number, } } | { "Values": Array<[number, Value]> } | "Release" | "Release all", }>, }, 
 /**
  * The MIDI controller, and what it mirrors (Q37).
  */
@@ -789,7 +922,7 @@ song: Array<{ of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "B
  * The cue stacks of the show of the open song when they changed since the last
  * message, else `None`.
  */
-song_stacks: Array<{ level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues", look: number, 
+song_stacks: Array<{ level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", look: number, 
 /**
  * The channels that it holds, in percent of the channels that have a source.
  */
@@ -797,7 +930,12 @@ control: number,
 /**
  * The values that it gives in each frame at most.
  */
-load: number, }> | null, 
+load: number, 
+/**
+ * The level of its fader while the take has it on: `null` in its Fade out, and for each cue
+ * stack that the take does not play.
+ */
+take: number | null, }> | null, 
 /**
  * The colour of each saved cue stack that has one when the looks changed since the
  * last message, else `None` (A 242).
@@ -830,13 +968,29 @@ song: string,
  */
 cues: Array<{ 
 /**
- * The time of the cue in ms from the start of the song.
+ * The time in ms from the start of the song at which the cue plays.
  */
 time: number, 
 /**
+ * How long it plays, in ms: `null` for a cue of an old file.
+ */
+length: number | null, 
+/**
+ * The cue stack or the Wave that it plays: `null` for a cue with its own values.
+ */
+look: number | null, 
+/**
  * The note of the cue, empty when it has none.
  */
-note: string, }>, }> | null, 
+note: string, 
+/**
+ * The phase that it belongs to.
+ */
+phase: { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, offset: number, } | null, 
+/**
+ * It keeps its time when its phase moves.
+ */
+pinned: boolean, }>, }> | null, 
 /**
  * The corrected phases when they changed since the last message, else `None`.
  */
@@ -1015,6 +1169,118 @@ pitch: number,
  * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
  */
 linked: boolean, } | null, } | null, 
+/**
+ * Record live when it changed since the last message, else `None` (RECORD-LIVE).
+ */
+record_live: { on: boolean, 
+/**
+ * The take that the open song plays, `null` when it plays none. No key when only `tail` is
+ * other than in the last message.
+ */
+take?: { name: string, 
+/**
+ * Each thing one time.
+ */
+things: Array<{ "Stack": { 
+/**
+ * The number of the cue stack: `None` when it is not in the show.
+ */
+look?: number, 
+/**
+ * The name that it had last.
+ */
+name: string, } } | { "GroupMaster": string } | "Grand Master" | "Blackout" | { "Palette": { kind: "Colour" | "Position", name: string, target: Target, } } | { "Programmer": { target?: Target, property?: Property, } } | "All">, actions: Array<{ 
+/**
+ * The song time in ms.
+ */
+at: number, 
+/**
+ * The place in [`Take::things`].
+ */
+thing: number, did: { "On": { 
+/**
+ * It started so many ms before: it was on before the pass.
+ */
+age?: number, 
+/**
+ * The cue of each of its rows of Go and Back, counted from 0.
+ */
+cues?: Array<number>, 
+/**
+ * The level of its fader: `None` is full.
+ */
+level?: number, 
+/**
+ * Its Fade in ends so many ms after the action, or at its own end.
+ */
+full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: number, full?: number, at_once?: boolean, } } | { "Line": Array<[number, number]> } | { "Go": { row?: number, } } | { "Back": { row?: number, } } | { "Apply": { fade?: number, } } | { "Values": Array<[number, Value]> } | "Release" | "Release all", 
+/**
+ * The hand had the thing over the take, up to so many ms after the action. So what other actions
+ * do up to then goes below it.
+ */
+over?: number, }>, } | null, 
+/**
+ * The takes of the open song, in the order in which it got them. It comes with `take`.
+ */
+takes?: Array<{ take: number, name: string, 
+/**
+ * The song plays it.
+ */
+plays: boolean, }>, 
+/**
+ * The times in which `take` has each of its things on, as the desk plays it. No key when they are
+ * as in the last message.
+ */
+times?: Array<{ 
+/**
+ * The place in [`Take::things`].
+ */
+thing: number, 
+/**
+ * The song times in ms: `end` is `null` when it stays on.
+ */
+start: number, end: number | null, }>, 
+/**
+ * Why the song does not play the last pass, or why the last pass is in no take.
+ */
+refused: Refusal | null, 
+/**
+ * The actions that are in no take yet. With `take` all of them, else those that are other
+ * than in the last message.
+ */
+tail: Array<{ 
+/**
+ * Its number, counted from 0. It keeps the number when it changes.
+ */
+number: number, thing: { "Stack": { 
+/**
+ * The number of the cue stack: `None` when it is not in the show.
+ */
+look?: number, 
+/**
+ * The name that it had last.
+ */
+name: string, } } | { "GroupMaster": string } | "Grand Master" | "Blackout" | { "Palette": { kind: "Colour" | "Position", name: string, target: Target, } } | { "Programmer": { target?: Target, property?: Property, } } | "All", 
+/**
+ * The song time in ms.
+ */
+at: number, did: { "On": { 
+/**
+ * It started so many ms before: it was on before the pass.
+ */
+age?: number, 
+/**
+ * The cue of each of its rows of Go and Back, counted from 0.
+ */
+cues?: Array<number>, 
+/**
+ * The level of its fader: `None` is full.
+ */
+level?: number, 
+/**
+ * Its Fade in ends so many ms after the action, or at its own end.
+ */
+full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: number, full?: number, at_once?: boolean, } } | { "Line": Array<[number, number]> } | { "Go": { row?: number, } } | { "Back": { row?: number, } } | { "Apply": { fade?: number, } } | { "Values": Array<[number, Value]> } | "Release" | "Release all", }>, } | null, 
 /**
  * The MIDI controller, and what it mirrors, when they changed since the last message,
  * else `None` (Q37).
@@ -1400,7 +1666,7 @@ speeds: Array<{ name: string, channel: number, faders: Array<{ label: string, ba
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
-export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues", stack: number | null, cue: number | null, palette: string | null, } };
+export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", stack: number | null, cue: number | null, palette: string | null, } };
 
 export type AfterHandoff = Array<HandoffPart>;
 
@@ -1937,4 +2203,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 78;
+export const API_VERSION = 79;

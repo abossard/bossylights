@@ -1,14 +1,20 @@
-import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, onMount, Show, type Signal } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import { Block, Button, Note, View } from "./kit/index";
+import type { Mode } from "./Execute";
+import { Block, Button, Note, Row, View } from "./kit/index";
 import { DetailRows, energyFacts } from "./PhaseDetail";
-import { type Held, PhaseEdges, PhaseTools } from "./PhaseEdit";
+import { type Held, PhaseEdges, phaseSays, PhaseTools } from "./PhaseEdit";
 import { NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
 import { openSongData, openSongOf, type Song } from "./picture";
-import { isTyping } from "./PlaybackControls";
+import { commandError, isTyping } from "./PlaybackControls";
+import { fixtureOf } from "./selection";
 import { cuePlaces } from "./SongCues";
 import { barsOfGrid, type BeatGrid, exactTime, gridOf, songLength, startBeat } from "./song-time";
-import { boxOf, followed, type Placed, type Scale, scrolled, sizeOf, type Span, spanAt, ticksOf, timeAt, xOf, zoomed } from "./time-scale";
+import { boxOf, followed, lineCount, linesOf, type Placed, type Scale, scrolled, sizeOf, type Span, spanAt, ticksOf, timeAt, xOf, zoomed } from "./time-scale";
+import { lanesOf, type Names, shownActions } from "./take";
+import { TakeChoice, TakeFacts, takeHand, TakeTools } from "./TakeEdit";
+import { TakeLanes } from "./TakeLanes";
+import { TakeList } from "./TakeList";
 import { place, TimelineRow } from "./TimelineRow";
 import { type Transport, transportError } from "./transport";
 import { drawingLoad, Stems, Waveform } from "./Waveform";
@@ -21,13 +27,15 @@ const BY_CONTENT = { equals: (was: unknown, now: unknown) => JSON.stringify(was)
 
 /**
  * The view Timeline: the open song on one time scale, with the rows Whole song, Time and Bar, Waveform, Phases and Cues and one Playhead (TIMELINE-VIEW).
- * A press on a phase or a cue selects it and sends nothing. The tool line in the foot corrects the phases (PHASE-EDIT). A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
+ * A press on a phase or a cue selects it and sends nothing. The tool line in the foot corrects the phases (PHASE-EDIT), and while actions of the take are selected it edits them (RECORD-LIVE). A press on the time of the other rows is the one command of the view: Jump moves the Playhead there.
  * Control or Command and the wheel, or a pinch, zoom at the pointer. Two fingers, or Shift and the wheel, scroll. The button Whole song and the key F show the whole
  * song, and then the part from before. Each song starts with the whole song and no selection. The line Load reports the drawings of the rows.
+ * Record live, key R, records what the operator does while the Playhead runs (RECORD-LIVE). A row for each thing below the row Cues shows it, and with Actions, key A, a list in place of these rows.
+ * A press on an action selects it, and a drag moves it.
  * It is a canvas: the rows are its body and scroll when they have no room. A strip has the rows Time and Bar and Phases.
  * The button Detail and the key E show 5 more rows with what each source says (PHASE-EDIT). Detail starts off and stays for the next song.
  */
-export function Timeline(props: { engine: Engine; transport: Transport; arranging: boolean }) {
+export function Timeline(props: { engine: Engine; transport: Transport; arranging: boolean; mode: Signal<Mode | undefined> }) {
   const song = createMemo(() => openSongOf(props.engine.picture()));
   const drawing = drawingLoad();
   const detailed = createSignal(false);
@@ -42,14 +50,15 @@ export function Timeline(props: { engine: Engine; transport: Transport; arrangin
   );
 }
 
-/** The blocks of a row: one for each thing that the span shows. Index and not For: new data keeps each block, so a press that is down on it still selects it. */
-function Blocks(props: { places: Placed[]; scale: Scale; selected: string | undefined; select: (key: string) => void }) {
+/** The blocks of a row: one for each thing that the span shows, on its line of `lines`, one line for all with no `lines`. Index and not For: new data keeps each block, so a press that is down on it still selects it. */
+function Blocks(props: { places: Placed[]; lines?: number[]; scale: Scale; selected: string | undefined; select: (key: string) => void }) {
+  const count = () => props.lines && lineCount(props.lines);
   return (
     <Index each={props.places}>
-      {(each) => (
+      {(each, at) => (
         <Show when={boxOf(props.scale, each().start, each().end)}>
           {(box) => (
-            <div class="timeline-block" data-word={each().word} style={place(box())}>
+            <div class="timeline-block" data-word={each().word} style={{ ...place(box()), "--line": props.lines?.[at], "--lines": count() }}>
               <Block local kind="bar" label={each().name} colour={each().colour ?? "plain"} standing={props.selected === each().key ? "picked" : "plain"} onPress={() => props.select(each().key)} />
             </div>
           )}
@@ -82,7 +91,7 @@ function factsOf(item: Placed, grid: BeatGrid | undefined): [string, string][] {
 }
 
 /** The view with one open song. It owns the span that shows and the selection. */
-function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean> }) {
+function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; mode: Signal<Mode | undefined>; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean> }) {
   const length = () => props.song.length;
   const whole = (): Span => spanAt(0, length(), length());
   const [span, setSpan] = createSignal(whole());
@@ -105,9 +114,25 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const [wave] = createResource(reads, () => props.engine.waveform(props.song.hash).catch(() => undefined));
   const [detail] = createResource(reads, () => props.engine.detail(props.song.hash).catch(() => undefined));
   const [detailed, setDetailed] = props.detailed;
+  // each picture has the same object until Record live changes
+  const live = createMemo(() => props.engine.picture()?.record_live);
+  const runs = createMemo(() => props.engine.picture()?.open_song.runs ?? false);
+  const takes = createMemo(() => live()?.takes ?? []);
+  const takeNumber = () => takes().find(({ plays }) => plays)?.take;
+  const hand = takeHand({ engine: props.engine, take: createMemo(() => live()?.take ?? undefined), number: takeNumber, say: setReason });
+  const actions = createMemo(() => shownActions(hand.take(), live()?.tail ?? []));
+  const pickedActions = createMemo(() => actions().filter(({ place }) => place !== undefined && hand.places().includes(place)));
+  const picksActions = createMemo(() => pickedActions().length > 0);
+  const soloGroups = createMemo(() => props.engine.picture()?.solo_groups);
+  const lanes = createMemo(() => lanesOf(actions(), live()?.times ?? [], (look) => soloGroups()?.find((each) => each.look === look)?.group));
+  const [listed, setListed] = createSignal(false);
+  const takeRows = () => (listed() ? 1 : lanes().length);
   const show = createMemo(() => props.engine.picture()?.song_cues.find((each) => each.song === props.song.hash));
   const phases = createMemo(() => phasePlaces(data()));
-  const cues = createMemo(() => cuePlaces(show()?.cues ?? [], length()));
+  const stackName = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? `Cue stack ${look}`;
+  const names: Names = { stack: stackName, fixture: (member) => fixtureOf(member, props.engine.picture()?.patch ?? [])?.name ?? "Not in the show" };
+  const cues = createMemo(() => cuePlaces(show()?.cues ?? [], length(), stackName));
+  const cueLines = createMemo(() => linesOf(cues()));
   const picked = createMemo(() => [...phases(), ...cues()].find((each) => each.key === selected()));
   const pickedPhase = () => phasesIn(data())[phases().findIndex((each) => each.key === selected())];
   /** The bars of the beat grid, or `undefined` while the song has none. */
@@ -123,8 +148,16 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
 
   // The Playhead that leaves the span turns the page. A change of the span by the operator turns nothing, and no page turns away from a border that the operator holds.
   createEffect(on(playhead, (now, before) => {
-    if (before !== undefined && !held[0]()) setSpan((was) => followed(was, before, now, length()));
+    if (before !== undefined && !held[0]() && !hand.drags()) setSpan((was) => followed(was, before, now, length()));
   }));
+
+  // Only one thing is selected: a phase or a cue, or actions of the take.
+  createEffect(() => {
+    if (selected() !== undefined) hand.end();
+  });
+  createEffect(() => {
+    if (hand.places().length > 0) setSelected(undefined);
+  });
 
   // The engine refuses Jump while PERFORM is on, so the reason goes when PERFORM changes.
   createEffect(on(perform, () => setReason(""), { defer: true }));
@@ -147,6 +180,15 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     const at = Math.round(Math.max(0, Math.min(length(), timeAt(scale(), x))));
     setReason(transportError(await props.engine.jumpSong(at), "Jump") ?? "");
   }
+
+  async function recordLive() {
+    setReason(commandError(await props.engine.recordLive(!live()?.on)) ?? "");
+  }
+  /** Why the song does not play what the operator did last. */
+  const unplayed = () => {
+    const refused = live()?.refused;
+    return refused ? `The song does not play the last take. ${commandError({ Refused: { reason: refused } }) ?? ""}` : undefined;
+  };
 
   let lane!: HTMLDivElement;
   function measure(element: HTMLDivElement) {
@@ -190,7 +232,9 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     });
   }
 
-  const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on) };
+  /** Whether the keys of the tool line are for the Timeline. */
+  const keys = () => !props.arranging && width() > 0;
+  const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on), r: () => void recordLive(), a: () => setListed((on) => !on) };
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     // A view that does not show has no width, and takes no key.
@@ -202,11 +246,15 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
 
-  /** What the desk says about the selected item, the border that the operator holds and the load of the drawings. */
+  const hint = createUniqueId();
+  /** What the desk says about the selected thing, the border that the operator holds and the load of the drawings. Why a button is off comes first, because only the start of this text shows at 1280 px. */
   const Facts = () => (
     <>
+      <Show when={picksActions()} fallback={<span id={hint}>{phaseSays({ none: noPhases(props.song.data), phase: pickedPhase(), bars: bars(), playhead: playhead() })}</span>}>
+        <TakeFacts hand={hand} actions={pickedActions()} grid={grid()} names={names} />
+      </Show>
       <Show when={held[0]()}>{(border) => <strong>Bar {border().to + 1}</strong>}</Show>
-      <Show when={picked()} fallback={<small>Press a phase or a cue to see its time.</small>}>
+      <Show when={picked()} fallback={<Show when={!picksActions()}><small>Press a phase or a cue to see its time.</small></Show>}>
         {(item) => (
           <>
             <strong>{item().name}</strong>
@@ -234,27 +282,55 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     <View
       name="Timeline"
       canvas
-      refused={reason()}
+      refused={reason() || unplayed()}
       foot={
-        <PhaseTools
-          engine={props.engine}
-          transport={props.transport}
-          phase={pickedPhase()}
-          bars={bars()}
-          playhead={playhead()}
-          none={noPhases(props.song.data)}
-          keys={() => !props.arranging && width() > 0}
-          held={held[0]()}
-          facts={<Facts />}
-          end={() => setSelected(undefined)}
-          say={setReason}
-        >
-          <Button local kind="toggle" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
-          <Button local kind="toggle" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
-        </PhaseTools>
+        <div class="timeline-foot">
+          <div class="timeline-panel">
+            <Facts />
+          </div>
+          <Row kind="line">
+            <Row>
+              <TakeChoice engine={props.engine} takes={takes()} say={setReason} />
+              <Show
+                when={picksActions()}
+                fallback={
+                  <PhaseTools
+                    engine={props.engine}
+                    transport={props.transport}
+                    phase={pickedPhase()}
+                    bars={bars()}
+                    playhead={playhead()}
+                    none={noPhases(props.song.data)}
+                    hint={hint}
+                    keys={keys}
+                    held={held[0]()}
+                    end={() => setSelected(undefined)}
+                    say={setReason}
+                  />
+                }
+              >
+                <TakeTools engine={props.engine} hand={hand} number={takeNumber()} grid={grid()} length={length()} names={names} mode={props.mode} keys={keys} />
+              </Show>
+            </Row>
+          </Row>
+          <Row>
+            <Button
+              kind="toggle"
+              colour="danger"
+              label="Record live"
+              sub={live()?.on ? (runs() ? "Records" : "Waits for Play") : "Key R"}
+              holds={["Waits for Play"]}
+              state={live()?.on ? "on" : "off"}
+              onPress={toggles.r}
+            />
+            <Button local kind="toggle" label="Actions" sub="Key A" state={listed() ? "on" : "off"} onPress={toggles.a} />
+            <Button local kind="toggle" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
+            <Button local kind="toggle" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
+          </Row>
+        </div>
       }
     >
-      <div class="timeline-rows" ref={gestures}>
+      <div class="timeline-rows" data-take-rows={takeRows() || undefined} style={{ "--cue-lines": lineCount(cueLines()), "--takes": takeRows() }} ref={gestures}>
         <TimelineRow
           tall
           name="Whole song"
@@ -290,10 +366,13 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
           <Show when={bars()}>{(bars) => <PhaseEdges engine={props.engine} phases={phasesIn(data())} bars={bars()} scale={scale()} held={held} select={setSelected} say={setReason} />}</Show>
         </TimelineRow>
         <TimelineRow tall name="Cues" onPress={(x) => void jump(x)}>
-          <Blocks places={cues()} scale={scale()} selected={selected()} select={setSelected} />
+          <Blocks places={cues()} lines={cueLines()} scale={scale()} selected={selected()} select={setSelected} />
         </TimelineRow>
         <Show when={detailed()}>
           <DetailRows detail={detail} wave={wave} scale={scale()} bars={bars()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />
+        </Show>
+        <Show when={listed()} fallback={<TakeLanes engine={props.engine} lanes={lanes()} hand={hand} names={names} scale={scale()} playhead={playhead()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />}>
+          <TakeList actions={actions()} hand={hand} grid={grid()} phases={phasesIn(data())} names={names} />
         </Show>
         <PlayheadLine class="timeline-playhead" scale={scale()} ms={playhead()} />
       </div>

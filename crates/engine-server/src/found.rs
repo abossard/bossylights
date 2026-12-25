@@ -8,7 +8,7 @@
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
-//!         the audio hashes of the list, the Song list, the open song, Play again, the place of the MIDI controller and the session log come from a request, not from a thread
+//!         the audio hashes of the list, the Song list, the open song, Play again, Record live, the place of the MIDI controller and the session log come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
@@ -19,6 +19,7 @@ use crate::controller::Place;
 use crate::deck_songs::{self, DeckSongs};
 use crate::hashes::Hashes;
 use crate::played::Played;
+use crate::record_live::View;
 use crate::song_facts::SongFacts;
 use measure::Summary;
 use std::net::SocketAddrV4;
@@ -65,6 +66,8 @@ pub(crate) struct Asked {
     pub open: watch::Receiver<Option<u32>>,
     /// What Play again starts (`played.rs`).
     pub offer: watch::Receiver<Option<Arc<Played>>>,
+    /// Record live. The front and the pictures change it too (`record_live.rs`).
+    pub record_live: watch::Receiver<View>,
     /// What the MIDI controller mirrors. The controller changes it too (`controller.rs`).
     pub place: watch::Receiver<Place>,
     /// The choice for the session log (`session_log.rs`).

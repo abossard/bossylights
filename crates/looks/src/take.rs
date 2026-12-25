@@ -1,0 +1,816 @@
+//! A take (RECORD-LIVE): what the operator did while a song ran, and the cue stacks that play from it.
+//! Only calculations.
+//!
+//! ```text
+//! what each press did + the song time of it --> Pass
+//! a take + a pass --> the take with the pass over it (`over.rs`)
+//! a take + the cue stacks of today --> runs (`replay.rs`) --> parts of the show of the song
+//! a take + the palettes and the lights of today --> holds (`holds.rs`) --> parts of the show of the song
+//! a take + an edit of the operator --> the edited take (`take_edit.rs`)
+//! ```
+//!
+//! A take holds the thing that the operator triggered, and never its light. So it plays the content
+//! of today, and an action of a thing that is not in the show does nothing.
+
+use crate::line::{Levels, Line, Move, Values};
+use crate::phase_map::PhaseMap;
+use crate::song_show::millis;
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::time::Duration;
+use engine_core::{
+    BLACKOUT, GROUP_MASTER, LEVELS, MASTER, NameChange, PaletteKind, Property, Target, Text, Value,
+};
+use serde::{Deserialize, Serialize};
+
+/// The actions of the operator in a song, in the order of their time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Take {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub name: Text,
+    /// Each thing one time.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub things: Vec<Thing>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub actions: Vec<Action>,
+}
+
+/// A time in which a take has a thing on: a cue stack before its Fade out, or a value in the
+/// programmer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TakeTime {
+    /// The place in [`Take::things`].
+    pub thing: u16,
+    /// The song times in ms: `end` is `null` when it stays on.
+    pub start: u32,
+    pub end: Option<u32>,
+}
+
+/// What the operator triggers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Thing {
+    /// A cue stack, also its fader, Go and Back.
+    Stack {
+        /// The number of the cue stack: `None` when it is not in the show.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        look: Option<u16>,
+        /// The name that it had last.
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// The group master of the group with this name.
+    GroupMaster(#[cfg_attr(feature = "ts", ts(type = "string"))] Text),
+    #[serde(rename = "Grand Master")]
+    GrandMaster,
+    Blackout,
+    /// The palette with this name on the lights of `target`.
+    Palette {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: PaletteKind,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        target: Arc<Target>,
+    },
+    /// The values of the programmer: those of `property` on the lights of `target`. With no
+    /// `property` each value of them, and with no `target` each light.
+    Programmer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        target: Option<Arc<Target>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        property: Option<Property>,
+    },
+    /// Each cue stack that the take plays, and each value that it holds in the programmer.
+    All,
+}
+
+impl Thing {
+    /// Whether `other` is this thing. A cue stack that is not in the show is no other one.
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Stack { look, .. }, Self::Stack { look: other, .. }) => {
+                look.is_some() && look == other
+            }
+            _ => self == other,
+        }
+    }
+
+    /// The property and the lights that a value of it takes in the programmer.
+    pub(crate) fn sets(&self) -> Option<(Property, &Target)> {
+        let (property, target) = self.held()?;
+        Some((property?, target?))
+    }
+
+    /// The property and the lights in the programmer that it is for: `None` for each of them.
+    pub(crate) fn held(&self) -> Option<(Option<Property>, Option<&Target>)> {
+        match self {
+            Self::Palette { kind, target, .. } => {
+                let property = match kind {
+                    PaletteKind::Colour => Property::Colour,
+                    PaletteKind::Position => Property::Position,
+                };
+                Some((Some(property), Some(target)))
+            }
+            Self::Programmer { target, property } => Some((*property, target.as_deref())),
+            Self::Stack { .. }
+            | Self::GroupMaster(_)
+            | Self::GrandMaster
+            | Self::Blackout
+            | Self::All => None,
+        }
+    }
+
+    /// A group or a palette has another name. One that goes leaves its name here.
+    fn rename(&mut self, change: NameChange) {
+        let group = |group| change.group(group).unwrap_or(group);
+        let lights = |target: &mut Arc<Target>| {
+            if let Target::Group { group: name } = **target
+                && group(name) != name
+            {
+                *target = Arc::new(Target::Group { group: group(name) });
+            }
+        };
+        match self {
+            Self::GroupMaster(name) => *name = group(*name),
+            Self::Palette { kind, name, target } => {
+                *name = change.palette(*kind, *name);
+                lights(target);
+            }
+            Self::Programmer { target, .. } => target.iter_mut().for_each(lights),
+            Self::Stack { .. } | Self::GrandMaster | Self::Blackout | Self::All => {}
+        }
+    }
+}
+
+/// One thing that the operator did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Action {
+    /// The song time in ms.
+    pub at: u32,
+    /// The place in [`Take::things`].
+    pub thing: u16,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub did: Did,
+    /// The hand had the thing over the take, up to so many ms after the action. So what other actions
+    /// do up to then goes below it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub over: Option<u32>,
+}
+
+/// How a cue stack starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Start {
+    /// It started so many ms before: it was on before the pass.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<u32>"))]
+    pub age: u32,
+    /// The cue of each of its rows of Go and Back, counted from 0.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(optional, type = "Array<number>"))]
+    pub cues: [u16; LEVELS],
+    /// The level of its fader: `None` is full.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub level: Option<u8>,
+    /// Its Fade in ends so many ms after the action, or at its own end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub full: Option<u32>,
+}
+
+/// What an action does with its thing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Did {
+    /// The cue stack starts, or Blackout is on.
+    On(#[cfg_attr(feature = "ts", ts(inline))] Start),
+    /// The cue stack stops, with no Fade out when `at_once`, or Blackout is off.
+    Off {
+        #[serde(default, skip_serializing_if = "is_default")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        at_once: bool,
+    },
+    /// The operator held the cue stack for `length` ms: `On` and then `Off`.
+    Held {
+        length: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        full: Option<u32>,
+        #[serde(default, skip_serializing_if = "is_default")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        at_once: bool,
+    },
+    /// The level of the fader. A cue stack starts where its level leaves 0, and it stops at 0.
+    Line(#[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))] Line),
+    /// The next cue of the row `row` of Go and Back, counted from 0. Go and Back do nothing on a cue
+    /// stack that is off.
+    Go {
+        #[serde(default, skip_serializing_if = "is_default")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<u8>"))]
+        row: u8,
+    },
+    /// The cue before.
+    Back {
+        #[serde(default, skip_serializing_if = "is_default")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<u8>"))]
+        row: u8,
+    },
+    /// The lights take the values of the palette in this time in ms.
+    Apply {
+        #[serde(default, skip_serializing_if = "is_default")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<u32>"))]
+        fade: u32,
+    },
+    /// The programmer holds each of these values up to the next one.
+    Values(#[cfg_attr(feature = "ts", ts(type = "Array<[number, Value]>"))] Values),
+    /// The programmer lets the values go.
+    Release,
+    #[serde(rename = "Release all")]
+    ReleaseAll,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// What a press did, as the desk accepted it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deed {
+    /// The cue stack started. Its Fade in ends `full` after the press, or at its own end. From
+    /// `holds` after the press the release of the button stops the cue stack: `None` when it does
+    /// not.
+    On {
+        look: u16,
+        full: Option<Duration>,
+        holds: Option<Duration>,
+    },
+    /// The release of the press that started the cue stack does not stop it. The Fade in ends at its
+    /// own end.
+    Tap {
+        look: u16,
+    },
+    /// The release of the button stopped the cue stack.
+    Up {
+        look: u16,
+        at_once: bool,
+    },
+    /// The cue stack stopped.
+    Off {
+        look: u16,
+        at_once: bool,
+    },
+    /// The cue stack started with this level of its fader, and with these cues of its rows of Go
+    /// and Back. It comes after the On.
+    Shows {
+        look: u16,
+        level: u8,
+        cues: [u16; LEVELS],
+    },
+    /// The fader of the cue stack. It starts the cue stack, and 0 stops it.
+    Level {
+        look: u16,
+        level: u8,
+    },
+    /// Go in a row of a cue stack that runs.
+    Go {
+        look: u16,
+        row: u8,
+    },
+    Back {
+        look: u16,
+        row: u8,
+    },
+    Master {
+        level: u8,
+    },
+    GroupMaster {
+        group: Text,
+        level: u8,
+    },
+    Blackout {
+        on: bool,
+    },
+    /// The lights took the values of the palette in `fade`.
+    Palette {
+        kind: PaletteKind,
+        palette: Text,
+        target: Target,
+        fade: Duration,
+    },
+    /// The programmer holds `value` on the lights of `target`.
+    Value {
+        target: Target,
+        value: Value,
+    },
+    /// The programmer let values go, as [`Thing::Programmer`] names them.
+    Release {
+        target: Option<Target>,
+        property: Option<Property>,
+    },
+    ReleaseAll,
+}
+
+impl Deed {
+    /// What this press does to the cue stack `of`, which the take of the open song has on: it has the
+    /// level from the hand, and stops with its Fade out at 0. With `Some(None)` it stops at once,
+    /// because Execute has it from then on. `runs` says that Execute has it already, and `group` gives
+    /// the solo group of a cue stack.
+    pub fn takes(
+        self,
+        (of, runs): (u16, bool),
+        group: impl Fn(u16) -> Option<Text>,
+    ) -> Option<Option<u8>> {
+        match self {
+            Self::On { look, .. } if look != of => {
+                // a start stops the others of its solo group
+                let same = group(of).is_some() && group(of) == group(look);
+                same.then_some(Some(0))
+            }
+            Self::On { .. } => Some(None),
+            Self::Go { look, .. } | Self::Back { look, .. } if look == of => Some(None),
+            Self::Off { look, at_once } if look == of => Some((!at_once).then_some(0)),
+            Self::Level { look, level } if look == of => Some((!runs).then_some(level)),
+            Self::Go { .. }
+            | Self::Back { .. }
+            | Self::Off { .. }
+            | Self::Level { .. }
+            | Self::Tap { .. }
+            | Self::Up { .. }
+            | Self::Shows { .. }
+            | Self::Master { .. }
+            | Self::GroupMaster { .. }
+            | Self::Blackout { .. }
+            | Self::Palette { .. }
+            | Self::Value { .. }
+            | Self::Release { .. }
+            | Self::ReleaseAll => None,
+        }
+    }
+
+    /// The master, or Blackout, that it changes, and its level: Blackout is on at 0.
+    pub const fn master(self) -> Option<(Thing, u8)> {
+        match self {
+            Self::Master { level } => Some((Thing::GrandMaster, level)),
+            Self::GroupMaster { group, level } => Some((Thing::GroupMaster(group), level)),
+            Self::Blackout { on } => Some((Thing::Blackout, if on { 0 } else { u8::MAX })),
+            Self::On { .. }
+            | Self::Tap { .. }
+            | Self::Up { .. }
+            | Self::Off { .. }
+            | Self::Shows { .. }
+            | Self::Level { .. }
+            | Self::Go { .. }
+            | Self::Back { .. }
+            | Self::Palette { .. }
+            | Self::Value { .. }
+            | Self::Release { .. }
+            | Self::ReleaseAll => None,
+        }
+    }
+}
+
+/// The actions of one run of the Playhead while Record live is on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pass {
+    things: Vec<Thing>,
+    actions: Vec<Action>,
+    /// The presses whose release stops their cue stack: the cue stack, the place of its On in
+    /// `actions`, and the time in ms from which the release stops it.
+    down: Vec<(u16, usize, u32)>,
+    /// The faders in motion: the place in `actions` of each.
+    moves: Vec<(usize, Move)>,
+    /// How the masters were at the start of the pass, and its time. One goes into `actions` with
+    /// the first action of the hand on it.
+    masters: (Duration, Vec<Deed>),
+    /// The song time of its end: `None` while it runs.
+    end: Option<Duration>,
+    /// What the data of the song gives.
+    song: Option<PhaseMap>,
+}
+
+impl Pass {
+    /// A pass that starts at `at` while each cue stack of `on`, with its name, played for some time
+    /// already.
+    pub fn starting(at: Duration, on: impl IntoIterator<Item = (u16, Text, Duration)>) -> Self {
+        let mut pass = Self::default();
+        for (look, name, age) in on {
+            let on = Start {
+                age: millis(age),
+                ..Start::default()
+            };
+            pass.push(at, stack(look, name), Did::On(on));
+        }
+        pass
+    }
+
+    /// The pass, which starts at `at` while the masters are as `masters` say. A master that the
+    /// hand does not touch in the pass is not in it.
+    #[must_use]
+    pub fn with_masters(self, at: Duration, masters: Vec<Deed>) -> Self {
+        Self {
+            masters: (at, masters),
+            ..self
+        }
+    }
+
+    /// The pass in the song whose data gives `song`.
+    #[must_use]
+    pub fn in_song(self, song: Option<PhaseMap>) -> Self {
+        Self { song, ..self }
+    }
+
+    pub(crate) const fn song(&self) -> Option<&PhaseMap> {
+        self.song.as_ref()
+    }
+
+    /// The song time in ms up to which the hand has what it does not let go.
+    pub(crate) fn ends(&self) -> u32 {
+        self.end.map_or(u32::MAX, millis)
+    }
+
+    /// The pass with what a press did at `at`. `name` gives the name of a cue stack.
+    pub fn press(&mut self, at: Duration, deed: Deed, name: impl Fn(u16) -> Text) {
+        let (start, masters) = &mut self.masters;
+        let of = |deed: &Deed| deed.master().map(|(thing, _)| thing);
+        if let Some(thing) = of(&deed)
+            && let Some(was) =
+                (masters.iter()).position(|was| of(was).is_some_and(|was| was == thing))
+        {
+            let (start, was) = (*start, masters.swap_remove(was));
+            self.add(start, was, &name);
+        }
+        self.add(at, deed, &name);
+    }
+
+    fn add(&mut self, at: Duration, deed: Deed, name: &impl Fn(u16) -> Text) {
+        let named = |look| stack(look, name(look));
+        match deed {
+            Deed::On { look, full, holds } => {
+                self.let_go(look);
+                let on = Start {
+                    full: full.map(millis),
+                    ..Start::default()
+                };
+                let place = self.push(at, named(look), Did::On(on));
+                if let Some(holds) = holds {
+                    self.down.push((look, place, millis(at + holds)));
+                }
+            }
+            Deed::Tap { look } => {
+                let place = self.let_go(look);
+                if let Some(on) = place.and_then(|place| self.start(place)) {
+                    on.full = None;
+                }
+            }
+            Deed::Up { look, at_once } => match self.let_go(look) {
+                Some(place) => self.hold(place, at, at_once),
+                None => {
+                    self.push(at, named(look), Did::Off { at_once });
+                }
+            },
+            Deed::Off { look, at_once } => {
+                self.let_go(look);
+                self.push(at, named(look), Did::Off { at_once });
+            }
+            Deed::Shows { look, level, cues } => {
+                let on = (self.actions.iter()).rposition(|action| {
+                    let of = self.things.get(usize::from(action.thing));
+                    of.is_some_and(|of| of.is(&named(look)))
+                });
+                if let Some(on) = on.and_then(|on| self.start(on)) {
+                    on.level = (level < u8::MAX).then_some(level);
+                    on.cues = cues;
+                }
+            }
+            Deed::Level { look, level } => self.level(at, named(look), level),
+            Deed::Go { look, row } => {
+                self.push(at, named(look), Did::Go { row });
+            }
+            Deed::Back { look, row } => {
+                self.push(at, named(look), Did::Back { row });
+            }
+            Deed::Master { level } => self.level(at, Thing::GrandMaster, level),
+            Deed::GroupMaster { group, level } => {
+                self.level(at, Thing::GroupMaster(group), level);
+            }
+            Deed::Blackout { on } => {
+                let did = if on {
+                    Did::On(Start::default())
+                } else {
+                    Did::Off { at_once: false }
+                };
+                self.push(at, Thing::Blackout, did);
+            }
+            Deed::Palette {
+                kind,
+                palette: name,
+                target,
+                fade,
+            } => {
+                let target = Arc::new(target);
+                let fade = millis(fade);
+                self.push(
+                    at,
+                    Thing::Palette { kind, name, target },
+                    Did::Apply { fade },
+                );
+            }
+            Deed::Value { target, value } => {
+                let (target, property) = (Some(Arc::new(target)), Some(value.property()));
+                self.value(at, Thing::Programmer { target, property }, value);
+            }
+            Deed::Release { target, property } => {
+                let target = target.map(Arc::new);
+                self.push(at, Thing::Programmer { target, property }, Did::Release);
+            }
+            Deed::ReleaseAll => {
+                self.down.clear();
+                self.moves.clear();
+                self.push(at, Thing::All, Did::ReleaseAll);
+            }
+        }
+    }
+
+    /// The fader of `thing` has the level `level` from `at` on: it goes on with its action, or it
+    /// starts one.
+    fn level(&mut self, at: Duration, thing: Thing, level: u8) {
+        let of = place_of(&mut self.things, thing.clone());
+        for (place, line) in &mut self.moves {
+            let action = self.actions.get_mut(*place);
+            if let Some(action) = action.filter(|action| action.thing == of)
+                && line.add(millis(at).saturating_sub(action.at), level)
+            {
+                action.did = Did::Line(line.line());
+                return;
+            }
+        }
+        let place = self.push(at, thing, Did::Line(Line::still(level)));
+        self.moves.push((place, Move::new(level)));
+    }
+
+    /// The programmer holds `value` of `thing` from `at` on: it goes on with the last action on it, or
+    /// it starts one.
+    fn value(&mut self, at: Duration, thing: Thing, value: Value) {
+        let of = place_of(&mut self.things, thing.clone());
+        let newest = self.actions.len().checked_sub(1);
+        let mut actions = self.actions.iter_mut().enumerate().rev();
+        if let Some((place, action)) = actions.find(|(_, action)| action.thing == of)
+            && let Did::Values(values) = &mut action.did
+        {
+            let since = millis(at).saturating_sub(action.at);
+            if let Some(next) = values.with_value(since, value, Some(place) == newest) {
+                *values = next;
+                return;
+            }
+        }
+        self.push(at, thing, Did::Values(Values::still(value)));
+    }
+
+    /// The pass ends at `at`: the presses that hold a cue stack end there.
+    pub fn end(&mut self, at: Duration) {
+        self.end = Some(at);
+        for (_, place, holds) in core::mem::take(&mut self.down) {
+            if holds <= millis(at) {
+                self.hold(place, at, false);
+            }
+        }
+    }
+
+    /// Each action with its thing, in the order of the presses.
+    pub fn actions(&self) -> impl Iterator<Item = (Thing, Action)> {
+        (self.actions.iter()).filter_map(|action| {
+            Some((
+                self.things.get(usize::from(action.thing))?.clone(),
+                action.clone(),
+            ))
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty()
+    }
+
+    /// A new action on `thing`. A move of its fader ends there.
+    fn push(&mut self, at: Duration, thing: Thing, did: Did) -> usize {
+        let thing = place_of(&mut self.things, thing);
+        let at = millis(at);
+        let of = |place: &usize| self.actions.get(*place).map(|action| action.thing);
+        self.moves.retain(|(place, _)| of(place) != Some(thing));
+        self.actions.push(Action {
+            at,
+            thing,
+            did,
+            over: None,
+        });
+        self.actions.len() - 1
+    }
+
+    /// The On at `place` of `actions`.
+    fn start(&mut self, place: usize) -> Option<&mut Start> {
+        if let Did::On(start) = &mut self.actions.get_mut(place)?.did {
+            Some(start)
+        } else {
+            None
+        }
+    }
+
+    /// The place of the On whose button is down for `look`: the button counts no more.
+    fn let_go(&mut self, look: u16) -> Option<usize> {
+        let at = (self.down.iter()).position(|(down, ..)| *down == look)?;
+        Some(self.down.swap_remove(at).1)
+    }
+
+    /// The On at `place` ends at `at`: the operator held it.
+    fn hold(&mut self, place: usize, at: Duration, at_once: bool) {
+        if let Some(Action { at: start, did, .. }) = self.actions.get_mut(place)
+            && let Did::On(Start { full, .. }) = *did
+        {
+            *did = Did::Held {
+                length: millis(at).saturating_sub(*start).max(1),
+                full,
+                at_once,
+            };
+        }
+    }
+}
+
+const fn stack(look: u16, name: Text) -> Thing {
+    let look = Some(look);
+    Thing::Stack { look, name }
+}
+
+/// The place of `thing` in `things`, where it comes last when it is new. A cue stack takes the name
+/// of `thing`.
+pub(crate) fn place_of(things: &mut Vec<Thing>, thing: Thing) -> u16 {
+    let same = things.iter().position(|other| thing.is(other));
+    let place = same.unwrap_or(things.len());
+    match things.get_mut(place) {
+        Some(at) => *at = thing,
+        None => things.push(thing),
+    }
+    u16::try_from(place).unwrap_or(u16::MAX)
+}
+
+impl Action {
+    pub(crate) fn at(&self) -> Duration {
+        ms(self.at)
+    }
+
+    /// The song time up to which its thing is over what other actions do: 0 when it never is.
+    pub(crate) fn over(&self) -> Duration {
+        self.over
+            .map_or(Duration::ZERO, |over| self.at() + ms(over))
+    }
+
+    /// Whether the song time `at` is in the action.
+    pub(crate) fn during(&self, at: Duration) -> bool {
+        self.at() <= at && at <= ms(self.end())
+    }
+
+    /// The song time in ms at which the operator let the thing go.
+    pub(crate) fn end(&self) -> u32 {
+        let length = match &self.did {
+            Did::Held { length, .. } => *length,
+            Did::Line(line) => line.length(),
+            Did::Values(values) => values.length(),
+            Did::On(_)
+            | Did::Off { .. }
+            | Did::Go { .. }
+            | Did::Back { .. }
+            | Did::Apply { .. }
+            | Did::Release
+            | Did::ReleaseAll => 0,
+        };
+        self.at.saturating_add(length)
+    }
+
+    /// The action, which the hand lets go at the song time `at` in ms at the latest.
+    pub(crate) fn cut(self, at: u32) -> Self {
+        let most = at.saturating_sub(self.at);
+        if self.end() <= at {
+            return self;
+        }
+        let did = match self.did {
+            Did::Held { full, at_once, .. } => Did::Held {
+                length: most,
+                full,
+                at_once,
+            },
+            Did::Line(line) => Did::Line(line.up_to(most)),
+            Did::Values(values) => Did::Values(values.up_to(most)),
+            did @ (Did::On(_)
+            | Did::Off { .. }
+            | Did::Go { .. }
+            | Did::Back { .. }
+            | Did::Apply { .. }
+            | Did::Release
+            | Did::ReleaseAll) => did,
+        };
+        Self { did, ..self }
+    }
+}
+
+impl Take {
+    pub(crate) fn thing(&self, action: &Action) -> Option<&Thing> {
+        self.things.get(usize::from(action.thing))
+    }
+
+    /// The place of the cue stack `look` in the things of the take.
+    pub(crate) fn place_of_look(&self, look: u16) -> Option<u16> {
+        let place = (self.things.iter()).position(|thing| thing.look() == Some(look))?;
+        u16::try_from(place).ok()
+    }
+
+    /// The cue stacks of the take that are in the show.
+    pub(crate) fn looks(&self) -> impl Iterator<Item = u16> {
+        self.things.iter().filter_map(Thing::look)
+    }
+
+    /// The cue stacks `gone` leave the show: each keeps its actions and its last name of `name`.
+    pub(crate) fn remove(&mut self, gone: &[u16], last: impl Fn(u16) -> Option<Text>) {
+        for thing in &mut self.things {
+            if let Thing::Stack { look, name } = thing
+                && let Some(left) = look.take_if(|look| gone.contains(look))
+            {
+                *name = last(left).unwrap_or(*name);
+            }
+        }
+    }
+
+    /// A group or a palette has another name. The actions of one that goes do nothing.
+    pub(crate) fn rename(&mut self, change: NameChange) {
+        for thing in &mut self.things {
+            thing.rename(change);
+        }
+    }
+
+    /// The levels of each master, and of Blackout, which is on at 0.
+    pub(crate) fn masters(&self) -> Vec<(Thing, Levels)> {
+        let mut masters: BTreeMap<u16, Levels> = BTreeMap::new();
+        for action in &self.actions {
+            let line = match (self.thing(action), &action.did) {
+                (Some(Thing::Blackout), Did::On(_)) => Line::still(0),
+                (Some(Thing::Blackout), Did::Off { .. }) => Line::still(u8::MAX),
+                (Some(Thing::GrandMaster | Thing::GroupMaster(_)), Did::Line(line)) => line.clone(),
+                _ => continue,
+            };
+            let levels = masters.entry(action.thing).or_default();
+            levels.push(ms(action.at), line);
+        }
+        (masters.into_iter())
+            .filter_map(|(thing, levels)| {
+                Some((self.things.get(usize::from(thing))?.clone(), levels))
+            })
+            .collect()
+    }
+}
+
+impl Thing {
+    /// Its slot of the modifiers ([`engine_core::MODIFIERS`]): `None` for a cue stack. `group` gives
+    /// the place of the group master of a group.
+    pub fn modifier(&self, group: impl Fn(&Text) -> Option<usize>) -> Option<usize> {
+        match self {
+            Self::GrandMaster => Some(MASTER),
+            Self::Blackout => Some(BLACKOUT),
+            Self::GroupMaster(name) => Some(GROUP_MASTER + group(name)?),
+            Self::Stack { .. } | Self::Palette { .. } | Self::Programmer { .. } | Self::All => None,
+        }
+    }
+
+    /// The number of the cue stack in the show.
+    pub(crate) const fn look(&self) -> Option<u16> {
+        match self {
+            Self::Stack { look, .. } => *look,
+            Self::GroupMaster(_)
+            | Self::GrandMaster
+            | Self::Blackout
+            | Self::Palette { .. }
+            | Self::Programmer { .. }
+            | Self::All => None,
+        }
+    }
+}
+
+pub(crate) fn ms(time: u32) -> Duration {
+    Duration::from_millis(u64::from(time))
+}
+
+/// Whether a thing that is over the take up to `over` stays as it is after an action at `at`, whose
+/// own thing is over the take up to `own`.
+pub(crate) fn stays(over: Duration, (at, own): (Duration, Duration)) -> bool {
+    at <= over && own < over
+}

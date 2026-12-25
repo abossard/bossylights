@@ -4,6 +4,7 @@ import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading as Clock, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow } from "./PlaybackControls";
 import { giveStack, type PhaseTool } from "./Phases";
+import type { TakeEdit } from "./take";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
@@ -463,7 +464,10 @@ type StepRowCues = { play: PlayId; level: number; look: number; name: string; ac
 type Tool = "arrange" | "learn" | "move" | "options" | "page" | "remove" | "usedBy";
 
 /** The tool that is on, with the look of the selected button when it has one, or with the selected cell of the view Phases. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
-export type Mode = { tool: Tool; look?: number } | PhaseTool;
+export type Mode = { tool: Tool; look?: number } | PhaseTool | TakeTool;
+
+/** Give another cue stack, a tool of the Timeline: the next press on a cue stack gives it to the cue stack `thing` of the take `take`, which is not in the show (RECORD-LIVE). */
+type TakeTool = { tool: "take"; take: number; thing: number };
 
 /** The name of the options of each new cue stack: a view of its own, and a part of the options of a cue stack. */
 const NEW_STACKS = "Options of a new cue stack";
@@ -611,6 +615,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look);
   /** The plays of the cue stack `look` that run. */
   const runs = (look: number) => plays(look).filter(runsNow);
+  /** The level of the fader of the cue stack `look`, as Execute or the take of the open song has it on (RECORD-LIVE). `undefined` while it is off. */
+  const levelOf = (look: number): number | undefined => runs(look)[0]?.level ?? props.engine.picture()?.song_stacks?.find((each) => each.look === look && each.take !== null)?.take ?? undefined;
   const locked = () => props.engine.picture()?.locked ?? false;
   const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
@@ -697,6 +703,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (current === undefined) playDown(look);
     else if (current.tool === "remove") void remove(look);
     else if (current.tool === "phase") void give(current, look);
+    else if (current.tool === "take") void giveTake(current, look);
     else {
       if (current.tool === "options") forget();
       setMode({ tool: current.tool, look });
@@ -709,7 +716,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setMode({ ...tool, adds: true });
     setReason(commandError(await props.engine.command(giveStack(tool, stacks, look))) ?? "");
   };
-  /** While Move, Cue stack options, Remove, Used by or a cell of Phases is on, a press selects a cue stack. */
+  /** The actions of the take get the cue stack `look`, which does not start. */
+  const giveTake = async ({ take, thing }: TakeTool, look: number) => {
+    setMode(undefined);
+    const edit: TakeEdit = { Give: { thing, look } };
+    setReason(commandError(await props.engine.command({ EditTake: { take, edit } })) ?? "");
+  };
+  /** While Move, Cue stack options, Remove, Used by, a cell of Phases or Give another cue stack is on, a press selects a cue stack. */
   const selecting = () => own() !== undefined;
   /** The selected free cell, while no tool is on and it is on the page that shows and free: Execute shows the list "Control in this cell" for it (A 138). */
   const choosing = createMemo((): GridCell | undefined => {
@@ -1139,14 +1152,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   label={stack().name}
                                   learn={learnText({ Stack: { look: stack().look } })}
                                   own={colourOf(stack().look)?.colour}
-                                  state={runs(stack().look).length > 0 ? "on" : "off"}
+                                  state={levelOf(stack().look) !== undefined ? "on" : "off"}
                                   blink={blinkOf(plays(stack().look), clock()?.beat ?? 0)}
                                   held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
                                   onPress={() => {}}
                                 />
                               }
                             >
-                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={runs(stack().look)[0]?.level ?? 0} selects={selecting()} send={send} />
+                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={levelOf(stack().look) ?? 0} selects={selecting()} send={send} />
                             </Show>
                             <Show when={stepsCues(stack().look)}>
                               <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().look))}>
