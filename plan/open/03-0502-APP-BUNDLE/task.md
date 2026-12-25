@@ -3,3 +3,5 @@ The desk is one macOS app: `Bossylights.app` holds the shell, the built UI and t
 In the bundle test, select Metrics and traces, and compare the logged trace of the press with the DMX values. Use a local test collector. The app must work without a collector. (owner, 2026-12-20. The session log itself is done: SESSION-LOG.)
 
 Use the available work area of the Mac display for the main desk window. Start maximized, with normal window controls. Keep the window resizable. Do not force full screen or change the focus policy of hidden test windows. The owner's Mac reports 1,728 × 1,117 logical points at 2× scale and a work area of 1,728 × 1,084 at the check. Use that screen for the operator check. Do not set fixed window dimensions from those values. (owner display, 2026-12-21. D3 for maximized startup.)
+
+The program that we ship holds no path of the computer that built it. Cargo has `trim-paths = "object"` for the release profile (https://doc.rust-lang.org/cargo/reference/profiles.html). The check of the release program refuses a text with the home folder. (2026-12-25, D1: the repository is public)

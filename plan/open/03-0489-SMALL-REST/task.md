@@ -22,3 +22,5 @@ Use `@SMALL-REST` on each test. (D3, lead 24, 2026-12-23)
 - `@SESSION-LOG-DISK` When the disk refuses the file while the session log runs, the engine counts the lost lines, but the tab Session log still shows the choice as on until the next choice. (merge of SESSION-LOG, 2026-12-24)
 - `@FX-LOAD-UNIT` The load below the FX preview is in ns with 6 digits, for example "Median 278528 ns". The view Engine shows the same load in µs. Both use µs. (merge of SCRIPT-FX, 2026-12-25)
 - `@FX-MISSED-LOG` The missed frames of a script show only at the FX preview, and not in `GET /load` and the session log. (merge of SCRIPT-FX, 2026-12-25)
+- The build folder of one checkout has 20 to 60 GB, and the disk was 98% full on 2026-12-25. Measure the size and the time of a clean build with `debug = false` for the packages of others (`[profile.dev.package."*"]`, https://doc.rust-lang.org/cargo/guide/build-performance.html), and keep it if it helps.
+- Update to Rust 1.101 in a step of its own: clippy has new warnings, and we deny warnings. Run the Rust tests one time with `--release` too: a test with fixed numbers can fail only there. (2026-12-25)
