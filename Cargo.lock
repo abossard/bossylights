@@ -1031,6 +1031,7 @@ dependencies = [
  "rig",
  "rt-thread",
  "rtrb",
+ "serde_json",
 ]
 
 [[package]]
@@ -1055,8 +1056,10 @@ dependencies = [
  "engine-server",
  "fixture-library",
  "futures-util",
+ "fx-2d",
  "fx-script",
  "looks",
+ "matrix-preview",
  "measure",
  "midi",
  "nix",

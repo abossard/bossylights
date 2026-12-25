@@ -2,6 +2,7 @@
 //! waits for the front: commands arrive through one-way queues.
 
 use crate::front::{Arrived, Brings, Retired, Sent, Version};
+use crate::fx_lane::{FxFrame, FxLane};
 use crate::lane::{Lane, Prefix};
 use crate::publication::Hand;
 use crate::records::Writer;
@@ -11,13 +12,14 @@ use engine_core::record::{
     Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
 };
 use engine_core::{
-    AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field,
+    AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow,
     FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress,
-    ROWS, RawChange, Since, SongPart, SourceTag, TimeUnit,
+    ROWS, RawChange, Reading, Since, SongPart, SourceTag, Text, TimeUnit,
 };
-use looks::{CueMove, Plan};
+use looks::{CueMove, LeafFx, Sounding};
 use measure::Times;
 use rig::{FieldPlan, Targets, Words};
+use std::slice::IterMut;
 use std::time::Instant;
 
 /// Every channel at rest, on the heap. Its own frame: the 804 KiB a debug build passes
@@ -53,8 +55,8 @@ struct Sounded {
     took: [Option<Duration>; PLAYS],
     /// The time until the engine knew the place in the song, while its Playhead runs.
     playhead: Option<Duration>,
-    /// The time that the engine took for each FX, by its place.
-    fx: [Option<Duration>; Cue::FX],
+    /// The run of each FX and the time that the engine took for it, by its place.
+    fx: [Option<(FxRun, Duration)>; Cue::FX],
     /// The play that each channel has while the programmer does not hold it.
     plays: Box<[SourceTag; CHANNELS]>,
 }
@@ -149,41 +151,93 @@ impl Moment {
     }
 }
 
-/// Runs each FX of `playing` one frame in `places`: a movement moves the values that the plays gave
-/// (FX-MOVE). `took` gets the time that the engine took for each FX, by its place.
+/// Runs each FX of `sounding`, what `play` shows at `moment`, one frame in `places`, and gives it to
+/// the next one of `running`. A script asks its lane for the frame `desk`, and adds its picture to
+/// `offers` at once, because a play above fades from the value with the picture.
 fn run_fx<'a>(
     offers: &mut Offers<'_>,
-    playing: impl Iterator<Item = (Play, Moment, &'a Plan)>,
-    (targets, clock): (Targets<'_>, &Clock),
-    (places, took): (&mut FxPlaces, &mut [Option<Duration>; Cue::FX]),
+    (targets, desk): (Targets<'_>, FxFrame),
+    (play, moment, sounding): (&Play, &Moment, &Sounding<'a>),
+    (places, lanes): (&mut FxPlaces, &mut [FxLane]),
+    running: &mut IterMut<'_, Option<Running<'a>>>,
 ) {
-    for (play, moment, plan) in playing {
-        for sounding in plan.sounding(moment.since) {
-            let (entry, moving) = match sounding.part {
-                Some(part) => (part.entry(), sounding.moving),
-                None => (play.play.slot(), moment.moving),
+    let (entry, moving) = match sounding.part {
+        Some(part) => (part.entry(), sounding.moving),
+        None => (play.play.slot(), moment.moving),
+    };
+    // the bars of a part of a song count from its start
+    let beat = match sounding.part {
+        Some(_) => moving.of(TimeUnit::Beats).as_secs_f64(),
+        None => desk.beat,
+    };
+    let fade_out = moment.fade_out.or(sounding.fade_out);
+    let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
+    sounding.plan.run_fx(
+        (places, entry),
+        (sounding.since, moving, play.at_once),
+        &play.steps,
+        |fx, now| {
+            let shown = Running {
+                fx,
+                now,
+                entry,
+                stays,
             };
-            let fade_out = moment.fade_out.or(sounding.fade_out);
-            let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
-            let mut start = clock.now();
-            sounding.plan.run_fx(
-                (&mut *places, entry),
-                (sounding.since, moving, play.at_once),
-                &play.steps,
-                |fx, now| {
-                    fx.offer(now, targets, |field, travel, by| {
-                        offers.shift(entry, field, travel, by * stays);
-                    });
-                    let done = clock.now();
-                    if let Some(took) = took.get_mut(now.place) {
-                        *took = Some(done.saturating_sub(start));
-                    }
-                    start = done;
-                },
-            );
+            if let (Some(drawing), Some(lane)) = (fx.drawing(), lanes.get_mut(now.place)) {
+                let count = now.count;
+                lane.frame(
+                    (now.run, fx.item),
+                    drawing,
+                    FxFrame {
+                        beat,
+                        count,
+                        ..desk
+                    },
+                );
+                shown.add(offers, targets, lanes);
+            }
+            if let Some(place) = running.next() {
+                *place = Some(shown);
+            }
+        },
+    );
+}
+
+/// An FX in a frame: the entry of its play, and the part of it that the Fade out of the play leaves.
+struct Running<'a> {
+    fx: &'a LeafFx,
+    now: FxNow,
+    entry: usize,
+    stays: f64,
+}
+
+/// The number of a run of an FX, and the file of its script: the load of an FX is that of one of
+/// these.
+type FxRun = (u64, Option<Text>);
+
+impl Running<'_> {
+    fn run(&self) -> FxRun {
+        let file = self.fx.drawing().map(|drawing| drawing.script.file);
+        (self.now.run, file)
+    }
+
+    /// Adds what it does to `offers`, with the picture of its script from `lanes`.
+    fn add(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane]) {
+        self.offer(offers, targets, lanes, self.stays);
+    }
+
+    /// Takes the picture of its script off `offers` again. A movement stays.
+    fn take_off(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane]) {
+        if self.fx.drawing().is_some() {
+            self.offer(offers, targets, lanes, -self.stays);
         }
     }
-    places.end_frame();
+
+    fn offer(&self, offers: &mut Offers<'_>, targets: Targets<'_>, lanes: &[FxLane], part: f64) {
+        let picture = lanes.get(self.now.place).and_then(FxLane::shown);
+        let cells = picture.map_or(&[][..], |picture| &picture.cells);
+        (self.fx).offer(self.now, targets, cells, (offers, self.entry, part));
+    }
 }
 
 /// What the press `command` changes: a cue stack, the show of the open song or the programmer.
@@ -256,6 +310,8 @@ pub(crate) struct Ticker {
     /// What VirtualDJ says about the open song ([`crate::Engine::follows`]).
     follows: rtrb::Consumer<Heard>,
     retired: rtrb::Producer<Retired>,
+    /// The thread that draws the script of the FX at each place.
+    lanes: Vec<FxLane>,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
     switching: Box<[Option<Switch>; MAX_OUTPUTS]>,
@@ -278,9 +334,11 @@ pub(crate) struct Ticker {
     played: Box<[Levels; ROWS]>,
     /// The time of the last frame.
     framed: Duration,
-    /// The FX that run, and the work of each place in each frame in which an FX ran there.
+    /// The FX that run.
     places: FxPlaces,
+    /// The load of the last FX at each place, and its run: the work of each frame of this run.
     fx: Box<[Times; Cue::FX]>,
+    fx_runs: [Option<FxRun>; Cue::FX],
     /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
     /// that it shows ([`Self::move_cue`]): its cue fades from there (A 55).
     pressed: Box<[AtPress]>,
@@ -339,6 +397,7 @@ pub(crate) struct TickerStart {
     pub reads: rtrb::Consumer<Decoded>,
     pub follows: rtrb::Consumer<Heard>,
     pub retired: rtrb::Producer<Retired>,
+    pub lanes: Vec<FxLane>,
     pub hand: Hand,
     pub clock: Clock,
     pub trace: Trace,
@@ -481,8 +540,8 @@ impl Ticker {
                 ns: nanos(took),
             });
         }
-        for (place, took) in (0..).zip(sounded.fx) {
-            if let Some(took) = took {
+        for (place, ran) in (0..).zip(sounded.fx) {
+            if let Some((_, took)) = ran {
                 write(What::Took {
                     part: Part::fx(place),
                     ns: nanos(took),
@@ -736,6 +795,7 @@ impl Ticker {
             reads,
             follows,
             retired,
+            lanes,
             hand,
             clock,
             trace,
@@ -750,6 +810,7 @@ impl Ticker {
             reads,
             follows,
             retired,
+            lanes,
             devices: std::array::from_fn(|_| None),
             switching: Box::new(std::array::from_fn(|_| None)),
             table: FieldPlan::default(),
@@ -761,6 +822,7 @@ impl Ticker {
             framed: Duration::ZERO,
             places: FxPlaces::FREE,
             fx: Box::new([Times::ZERO; Cue::FX]),
+            fx_runs: [None; Cue::FX],
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
             unclaimed: Box::new([ChannelSet::NONE; ROWS]),
             state: State::new(Priority::RealTime),
@@ -800,7 +862,12 @@ impl Ticker {
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
-            let (sleep, spin) = wait(&self.scheduled(), self.clock.now());
+            let now = self.clock.now();
+            let (sleep, spin) = wait(&self.scheduled(), now);
+            let next = spin.unwrap_or_else(|| now.saturating_add(sleep));
+            for lane in &mut self.lanes {
+                lane.ask(next);
+            }
             self.clock.wait(sleep, spin, &self.shared.life);
             // The cutoff (`wake.rs`): the picture asked for and the commands published
             // so far belong to this wake, then the frame time is read. A command
@@ -946,8 +1013,12 @@ impl Ticker {
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
             }
-            for (times, took) in self.fx.iter_mut().zip(self.sounded.fx) {
-                if let Some(took) = took {
+            let loads = self.fx.iter_mut().zip(&mut self.fx_runs);
+            for ((times, counts), ran) in loads.zip(self.sounded.fx) {
+                if let Some((run, took)) = ran {
+                    if counts.replace(run) != Some(run) {
+                        *times = Times::ZERO;
+                    }
                     times.count(took);
                 }
             }
@@ -989,6 +1060,7 @@ impl Ticker {
                     ref latency,
                     ref playhead,
                     ref fx,
+                    ref lanes,
                     ref link,
                     ref applied,
                     ref revision,
@@ -1019,6 +1091,7 @@ impl Ticker {
                         latency: *latency,
                         playhead: *playhead,
                         fx,
+                        pictures: std::array::from_fn(|at| lanes.get(at)?.shown()),
                         link: *link,
                         applied: *applied,
                         revision: *revision,
@@ -1759,10 +1832,11 @@ impl Ticker {
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
     /// playing play samples now, a kept one at its frozen moment. The programmer offers the
     /// intensity of each light that no dimmer carries first, so it dims the colour of a play as a
-    /// dimmer does. After the plays, each movement FX moves the values that they gave (M11), and this
-    /// intensity scales the colour; the grabs offer their other values after that. The values after
-    /// the offers of the plays stay for the next Go or Back (A 55), and the values after all offers
-    /// for the next grab with a Fade (A 64).
+    /// dimmer does. Each script adds its picture to the values of its own play. After the plays,
+    /// each movement FX moves the values that they gave (M11), and this intensity scales the
+    /// colour; the grabs offer their other values after that. The values after the offers of the
+    /// plays, with no picture of a script, stay for the next Go or Back (A 55), and the values
+    /// after all offers for the next grab with a Fade (A 64).
     ///
     /// While the Playhead of the open song runs, it gives the time that the Playhead took in
     /// the frame: the sample of the show of the open song at it (SONG-PLAYHEAD-LOAD, A 173).
@@ -1783,6 +1857,7 @@ impl Ticker {
             played,
             framed,
             places,
+            lanes,
             pressed,
             unclaimed,
             table,
@@ -1799,6 +1874,14 @@ impl Ticker {
             holds.get(..count).unwrap_or_default(),
         );
         let runs = state.playhead().runs();
+        let Reading { beat, bpm, .. } = state.clock().reading();
+        let desk = FxFrame {
+            time: state.now,
+            beat,
+            count: 0.0,
+            bpm,
+            sound: state.now,
+        };
         let mut work = Duration::ZERO;
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
             let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
@@ -1836,6 +1919,9 @@ impl Ticker {
             } else {
                 &[None]
             };
+            // the FX of this frame, in the order of the plays
+            let mut running: [Option<Running<'_>>; Cue::FX] = [const { None }; Cue::FX];
+            let mut free = running.iter_mut();
             for &intensities in passes {
                 for play in state.sounding_plays() {
                     let slot = play.play.slot();
@@ -1877,6 +1963,13 @@ impl Ticker {
                                         offers.channel(entry, at, value, Fade { fade_out, ..fade });
                                     },
                                 );
+                                run_fx(
+                                    offers,
+                                    (targets, desk),
+                                    (&play, &moment, &sounding),
+                                    (&mut *places, &mut *lanes),
+                                    &mut free,
+                                );
                             }
                         }
                         sounded.took(slot, clock.now().saturating_sub(start));
@@ -1886,8 +1979,13 @@ impl Ticker {
                     }
                 }
             }
+            places.end_frame();
             // the values of the plays before the intensity scales the colour (A 55): the
-            // rows of the universes, then the rows of the intensities
+            // rows of the universes, then the rows of the intensities. A script runs on while its
+            // cue fades out after a Go, so its picture is not in them.
+            for fx in running.iter().flatten() {
+                fx.take_off(offers, targets, lanes);
+            }
             let after = offers.values();
             for (row, value) in played.iter_mut().zip(after).take(count) {
                 *row = *value;
@@ -1896,12 +1994,20 @@ impl Ticker {
             for (row, value) in played.iter_mut().zip(after).skip(lights) {
                 *row = *value;
             }
-            let playing = state.sounding_plays().filter_map(|play| {
-                let slot = play.play.slot();
-                let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten())?;
-                Some((play, moment, plans.get(slot)?.as_ref()?.plan.as_ref()))
-            });
-            run_fx(offers, playing, (targets, clock), (places, &mut sounded.fx));
+            let mut start = clock.now();
+            for fx in running.iter().flatten() {
+                fx.add(offers, targets, lanes);
+                let done = clock.now();
+                if let Some(ran) = sounded.fx.get_mut(fx.now.place) {
+                    *ran = Some((fx.run(), done.saturating_sub(start)));
+                }
+                start = done;
+            }
+            for (lane, ran) in lanes.iter_mut().zip(&mut sounded.fx) {
+                if let (Some(drew), Some((_, took))) = (lane.end_frame(), ran) {
+                    *took += drew;
+                }
+            }
             let plays = sounded.plays.iter_mut().zip(offers.sources());
             for (play, source) in plays.take(count * ADDRESSES) {
                 *play = *source;

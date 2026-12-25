@@ -14,7 +14,8 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
-//! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file` and `name`, and each file that it cannot load, with its `path` and `why` |
+//! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
+//! | `{"FxPicture": {"look": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
@@ -90,10 +91,11 @@ pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
-    GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real,
-    RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout, Text, Unopened,
+    FxFault, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder,
+    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
+    Mapping, MappingAction, OutputNumber, Patched, PlayId, PositionPalette, Project, Property,
+    Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout, Text,
+    Unopened,
 };
 use measure::Summary;
 use projection::Question;
@@ -101,7 +103,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 77;
+pub const API_VERSION: u16 = 78;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -198,6 +200,9 @@ pub enum Request {
     Failures,
     /// The FX scripts of the script folders, read at this request (HUE-SCRIPTS-RUN).
     FxScripts,
+    /// The picture that the script of an FX shows in the newest frame (FX-PREVIEW): the FX `at` of
+    /// the cue `cue` of the cue stack `look`, each counted from 1.
+    FxPicture { look: u16, cue: u16, at: u8 },
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
@@ -632,6 +637,8 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         failures: &'a [FxFailure],
     },
+    /// The answer to `FxPicture`: `None` for an FX that does not run or that has no script.
+    FxPicture(#[cfg_attr(feature = "ts", ts(inline))] Option<FxPicture<'a>>),
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.
     Load {
@@ -707,12 +714,67 @@ pub enum Reply<'a> {
     AddFolderFailed { with: Option<i32> },
 }
 
-/// An FX script that the engine can load: its file, and the name that the script gives.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// An FX script that the engine can load: its file, the name that the script gives, how many
+/// colours it takes, and its settings.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FxScript {
     pub file: String,
     pub name: String,
+    pub colours: u8,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub properties: Vec<FxProperty>,
+}
+
+/// A setting of an FX script: the name that the script has for it, the name for the operator, the
+/// values that it takes, and its value while the operator gives it no other one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxProperty {
+    pub name: String,
+    pub display: String,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub kind: FxPropertyKind,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxPropertyKind {
+    /// One of these texts.
+    List(Vec<String>),
+    /// A whole number from `min` to `max`.
+    Range {
+        min: i32,
+        max: i32,
+    },
+    /// A number, with its limits when the script gives them.
+    Float {
+        limits: Option<(f64, f64)>,
+    },
+    Text,
+}
+
+/// The picture that a script shows in a frame (FX-PREVIEW).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxPicture<'a> {
+    pub columns: u16,
+    pub rows: u16,
+    /// Red, green and blue of each cell as an operator sees them, row by row: with the white of a
+    /// light that has one.
+    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+    pub cells: &'a [u8],
+    /// The white of each cell alone. Empty when no light of the group has a white of its own.
+    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+    pub white: &'a [u8],
+    /// The frames that the script did not draw, because it was too slow.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub missed: u64,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub fault: Option<FxFault>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub load: Summary,
 }
 
 /// A file of a script folder that the engine cannot load, and why.
@@ -723,25 +785,6 @@ pub struct FxFailure {
     pub path: String,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub why: FxFault,
-}
-
-/// Why the engine cannot load a file of a script folder. The UI has the words: `text` is only
-/// the message of the script or of the engine that runs it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum FxFault {
-    /// `with` is the system's error number when it gave one.
-    CannotRead { with: Option<i32> },
-    /// A folder, a pipe or a device with the name of a script.
-    NotAFile,
-    /// The text is not JavaScript.
-    Syntax { text: String },
-    /// The script does not do what the engine needs from a script.
-    Contract { text: String },
-    /// The script threw an error.
-    Thrown { text: String },
-    /// The script needs too much work or memory.
-    Limit,
 }
 
 /// The audio input, as the picture has it.

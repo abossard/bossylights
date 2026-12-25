@@ -1697,6 +1697,45 @@ async function slowPictures(page: Page, engine: string) {
   };
 }
 
+/** The LED Matrix line 1, in universe 2, and an FX of the script "Steps" on it. The script goes 1 of its 8 steps in a beat, and each step has its own level at the first pixel. */
+const LINE_1 = 6;
+const SCRIPT_FX = {
+  group: "Line",
+  kind: { Script: { file: "steps.js", colours: [[100, 0, 0], [0, 100, 0], [0, 0, 100], [0, 0, 0], [0, 0, 0]].map(([red, green, blue]) => ({ red, green, blue })), settings: {}, turn: "None", mirror: { horizontal: false, vertical: false, blend: "Flip" }, on_beat: null, white: "Rgb" } },
+  speed: 100,
+  size: 100,
+};
+const STEP_LEVELS = [56, 64, 72, 120, 128, 136, 184, 192];
+/** A beat of Purple Hat in ms, at the BPM and the pitch that deck 1 tells in each recording. */
+const PURPLE_BEAT = (60_000 * 0.98435921) / 126.00013;
+
+/**
+ * The script of `SCRIPT_FX` goes with the song in the output of `device`, and it plays from the song times `played` on. Its step belongs to the place in the song: the first step that starts gives the steps of all other places, also after each of `jumps`.
+ * At a jump the last picture stays until the first one of the new place, so no frame is dark. A frame near the start of a step or at a jump can have one of 2 steps.
+ */
+function checkSteps(frames: Frame[], device: string, played: SongTime[], jumps: { time: number }[]) {
+  const late = 4 * PERIOD;
+  const drawn = frames
+    .filter((frame) => frame.device === device && timeOf(frame) > played[0].time + late)
+    .map((frame) => {
+      const time = timeOf(frame);
+      const last = played.filter((each) => each.time <= time).at(-1)!;
+      return { time, place: last.ms + time - last.time, step: STEP_LEVELS.indexOf(Math.max(...frame.channels.slice(0, 4))) };
+    });
+  expect(drawn.filter(({ step }) => step < 0), "the frames with no step of the script").toEqual([]);
+  const first = drawn.find(({ step }) => step !== drawn[0].step)!;
+  const compared = drawn.flatMap(({ time, place, step }) => {
+    const beats = (place - first.place) / PURPLE_BEAT;
+    const near = Math.abs(beats - Math.round(beats)) < 0.1 || jumps.some((jump) => jump.time <= time && time < jump.time + late);
+    return near ? [] : [{ time, place, step, wanted: (((first.step + Math.floor(beats)) % 8) + 8) % 8 }];
+  });
+  for (const [at, { time }] of jumps.entries()) {
+    const next = jumps[at + 1]?.time ?? Infinity;
+    expect(compared.filter((each) => each.time > time && each.time < next).length, `frames after the jump ${at + 1}`).toBeGreaterThan(0);
+  }
+  expect(compared.filter(({ step, wanted }) => step !== wanted), "the frames that do not show the step of their place in the song").toEqual([]);
+}
+
 /** The show of Purple Hat for SONG-FOLLOW: 100 cues of `CUE_SPAN` ms, the first at `FIRST_CUE` ms. Cue k sets the Mover to k %, so the output tells the cue. */
 const FIRST_CUE = 29_300;
 const CUE_SPAN = 500;
@@ -2893,12 +2932,16 @@ test.describe("the song data", () => {
     test.use({
       show: async ({}, use, testInfo) => {
         const show = testInfo.outputPath("follow.bossylights");
-        writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), looks: PHASE_LOOKS, song_shows: [songShowOf(PURPLE_HASH, FOLLOW_CUES)] }));
+        // Cue stack 2 has only the script.
+        const looks = PHASE_LOOKS.map((each) => (each.look === 2 ? { ...each, cue: { entries: [], fx: [SCRIPT_FX], fade_in: 0, hold: 1, note: "" } } : each));
+        const groups = [{ name: SCRIPT_FX.group, members: [{ Fixture: { fixture: LINE_1 } }] }];
+        writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), groups, looks, song_shows: [songShowOf(PURPLE_HASH, FOLLOW_CUES)] }));
         // The engine before ended by a fault while Cue stack 4 played, so the desk offers Play again.
         writeFileSync(`${show}.playing`, JSON.stringify({ stacks: [{ look: 4, level: 255, cues: [] }], master: 255 }));
         await use(show);
       },
       sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")),
+      ownFxScripts: "e2e/fx-scripts",
     });
 
     test("@SONG-FOLLOW-RUN @SONG-FOLLOW @SONG-FOLLOW-LOAD PERFORM waits for the song with no light. Then the output shows the cue of each song time that deck 1 reports, Play and Jump move nothing, the Load line shows the Playhead error, and the show goes on after the link ends", async ({ engine, page, clock, frames, network }, testInfo) => {
@@ -3022,9 +3065,19 @@ test.describe("the song data", () => {
       expect(cuesAfter(inBreak, device, deck.lines[232].time + STEP), "the cues in the break are the cues of the late song times").toEqual(runsOf(songTimesOf(deck.lines.slice(232, 353)).map(({ ms }) => cueAt(ms))));
     });
 
-    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW @SONG-FOLLOW-LOAD @SESSION-LOG Each jump of deck 1 gives the cue of the new place, and no cue between the 2 places plays. The Playhead error shows the largest jump, and the session log has each jump with its first frame, from the recording beat-jump", async ({ engine, page, clock, frames, network, sessionLogs }, testInfo) => {
+    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW @SONG-FOLLOW-LOAD @SESSION-LOG @FX-2D Each jump of deck 1 gives the cue of the new place and the step of its script, and no cue between the 2 places plays. The Playhead error shows the largest jump, and the session log has each jump with its first frame, from the recording beat-jump", async ({ engine, page, clock, frames, network, sessionLogs, songData }, testInfo) => {
       test.slow();
-      const { device, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "beat-jump");
+      const { device, purple, from, deck } = await followRecording({ engine, page, clock, network }, testInfo, "beat-jump");
+      // From 29 s on the song has a Drop, and there a script draws on the LED Matrix line 1.
+      const analysisFolder = join(songData!, "QLC+", "edm-analysis");
+      const { length } = (await query(engine)).songs[purple] as unknown as { length: number };
+      const id = "0000000000000001";
+      writeNew(join(analysisFolder, "final", `${id}.json`), analysisOf(length / 1000, undefined, [["intro", 0, 91], ["drop", 14, 88]]));
+      writeNew(join(analysisFolder, "index.json"), JSON.stringify({ [id]: { path: testInfo.outputPath("songs", PURPLE_HAT), title: "Purple Hat", duration: length / 1000 } }));
+      await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(2);
+      const leds = await network.plug("Lines");
+      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
       const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
       expect(await log("Traces")).toBe("Accepted");
       await deck.sendTo(deck.lines.length);
@@ -3042,13 +3095,14 @@ test.describe("the song data", () => {
       expect(lines.filter(({ load }) => load).at(-1)!.load!.playhead_error, "the last load has the Playhead error").toEqual(playhead_error);
       const jumps = steps.filter(({ off }) => off > CUE_SPAN / 5);
       expect(jumps, "the jumps of the recording").toHaveLength(5);
+      checkSteps(frames(), leds.name, played, jumps);
       for (const { time, ms, off } of jumps) {
         const where = `the jump to ${ms} ms`;
         const [report, ...others] = lines.flatMap(({ report }) => (report && logged(report.at) === us(time) ? report : []));
         expect(others, `${where} is one report`).toEqual([]);
         near(report.off / 1e6, off, CUE_SPAN / 10, `the Playhead error of ${where}`);
         const first = frames().find((frame) => frame.device === device && timeOf(frame) > time && cueIn(litOf(frame.channels)) === cueAt(ms))!;
-        expect({ outputs: report.outputs.map(({ output, at }) => ({ output, at: logged(at) })), waits: report.waits }, `the first frame with the cue of ${where}`).toEqual({ outputs: [{ output: OUTPUT, at: us(timeOf(first)) }], waits: [] });
+        expect({ outputs: report.outputs.map(({ output, at }) => ({ output, at: logged(at) })), waits: report.waits }, `the first frame with the cue of ${where}`).toEqual({ outputs: [OUTPUT, OUTPUT + 1].map((output) => ({ output, at: us(timeOf(first)) })), waits: [] });
       }
       expect(text, "the file has no path and no name of the song").not.toMatch(/\/|Purple|\.mp3/);
     });

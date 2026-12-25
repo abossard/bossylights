@@ -2,7 +2,42 @@
 
 use super::model_light::Property;
 use super::model_output::Rate;
+use super::model_text::Text;
 use serde::Serialize;
+
+/// Why the engine cannot load a file of a script folder, or why a script draws no new picture. The
+/// UI has the words: `text` is only the start of the message of the script or of the engine that
+/// runs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxFault {
+    /// `with` is the system's error number when it gave one.
+    CannotRead { with: Option<i32> },
+    /// A folder, a pipe or a device with the name of a script.
+    NotAFile,
+    /// The text is not JavaScript.
+    Syntax {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        text: Text,
+    },
+    /// The script does not do what the engine needs from a script.
+    Contract {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        text: Text,
+    },
+    /// The script threw an error.
+    Thrown {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        text: Text,
+    },
+    /// The script needs too much work or memory.
+    Limit,
+    /// The script does not take the setting `name`. It draws with the other ones.
+    Setting {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+}
 
 /// Why an output's device could not be opened ([`Refusal::CannotOpen`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

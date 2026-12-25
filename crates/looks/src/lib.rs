@@ -38,7 +38,7 @@ use rig::Patch;
 
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
-pub use fx::LeafFx;
+pub use fx::{FxDrawing, LeafFx};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
 pub use song_show::{PhaseStacks, SongShow, SongStacks, Sounding};

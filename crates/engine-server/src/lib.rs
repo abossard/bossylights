@@ -19,7 +19,7 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -44,6 +44,7 @@ mod end;
 mod engine_history;
 mod engine_view;
 mod found;
+mod fx_draw;
 mod fx_scripts;
 mod hashes;
 mod library;
@@ -85,11 +86,11 @@ use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, Definition,
-    ExecuteControl, ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput,
-    Real, Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout,
-    Target, Text, Value,
+    ExecuteControl, ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder,
+    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
+    Mapping, OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project,
+    ProjectOutput, Real, Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status,
+    StoredLayout, Target, Text, Value,
 };
 use library::Shelf;
 use looks::{Looks, Plan};
@@ -335,6 +336,10 @@ where
     let (questions, asked) = mpsc::unbounded_channel();
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
+    engine.draw_with(&fx_draw::load_from(
+        fx_scripts.clone(),
+        sources.input.clone(),
+    ))?;
     if let Some(way) = engine.follows() {
         sources.virtualdj.lead(way);
     }
@@ -1325,10 +1330,6 @@ async fn connect(
 }
 
 /// The socket of a request that may open one, else the answer.
-#[expect(
-    clippy::result_large_err,
-    reason = "the answer goes to the client at once"
-)]
 fn upgrade(
     api: &Api,
     headers: &HeaderMap,
@@ -1537,6 +1538,7 @@ enum Later {
     Sent { output: OutputNumber },
     Why { channel: ChannelNumbers },
     UpdateSources,
+    FxPicture(FxItem),
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -1940,6 +1942,14 @@ async fn take(
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts, None),
+        Request::FxPicture { look, cue, at } => match (cue.checked_sub(1), at.checked_sub(1)) {
+            (Some(cue), Some(at)) => Slot::Later(Later::FxPicture(FxItem {
+                look: Some(look),
+                cue: cue.into(),
+                at: at.into(),
+            })),
+            _ => Slot::ready(json(&Reply::FxPicture(None))),
+        },
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
@@ -2375,6 +2385,10 @@ fn answer(
             let now = Arc::clone(&pictures.borrow());
             sent(&api.sends, &now.project, output)
         }
+        Later::FxPicture(item) => {
+            let now = Arc::clone(&pictures.borrow());
+            fx_picture(&now.snapshot, item)
+        }
         Later::Why { channel } => {
             let now = Arc::clone(&pictures.borrow());
             why(&now, channel)
@@ -2538,6 +2552,35 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
         first: universes.first(),
         bytes: &bytes,
     })
+}
+
+/// The answer to `FxPicture`: the picture that the script of `item` showed in the frame of
+/// `snapshot`, as an operator sees it on lights that have a white of their own.
+fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
+    let Some((shown, load)) = snapshot.fx_picture(item) else {
+        return json(&Reply::FxPicture(None));
+    };
+    let drawing = &shown.drawing;
+    let mut cells = Vec::with_capacity(shown.cells.len() * 3);
+    let mut whites = Vec::new();
+    for rgb in &shown.cells {
+        if drawing.white {
+            let [red, green, blue, white] = drawing.script.white.of(*rgb);
+            cells.extend([red, green, blue].map(|part| part.saturating_add(white)));
+            whites.push(white);
+        } else {
+            cells.extend(rgb);
+        }
+    }
+    json(&Reply::FxPicture(Some(wire::FxPicture {
+        columns: drawing.columns,
+        rows: drawing.rows,
+        cells: &cells,
+        white: &whites,
+        missed: shown.missed,
+        fault: shown.fault,
+        load,
+    })))
 }
 
 /// The answer to `Controls`: the patch of the same picture.

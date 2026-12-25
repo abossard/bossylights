@@ -2,7 +2,7 @@
 //! of the analysis, and gives each block an end time that follows the engine clock.
 
 use crate::anchor::{Anchor, PARTS};
-use crate::{Analysis, NANOS, Place};
+use crate::{Analysis, Heard, NANOS, Place};
 use audio::{HOP, RATE};
 use engine_core::SourceBeat;
 use rubato::audioadapter_buffers::direct::SequentialSlice;
@@ -72,6 +72,12 @@ impl Capture {
     /// nanoseconds.
     pub fn sounds(&self, now: i64) -> bool {
         self.analysis.sounds(now)
+    }
+
+    /// What the input hears of the device at the engine time `now`, in nanoseconds. `None` before its
+    /// first block.
+    pub fn heard(&self, now: i64) -> Option<Heard> {
+        self.analysis.heard(now)
     }
 
     /// Takes the next samples of the device, 1 channel. `at` is the engine time of the first of

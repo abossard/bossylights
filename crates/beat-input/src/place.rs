@@ -177,6 +177,7 @@ impl Shared {
 }
 
 /// The place where the render part reads the last `Values` of the analysis.
+#[derive(Clone)]
 pub struct Place {
     shared: Arc<Shared>,
 }

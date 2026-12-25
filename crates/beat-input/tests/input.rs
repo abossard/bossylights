@@ -7,7 +7,9 @@
 mod sounds;
 
 use audio::RATE;
-use beat_input::{Devices, Failed, Hearing, Input, InputView, Samples, Sink, Stream, listen};
+use beat_input::{
+    Devices, Failed, Hearing, Hears, Input, InputView, Samples, Sink, Stream, listen,
+};
 use engine_core::{InputState, SourceBeat, Text};
 use std::mem;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -33,6 +35,9 @@ const THIRD: Times = Times {
 };
 /// The most that the time of a beat is off the engine time of the same sound, in nanoseconds.
 const NEAR: i64 = MS / 1000;
+
+/// After this time with no new block the input is stale, in nanoseconds: 250 ms, and 2 blocks more.
+const STALE: i64 = 284 * MS;
 
 /// The device thread and the thread of the list go round again and again. After this many lists
 /// and reads of the clock of the device, the device thread did 2 whole rounds.
@@ -154,6 +159,13 @@ fn go_to(times: &Times, plug: &Mutex<Plug>, clock: &Mutex<Clock>) {
     (plug.now, clock.now) = (times.device, times.engine);
 }
 
+/// The input hears no device at any time.
+fn assert_hears_nothing(input: &Input, why: &str) {
+    for Times { engine, .. } in [FIRST, SECOND, THIRD] {
+        assert!(matches!(input.hears(engine), Hears::Lost), "{why}");
+    }
+}
+
 /// The next that the threads do. After a loss (`lost`) the input is lost until the device is
 /// open again. Without a loss the input is not lost while the device opens.
 fn next(seen: &Receiver<Seen>, lost: bool) -> Seen {
@@ -217,10 +229,21 @@ fn wait_for_beat(seen: &Receiver<Seen>, input: &Input, now: i64, lost: bool) {
         "the device has sound: {:?}",
         input.view().state
     );
+    // The last block of the sound ends by `now`, or one block before it.
+    let Hears::Values(values) = input.hears(now) else {
+        panic!("the input hears the last block of the sound");
+    };
+    assert_eq!(values.events.kick, 1, "the kick of this sound alone");
+    assert!(values.volume.raw_rms > 0.0, "the block has sound");
+    assert!(
+        matches!(input.hears(now + STALE), Hears::Stale),
+        "the device gives no new sound"
+    );
 }
 
 /// The operator chose a device: it opens, and its kick becomes a beat at the engine time of the
-/// sound. The input is not lost before the first list, or while the device opens.
+/// sound. The input is not lost before the first list, or while the device opens. A script hears
+/// the sound of the open device, and nothing without one.
 ///
 /// The device fails and leaves the list: the input closes it and is lost. The device comes
 /// back, and its first opening fails: the input opens it again, and the next beat comes.
@@ -236,6 +259,7 @@ fn a_device_that_comes_back_gives_beats_again() {
     let (tell, seen) = mpsc::channel();
     let input = Input::default();
     assert_eq!(input.view().state, InputState::Off, "no choice at first");
+    assert_hears_nothing(&input, "no choice at first");
     input.choose(Some(name()));
     let plug = Arc::new(Mutex::new(Plug {
         plugged: true,
@@ -276,6 +300,7 @@ fn a_device_that_comes_back_gives_beats_again() {
     };
     assert_eq!(input.view(), lost, "the device is lost");
     assert_eq!(input.open(), None, "no device is open after the loss");
+    assert_hears_nothing(&input, "no device is open after the loss");
 
     go_to(&SECOND, &plug, &clock);
     plug.lock().unwrap().plugged = true;
@@ -299,4 +324,5 @@ fn a_device_that_comes_back_gives_beats_again() {
     wait_for_close(&seen);
     assert_eq!(input.view().state, InputState::Off, "no choice again");
     assert_eq!(input.open(), None, "no device is open with no choice");
+    assert_hears_nothing(&input, "no device is open with no choice");
 }

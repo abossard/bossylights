@@ -18,6 +18,7 @@ import { recordRequests } from "./settled";
 import { recordSteps } from "./steps";
 import { waited } from "./waits";
 import { unplugAll } from "./widget";
+import { startSimulator, type Simulator } from "./wled";
 
 export { expect } from "@playwright/test";
 
@@ -237,13 +238,14 @@ function endedDark(log: string, devices: string[]): boolean {
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
+ * The engine has the FX scripts of `fx-scripts/`, as the app gives them, and those of the folder `ownFxScripts` of the operator (`--own-fx-scripts`).
  * In the folder `sessionLogs` the engine writes the file of each session log (`--session-logs`). `environment` has more variables of the computer for the engine.
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string> } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment, ownFxScripts }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
@@ -278,11 +280,13 @@ export const test = base.extend<
     engineRules: string | undefined;
     sessionLogs: string | undefined;
     environment: Record<string, string> | undefined;
+    ownFxScripts: string | undefined;
     engine: string;
     openShow: (show: string) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
+    wled: (columns: number, rows: number) => Promise<Simulator | undefined>;
     midi: Midi;
     own: { address: string; end: () => Promise<void>; startAgain: (midiProfiles?: string) => Promise<void> };
     frames: Frames;
@@ -336,6 +340,16 @@ export const test = base.extend<
     await use(network);
     await network.close();
   },
+  /** Starts the WLED simulator (`wled.ts`), which ends with the test. It gives none in a run with no `WLED_SIMULATOR`, the folder with the source of the simulator. */
+  wled: async ({}, use) => {
+    const source = process.env.WLED_SIMULATOR;
+    const started: Simulator[] = [];
+    await use(async (columns, rows) => {
+      if (source !== undefined) started.push(await startSimulator(source, columns, rows));
+      return started.at(-1);
+    });
+    for (const simulator of started) await simulator.stop();
+  },
   /**
    * The MIDI ports that this test's engine finds, with no controller at the start (`controller.ts`).
    * A debug build of the engine reads `BOSSYLIGHTS_TEST_MIDI` and opens only the ports of this folder, never a real MIDI controller.
@@ -366,9 +380,11 @@ export const test = base.extend<
   sessionLogs: async ({}, use) => use(undefined),
   /** More variables of the computer for the engine. By default it has only those of the test run. */
   environment: async ({}, use) => use(undefined),
+  /** The folder of the FX scripts of the operator. By default he has none. */
+  ownFxScripts: async ({}, use) => use(undefined),
   /** This test's engine. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment }, use) => {
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment });
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts });
     let running = await launch();
     const { address } = running;
     await use({
@@ -384,10 +400,10 @@ export const test = base.extend<
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
   engine: async ({ own }, use) => use(own.address),
   /** Opens a show file in a new engine, as the desk opens it at its start, and gives the address of that engine. Each of these engines stops at the end of the test. */
-  openShow: async ({ program, adapters, network, clockMode, songData }, use) => {
+  openShow: async ({ program, adapters, network, clockMode, songData, ownFxScripts }, use) => {
     const engines: Array<Awaited<ReturnType<typeof start>>> = [];
     await use(async (show) => {
-      const engine = await start(program, show, adapters, network, clockMode, undefined, { songData });
+      const engine = await start(program, show, adapters, network, clockMode, undefined, { songData, ownFxScripts });
       engines.push(engine);
       return engine.address;
     });
@@ -399,7 +415,7 @@ export const test = base.extend<
    * A removed output sends one more frame, the dark one (OUTPUT-REMOVE). It comes after the answer of the engine, and the engine does not list it, so it has no engine time. In virtual time the new engine starts after these frames.
    * So the devices get only the frames of the new engine, and its recording has only these frames. Each of these engines stops at the end of the test.
    */
-  reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames }, use, testInfo) => {
+  reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames, sessionLogs, ownFxScripts }, use, testInfo) => {
     const opened: Array<{ stop: () => Promise<void>; connection: Connection; clock: Clock }> = [];
     await use(async (show) => {
       const desk = await connect(engine);
@@ -413,7 +429,7 @@ export const test = base.extend<
       const log = frameLogIn(testInfo.outputPath());
       if (clockMode === "virtual") await untilWritten(log, () => endedDark(log, dark));
       const [before, first] = [countsIn(log), frames().length];
-      const started = await start(program, show, adapters, network, clockMode);
+      const started = await start(program, show, adapters, network, clockMode, undefined, { sessionLogs, ownFxScripts });
       const connection = await connect(started.address);
       const own = clockMode === "real" ? realClock : virtualClock(started.address, context, adapters, network, log, before);
       opened.push({ stop: started.stop, connection, clock: own });

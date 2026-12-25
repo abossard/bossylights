@@ -405,7 +405,7 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     const added = await fxScripts();
     expect(added).toHaveProperty("FxScripts.scripts.length", 71);
     expect(added).toHaveProperty("FxScripts.failures", []);
-    expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own) } });
+    expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own.map((script) => expect.objectContaining(script))) } });
     const projection = await fetch(`http://${ADDRESS}/engine/projection`);
     expect(await projection.json(), "the app gives the engine the own file of rules").toMatchObject({ errors: [{ line: 1 }] });
     // The operator selects Metrics for this session: the file of its log is in the data folder.

@@ -30,7 +30,8 @@
 //! With `&input=<n>` the sound comes from the device at place `n` of the list of
 //! `/test/inputs`, from 1. The desk hears it only while that device is open: it drops the sound
 //! of another device, and the sound of a device that closes stops. Without `input` the desk
-//! hears the sound with each choice.
+//! hears the sound with each choice. A script of an FX draws shortly before the engine frame that
+//! shows its picture, so after an engine frame the input part reads the sound up to the next one.
 //!
 //! `POST /test/os2l?time=<ms>` runs no engine frame either. Its body is bytes of an OS2L
 //! connection as VirtualDJ sends them, any piece of a message or more than one message.
@@ -120,6 +121,7 @@ mod on {
                     wakes: self.wakes,
                     beats: self.beats,
                     waiting: Vec::new(),
+                    sounded: Vec::new(),
                     hearing: Hearing::new(),
                     input: sources.input.clone(),
                     device: None,
@@ -262,8 +264,9 @@ mod on {
         /// the order they came.
         beats: Beats,
         waiting: Vec<SourceBeat>,
-        /// The sounds that wait, and the beats that they give.
+        /// The sounds that wait, and the beats of the sound that the next frame gets.
         hearing: Hearing,
+        sounded: Vec<SourceBeat>,
         /// The audio input that the operator selects, and the device that the sounds of
         /// `hearing` come from. `None` for sounds with no device.
         input: Input,
@@ -306,6 +309,8 @@ mod on {
             self.give(at);
             self.wakes.set_time(at);
             self.wakes.wake()?;
+            let next = self.next_at()?;
+            self.hear(nanos(next)); // the scripts draw the picture of the next frame with it
             self.wakes.written()?;
             let project = project();
             for event in self.wakes.events() {
@@ -357,17 +362,10 @@ mod on {
         /// the bytes come after the beats of the route, and the beats of the sound come last.
         /// A beat that finds the way full waits for the next frame, and each beat after it too.
         fn give(&mut self, at: Duration) {
-            let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
+            let at = nanos(at);
             let decoded = self.replay.arrive(at, &mut self.waiting);
-            if self.device.is_some() && self.device != self.input.open() {
-                self.device = None;
-                self.hearing.stop();
-            }
-            if let Some(until) = self.hearing.hear(at, &mut self.waiting) {
-                self.beats.sound(until);
-            }
-            self.input
-                .heard(self.device.is_some() && self.hearing.sounds(at));
+            self.hear(at);
+            self.waiting.append(&mut self.sounded);
             let mut full = false;
             self.waiting.retain(|beat| {
                 if !full && beat.time() <= at {
@@ -376,6 +374,21 @@ mod on {
                 full || beat.time() > at
             });
             self.beats.read_load(decoded);
+        }
+
+        /// Reads the sound that ends by `at`, in nanoseconds: its beats wait for their frame, and a
+        /// script hears it.
+        fn hear(&mut self, at: i64) {
+            if self.device.is_some() && self.device != self.input.open() {
+                self.device = None;
+                self.hearing.stop();
+                self.sounded.clear();
+            }
+            if let Some(until) = self.hearing.hear(at, &mut self.sounded) {
+                self.beats.sound(until);
+            }
+            self.input
+                .heard(self.device.and_then(|_| self.hearing.heard(at)));
         }
 
         /// Adds the samples of a sound that starts at the engine time `time`. `place` is the
@@ -661,6 +674,10 @@ mod on {
     /// The number of `output` as a client counts.
     fn number(output: OutputNumber) -> u8 {
         u8::try_from(output.slot() + 1).unwrap_or(u8::MAX)
+    }
+
+    fn nanos(time: Duration) -> i64 {
+        i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
     }
 
     fn milliseconds(time: Duration) -> f64 {

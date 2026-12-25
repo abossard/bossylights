@@ -24,6 +24,8 @@ pub mod health;
 mod model_beat_grid;
 #[path = "model/failure.rs"]
 mod model_failure;
+#[path = "model/fx_settings.rs"]
+mod model_fx_settings;
 #[path = "model/kinds.rs"]
 mod model_kinds;
 #[path = "model/light.rs"]
@@ -60,7 +62,8 @@ mod show;
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue, CueChannels,
     CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
-    ExecutePage, FxKind, FxMove, FxShape, FxSpeed, HeldLight, HeldPress, InputState, LONG_PRESS,
+    ExecutePage, FxAlong, FxBlend, FxEffect, FxKind, FxMirror, FxMove, FxOnBeat, FxScript,
+    FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress, InputState, LONG_PRESS,
     LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
     LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange, PageSize, Palette,
     Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed,
@@ -73,7 +76,8 @@ pub use channel::{
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
-pub use model_failure::{OpenFailure, Refusal};
+pub use model_failure::{FxFault, OpenFailure, Refusal};
+pub use model_fx_settings::FxSettings;
 pub use model_kinds::{Adapter, Color, OutputKind};
 #[cfg(feature = "test-support")]
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};

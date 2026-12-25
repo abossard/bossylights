@@ -162,6 +162,30 @@ export function expectNoDroppedFrames({ frames, rigs }: Recording, { fixture, ch
   return checked("frames", fixture, channel, from, to, failures);
 }
 
+/**
+ * The light of `fixture` peaks on each beat: `channel` of all its cells together has its highest value until the next beat at most `late` ms after the beat. `beats` are the engine times of the beats,
+ * and the last one only ends the time of the beat before it. A light with 1 value in the time of a beat has no peak there. A failure is at the time of the late peak, or of the beat with no peak.
+ */
+export function expectPeaksOnBeats({ frames, rigs }: Recording, { fixture, channel, beats, late }: { fixture: string; channel: string; beats: number[]; late: number }): Checked {
+  const [from, to] = [beats[0], beats[beats.length - 1]];
+  const places = placesOf(rigs, fixture, channel, from, to);
+  const failures = [...new Set(places.map(({ output }) => output))].flatMap((output) => {
+    const cells = places.filter((place) => place.output === output);
+    const light = (frame: Frame) => cells.reduce((sum, { at }) => sum + frame.channels[at], 0);
+    return beats.slice(1).flatMap((next, n) =>
+      inFrames(frames, fixture, cells[0], beats[n], next, (own) => {
+        const levels = own.map(light);
+        const highest = Math.max(...levels);
+        const peak = timeOf(own[levels.indexOf(highest)]);
+        const want = `a peak at most ${late} ms after the beat`;
+        if (highest === Math.min(...levels)) return [failureAt(fixture, cells[0], beats[n], "no peak", want)];
+        return peak - beats[n] > late ? [failureAt(fixture, cells[0], peak, `a peak ${(peak - beats[n]).toFixed(1)} ms after the beat`, want)] : [];
+      }),
+    );
+  });
+  return checked("peaks", fixture, channel, from, to, failures);
+}
+
 /** The failures of `check` in words: how many, and the first. */
 export function failureText({ check, fixture, channel, from, to, failures }: Checked): string {
   const [first] = failures;

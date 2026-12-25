@@ -607,6 +607,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
                 for (slot, at) in offers {
                     offer.play(*slot, *at, 0x5000, NO_FADE);
                     offer.shift(*slot, *at, (0, u16::MAX), 0.25);
+                    offer.add(*slot, *at, (0, u16::MAX), 0.25);
                 }
             },
         );
@@ -621,9 +622,10 @@ fn a_source_that_does_not_sound_offers_nothing() {
     }
 }
 
-/// A shift by the play in slot `shifts` over the word of the play in slot `below`.
+/// A shift or an add by the play in slot `shifts` over the word of the play in slot `below`.
 #[derive(Clone, Copy)]
 struct Shift {
+    with: fn(&mut Offers<'_>, usize, Field, (u16, u16), f64),
     at: Field,
     below: Option<(usize, u16)>,
     shifts: usize,
@@ -636,8 +638,9 @@ struct Shift {
 }
 
 /// FX-MOVE: a movement FX adds a part of the travel of its channel to the value below it.
+/// SCRIPT-FX: a script adds a part of a colour above black to the value of its own play.
 #[test]
-fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
+fn a_shift_and_an_add_move_the_value_below_them() {
     /// The value at rest of both channels.
     const REST: u8 = 10;
     // the plays, in the order of their starts: the second one is at High, the others at Normal
@@ -649,6 +652,7 @@ fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
     let [first, high, latest] = [0, 1, 2];
     // 30 of 540 degrees on a pair: 3 640.83 of 65 535
     let word = Shift {
+        with: |offer, slot, at, ends, by| offer.shift(slot, at, ends, by),
         at: Field::Word(Pair {
             coarse: AT,
             fine: BESIDE,
@@ -673,7 +677,15 @@ fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
         below: Some((slot, 0x8000)),
         ..word
     };
-    // (case, the shift, the bytes out, the play that has the channel)
+    // the byte 200 of a colour, over the black of its own play: a shift gives 201 of it
+    let paint = Shift {
+        with: |offer, slot, at, ends, by| offer.add(slot, at, ends, by),
+        below: Some((first, 0)),
+        travel: (0, 200 * 257),
+        by: 1.0,
+        ..byte
+    };
+    // (case, the shift or the add, the bytes out, the play that has the channel)
     let cases = [
         ("a word", word, [142, 57], first),
         // 128 + 0.1 x 65 535 / 256 = 153.6
@@ -750,6 +762,73 @@ fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
             [24, 67],
             first,
         ),
+        ("a colour on a byte", paint, [200, REST], first),
+        (
+            "a colour on a word",
+            Shift {
+                at: word.at,
+                ..paint
+            },
+            [200, 200],
+            first,
+        ),
+        // 201 / 2 = 100.5
+        (
+            "half of a colour",
+            Shift {
+                travel: (0, 201 * 257),
+                by: 0.5,
+                ..paint
+            },
+            [101, REST],
+            first,
+        ),
+        (
+            "a colour over the value of its own play",
+            Shift {
+                below: Some((first, 0x3200)),
+                ..paint
+            },
+            [250, REST],
+            first,
+        ),
+        (
+            "a colour to the end of its channel",
+            Shift {
+                below: Some((first, 0x8000)),
+                ..paint
+            },
+            [255, REST],
+            first,
+        ),
+        (
+            "a colour on a channel that runs the other way",
+            Shift {
+                below: Some((first, u16::MAX)),
+                travel: (u16::MAX, 55 * 257),
+                ..paint
+            },
+            [55, REST],
+            first,
+        ),
+        (
+            "a colour has no fader: its intensity has it",
+            Shift {
+                level: 128,
+                ..paint
+            },
+            [200, REST],
+            first,
+        ),
+        (
+            "a later start holds the channel of a colour",
+            Shift {
+                below: Some((latest, 0x3200)),
+                ..paint
+            },
+            [50, REST],
+            latest,
+        ),
     ];
     let flags = Flags::FADE.with(Flags::PAIR);
     let patch = [AT, BESIDE].map(|at| patched(at, REST, 0, flags, Follows::NONE));
@@ -777,7 +856,7 @@ fn a_shift_moves_the_value_below_it_inside_the_travel_of_its_channel() {
             if let Some((slot, word)) = shift.below {
                 offer.play(slot, shift.at, word, NO_FADE);
             }
-            offer.shift(shift.shifts, shift.at, shift.travel, shift.by);
+            (shift.with)(offer, shift.shifts, shift.at, shift.travel, shift.by);
         });
         assert_eq!(
             (&all.values()[0].0[6..8], all.source(channel(AT))),

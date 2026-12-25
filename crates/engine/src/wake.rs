@@ -80,8 +80,8 @@ impl Clock {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The tick put a frame into the queue of an output's thread. Counted only on a
-    /// stepped clock: a relaxed add, nothing else.
+    /// The tick put a frame into the queue of an output's thread, or an ask into the queue of
+    /// the thread of an FX. Counted only on a stepped clock: a relaxed add, nothing else.
     pub(crate) fn handed(&self) {
         #[cfg(any(feature = "test-support", debug_assertions))]
         if let Some(steps) = &self.test.stepped {
@@ -89,8 +89,8 @@ impl Clock {
         }
     }
 
-    /// An output's thread is done with a frame from its queue: written, or passed over.
-    /// Counted only on a stepped clock.
+    /// A thread is done with a frame or an ask from its queue: written or drawn, or passed
+    /// over. Counted only on a stepped clock.
     pub(crate) fn done(&self) {
         #[cfg(any(feature = "test-support", debug_assertions))]
         if let Some(steps) = &self.test.stepped {
@@ -134,6 +134,27 @@ impl Clock {
         thread::sleep(sleep);
         while spin.is_some_and(|until| self.start.elapsed() < until) {
             hint::spin_loop();
+        }
+    }
+
+    /// The thread of an FX sleeps until `wakes`, shortly before the frame at `shows` that shows its
+    /// picture, or until `over`. On a stepped clock the time stands still while the tick waits, so
+    /// the test gives the thread the time until `shows` ([`Wakes::written`]).
+    #[cfg_attr(
+        not(any(feature = "test-support", debug_assertions)),
+        expect(unused_variables, reason = "only a stepped clock waits for the test")
+    )]
+    pub(crate) fn rest(&self, (wakes, shows): (Duration, Duration), over: impl Fn() -> bool) {
+        #[cfg(any(feature = "test-support", debug_assertions))]
+        if let Some(steps) = &self.test.stepped {
+            return steps.rest(shows, over);
+        }
+        while !over() {
+            let left = wakes.saturating_sub(self.start.elapsed());
+            if left.is_zero() {
+                return;
+            }
+            thread::park_timeout(left);
         }
     }
 
@@ -293,8 +314,10 @@ mod stepped {
         jump: AtomicU64,
         /// The time the waiting tick asked for, nanoseconds since it started.
         asked: AtomicU64,
-        /// Frames the tick put into the queues of the output threads, and frames these
-        /// threads are done with.
+        /// The threads of the FX have the time until then, nanoseconds since the engine started.
+        given: AtomicU64,
+        /// Frames and asks that the tick put into the queues of the output threads and of the
+        /// threads of the FX, and those that these threads are done with.
         handed: AtomicU64,
         done: AtomicU64,
         /// The tick thread ended: no wake comes again.
@@ -336,11 +359,11 @@ mod stepped {
 
         /// The tick's wait until its next wake at `until`.
         pub(super) fn wait(&self, until: Duration, stop: &EngineLife) {
+            self.asked
+                .store(u64::try_from(until.as_nanos()).unwrap_or(u64::MAX), SeqCst);
             let wait = self.waits.fetch_add(1, SeqCst) + 1;
             let entered = Instant::now();
             let rest = until.saturating_sub(self.now());
-            self.asked
-                .store(u64::try_from(until.as_nanos()).unwrap_or(u64::MAX), SeqCst);
             while !stop.get().over() {
                 self.check_failure();
                 match self.mode() {
@@ -366,6 +389,17 @@ mod stepped {
             };
             self.now.fetch_max(until, SeqCst);
             self.woke.store(wait, SeqCst);
+        }
+
+        /// The rest of the thread of an FX until the frame at `shows`. A running clock has none.
+        pub(super) fn rest(&self, shows: Duration, over: impl Fn() -> bool) {
+            let given = || {
+                self.now()
+                    .max(Duration::from_nanos(self.given.load(SeqCst)))
+            };
+            while self.mode() == Mode::Hold && given() < shows && !over() {
+                thread::sleep(LOOK);
+            }
         }
 
         /// The tick at the cutoff of its wake: held there if the test asked.
@@ -421,6 +455,7 @@ mod stepped {
             released: AtomicU64::new(0),
             jump: AtomicU64::new(0),
             asked: AtomicU64::new(0),
+            given: AtomicU64::new(0),
             handed: AtomicU64::new(0),
             done: AtomicU64::new(0),
             ended: AtomicBool::new(false),
@@ -514,8 +549,12 @@ mod stepped {
         }
 
         /// Waits until each output's thread is done with each frame the tick handed it
-        /// so far: the device took it, or the thread passed over it.
+        /// so far: the device took it, or the thread passed over it. The thread of each FX gets
+        /// the time until the next wake for the picture that the tick asked it for, and has then
+        /// drawn it, so the next wake shows it.
         pub fn written(&self) -> io::Result<()> {
+            let next = self.steps.asked.load(SeqCst);
+            self.steps.given.fetch_max(next, SeqCst);
             // The tick waits: no hand-over comes until the next wake.
             let handed = self.steps.handed.load(Relaxed);
             self.until(|steps| steps.done.load(Acquire) >= handed)

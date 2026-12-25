@@ -126,6 +126,7 @@ mod engine_src {
     pub mod blackout;
     pub mod cutover;
     pub mod front;
+    pub mod fx_lane;
     pub mod grabs;
     pub mod lane;
     pub mod life;
@@ -149,13 +150,14 @@ use engine_core::{
     changes, due, stops, unkept, update, wait,
 };
 use engine_src::{
-    before, blackout, cutover, front, grabs, lane, life, output_wait, publication, records,
-    recovery, shared, snapshot, tick, wake,
+    before, blackout, cutover, front, fx_lane, grabs, lane, life, output_wait, publication,
+    records, recovery, shared, snapshot, tick, wake,
 };
 use fixture_library::Fixture;
 use front::{
     Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Replacement, Sender, Unsent,
 };
+use fx_lane::FxPicture;
 use lane::Route;
 use life::{EngineLife, LifeEvent, TickFailed};
 use looks::Looks;

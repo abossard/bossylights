@@ -1,16 +1,26 @@
 //! FX-MOVE: a movement FX of a cue, from the commands to the bytes of the frame. The pan and the
 //! tilt of each head follow the path of `fx_move` around the position of the cue.
+//!
+//! SCRIPT-FX: a script in place of the movement. The script of these tests is Rust, and tells what
+//! the engine gives it.
 
 #![deny(warnings)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "a script of a test waits for the test, on the thread of its FX"
+)]
+#![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, Color, Command, CueFx, FxKind, FxMove, FxShape, FxSpeed, Member,
-    MemberList, Members, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, Position, Real,
-    Refusal, StackTiming, Target, Text, Universes, Value,
+    Bpm, ChannelNumbers, Color, Command, CueFx, FxFault, FxItem, FxKind, FxMove, FxShape, FxSpeed,
+    Member, MemberList, Members, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, Position,
+    Real, Refusal, StackTiming, Target, Text, Universes, Value,
 };
 use fx_move::{Move, Shape};
-use looks::PhaseMap;
+use looks::{FxDrawing, PhaseMap};
+use serde_json::json;
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 /// Ayrton Mistral: a pan of 540 and a tilt of 270 degrees, on 2 channels each in its mode
@@ -180,16 +190,8 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
     wakes.run();
 }
 
-/// The song has 2 beats of Intro, then 8 beats of Drop, which has Cue stack 1. Its beat counts,
-/// not the tempo of the desk, so a jump gives the same frame as the run to this place. Outside the
-/// Drop the heads are at rest, also after the Drop gets another start.
-#[test]
-fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_correction_of_its_phase()
- {
-    let (mut engine, mut sender, wakes) = movers();
-    let (name, path) = (FxShape::Eight, Shape::Eight);
-    sender.send(put(name)).unwrap();
-    sender.send(Command::ReleaseAll).unwrap();
+/// Plays a song that has 2 beats of Intro, then 8 beats of Drop, which has Cue stack 1.
+fn play_drop(sender: &mut Sender) {
     let cell = PhaseCell::Show {
         label: PhaseLabel::Drop,
         hit: false,
@@ -210,6 +212,18 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
     };
     sender.open_song([7; 32], Some(phases)).unwrap();
     sender.play_song().unwrap();
+}
+
+/// The beat of the song counts, not the tempo of the desk, so a jump gives the same frame as the run to this place. Outside the
+/// Drop the heads are at rest, also after the Drop gets another start.
+#[test]
+fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_correction_of_its_phase()
+ {
+    let (mut engine, mut sender, wakes) = movers();
+    let (name, path) = (FxShape::Eight, Shape::Eight);
+    sender.send(put(name)).unwrap();
+    sender.send(Command::ReleaseAll).unwrap();
+    play_drop(&mut sender);
     let begun = wakes.wake().unwrap();
     let places = [1_100, 1_700, 2_900, 4_600].map(Duration::from_millis);
     let runs = places.map(|place| {
@@ -295,5 +309,151 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
     // 1 FX runs, and Cue 2 of Cue stack 1 has 8
     let full = Err(Unsent::Refused(Refusal::NoFreeFx));
     assert_eq!(sender.send(row_of(1)), full);
+    wakes.run();
+}
+
+/// Puts a script as the FX 1 of Cue 1.
+fn put_script() -> Command {
+    let script = json!({
+        "file": "test.js", "colours": [], "settings": {}, "turn": "None", "white": "Rgb",
+        "mirror": {"horizontal": false, "vertical": false, "blend": "Flip"}, "on_beat": null,
+    });
+    Command::PutFx {
+        look: 1,
+        cue: 1,
+        at: 1,
+        fx: CueFx {
+            group: text("all"),
+            kind: FxKind::Script(serde_json::from_value(script).unwrap()),
+            speed: FxSpeed::new(100).unwrap(),
+            size: Percent::new(100).unwrap(),
+        },
+    }
+}
+
+/// A script that shows in the first pixel its step, its beat and how many pictures it drew. When it
+/// has `gate`, it draws its first picture only after the test comes to the gate.
+struct Tells {
+    drawn: u8,
+    gate: Option<Arc<Barrier>>,
+}
+
+impl Draw for Tells {
+    fn draw(
+        &mut self,
+        _: &FxDrawing,
+        frame: FxFrame,
+        cells: &mut [[u8; 3]],
+    ) -> Result<(), FxFault> {
+        if let Some(gate) = self.gate.take() {
+            gate.wait();
+        }
+        self.drawn += 1;
+        cells[0] = [frame.count as u8 + 1, frame.beat as u8 + 1, self.drawn];
+        Ok(())
+    }
+}
+
+/// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
+fn put_tells(engine: &mut Engine, sender: &mut Sender, gate: Option<Arc<Barrier>>) {
+    let load: LoadDraw = Arc::new(move |_| {
+        let gate = gate.clone();
+        Ok(Box::new(Tells { drawn: 0, gate }))
+    });
+    engine.draw_with(&load).unwrap();
+    sender.send(put_script()).unwrap();
+}
+
+/// The step, the beat and the count of pictures that the script shows at the output in the last
+/// frame.
+fn told(engine: &mut Engine) -> [u8; 3] {
+    let frame = engine.latest();
+    [1, 2, 3].map(|address| frame.sent(1, address))
+}
+
+/// What the script shows in the frame after the one at `at`: it draws while the engine waits for this
+/// frame. On the way to `at` the engine wakes 10 times a second, because a longer time is a jump.
+fn told_at(engine: &mut Engine, wakes: &Wakes, at: Duration) -> [u8; 3] {
+    let mut next = Duration::ZERO;
+    while next < at {
+        next = at.min(wakes.now() + BEAT / 5);
+        engine.latest();
+        wakes.wake_at(next).unwrap();
+        wakes.written().unwrap();
+    }
+    engine.latest();
+    wakes.wake().unwrap();
+    told(engine)
+}
+
+/// After a jump in the song the script starts again: it draws its first picture. Its step and its
+/// beat are those of the song, so they are the same as in the run to this place. Until this picture
+/// comes the last one stays, so a loop of the deck gives no dark frame.
+#[test]
+fn a_script_starts_again_after_a_jump_in_the_song_at_the_step_of_the_song() {
+    let (mut engine, mut sender, wakes) = movers();
+    put_tells(&mut engine, &mut sender, None);
+    sender.send(Command::ReleaseAll).unwrap();
+    play_drop(&mut sender);
+    let begun = wakes.wake().unwrap();
+    // beats 0.2, 1.4, 3.8 and 7.2 of the Drop
+    let places = [1_100, 1_700, 2_900, 4_600].map(Duration::from_millis);
+    let mut before = 0;
+    let runs = places.map(|place| {
+        let [step, beat, drawn] = told_at(&mut engine, &wakes, begun + place);
+        assert!(drawn > before, "the script goes on at {place:?}");
+        before = drawn;
+        [step, beat]
+    });
+    assert_eq!(runs, [[1; 2], [2; 2], [4; 2], [8; 2]]);
+    let (mut now, mut last) = (begun + places[3], runs[3]);
+    for at in [2, 0, 3, 1] {
+        now += BEAT;
+        wakes.set_time(now);
+        sender.jump_song(places[at]).unwrap();
+        engine.latest();
+        wakes.wake_at(now).unwrap();
+        let [step, beat, _] = told(&mut engine);
+        assert_eq!(
+            [step, beat],
+            last,
+            "in the frame of the jump the last picture stays"
+        );
+        last = runs[at];
+        let [step, beat, drawn] = told_at(&mut engine, &wakes, now);
+        assert_eq!([step, beat], runs[at], "after a jump to {:?}", places[at]);
+        assert_eq!(drawn, 1, "the script starts again");
+    }
+    wakes.run();
+}
+
+/// The script needs more time for its first picture than the engine has for its frames. Each frame
+/// comes, and the FX is dark in it. Then the script goes on with the newest frame, and the FX tells
+/// how many it missed.
+#[test]
+fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
+    let (mut engine, mut sender, wakes) = movers();
+    let gate = Arc::new(Barrier::new(2));
+    put_tells(&mut engine, &mut sender, Some(Arc::clone(&gate)));
+    let frame = Duration::from_nanos(16_666_667);
+    let begun = wakes.wake().unwrap();
+    for count in 1..=5 {
+        engine.latest();
+        wakes.wake_at(begun + count * frame).unwrap();
+        assert_eq!(engine.latest().sent(1, 3), 0, "no picture in frame {count}");
+    }
+    gate.wait();
+    wakes.written().unwrap();
+    engine.latest();
+    wakes.wake_at(begun + 6 * frame).unwrap();
+    let last = engine.latest();
+    assert_eq!(last.sent(1, 3), 2, "the script drew the newest frame");
+    let item = FxItem {
+        look: Some(1),
+        cue: 0,
+        at: 0,
+    };
+    let (picture, _) = last.fx_picture(item).unwrap();
+    assert_eq!((picture.missed, picture.fault), (4, None));
     wakes.run();
 }

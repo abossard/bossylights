@@ -3,7 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text, Wheel, When,
+    FxSettings, Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text, Wheel,
+    When,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -186,13 +187,144 @@ pub struct FxMove {
     pub spread: Percent,
 }
 
+/// How far the picture of a script turns clockwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxTurn {
+    None,
+    Quarter,
+    Half,
+    ThreeQuarters,
+}
+
+/// How a mirror joins the 2 halves of a picture: one half shows on the other one, or each colour
+/// has the higher value, the mean or the sum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxBlend {
+    Flip,
+    Max,
+    Average,
+    Add,
+}
+
+/// The mirrors of the picture of a script: the left and the right half, the top and the bottom half.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxMirror {
+    pub horizontal: bool,
+    pub vertical: bool,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub blend: FxBlend,
+}
+
+/// What a beat does to a part of the picture of a script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxEffect {
+    Mirror,
+    Invert,
+    Blackout,
+    Whiteout,
+}
+
+/// Which of the 4 parts of the picture a beat changes: all parts once in each bar, the parts in
+/// turn, or one part at random.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxSelection {
+    Downbeat,
+    Walk,
+    Random,
+}
+
+/// Whether the 4 parts are along the rows or along the columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxAlong {
+    Rows,
+    Columns,
+}
+
+/// The change of the picture of a script on the beat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxOnBeat {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub effect: FxEffect,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub selection: FxSelection,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub along: FxAlong,
+}
+
+/// How a script uses the white of a light that has one: not at all, in place of the part that red,
+/// green and blue have together, or with this part on top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxWhite {
+    Rgb,
+    Rgbw,
+    RgbwBrighter,
+}
+
+impl FxWhite {
+    /// Red, green, blue and white of a light that shows the colour `rgb`.
+    pub fn of(self, [red, green, blue]: [u8; 3]) -> [u8; 4] {
+        let shared = red.min(green).min(blue);
+        match self {
+            Self::Rgb => [red, green, blue, 0],
+            Self::Rgbw => [red - shared, green - shared, blue - shared, shared],
+            Self::RgbwBrighter => [red, green, blue, shared],
+        }
+    }
+}
+
+/// A picture that a script of the script folders draws on the cells of the group (SCRIPT-FX).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxScript {
+    /// The name of its file.
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub file: Text,
+    #[cfg_attr(feature = "ts", ts(type = "Array<CueColour>"))]
+    colours: Items<CueColour, { FxScript::COLOURS }>,
+    #[cfg_attr(feature = "ts", ts(type = "Record<string, string>"))]
+    pub settings: FxSettings,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub turn: FxTurn,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub mirror: FxMirror,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub on_beat: Option<FxOnBeat>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub white: FxWhite,
+}
+
+impl FxScript {
+    /// The most colours that a script takes.
+    pub const COLOURS: usize = 5;
+
+    pub fn colours(&self) -> &[CueColour] {
+        self.colours.as_slice()
+    }
+}
+
 /// What an FX of a cue gives each light of its group (FX-ITEM).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a cue holds its FX in place, with no heap"
+)]
 pub enum FxKind {
     /// One fixed colour.
     Colour(CueColour),
     Move(#[cfg_attr(feature = "ts", ts(inline))] FxMove),
+    Script(#[cfg_attr(feature = "ts", ts(inline))] FxScript),
 }
 
 /// An FX as an item of a cue (M4): it gives each light of the group `group`, by its name, what
@@ -225,16 +357,34 @@ impl Default for CueFx {
 
 impl CueFx {
     /// The values that the FX gives each light of its group: its size as the intensity, and its
-    /// colour. `None` for a movement, which changes the values below it (M11).
+    /// colour. A script adds its picture to black. `None` for a movement, which changes the values
+    /// below it (M11).
     pub fn values(&self) -> Option<CueValues> {
-        let FxKind::Colour(colour) = self.kind else {
-            return None;
+        let colour = match self.kind {
+            FxKind::Colour(colour) => colour,
+            FxKind::Script(_) => CueColour::default(),
+            FxKind::Move(_) => return None,
         };
         Some(CueValues {
             intensity: Some(Real(u32::from(self.size.get()) * Real::UNIT)),
             colour: Some(colour),
             ..CueValues::default()
         })
+    }
+
+    fn too_many(&self) -> bool {
+        match self.kind {
+            FxKind::Script(script) => script.colours.too_many(),
+            FxKind::Colour(_) | FxKind::Move(_) => false,
+        }
+    }
+
+    /// Whether its values change with the beats: a movement or a script.
+    pub fn moves(&self) -> bool {
+        match self.kind {
+            FxKind::Colour(_) => false,
+            FxKind::Move(_) | FxKind::Script(_) => true,
+        }
     }
 }
 
@@ -568,7 +718,7 @@ pub struct Cue {
     #[cfg_attr(
         feature = "ts",
         ts(
-            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } }, speed: number, size: number }>",
+            type = "Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: \"Circle\" | \"Eight\" | \"Line\" | \"Line2\" | \"Diamond\" | \"Square\" | \"SquareChoppy\" | \"SquareTrue\" | \"Leaf\", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: \"None\" | \"Quarter\" | \"Half\" | \"ThreeQuarters\", mirror: { horizontal: boolean, vertical: boolean, blend: \"Flip\" | \"Max\" | \"Average\" | \"Add\" }, on_beat: { effect: \"Mirror\" | \"Invert\" | \"Blackout\" | \"Whiteout\", selection: \"Downbeat\" | \"Walk\" | \"Random\", along: \"Rows\" | \"Columns\" } | null, white: \"Rgb\" | \"Rgbw\" | \"RgbwBrighter\" } }, speed: number, size: number }>",
             optional = nullable
         )
     )]
@@ -723,6 +873,7 @@ impl Cue {
             || self.groups.too_many()
             || self.channels.too_many()
             || self.fx.too_many()
+            || self.fx().iter().any(CueFx::too_many)
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
@@ -1089,11 +1240,11 @@ pub enum Definition {
 
 impl Definition {
     /// Whether its values follow the beats, whatever the Time unit of its cue stack is: a Wave,
-    /// and a cue with a movement FX.
+    /// and a cue with an FX that moves.
     pub fn follows_beats(&self) -> bool {
         match self {
             Self::Pattern(_) => true,
-            Self::Cue(cue) => (cue.fx().iter()).any(|fx| matches!(fx.kind, FxKind::Move(_))),
+            Self::Cue(cue) => cue.fx().iter().any(CueFx::moves),
         }
     }
 }

@@ -34,7 +34,9 @@ midi = { path = "../midi" } # the presses and the LEDs of the MIDI controller
 outputs = { path = "../outputs" } # the adapters and the DDP devices that output setup lists
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
-fx-script = { path = "../fx-script" } # loads each FX script that `FxScripts` lists
+fx-2d = { path = "../fx-2d" } # places what an FX script draws on the cells of a group
+fx-script = { path = "../fx-script" } # loads each FX script that `FxScripts` lists, and draws its pictures
+matrix-preview = { path = "../matrix-preview" } # what an FX script draws on
 projection = { path = "../projection" } # what the records of the engine say, for the view Engine
 rig = { path = "../rig" }
 rt-thread = { path = "../rt-thread" } # the thread that gives each press its arrival at the engine

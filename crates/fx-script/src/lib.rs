@@ -283,6 +283,11 @@ impl Script {
         &self.name
     }
 
+    /// How many colours the script takes ([`Frame::colours`]).
+    pub fn colours(&self) -> u8 {
+        u8::try_from(self.accepted.max(0)).unwrap_or(u8::MAX)
+    }
+
     /// The script reads the `audio` argument.
     pub fn uses_audio(&self) -> bool {
         self.uses_audio

@@ -24,6 +24,8 @@ export interface TextProps extends Shared {
   /** The range of a number: a number outside it takes the nearest end, and a number with a fraction takes the nearest whole number. */
   least?: number;
   most?: number;
+  /** A number keeps its fraction. */
+  decimals?: boolean;
   /** Why a text does not fit: a calculation, undefined when it fits. A refused text is never sent and the old value stays. */
   refuse?: (text: string) => string | undefined;
   /**
@@ -108,7 +110,7 @@ function Text(props: TextProps) {
   const fitted = (text: string) => {
     const number = Number(text);
     if (props.kind !== "number" || text.trim() === "" || !Number.isFinite(number)) return text;
-    return String(Math.min(props.most ?? Infinity, Math.max(props.least ?? -Infinity, Math.round(number))));
+    return String(Math.min(props.most ?? Infinity, Math.max(props.least ?? -Infinity, props.decimals ? number : Math.round(number))));
   };
   const judged = (input: HTMLInputElement) => judge(fitted(input.value), props.value, props.refuse, props.clears);
   const key = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
@@ -146,6 +148,7 @@ function Text(props: TextProps) {
         placeholder={props.placeholder ?? ""}
         min={props.least}
         max={props.most}
+        step={props.decimals ? "any" : undefined}
         readOnly={off()}
         // The line under the field is in the same label: it describes the field, and the name of the field stays.
         aria-label={props.label}

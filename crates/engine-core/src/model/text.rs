@@ -29,6 +29,12 @@ impl Text {
         })
     }
 
+    /// The start of `text` that has room, cut at a character.
+    pub fn cut(text: &str) -> Self {
+        let (start, _) = text.split_at(text.floor_char_boundary(Self::MOST));
+        Self::new(start).unwrap_or_default() // the start has room
+    }
+
     pub fn as_str(&self) -> &str {
         let bytes = self.bytes.get(..usize::from(self.len)).unwrap_or_default();
         core::str::from_utf8(bytes).unwrap_or_default() // made from a `&str`: always UTF-8

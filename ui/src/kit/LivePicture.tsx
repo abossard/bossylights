@@ -7,13 +7,15 @@ export interface LivePictureProps {
   columns?: number | undefined;
   /** Where the picture stands alone: the name of its fixture, for a screen reader and a pointer. */
   fixture?: string;
+  /** Its name for a screen reader, when it is no fixture. */
+  label?: string;
   /** Its fixture is selected: a paper edge. */
   selected?: boolean;
 }
 
 /** The light of a fixture as it is now: a pixel panel as lines of pixels, each other fixture as a disc. Never pressed. */
 export function LivePicture(props: LivePictureProps) {
-  const says = () => ({ "data-fixture": props.fixture, "data-selected": props.selected === true, role: props.fixture === undefined ? undefined : ("img" as const), title: props.fixture, "aria-label": props.fixture && `${props.fixture}${props.selected === true ? ", selected" : ""}` });
+  const says = () => ({ "data-fixture": props.fixture, "data-selected": props.selected === true, role: (props.fixture ?? props.label) === undefined ? undefined : ("img" as const), title: props.fixture, "aria-label": props.fixture ? `${props.fixture}${props.selected === true ? ", selected" : ""}` : props.label });
   const disc = () => <i class="k-live" data-kind="disc" {...says()} style={{ background: `rgb(${props.pixels.slice(0, 3).join(" ")})` }} />;
   const lines = () => {
     const rows = () => props.pixels.length / 4 / (props.columns ?? 1);

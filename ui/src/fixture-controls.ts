@@ -1,5 +1,5 @@
 // The questions of the desk about a fixture type, and what its Controls reply says: the colour, the travel, the zoom, the gobo wheels, the channels and their bytes at the output.
-import { createEffect, createMemo, createResource, on, type Accessor } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, on, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Band, Cell, ChannelNumbers, ChannelRule, ChoiceItem, ControlValue, Degrees, Levels, Patched, Reply } from "./engine-api";
 import { CHANNELS, flat } from "./picture";
@@ -12,6 +12,37 @@ export function createReply<T extends object>(engine: Engine, about: Accessor<T 
   const changed = createMemo(about, undefined, { equals: (was, now) => keys.every((key) => was?.[key] === now?.[key]) });
   const [reply, { refetch }] = createResource(changed, ask);
   createEffect(on(engine.ready, (ready) => void (ready && !reply.loading && reply() === undefined && refetch()), { defer: true }));
+  return reply;
+}
+
+/**
+ * The reply of the engine to the question `ask` about `about`, which follows the output: it asks at each new picture and for each new `about`, one question at a time.
+ * When the answer comes after a new picture or a new `about`, it asks again at once, so it drops no change.
+ */
+export function createLiveReply<T extends object>(engine: Engine, about: Accessor<T | undefined>, ask: (about: T) => Promise<Reply | undefined>): Accessor<Reply | undefined> {
+  const [reply, setReply] = createSignal<Reply>();
+  const [again, askAgain] = createSignal(undefined, { equals: false });
+  let asking = false;
+  let missed = false;
+  createEffect(() => {
+    engine.picture();
+    again();
+    const now = about();
+    if (now === undefined) return;
+    if (asking) {
+      missed = true;
+      return;
+    }
+    asking = true;
+    void ask(now).then((next) => {
+      asking = false;
+      setReply(() => next);
+      if (missed) {
+        missed = false;
+        askAgain(undefined);
+      }
+    });
+  });
   return reply;
 }
 

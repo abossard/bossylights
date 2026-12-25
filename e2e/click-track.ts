@@ -166,3 +166,16 @@ export async function giveSamples(engine: string, bytes: Uint8Array<ArrayBuffer>
   const answer = await reply.text();
   expect(reply.status, `the debug route takes the samples of a sound at the engine time ${time}: ${answer}`).toBe(200);
 }
+
+/** The samples of a block of the analysis, and its time in ms. The analysis gives its values after each block. */
+const BLOCK = 500;
+export const BLOCK_MS = (BLOCK * 1000) / RATE;
+
+/** The loudness of each block of the sound `bytes`, from 0 to 1: the root mean square of its samples, as the analysis calculates it. */
+export function loudnessOf(bytes: Uint8Array<ArrayBuffer>): number[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length: bytes.length / 4 / BLOCK }, (_, block) => {
+    const squares = Array.from({ length: BLOCK }, (_, at) => view.getFloat32(4 * (block * BLOCK + at), true) ** 2);
+    return Math.fround(Math.sqrt(squares.reduce((sum, square) => sum + square, 0) / BLOCK));
+  });
+}

@@ -9,8 +9,8 @@
 //! A device with no sound gives samples of 0. So a device that gives no samples is lost, also
 //! when the system tells no failure.
 
-use crate::{Capture, Sink};
-use audio::RATE;
+use crate::{Capture, Place, Sink};
+use audio::{RATE, Values};
 use engine_core::{InputState, Text};
 use measure::{Summary, Times};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -26,6 +26,8 @@ const LIST: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(500);
 /// An open device that gave no samples for 2 s is lost, in nanoseconds of the engine time.
 const STOPPED: i64 = 2_000_000_000;
+/// The levels of a block count for 250 ms after its end, in nanoseconds of the engine time.
+const STALE: i64 = 250_000_000;
 /// The ring of the stamps has room for 1 s when the device gives this many samples at a time,
 /// or more.
 const LEAST_PUSH: usize = 16;
@@ -59,6 +61,31 @@ pub struct InputView {
     pub state: InputState,
 }
 
+/// What the input hears at an engine time.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a script reads the values in the same frame, so a box only allocates"
+)]
+#[derive(Clone, Copy, Debug)]
+pub enum Hears {
+    /// The values of the newest block that ended by then.
+    Values(Values),
+    /// The device is open, but no block ended in the last 250 ms.
+    Stale,
+    /// No device is open, or it gave no block yet.
+    Lost,
+}
+
+/// What the open device gave since it opened: its first block ended.
+pub struct Heard {
+    /// The last blocks. Those that ended before `from` are of a device before this one.
+    pub(crate) place: Place,
+    /// The engine time at which its first block ended, in nanoseconds.
+    pub(crate) from: i64,
+    /// It has sound now.
+    pub(crate) sound: bool,
+}
+
 /// The audio input: the devices, the choice of the operator, and the device that is open. Each
 /// clone is the same input.
 #[derive(Clone, Default)]
@@ -71,8 +98,8 @@ struct Held {
     chosen: Option<Text>,
     /// The thread that opens the devices. `None` without [`listen`].
     listener: Option<Listener>,
-    /// The open device has sound.
-    sound: bool,
+    /// `None` with no open device, and before its first block.
+    heard: Option<Heard>,
 }
 
 struct Listener {
@@ -116,10 +143,14 @@ impl Held {
             && (self.devices.is_none() || self.listed().is_some())
     }
 
+    fn sounds(&self) -> bool {
+        self.heard.as_ref().is_some_and(|heard| heard.sound)
+    }
+
     fn state(&self) -> InputState {
         match (self.chosen, self.open()) {
             (None, _) => InputState::Off,
-            (Some(_), Some(_)) if self.sound => InputState::Sound,
+            (Some(_), Some(_)) if self.sounds() => InputState::Sound,
             (Some(_), Some(_)) => InputState::Silent,
             (Some(chosen), None) if self.opens(chosen) => InputState::Silent,
             (Some(_), None) => InputState::Lost,
@@ -145,7 +176,9 @@ impl Input {
             return;
         }
         held.devices = Some(names.into());
-        held.sound &= held.open().is_some();
+        if held.open().is_none() {
+            held.heard = None;
+        }
         held.wake();
     }
 
@@ -156,7 +189,7 @@ impl Input {
             return;
         }
         held.chosen = chosen;
-        held.sound = false;
+        held.heard = None;
         if let Some(listener) = &mut held.listener
             && let Device::Lost(_) = listener.device
         {
@@ -165,10 +198,24 @@ impl Input {
         held.wake();
     }
 
-    /// Tells the input whether the open device has sound.
-    pub fn heard(&self, sound: bool) {
+    /// Tells the input what the open device gave. `None` before its first block.
+    pub fn heard(&self, heard: Option<Heard>) {
         let mut held = self.held();
-        held.sound = sound && held.open().is_some();
+        held.heard = heard.filter(|_| held.open().is_some());
+    }
+
+    /// What a script hears in its frame at the engine time `time`, in nanoseconds. A frame before
+    /// the first block of a device is lost, so between 2 devices each script has a lost frame.
+    pub fn hears(&self, time: i64) -> Hears {
+        let device = (self.held().heard.as_ref()).map(|heard| (heard.place.clone(), heard.from));
+        let Some((place, _)) = device.filter(|(_, from)| *from <= time) else {
+            return Hears::Lost;
+        };
+        match place.read_at(time) {
+            Some((end, values)) if time - end <= STALE => Hears::Values(values),
+            // a frame that comes too late has no block either: the place holds the last ones only
+            Some(_) | None => Hears::Stale,
+        }
     }
 
     /// The chosen device, when it is open.
@@ -194,7 +241,7 @@ impl Input {
     /// Sets the device of the thread of [`listen`].
     fn has(&self, device: Device) {
         let mut held = self.held();
-        held.sound = false;
+        held.heard = None;
         if let Some(listener) = &mut held.listener {
             listener.device = device;
         }
@@ -348,7 +395,7 @@ fn hear<D: Devices>(input: &Input, devices: &D, mut sink: impl Sink) {
             if now.saturating_sub(open.heard) > STOPPED {
                 open.failed.tell();
             }
-            input.heard(capture.sounds(now));
+            input.heard(capture.heard(now));
         }
         thread::park_timeout(RETRY);
     }

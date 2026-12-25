@@ -154,6 +154,12 @@ const ask = (to: string | Connection, message: Request): Promise<Reply> => (type
 /** Sends one command and answers the engine's reply to it. At an address, the command has a connection of its own, because its close lets go of a Blackout and of each button that the command holds. */
 export const send = (to: string | Connection, command: Command): Promise<Reply> => (typeof to === "string" ? request(to, { Send: { command } }) : to.request({ Send: { command } }));
 
+/** `POST /test/late`, a debug route of virtual time: from now on the engine at `address` wakes `ms` later than it asked for. 0 ends it. */
+export async function lateBy(address: string, ms: number) {
+  const answer = await fetch(`http://${address}/test/late`, { method: "POST", body: String(ms) });
+  if (!answer.ok) throw new Error(`POST /test/late ${ms}: ${await answer.text()}`);
+}
+
 /** What the engine answers a `Query`: its picture. */
 export async function query(to: string | Connection): Promise<Picture> {
   const reply = await ask(to, "Query");

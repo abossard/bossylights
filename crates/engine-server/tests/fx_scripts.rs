@@ -59,14 +59,19 @@ async fn engine(folders: &[(&str, &PathBuf)]) -> (Running, Socket) {
     (running, socket)
 }
 
-/// The file and the name of each script, and the path and the reason of each failure.
-async fn scripts(socket: &mut Socket) -> (Vec<(String, String)>, Vec<(PathBuf, Value)>) {
+/// The reply to the request `FxScripts`.
+async fn reply(socket: &mut Socket) -> Value {
     socket
         .send(Message::text(json!("FxScripts").to_string()))
         .await
         .unwrap();
     let message = socket.next().await.unwrap().unwrap();
-    let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
+/// The file and the name of each script, and the path and the reason of each failure.
+async fn scripts(socket: &mut Socket) -> (Vec<(String, String)>, Vec<(PathBuf, Value)>) {
+    let reply = reply(socket).await;
     let list = |key: &str| {
         reply["FxScripts"][key]
             .as_array()
@@ -172,6 +177,22 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
         assert_eq!(found, kind, "{file}: {why}");
         assert!(detail.starts_with(start), "{file}: {why}");
     }
+
+    // What the controls of an FX need: how many colours the script takes, and its settings.
+    let all = reply(&mut socket).await;
+    let controls = |file: &str| {
+        let all = all["FxScripts"]["scripts"].as_array().unwrap();
+        let one = all.iter().find(|one| one["file"] == file).unwrap();
+        let settings = one["properties"].as_array();
+        let settings = settings.unwrap_or_else(|| panic!("no properties in {one}"));
+        let named = settings
+            .iter()
+            .map(|each| [each["name"].clone(), each["display"].clone()]);
+        (one["colours"].clone(), named.take(2).collect::<Vec<_>>())
+    };
+    assert_eq!(controls("operator.js"), (json!(1), vec![]));
+    let rainbow = ["Speed", "Frequency"].map(|name| [json!(format!("preset{name}")), json!(name)]);
+    assert_eq!(controls("huerainbow.js"), (json!(0), rainbow.to_vec()));
 
     write("later.js", &script("Later wave"));
     let (second, _) = scripts(&mut socket).await;

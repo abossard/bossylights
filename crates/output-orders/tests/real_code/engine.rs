@@ -69,6 +69,7 @@ impl Engine {
             reads: decoded,
             follows: led,
             retired: outgoing,
+            lanes: super::fx_lane::lanes(&clock).0, // no thread draws: no FX runs here
             hand,
             clock: clock.clone(),
             trace: Trace::none(),

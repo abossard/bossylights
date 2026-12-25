@@ -130,6 +130,31 @@ impl LightFields {
             .chain(self.feeds.iter().map(move |(_, feed)| feed.word(&value)))
     }
 
+    /// [`Self::words`] on a light on which a script paints: a colour wheel shows white, so the light
+    /// has the colours of the picture.
+    pub(crate) fn words_below_paint(&self, value: &Light) -> Vec<Option<u16>> {
+        let white = Light {
+            colour: Some(Rgb::WHITE),
+            ..*value
+        };
+        let wheels = (self.dimmerless.iter().map(|_| false))
+            .chain((self.feeds.iter()).map(|(_, feed)| matches!(feed, Feed::Picks(_))));
+        (self.words(value).zip(self.words(&white)).zip(wheels))
+            .map(|((word, white), wheel)| if wheel { white } else { word })
+            .collect()
+    }
+
+    /// Whether it mixes its colour from red, green and blue.
+    pub(crate) fn mixes_colour(&self) -> bool {
+        let has = |of: Part| self.takes().any(|(_, take)| take.of == of);
+        has(Part::Red) && has(Part::Green) && has(Part::Blue)
+    }
+
+    /// Whether it has a white of its own for the part that red, green and blue have together.
+    pub(crate) fn has_white(&self) -> bool {
+        self.takes().any(|(_, take)| take.of == Part::Shared)
+    }
+
     /// What a grab of `value` offers for `property` alone, on each of its targets
     /// ([`Self::targets`]): `None` on a field of another property. On a light that no dimmer
     /// carries, a grab of the intensity offers it as it is on the pair of the Mixer, as a
@@ -198,13 +223,13 @@ impl LightFields {
     }
 
     /// Each field that takes a part of a value: its place in the targets ([`Self::targets`]), the
-    /// part, and the words at the 2 ends of its travel, the one of 0 first.
-    pub(crate) fn travels(&self) -> impl Iterator<Item = (usize, Part, (u16, u16))> + '_ {
+    /// field, and how it takes the part.
+    pub(crate) fn travels(&self) -> impl Iterator<Item = (usize, Field, Take)> + '_ {
         let first = usize::from(self.dimmerless.is_some());
         (first..)
             .zip(&self.feeds)
-            .filter_map(|(place, (_, feed))| match feed {
-                Feed::Takes(take) => Some((place, take.of, (take.laid(0), take.laid(u16::MAX)))),
+            .filter_map(|(place, (at, feed))| match feed {
+                Feed::Takes(take) => Some((place, *at, *take)),
                 Feed::Picks(_) => None,
             })
     }

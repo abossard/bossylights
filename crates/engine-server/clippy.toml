@@ -1,0 +1,2 @@
+# A fault of an FX script has its text in place, 132 bytes, because the tick hands it on and allocates nothing.
+large-error-threshold = 136

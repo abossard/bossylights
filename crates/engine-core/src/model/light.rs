@@ -217,6 +217,11 @@ impl Rgb {
         green: 0,
         blue: 0,
     };
+    pub const WHITE: Self = Self {
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
+    };
 
     /// The part red, green and blue all have: the smallest.
     pub const fn shared(self) -> u16 {

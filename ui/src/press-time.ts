@@ -4,23 +4,32 @@
 const INPUTS = ["pointerdown", "pointermove", "pointerup", "click", "dblclick", "wheel", "keydown", "keyup", "input", "change", "drop"] as const;
 
 /**
- * Listens from now on. The function that it gives says how long ago the browser got the input that the page works on now, in whole µs.
+ * Listens from now on. `since` says how long ago the browser got the input that the page works on now, in whole µs.
  * It says `undefined` when the page works on no input of the operator, for example on a message of the engine.
+ * `keep` is for work that waits for an answer of the engine: the page works on the input of now again when it calls the function that `keep` gives.
  */
-export function watchPresses(): () => number | undefined {
+export function watchPresses(): { since: () => number | undefined; keep: () => () => void } {
   let pressed: number | undefined;
+  const worksOn = (time: number) => {
+    // After each listener and each promise of this input. One timer is enough: it does not run in the middle of an input.
+    if (pressed === undefined) setTimeout(() => (pressed = undefined));
+    pressed = time;
+  };
   for (const name of INPUTS) {
     addEventListener(
       name,
       (event) => {
         // A press that the page itself makes belongs to the input before it.
-        if (!event.isTrusted) return;
-        // After each listener and each promise of this input. One timer is enough: it does not run in the middle of an input.
-        if (pressed === undefined) setTimeout(() => (pressed = undefined));
-        pressed = event.timeStamp;
+        if (event.isTrusted) worksOn(event.timeStamp);
       },
       { capture: true, passive: true },
     );
   }
-  return () => (pressed === undefined ? undefined : Math.max(0, Math.round((performance.now() - pressed) * 1000)));
+  return {
+    since: () => (pressed === undefined ? undefined : Math.max(0, Math.round((performance.now() - pressed) * 1000))),
+    keep: () => {
+      const kept = pressed;
+      return () => { if (kept !== undefined) worksOn(kept); };
+    },
+  };
 }

@@ -1,13 +1,13 @@
 import type { FullConfig, TestCase, TestResult } from "@playwright/test/reporter";
 import { readFileSync } from "node:fs";
-import { expectFade, expectNoDroppedFrames, expectValue, seconds, type Checked, type Failure, type Recording, type Rig } from "./checks";
+import { expectFade, expectNoDroppedFrames, expectPeaksOnBeats, expectValue, seconds, type Checked, type Failure, type Recording, type Rig } from "./checks";
 import { expect, test } from "./engine";
 import type { Frame } from "./frames";
 import TestReport from "./report";
 import { connect, framePeriod, send } from "./api";
 import { plugWidget } from "./widget";
 
-// CHECK-RULES (DESIGN 3.3): the checks over time find 4 faults in frame lists of the garage rig (Q58). Each failure has its time, fixture, channel,
+// CHECK-RULES (DESIGN 3.3): the checks over time find 5 faults in frame lists of the garage rig (Q58). Each failure has its time, fixture, channel,
 // DMX address, output, and the values "got" and "want". The same frame list with no fault gives no failure. A list with no frame fails with "no frame".
 // Output 1 sends universes 1 to 5 to a DDP device at 60 frames a second. Output 2 sends universe 3 to a DMX USB Pro at 44 frames a second.
 const DDP = { output: 1, device: "ddp 127.0.0.1:50123", first: 1, count: 5, rate: 60 };
@@ -41,6 +41,12 @@ function framesOf(output: Output, until: number, values: (t: number) => Record<s
 
 /** The Spot: Dimmer of the Mover fades from 0 at 5 ms to 255 at 105 ms. */
 const fade = (t: number): number => Math.round(255 * Math.min(1, Math.max(0, (t - 5) / 100)));
+
+/** The beats of the light that `flash` makes, at 120 beats a minute, and the end of the last one. */
+const BEATS = [0, 500, 1000, 1500, 2000];
+
+/** The Spot: Dimmer of the Mover goes to 255 on each beat, and to 0 in the 200 ms after it. The third beat comes `late` ms late. */
+const flash = (t: number, late: number): number => Math.max(...BEATS.map((beat, n) => t - beat - (n === 2 ? late : 0)).map((since) => (since < 0 ? 0 : Math.round(255 * Math.max(0, 1 - since / 200)))));
 
 const mover = (address: string, output: number, t: number, got: number | string, want: number | string): Failure => ({ t, fixture: "Mover", channel: "Spot: Dimmer", address, output, got, want });
 
@@ -86,6 +92,14 @@ const FAULTS: Fault[] = [
       [7, 157, "241 to 255"],
       [8, 200, "254 to 255"],
     ].map(([k, got, want]) => mover("1/6", 1, at(Number(k)), got, want)),
+  },
+  {
+    // The third beat is at 1 s. The fault makes its light 3 frames late.
+    fault: "a late beat",
+    rigs: [rigAt(0, 1)],
+    frames: (faulty) => framesOf(DDP, 2000, (t) => ({ "1/6": flash(t, faulty ? 50 : 0) })),
+    check: (recording) => expectPeaksOnBeats(recording, { fixture: "Mover", channel: "Spot: Dimmer", beats: BEATS, late: 35 }),
+    failures: [mover("1/6", 1, at(63), "a peak 50.0 ms after the beat", "a peak at most 35 ms after the beat")],
   },
 ];
 

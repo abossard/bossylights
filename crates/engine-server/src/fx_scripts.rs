@@ -1,14 +1,15 @@
 //! The FX scripts that the desk has: the `.js` files of the script folders, read at each
-//! request, so a new file counts with no build and no restart. Only this file knows which
-//! file wins: a file of the operator replaces the shipped file with the same name. The library
+//! request and at each start of an FX, so a new file counts with no build and no restart. Only
+//! this file knows which file wins: a file of the operator replaces the shipped file with the same name. The library
 //! that the scripts share comes only from the shipped folder.
 
-use fx_script::{Fault, Limits, Script};
+use engine_core::{FxFault, Text};
+use fx_script::{Fault, Kind, Limits, Property, Script};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use wire::{FxFailure, FxFault, FxScript};
+use wire::{FxFailure, FxProperty, FxPropertyKind, FxScript};
 
 /// The file of the library. It is no script.
 const LIBRARY: &str = "hsvutil.js";
@@ -37,6 +38,40 @@ pub(crate) fn read(folders: &FxFolders) -> FxScripts {
             why,
         });
     };
+    let files = files(folders, &mut fail);
+    let library = library(folders, &mut fail);
+    let mut scripts = Vec::new();
+    for (file, path) in files {
+        let loaded = text(&path).and_then(|source| load(&library, &source, 0));
+        match loaded {
+            Ok(script) => scripts.push(FxScript {
+                file,
+                name: script.name().to_owned(),
+                colours: script.colours(),
+                properties: script.properties().iter().map(property).collect(),
+            }),
+            Err(why) => fail(&path, why),
+        }
+    }
+    FxScripts { scripts, failures }
+}
+
+/// The text of the library and the text of the script `file`.
+pub(crate) fn texts(folders: &FxFolders, file: &str) -> Result<(String, String), FxFault> {
+    let files = files(folders, |_, _| {});
+    // a show from another computer can name a script that this one does not have
+    let path = files.get(file).ok_or(FxFault::CannotRead { with: None })?;
+    Ok((library(folders, |_, _| {}), text(path)?))
+}
+
+/// The script with the text `source`, as the engine runs it.
+pub(crate) fn load(library: &str, source: &str, seed: u32) -> Result<Script, FxFault> {
+    Script::load(library, source, seed, Limits::default()).map_err(fault)
+}
+
+/// The path of each script by the name of its file. `fail` gets each folder that the engine cannot
+/// read.
+fn files(folders: &FxFolders, mut fail: impl FnMut(&Path, FxFault)) -> BTreeMap<String, PathBuf> {
     let mut files = BTreeMap::new();
     for folder in [&folders.shipped, &folders.own].into_iter().flatten() {
         match list(folder) {
@@ -45,28 +80,35 @@ pub(crate) fn read(folders: &FxFolders) -> FxScripts {
             Err(error) => fail(folder, cannot_read(&error)),
         }
     }
-    let mut library = String::new();
-    if let Some(shipped) = &folders.shipped {
-        let path = shipped.join(LIBRARY);
-        match text(&path) {
-            Ok(text) => library = text,
-            Err(why) => fail(&path, why),
-        }
+    files
+}
+
+/// The text of the library. Empty when the engine cannot read it: `fail` gets why.
+fn library(folders: &FxFolders, mut fail: impl FnMut(&Path, FxFault)) -> String {
+    let Some(path) = (folders.shipped.as_ref()).map(|shipped| shipped.join(LIBRARY)) else {
+        return String::new();
+    };
+    text(&path).unwrap_or_else(|why| {
+        fail(&path, why);
+        String::new()
+    })
+}
+
+fn property(of: &Property) -> FxProperty {
+    FxProperty {
+        name: of.name.clone(),
+        display: of.display.clone(),
+        kind: match &of.kind {
+            Kind::List(values) => FxPropertyKind::List(values.clone()),
+            Kind::Range { min, max } => FxPropertyKind::Range {
+                min: *min,
+                max: *max,
+            },
+            Kind::Float { limits } => FxPropertyKind::Float { limits: *limits },
+            Kind::Text => FxPropertyKind::Text,
+        },
+        value: of.value.clone(),
     }
-    let mut scripts = Vec::new();
-    for (file, path) in files {
-        let loaded = text(&path).and_then(|source| {
-            Script::load(&library, &source, 0, Limits::default()).map_err(not_loaded)
-        });
-        match loaded {
-            Ok(script) => scripts.push(FxScript {
-                file,
-                name: script.name().to_owned(),
-            }),
-            Err(why) => fail(&path, why),
-        }
-    }
-    FxScripts { scripts, failures }
 }
 
 /// The name and the path of each script file in `folder`.
@@ -102,11 +144,12 @@ fn cannot_read(error: &io::Error) -> FxFault {
 }
 
 /// The fault of a script, as the UI gets it.
-fn not_loaded(fault: Fault) -> FxFault {
-    match fault {
-        Fault::Syntax(text) => FxFault::Syntax { text },
-        Fault::Contract(text) => FxFault::Contract { text },
-        Fault::Thrown(text) => FxFault::Thrown { text },
+pub(crate) fn fault(of: Fault) -> FxFault {
+    let text = |text: String| Text::cut(&text);
+    match of {
+        Fault::Syntax(why) => FxFault::Syntax { text: text(why) },
+        Fault::Contract(why) => FxFault::Contract { text: text(why) },
+        Fault::Thrown(why) => FxFault::Thrown { text: text(why) },
         Fault::Limit => FxFault::Limit,
     }
 }

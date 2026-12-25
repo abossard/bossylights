@@ -907,6 +907,30 @@ impl Offers<'_> {
         }
     }
 
+    /// Adds the part `by` of the way from the word `from` to the word `to` to the value of `at`,
+    /// where the play in `slot` has the channel: a part of a colour above black (SCRIPT-FX). With
+    /// `by` below 0 it takes the same part off again. The level of the play does not act on it,
+    /// because the intensity of the light has this level.
+    pub fn add(&mut self, slot: usize, at: Field, (from, to): (u16, u16), by: f64) {
+        let Some((coarse, fine)) = places(at) else {
+            return;
+        };
+        let source = self.channels.source.get(coarse);
+        if source.and_then(|tag| tag.entry()) != Some(slot) {
+            return;
+        }
+        let part = by * (f64::from(taken(to, fine)) - f64::from(taken(from, fine)));
+        // a cast cuts the decimals
+        let step = (part.abs() + 0.5) as u16;
+        let now = self.channels.value_word(coarse, fine);
+        let word = if part < 0.0 {
+            now.saturating_sub(step)
+        } else {
+            now.saturating_add(step).min(taken(u16::MAX, fine))
+        };
+        self.channels.put(coarse, fine, word);
+    }
+
     /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
         self.offer(PLAYS + entry.index(), at, word, (fade, None));

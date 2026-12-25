@@ -27,6 +27,8 @@ export interface Engine {
   command: (command: Command, step?: number) => Promise<Reply | undefined>;
   /** A number for the `step` of the edits that are one change for Undo. */
   newStep: () => number;
+  /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
+  keepPress: () => () => void;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** One observation for all the output lines, while the view shows. */
   observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
@@ -42,6 +44,10 @@ export interface Engine {
   controls: (fixture: number) => Promise<Reply | undefined>;
   /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
+  /** The FX scripts of the script folders, as they are at this question. */
+  fxScripts: () => Promise<Reply | undefined>;
+  /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
+  fxPicture: (fx: { look: number; cue: number; at: number }) => Promise<Reply | undefined>;
   /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
   updateSources: () => Promise<Reply | undefined>;
   /** Adds each audio file of a folder on the engine to the Song list. */
@@ -102,7 +108,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
   };
-  const sincePress = watchPresses();
+  const presses = watchPresses();
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -122,7 +128,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   const answered = (message: Request): Promise<Reply | undefined> => {
     if (!ready() || !opened) return Promise.resolve(undefined);
     // The time in the window is only for the traces.
-    const ago = untrack(picture)?.session_log.choice === "Traces" ? sincePress() : undefined;
+    const ago = untrack(picture)?.session_log.choice === "Traces" ? presses.since() : undefined;
     return new Promise((resolve) => {
       pending.push(resolve);
       request(ago === undefined ? message : { Pressed: { ago, request: message } });
@@ -263,6 +269,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     logSession: (SessionLog) => answered({ SessionLog }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     newStep: () => ++steps,
+    keepPress: presses.keep,
     save: (request) => {
       if (request === "RetrySave") return answered(request);
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
@@ -275,6 +282,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
     why: (channel) => answered({ Why: { channel } }),
+    fxScripts: () => answered("FxScripts"),
+    fxPicture: (fx) => answered({ FxPicture: fx }),
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answered({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),

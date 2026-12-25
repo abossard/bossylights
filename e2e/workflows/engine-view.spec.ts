@@ -2,7 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect, query, request, send } from "../api";
+import { connect, lateBy, query, request, send } from "../api";
 import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks } from "../click-track";
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
@@ -426,12 +426,6 @@ type Needs = Array<[name: string, need: "needed" | "optional", connected: boolea
 /** The needs of the garage rig with the DMX USB Pro and the APC mini mk2, each one connected or not, and the inputs `others`. */
 const needsOf = (usb: boolean, controller = false, ...others: Needs): Needs => [[DDP_NAME, "needed", true], ["DMX USB Pro", "needed", usb], ["APC mini mk2", "optional", controller], ...others];
 const NEEDS = needsOf(true);
-
-/** `POST /test/late`: from now on the engine wakes `ms` later than it asked for. 0 ends it. */
-const lateBy = async (engine: string, ms: number) => {
-  const answer = await fetch(`http://${engine}/test/late`, { method: "POST", body: String(ms) });
-  expect(answer.status, `POST /test/late ${ms}`).toBe(200);
-};
 
 /** The operator plugs the DMX USB Pro in. It ends when the desk opened it: the desk asks for its settings (label 3). */
 async function plugAgain({ adapters }: Desk): Promise<Widget> {
@@ -1222,12 +1216,13 @@ withLogs.describe(() => {
     await expect(shown.view, "the tab names the file").toContainText(name);
     const metrics = await pressTwice();
 
-    // From now on 2 FX of Cue stack 1 give the UV wash the values that it has. The second one starts later, so the load has another count of frames at each place.
+    // From now on 2 FX of Cue stack 1 give the UV wash the values that it has: a colour, and a script that finds no red, green and blue. The script starts later, so the load has another count of frames at each place.
     const { fixture } = (await query(engine)).patch.find(({ name }) => name === "UV wash")!;
     expect(await send(engine, { SetGroup: { name: SONG.title, members: [{ Fixture: { fixture } }] } })).toBe("Accepted");
-    for (const at of [1, 2]) {
-      const fx = { group: SONG.title, kind: { Colour: { red: 100, green: 100, blue: 100 } }, speed: 100, size: 100 };
-      expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx } })).toBe("Accepted");
+    const white = { red: 100, green: 100, blue: 100 };
+    const script = { file: "huesinglecolor.js", colours: [white], settings: {}, turn: "None" as const, mirror: { horizontal: false, vertical: false, blend: "Flip" as const }, on_beat: null, white: "Rgbw" as const };
+    for (const [at, kind] of [[1, { Colour: white }], [2, { Script: script }]] as const) {
+      expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx: { group: SONG.title, kind, speed: 100, size: 100 } } })).toBe("Accepted");
       await clock.advance(SPAN_MS);
     }
 
@@ -1265,6 +1260,9 @@ withLogs.describe(() => {
     await inOptions(page, 1, async () => {
       const options = page.getByRole("region", { name: `Options of ${SONG_STACK}`, exact: true });
       await options.getByRole("group", { name: "Cue 1", exact: true }).getByRole("button", { name: /^FX\b/ }).click();
+      // The page asks for the picture of the script again and again while its FX preview shows. The file has no press for it.
+      await clock.advance(SPAN_MS / 10);
+      await expect(options.getByRole("group", { name: "FX 2", exact: true }).getByRole("group", { name: "Load", exact: true }), "the script draws").toContainText("Missed 0 frames");
       await options.getByRole("button", { name: "Remove FX 2", exact: true }).click();
       await options.getByRole("button", { name: "Press again to remove FX 2", exact: true }).click();
       await expect(options.getByRole("group", { name: /^FX \d$/ })).toHaveCount(1);

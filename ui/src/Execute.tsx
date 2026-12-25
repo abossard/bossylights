@@ -5,12 +5,13 @@ import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, 
 import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow, Unread } from "./PlaybackControls";
 import { giveStack, type PhaseTool } from "./Phases";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
+import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
-import { loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
-import { Button, Confirm, Fader, Field, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Off, type OwnColour } from "./kit/index";
+import { Button, Confirm, Fader, Field, FxPreview, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Off, type OwnColour } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
@@ -152,12 +153,25 @@ type Fx = Extract<Command, { PutFx: unknown }>["PutFx"]["fx"];
 
 type FxColour = Extract<Fx["kind"], { Colour: unknown }>["Colour"];
 type FxMove = Extract<Fx["kind"], { Move: unknown }>["Move"];
+type FxScript = Extract<Fx["kind"], { Script: unknown }>["Script"];
+/** A script as the script folders have it: its file, its name, how many colours it takes and its settings. */
+type ScriptOfFolder = Extract<Reply, { FxScripts: unknown }>["FxScripts"]["scripts"][number];
+type ScriptSetting = ScriptOfFolder["properties"][number];
+/** Where an FX is: its cue stack, and its cue and its number, each from 1. */
+type FxAt = { look: number; cue: number; at: number };
 
 /** The Shape of an FX that gives a colour and no movement. */
 const ONE_COLOUR = "One colour";
 /** The Shapes of a movement FX (FX-MOVE), by their names in the list. */
 const SHAPES: Record<string, FxMove["shape"]> = {
   Circle: "Circle", Eight: "Eight", Line: "Line", "Line 2": "Line2", Diamond: "Diamond", Square: "Square", "Square choppy": "SquareChoppy", "Square true": "SquareTrue", Leaf: "Leaf",
+};
+/** The Shape of an FX that draws a picture with a script (SCRIPT-FX). */
+const SCRIPT = "Script";
+/** What a new script draws with: 5 colours, and nothing that changes its picture. */
+const NEW_SCRIPT: Omit<FxScript, "file"> = {
+  colours: [[100, 0, 0], [0, 100, 0], [0, 0, 100], [100, 100, 100], [0, 0, 0]].map(([red = 0, green = 0, blue = 0]) => ({ red, green, blue })),
+  settings: {}, turn: "None", mirror: { horizontal: false, vertical: false, blend: "Flip" }, on_beat: null, white: "Rgbw",
 };
 const NEW_MOVE: FxMove = { shape: "Circle", width: 60, height: 40, turn: 0, spread: 100 };
 /** The fields of a movement, each with its label and its most: degrees, and the Spread in percent. */
@@ -173,12 +187,139 @@ const FX_COUNTS = Array.from({ length: MOST_FX + 1 }, (_, count) => `${count} of
 
 /** The name in the list of the colours of `colour`, a colour of a cue in percent. */
 const fxColourName = ({ red, green, blue }: FxColour): string => colourNamed({ red: wordOf(red, 100), green: wordOf(green, 100), blue: wordOf(blue, 100) }) ?? "";
+/** The colour `own` as a cue holds it, each part in percent. */
+const cueColour = ({ red, green, blue }: OwnColour): FxColour => ({ red: percentOf(red), green: percentOf(green), blue: percentOf(blue) });
+
+/** The colours of a list Colour of a script: a script also draws with Black. */
+const SCRIPT_COLOURS: Record<string, OwnColour> = { ...COLOURS, Black: { red: 0, green: 0, blue: 0 } };
+const scriptColourName = (colour: FxColour): string => (colour.red + colour.green + colour.blue === 0 ? "Black" : fxColourName(colour));
+
+/** The lists of an FX with a script: the value of each name. */
+const TURNS: Record<string, FxScript["turn"]> = { "0°": "None", "90°": "Quarter", "180°": "Half", "270°": "ThreeQuarters" };
+/** A mirror as 1 number: 1 is the left and the right half, 2 is the top and the bottom half. */
+const MIRRORS: Record<string, number> = { Off: 0, "Left and right": 1, "Top and bottom": 2, Both: 3 };
+const BLENDS: Record<string, FxScript["mirror"]["blend"]> = { Flip: "Flip", Highest: "Max", Average: "Average", Add: "Add" };
+type OnBeat = NonNullable<FxScript["on_beat"]>;
+const CHANGES_ON_BEAT: Record<string, OnBeat["effect"] | null> = { Off: null, Mirror: "Mirror", Invert: "Invert", Blackout: "Blackout", Whiteout: "Whiteout" };
+const BEAT_PARTS: Record<string, OnBeat["selection"]> = { "Once each bar": "Downbeat", "In turn": "Walk", Random: "Random" };
+const ALONG: Record<string, OnBeat["along"]> = { Rows: "Rows", Columns: "Columns" };
+const WHITES: Record<string, FxScript["white"]> = { RGB: "Rgb", RGBW: "Rgbw", "RGBW brighter": "RgbwBrighter" };
+
+/** The scripts of the script folders, as the list Script has them: each one by its name. */
+type Scripts = ReadonlyMap<string, ScriptOfFolder>;
+
+/** The list Script of `scripts`. A second script with the same name has its file in the name. */
+function scriptsByName(scripts: readonly ScriptOfFolder[]): Scripts {
+  const byName = new Map<string, ScriptOfFolder>();
+  for (const script of scripts) byName.set(byName.has(script.name) ? `${script.name} (${script.file})` : script.name, script);
+  return byName;
+}
 
 /**
- * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour or of its movement, its size and Remove.
+ * The scripts that the page has: `all` is `undefined` before the first answer of the engine, and `first` waits for it. `read` asks the engine again.
+ * The last scripts stay until its answer, and an answer with the same scripts changes nothing, so a text that the operator types stays.
+ */
+function createScripts(engine: Engine) {
+  const textOf = (scripts: Scripts | undefined) => scripts && JSON.stringify([...scripts]);
+  const [all, setAll] = createSignal<Scripts | undefined>(undefined, { equals: (one, other) => textOf(one) === textOf(other) });
+  const answer = async (): Promise<Scripts> => {
+    const reply = await engine.fxScripts();
+    const now = typeof reply === "object" && "FxScripts" in reply ? scriptsByName(reply.FxScripts.scripts) : all() ?? scriptsByName([]);
+    setAll(now);
+    return now;
+  };
+  let reading: Promise<Scripts> | undefined;
+  const read = () => (reading = answer());
+  return { all, read, first: async () => all() ?? (await (reading ?? read())) };
+}
+
+/** A list of the values of `of`, by their names. It shows the name of the value `now`. */
+function Choice<T>(props: { label: string; of: Record<string, T>; now: T; off: Off | undefined; onPick: (value: T) => void }) {
+  const picked = () => Object.keys(props.of).find((name) => props.of[name] === props.now) ?? "";
+  const pick = (name: string) => {
+    const value = props.of[name];
+    if (value !== undefined) props.onPick(value);
+  };
+  return <Picker kind="list" label={props.label} options={named(Object.keys(props.of))} picked={picked()} {...offWith(props.off)} onPick={pick} />;
+}
+
+/** The control of one setting of a script itself, by the kind that the script gives it. It shows `value`. */
+function ScriptSettingControl(props: { setting: ScriptSetting; value: string; off: Off | undefined; onValue: (value: string) => void }) {
+  const { display, kind } = props.setting;
+  const field = (more: { kind: "text" | "number"; least?: number; most?: number; decimals?: boolean }) => (
+    <Field {...more} label={display} value={props.value} saves="enter or leave" {...offWith(props.off)} onText={props.onValue} />
+  );
+  if (kind === "Text") return field({ kind: "text" });
+  if ("List" in kind) return <Picker kind="list" label={display} options={named(kind.List)} picked={props.value} {...offWith(props.off)} onPick={props.onValue} />;
+  if ("Range" in kind) return field({ kind: "number", least: kind.Range.min, most: kind.Range.max });
+  const limits = kind.Float.limits;
+  return field({ kind: "number", decimals: true, ...(limits && { least: limits[0], most: limits[1] }) });
+}
+
+/**
+ * The settings of an FX with a script, below its preview: its colours, what changes its picture, its white, and behind the button Settings the settings of the script itself.
+ * A list that does nothing now does not show. White shows for each group: a list that came or went when the FX starts would move the controls below it.
+ */
+function ScriptSettings(props: { held: FxScript; folder: ScriptOfFolder | undefined; off: Off | undefined; change: (part: Partial<FxScript>) => void }) {
+  const [open, setOpen] = createSignal(false);
+  const mirror = () => Number(props.held.mirror.horizontal) + 2 * Number(props.held.mirror.vertical);
+  const changeColour = (at: number, colour: OwnColour) =>
+    props.change({ colours: NEW_SCRIPT.colours.map((fresh, each) => (each === at ? cueColour(colour) : props.held.colours[each] ?? fresh)) });
+  const changeOnBeat = (part: Partial<OnBeat>) => {
+    const { effect } = { ...props.held.on_beat, ...part };
+    if (effect !== undefined) props.change({ on_beat: { selection: "Downbeat", along: "Rows", ...props.held.on_beat, ...part, effect } });
+  };
+  return (
+    <>
+      <Row>
+        <For each={NEW_SCRIPT.colours.slice(0, props.folder?.colours ?? 0)}>
+          {(fresh, at) => (
+            <Picker kind="list" label={`Colour ${at() + 1}`} options={named(Object.keys(SCRIPT_COLOURS))} picked={scriptColourName(props.held.colours[at()] ?? fresh)} {...offWith(props.off)}
+              onPick={(name) => { const colour = SCRIPT_COLOURS[name]; if (colour) changeColour(at(), colour); }} />
+          )}
+        </For>
+      </Row>
+      <Row>
+        <Choice label="Turn" of={TURNS} now={props.held.turn} off={props.off} onPick={(turn) => props.change({ turn })} />
+        <Choice label="Mirror" of={MIRRORS} now={mirror()} off={props.off} onPick={(to) => props.change({ mirror: { ...props.held.mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
+        <Show when={mirror() > 0}>
+          <Choice label="Blend" of={BLENDS} now={props.held.mirror.blend} off={props.off} onPick={(blend) => props.change({ mirror: { ...props.held.mirror, blend } })} />
+        </Show>
+      </Row>
+      <Row>
+        <Choice label="On the beat" of={CHANGES_ON_BEAT} now={props.held.on_beat?.effect ?? null} off={props.off} onPick={(effect) => (effect === null ? props.change({ on_beat: null }) : changeOnBeat({ effect }))} />
+        <Show when={props.held.on_beat}>
+          {(onBeat) => (
+            <>
+              <Choice label="Beat parts" of={BEAT_PARTS} now={onBeat().selection} off={props.off} onPick={(selection) => changeOnBeat({ selection })} />
+              <Choice label="Along" of={ALONG} now={onBeat().along} off={props.off} onPick={(along) => changeOnBeat({ along })} />
+            </>
+          )}
+        </Show>
+      </Row>
+      <Choice label="White" of={WHITES} now={props.held.white} off={props.off} onPick={(white) => props.change({ white })} />
+      <Show when={props.folder?.properties.length}>
+        <Button kind="toggle" local label="Settings" state={open() ? "on" : "off"} onPress={() => setOpen(!open())} />
+        <Show when={open()}>
+          <Stack label="Settings" opens>
+            <For each={props.folder?.properties}>
+              {(setting) => (
+                <ScriptSettingControl setting={setting} value={props.held.settings[setting.name] ?? setting.value} off={props.off}
+                  onValue={(value) => props.change({ settings: { ...props.held.settings, [setting.name]: value } })} />
+              )}
+            </For>
+          </Stack>
+        </Show>
+      </Show>
+    </>
+  );
+}
+
+/**
+ * The group of FX `at` of a cue in the options of a cue stack (FX-ITEM): its group, its Shape, the settings of its colour, of its movement or of its script, its size and Remove.
  * Each change puts the full FX, from the FX that was sent last. One drag of a fader is one change for Undo.
  */
-function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: number; opens: boolean; fx: Fx; off: Off | undefined; put: (fx: Fx, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
+function FxControls(props: { engine: Engine; session: Accessor<symbol | undefined>; at: FxAt; scripts: Scripts | undefined; firstScripts: () => Promise<Scripts>; opens: boolean; fx: Fx; off: Off | undefined; put: (fx: Fx, step?: number) => Promise<boolean>; onAsk: () => void; remove: () => void }) {
   const item = inputTarget<Fx>(props);
   const shown = () => item.read(props.fx);
   let step = props.engine.newStep();
@@ -190,21 +331,43 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
   };
   const colour = () => { const { kind } = shown(); return "Colour" in kind ? kind.Colour : undefined; };
   const move = () => { const { kind } = shown(); return "Move" in kind ? kind.Move : undefined; };
-  const shapeName = () => Object.keys(SHAPES).find((name) => SHAPES[name] === move()?.shape) ?? ONE_COLOUR;
+  const script = () => { const { kind } = shown(); return "Script" in kind ? kind.Script : undefined; };
+  const shapeName = () => (script() ? SCRIPT : Object.keys(SHAPES).find((name) => SHAPES[name] === move()?.shape) ?? ONE_COLOUR);
   const changeMove = (part: Partial<FxMove>) => change({ kind: { Move: { ...(move() ?? NEW_MOVE), ...part } } });
+  const inFolder = () => [...(props.scripts ?? [])].find(([, { file }]) => file === script()?.file);
+  const scriptName = () => inFolder()?.[0] ?? script()?.file ?? "";
+  const changeScript = (part: Partial<FxScript>) => {
+    const held = script();
+    if (held) change({ kind: { Script: { ...held, ...part } } });
+  };
+  const reply = createLiveReply(props.engine, () => (script() ? props.at : undefined), props.engine.fxPicture);
+  /** The picture that the script draws now (FX-PREVIEW). */
+  const drawn = () => { const now = reply(); return typeof now === "object" && "FxPicture" in now ? now.FxPicture : undefined; };
+  const faultText = () => { const fault = drawn()?.fault; return fault ? fxFaultText(fault) : undefined; };
+  const loadLine = () => { const now = drawn(); return now ? fxLoadLine(props.at.at, now) : undefined; };
+  const pickScript = (file: string | undefined) => {
+    if (file !== undefined) change({ kind: { Script: { ...(script() ?? NEW_SCRIPT), file, settings: {} } } });
+  };
   const pickShape = (name: string) => {
     const shape = SHAPES[name];
     if (shape !== undefined) changeMove({ shape });
+    else if (name === SCRIPT) {
+      const inPress = props.engine.keepPress();
+      void props.firstScripts().then((all) => {
+        inPress();
+        if (script() === undefined) pickScript([...all.values()][0]?.file);
+      });
+    }
     else if (colour() === undefined) pickColour("White");
   };
   const pickColour = (name: string) => {
     const own = COLOURS[name];
-    if (own !== undefined) change({ kind: { Colour: { red: percentOf(own.red), green: percentOf(own.green), blue: percentOf(own.blue) } } });
+    if (own !== undefined) change({ kind: { Colour: cueColour(own) } });
   };
   return (
-    <Stack group title={`FX ${props.at}`} opens={props.opens}>
+    <Stack group title={`FX ${props.at.at}`} opens={props.opens}>
       <Note>{shown().group}</Note>
-      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES)])} picked={shapeName()} {...offWith(props.off)} onPick={pickShape} />
+      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES), SCRIPT])} picked={shapeName()} {...offWith(props.off)} onPick={pickShape} />
       <Show when={colour()}>
         {(held) => <Picker kind="list" label="Colour" options={named(Object.keys(COLOURS))} picked={fxColourName(held())} {...offWith(props.off)} onPick={pickColour} />}
       </Show>
@@ -217,14 +380,24 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
           </Row>
         )}
       </Show>
+      <Show when={script()}>
+        {(held) => (
+          <>
+            <Picker kind="list" label={SCRIPT} options={named([...(props.scripts?.keys() ?? [])])} picked={scriptName()} {...offWith(props.off)} onPick={(name) => pickScript(props.scripts?.get(name)?.file)} />
+            <Note>A script starts again with its cue and after a jump in the song.</Note>
+            <FxPreview picture={drawn()} empty="Start the cue stack to see the FX." fault={faultText()} load={loadLine()} />
+            <ScriptSettings held={held()} folder={inFolder()?.[1]} off={props.off} change={changeScript} />
+          </>
+        )}
+      </Show>
       {/* A drag or a held key ends here: the next one is another change for Undo. */}
       <div onPointerUp={nextStep} onPointerCancel={nextStep} onKeyUp={nextStep} onWheel={nextStep}>
         <Row>
-          <Show when={move()}><Fader label="Speed" most={200} value={shown().speed} {...offWith(props.off)} onChange={(speed) => change({ speed }, step)} /></Show>
+          <Show when={!colour()}><Fader label="Speed" most={200} value={shown().speed} {...offWith(props.off)} onChange={(speed) => change({ speed }, step)} /></Show>
           <Fader label="Size" most={100} value={shown().size} {...offWith(props.off)} onChange={(size) => change({ size }, step)} />
         </Row>
       </div>
-      <Confirm colour="danger" label={`Remove FX ${props.at}`} again={`Press again to remove FX ${props.at}`} off={props.off} onAsk={props.onAsk} onPress={props.remove} />
+      <Confirm colour="danger" label={`Remove FX ${props.at.at}`} again={`Press again to remove FX ${props.at.at}`} off={props.off} onAsk={props.onAsk} onPress={props.remove} />
     </Stack>
   );
 }
@@ -593,6 +766,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** The cue whose FX the operator picked in the options, and the one whose FX show: a cue that refers to a cue stack has none. */
   const [pickedCue, setPickedCue] = createSignal<number>();
+  const scripts = createScripts(props.engine);
   const fxCue = createMemo((): number | undefined => {
     const number = pickedCue();
     const cue = number === undefined ? undefined : opened()?.cues[number - 1];
@@ -1190,6 +1364,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                     <Show keyed when={fxCue()}>
                       {(number) => {
                         const fx = () => stack().cues[number - 1]?.fx ?? [];
+                        void scripts.read();
                         /** The FX that the operator added last: the options scroll to it. */
                         let added = 0;
                         const add = (group: string) => {
@@ -1201,13 +1376,16 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Picker kind="list" label="Add FX" options={named((props.engine.picture()?.groups ?? []).map((group) => group.name))} picked=""
                               {...offWith(off() ?? (fx().length < MOST_FX ? undefined : `A cue has at most ${MOST_FX} FX.`))}
                               onPick={add} />
-                            <Index each={fx()}>
-                              {(each, place) => (
-                                <FxControls engine={props.engine} session={session} at={place + 1} opens={place + 1 === added} fx={each()} off={off()}
-                                  put={(next, step) => changeFx({ PutFx: { look: stack().look, cue: number, at: place + 1, fx: next } }, step)}
-                                  onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place + 1 } })} />
-                              )}
-                            </Index>
+                            {/* The controls of a script need the list of the scripts: they all come with it, so none of them moves. */}
+                            <Show when={scripts.all() !== undefined || !fx().some(({ kind }) => "Script" in kind)}>
+                              <Index each={fx()}>
+                                {(each, place) => (
+                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place + 1 === added} fx={each()} off={off()}
+                                    put={(next, step) => changeFx({ PutFx: { look: stack().look, cue: number, at: place + 1, fx: next } }, step)}
+                                    onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place + 1 } })} />
+                                )}
+                              </Index>
+                            </Show>
                           </Stack>
                         );
                       }}

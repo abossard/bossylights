@@ -22,11 +22,13 @@ pub struct FxFade {
     pub fade_in: Progress,
 }
 
-/// An FX in one frame: its place, counted from 0, the beats that it counted at its own speed, and
-/// the part of its size that it has, from 0 to 1.
+/// An FX in one frame: its place, counted from 0, the number of its run, the beats that it counted
+/// at its own speed, and the part of its size that it has, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FxNow {
     pub place: usize,
+    /// No other run has this number. An FX that starts, or whose beats jump, has a new run.
+    pub run: u64,
     pub count: f64,
     pub part: f64,
 }
@@ -36,6 +38,7 @@ struct Place {
     /// The play, by its entry of the source table.
     entry: usize,
     item: FxItem,
+    run: u64,
     /// The beats since the start of the play in the last frame, and what the FX counts in one of
     /// them.
     beats: f64,
@@ -52,12 +55,22 @@ struct Place {
     runs: bool,
 }
 
+/// The most beats that a play goes on in one frame. More, or back, is a jump: the FX starts again.
+const JUMP: f64 = 1.0;
+
 /// The places of the FX that run.
 #[derive(Clone, Copy, Debug)]
-pub struct FxPlaces([Option<Place>; Cue::FX]);
+pub struct FxPlaces {
+    places: [Option<Place>; Cue::FX],
+    /// The number of the last run.
+    runs: u64,
+}
 
 impl FxPlaces {
-    pub const FREE: Self = Self([None; Cue::FX]);
+    pub const FREE: Self = Self {
+        places: [None; Cue::FX],
+        runs: 0,
+    };
 
     /// Runs `item` of the play `entry` in this frame, `beats` after the start of the play and at
     /// `rate`, with the part that `fade` gives. At a new rate it goes on from its count of the last
@@ -71,11 +84,14 @@ impl FxPlaces {
         fade: FxFade,
     ) -> Option<FxNow> {
         let place = self.place_for(entry, item)?;
-        let held = self.0.get_mut(place)?;
+        let held = self.places.get_mut(place)?;
         let own = held.filter(|p| (p.entry, p.item) == (entry, item));
+        let goes_on = own.is_some_and(|p| (beats - p.beats).abs() <= JUMP);
+        self.runs += u64::from(!goes_on);
         let now = held.insert(own.unwrap_or(Place {
             entry,
             item,
+            run: self.runs,
             beats,
             rate,
             ahead: 0.0,
@@ -87,6 +103,9 @@ impl FxPlaces {
         if SongPart::at(entry).is_none() {
             now.ahead += now.beats * (now.rate - rate);
         }
+        if !goes_on {
+            now.run = self.runs;
+        }
         (now.beats, now.rate) = (beats, rate);
         let from = fade.from.unwrap_or(now.pressed);
         now.part = from + (fade.to - from) * fade.fade_in.part();
@@ -94,6 +113,7 @@ impl FxPlaces {
         now.runs = true;
         Some(FxNow {
             place,
+            run: now.run,
             count: beats * rate + now.ahead,
             part: now.part,
         })
@@ -103,10 +123,10 @@ impl FxPlaces {
     /// not run on: of the same play, because 2 presses on Go in one Fade in have the FX of 3 cues,
     /// of a part of a song, or of a play whose Go in this frame has no Fade in.
     fn place_for(&self, entry: usize, item: FxItem) -> Option<usize> {
-        let find = |is: &dyn Fn(&Option<Place>) -> bool| self.0.iter().position(is);
+        let find = |is: &dyn Fn(&Option<Place>) -> bool| self.places.iter().position(is);
         let own = |place: &Option<Place>| place.is_some_and(|p| (p.entry, p.item) == (entry, item));
         let left = || {
-            (self.0.iter().enumerate())
+            (self.places.iter().enumerate())
                 .filter_map(|(at, place)| Some((at, place.as_ref().filter(|p| !p.runs)?)))
                 .filter(|(_, p)| p.entry == entry || p.leaves || SongPart::at(p.entry).is_some())
                 .min_by(|(_, one), (_, other)| one.part.total_cmp(&other.part))
@@ -117,7 +137,7 @@ impl FxPlaces {
 
     /// The FX of the play `entry` that ran in the last frame and do not run in this frame yet.
     pub fn leaving(&self, entry: usize) -> [Option<FxItem>; Cue::FX] {
-        self.0.map(|place| {
+        self.places.map(|place| {
             place
                 .filter(|p| p.entry == entry && !p.runs)
                 .map(|p| p.item)
@@ -126,7 +146,7 @@ impl FxPlaces {
 
     /// How many FX of the play `entry` still fade out after a press on Go or Back.
     pub fn fading_out(&self, entry: usize) -> usize {
-        (self.0.iter().flatten())
+        (self.places.iter().flatten())
             .filter(|p| p.entry == entry && p.leaves)
             .count()
     }
@@ -134,7 +154,7 @@ impl FxPlaces {
     /// A press on Go or Back in the play `entry`: each of its FX fades from the part that it has,
     /// and leaves if the cue that comes does not have it.
     pub fn press(&mut self, entry: usize) {
-        for place in self.0.iter_mut().flatten().filter(|p| p.entry == entry) {
+        for place in (self.places.iter_mut().flatten()).filter(|p| p.entry == entry) {
             place.pressed = place.part;
             place.leaves = true;
         }
@@ -143,7 +163,7 @@ impl FxPlaces {
     /// The plan of the play `entry` changed: `to` gives an FX as the new plan names it, and `None`
     /// for one that is gone.
     pub fn moved(&mut self, entry: usize, to: impl Fn(FxItem) -> Option<FxItem>) {
-        for place in &mut self.0 {
+        for place in &mut self.places {
             if let Some(now) = place
                 && now.entry == entry
             {
@@ -157,7 +177,7 @@ impl FxPlaces {
 
     /// The play `entry` ended, or another play took its entry.
     pub fn clear(&mut self, entry: usize) {
-        for place in &mut self.0 {
+        for place in &mut self.places {
             if place.is_some_and(|p| p.entry == entry) {
                 *place = None;
             }
@@ -166,7 +186,7 @@ impl FxPlaces {
 
     /// Each FX that did not run in this frame leaves its place.
     pub fn end_frame(&mut self) {
-        for place in &mut self.0 {
+        for place in &mut self.places {
             *place = place.filter(|p| p.runs).map(|p| Place { runs: false, ..p });
         }
     }

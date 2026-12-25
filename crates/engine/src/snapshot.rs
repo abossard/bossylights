@@ -5,15 +5,16 @@
 //! `Snapshot`.
 
 use crate::{
-    ChannelLevel, ChannelNumbers, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output, OutputNumber,
-    Priority, Refusal, State, Universes,
+    ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
+    OutputNumber, Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, PLAYS, Play, Since, SongPart, SourceBeat,
-    SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, PLAYS, Play, Since, SongPart,
+    SourceBeat, SourceTag, TempoSource,
 };
 use measure::{Summary, Times};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The load of the link to VirtualDJ, as the tick counts it (A 186): the time from the
@@ -69,6 +70,7 @@ pub(crate) struct Publication<'a> {
     pub latency: Times,
     pub playhead: Times,
     pub fx: &'a [Times; Cue::FX],
+    pub pictures: [Option<&'a Arc<FxPicture>>; Cue::FX],
     pub link: LinkTimes,
     pub applied: u64,
     pub revision: u64,
@@ -87,6 +89,7 @@ pub struct Snapshot {
     latency: Times,
     playhead: Times,
     fx: Box<[Times; Cue::FX]>,
+    pictures: [Option<Arc<FxPicture>>; Cue::FX],
     link: LinkTimes,
     applied: u64,
     revision: u64,
@@ -130,6 +133,7 @@ impl Snapshot {
             latency: Times::ZERO,
             playhead: Times::ZERO,
             fx: Box::new([Times::ZERO; Cue::FX]),
+            pictures: [const { None }; Cue::FX],
             link: LinkTimes::ZERO,
             applied: 0,
             revision: 0,
@@ -150,6 +154,7 @@ impl Snapshot {
         self.latency = from.latency;
         self.playhead = from.playhead;
         self.fx.copy_from_slice(from.fx);
+        self.pictures = from.pictures.map(Option::<&_>::cloned);
         self.link = from.link;
         self.applied = from.applied;
         self.revision = from.revision;
@@ -320,8 +325,18 @@ impl Snapshot {
         self.playhead.summary()
     }
 
-    /// The load of the FX at each place: the work of each frame in which an FX ran there. `None`
-    /// at a place where no FX has run (FX-ITEM).
+    /// The picture of a script that the FX `item` showed in the frame, and the load of the FX.
+    /// `None` for an FX that does not run.
+    pub fn fx_picture(&self, item: FxItem) -> Option<(&FxPicture, Summary)> {
+        let mut places = self.pictures.iter().zip(self.fx.as_ref());
+        places.find_map(|(picture, load)| {
+            let picture = picture.as_deref().filter(|picture| picture.item == item)?;
+            Some((picture, load.summary()?))
+        })
+    }
+
+    /// The load of the last FX at each place: the work of each frame since it started, or since its
+    /// script did. `None` at a place where no FX has run (FX-ITEM).
     pub fn fx_load(&self) -> [Option<Summary>; Cue::FX] {
         self.fx.each_ref().map(Times::summary)
     }

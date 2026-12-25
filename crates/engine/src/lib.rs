@@ -58,6 +58,7 @@ use engine_core::{EngineCommand, GROUP_MASTERS, Watch, due, update, wait};
 mod before;
 mod blackout;
 mod front;
+mod fx_lane;
 mod grabs;
 mod output_wait;
 pub use output_wait::{OutputReading, OutputWaits};
@@ -75,6 +76,7 @@ pub use front::{
     Sender, ShowBase, ShowHandoff, Unsent, play_room,
 };
 use front::{free, recover};
+pub use fx_lane::{Draw, FxFrame, FxPicture, LoadDraw};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{
@@ -192,6 +194,9 @@ pub struct Engine {
     follows: Option<rtrb::Producer<Heard>>,
     /// Until [`Engine::records`] takes it.
     records: Option<Records>,
+    /// The threads that draw the scripts of the FX, from [`Engine::draw_with`] on. They end with
+    /// this field, after `drop` joined the tick thread.
+    fx: fx_lane::FxThreads,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -325,6 +330,7 @@ impl Engine {
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (writer, arrivals, records) = records::rings();
+        let (lanes, fx) = fx_lane::lanes(&clock);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
             let shared = Arc::clone(&shared);
@@ -347,6 +353,7 @@ impl Engine {
             reads: decoded,
             follows: led,
             retired: outgoing,
+            lanes,
             hand,
             clock: clock.clone(),
             trace,
@@ -395,6 +402,7 @@ impl Engine {
             }),
             follows: Some(follows),
             records: Some(records),
+            fx,
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,
@@ -446,6 +454,12 @@ impl Engine {
     /// `None`. The engine does not need a reader.
     pub fn records(&mut self) -> Option<Records> {
         self.records.take()
+    }
+
+    /// Draws the scripts of the FX with those that `load` gives, on a thread for each FX that can
+    /// run at the same time. Until then an FX with a script is black. Only the first call counts.
+    pub fn draw_with(&mut self, load: &LoadDraw) -> io::Result<()> {
+        self.fx.serve(load)
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.

@@ -1,12 +1,20 @@
 import type { Locator, Page } from "@playwright/test";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { framePeriod, query, request, send, sent } from "../api";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { framePeriod, lateBy, query, request, send, sent } from "../api";
+import { expectPeaksOnBeats, timeOf } from "../checks";
+import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf } from "../click-track";
 import { recordCommands, sentBy } from "../commands";
-import { execute, faderTo, inOptions, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
+import { execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
-import { barControls, cellControlsOf, expectStill, inLayout, openTempo, programmerOf, pressUndo, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { type Moment, writeFilm } from "../film";
+import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, openTempo, programmerOf, pressUndo, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { linesOf, onlyLog, pressesOf } from "../session-log";
 import { afterEngine, afterFile, settled } from "../settled";
+
+// The operator has the script "Steps" (SCRIPT-FX).
+test.use({ ownFxScripts: "e2e/fx-scripts", sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")) });
 
 // CELL-XY-PAD (A 142): the operator puts an XY pad for a group into a free cell of Execute. A drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output.
 // The garage rig has two fixtures with Pan and Tilt, and a UV wash with none. The groups are Back (UV wash, Mover, Ball: the UV wash is first, so the Programmer shows no Pan and no Tilt fader for it) and Spot (the Mover).
@@ -341,11 +349,11 @@ async function expectHalfway(desk: Pick<Desk, "engine" | "rest">, wanted: Lit, w
   expect(nonZero(Object.fromEntries(near)), why).toEqual(nonZero(Object.fromEntries(channels.map((channel) => [channel, wanted[channel] ?? 0]))));
 }
 
-/** The desk with the 2 universes of the output and the group Back of `fixtures`. The output is at rest. */
-async function deskWithBack(page: Page, engine: string, to: string, clock: Clock, fixtures = ["UV wash", "Mover", "Ball", "LED Matrix line 1"]) {
+/** The desk with the universes 1 to `universes` at the output and the group Back of `fixtures`. The output is at rest. */
+async function deskWithBack(page: Page, engine: string, to: string, clock: Clock, fixtures = ["UV wash", "Mover", "Ball", "LED Matrix line 1"], universes = 2) {
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: universes }, rate: "60" } })).toBe("Accepted");
   await clock.advance(await framePeriod(engine));
   const rest = await litAt(engine);
   expect(rest).toEqual({ "1/21": 5 });
@@ -376,7 +384,7 @@ async function fxPart(options: Locator, n: number) {
 const fxOf = async (options: Locator, n: number, at = 1) => (await fxPart(options, n)).getByRole("group", { name: `FX ${at}`, exact: true });
 
 /** The list `list` of `part`. Its name has the picked name at its end. */
-const listOf = (part: Locator, list: "Add FX" | "Shape" | "Colour") => part.getByRole("combobox", { name: new RegExp(`^${list}\\b`) });
+const listOf = (part: Locator, list: "Add FX" | "Shape" | "Colour" | "Script" | SettingList) => part.getByRole("combobox", { name: new RegExp(`^${list}\\b`) });
 
 /** Picks `name` in the list `list` of `part`. */
 async function pick(part: Locator, list: Parameters<typeof listOf>[1], name: string) {
@@ -445,7 +453,7 @@ async function removeFx(options: Locator, n: number, at = 1) {
 }
 
 /** Types `text` in the field `label` of `part` and presses Enter. The field keeps the text. */
-async function type(part: Locator, label: "Fade in" | "Fade out" | "Solo group" | "Width" | "Height" | "Turn" | "Spread", text: string) {
+async function type(part: Locator, label: "Fade in" | "Fade out" | "Solo group" | "Width" | "Height" | "Turn" | "Spread" | "Shift" | "Gain" | "Lift", text: string) {
   const field = part.getByLabel(label, { exact: true });
   await field.fill(text);
   await field.press("Enter");
@@ -716,18 +724,23 @@ async function recordPosition(desk: Desk, group: string, point: Point, id: numbe
 /** The drag to the middle of the pad of `group`: half of Pan and Tilt of each of its fixtures. */
 const toHalf = (group: string): Point => ({ at: [50, 50], pose: group === BACK ? poseOf(HALF_MOVER, HALF_BALL) : poseOf(HALF_MOVER), why: `The middle of the pad of ${group} is half of Pan and Tilt` });
 
+/** Sets the tempo of the desk. At 120 a beat is 500 ms. */
+async function setTempo(page: Page, bpm = 120) {
+  await useLayout(page, "Show");
+  await openTempo(page);
+  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
+  await tempo.fill(String(bpm));
+  await tempo.press("Enter");
+  await expect(tempo).toHaveValue(String(bpm));
+}
+
 /** The desk at the tempo 120 with the XY pad of `group`, and with Cue stack 1, which holds `group` at half of its Pan and Tilt and does not run. Back is the UV wash, the Mover and the Ball, and Spot is the Mover. */
 async function deskAtHalf(page: Page, engine: string, to: string, clock: Clock, group: string): Promise<Desk> {
   const { rest } = await deskWithBack(page, engine, to, clock, ["UV wash", "Mover", "Ball"]);
   await recordCommands(page);
   if (group === SPOT) await storeGroup(page, SPOT, ["Mover"]);
   const desk: Desk = { page, engine, clock, rest, debug: await debugOf(page, to) };
-  await useLayout(page, "Show");
-  await openTempo(page);
-  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
-  await tempo.fill("120");
-  await tempo.press("Enter");
-  await expect(tempo).toHaveValue("120");
+  await setTempo(page);
   await putXyPad(page, group, 1, 1);
   await recordPosition(desk, group, toHalf(group), 1);
   await expectPose(desk, toHalf(group).pose, "Cue stack 1 holds the position");
@@ -745,7 +758,7 @@ async function addMove(options: Locator, n: number, group: string, shape: string
 }
 
 /** The place of an FX on its path, in cycles since the start of its cue stack, which started in the last frame. It counts on from its place when the time of a cycle changes. */
-async function pathOf({ clock }: Desk, cycleMs = CYCLE_MS) {
+async function pathOf({ clock }: Pick<Desk, "clock">, cycleMs = CYCLE_MS) {
   let [from, cycles, cycle] = [await clock.now(), 0, cycleMs];
   return {
     /** Runs the engine until the FX is at `place`. */
@@ -1077,4 +1090,944 @@ test("a movement FX moves what is below it: the value at rest, a cue stack with 
   await expectPose(desk, poseOf([32768, 39666]), "The limit of Pan cuts the corner on the right");
   await path.to(0.6);
   await expectPose(desk, poseOf(MOVER_IN[3]), "The corner on the left is inside the limit");
+});
+
+// SCRIPT-FX: a 2D FX of a cue draws a picture with a script of the script folder. A fixture with n lights takes n columns of the picture, so 4 LED Matrix lines in 4 rows show 80 x 4 cells.
+// The script "Steps" (`e2e/fx-scripts/steps.js`) goes 1 step for each beat, and the test knows each of its pictures. The FX preview shows the picture of the script before the Size and the fades.
+
+const BEAT_MS = 500;
+const LINES = ["LED Matrix line 1", "LED Matrix line 2", "LED Matrix line 3", "LED Matrix line 4"];
+/** The columns and the rows of the picture on `LINES`, one below the other. */
+const [COLUMNS, ROWS] = [80, LINES.length];
+/** The steps of the script "Steps". Then it starts again. */
+const STEPS = 8;
+const NOT_RUNNING = "Start the cue stack to see the FX.";
+/** Each cue has the Mover at 20% below its FX: the beam Spot at 1/6 and the beam Wash at 1/14. */
+const MOVER_20: Lit = { "1/6": 51, "1/14": 51 };
+
+/** The values of the cell in the column `x` and the row `y`, each from 0: red, green, blue, and white where the light has it. */
+type Paint = (x: number, y: number) => number[];
+
+/** Red, green and blue that the script "Steps" draws in its step `step`. */
+const steps = (step: number): Paint => (x, y) => {
+  const high = 56 + 2 * ((x + 5 * y + 11 * step) % 100);
+  const low = 2 * ((x + 3 * y + 7 * step) % 20);
+  return [0, 1, 2].map((part) => (part === (y + step) % 3 ? high : low));
+};
+
+/** The same picture on lights with a white: the white takes the part that red, green and blue have together. */
+const stepsRgbw = (step: number): Paint => (x, y) => {
+  const cell = steps(step)(x, y);
+  const white = Math.min(...cell);
+  return [...cell.map((value) => value - white), white];
+};
+
+const RED: Paint = () => [255, 0, 0, 0];
+const BLUE: Paint = () => [0, 0, 255, 0];
+
+/** The sum of `paints`, each at its share. */
+const mixOf = (...paints: Array<[share: number, paint: Paint]>): Paint => (x, y) => [0, 1, 2, 3].map((part) => paints.reduce((sum, [share, paint]) => sum + share * paint(x, y)[part], 0));
+
+/** The channels of `count` lights of 4 channels that show `paint`, from the channel `address` of `universe` and from the column `x` of the row `y` on. */
+const channelsWith = (paint: Paint, [universe, address]: [number, number], count: number, [x, y]: [number, number]): Lit =>
+  Object.fromEntries(Array.from({ length: count }, (_, at) => paint(x + at, y).map((value, part): [string, number] => [`${universe}/${address + 4 * at + part}`, value])).flat());
+
+/** The output with `paint` on the 4 lines, and with the Mover of the cue. */
+const onLines = (paint: Paint): Lit => ({ ...MOVER_20, ...Object.assign({}, ...LINES.map((_, y) => channelsWith(paint, [2 + y, 1], COLUMNS, [0, y]))) });
+
+/** What an operator sees of a picture, as red, green and blue of each cell, row by row: the mix of its red, green, blue and white, and its white alone. */
+type Picture = { columns: number; light: number[]; white: number[] };
+
+function pictureOf(rgbw: Paint, columns = COLUMNS, rows = ROWS): Picture {
+  const cells = Array.from({ length: columns * rows }, (_, at) => rgbw(at % columns, Math.floor(at / columns)));
+  return { columns, light: cells.flatMap(([red, green, blue, white]) => [red, green, blue].map((value) => Math.min(255, value + white))), white: cells.flatMap(([, , , white]) => [white, white, white]) };
+}
+
+/** The picture on the 4 lines in `channels`, the values of the output from universe 1 on. */
+const pictureOn = (channels: number[]) =>
+  pictureOf((x, y) => {
+    const first = 512 * (1 + y) + 4 * x;
+    return channels.slice(first, first + 4);
+  });
+
+/** The picture `name` of a script in the controls `fx`. */
+const canvasOf = (fx: Locator, name: "FX preview" | "White") => fx.getByRole("img", { name, exact: true });
+
+/**
+ * The picture that the FX preview of `fx` shows for the last frame of the engine. The page asks for it when it shows the picture of a frame, one question at a time.
+ * So a question that was open then is answered first, and then comes the question of the last frame. A group with no white light (`hasWhite`) has no picture White.
+ */
+async function previewOf(fx: Locator, hasWhite = true): Promise<Picture> {
+  for (let each = 0; each < 3; each++) await settled(fx.page());
+  if (!hasWhite) await expect(canvasOf(fx, "White"), "a group with no white light has no picture White").toHaveCount(0);
+  const [light, white] = await Promise.all(
+    (hasWhite ? (["FX preview", "White"] as const) : (["FX preview"] as const)).map((name) =>
+      canvasOf(fx, name).evaluate((shown) => {
+        const { width, height } = shown as HTMLCanvasElement;
+        const { data } = (shown as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
+        return { columns: width, cells: [...data].filter((_, at) => at % 4 !== 3) };
+      }),
+    ),
+  );
+  if (white) expect(white.columns, "the 2 pictures have the same columns").toBe(light.columns);
+  return { columns: light.columns, light: light.cells, white: white?.cells ?? [] };
+}
+
+/** Each control below the FX preview of `fx`, with its place. */
+const placesBelow = async (fx: Locator) => Promise.all([faderOf(fx, "Speed"), faderOf(fx, "Size"), fx.getByRole("button", { name: /^Remove FX \d$/ })].map((control) => control.boundingBox()));
+
+/** A new FX of the script `file` for the group Back, as the show file and a command have it, with the Speed 100% and the Size 100%. */
+function scriptFx(file: string) {
+  const colours = [[100, 0, 0], [0, 100, 0], [0, 0, 100], [100, 100, 100], [0, 0, 0]].map(([red, green, blue]) => ({ red, green, blue }));
+  const script = { file, colours, settings: {}, turn: "None" as const, mirror: { horizontal: false, vertical: false, blend: "Flip" as const }, on_beat: null, white: "Rgbw" as const };
+  return { group: BACK, kind: { Script: script }, speed: 100, size: 100 };
+}
+
+/** An FX of the script "Steps" as FX `at` of Cue `n`, of the group `group`, with the Speed 100% and the Size 100%. */
+async function addScript(options: Locator, n: number, at = 1, group = BACK) {
+  const fx = await addFx(options, n, group, at);
+  await pickSteps(fx);
+  return fx;
+}
+
+/** Picks the Shape "Script" in the controls `fx`, and then the script "Steps" in place of the first script of the list. */
+async function pickSteps(fx: Locator) {
+  await pick(fx, "Shape", "Script");
+  await expect(listOf(fx, "Script")).toHaveAccessibleName(/Audio Aurora$/);
+  for (const label of ["Width", "Height", "Spread"]) await expect(fx.getByLabel(label, { exact: true }), `a script has no ${label}`).toHaveCount(0);
+  await pick(fx, "Script", "Steps");
+  await expect(listOf(fx, "Script")).toHaveAccessibleName(/Steps$/);
+}
+
+/**
+ * Holds the answer of `engine` with the scripts of the script folder back from the page, until `give`. `waits` ends when the engine gave this answer. The page gets its answers in order, so the ones
+ * behind it wait too, but not the changes of the desk. Call it before the page connects.
+ */
+async function holdScripts(page: Page, engine: string) {
+  let answered = () => {};
+  const waits = new Promise<void>((resolve) => (answered = resolve));
+  let given = false;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+    client.connectToServer().onMessage((message) => {
+      const pass = () => client.send(message);
+      const holds = !given && (held.length > 0 || String(message).startsWith('{"FxScripts"'));
+      if (!holds || String(message).startsWith('{"Changed"')) return pass();
+      held.push(pass);
+      answered();
+    });
+  });
+  return {
+    waits,
+    give: () => {
+      given = true;
+      for (const pass of held) pass();
+    },
+  };
+}
+
+/** Runs `press`, which starts a Fade in the next frame. Then `half` runs the engine to the middle of the Fade, and `end` to its end. */
+async function fadeFrom({ engine, clock }: Pick<Desk, "engine" | "clock">, press: () => Promise<unknown>) {
+  const from = (await clock.now()) + (await framePeriod(engine));
+  await press();
+  const to = async (part: number) => clock.advance(Math.round(from + part * FADE_MS - (await clock.now())));
+  return { half: () => to(0.5), end: () => to(1) };
+}
+
+/** The desk at the tempo 120, with the group Back of the 4 lines, one below the other, and Cue stack 1, which holds the Mover at 20% and does not run. */
+async function deskWithLines(page: Page, engine: string, to: string, clock: Clock, show: string) {
+  const desk = await deskWithBack(page, engine, to, clock, LINES, 1 + ROWS);
+  const { patch } = await query(engine);
+  const grid = (columns: number | null, rows: number | null) => ({ SetGroupGrid: { name: BACK, columns, rows } });
+  const moves = LINES.map((line, at) => ({ MoveInGroup: { name: BACK, member: { Fixture: { fixture: patch.find(({ name }) => name === line)!.fixture } }, cell: [1, 1 + at] as [number, number] } }));
+  for (const command of [grid(null, ROWS), ...moves, grid(1, null)]) expect(await send(engine, command)).toBe("Accepted");
+  await setTempo(page);
+  await record(page, show, "Mover", 20, 1);
+  await pressStack(page, 1, false);
+  return desk;
+}
+
+test("a script draws on 4 LED Matrix lines: from the press on, each frame of a bar has the picture of its step at the output and in the FX preview. The Speed and the Size act on it, and after Save as and Open the script goes on the same. The list of the scripts comes late to the open FX, and moves no control", { tag: ["@FX-2D", "@FX-PREVIEW", "@SESSION-LOG"] }, async ({ page, engine, network, clock, show, frames, reopen, sessionLogs }, testInfo) => {
+  const to = (await network.plug("Strip")).address;
+  const desk = await deskWithLines(page, engine, to, clock, show);
+  const pictures = Array.from({ length: STEPS }, (_, step) => pictureOf(stepsRgbw(step)));
+  const previewText = (fx: Locator) => fx.getByText(NOT_RUNNING, { exact: true });
+  await inOptions(page, 1, async (options) => {
+    const fx = await addScript(options, 1);
+    await expect(previewText(fx), "the cue stack does not run").toHaveCount(1);
+    await expect(canvasOf(fx, "FX preview")).toHaveCount(0);
+  });
+  await expectLit(desk, {}, "An FX in a cue of a cue stack that does not run changes no output");
+
+  await clock.now();
+  const before = frames().length;
+  await pressStack(page, 1, true);
+  const path = await pathOf(desk, BEAT_MS);
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    const output = async () => pictureOn((await sent(engine, OUTPUT)).bytes);
+    for (const beat of [0, 1, 2, 3]) {
+      await path.to(beat + 0.06);
+      expect(await previewOf(fx), `At the start of beat ${beat + 1} the FX preview shows the frame of the output`).toEqual(await output());
+      await path.to(beat + 0.5);
+      expect(await output(), `In beat ${beat + 1} the output has step ${beat} of the script`).toEqual(pictures[beat]);
+      expect(await previewOf(fx), `In beat ${beat + 1} the FX preview shows step ${beat} of the script`).toEqual(pictures[beat]);
+      // Red, green or blue is the colour of 2 of the 4 rows, and it changes at each step.
+      const [seen] = await averagesOf(page, [canvasOf(fx, "FX preview")]);
+      expect(seen.indexOf(Math.max(...seen)), `In beat ${beat + 1} the operator sees the colours of step ${beat}: ${seen}`).toBe(beat % 3);
+    }
+    // The options are below the tempo here, so they have half of the height.
+    await listOf(fx, "Script").scrollIntoViewIfNeeded();
+    for (const part of [listOf(fx, "Script"), canvasOf(fx, "FX preview"), canvasOf(fx, "White"), fx.getByRole("group", { name: "Load", exact: true })]) {
+      await expect(part, "the list Script, the FX preview and the load are in view together").toBeInViewport({ ratio: 1 });
+    }
+    // Each frame of the bar that the device got.
+    const known = new Map([pictureOf(() => [0, 0, 0, 0]), ...pictures].map((picture, at) => [JSON.stringify(picture), at === 0 ? "dark" : `step ${at - 1}`]));
+    const bar = frames().slice(before).map(({ channels }) => known.get(JSON.stringify(pictureOn(channels))) ?? "another picture");
+    expect(bar.filter((name, at) => name !== bar[at - 1]), "each frame of the bar has a complete picture of the script, in the order of its steps").toEqual(["dark", "step 0", "step 1", "step 2", "step 3"]);
+    expect(bar.indexOf("step 0"), "the script is dark in the 1 frame in which it draws its first picture").toBe(1);
+
+    await path.change(BEAT_MS / 2, () => speedTo(fx, 200));
+    await path.to(5.5);
+    expect(await output(), "With the Speed 200% the script goes 2 steps in a beat, and goes on from its step").toEqual(pictures[5]);
+    await path.to(6.5);
+    await path.change(Infinity, () => speedTo(fx, 0));
+    await clock.advance(4 * BEAT_MS);
+    expect(await output(), "With the Speed 0% the script stays at its step").toEqual(pictures[6]);
+    expect(await previewOf(fx), "The FX preview stays at this step too").toEqual(pictures[6]);
+    await faderTo(faderOf(fx, "Size"), 50);
+    await expectLit(desk, onLines(mixOf([0.5, stepsRgbw(6)])), "The Size 50% halves each value of the script");
+    expect(await previewOf(fx), "The FX preview shows the picture of the script at its full level").toEqual(pictures[6]);
+    await speedTo(fx, 200);
+
+    const there = await placesBelow(fx);
+    await playing(page).getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(previewText(fx), "the FX ended").toHaveCount(1);
+    await expect(canvasOf(fx, "FX preview")).toHaveCount(0);
+    expect(await placesBelow(fx), "The FX preview goes, and no control moves").toEqual(there);
+  });
+  await expectLit(desk, {}, "After the stop the output is at rest");
+
+  const saved = testInfo.outputPath("script.bossylights");
+  await saveAs(page, saved);
+  await afterFile(saved, () => fxIn(showIn(saved))).toEqual([[{ ...scriptFx("steps.js"), speed: 200, size: 50 }]]);
+  const copy = testInfo.outputPath("script-opened.bossylights");
+  copyFileSync(saved, copy);
+  const again = await reopen(copy);
+  const list = await holdScripts(page, again.engine);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const opened = { ...desk, engine: again.engine, clock: again.clock };
+  await setTempo(page);
+  await pressStack(page, 1, true);
+  const after = await pathOf(opened, BEAT_MS / 2);
+  for (const step of [2, 5]) {
+    await after.to(step + 0.25);
+    await expectLit(opened, onLines(mixOf([0.5, stepsRgbw(step)])), `After Open the output has step ${step} at the Size 50%`);
+  }
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    await expect(await fxPart(options, 1)).toHaveCount(1);
+    await list.waits;
+    await expectStill(page, async () => {
+      list.give();
+      await expect(listOf(fx, "Script")).toHaveAccessibleName(/Steps$/);
+      await expect(listOf(fx, "Colour 5")).toHaveCount(1);
+    }, "the list of the scripts comes to the open FX");
+    expect(await previewOf(fx), "After Open the FX preview shows the script").toEqual(pictures[5]);
+  });
+
+  // The Shape "Script" waits for the list of the scripts, here LIST_MS. In the session log this press has the time from the press on, as each other press.
+  const LIST_MS = 40;
+  const log = (choice: "Off" | "Traces") => request(again.engine, { SessionLog: { Choice: choice } });
+  expect(await send(again.engine, { RemoveFx: { look: 1, cue: 1, at: 1 } })).toBe("Accepted");
+  expect(await log("Traces")).toBe("Accepted");
+  const late = await holdScripts(page, again.engine);
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await inOptions(page, 1, async (options) => {
+    const fx = await addFx(options, 1);
+    await late.waits;
+    await pick(fx, "Shape", "Script");
+    await page.clock.runFor(LIST_MS);
+    late.give();
+    await expect(listOf(fx, "Script")).toHaveAccessibleName(/Audio Aurora$/);
+  });
+  expect(await log("Off")).toBe("Accepted");
+  const presses = pressesOf(linesOf(onlyLog(sessionLogs!).text)).filter(({ act }) => act === "Cue stack");
+  expect(presses.map(({ from, ago }) => ({ from, ago })), "the press on Add FX and the press on Script have their time in the window, in ns").toEqual([0, LIST_MS * 1e6].map((ago) => ({ from: "window", ago })));
+});
+
+test("a script fades with its cue: from a cue of one colour and back, below another cue stack that fades in over it, into a cue with the same script, and in the Fade out of its cue stack. It runs on in each fade, also in a cue stack that has a script in 11 of its 12 cues", { tag: ["@FX-2D"] }, async ({ page, engine, network, clock, show }) => {
+  const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  /** A cue with 1 colour on the lines. */
+  const addHue = async (options: Locator, hue: "Red" | "Blue") => {
+    await addColour(options, 1);
+    await pick(await fxOf(options, 1), "Colour", hue);
+    await type(cueIn(options, 1), "Fade in", "2");
+  };
+  await recordCue2(page, "Mover", 20, 1);
+  await inOptions(page, 1, async (options) => {
+    await addHue(options, "Red");
+    await addScript(options, 2);
+    await type(cueIn(options, 2), "Fade in", "2");
+    await type(options, "Fade out", "2");
+    await choose(options, "Timing", "Cue timing");
+  });
+  const { fixture } = (await query(engine)).patch.find(({ name }) => name === "Mover")!;
+  for (let cue = 3; cue <= 12; cue++) {
+    await send(engine, { SetProperty: { target: { Fixture: { fixture } }, value: { Intensity: 0.2 * 65535 } } });
+    expect(await send(engine, { RecordCue: { look: 1 } }), `Cue ${cue}`).toBe("Accepted");
+    expect(await send(engine, { PutFx: { look: 1, cue, at: 1, fx: scriptFx("steps.js") } }), `the script of Cue ${cue}`).toBe("Accepted");
+  }
+  await record(page, show, "Mover", 20, 2);
+  await pressStack(page, 2, false);
+  await inOptions(page, 2, (options) => addHue(options, "Blue"));
+  await clock.advance(FADE_MS);
+  await expectLit(desk, {}, "No cue stack runs");
+
+  await pressStack(page, 1, true);
+  const path = await pathOf(desk, BEAT_MS);
+  /** The script at its step now. */
+  const now = async () => stepsRgbw(Math.floor(await path.now()) % STEPS);
+  /** Runs the engine to the first quarter of the next beat, so a press and the middle of its Fade of 4 beats are not at a change of the step. */
+  const nextBeat = async () => path.to(Math.ceil(await path.now()) + 0.25);
+  const row = execute(page).getByRole("group", { name: "Cue stack 1", exact: true });
+  /** Presses `button`, and checks the output in the middle of the Fade in of the cue that comes and after it. */
+  const step = async (button: "Go" | "Back", [middle, whyMiddle]: [(script: Paint) => Paint, string], [after, whyAfter]: [(script: Paint) => Paint, string]) => {
+    await nextBeat();
+    const fade = await fadeFrom(desk, () => row.getByRole("button", { name: button, exact: true }).click());
+    await expect(row.getByRole("group", { name: "Active cue", exact: true })).toHaveText(button === "Go" ? "Cue 2" : "Cue 1");
+    await fade.half();
+    await expectHalfway(desk, onLines(middle(await now())), whyMiddle);
+    await fade.end();
+    await expectLit(desk, onLines(after(await now())), whyAfter);
+  };
+  await clock.advance(FADE_MS);
+  await expectLit(desk, onLines(RED), "Cue 1 is red");
+  await step("Go", [(script) => mixOf([0.5, RED], [0.5, script]), "In the middle of the Fade in the output has half of the red and half of the script"], [(script) => script, "After the Fade in the output has the script"]);
+
+  await nextBeat();
+  const over = await fadeFrom(desk, () => pressStack(page, 2, true));
+  await over.half();
+  await expectHalfway(desk, onLines(mixOf([0.5, await now()], [0.5, BLUE])), "In the middle of the Fade in of Cue stack 2 the output has half of the script and half of the blue");
+  await over.end();
+  await expectLit(desk, onLines(BLUE), "Cue stack 2 is over the script");
+  await nextBeat();
+  await pressStack(page, 2, false);
+  await expectLit(desk, onLines(await now()), "The script ran on below Cue stack 2");
+
+  await step("Back", [(script) => mixOf([0.5, RED], [0.5, script]), "The script runs on while it fades out"], [() => RED, "After the Fade in of Cue 1 the script is gone"]);
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    await pickSteps(fx);
+    await faderTo(faderOf(fx, "Size"), 50);
+  });
+  await nextBeat();
+  await expectLit(desk, onLines(mixOf([0.5, await now()])), "Cue 1 has the script at the Size 50%");
+  await step("Go", [(script) => mixOf([0.75, script]), "From the Size 50% to the Size 100% the middle is 75%, with no dip"], [(script) => script, "Cue 2 has the script at the Size 100%"]);
+
+  await nextBeat();
+  const out = await fadeFrom(desk, () => pressStack(page, 1, false));
+  await out.half();
+  // The intensity and the colour of the lines both fade, as in a colour FX.
+  await expectHalfway(desk, { ...onLines(mixOf([0.25, await now()])), "1/6": 26, "1/14": 26 }, "The script runs on in the Fade out");
+  await out.end();
+  await expectLit(desk, {}, "After the Fade out the output is at rest");
+});
+
+test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own column. The lights with no red, green and blue keep the values of the cue", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+  const desk = await deskWithBack(page, engine, (await network.plug("Strip")).address, clock);
+  await setTempo(page);
+  await record(page, show, "Mover", 20, 1);
+  await pressStack(page, 1, false);
+  await inOptions(page, 1, async (options) => void (await addScript(options, 1)));
+  /**
+   * The script in the 95 columns of Back: the UV wash has column 0, the Mover 1 to 3 with its beam Wash in 3, the Ball 4 to 14 with its pixels from 5 on, and the line 15 to 94.
+   * `dimmer` is the dimmer of the lights that have one, and the line has no dimmer, so its colour has the share `size`.
+   */
+  const inBack = (script: Paint, { dimmer, size }: { dimmer: number; size: number }): Lit => ({
+    "1/6": 51,
+    "1/14": dimmer,
+    "1/36": dimmer,
+    ...channelsWith(script, [1, 16], 1, [3, 0]),
+    ...channelsWith(script, [1, 38], 10, [5, 0]),
+    ...channelsWith(mixOf([size, script]), [2, 1], COLUMNS, [15, 0]),
+  });
+  const expectInBack = async (wanted: Lit, why: string) => {
+    const { "1/8": wheel = 0, ...lit } = changes(desk.rest, await litAt(engine));
+    expect(lit, why).toEqual(nonZero(wanted));
+    expect(wheel, `${why}. The colour wheel of the beam Spot stays at White, which is 0 to 4`).toBeLessThanOrEqual(4);
+  };
+
+  await pressStack(page, 1, true);
+  const path = await pathOf(desk, BEAT_MS);
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    for (const step of [0, 1, 2]) {
+      await path.to(step + 0.5);
+      await expectInBack(inBack(stepsRgbw(step), { dimmer: 255, size: 1 }), `Back has step ${step} of the script, and the UV wash and the beam Spot do not have it`);
+      expect(await previewOf(fx), `The FX preview shows step ${step} in 1 row`).toEqual(pictureOf(stepsRgbw(step), 95, 1));
+    }
+    await faderTo(faderOf(fx, "Size"), 50);
+    await path.to(4.5);
+    await expectInBack(inBack(stepsRgbw(4), { dimmer: 128, size: 0.5 }), "The Size 50% halves the dimmers, and the colours of the line, which has no dimmer");
+  });
+});
+
+/** The settings of an FX with the script "Steps", each by the label of its control, with the value that the control shows. Follow, Shift, Gain and Lift are the settings of the script itself. */
+const NEW_SETTINGS = {
+  "Colour 1": "Red",
+  "Colour 2": "Green",
+  "Colour 3": "Blue",
+  "Colour 4": "White",
+  "Colour 5": "Black",
+  Turn: "0°",
+  Mirror: "Off",
+  Blend: "Flip",
+  "On the beat": "Off",
+  "Beat parts": "Once each bar",
+  Along: "Rows",
+  White: "RGBW",
+  Follow: "Rows",
+  Shift: "0",
+  Gain: "1",
+  Lift: "0,0,0",
+};
+type Settings = typeof NEW_SETTINGS;
+type Setting = keyof Settings;
+/** The settings that the operator picks in a list. He types the other ones. */
+type SettingList = Exclude<Setting, "Shift" | "Gain" | "Lift">;
+/** The settings of the script itself. They are in the part Settings, which the button Settings opens. */
+const OF_SCRIPT: Setting[] = ["Follow", "Shift", "Gain", "Lift"];
+
+/** Each change of the test, in this order: 1 setting and its new value. The other settings stay, so later rows have the settings of the earlier ones too. */
+const CHANGES: Array<[Setting, string]> = [
+  ["Colour 1", "Yellow"],
+  ["Colour 2", "Black"],
+  ["Colour 3", "Cyan"],
+  ["Colour 4", "Blue"],
+  ["Colour 5", "Red"],
+  ["Colour 5", "Black"],
+  ["Turn", "90°"],
+  ["Turn", "180°"],
+  ["Turn", "270°"],
+  ["Turn", "0°"],
+  ["Mirror", "Left and right"],
+  ["Mirror", "Top and bottom"],
+  ["Mirror", "Both"],
+  ["Blend", "Highest"],
+  ["Blend", "Average"],
+  ["Blend", "Add"],
+  ["Blend", "Flip"],
+  ["Turn", "90°"],
+  ["Mirror", "Off"],
+  ["On the beat", "Mirror"],
+  ["On the beat", "Invert"],
+  ["On the beat", "Blackout"],
+  ["On the beat", "Whiteout"],
+  ["Beat parts", "In turn"],
+  ["Beat parts", "Random"],
+  ["Along", "Columns"],
+  ["On the beat", "Mirror"],
+  ["Beat parts", "In turn"],
+  ["Along", "Rows"],
+  ["Beat parts", "Once each bar"],
+  ["On the beat", "Invert"],
+  ["White", "RGB"],
+  ["White", "RGBW brighter"],
+  ["Mirror", "Left and right"],
+  ["Follow", "Columns"],
+  ["Shift", "3"],
+  ["Gain", "0.5"],
+  ["Lift", "10,20,30"],
+];
+
+type Colour = [red: number, green: number, blue: number];
+const RGB_OF: Record<string, Colour> = { Red: [255, 0, 0], Yellow: [255, 255, 0], Green: [0, 255, 0], Cyan: [0, 255, 255], Blue: [0, 0, 255], White: [255, 255, 255], Black: [0, 0, 0] };
+
+/** What the script "Steps" draws with the settings `set` in its step `step` at the cell (`x`, `y`) of its picture. */
+function drawn(set: Settings, step: number, x: number, y: number): Colour {
+  const high = 56 + 2 * ((x + 5 * y + 11 * step + Number(set.Shift)) % 100);
+  const low = 2 * ((x + 3 * y + 7 * step) % 20);
+  const main = RGB_OF[set[`Colour ${(1 + (((set.Follow === "Rows" ? y : x) + step) % 3)) as 1 | 2 | 3}`]];
+  const [behind, added, lift] = [RGB_OF[set["Colour 4"]], RGB_OF[set["Colour 5"]], set.Lift.split(",").map(Number)];
+  const part = (at: number) => Math.min(255, Math.round(Number(set.Gain) * (((high - low) * main[at]) / 255 + (low * behind[at]) / 255 + added[at] + lift[at])));
+  return [part(0), part(1), part(2)];
+}
+
+/** The part of the 4 that the value Random of Beat parts takes at the beat `beat` of the desk, for FX 1 of Cue 1: `random_part` of `crates/fx-2d`, with its seed 0. */
+function randomPart(beat: number): number {
+  const u64 = (value: bigint) => BigInt.asUintN(64, value);
+  let z = BigInt(beat);
+  z = u64((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+  z = u64((z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+  return Number((z ^ (z >> 31n)) % 4n);
+}
+
+/**
+ * The colour of the cell (`column`, `row`) of a group of `columns` by `rows` cells: the picture of the script turned clockwise, then mirrored, then changed on the beat `beat` of the
+ * desk, as the QLC+ fork does (`crates/fx-2d`). The change takes 1 to 4 of the 4 parts of the grid, along its rows or its columns.
+ */
+function placed(set: Settings, [columns, rows]: [number, number], step: number, beat: number, column: number, row: number): Colour {
+  const turned = (c: number, r: number) => {
+    const [x, y] = { "0°": [c, r], "90°": [r, columns - 1 - c], "180°": [columns - 1 - c, rows - 1 - r], "270°": [rows - 1 - r, c] }[set.Turn]!;
+    return drawn(set, step, x, y);
+  };
+  const [horizontal, vertical] = [set.Mirror === "Left and right" || set.Mirror === "Both", set.Mirror === "Top and bottom" || set.Mirror === "Both"];
+  const join = (one: Colour, other: Colour) =>
+    one.map((value, at) => (set.Blend === "Highest" ? Math.max(value, other[at]) : set.Blend === "Average" ? Math.floor((value + other[at]) / 2) : Math.min(255, value + other[at]))) as Colour;
+  const mirrored = (c: number, r: number): Colour => {
+    if (set.Blend === "Flip") return turned(horizontal && c >= columns - Math.floor(columns / 2) ? columns - 1 - c : c, vertical && r >= rows - Math.floor(rows / 2) ? rows - 1 - r : r);
+    const joined = (at: number) => (horizontal && columns - 1 - c !== c ? join(turned(c, at), turned(columns - 1 - c, at)) : turned(c, at));
+    return vertical && rows - 1 - r !== r ? join(joined(r), joined(rows - 1 - r)) : joined(r);
+  };
+  if (set["On the beat"] === "Off") return mirrored(column, row);
+  const [index, total] = set.Along === "Rows" ? [row, rows] : [column, columns];
+  const takes = (part: number) => (set["Beat parts"] === "Once each bar" ? beat % 4 === 3 : part === (set["Beat parts"] === "In turn" ? beat % 4 : randomPart(beat)));
+  const startOf = (part: number) => part * Math.floor(total / 4) + Math.min(part, total % 4);
+  const hit = [0, 1, 2, 3].find((part) => takes(part) && index >= startOf(part) && index < startOf(part + 1));
+  if (hit === undefined) return mirrored(column, row);
+  if (set["On the beat"] === "Blackout") return [0, 0, 0];
+  if (set["On the beat"] === "Whiteout") return [255, 255, 255];
+  if (set["On the beat"] === "Invert") return mirrored(column, row).map((value) => 255 - value) as Colour;
+  return set.Along === "Rows" ? mirrored(columns - 1 - column, row) : mirrored(startOf(hit) + startOf(hit + 1) - 1 - column, row);
+}
+
+/** A cell of a light with a white: what the setting White makes of red, green and blue. */
+function withWhite(white: string, colour: Colour): number[] {
+  const shared = white === "RGB" ? 0 : Math.min(...colour);
+  return [...colour.map((value) => value - (white === "RGBW" ? shared : 0)), shared];
+}
+
+/** The groups of the test of the settings: the cells of their picture, whether their lights have a white, and their picture in the values of the output from universe 1 on. */
+const RGBW_GROUP = { name: BACK, size: [COLUMNS, ROWS] as [number, number], white: true, on: pictureOn };
+/** A pixel panel of 8 columns and 6 rows at 2/321, with red, green and blue. */
+const RGB_GROUP = { name: "Panel", size: [8, 6] as [number, number], white: false, on: (channels: number[]): Picture => ({ columns: 8, light: channels.slice(512 + 320, 512 + 320 + 3 * 8 * 6), white: [] }) };
+
+/** The picture of `group` with the settings `set`, in the step `step` of the script and at the beat `beat` of the desk. */
+function pictureWith(set: Settings, group: typeof RGBW_GROUP, step: number, beat: number): Picture {
+  const [columns, rows] = group.size;
+  const cell = (x: number, y: number) => placed(set, group.size, step, beat, x, y);
+  if (group.white) return pictureOf((x, y) => withWhite(set.White, cell(x, y)), columns, rows);
+  return { columns, light: Array.from({ length: columns * rows }, (_, at) => cell(at % columns, Math.floor(at / columns))).flat(), white: [] };
+}
+
+/** The part Settings of the controls `fx`, with the settings of the script itself. The button Settings opens it. */
+async function settingsOf(fx: Locator) {
+  const button = fx.getByRole("button", { name: /^Settings\b/ });
+  await expect(button, "a script with settings of its own has the button Settings").toHaveCount(1);
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  return fx.getByRole("region", { name: "Settings", exact: true });
+}
+
+/** The control of each setting of the controls `fx` shows its value in `set`. A list that does nothing does not show. */
+async function expectControls(fx: Locator, set: Settings, group: typeof RGBW_GROUP) {
+  const hidden: Setting[] = [...(set.Mirror === "Off" ? (["Blend"] as const) : []), ...(set["On the beat"] === "Off" ? (["Beat parts", "Along"] as const) : [])];
+  // On a group with no white light the setting White does nothing, so the test does not say whether it shows.
+  for (const label of (Object.keys(set) as Setting[]).filter((each) => each !== "White" || group.white)) {
+    const part = OF_SCRIPT.includes(label) ? await settingsOf(fx) : fx;
+    if (hidden.includes(label)) await expect(listOf(fx, label as SettingList), `${label} does nothing now, so it does not show`).toHaveCount(0);
+    else if (label === "Shift" || label === "Gain" || label === "Lift") await expect(part.getByLabel(label, { exact: true })).toHaveValue(set[label]);
+    else await expect(listOf(part, label)).toHaveAccessibleName(new RegExp(`^${label} ${set[label]}$`));
+  }
+}
+
+/** The operator gives the setting `label` of the controls `fx` the value `value`. */
+async function changeSetting(fx: Locator, label: Setting, value: string) {
+  const part = OF_SCRIPT.includes(label) ? await settingsOf(fx) : fx;
+  if (label === "Shift" || label === "Gain" || label === "Lift") await type(part, label, value);
+  else {
+    await listOf(part, label).click();
+    await part.getByRole("option", { name: value, exact: true }).click();
+  }
+}
+
+for (const group of [RGBW_GROUP, RGB_GROUP]) {
+  test(`the operator changes each setting of a script on ${group.white ? "an RGBW group" : "an RGB group"}, and the output and the FX preview have the picture of the settings at each beat. Undo takes a change back, and another script drops only the settings of the script`, { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+    const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+    if (!group.white) expect(await send(engine, { PatchPanel: { name: group.name, columns: group.size[0], rows: group.size[1], color: "Rgb", at: { universe: 2, address: 321 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+    await inOptions(page, 1, async (options) => void (await addScript(options, 1, 1, group.name)));
+    const deskBeat = async () => (await query(engine)).state.clock.beat;
+    // The FX starts just after the start of a bar of the desk, so its step 0 is at the first beat of a bar.
+    await clock.advance(Math.ceil((4.1 - ((await deskBeat()) % 4)) * BEAT_MS));
+    await pressStack(page, 1, true);
+    const path = await pathOf(desk, BEAT_MS);
+
+    await inOptions(page, 1, async (options) => {
+      const fx = await fxOf(options, 1);
+      let turns = 0;
+      /** The beats 0 to 4 of the next 2 bars: the script is in its step 0 again, and it goes on 1 step in each beat. */
+      const expectBeats = async (set: Settings, why: string) => {
+        const from = STEPS * turns++;
+        for (const beat of [0, 1, 2, 3, 4]) {
+          await path.to(from + beat + 0.5);
+          const at = Math.floor(await deskBeat());
+          expect(at % 4, `${why}: the desk is at beat ${beat} of the test`).toBe(beat % 4);
+          const picture = pictureWith(set, group, beat, at);
+          expect(group.on((await sent(engine, OUTPUT)).bytes), `${why}: the output at beat ${beat}`).toEqual(picture);
+          expect(await previewOf(fx, group.white), `${why}: the FX preview at beat ${beat}`).toEqual(picture);
+        }
+      };
+      let set = NEW_SETTINGS;
+      await expectBeats(set, "A new script");
+      await expectControls(fx, set, group);
+
+      for (const [label, value] of CHANGES.filter(([each]) => each !== "White" || group.white)) {
+        const why = `${label} ${value}`;
+        const before = set;
+        set = { ...set, [label]: value };
+        // a row that changes no picture would prove nothing about its setting
+        const beats = (of: Settings) => [0, 1, 2, 3, 4].map((beat) => pictureWith(of, group, beat, beat));
+        expect(beats(set), `${why} changes the picture`).not.toEqual(beats(before));
+        await changeSetting(fx, label, value);
+        await expectControls(fx, set, group);
+        await expectBeats(set, why);
+      }
+
+      await pressUndo(page);
+      set = { ...set, Lift: NEW_SETTINGS.Lift };
+      await expectControls(fx, set, group);
+      await expectBeats(set, "After Undo");
+
+      // "Audio Aurora" takes 3 colours. The settings of the script "Steps" are gone with it, and the other settings stay.
+      await pick(fx, "Script", "Audio Aurora");
+      await expect(listOf(fx, "Colour 3")).toHaveCount(1);
+      await expect(listOf(fx, "Colour 4"), "the script takes 3 colours").toHaveCount(0);
+      await expect((await settingsOf(fx)).getByLabel("Lift", { exact: true })).toHaveCount(0);
+      await pick(fx, "Script", "Steps");
+      set = { ...set, Follow: NEW_SETTINGS.Follow, Shift: NEW_SETTINGS.Shift, Gain: NEW_SETTINGS.Gain };
+      await expectControls(fx, set, group);
+      await expectBeats(set, "After another script and back");
+    });
+  });
+}
+
+// Sound, song, faults and load of a script. The devices of the audio input and their sound come from the debug routes of virtual time (`e2e/click-track.ts`).
+
+const INPUTS = ["BlackHole 2ch", "Mixer"] as const;
+const STARTS_AGAIN = "A script starts again with its cue and after a jump in the song.";
+/** A script draws 60 frames in a second of engine time, from the start of the engine. A block of the sound has this time too. */
+const DRAWS_MS = 1000 / 60;
+/** After this time with no new sound the audio input is stale: the loudness is 0. */
+const STALE_MS = 250;
+/** The start of a sound that begins after the engine time `now`, `past` ms after a frame of the scripts: so each block of it ends this time after a frame. With a time below 0 it ends just before a frame, which can draw it. */
+const soundStart = (now: number, past = -0.1) => Math.ceil(now / DRAWS_MS + 2) * DRAWS_MS + past;
+
+/** What each FX preview says when its script does not draw. A script that throws keeps its last picture and tries again. After the other faults the picture is black. */
+const FAULTS = {
+  thrown: /^The script has an error, so its last picture stays\. Error: no paint\b/,
+  limit: "The script needs too much work, so it stopped. Start the cue stack again, or select another script.",
+  missing: "The desk cannot read the file of the script.",
+  /** The script draws on, so it works with the desk. */
+  setting: /^(?!The script does not work with the desk).*\bold\b/,
+};
+
+const faultOf = (fx: Locator) => fx.getByRole("alert");
+
+/** The operator selects the audio input `name` in the controls of the tempo. */
+async function pickInput(page: Page, name: (typeof INPUTS)[number]) {
+  await useLayout(page, "Show");
+  await openTempo(page);
+  const list = tempoControlsOf(page).getByRole("combobox", { name: /^Audio input\b/ });
+  await list.click();
+  await tempoControlsOf(page).getByRole("option", { name, exact: true }).click();
+  await expect(list).toHaveAccessibleName(`Audio input ${name}`);
+}
+
+/** The line Load below the FX preview of FX `at`: the pictures that the script drew, the median of their work in ns, and the frames that it missed. */
+async function loadOf(fx: Locator, at: number) {
+  const line = fx.getByRole("group", { name: "Load", exact: true });
+  const says = new RegExp(`^FX ${at}: Count (\\d+), Median (\\d+) ns, 95th percentile \\d+ ns, Worst \\d+ ns, Missed (\\d+) frames?$`);
+  await expect(line).toHaveText(says);
+  const [count, median, missed] = says.exec(await line.innerText())!.slice(1).map(Number);
+  return { count, median, missed };
+}
+
+/** Runs the engine to the start of the next bar of the desk, and gives this time. */
+async function nextBar({ engine, clock }: Pick<Desk, "engine" | "clock">) {
+  const { beat } = (await query(engine)).state.clock;
+  await clock.advance(Math.ceil((4 - (beat % 4)) * BEAT_MS));
+  return clock.now();
+}
+
+test("a script hears the selected audio input: each frame has the loudness of the newest sound, and no loudness when the sound ends. With another audio input it starts its sound again. The light of a loudness script peaks at most 35 ms after each click, wherever the sound starts between 2 frames", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show, frames, recording, check }) => {
+  await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  const period = await framePeriod(engine);
+  await listInputs(engine, clock, [...INPUTS]);
+  await inOptions(page, 1, async (options) => {
+    const fx = await addScript(options, 1);
+    await pick(fx, "Script", "Hears");
+    await expect(fx.getByText(STARTS_AGAIN, { exact: true }), "the operator knows when a script starts again").toBeVisible();
+  });
+  await pressStack(page, 1, true);
+  await clock.advance(2 * period);
+
+  /** What the script draws from its input: the loudness of the sound, the state of the input (200 with a sound, 100 after it, 0 with none), and how many times it lost an input. */
+  type Heard = [loudness: number, state: number, lost: number];
+  /** Runs `act`, and gives what each frame of the output shows then, with the time of the newest frame of a script at it. */
+  const heardIn = async (act: () => Promise<unknown>) => {
+    await clock.now();
+    const from = frames().length;
+    await act();
+    await clock.now();
+    return frames().slice(from).map((frame): { time: number; heard: Heard } => ({ time: Math.floor(timeOf(frame) / DRAWS_MS) * DRAWS_MS, heard: [frame.channels[512], frame.channels[1025], frame.channels[1538] / 40] }));
+  };
+  /** Gives the start of click_120 as the sound of `input`, and compares each frame until 0.5 s after its end. Before the sound the input has the state `before`. */
+  const expectSound = async (input: (typeof INPUTS)[number], before: Heard) => {
+    const sound = clickTrack().subarray(0, clickTrack().length / 20);
+    const loudness = loudnessOf(sound);
+    const now = await clock.now();
+    const first = soundStart(now);
+    await giveSamples(engine, sound, first, INPUTS.indexOf(input) + 1);
+    const seen = await heardIn(() => clock.advance(Math.ceil(first + loudness.length * BLOCK_MS + 2 * STALE_MS - now)));
+    /** What each frame shows when the script drew its picture `late` frames before it. */
+    const wanted = (late: number) =>
+      seen.map(({ time }): Heard => {
+        const drew = time - late * DRAWS_MS;
+        const block = Math.min(Math.floor((drew - first) / BLOCK_MS), loudness.length);
+        if (block < 1) return before;
+        const silent = drew - (first + block * BLOCK_MS) > STALE_MS;
+        return silent ? [0, 100, before[2]] : [Math.round(255 * Math.min(1, 2 * loudness[block - 1])), 200, before[2]];
+      });
+    expect(new Set(wanted(0).map(([level]) => level)).size, "the sound has many levels").toBeGreaterThan(20);
+    const heard = seen.map((each) => each.heard);
+    const late = isDeepStrictEqual(heard, wanted(0)) ? 0 : 1;
+    expect(heard, `each frame has the newest sound of ${input} that ended by its time, or each frame has it by the time of the frame before`).toEqual(wanted(late));
+  };
+  expect((await heardIn(() => clock.advance(4 * period))).map(({ heard }) => heard), "with No input a script hears nothing").toEqual(Array(4).fill([0, 0, 0]));
+  await pickInput(page, "BlackHole 2ch");
+  await expectSound("BlackHole 2ch", [0, 0, 0]);
+
+  const changed = await heardIn(async () => {
+    await pickInput(page, "Mixer");
+    await clock.advance(4 * period);
+  });
+  const states = changed.map(({ heard }) => heard.join(" "));
+  expect(states.filter((state, at) => state !== states[at - 1]), "with another audio input the script loses the old one, and hears nothing of it").toEqual(["0 100 0", "0 0 1"]);
+  await expectSound("Mixer", [0, 0, 1]);
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    expect(await previewOf(fx), "the FX preview shows the frame of the output").toEqual(pictureOn((await sent(engine, OUTPUT)).bytes));
+    await pick(fx, "Script", "Audio VuMeter");
+  });
+
+  // The analysis gives the loudness of a click with the block that ends 16.7 ms after it. The limit is for each start of a sound: just before a frame of a script, just after it,
+  // just after the frame of the engine that comes 1.5 ms later, and between 2 frames.
+  const clicks = clickTrack().subarray(0, clickTrack().length / 6);
+  for (const past of [-0.1, 0.1, 2, 9]) {
+    const first = soundStart(await clock.now(), past);
+    await giveSamples(engine, clicks, first, 2);
+    await recording.mark();
+    const beats = Array.from({ length: 9 }, (_, n) => clickAt(first, n));
+    await clock.advance(Math.ceil(first + 5000 + period - (await clock.now())));
+    for (const line of LINES) check(expectPeaksOnBeats(recording.read(), { fixture: line, channel: "Red", beats, late: 35 }));
+  }
+});
+
+test("a fault of a script shows in words at its FX preview, moves no control and stops no other FX: a script that throws keeps its picture and goes on, and one that never ends or that has no file is black. The line Load says how many frames a script missed. A setting that the script does not have shows in words, and the other settings work", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show, frames }) => {
+  const desk = await deskWithBack(page, engine, (await network.plug("Strip")).address, clock, [LINES[0]], 3);
+  await storeGroup(page, "Other", [LINES[1]]);
+  await setTempo(page, 30);
+  await record(page, show, "Mover", 20, 1);
+  await pressStack(page, 1, false);
+  await inOptions(page, 1, async (options) => {
+    await pick(await addScript(options, 1), "Script", "Throws");
+    await addScript(options, 1, 2, "Other");
+  });
+  await pressStack(page, 1, true);
+  const path = await pathOf(desk, 4 * BEAT_MS);
+  const period = await framePeriod(engine);
+  const [GREEN, BLACK]: Paint[] = [() => [0, 255, 0, 0], () => [0, 0, 0, 0]];
+
+  await inOptions(page, 1, async (options) => {
+    const [fx, other] = [await fxOf(options, 1), await fxOf(options, 1, 2)];
+    /** FX 1 has the picture `paint` at the output and in its FX preview, and says `fault`. FX 2 goes on with its script, and has no fault. */
+    const expectBoth = async (paint: Paint, fault: string | RegExp | undefined, why: string) => {
+      const own = stepsRgbw(Math.floor(await path.now()) % STEPS);
+      await expectLit(desk, { ...MOVER_20, ...channelsWith(paint, [2, 1], COLUMNS, [0, 0]), ...channelsWith(own, [3, 1], COLUMNS, [0, 0]) }, why);
+      expect(await previewOf(fx), `${why}, in the FX preview`).toEqual(pictureOf(paint, COLUMNS, 1));
+      expect(await previewOf(other), "FX 2 goes on").toEqual(pictureOf(own, COLUMNS, 1));
+      if (fault === undefined) await expect(faultOf(fx), why).toHaveCount(0);
+      else await expect(faultOf(fx), why).toHaveText(fault);
+      await expect(faultOf(other), "FX 2 has no fault").toHaveCount(0);
+    };
+    await path.to(0.5);
+    await expectBoth(RED, undefined, "The script draws its first step");
+    const there = await placesBelow(fx);
+    await path.to(1.5);
+    await expectBoth(RED, FAULTS.thrown, "A script that throws keeps its last picture");
+    expect(await placesBelow(fx), "The fault comes, and no control moves").toEqual(there);
+    await path.to(2.5);
+    await expectBoth(GREEN, undefined, "The script goes on after its error");
+    expect(await placesBelow(fx), "The fault goes, and no control moves").toEqual(there);
+
+    await pick(fx, "Script", "Endless");
+    await clock.advance(5 * period);
+    await expectBoth(BLUE, undefined, "The new script draws");
+    await path.to(3.5);
+    await expectBoth(BLACK, FAULTS.limit, "A script that never ends is black");
+    await path.to(4.5);
+    await expectBoth(BLACK, FAULTS.limit, "It stays black");
+
+    expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: scriptFx("gone.js") } })).toBe("Accepted");
+    await path.to(5.5);
+    await expectBoth(BLACK, FAULTS.missing, "A script with no file is black");
+    await expect(listOf(fx, "Script"), "the list shows the file that the cue names").toHaveAccessibleName(/gone\.js$/);
+    await pick(fx, "Script", "Steps");
+    await path.to(6.5);
+    await expectBoth(stepsRgbw(6), undefined, "After a fault the operator selects another script");
+
+    // A computer that was busy for 1.5 s, which is less than 1 beat, so it is no jump: each script draws the last second, and missed the frames before it.
+    expect([(await loadOf(fx, 1)).missed, (await loadOf(other, 2)).missed], "no frame is missed").toEqual([0, 0]);
+    const BUSY_MS = 3 * BEAT_MS;
+    await lateBy(engine, BUSY_MS);
+    await clock.advance(BUSY_MS + period);
+    await lateBy(engine, 0);
+    const [before, after] = frames().slice(-2).map((frame) => Math.floor(timeOf(frame) / DRAWS_MS));
+    await clock.advance(2 * period);
+    const missed = after - before - 60;
+    expect(missed, "the engine was busy for more than a second").toBeGreaterThan(0);
+    expect([(await loadOf(fx, 1)).missed, (await loadOf(other, 2)).missed], "each FX says the frames that it missed").toEqual([missed, missed]);
+    await expectBoth(stepsRgbw(Math.floor(await path.now()) % STEPS), undefined, "Both scripts go on at the step of the tempo");
+
+    // The cue is from an older file of the script, which had one more setting.
+    const steps = scriptFx("steps.js");
+    const older = { ...steps, kind: { Script: { ...steps.kind.Script, settings: { old: "1", shift: "3", gain: "0.5" } } } };
+    /** Runs the engine to the middle of the next beat: the script has the settings `set`, and FX 1 says that it does not have the setting "old". */
+    const expectSettings = async (set: Partial<Settings>, why: string) => {
+      await path.to(Math.floor(await path.now()) + 1.5);
+      const step = Math.floor(await path.now()) % STEPS;
+      await expectBoth((x, y) => withWhite("RGBW", drawn({ ...NEW_SETTINGS, ...set }, step, x, y)), FAULTS.setting, why);
+    };
+    expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: older } })).toBe("Accepted");
+    await expectSettings({ Shift: "3", Gain: "0.5" }, "The script has the settings that it knows");
+    await changeSetting(fx, "Shift", "5");
+    await expectSettings({ Shift: "5", Gain: "0.5" }, "A change of the operator works");
+  });
+});
+
+test("8 scripts run at the same time in 1 cue: each FX says its load below its FX preview, the 8 loads together are more than the load of 1 FX, and the view Engine shows the 8 FX. The load starts again with another script, and with a new start of the cue stack", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+  await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  await inOptions(page, 1, async (options) => void (await pick(await addScript(options, 1), "Script", "Hue Rainbow")));
+  await pressStack(page, 1, true);
+  await inOptions(page, 1, async (options) => {
+    await clock.advance(4 * BEAT_MS);
+    await settled(page);
+    const one = await loadOf(await fxOf(options, 1), 1);
+    for (let at = 2; at <= 8; at++) expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx: scriptFx("huerainbow.js") } })).toBe("Accepted");
+    const each = Array.from({ length: 8 }, (_, at) => at + 1);
+    const loads = async () => {
+      await settled(page);
+      return Promise.all(each.map(async (at) => loadOf(await fxOf(options, 1, at), at)));
+    };
+    await clock.advance(BEAT_MS);
+    const before = await loads();
+    await clock.advance(4 * BEAT_MS);
+    const after = await loads();
+    const drew = after.map(({ count }, at) => count - before[at].count);
+    expect(new Set(drew).size, `each of the 8 FX counts each frame of the engine: ${drew}`).toBe(1);
+    expect(drew[0]).toBeGreaterThan(100);
+    expect(after.map(({ missed }) => missed), "no script missed a frame").toEqual(Array(8).fill(0));
+    expect(after.reduce((sum, { median }) => sum + median, 0), "8 FX are more work than 1 FX").toBeGreaterThan(one.median);
+
+    await pick(await fxOf(options, 1), "Script", "Steps");
+    await clock.advance(BEAT_MS);
+    const [other, ...same] = await loads();
+    const ran = same[0].count - after[1].count;
+    expect(same.map(({ count }, at) => count - after[1 + at].count), "the load of the other FX goes on").toEqual(Array(7).fill(ran));
+    expect(other.count, `the load of the new script has only its own frames, at most ${ran}`).toBeLessThanOrEqual(ran);
+  });
+  await pressStack(page, 1, false);
+  await pressStack(page, 1, true);
+  await clock.advance(BEAT_MS);
+  await inOptions(page, 1, async (options) => expect((await loadOf(await fxOf(options, 1, 2), 2)).count, "after a new start of the cue stack the load has only the frames of 1 beat").toBeLessThan(100));
+  await showLayout(page, "Engine");
+  const graph = page.getByRole("region", { name: "Engine", exact: true }).getByRole("group", { name: "Graph", exact: true });
+  await expect(graph.getByRole("button", { name: /^FX \d/ }), "the view Engine shows each FX that runs").toHaveCount(8);
+});
+
+test("each script of the script folder runs from the desk: with the sound of the audio input, each of its frames is the same in the FX preview and in the DDP frame of the lights, and it has no fault", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, wled, clock, show }) => {
+  test.slow();
+  const strip = await network.plug("Strip");
+  await deskWithLines(page, engine, strip.address, clock, show);
+  const period = await framePeriod(engine);
+  // In a run with the WLED simulator a second output sends the 4 lines to it. A line has 80 lights in a universe of 128.
+  const universe = 128;
+  const simulator = await wled(universe, ROWS);
+  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: { first: 2, count: ROWS }, rate: "60" } })).toBe("Accepted");
+  await listInputs(engine, clock, [...INPUTS]);
+  await inOptions(page, 1, async (options) => void (await addScript(options, 1)));
+  await pickInput(page, "BlackHole 2ch");
+  await pressStack(page, 1, true);
+  // The first script comes on the second bar of the sound, when the analysis knows how loud it is.
+  await giveSamples(engine, clickTrack(), await clock.now(), 1);
+  await clock.advance(4 * CLICK_GAP_MS);
+
+  const files = readdirSync("fx-scripts").filter((file) => file.endsWith(".js") && file !== "hsvutil.js").sort();
+  expect(files.length, "the FX scripts of the desk").toBe(70);
+  const moves: string[] = [];
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    const lights = () => pictureOn(strip.last()!.channels);
+    for (const file of files) {
+      expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: scriptFx(file) } })).toBe("Accepted");
+      const pictures = new Set<string>();
+      for (let frame = 1; frame <= 6; frame++) {
+        await clock.advance(period);
+        const reply = await request(engine, { FxPicture: { look: 1, cue: 1, at: 1 } });
+        const shown = typeof reply === "object" && "FxPicture" in reply ? reply.FxPicture : null;
+        expect(shown?.fault, `${file} has no fault in its frame ${frame}`).toBeNull();
+        expect({ columns: shown!.columns, light: shown!.cells, white: shown!.white.flatMap((white) => [white, white, white]) }, `${file}: the FX preview is the DDP frame ${frame}`).toEqual(lights());
+        pictures.add(JSON.stringify(shown!.cells));
+      }
+      if (pictures.size > 1) moves.push(file);
+      expect(await previewOf(fx), `${file}: the page shows the DDP frame`).toEqual(lights());
+      await expect(faultOf(fx), `${file} shows no fault`).toHaveCount(0);
+      if (simulator) {
+        const { sent: last, shown } = await simulator.shows(async () => {
+          await clock.advance(period);
+          return { bytes: (await sent(engine, 2)).bytes, count: (await query(engine)).state.outputs[1]!.counters.accepted };
+        });
+        expect(last.length, "the simulator has a light for each channel of the 4 universes").toBe(4 * universe * ROWS);
+        expect(shown, `${file}: the WLED simulator shows the frame of the desk`).toEqual(last);
+      }
+    }
+  });
+  // Some scripts wait for a beat or for a new sound. A desk that gives them no sound moves 29 scripts.
+  expect(moves.length, `the scripts that change their picture in 6 frames: ${moves.join(", ")}`).toBeGreaterThan(50);
+});
+
+/** The folder of the film strips for the owner, one for each of these scripts. */
+const FILMS = "harness/out/fx-film";
+
+test("the film strips for the owner: in 12 moments of 1 bar the FX preview of a script on the page is the picture of the lights, and it changes", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show, browser }) => {
+  const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  await listInputs(engine, clock, [...INPUTS]);
+  await inOptions(page, 1, async (options) => void (await addScript(options, 1)));
+  await pickInput(page, "BlackHole 2ch");
+  await pressStack(page, 1, true);
+  // The clicks of the sound fall on the beats of the desk.
+  await giveSamples(engine, clickTrack(), await nextBar(desk), 1);
+  await nextBar(desk);
+  mkdirSync(FILMS, { recursive: true });
+
+  await inOptions(page, 1, async (options) => {
+    const fx = await fxOf(options, 1);
+    for (const [file, name] of [["huerainbow", "Hue Rainbow"], ["audioenergy", "Audio Energy"], ["audiostrobe", "Audio Strobe"]]) {
+      await pick(fx, "Script", name);
+      const from = await nextBar(desk);
+      const moments: Moment[] = [];
+      for (let moment = 0; moment < 12; moment++) {
+        // 3 moments in each beat, the first one a short time after the beat.
+        await clock.advance(Math.ceil(from + ((moment + 0.3) / 3) * BEAT_MS - (await clock.now())));
+        const lights = pictureOn((await sent(engine, OUTPUT)).bytes);
+        expect(await previewOf(fx), `${name}, moment ${moment + 1}: the FX preview is the picture of the lights`).toEqual(lights);
+        const preview = await canvasOf(fx, "FX preview").evaluate((shown) => (shown as HTMLCanvasElement).toDataURL());
+        moments.push({ at: `Beat ${Math.floor(moment / 3) + 1}${["", " + 1/3", " + 2/3"][moment % 3]}`, preview, columns: lights.columns, lights: lights.light });
+      }
+      expect(new Set(moments.map(({ preview }) => preview)).size, `${name} changes in the bar`).toBeGreaterThan(3);
+      await writeFilm(browser, `${FILMS}/${file}.png`, name, moments);
+    }
+  });
 });

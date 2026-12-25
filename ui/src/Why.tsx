@@ -1,6 +1,7 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, Patched, Reply } from "./engine-api";
+import { createLiveReply } from "./fixture-controls";
 import { LEVEL_TEXT } from "./Phases";
 import { Facts, Note, View } from "./kit/index";
 import type { Picture } from "./picture";
@@ -46,33 +47,10 @@ const NOTES: Record<Exclude<Answer["origin"], object>, string> = {
 
 /**
  * The Why view of the selected channel (M1, A 28): the playback, the cue stack, the cue and the palette that give the channel its value at the output now.
- * It asks the engine again at each new picture, so it follows the output live. While it waits for an answer, a new picture or a new channel does not ask again.
- * When the answer comes after a new picture or a new channel, it asks again at once, so it drops no change.
  */
 export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined }) {
-  const [answer, setAnswer] = createSignal<Answer>();
-  const [again, askAgain] = createSignal(0);
-  let asking = false;
-  let missed = false;
-  createEffect(() => {
-    props.engine.picture();
-    again();
-    const channel = props.channel;
-    if (channel === undefined) return;
-    if (asking) {
-      missed = true;
-      return;
-    }
-    asking = true;
-    void props.engine.why(channel).then((reply) => {
-      asking = false;
-      setAnswer(typeof reply === "object" && "Why" in reply ? reply.Why : undefined);
-      if (missed) {
-        missed = false;
-        askAgain((count) => count + 1);
-      }
-    });
-  });
+  const reply = createLiveReply(props.engine, () => props.channel, props.engine.why);
+  const answer = (): Answer | undefined => { const now = reply(); return typeof now === "object" && "Why" in now ? now.Why : undefined; };
   /** The lines and the note for the selected channel. An answer for the channel before is not shown. */
   const view = () => {
     const [picture, now, channel] = [props.engine.picture(), answer(), props.channel];

@@ -29,6 +29,7 @@ test-support = ["engine-core/test-support", "dep:engine-slot", "rt-thread/test-s
 engine = { path = ".", features = ["test-support"] } # engine-only tests and mutants exercise the stepped clock
 engine-slot = { path = "../engine-slot" } # the unit tests take the slot without test-support too
 fx-move = { path = "../fx-move" } # the path that the pan and the tilt of a movement FX follow
+serde_json = "1.0.154" # an FX with a script, as a client sends it
 
 # These open their devices through tests/mock, which attaches them: test-support only.
 

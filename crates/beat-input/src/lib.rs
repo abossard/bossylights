@@ -20,7 +20,8 @@
 //! and gives each block an end time that follows the engine clock with no step
 //! (BEAT-ANCHOR-DRIFT). [`listen`] opens the device that the [`Input`] holds as the choice of
 //! the operator, and opens it again after a loss (AUDIO-INPUT-DEVICE). [`System`] gives the
-//! devices of the system.
+//! devices of the system. [`Input::hears`] gives a script the sound of the open device at the
+//! engine time of its frame (SCRIPT-FX).
 //!
 //! The bytes of an OS2L connection of VirtualDJ are the other input (VDJ-OS2L-LINK). A
 //! [`Connection`] gives the beats of the source VirtualDJ that its bytes hold, with the stamp
@@ -46,7 +47,7 @@ mod virtualdj;
 
 pub use capture::Capture;
 pub use decks::{Deck, DeckSong, Mixer, Motion, VirtualDj};
-pub use input::{Devices, Failed, Input, InputView, Samples, Stream, listen};
+pub use input::{Devices, Failed, Heard, Hears, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
 pub use place::Place;
 pub use system::System;
@@ -102,6 +103,8 @@ struct Analysis {
     kicks: u64,
     /// Gets each `Values` of the analysis for the render part.
     place: Writer,
+    /// The engine time of the end of the first block of the sound, in nanoseconds.
+    from: Option<i64>,
     /// The engine time of the end of the last block with a sample other than 0, in nanoseconds.
     sound_at: Option<i64>,
 }
@@ -112,6 +115,7 @@ impl Analysis {
             analyser: Analyser::new(Parameters::default()),
             kicks: 0,
             place: Writer::new(),
+            from: None,
             sound_at: None,
         }
     }
@@ -120,6 +124,7 @@ impl Analysis {
     fn restart(&mut self) {
         self.analyser = Analyser::new(Parameters::default());
         self.kicks = 0;
+        self.from = None;
         self.sound_at = None;
     }
 
@@ -131,6 +136,7 @@ impl Analysis {
         }
         let values = self.analyser.push(block);
         self.place.write(end, values);
+        self.from.get_or_insert(end);
         let kicked = values.events.kick > self.kicks;
         self.kicks = values.events.kick;
         if kicked {
@@ -152,6 +158,15 @@ impl Analysis {
     fn sounds(&self, now: i64) -> bool {
         self.sound_at
             .is_some_and(|at| now.saturating_sub(at) <= SOUND_NANOS)
+    }
+
+    /// What the input hears of the sound at the engine time `now`. `None` before its first block.
+    fn heard(&self, now: i64) -> Option<Heard> {
+        self.from.map(|from| Heard {
+            place: self.place.place(),
+            from,
+            sound: self.sounds(now),
+        })
     }
 }
 
@@ -182,10 +197,10 @@ impl Hearing {
         self.analysis.place.place()
     }
 
-    /// True while a sample other than 0 is in the last 2 s before the engine time `now`, in
-    /// nanoseconds.
-    pub fn sounds(&self, now: i64) -> bool {
-        self.analysis.sounds(now)
+    /// What the input hears of the sounds at the engine time `now`, in nanoseconds. `None` before
+    /// the first block.
+    pub fn heard(&self, now: i64) -> Option<Heard> {
+        self.analysis.heard(now)
     }
 
     /// Drops the sounds that wait, and forgets the sound that the analysis heard.

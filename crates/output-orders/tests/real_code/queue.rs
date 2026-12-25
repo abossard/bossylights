@@ -39,6 +39,11 @@ impl<T> Producer<T> {
         point();
         self.0.is_full()
     }
+    #[track_caller]
+    pub fn is_abandoned(&self) -> bool {
+        point();
+        self.0.is_abandoned()
+    }
 }
 
 impl<T> Consumer<T> {
@@ -53,5 +58,10 @@ impl<T> Consumer<T> {
         let slots = self.0.slots();
         saw(slots as u64);
         slots
+    }
+    #[track_caller]
+    pub fn is_abandoned(&self) -> bool {
+        point();
+        self.0.is_abandoned()
     }
 }

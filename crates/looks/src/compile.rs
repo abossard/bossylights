@@ -187,12 +187,11 @@ impl Leaf {
         })
     }
 
-    /// The visits of a sample: its lights, its channel values and the fields that its FX move.
+    /// The visits of a sample: its lights and its channel values. Its FX book a place
+    /// ([`Plan::fx_places`]) and no visits: a cue stack can have an FX in each cue, and only the
+    /// [`Cue::FX`] of them that have a place run.
     fn visits(&self) -> usize {
-        (self.fx.iter().map(LeafFx::visits)).fold(
-            self.words.lights().saturating_add(self.direct.len()),
-            usize::saturating_add,
-        )
+        self.words.lights().saturating_add(self.direct.len())
     }
 
     /// What its words, its channel values and its FX keep in memory.
@@ -205,20 +204,16 @@ impl Leaf {
 
     fn matches(&self, patch: &Patch) -> bool {
         let fx: Vec<CueFx> = self.fx.iter().map(|fx| fx.fx).collect();
-        let bound = Cue::new(&self.entries)
+        let cue = Cue::new(&self.entries)
             .and_then(|cue| cue.with_groups(&self.groups))
             .and_then(|cue| cue.with_channels(&self.channels))
-            .and_then(|cue| cue.with_fx(&fx))
-            .and_then(|cue| {
-                patch
-                    .bind_cue(&cue)
-                    .ok()
-                    .zip(patch.bind_channels(&cue).ok())
-            })
-            .is_some_and(|(words, direct)| {
-                words == self.words && direct.as_slice() == self.direct.as_ref()
-            });
-        bound && self.fx.iter().all(|fx| fx.matches(patch))
+            .and_then(|cue| cue.with_fx(&fx));
+        cue.is_some_and(|cue| {
+            patch.bind_cue(&cue).is_ok_and(|words| words == self.words)
+                && (patch.bind_channels(&cue))
+                    .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
+                && self.fx.iter().all(|fx| fx.matches(&cue, patch))
+        })
     }
 }
 
@@ -1638,7 +1633,7 @@ impl Plan {
     pub fn is_static(&self) -> bool {
         match &self.kind {
             PlanKind::Cues(cues) => match &*cues.top.cues {
-                [Item::Own(leaf)] => !leaf.fx.iter().any(LeafFx::moves),
+                [Item::Own(leaf)] => !leaf.fx.iter().any(|fx| fx.fx.moves()),
                 _ => false,
             },
             PlanKind::Timed(_) | PlanKind::Show(_) => false,
@@ -2055,12 +2050,12 @@ impl Plan {
     /// of the cue before it go to nothing. From a press on Go or Back on, or from a change of the
     /// cues, each FX goes from the part that it had then. The FX of a cue that comes again go on.
     /// The show of a song has only the FX of its parts ([`Self::sounding`]). Allocates nothing.
-    pub fn run_fx(
-        &self,
+    pub fn run_fx<'a>(
+        &'a self,
         (places, entry): (&mut FxPlaces, usize),
         (since, moving, at_once): (Since, Since, bool),
         steps: &CueSteps,
-        mut emit: impl FnMut(&LeafFx, FxNow),
+        mut emit: impl FnMut(&'a LeafFx, FxNow),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
             return;
@@ -2070,7 +2065,7 @@ impl Plan {
             return;
         };
         let beats = moving.of(TimeUnit::Beats).as_secs_f64();
-        let mut run = |places: &mut FxPlaces, fx: &LeafFx, (from, to)| {
+        let mut run = |places: &mut FxPlaces, fx: &'a LeafFx, (from, to)| {
             let fade = FxFade { from, to, fade_in };
             if let Some(now) = places.run((entry, fx.item), (beats, fx.rate()), fade) {
                 emit(fx, now);

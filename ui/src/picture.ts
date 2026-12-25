@@ -238,8 +238,11 @@ const isGroupEntry = (entry: unknown): boolean => isEntry(entry) && isObject(ent
 /** The path of a movement FX. */
 const isFxMove = (move: unknown): boolean => isObject(move) && typeof move.shape === "string" && [move.width, move.height, move.turn, move.spread].every((value) => typeof value === "number");
 
-/** An FX of a cue: its group, its colour or its movement, its speed and its size. */
-const isFx = (fx: unknown): boolean => isObject(fx) && typeof fx.group === "string" && isObject(fx.kind) && (isObject(fx.kind.Colour) || isFxMove(fx.kind.Move)) && typeof fx.speed === "number" && typeof fx.size === "number";
+/** The script of an FX: the desk reads its file. */
+const isFxScript = (script: unknown): boolean => isObject(script) && typeof script.file === "string";
+
+/** An FX of a cue: its group, its colour, its movement or its script, its speed and its size. */
+const isFx = (fx: unknown): boolean => isObject(fx) && typeof fx.group === "string" && isObject(fx.kind) && (isObject(fx.kind.Colour) || isFxMove(fx.kind.Move) || isFxScript(fx.kind.Script)) && typeof fx.speed === "number" && typeof fx.size === "number";
 
 /** A channel value of a cue: the Patch reads its fixture (PROGRAMMER-CHANNELS). */
 const isChannelValue = (held: unknown): boolean => isObject(held) && Number.isSafeInteger(held.fixture);
@@ -522,6 +525,25 @@ export function outputWaits(reply: Reply | undefined): ReadonlyMap<number, strin
 export function loadPart(name: string, report: Load["playhead"]): string | undefined {
   if (report === null) return undefined;
   return `${name}: Count ${report.count}, Median ${nsOf(report.median)} ns, 95th percentile ${nsOf(report.p95)} ns, Worst ${nsOf(report.worst)} ns`;
+}
+
+/** What the script of an FX draws now (FX-PREVIEW). */
+export type FxPicture = NonNullable<Extract<Reply, { FxPicture: unknown }>["FxPicture"]>;
+
+/** The Load line of the FX `at` of a cue: the work for each frame, and the frames that its script missed. */
+export function fxLoadLine(at: number, { load, missed }: FxPicture): string {
+  return `${loadPart(`FX ${at}`, load)}, Missed ${missed} ${missed === 1 ? "frame" : "frames"}`;
+}
+
+/** What is wrong with the script of an FX. */
+export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
+  if (fault === "NotAFile") return "This script is not a file. Select another script.";
+  if (fault === "Limit") return "The script needs too much work, so it stopped. Start the cue stack again, or select another script.";
+  if ("CannotRead" in fault) return "The desk cannot read the file of the script.";
+  if ("Syntax" in fault) return `The file of the script is not JavaScript. ${fault.Syntax.text}`;
+  if ("Setting" in fault) return `The script does not take the setting "${fault.Setting.name}". It draws with the other settings.`;
+  if ("Contract" in fault) return `The script does not work with the desk. ${fault.Contract.text}`;
+  return `The script has an error, so its last picture stays. ${fault.Thrown.text}`;
 }
 
 /** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */

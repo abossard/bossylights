@@ -1,0 +1,5 @@
+/* The FX preview (FX-PREVIEW): the picture of a script and its white, then its fault and its load, in one place with the same height in each state. A wide picture takes the full width, with its white below it, and a square one has its white beside it. */
+.k-fx-preview { height: calc(4 * var(--target)); min-width: 0; overflow: auto; overflow-wrap: anywhere; }
+.k-fx-preview > * + * { margin-top: var(--sp-1); }
+.k-fx-pictures { --most: calc(1.5 * var(--target)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.k-fx-pictures > .k-live[data-kind="lines"] { box-sizing: border-box; width: min(100%, max(16px, calc(var(--most) * var(--columns) / var(--rows)))); height: auto; min-height: 16px; max-height: var(--most); aspect-ratio: var(--columns) / var(--rows); }
