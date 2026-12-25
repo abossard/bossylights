@@ -12,6 +12,6 @@ The program that we ship holds no path of the computer that built it. Cargo has 
 - **When the engine takes no Stop**, the app says that the outputs can still be on, and then ends. (D3)
 - **For the owner, on the real display**: the maximized size, the command Q with a saved show and with no show file, and the microphone question. No test can show the 2 questions of macOS.
 - **Later, by the owner**: the certificate, the notarization and the upload. The app has only an ad-hoc signature.
-- Quit in the Dock and a log out: `@DARK-QUIT` in SMALL-REST.
+- Quit in the Dock and a log out also make all outputs dark, and Play again stays. (owner, 2026-12-25)
 
 Proof: `npm run test:app`, `npm run test:release-shell` and `e2e/shell.spec.ts`.
