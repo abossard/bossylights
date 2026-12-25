@@ -63,4 +63,4 @@ These decisions are for features that open items build or name. The standing rul
 - A cue stack in its Fade out finishes it when another cue stack of its solo group starts, also when its Fade out is 0 s by then. A cue stack that had the Fade out 0 s when the start on a Beat or Bar was pressed ends at that start, because the start already has its FX places. (D3, item PLAY-ANSWERS)
 - With the setting that keeps the values, a second Stop on a cue stack that is stopped changes nothing, so Record live does not record it. (D3, item PLAY-ANSWERS)
 - The trace of the engine says `waits=true` or `waits=false` for a play, and it says `ended` at the stop and not at the end of the Fade out. (D3, item PLAY-ANSWERS)
-- A cue stack in its Fade out takes no change of its cues or of the patch until its end, so it keeps the places of its FX. (D3, DESIGN-DEBT)
+- A cue stack in its Fade out takes no change of its cues, of their Fade in or of the patch until its end, so its light does not jump and it keeps the places of its FX. (D3, DESIGN-DEBT)

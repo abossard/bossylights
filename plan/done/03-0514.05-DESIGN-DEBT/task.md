@@ -15,3 +15,7 @@ Also here, 2 faults of `design/check.mjs` that an attack in a second project fou
 Plant a fault for each one. A pattern that ran in the second project is in `harness/out/design-kit/owner-item.diff`, against an older version of the check: it finds the range of the named item with ast-grep and frees only this range. It does not free the `impl` of a type yet. The same project measured the check: it sees 19 % of the second places that its review found, and 2 of 24 new faults that an attacker wrote in a hurry. A closed state did more: 23 silent places for a new state before it, and 0 after it. So a closed type comes first, and the check is the second line.
 
 Also here: "the take of the song has this cue stack on" is combined with the play in `controller.rs` (`stack_shows`, `level_of`) and in `Execute.tsx` (`levelOf`). One answer of the engine removes the second place. (merge of PLAY-ANSWERS, 2026-12-25)
+
+**Built on 2026-12-25**, in the package INTENT-ONLY. Of the 38 findings, 25 are repaired, 9 were already gone and 4 are refused with a reason. Of the 25 differences, 19 are repaired, 1 was already gone and 5 are refused with a reason. Each result is in `findings.txt`. The 2 faults of `design/check.mjs` are repaired: it frees only the named item of an owner and the full name of an allowed place.
+
+Proof: `npm run test:checks` and `npm run test:tools`.

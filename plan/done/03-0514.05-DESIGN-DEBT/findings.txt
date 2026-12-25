@@ -36,3 +36,49 @@ UNDO | ui/src/Execute.tsx:504 | Deep module; one place that knows each decision 
 UNDO | crates/rig/src/patch.rs:2765 | One owner for each decision | Let Looks::after take only the two patches. Add group_master_after to Patch, which is place_in on group_masters, beside group_after. CellControl::after, MappingAction::after (crates/engine-core/src/ap
 VDJ-DECKS | crates/engine-server/src/songs.rs:186 (`keep_grids`) and :213 (`add_fo | One place that knows each decision: "the list changed, so the show that the desk saves follows it" is now written two ti | One private function in songs.rs that takes the change, for example `fn change_list(api: &Api, change: impl FnOnce(&Songs) -> bool)`: when `change(&api.songs)` is true, it does the two lines. Both cal
 VDJ-DECKS | crates/os2l/src/lib.rs:100 (`Fields::clear`) | Errors that cannot happen by design: the start state of the fields is now written in `new` and again in `clear`. | Start `clear` with `let Self { evt, beat, trigger, value } = self;` and assign through these names. A new field that `clear` does not name is then a compile error. This adds 1 line, needs no new struc
+# Results, 2026-12-25
+
+
+findings.txt
+1 repaired (C): the Controls reply has the number of the zoom channel, from wire::zoom.
+2 repaired (C): `kind` in Led and in the 2 built-in profiles. A profile that an operator wrote needs `kind` too.
+3 repaired (C): the sentence is in the comment of What::Took.
+4 repaired (C): Line.carries from Graph::carries, and STILL_MS has one place.
+5 repaired (C): refold takes the time, and revised() is gone.
+6 repaired (C): place_after compares the equal start and the equal end.
+7 repaired (C): Moment::sounding.
+8 repaired (C): shown_values_at.
+9 repaired (C): bar_start owns both ends. SONG-CUES changed phase_map on main: expect a small conflict.
+10 repaired (C): the Escape that ends a drag goes no further. The capture listener of PhaseEdit.tsx stays, because SONG-CUES changed it.
+11 refused: SONG-CUES adds a third group of tools to the same line on main. One list of keys is right after that merge.
+12 already gone: timeline.css has one template.
+13 does not apply: its function is gone.
+14 repaired (C): Text::given at the entry of a command (test: a name with spaces at its ends).
+15 already gone.
+16 repaired (C): the comment of Cue::updated.
+17 already gone: SCRIPT-LOAD keeps the loaded scripts, and the engine still answers in the order of the requests.
+18 repaired (C): without_names is beside Line in controller.rs.
+19 repaired (C): a list that the desk cannot read sets `failed`. The sentence stays, because a test has it.
+20 repaired (C): SongShow asks sounding_plays, and Playhead::shows is private to the crate.
+21 already gone.
+22 refused: the picture needs the plan also before the show of the song plays, and then the Sender has none. Both use Looks::song_show, so the answers cannot differ.
+23 repaired (C): retain.
+24 repaired (C): looks::phase_numbers, and each Phase on the wire has its number.
+25 refused: it needs a measurement on a calm Mac first. The work is off the output path.
+26 already gone.
+27 repaired (C): compare gives { rule, from, to } (test: scripts/ui.test.mjs).
+28 already gone.
+29 already gone.
+30 repaired (C): decisions/layout.md says when a sentence makes the line higher.
+31 repaired (C): unreadOf.
+32 repaired (C): one block for 64rem.
+33 repaired (C): the comments of Row and Stack.
+34 already gone: a Portal of Solid keeps the DeskContext of its Pane.
+35 repaired by step 1 and UI-EXECUTE, and the trims of names are gone (C).
+36 refused: a change of a name has one owner, NameChange. The comparison of 2 patches is for Undo and the selection, which have no command. One form needs new signatures in 5 types.
+37 repaired (C): change_list. SONG-CUES changed songs.rs on main: expect a small conflict.
+38 repaired (C): a new field does not compile until `clear` has it.
+Also: engine::edits is gone (C). is_reconnecting and Part::property are gone. situations.ts has only its 2 used constants. The 4 state machines of the window are gone.
+
+differences.md
+1 PLAY-ANSWERS. 2 to 5 refused: a switch sends on or off. 6 repaired (test). 7 repaired: one table, ui/src/refusals.ts. 8 repaired (test). 9 no repair: only PutPattern makes such a group, and no window sends it. 10, 11, 18, 23, 24 step 1. 12 repaired (test). 13, 14 step 2. 15 repaired (test, with a Playhead that is not between 2 bars). 16 repaired (test). 17 repaired (test); a byte that a hand gives to a wheel shows the range that the byte is in. 19 repaired (test). 20 repaired (test). 21 repaired (test). 22 repaired (test). 25 repaired (test).
