@@ -70,7 +70,4 @@ Each number is made by the same command before the first change and after the la
 - FX-LAYERS, SONG-CUES, DECK-SHOWS and DOCTOR start after PLAY-ANSWERS, because they add to the state of a play or read it.
 - RECORD-LIVE, SCRIPT-FX and UI-EXECUTE build now. INTENT-ONLY starts after they are on main, because it changes the same views.
 
-**All 6 parts are on `main` since 2026-12-25.** Second places in the catalog: 108 at the start, 6 now. Open are 2 measurements that need a calm Mac:
-
-- the time from a press to DMX, with the engines of `8c8837ce`, `4be278c9` and `main`: `cargo run --release -p engine-server --example send_to_frame -- show 20`, 5 times each in turn
-- the blind trial: 2 agents add the state "paused", one at `8c8837ce` and one at `main`
+**All 6 parts are on `main` since 2026-12-25.** Second places in the catalog: 108 at the start, 6 now, and all 6 are about Lock. 2 measurements need a calm Mac and are in SMALL-REST: `@PRESS-TIME-AGAIN` and `@NEW-STATE-TRIAL`.
