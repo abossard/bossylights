@@ -78,7 +78,7 @@ async function kill(child: ChildProcess) {
 const endsWell = async (shell: Shell) => expect(await until("the app ends", () => shell.process.exitCode ?? shell.process.signalCode, (code) => code !== null)).toBe(0);
 
 /** Quits the app of `pid` as macOS does (an Apple event): with no `reason` as the Dock does, and with "rlgo" as a log out does. macOS asks the person at this computer nothing (0x20000), and the event waits for no answer (1). */
-function systemQuits(pid: number, reason = "") {
+function systemQuits(pid: number, reason: string) {
   const script = `ObjC.import("AppKit");
   function run([pid, reason]) {
     const code = (text) => [...text].reduce((sum, char) => sum * 256 + char.charCodeAt(0), 0);
@@ -204,14 +204,8 @@ test("save trouble and recovery follow the running show in both windows", { tag:
 });
 
 // [how the shell ends, what ends it]. The engine has a process group of its own: Ctrl+C in the shell's terminal does not reach it.
-// A log out or a shutdown is no normal quit (A 214): Play again stays. The app cannot tell Quit in the Dock from a log out, so the output stays on after both (decisions/visualizer-and-show-file.md).
-const systemEnds = (reason?: string) => async (shell: ChildProcess) => {
-  systemQuits(shell.pid!, reason);
-  expect(await until("the shell ends", () => shell.exitCode ?? shell.signalCode, (code) => code !== null, { engine: true })).toBe(0);
-};
 const ends = [
   ["kill the shell", kill],
-  ...(process.platform === "darwin" ? [["a log out", systemEnds("rlgo")], ["Quit in the Dock", systemEnds()]] as const : []),
   ["SIGINT to the process group of the shell", (shell: ChildProcess) => {
     process.kill(-shell.pid!, "SIGINT");
     return until("the shell ends", () => shell.exitCode ?? shell.signalCode, (code) => code !== null, { engine: true });
@@ -247,6 +241,69 @@ for (const [how, end] of ends) {
       expect(state.outputs[15]?.rate).toBe("30"); // the same engine: it still has the output
     } finally {
       udp.close();
+    }
+  });
+}
+
+// macOS ends the app: it asks nothing, and Play again stays (@DARK-QUIT). The app cannot tell Quit in the Dock from a log out.
+// With no app open, a log out reaches only the engine, as a SIGTERM.
+const systemEnds = [
+  ...(process.platform === "darwin" ? [["a log out", "rlgo"], ["Quit in the Dock", ""]] as const : []),
+  ["a log out with no app open", undefined],
+] as const;
+for (const [how, reason] of systemEnds) {
+  test(`${how}: the outputs go dark, the engine ends, and a new app has the last change and starts the same light with one press on Play again`, { tag: ["@DARK-QUIT", "@PLAY-AGAIN"] }, async ({ page }) => {
+    const device = await litFolder();
+    const env = { BOSSYLIGHTS_DATA_DIR: device.data };
+    const lit = [255, 255, 5, 255, 0];
+    const lights = (levels: number[]) => device.next(LIGHTS, (now) => isDeepStrictEqual(now, levels));
+    const again = playAgain(page);
+    const first = startShell(ADDRESS, env);
+    try {
+      await said(first, `started the engine on ${ADDRESS}`);
+      await page.goto(`/?engine=ws://${ADDRESS}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      expect(await device.next(LIGHTS)).toEqual(REST);
+      await record(page, device.show, "Mover", 100, 1);
+      await record(page, device.show, "UV wash", 100, 2);
+      expect(await lights(lit)).toEqual(lit);
+      await until("the file beside the show has both cue stacks", () => JSON.parse(readFileSync(`${device.show}.playing`, "utf8")), (kept) => kept.stacks.length === 2);
+
+      // The engine cannot write the show file, so the last change is in no file when macOS ends the app.
+      const blocked = `${device.show}.saving`;
+      await mkdir(blocked);
+      expect(await send(ADDRESS, { PatchStrip: { name: "Last strip", pixels: 1, color: "Rgb", at: { universe: 5, address: 321 } } })).toHaveProperty("Patched");
+      await until("the change is unsaved", () => query(ADDRESS), ({ show }) => show !== "Kept", { engine: true });
+      await rmdir(blocked);
+      expect(await readFile(device.show, "utf8")).not.toContain("Last strip");
+      expect(await lights(lit)).toEqual(lit);
+
+      const [engine] = await enginePids();
+      if (reason === undefined) {
+        await kill(first.process);
+        expect(await device.next(LIGHTS), "the light stays on with no app").toEqual(lit);
+      } else {
+        systemQuits(first.process.pid!, reason);
+        await endsWell(first);
+        const late = await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 88 } }).catch(() => "no answer");
+        expect(late, "the engine stops before the app ends, so it takes no value after that").not.toBe("Accepted");
+      }
+      // A log out ends each process that is left, and the engine can still make the outputs dark then.
+      if (reason !== "") spawnSync("kill", ["-TERM", String(engine)]);
+      await until("the engine process ends", gone, (ended) => ended);
+      // Each packet was in the socket of the device before the process ended.
+      expect(device.levels(LIGHTS), "the last frame is dark").toEqual(REST);
+
+      const second = startShell(ADDRESS, env);
+      await said(second, `started the engine on ${ADDRESS}`);
+      await expect(again).toHaveText("Play again: Cue stack 1, Cue stack 2");
+      expect((await query(ADDRESS)).patch.map(({ name }) => name)).toContain("Last strip");
+      expect(await device.next(LIGHTS)).toEqual(REST);
+      await again.click();
+      expect(await lights(lit)).toEqual(lit);
+      await expect(again).toHaveCount(0);
+    } finally {
+      device.close();
     }
   });
 }

@@ -296,6 +296,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
 where
     Arrival: for<'a> Connected<IncomingStream<'a, L>>,
 {
+    let terminated = end::terminated();
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let Files {
@@ -496,11 +497,16 @@ where
     let routes =
         songs::routes(clock::routes(routes, api.clock.is_some())).with_state(Arc::clone(&api));
     let routes = routes.into_make_service_with_connect_info::<Arrival>();
+    let ends = Arc::clone(&api);
     let axum = axum::serve(listener, routes).with_graceful_shutdown(async move {
-        let _ = stopped.wait_for(|life| life.ending()).await;
+        tokio::select! {
+            () = async { drop(stopped.wait_for(|life| life.ending()).await) } => {}
+            () = terminated => ends.stopping(ServerLife::StoppingKept).await,
+        }
     });
     let served = end::served(axum.into_future(), api.life.subscribe(), http_wait).await;
-    api.stopping().await;
+    // The least of the ends: it changes nothing after a request that stopped the engine.
+    api.stopping(ServerLife::StoppingKept).await;
     // stopping() crossed the publisher lock: even an edit racing the unwind has now
     // given its admitted patch to the keeper. No later admission can change it.
     save_last.send_replace(true);
@@ -522,7 +528,9 @@ where
     saved.map_err(io::Error::other)?;
     served?;
     // A normal Stop leaves nothing to play again.
-    if let Some(show) = playing.map_err(io::Error::other)? {
+    if let Some(show) = playing.map_err(io::Error::other)?
+        && *api.life.borrow() == ServerLife::Stopping
+    {
         played::remove(&show);
     }
     Ok(engine)
@@ -536,10 +544,13 @@ fn failed_engine(engine: Engine, front: impl Send + 'static) -> io::Error {
     io::Error::other(engine::TickFailed)
 }
 
-/// The states of the API. A failure supersedes a clean Stop.
+/// The states of the API. A later one supersedes an earlier one: a failure a clean Stop, and a
+/// Stop of the operator one that keeps Play again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ServerLife {
     Running,
+    /// After `StopAndKeep` or a SIGTERM.
+    StoppingKept,
     Stopping,
     TickFailed,
 }
@@ -1895,9 +1906,12 @@ fn request_in(text: &str) -> serde_json::Result<(Request, Option<Duration>)> {
     })
 }
 
-/// Whether `text` is the request `Stop`.
+/// Whether `text` is a request that stops the engine.
 fn stops(text: &str) -> bool {
-    matches!(request_in(text), Ok((Request::Stop, _)))
+    matches!(
+        request_in(text),
+        Ok((Request::Stop | Request::StopAndKeep, _))
+    )
 }
 
 /// The slot of one request of a connection. A press is admitted here, at once, unless a
@@ -1972,7 +1986,11 @@ async fn take(
             show_id,
         ),
         Request::Stop => {
-            api.stopping().await;
+            api.stopping(ServerLife::Stopping).await;
+            Slot::ready(json(&Reply::Stopping))
+        }
+        Request::StopAndKeep => {
+            api.stopping(ServerLife::StoppingKept).await;
             Slot::ready(json(&Reply::Stopping))
         }
         Request::Query => Slot::Later(Later::Query),
@@ -3457,11 +3475,11 @@ impl Api {
 
     /// Stops the engine: under the front, so every change admitted before is one the
     /// last save has, and none is admitted after.
-    async fn stopping(&self) {
+    async fn stopping(&self, end: ServerLife) {
         let front = self.turn(Turn::Press).await;
         front.publisher.sender.stop_outputs();
         if !self.tick_failed() {
-            self.advance(ServerLife::Stopping);
+            self.advance(end);
         }
     }
 }

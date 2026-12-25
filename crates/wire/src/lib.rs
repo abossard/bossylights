@@ -11,6 +11,7 @@
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
+//! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
@@ -105,7 +106,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 82;
+pub const API_VERSION: u16 = 83;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -122,7 +123,7 @@ pub fn engine_lock(port: u16) -> String {
     format!("{folder}/engine-{port}.lock")
 }
 
-/// What the lock file of an engine holds once the engine ended after a normal `Stop`. It is
+/// What the lock file of an engine holds once it ended after a `Stop`, a `StopAndKeep` or a SIGTERM. It is
 /// empty while the engine runs, and after each other end.
 pub const STOPPED: &str = "stopped";
 
@@ -157,6 +158,8 @@ pub enum Request {
     Subscribe,
     /// Stop the engine in an orderly way: answer, close every connection, end.
     Stop,
+    /// `Stop`, but the next start offers Play again: macOS ends the app, not the operator.
+    StopAndKeep,
     /// Write the current show to its active file, even without a further edit.
     RetrySave,
     /// Write the current show to a fresh file on the engine and autosave there.

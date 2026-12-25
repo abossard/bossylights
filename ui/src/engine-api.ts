@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { look: number, cue: number, at: number, } } | "Load" | { "Engine": { 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { look: number, cue: number, at: number, } } | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -2239,4 +2239,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 82;
+export const API_VERSION = 83;

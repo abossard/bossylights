@@ -3,10 +3,11 @@
 //! One engine per machine and port: a second one finds the port's lock taken and ends
 //! before it starts anything. The system frees the lock when the process ends, however.
 //! An engine on port 0 has no lock: the system gives it a free port, and no app looks for it.
-//! The lock file says [`wire::STOPPED`] after a normal `Stop` and is empty after each other
-//! end, so the app knows whether to start the engine again.
+//! The lock file says [`wire::STOPPED`] after a `Stop`, a `StopAndKeep` or a SIGTERM, and is empty
+//! after each other end, so the app knows whether to start the engine again.
 //! An engine that got `Stop` stops answering before its process ends, so a new one waits
 //! up to [`FREED`] for the lock before it gives up.
+//! A SIGTERM, as a log out sends, is a `StopAndKeep`.
 //! On `Stop` it saves the show file, prints what it measured to stderr and ends.
 //!
 //! With `--show <file>` the patch and the groups are opened from the file at start and

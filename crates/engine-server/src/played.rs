@@ -7,6 +7,7 @@
 //! each picture --> keep: the Offer while there is one, else what plays now
 //!                        --> blocking pool: <show file>.playing, when that or the show file is another
 //! Stop --> the file goes
+//! StopAndKeep, SIGTERM --> the file stays, as after a fault
 //! ```
 //!
 //! The file is beside the show and not in it: a press changes no show. Neither the tick

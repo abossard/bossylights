@@ -1,11 +1,12 @@
 //! The desktop shell. Adopts the running engine or starts one, and shows the web UI.
 //! The UI reaches the engine only through its API, exactly as in a browser.
 //!
-//! The engine is its own process and outlives the window: a closed window, a log out, or a
+//! The engine is its own process and outlives the window: a closed window or a
 //! killed or crashed shell leaves it running, and the next shell adopts it. Quit is the request
 //! `Stop`, from the page or from the menu of the app (Cmd+Q). The engine alone decides what a
-//! normal end does, and the app ends after its engine. Quit in the Dock leaves the engine
-//! running: macOS shows the app no difference between it and a log out without `unsafe` code.
+//! normal end does, and the app ends after its engine. When macOS ends the app (Quit in the Dock,
+//! a log out, a restart, a shutdown), the app sends `StopAndKeep`: the same end, and Play again
+//! stays. The app cannot tell these apart without `unsafe` code.
 //!
 //! ```text
 //! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
@@ -172,12 +173,21 @@ fn main() {
     } else {
         tauri::ActivationPolicy::Accessory
     });
+    #[cfg(target_os = "macos")]
+    let mut asked = false;
     app.run(move |app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event
             && on_reopen(start) == Reopen::Raise
         {
             raise(app);
+        } else if let tauri::RunEvent::ExitRequested { .. } = event {
+            // A closed window, Quit Bossylights, or the end of the engine. macOS never asks.
+            asked = true;
+        } else if let tauri::RunEvent::Exit = event
+            && !asked
+        {
+            stop_engine(address, "StopAndKeep");
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (app, event);
@@ -229,7 +239,7 @@ fn quit_app(app: &tauri::AppHandle, address: SocketAddr) {
                 "Cancel".to_owned(),
             ))
             .blocking_show();
-        if !sure || stop_engine(address) {
+        if !sure || stop_engine(address, "Stop") {
             return;
         }
         app.dialog()
@@ -265,17 +275,17 @@ fn lost_at_quit(address: SocketAddr) -> &'static str {
     }
 }
 
-/// Sends the engine on `address` a normal `Stop`: whether it took it.
+/// Sends the engine on `address` the request `stop`, `Stop` or `StopAndKeep`: whether it took it.
 #[cfg(target_os = "macos")]
-fn stop_engine(address: SocketAddr) -> bool {
+fn stop_engine(address: SocketAddr, stop: &str) -> bool {
     // The question can wait for a long time, and another engine can listen after it.
     if !may_stop(address) {
         return false;
     }
-    match ask(address, "\"Stop\"") {
+    match ask(address, &format!("\"{stop}\"")) {
         Ok(answer) if answer == "Stopping" => true,
         answer => {
-            eprintln!("bossylights: the engine on {address} took no Stop: {answer:?}");
+            eprintln!("bossylights: the engine on {address} took no {stop}: {answer:?}");
             false
         }
     }

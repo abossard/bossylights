@@ -6,6 +6,8 @@
 use super::ServerLife;
 use std::io;
 use std::time::Duration;
+#[cfg(unix)]
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
 /// How long a `Stop` waits for the HTTP connections that did not upgrade (E3, D7). A client
@@ -15,6 +17,25 @@ pub const HTTP_WAIT: Duration = Duration::from_secs(1);
 
 /// How long one pending reply can hold its WebSocket after Stop (E1, D2).
 pub const REPLY_WAIT: Duration = Duration::from_secs(1);
+
+/// Ends at the first SIGTERM after this call: a log out sends one to each process. The handler
+/// stays for the life of the process, so no SIGTERM cuts the start or the end of the engine.
+pub(crate) fn terminated() -> impl Future<Output = ()> {
+    #[cfg(unix)]
+    let asked = signal(SignalKind::terminate())
+        .inspect_err(|error| {
+            eprintln!("bossylights-engine: a SIGTERM ends the engine with no dark frame: {error}");
+        })
+        .ok();
+    async move {
+        #[cfg(unix)]
+        if let Some(mut asked) = asked {
+            asked.recv().await;
+            return;
+        }
+        std::future::pending().await
+    }
+}
 
 /// Waits for `axum`, the graceful end of the HTTP connections, as E3 allows: until it ends,
 /// at once when the tick failed, or `limit` after the life left `Running`. When the wait

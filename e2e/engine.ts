@@ -235,7 +235,7 @@ function endedDark(log: string, devices: string[]): boolean {
 }
 
 /**
- * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
+ * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, which ends it by force as a crash does (a SIGTERM is a log out), and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
  * The engine has the FX scripts of `fx-scripts/`, as the app gives them, and those of the folder `ownFxScripts` of the operator (`--own-fx-scripts`).
@@ -261,7 +261,7 @@ export async function start(program: string, show: string | { locator: string },
   const stop = async () => {
     await keepLoad(address);
     closeQuestions(address);
-    engine.kill();
+    engine.kill("SIGKILL");
     await ended;
   };
   return { address, stop, ended };

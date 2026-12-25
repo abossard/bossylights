@@ -142,6 +142,10 @@ async fn a_new_engine_gets_the_port_after_the_devices_of_the_old_one_ended() {
 
     send(&mut desk, &json!("Stop")).await;
     assert_eq!(answer(&mut desk).await, "Stopping");
+    // A log out sends this to each process that is left. The engine still ends its devices.
+    let mut term = Command::new("kill");
+    term.args(["-TERM", &engine.0.id().to_string()]);
+    assert!(term.status().unwrap().success());
     let lock = File::open(folder.path().join(lock_of(address.port()))).unwrap();
     lock.lock().unwrap();
     never_wait(&widget).unwrap();
