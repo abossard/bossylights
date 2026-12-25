@@ -16,3 +16,7 @@ Verify:
 - A small sample project in the tests has 1 planted fault of each kind, and the tool finds each one with the name of the owner.
 - The tool runs on a public Rust project that we did not write, at a fixed version, with only a new settings file. An agent that does not know the tool sets it up from its page of help. We record its time, its tokens, the faults that it finds, and how many of 20 of them are right.
 - The tool folder does not change for the second project. Each change that it needs is a fault of the split, and comes back into this item.
+
+Built on 2026-12-25, with the proof on gitui v0.27.0. The numbers are in `decisions/model.md`. Two parts of the text above are not built, and the reason is there too: a setting for the allowed edges, and one for the trial of a new state (D3).
+
+Proof: `npm run test:tools`, and `design/start.mjs` with `design/README.md` on another project.

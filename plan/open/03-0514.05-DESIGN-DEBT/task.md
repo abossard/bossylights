@@ -5,3 +5,5 @@ The design findings that nobody repaired are closed. (part of ONE-PLACE)
 Verify: each of the 38 lines has a result: repaired with its commit, already gone, or refused with the reason. All tests pass with no change. There are fewer lines of product code than before.
 
 Also here: 2 comments name `docs/design/port.md`, which is gone (`scripts/layers.mjs`, `ui/src/port.ts`). The 25 lines of `differences.md` in the folder of DESIGN-FACTS each get a repair with a test that fails today, or a reason.
+
+Also here: the rule "the engine is not ready, so this control is off with ENGINE_GONE" is in `Learn.tsx`, `SearchAll.tsx`, `Bar.tsx`, `Arrange.tsx` and `PlaybackControls.tsx`, beside `main.tsx` and `selection.ts`. Each control of the kit already asks the desk (`inDesk`). (merge of UI-EXECUTE, 2026-12-25)
