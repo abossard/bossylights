@@ -46,7 +46,7 @@ use crate::channel::{
     ADDRESSES, CHANNELS, Channels, Dimmed, Field, Levels, Pair, SPACE, Scale, SourceTag,
     intensity_scale, level_scale, scale,
 };
-use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
+use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
 use core::time::Duration;
 
@@ -69,8 +69,8 @@ pub const fn stops(rules: MixRules) -> End {
 
 /// Whether a play in `state` is kept and `rules` no longer keep it: switching to `Reveal`
 /// clears the stopped holds.
-pub const fn unkept(state: PlayState, rules: MixRules) -> bool {
-    matches!(state, PlayState::Kept) && matches!(stops(rules), End::Remove)
+pub const fn unkept<W: Copy, F: Copy>(state: PlayState<W, F>, rules: MixRules) -> bool {
+    state.holds_sample() && matches!(stops(rules), End::Remove)
 }
 
 /// Whether a source started at `order` wins over one started at `over`: the latest start.
@@ -1132,10 +1132,14 @@ impl Offers<'_> {
             });
         }
         match by.checked_sub(PLAYS) {
-            None => self.plays.at(by).filter(Play::sounds).map(|play| Source {
-                level: OfferLevel::CueStack(play.priority),
-                order: play.order,
-            }),
+            None => self
+                .plays
+                .at(by)
+                .filter(|play| play.state.sounds())
+                .map(|play| Source {
+                    level: OfferLevel::CueStack(play.priority),
+                    order: play.order,
+                }),
             Some(entry) => self
                 .grabs
                 .0

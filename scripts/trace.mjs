@@ -84,9 +84,9 @@ function rows(before, after, key, added, removed, changed) {
 
 const playId = (p) => `${p.play.slot}.${p.play.generation}`;
 const plays = (a, b) => rows(a, b, playId,
-  (k, p) => `play ${k} started look=${p.look} priority=${p.priority} state=${word(p.state)}`,
+  (k, p) => `play ${k} started look=${p.look} priority=${p.priority} waits=${p.waits}`,
   (k, p) => `play ${k} ended look=${p.look}`,
-  (k, p, q) => (same(p.state, q.state) ? null : `play ${k} ${word(q.state)} look=${q.look}`));
+  (k, p, q) => (p.waits === q.waits ? null : `play ${k} waits=${q.waits} look=${q.look}`));
 
 const patch = (a, b) => rows(a, b, (f) => f.fixture,
   (k, f) => `patch ${k} added name=${quote(f.name)} at=u${f.universe}/${f.address}`,

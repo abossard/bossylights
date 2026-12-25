@@ -386,7 +386,7 @@ async fn a_bar_waits_two_crossings_in_one_wake_start_in_order_and_a_tap_moves_on
             .map(|play| {
                 (
                     play["play"].clone(),
-                    play["state"].clone(),
+                    play["waits"].clone(),
                     play["start"].clone(),
                 )
             })
@@ -395,7 +395,8 @@ async fn a_bar_waits_two_crossings_in_one_wake_start_in_order_and_a_tap_moves_on
     let launched = greens(&desk.picture(moved).await);
     let state = desk.picture(beat_at(first, bar + 4)).await;
     assert_eq!(greens(&state), launched, "{state}");
-    assert_eq!(launched.first().map(|play| &play.0), Some(&green));
+    let green_plays = launched.first().map(|(play, waits, _)| (play, waits));
+    assert_eq!(green_plays, Some((&green, &json!(false))));
     assert_eq!(desk.shows_from(beat_at(first, bar + 4) + 20).await, GREEN);
     desk.stop().await;
 }

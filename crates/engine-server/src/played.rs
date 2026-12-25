@@ -14,7 +14,7 @@
 
 use crate::Picture;
 use crate::show::{Active, saving};
-use engine_core::{LEVELS, PlayState, Playback, Press};
+use engine_core::{LEVELS, Playback, Press};
 use looks::Looks;
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
@@ -50,7 +50,7 @@ impl Played {
             })
         };
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
-            .filter(|play| !play.song && !matches!(play.state, PlayState::FadingOut { .. }))
+            .filter(|play| !play.song && play.state.runs())
             .filter(|play| !flash(play.look))
             .collect();
         plays.sort_unstable_by_key(|play| play.order);

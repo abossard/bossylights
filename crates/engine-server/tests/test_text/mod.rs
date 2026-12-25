@@ -20,7 +20,7 @@ pub const OPTIONS_KEYS: [&str; 5] = [
 pub const PLAY_KEYS: [&str; 3] = ["\"level\"", "\"cue\"", "\"start\""];
 
 /// The state of a play that a play test still checks, with its quotes.
-pub const PLAYING: &str = "\"Playing\"";
+pub const PLAYING: &str = "\"waits\": false";
 
 fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'

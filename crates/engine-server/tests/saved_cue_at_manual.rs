@@ -118,7 +118,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(
         &mut socket,
         "/state/plays",
-        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing"}]),
+        &json!([{"play": play, "look": 1, "priority": "Normal", "waits": false}]),
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;
@@ -159,7 +159,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
 
 /// A play test checks the look, the priority and the state of a play. It compares no
 /// level, cue or start, because the action changes none of them, and it still checks
-/// that a play has the state Playing.
+/// that a play plays and does not wait.
 #[test]
 fn a_play_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start() {
     let source = include_str!("saved_cue_at_manual.rs");
@@ -171,6 +171,6 @@ fn a_play_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level
     );
     assert!(
         source.contains(PLAYING),
-        "saved_cue_at_manual.rs still checks that a play has the state Playing"
+        "saved_cue_at_manual.rs still checks that a play plays and does not wait"
     );
 }

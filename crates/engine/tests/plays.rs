@@ -9,10 +9,10 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, Color, Command, HeldPress, LONG_PRESS, Member, MemberList, Members,
-    OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId, Press, Property, Rate,
-    Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches, Target, Text, Universes,
-    Use, Value, WaveTarget, When,
+    Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, LONG_PRESS, Member, MemberList,
+    Members, OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId, Press,
+    Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches, Target,
+    Text, Universes, Use, Value, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
 use looks::{Deed, PhaseMap};
@@ -669,6 +669,8 @@ fn the_front_says_what_each_accepted_press_did() {
         Gone,
         Start(u16),
         Stop,
+        /// From now on a cue stack that stops keeps its values.
+        Stays,
         ReleaseHold,
         ReleaseAll,
         /// Play again of the Grand Master at 204, and of Cue stack 3 at the level 51 in its Cue 2.
@@ -725,7 +727,7 @@ fn the_front_says_what_each_accepted_press_did() {
     /// The case, the settings Press and Held press of the buttons, what the hands do, each at its
     /// time in ms, and what the front says.
     type Case<'a> = (&'a str, Press, HeldPress, &'a [(u64, Hands)], &'a [Said]);
-    let cases: [Case<'_>; 18] = [
+    let cases: [Case<'_>; 19] = [
         (
             "Toggle",
             Press::Toggle,
@@ -785,6 +787,19 @@ fn the_front_says_what_each_accepted_press_did() {
                 (300, on(1, None, None)),
                 (400, off(true)),
             ],
+        ),
+        (
+            "a Stop that keeps the values, and a Stop and a press of the button of what is kept",
+            Press::Toggle,
+            HeldPress::AtOnce,
+            &[
+                (0, Stays),
+                (0, Start(1)),
+                (100, Stop),
+                (200, Stop),
+                (300, Down(1)),
+            ],
+            &[(0, on(1, None, None)), (100, off(false))],
         ),
         (
             "Release all while a button is down",
@@ -1042,6 +1057,7 @@ fn the_front_says_what_each_accepted_press_did() {
                 Stop => Command::StopLook {
                     play: play.unwrap(),
                 },
+                Stays => rules(OtherEnd::Stay),
                 ReleaseHold => Command::ReleaseHold {
                     play: play.unwrap(),
                 },
@@ -1225,4 +1241,123 @@ fn back_queues_a_step_only_for_a_play_with_cue_timing_that_plays() {
         assert_eq!(reds(), after, "{case}: after Back");
         wakes.run();
     }
+}
+
+/// The front answers a press before the tick applies it, so it keeps a state of its own for each
+/// play. After each command and its frame, both must give the same answer about the play: whether
+/// it runs, whether its cues go on, and whether Stop changes it. A press asks the front: the fader
+/// starts a cue stack that does not run, and Back and Stop send nothing when they change nothing.
+#[test]
+fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
+    #[derive(Clone, Copy, Debug)]
+    enum Act {
+        Stay,
+        FadeOut,
+        OneTime,
+        Start(When),
+        Again,
+        Stop,
+        Later,
+    }
+    use Act::{Again, FadeOut, Later, OneTime, Start, Stay, Stop};
+    let paths: [&[Act]; 10] = [
+        &[Start(When::Now), Stop],
+        &[FadeOut, Start(When::Now), Stop, Stop, Later],
+        &[FadeOut, Start(When::Now), Stop, Again, Stop, Later],
+        &[Stay, Start(When::Now), Stop, Stop, Again],
+        &[Start(When::Bar), Later, Stop],
+        &[Start(When::Bar), Stop, Later],
+        &[FadeOut, Start(When::Bar), Later, Stop, Later],
+        &[FadeOut, OneTime, Start(When::Now), Later, Later],
+        &[Stay, OneTime, Start(When::Now), Later, Stop],
+        &[FadeOut, OneTime, Start(When::Bar), Later, Later, Later],
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    let prefixes = paths
+        .iter()
+        .flat_map(|path| (1..=path.len()).map(|length| &path[..length]));
+    for acts in prefixes {
+        let answers = [0, 1, 2].map(|question| {
+            let (mut engine, mut sender, wakes) =
+                Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+            wakes.hold().unwrap();
+            sender.send(strip("answers", 2)).unwrap();
+            let mut play = red_cue(&mut sender, Target::Light { light: 1 }, Some(u16::MAX));
+            (sender.send(Command::SetIntensity {
+                target: Target::Light { light: 2 },
+                intensity: u16::MAX,
+            }))
+            .unwrap();
+            sender.send(Command::RecordCue { look: 1 }).unwrap();
+            let timing = StackTiming::Cue;
+            sender.send(Command::SetTiming { look: 1, timing }).unwrap();
+            sender.send(Command::ReleaseHold { play }).unwrap();
+            let mut at = wakes.wake().unwrap();
+            wakes.set_time(at);
+            for act in acts {
+                match *act {
+                    Stay => sender.send(rules(OtherEnd::Stay)).unwrap(),
+                    FadeOut => (sender.send(Command::SetFadeOut {
+                        look: 1,
+                        seconds: Real::of(u16::MAX, 3).unwrap(),
+                    }))
+                    .unwrap(),
+                    OneTime => {
+                        let timing = StackTiming::Chase;
+                        sender.send(Command::SetTiming { look: 1, timing }).unwrap();
+                        let order = ChaseOrder::OneTime;
+                        (sender.send(Command::SetChaseOrder { look: 1, order })).unwrap();
+                    }
+                    Start(when) => {
+                        let Command::StartLook { usage, .. } = start(1, Repeat::Loop) else {
+                            unreachable!()
+                        };
+                        let start = Command::StartLook {
+                            look: 1,
+                            when,
+                            usage,
+                            at_once: false,
+                            level: u8::MAX,
+                        };
+                        play = begun(&mut sender, start);
+                    }
+                    Again => play = begun(&mut sender, start(1, Repeat::Loop)),
+                    Stop => sender.send(Command::StopLook { play }).unwrap(),
+                    Later => at += Duration::from_millis(2_100),
+                }
+                wakes.wake_at(at).unwrap();
+                wakes.set_time(at);
+            }
+            engine.latest();
+            wakes.wake_at(at).unwrap();
+            let there = (engine.latest().play_at(play.slot())).filter(|there| there.play == play);
+            let cues = !acts.iter().any(|act| matches!(act, OneTime));
+            let tick = there.is_some_and(|there| match question {
+                0 => there.state.runs(),
+                1 => there.state.plays() && cues,
+                _ => there.state.takes_stop(),
+            });
+            let sent = sender.sent();
+            let front = match question {
+                0 => {
+                    let fader = Command::SetFader { look: 1, level: 9 };
+                    !matches!(sender.begin(fader, &[]), Ok(Begun::Started { .. }))
+                }
+                1 => {
+                    sender.send(Command::Back { play }).unwrap();
+                    sender.sent() > sent
+                }
+                _ => {
+                    sender.send(Command::StopLook { play }).unwrap();
+                    sender.sent() > sent
+                }
+            };
+            wakes.run();
+            assert_eq!(front, tick, "question {question} after {acts:?}");
+            tick
+        });
+        seen.insert(answers);
+    }
+    // waits (as chase timing that plays), plays, kept, in its Fade out or gone
+    assert_eq!(seen.len(), 4, "{seen:?}");
 }

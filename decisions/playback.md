@@ -58,3 +58,8 @@ These decisions are for features that open items build or name. The standing rul
 - The first press on Remove page counts each cue stack and each control that goes, for example "2 cue stacks and 1 control go with it". A Speed cell on another page goes with its cue stack, so it counts too. (assumption, item STACK-EDIT)
 - The desk refuses Remove page while a cue on another page refers to a cue stack of the page, with the text of Remove: "Cue stack 2 refers to Cue stack 1." A cue on the same page does not stop it. (assumption, item STACK-EDIT)
 - The only page has Remove page off, with "A show keeps its last page." (owner, 2026-12-22, item STACK-EDIT)
+- The picture of the engine has only the plays that run, each with `waits`. A play in its Fade out is not in it. A new state that the operator must see gets a new answer in the picture. (D3, item PLAY-ANSWERS)
+- Stop and Back name the play and not the cue stack, so a late press cannot stop a new play of the same cue stack. (D3, item PLAY-ANSWERS)
+- A cue stack in its Fade out finishes it when another cue stack of its solo group starts, also when its Fade out is 0 s by then. A cue stack that had the Fade out 0 s when the start on a Beat or Bar was pressed ends at that start, because the start already has its FX places. (D3, item PLAY-ANSWERS)
+- With the setting that keeps the values, a second Stop on a cue stack that is stopped changes nothing, so Record live does not record it. (D3, item PLAY-ANSWERS)
+- The trace of the engine says `waits=true` or `waits=false` for a play, and it says `ended` at the stop and not at the end of the Fade out. (D3, item PLAY-ANSWERS)

@@ -1380,7 +1380,7 @@ type Started = { t: number; count: number };
  * The picture gives the elapsed count at the first beat as the start of the play.
  */
 async function startedOn(desk: StartDesk, grid: Grid): Promise<Started> {
-  const running = (await query(desk.engine)).state.plays.filter((play) => play.state === "Playing");
+  const running = (await query(desk.engine)).state.plays.filter((play) => !play.waits);
   expect(running.length, "one cue stack runs").toBe(1);
   return { t: grid.t + ((Math.ceil(grid.beat) - grid.beat) * 60_000) / grid.bpm, count: running[0].start };
 }

@@ -17,8 +17,8 @@ use engine::{Arrived, Hand};
 use engine_core::record::PartKind;
 use engine_core::{
     CellControl, Command, ExecuteControl, GridCell, LONG_PRESS, Level, Mapping, MappingAction,
-    PageSize, Play, PlayState, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout,
-    Target, Text, Value,
+    PageSize, Play, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout, Target, Text,
+    Value,
 };
 use midi::{
     Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
@@ -1017,7 +1017,7 @@ const fn level_command(level: Level, to: u8) -> Command {
 fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
-        Level::Stack { look } => (runs(&state, look).next().map(|play| play.level))
+        Level::Stack { look } => (runs(&state, look).map(|play| play.level))
             .or_else(|| take_level(picture, look))
             .unwrap_or(0),
         Level::GroupMaster { group } => {
@@ -1247,11 +1247,9 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     })
 }
 
-/// The plays of the cue stack `look` that are not in their Fade out.
-fn runs(state: &State, look: u16) -> impl Iterator<Item = &Play> {
-    state
-        .active_plays()
-        .filter(move |play| play.look == look && !matches!(play.state, PlayState::FadingOut { .. }))
+/// The play of the cue stack `look` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
+fn runs(state: &State, look: u16) -> Option<&Play> {
+    (state.active_plays()).find(|play| play.look == look && play.state.runs())
 }
 
 /// The level of the fader of the cue stack `look` while the take of the open song has it on.
@@ -1263,15 +1261,11 @@ fn take_level(picture: &Picture, look: u16) -> Option<u8> {
 }
 
 /// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
-/// off, and it waits when each of its plays waits. One that the take of the open song has on runs.
+/// off. One that the take of the open song has on runs.
 fn stack_shows(picture: &Picture, look: u16) -> Shows {
-    let state = &picture.snapshot.performance();
-    let waits = |play: &Play| matches!(play.state, PlayState::Waiting { .. });
-    if runs(state, look).next().is_none() {
-        take_level(picture, look).map_or(Shows::Ready, |_| Shows::Running)
-    } else if runs(state, look).all(waits) {
-        Shows::Waiting
-    } else {
-        Shows::Running
+    match runs(&picture.snapshot.performance(), look) {
+        Some(play) if play.state.waits() => Shows::Waiting,
+        Some(_) => Shows::Running,
+        None => take_level(picture, look).map_or(Shows::Ready, |_| Shows::Running),
     }
 }

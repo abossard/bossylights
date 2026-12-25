@@ -28,18 +28,6 @@ export function step<S extends string, E extends string>(machine: Machine<S, E>,
   return machine.table[state][event];
 }
 
-/** Runs a list of events from the start. The states passed through and every command sent, in order. */
-export function walk<S extends string, E extends string>(machine: Machine<S, E>, events: readonly E[]): { states: S[]; sent: CommandName[] } {
-  const states: S[] = [machine.start];
-  const sent: CommandName[] = [];
-  for (const event of events) {
-    const next = step(machine, states[states.length - 1] ?? machine.start, event);
-    states.push(next.to);
-    sent.push(...(next.sends ?? []));
-  }
-  return { states, sent };
-}
-
 const stay = <S extends string>(to: S): Step<S, never> => ({ to });
 const go = <S extends string, C extends CommandName = never>(to: S, sends: readonly C[] = [], note?: string): Step<S, C> =>
   note === undefined ? { to, sends } : { to, sends, note };
@@ -141,151 +129,6 @@ export function targetStep<T>(target: Target<T>, event: TargetEvent<T>): Target<
 /** The control shows its target, else the value that the engine reports. */
 export const shownValue = <T>(target: Target<T>, reported: T): T => (target.pending ? target.pending.value : reported);
 
-// ---- the tempo: the picked feed, or the hand
-
-type TempoState = "feed" | "oneTap" | "tap";
-type TempoEvent = "tap" | "lapse" | "back" | "feedPicked";
-
-/**
- * Who drives the beat (owner's decision 23): the feed picked on In/Out, until the hand taps. Taps hold
- * until the words 'from Tap' are pressed. They never end by themselves: not with the next song, not with LIVE.
- * With Tap as the picked feed there is no way back to give: the words say 'from Tap' and are no button.
- */
-export const tempo: Machine<TempoState, TempoEvent> = {
-  title: "Tempo: the feed or the hand",
-  start: "feed",
-  states: {
-    feed: "The picked feed drives the beat. Beside the tempo: 'from VirtualDJ', plain words",
-    oneTap: "One tap: the beat dots restart. The tempo is still the feed's",
-    tap: "Taps drive the beat. Beside the tempo: 'from Tap', pink, a button",
-  },
-  events: {
-    tap: "Tap, or its mapped control",
-    lapse: "no second tap came within two seconds",
-    back: "the words 'from Tap' are pressed",
-    feedPicked: "a tempo feed is picked on In/Out",
-  },
-  table: {
-    feed: { tap: go("oneTap", ["TapTempo"]), lapse: stay("feed"), back: stay("feed"), feedPicked: stay("feed") },
-    oneTap: {
-      tap: go("tap", ["TapTempo"], "the second tap: the beat follows the taps"),
-      lapse: go("feed", [], "one tap alone changes no tempo"),
-      back: stay("oneTap"),
-      feedPicked: stay("feed"),
-    },
-    tap: {
-      tap: go("tap", ["TapTempo"]),
-      lapse: stay("tap"),
-      back: go("feed", ["ReleaseTempo"], "the beat is the feed's again, at once"),
-      feedPicked: go("feed", [], "picking a feed is a way back too"),
-    },
-  },
-};
-
-// ---- one of the four indicators beside the LIVE switch
-
-type IndicatorState = "ready" | "on" | "off" | "offLive";
-type IndicatorEvent = "press" | "liveOn" | "liveOff";
-
-/**
- * DJ link, Recording, Autopilot, Lock: each is on or turned off, and in effect only while LIVE is on.
- * A press sends the indicator's own command (SetFollowDj, SetRecording, SetAutopilot, SetLock).
- * The Autopilot button in the Running panel is this same state, shown a second time.
- */
-export const indicator: Machine<IndicatorState, IndicatorEvent> = {
-  title: "LIVE indicator",
-  start: "ready",
-  states: {
-    ready: "A mute ring and 'Ready': starts with LIVE",
-    on: "A solid paper lamp and 'On': in effect now. Recording is red",
-    off: "A dashed ring, the name struck through: turned off",
-    offLive: "The same look as off, while LIVE is on",
-  },
-  events: {
-    press: "the indicator, or its mapped control",
-    liveOn: "LIVE turns on",
-    liveOff: "LIVE turns off",
-  },
-  table: {
-    ready: { press: go("off", [], "its own command, off"), liveOn: stay("on"), liveOff: stay("ready") },
-    on: { press: go("offLive", [], "its own command, off"), liveOn: stay("on"), liveOff: stay("ready") },
-    off: { press: go("ready", [], "its own command, on"), liveOn: stay("offLive"), liveOff: stay("off") },
-    offLive: { press: go("on", [], "its own command, on"), liveOn: stay("offLive"), liveOff: stay("off") },
-  },
-};
-
-// ---- the Console layout
-
-type SurfaceState = "playing" | "editing" | "locked";
-type SurfaceEvent = "edit" | "done" | "lockOn" | "lockOff";
-
-/** The Console layout: played, arranged, or locked while LIVE is on. */
-export const surface: Machine<SurfaceState, SurfaceEvent> = {
-  title: "Console layout",
-  start: "playing",
-  states: {
-    playing: "Widgets play. 'Edit surface' is there",
-    editing: "Widgets are arranged and do not play. Grid, handles and the drawer show. 'Done editing' is there",
-    locked: "Widgets play. 'Edit surface' is off and says 'Locked while LIVE is on'",
-  },
-  events: {
-    edit: "Edit surface",
-    done: "Done editing",
-    lockOn: "the lock comes into effect: LIVE on with Lock on",
-    lockOff: "the lock ends: LIVE off, or Lock turned off",
-  },
-  table: {
-    playing: { edit: stay("editing"), done: stay("playing"), lockOn: stay("locked"), lockOff: stay("playing") },
-    editing: { edit: stay("editing"), done: stay("playing"), lockOn: go("locked", [], "an edit in progress ends. What was placed stays"), lockOff: stay("editing") },
-    locked: { edit: stay("locked"), done: stay("locked"), lockOn: stay("locked"), lockOff: stay("playing") },
-  },
-};
-
-// ---- Add lights
-
-type AddState = "find" | "mode" | "address" | "flash";
-type AddEvent = "pick" | "next" | "back" | "yes" | "no" | "startOver";
-
-/** The guided add on Patch, in place. "Leave for now" hides it and keeps the step. */
-export const addLights: Machine<AddState, AddEvent> = {
-  title: "Add lights",
-  start: "find",
-  states: {
-    find: "Step 1 of 4: find the light in the library",
-    mode: "Step 2 of 4: pick its mode",
-    address: "Step 3 of 4: a free address is proposed, with the switches to set",
-    flash: "Step 4 of 4: the new light flashes. Is that this one?",
-  },
-  events: {
-    pick: "a model in step 1, a mode in step 2",
-    next: "Next",
-    back: "Back",
-    yes: "Yes, that is this one",
-    no: "Nothing flashed",
-    startOver: "Start over",
-  },
-  table: {
-    find: { pick: stay("mode"), next: stay("find"), back: stay("find"), yes: stay("find"), no: stay("find"), startOver: stay("find") },
-    mode: { pick: stay("mode"), next: stay("address"), back: stay("find"), yes: stay("mode"), no: stay("mode"), startOver: stay("find") },
-    address: {
-      pick: stay("address"),
-      next: go("flash", ["Identify"], "off while the address clashes"),
-      back: stay("mode"),
-      yes: stay("address"),
-      no: stay("address"),
-      startOver: stay("find"),
-    },
-    flash: {
-      pick: stay("flash"),
-      next: stay("flash"),
-      back: go("address", ["Identify"], "the flashing stops"),
-      yes: go("find", ["AddFixture", "Identify"], "the light joins the patch and is selected. The flow closes"),
-      no: go("address", ["Identify"], "with a hint: check the cable, the mode and the switches"),
-      startOver: go("find", ["Identify"]),
-    },
-  },
-};
-
 // ---- dragging
 
 type DragState = "idle" | "armed" | "dragging";
@@ -367,6 +210,3 @@ export const fader: Machine<FaderState, FaderEvent> = {
     },
   },
 };
-
-export const MACHINES = { blackout, tempo, indicator, surface, addLights, drag, fader } as const;
-export type MachineName = keyof typeof MACHINES;

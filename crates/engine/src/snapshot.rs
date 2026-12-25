@@ -96,7 +96,7 @@ pub struct Snapshot {
 }
 
 /// What gives a channel its value at the output in one frame (M1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 #[expect(
     clippy::large_enum_variant,
     reason = "the Why view asks for one origin at a time, off the tick thread"

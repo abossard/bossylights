@@ -103,8 +103,8 @@ pub use patch::{
 };
 pub use playback::{
     CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
-    LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
-    rows_after_back, rows_after_go,
+    LookCommand, PLAYS, Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress,
+    StepRow, Stop, StopWay, next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -115,7 +115,7 @@ use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// What the engine is doing now, without the levels. Sent to the UI as JSON.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct State {
     /// Frames computed since the engine started.
@@ -1515,11 +1515,6 @@ pub enum EngineCommand {
         look: u16,
         priority: PriorityLevel,
     },
-    /// `play` is kept: its values stay at its priority level and start. A waiting play is
-    /// cancelled.
-    Keep {
-        play: PlayId,
-    },
     /// The Mixer's settings from this frame on. The kept plays they no longer keep end;
     /// their plans go back to be freed.
     Rules {
@@ -1546,28 +1541,15 @@ pub enum EngineCommand {
         play: PlayId,
         level: u8,
     },
-    /// From this frame the row `row` of `play`, whose cue stack has cue timing and `cues`
-    /// cues, fades to its next cue, after the last cue to Cue 1, and the play becomes the
-    /// latest (A 55, A 56, A 147, M17). The tick applies it only while the row steps the cue
-    /// stack of `row`.
-    Go {
-        play: PlayId,
-        row: CueRow,
-        cues: u16,
-    },
-    /// From this frame the row `row` of `play`, whose cue stack has cue timing and `cues`
-    /// cues, fades to the cue before, before Cue 1 to the last cue (A 55, A 56, A 147).
-    Back {
-        play: PlayId,
-        row: CueRow,
-        cues: u16,
-    },
-    /// `play` stops, if it plays: from this frame its channels go to the value below in
-    /// `time`, its Fade out (M20). Then the tick ends it.
-    FadeOut {
-        play: PlayId,
-        time: Duration,
-    },
+    /// From this frame the row of the press fades to its next cue, after the last cue to Cue 1, and
+    /// its play becomes the latest (A 55, A 56, A 147, M17). The tick applies it only while the row
+    /// steps the cue stack of the press.
+    Go(RowPress),
+    /// From this frame the row of the press fades to the cue before, before Cue 1 to the last cue
+    /// (A 55, A 56, A 147).
+    Back(RowPress),
+    /// A play stops from this frame, if it takes a stop. After its Fade out the tick ends it.
+    Stop(Stop),
     /// `play` ends; its plan goes back to be freed.
     Release {
         play: PlayId,
@@ -1770,7 +1752,6 @@ impl State {
                 self.order = next;
             }
             EngineCommand::Priority { look, priority } => self.plays.prioritise(look, priority),
-            EngineCommand::Keep { play } => self.plays.keep(play),
             EngineCommand::Rules { rules } => {
                 self.rules = rules;
                 self.plays.release_where(|play| unkept(play.state, rules));
@@ -1778,19 +1759,14 @@ impl State {
             EngineCommand::EndFadeIn { play } => self.plays.end_fade_in(play),
             EngineCommand::LongPress { play, at } => self.plays.long_press(play, at),
             EngineCommand::Level { play, level } => self.plays.set_level(play, level),
-            EngineCommand::Go { play, row, cues } => {
+            EngineCommand::Go(press) => {
                 let now = (&self.clock, self.now);
-                if self.plays.go(play, (row.level, cues), now, self.order) {
+                if self.plays.go(press, now, self.order) {
                     self.order = next;
                 }
             }
-            EngineCommand::Back { play, row, cues } => {
-                let now = (&self.clock, self.now);
-                self.plays.back(play, (row.level, cues), now);
-            }
-            EngineCommand::FadeOut { play, time } => {
-                self.plays.fade_out(play, (&self.clock, self.now), time);
-            }
+            EngineCommand::Back(press) => self.plays.back(press, (&self.clock, self.now)),
+            EngineCommand::Stop(stop) => self.plays.stop(stop, (&self.clock, self.now)),
             EngineCommand::Release { play } => {
                 self.plays.release(play);
             }

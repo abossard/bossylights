@@ -8,15 +8,6 @@ import settings from "./catalog.mjs";
 import { messageOf, misses } from "./check.mjs";
 
 const PLANTED = [
-  ["play-state", "ui/src/Layers.tsx", `const on = (play: Play) => !(typeof play.state === "object" && "FadingOut" in play.state);`],
-  ["play-state", "ui/src/Paused.tsx", `const paused = (play: Play) => play.state === "Paused";`],
-  ["play-state", "crates/engine-server/src/pads.rs", `fn lit(play: &Play) -> bool {\n    matches!(play.state, PlayState::Playing | PlayState::Kept)\n}`],
-  ["play-state", "crates/engine-server/src/pads.rs", `fn held(plays: &Plays, look: u16) -> bool {\n    matches!(\n        plays.of(look).state,\n        PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. }\n    )\n}`],
-  ["play-state", "crates/engine-server/src/record_live.rs", `fn runs(play: &Play) -> bool { !play.song && play.state == PlayState::Playing }`],
-  ["play-state", "crates/engine/src/layers.rs", `fn ends(play: &Play) -> bool { if let PlayState::FadingOut { .. } = play.state { true } else { false } }`],
-  ["play-state", "crates/engine/src/front.rs", `impl Sender { fn free(&self, live: &Live) -> bool { !live.fading } }`],
-  ["play-state", "crates/engine-server/src/paths.rs", `fn on(play: &Play) -> bool { match play.state { engine_core::PlayState::Playing => true, _ => false } }`],
-  ["play-state", "crates/engine-server/src/names.rs", `use engine_core::PlayState::*;`],
   ["play-state", "crates/engine-server/src/strip.rs", `struct Strip { look: u16, paused: bool }`],
   ["play-state", "crates/engine-server/src/strips.rs", `struct Strips { is_fading: [bool; 8] }`],
   ["play-state", "crates/engine-server/src/stops.rs", `struct Stops { stopping: std::collections::HashSet<u16> }`],
@@ -74,7 +65,7 @@ const OF_THE_PROJECT = ["catalog.mjs", "baseline.json", "RULES.md", "planted.tes
 test("no other file of the folder has a word, a path or a crate name of this project", () => {
   const crates = readdirSync("crates", { withFileTypes: true }).filter((each) => each.isDirectory()).map(({ name }) => name);
   const types = [...readFileSync("ui/src/engine-api.ts", "utf8").matchAll(/^export type ([A-Z][a-z]+[A-Z]\w*)/gm)].map(([, name]) => name);
-  assert.ok(crates.includes("engine-core") && types.includes("PlayState"), "the words come from the code");
+  assert.ok(crates.includes("engine-core") && types.includes("PlayId"), "the words come from the code");
   const words = ["bossylights", "ui/src", "harness", "shell/", "play", "plays", "cue", "cues", "fixture", "fixtures", "dmx", "blackout", "song", "songs", ...types, ...crates.flatMap((name) => [name, name.replaceAll("-", "_")])];
   const known = new RegExp(`(?<![\\w-])(${words.join("|")})(?![\\w-])`, "i");
   const found = readdirSync("design").filter((file) => /\.\w+$/.test(file) && !OF_THE_PROJECT.includes(file))

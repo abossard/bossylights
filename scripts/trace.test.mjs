@@ -10,7 +10,7 @@ const running = { universes: { first: 4, count: 1 }, rate: "30", status: "Runnin
 const ddp = { Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 4, count: 1 } } };
 const pixel = { fixture: 3, name: "Pixel", maker: "", model: "", mode: "", universe: 4, address: 1, channels: 3 };
 const red = { look: 13, name: "Red", step: { target: { Fixture: { fixture: 3 } }, values: { intensity: 65535 } } };
-const play = { play: { slot: 0, generation: 2 }, look: 13, priority: "Normal", state: "Playing", start: 0 };
+const play = { play: { slot: 0, generation: 2 }, look: 13, priority: "Normal", waits: false, start: 0 };
 // The wire sends every one of the 16 output slots, `null` where there is none.
 const slots = () => Array(16).fill(null);
 const state = (frame) => ({ frame, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: slots(), plays: [] });
@@ -73,9 +73,9 @@ for (const [name, from, event, next, lines, act] of sessionCases) {
 
 // docs/history/process/plans/506.md part 2, the lines: [row, the picture before, the Changed after, lines]
 const lineCases = [
-  ["P1", picture(), changed((m) => { m.state.plays = [play]; }), ["play 0.2 started look=13 priority=Normal state=Playing"]],
+  ["P1", picture(), changed((m) => { m.state.plays = [play]; }), ["play 0.2 started look=13 priority=Normal waits=false"]],
   ["P2", picture((m) => { m.state.plays = [play]; }), changed(), ["play 0.2 ended look=13"]],
-  ["P3", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.state.plays = [{ ...play, state: { Waiting: { beat: 4 } } }]; }), ["play 0.2 Waiting(beat=4) look=13"]],
+  ["P3", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.state.plays = [{ ...play, waits: true }]; }), ["play 0.2 waits=true look=13"]],
   ["B1", picture(), changed((m) => { m.state.blackout = true; }), ["blackout on"]],
   ["B2", picture(), changed((m) => { m.state.blackout_hold = { latched: true, holders: 1 }; }), ["latch on holders=1"]],
   ["B2, holders only", picture(), changed((m) => { m.state.blackout_hold = { latched: false, holders: 2 }; }), ["latch off holders=2"]],
@@ -119,7 +119,7 @@ const lineCases = [
     m.state.blackout = true;
     m.state.plays = [play];
   }), [
-    "play 0.2 started look=13 priority=Normal state=Playing",
+    "play 0.2 started look=13 priority=Normal waits=false",
     "blackout on",
     "latch on holders=0",
     "master 9",
@@ -148,7 +148,7 @@ test("row S: a picture lists what is already there", () => {
   });
   assert.deepEqual(step(waiting, start, T).lines, [
     "start engine=127.0.0.1:7744 utc=+01:00",
-    "play 0.2 started look=13 priority=Normal state=Playing",
+    "play 0.2 started look=13 priority=Normal waits=false",
     "blackout off",
     "latch off holders=0",
     "master 255",

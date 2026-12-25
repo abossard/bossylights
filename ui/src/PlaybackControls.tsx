@@ -22,14 +22,13 @@ export const masterLevel = (percent: number): number => Math.round((percent * 25
 /** The percent that a master fader shows for the byte that the engine reports. */
 export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
-/** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
-export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
+/** The play of the cue stack `look` while it runs. The engine gives only the plays that run (A 40), and a cue stack has one at most. */
+export const playOf = (engine: Engine, look: number): Play | undefined => engine.picture()?.state.plays.find((play) => play.look === look);
 
-/** Stops each play of the cue stack `look` that runs, with its Fade out. It gives the reason of the first refusal, or an empty text. */
+/** Stops the cue stack `look`, if it runs, with its Fade out. It gives the reason of a refusal, or an empty text. */
 export async function stopStack(engine: Engine, look: number): Promise<string> {
-  const running = (engine.picture()?.state.plays ?? []).filter((play) => play.look === look && runsNow(play));
-  const replies = await Promise.all(running.map((play) => engine.command({ StopLook: { play: play.play } })));
-  return replies.map(commandError).find((why) => why !== undefined) ?? "";
+  const running = playOf(engine, look);
+  return running === undefined ? "" : commandError(await engine.command({ StopLook: { play: running.play } })) ?? "";
 }
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */

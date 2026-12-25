@@ -204,9 +204,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
         s,
         "/state/plays",
         &json!([
-            {"play": low, "look": 1, "priority": "Low", "state": "Playing"},
-            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing"},
-            {"play": high, "look": 3, "priority": "High", "state": "Playing"},
+            {"play": low, "look": 1, "priority": "Low", "waits": false},
+            {"play": normal, "look": 2, "priority": "Normal", "waits": false},
+            {"play": high, "look": 3, "priority": "High", "waits": false},
         ]),
     )
     .await;
@@ -278,11 +278,11 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let normal = start(s, 2, "Normal").await;
     until_dmx(&wire, GREEN, BLUE).await;
     accepted(s, json!({"StopLook": {"play": normal}})).await;
-    until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
-    until_dmx(&wire, GREEN, BLUE).await;
+    then_shows(s, &wire, GREEN).await;
+    until_picture(s, "/state/plays/1/look", &json!(2)).await;
     accepted(s, rules("Reveal")).await;
     until_dmx(&wire, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "waits": false}]);
     until_picture(s, "/state/plays", &alone).await;
 
     // a pad switched off under Reveal shows what is under it: red High over the Low blue
@@ -446,7 +446,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, release("Intensity")).await; // nothing held: a no-op
     accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "waits": false}]);
     until_picture(s, "/state/plays", &alone).await;
 
     send(s, &json!("Stop")).await;
@@ -455,7 +455,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
 
 /// A play test checks the look, the priority and the state of a play. It compares no
 /// level, cue or start, because the action changes none of them, and it still checks that
-/// a play has the state Playing.
+/// a play plays and does not wait.
 #[test]
 fn the_priority_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
  {
@@ -471,6 +471,6 @@ fn the_priority_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no
     );
     assert!(
         source.contains(PLAYING),
-        "scenarios/wire/who_wins_on_the_wire.rs still checks that a play has the state Playing"
+        "scenarios/wire/who_wins_on_the_wire.rs still checks that a play plays and does not wait"
     );
 }

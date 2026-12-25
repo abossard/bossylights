@@ -6,7 +6,7 @@ import { cellsOf, channelsOf, createControls, goboWheelsOf, mixesColour, outputB
 import type { FixtureLight } from "./output-light";
 import { holdsValue, type Picture, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
-import { backToFull, commandError, inputTarget, runsNow, stopStack } from "./PlaybackControls";
+import { backToFull, commandError, inputTarget, playOf, stopStack } from "./PlaybackControls";
 import { applyTo, firstOf, fixtureOf, hasRing, offFor, oneTargetOf, paletteOff, pressPalette, sendFor, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
 import { Button, Cell, Cells, Confirm as SecondPress, Fader, Field, List, ListRow, LivePicture, LivePictures, named, Note, offWith, PaletteButton, Picker, Row, Stack, View as Frame, XY } from "./kit/index";
 
@@ -120,7 +120,7 @@ function NewStack(props: { engine: Engine; look: number; refused: (why: string) 
     const button = props.engine.picture()?.buttons.find((each) => each.look === props.look);
     return button && `${pageNames(props.engine.picture()?.pages ?? [])[button.page - 1]}, ${cellName(button.cell).toLowerCase()}`;
   };
-  const runs = () => (props.engine.picture()?.state.plays ?? []).some((play) => play.look === props.look && runsNow(play));
+  const runs = () => playOf(props.engine, props.look) !== undefined;
   return (
     <Stack group label="New cue stack">
       <span>{place()}</span>

@@ -158,10 +158,8 @@ fn a_channel_on_a_shorter_buffer_changes_nothing() {
         channel: channel(2, 1),
         value: 9,
     };
-    assert_eq!(
-        update(calm(), &mut one, &mut holds, &mut no_grabs(), command),
-        calm()
-    );
+    let after = update(calm(), &mut one, &mut holds, &mut no_grabs(), command);
+    assert_eq!(format!("{after:?}"), format!("{:?}", calm()));
     assert_eq!((one, holds), ([Levels::ZERO], [ChannelSet::NONE]));
 }
 

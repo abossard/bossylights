@@ -1,7 +1,6 @@
 //! Saved looks and the plays of them, as the tick thread keeps them: fixed in size.
 //!
-//! A play is off, `Waiting`, `Playing` or `Kept`. Every tick event and what it does to
-//! each is one table, the `match` of each function here, walked by a test. A new
+//! Where a play is, what each event does to it and each answer about it are in [`PlayState`]. A new
 //! plan for a play installs only where [`Plays::takes_plan`] says so.
 //!
 //! A stop the Mixer would keep cancels a waiting play: it ends, and its plan goes back.
@@ -20,7 +19,8 @@
 use crate::clock::{
     BeatCount, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Since, TempoSource, When, whole_nanos,
 };
-use crate::{GrabId, OtherEnd, TimeUnit, Value};
+use crate::mix::{End, stops};
+use crate::{GrabId, MixRules, OtherEnd, TimeUnit, Value};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -342,60 +342,220 @@ pub enum PriorityLevel {
     High,
 }
 
-/// Where a play is: it waits from the beat `beat` of the grid count on for its Start
-/// `when`, Beat or Bar ([`Clock::due`]), it plays, it was stopped and the Mixer keeps its
-/// last values until it is released or started again, or it was stopped at the frame
-/// `since`, where it samples `at`, and its channels go to the value below in `time`, its Fade
-/// out (M20). Then it ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum PlayState {
-    #[cfg_attr(feature = "ts", ts(type = "{ beat: number }"))]
-    Waiting {
-        beat: u64,
-        #[serde(skip)]
-        when: When,
-    },
-    Playing,
-    Kept,
-    FadingOut {
-        #[serde(skip)]
-        #[cfg_attr(feature = "ts", ts(skip))]
-        since: Duration,
-        #[serde(skip)]
-        #[cfg_attr(feature = "ts", ts(skip))]
-        time: Duration,
-        #[serde(skip)]
-        #[cfg_attr(feature = "ts", ts(skip))]
-        at: Since,
-    },
+/// The start that a waiting play waits for: from the beat `beat` of the grid count on, Beat or
+/// Bar ([`Clock::due`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waits {
+    beat: u64,
+    when: When,
 }
 
-/// How one play stops, as Stop stops it (M20): its values stay (`Keep`), its channels go to
-/// the value below in `time` (`FadeOut`), or it ends at once (`Release`). A play of a solo
-/// group stops this way when another cue stack of the group starts (A 48).
+/// The Fade out of a play (M20): it stopped at the frame `since`, where it samples `at`, and its
+/// channels go to the value below in `time`. Then it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stop {
-    Keep { play: PlayId },
-    FadeOut { play: PlayId, time: Duration },
-    Release { play: PlayId },
+pub struct Fade {
+    pub since: Duration,
+    pub time: Duration,
+    pub at: Since,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Stage<W, F> {
+    Waiting(W),
+    Playing,
+    Kept,
+    FadingOut(F),
+}
+
+/// What happens to a play.
+#[derive(Clone, Copy, Debug)]
+pub enum PlayEvent<F = Fade> {
+    /// The grid reached its beat.
+    Launch,
+    /// It stops and its values stay.
+    Keep,
+    /// It stops with its Fade out.
+    FadeOut(F),
+}
+
+/// Where a play is: it waits for its Start, it plays, it was stopped and the Mixer keeps its last
+/// values until it is released or started again, or it is in its Fade out. The stage is closed:
+/// other code asks one of the questions below, and each question names each stage. The front has
+/// a `PlayState<(), ()>`: the same stages and the same table, with no times. It has no `==`, so
+/// other code cannot compare 2 stages.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayState<W = Waits, F = Fade>(Stage<W, F>);
+
+impl<W: Copy, F: Copy> PlayState<W, F> {
+    /// The start of a play: it waits, or it plays at once.
+    pub const fn start(waits: Option<W>) -> Self {
+        Self(match waits {
+            Some(waits) => Stage::Waiting(waits),
+            None => Stage::Playing,
+        })
+    }
+
+    /// Where a play is to which `event` came while it played. The front takes the reports of the
+    /// tick with it: they win over what the front knew.
+    pub const fn reached(event: PlayEvent<F>) -> Self {
+        Self(match event {
+            PlayEvent::Launch => Stage::Playing,
+            PlayEvent::Keep => Stage::Kept,
+            PlayEvent::FadeOut(fade) => Stage::FadingOut(fade),
+        })
+    }
+
+    /// The table of the play. `None`: it ends, because a play that waits has nothing to keep and
+    /// nothing to fade. A kept play and a play in its Fade out were stopped before.
+    pub const fn after(self, event: PlayEvent<F>) -> Option<Self> {
+        match (self.0, event) {
+            (Stage::Waiting(_), PlayEvent::Keep | PlayEvent::FadeOut(_)) => None,
+            (Stage::Waiting(_), PlayEvent::Launch) | (Stage::Playing, _) => {
+                Some(Self::reached(event))
+            }
+            (Stage::Kept | Stage::FadingOut(_), _) => Some(self),
+        }
+    }
+
+    /// Whether its cue stack runs for the operator: a play in its Fade out is stopped (A 40).
+    pub const fn runs(self) -> bool {
+        match self.0 {
+            Stage::Waiting(_) | Stage::Playing | Stage::Kept => true,
+            Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// Whether it waits for its Start (A 134): no value of it is in the output.
+    pub const fn waits(self) -> bool {
+        match self.0 {
+            Stage::Waiting(_) => true,
+            Stage::Playing | Stage::Kept | Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// Whether the Mixer hears it.
+    pub const fn sounds(self) -> bool {
+        match self.0 {
+            Stage::Playing | Stage::Kept | Stage::FadingOut(_) => true,
+            Stage::Waiting(_) => false,
+        }
+    }
+
+    /// Whether its cues go on: Go and Back step it (A 55, A 56), and it can end by itself.
+    pub const fn plays(self) -> bool {
+        match self.0 {
+            Stage::Playing => true,
+            Stage::Waiting(_) | Stage::Kept | Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// Whether Stop, its solo group or the end of its press changes it: it was not stopped yet.
+    pub const fn takes_stop(self) -> bool {
+        match self.0 {
+            Stage::Waiting(_) | Stage::Playing => true,
+            Stage::Kept | Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// A press on Go or Back in the row `row` of `play`, which is in this state and has `cues` cues in
+    /// the row. `None`: the press changes nothing.
+    pub fn press(self, play: PlayId, row: CueRow, cues: u16) -> Option<RowPress> {
+        (self.plays()).then_some(RowPress { play, row, cues })
+    }
+
+    /// The stop of `play`, which is in this state, under `rules`: it is kept, or it has its Fade out of
+    /// the time `fade_out`. `None`: Stop changes nothing.
+    pub fn stop(self, play: PlayId, rules: MixRules, fade_out: Duration) -> Option<Stop> {
+        let way = match stops(rules) {
+            End::Keep => StopWay::Keep,
+            End::Remove if fade_out.is_zero() => StopWay::Release,
+            End::Remove => StopWay::FadeOut(fade_out),
+        };
+        self.takes_stop().then_some(Stop { play, way })
+    }
+
+    /// Whether it holds the last sample that it gave: it takes no new plan and samples nothing.
+    pub const fn holds_sample(self) -> bool {
+        match self.0 {
+            Stage::Kept => true,
+            Stage::Waiting(_) | Stage::Playing | Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// Its Fade out, while it is in it.
+    pub const fn fade(self) -> Option<F> {
+        match self.0 {
+            Stage::FadingOut(fade) => Some(fade),
+            Stage::Waiting(_) | Stage::Playing | Stage::Kept => None,
+        }
+    }
+}
+
+impl PlayState {
+    /// The times since its start at which its values and its FX sample in a frame with the time `now`
+    /// since then: in its Fade out the values stay at its stop, and the FX go on. `None` when it
+    /// waits, and when it holds its last sample.
+    pub const fn samples_at(self, now: Since) -> Option<(Since, Since)> {
+        match self.0 {
+            Stage::Playing => Some((now, now)),
+            Stage::FadingOut(fade) => Some((fade.at, now)),
+            Stage::Waiting(_) | Stage::Kept => None,
+        }
+    }
+}
+
+/// A stop of one play, as Stop stops it (M20). A play of a solo group stops this way when another
+/// cue stack of the group starts (A 48). Only [`PlayState::stop`] makes one, so other code
+/// must ask a state first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stop {
+    play: PlayId,
+    way: StopWay,
+}
+
+/// How a play stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopWay {
+    /// Its values stay.
+    Keep,
+    /// Its channels go to the value below in this time.
+    FadeOut(Duration),
+    /// It ends at once.
+    Release,
 }
 
 impl Stop {
     /// The play that stops.
     pub const fn play(self) -> PlayId {
-        match self {
-            Self::Keep { play } | Self::FadeOut { play, .. } | Self::Release { play } => play,
-        }
+        self.play
     }
 
-    /// The command that stops the play now.
-    pub const fn command(self) -> crate::EngineCommand {
-        match self {
-            Self::Keep { play } => crate::EngineCommand::Keep { play },
-            Self::FadeOut { play, time } => crate::EngineCommand::FadeOut { play, time },
-            Self::Release { play } => crate::EngineCommand::Release { play },
-        }
+    pub const fn way(self) -> StopWay {
+        self.way
+    }
+}
+
+/// A press on Go or Back in the row `row` of `play`, whose cue stack has `cues` cues. Only
+/// [`PlayState::press`] makes one, so other code must ask a state first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowPress {
+    play: PlayId,
+    row: CueRow,
+    cues: u16,
+}
+
+impl RowPress {
+    pub const fn play(self) -> PlayId {
+        self.play
+    }
+
+    pub const fn row(self) -> CueRow {
+        self.row
+    }
+
+    /// The level of the row and its number of cues, for [`rows_after_go`] and [`rows_after_back`].
+    pub const fn step(self) -> (u8, u16) {
+        (self.row.level, self.cues)
     }
 }
 
@@ -645,12 +805,15 @@ fn rows_after(
 /// with cue timing (A 55, A 147), and in a picture each row with its cue and the cue that Go
 /// starts next (A 146). A waiting play takes its order and start at its launch; until then
 /// `order` is its request's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
     pub play: PlayId,
     pub look: u16,
     pub priority: PriorityLevel,
+    /// The picture has the answer that the window needs: whether it waits for its Start.
+    #[serde(rename = "waits", serialize_with = "whether_it_waits")]
+    #[cfg_attr(feature = "ts", ts(rename = "waits", type = "boolean"))]
     pub state: PlayState,
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -700,20 +863,6 @@ pub struct Play {
 }
 
 impl Play {
-    /// Whether the Mixer hears it: it plays, it is kept, or it is in its Fade out.
-    pub const fn sounds(&self) -> bool {
-        matches!(
-            self.state,
-            PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. }
-        )
-    }
-
-    /// Whether Go and Back step it: it plays. A play that waits for its Start, that is kept
-    /// or that is in its Fade out does not step (A 55, A 56).
-    pub fn steps(&self) -> bool {
-        self.state == PlayState::Playing
-    }
-
     /// The time and the beats since its start, at `now` on `clock`.
     pub(crate) fn since(&self, clock: &Clock, now: Duration) -> Since {
         self.beats.since(clock, self.begun, now)
@@ -725,6 +874,13 @@ fn in_rows<S: serde::Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(rows.iter().flatten())
+}
+
+fn whether_it_waits<S: serde::Serializer>(
+    state: &PlayState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(state.waits())
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -760,7 +916,7 @@ impl Launches {
 }
 
 /// Every play, by slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Plays([Option<Play>; PLAYS]);
 
 impl Plays {
@@ -779,10 +935,8 @@ impl Plays {
         now: Duration,
         (order, launches): (u64, &mut Launches),
     ) {
-        let state = clock
-            .next(when)
-            .filter(|&beat| !clock.reached(clock.due(beat, when)))
-            .map_or(PlayState::Playing, |beat| PlayState::Waiting { beat, when });
+        let waits = (clock.next(when)).filter(|&beat| !clock.reached(clock.due(beat, when)));
+        let state = PlayState::start(waits.map(|beat| Waits { beat, when }));
         if let Some(slot) = self.0.get_mut(play.slot()) {
             *slot = Some(Play {
                 play,
@@ -812,12 +966,12 @@ impl Plays {
             .0
             .iter_mut()
             .flatten()
-            .filter_map(|play| match play.state {
-                PlayState::Waiting { beat, when } => {
+            .filter_map(|play| match play.state.0 {
+                Stage::Waiting(Waits { beat, when }) => {
                     let due = clock.due(beat, when);
                     clock.reached(due).then_some((due, play))
                 }
-                PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. } => None,
+                Stage::Playing | Stage::Kept | Stage::FadingOut(_) => None,
             })
             .min_by_key(|(beat, play)| (*beat, play.order))
             .map(|(beat, play)| {
@@ -827,7 +981,7 @@ impl Plays {
                 play
             })
         {
-            play.state = PlayState::Playing;
+            play.state = PlayState::reached(PlayEvent::Launch);
             play.order = launches.take(play.order);
         }
     }
@@ -850,17 +1004,33 @@ impl Plays {
         }
     }
 
-    /// `play` is kept, if it still plays: its values stay at its priority level and order. If it
-    /// waits, it is cancelled: it ends. In its Fade out it goes on to its end.
-    pub fn keep(&mut self, play: PlayId) {
+    /// `stop` takes place at the frame `since` of `clock`, as the table says. A play that waits ends.
+    /// A kept play and a play in its Fade out go on, and only a Release ends them.
+    pub fn stop(&mut self, stop: Stop, (clock, since): (&Clock, Duration)) {
+        match stop.way {
+            StopWay::Keep => self.on(stop.play, |_| PlayEvent::Keep),
+            StopWay::FadeOut(time) => self.on(stop.play, |now| {
+                PlayEvent::FadeOut(Fade {
+                    since,
+                    time,
+                    at: now.since(clock, since),
+                })
+            }),
+            StopWay::Release => {
+                self.release(stop.play);
+            }
+        }
+    }
+
+    /// `play` goes on as the table says after `event` ([`PlayState::after`]), if it is there.
+    fn on(&mut self, play: PlayId, event: impl FnOnce(&Play) -> PlayEvent) {
         if let Some(slot) = self.0.get_mut(play.slot())
             && let Some(now) = slot
             && now.play == play
         {
-            match now.state {
-                PlayState::Waiting { .. } => *slot = None,
-                PlayState::Playing | PlayState::Kept => now.state = PlayState::Kept,
-                PlayState::FadingOut { .. } => {}
+            match now.state.after(event(now)) {
+                Some(state) => now.state = state,
+                None => *slot = None,
             }
         }
     }
@@ -870,7 +1040,7 @@ impl Plays {
     pub fn end_fade_in(&mut self, play: PlayId) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
-            && matches!(now.state, PlayState::Waiting { .. } | PlayState::Playing)
+            && now.state.takes_stop()
         {
             now.at_once = true;
         }
@@ -892,7 +1062,7 @@ impl Plays {
         for play in self.0.iter_mut().flatten() {
             if play.long_press.is_some_and(|long| long <= at) {
                 play.long_press = None;
-                if matches!(play.state, PlayState::Waiting { .. } | PlayState::Playing) {
+                if play.state.takes_stop() {
                     play.at_once = true;
                 }
             }
@@ -912,14 +1082,8 @@ impl Plays {
     /// The row `row` of `play`, whose cue stack has `cues` cues, starts its next cue at the
     /// frame `now` of the clock, after the last cue Cue 1, if it plays (A 55, A 56, A 147). It takes the
     /// start order `order`: it is the latest (M17). Whether it did.
-    pub fn go(
-        &mut self,
-        play: PlayId,
-        (row, cues): (u8, u16),
-        now: (&Clock, Duration),
-        order: u64,
-    ) -> bool {
-        self.step(play, row, now, |rows| rows_after_go(rows, (row, cues)))
+    pub fn go(&mut self, press: RowPress, now: (&Clock, Duration), order: u64) -> bool {
+        self.step(press, now, rows_after_go)
             .map(|stepped| stepped.order = order)
             .is_some()
     }
@@ -927,43 +1091,27 @@ impl Plays {
     /// The row `row` of `play`, whose cue stack has `cues` cues, starts the cue before at the
     /// frame `now` of the clock, before Cue 1 the last cue, if it plays (A 55, A 56, A 147). It keeps its
     /// start order.
-    pub fn back(&mut self, play: PlayId, (row, cues): (u8, u16), now: (&Clock, Duration)) {
-        self.step(play, row, now, |rows| rows_after_back(rows, (row, cues)));
+    pub fn back(&mut self, press: RowPress, now: (&Clock, Duration)) {
+        self.step(press, now, rows_after_back);
     }
 
     /// The rows of `play` show the cues that `after` gives from the cues that they show, from
     /// the frame `now`, if it plays, after a press in the row `row`.
     fn step(
         &mut self,
-        play: PlayId,
-        row: u8,
+        press: RowPress,
         (clock, now): (&Clock, Duration),
-        after: impl FnOnce([u16; LEVELS]) -> Option<[u16; LEVELS]>,
+        after: impl FnOnce([u16; LEVELS], (u8, u16)) -> Option<[u16; LEVELS]>,
     ) -> Option<&mut Play> {
         let stepped = self
             .0
-            .get_mut(play.slot())?
+            .get_mut(press.play.slot())?
             .as_mut()
-            .filter(|held| held.play == play && held.steps())?;
-        stepped.steps.cues = after(stepped.steps.cues)?;
-        stepped.steps.row = row;
+            .filter(|held| held.play == press.play && held.state.plays())?;
+        stepped.steps.cues = after(stepped.steps.cues, press.step())?;
+        stepped.steps.row = press.row.level;
         stepped.steps.at = Some(stepped.since(clock, now));
         Some(stepped)
-    }
-
-    /// `play` stops at the frame `since` of `clock`, if it plays: its channels go to the value below in
-    /// `time`, its Fade out (M20).
-    pub fn fade_out(&mut self, play: PlayId, (clock, since): (&Clock, Duration), time: Duration) {
-        if let Some(Some(now)) = self.0.get_mut(play.slot())
-            && now.play == play
-            && now.state == PlayState::Playing
-        {
-            now.state = PlayState::FadingOut {
-                since,
-                time,
-                at: now.since(clock, since),
-            };
-        }
     }
 
     /// `play` ends, if it is still there. Whether it did.
@@ -1036,19 +1184,11 @@ impl Plays {
         self.0.get(slot).copied().flatten()
     }
 
-    /// Whether a new plan for `play` installs ("Plan" in the table): while it waits, plays
-    /// or fades out. Kept holds its last sample, and an ended play or another in its slot
-    /// takes none: the plan goes back.
+    /// Whether a new plan for `play` installs: not in a kept play, and not when it ended or another
+    /// play has its slot. Then the plan goes back.
     pub fn takes_plan(&self, play: PlayId) -> bool {
-        self.at(play.slot()).is_some_and(|now| {
-            now.play == play
-                && match now.state {
-                    PlayState::Waiting { .. }
-                    | PlayState::Playing
-                    | PlayState::FadingOut { .. } => true,
-                    PlayState::Kept => false,
-                }
-        })
+        self.at(play.slot())
+            .is_some_and(|now| now.play == play && !now.state.holds_sample())
     }
 
     /// Whether a play is in `slot`.
@@ -1056,7 +1196,7 @@ impl Plays {
         self.0.get(slot).is_some_and(Option::is_some)
     }
 
-    /// The plays, by slot: waiting, playing or kept.
+    /// The plays, by slot, also those in their Fade out.
     pub fn iter(&self) -> impl Iterator<Item = &Play> {
         self.0.iter().flatten()
     }
@@ -1066,7 +1206,7 @@ impl Plays {
     /// Go starts no cue in a play that does not step.
     pub fn with_rows<I: IntoIterator<Item = StepRow>>(mut self, rows: impl Fn(&Play) -> I) -> Self {
         for play in self.0.iter_mut().flatten() {
-            let steps = play.steps();
+            let steps = play.state.plays();
             let mut each = rows(play).into_iter().map(|row| StepRow {
                 next: row.next.filter(|_| steps),
                 ..row
@@ -1082,13 +1222,13 @@ impl Plays {
     pub fn sounding(&self) -> impl Iterator<Item = Play> {
         let mut plays = self.0;
         plays.sort_unstable_by_key(|play| play.map(|play| (!play.song, play.priority, play.order)));
-        plays.into_iter().flatten().filter(Play::sounds)
+        (plays.into_iter().flatten()).filter(|play| play.state.sounds())
     }
 }
 
-/// The plays of the cue stacks, without the show of the open song ([`Play::song`]).
+/// The plays of the cue stacks that run, without the show of the open song ([`Play::song`]).
 impl Serialize for Plays {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().filter(|play| !play.song))
+        serializer.collect_seq(self.iter().filter(|play| !play.song && play.state.runs()))
     }
 }

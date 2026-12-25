@@ -1,13 +1,9 @@
 import { createSignal, For, Index } from "solid-js";
 import type { Engine } from "./engine";
-import type { Play } from "./engine-api";
 import { blinkOf } from "./Execute";
 import { LEVEL_TEXT } from "./Phases";
-import { commandError, runsNow, stopStack } from "./PlaybackControls";
+import { commandError, playOf, stopStack } from "./PlaybackControls";
 import { Button, List, ListRow, Row, View } from "./kit/index";
-
-/** Each cue stack that runs, in the order of its first play that runs. */
-const runningLooks = (plays: Play[]): number[] => [...new Set(plays.filter(runsNow).map((play) => play.look))];
 
 /**
  * Running, as the Playback status window of MagicQ (A 47): one row for each cue stack that runs, from each page of Execute.
@@ -19,11 +15,10 @@ const runningLooks = (plays: Play[]): number[] => [...new Set(plays.filter(runsN
  */
 export function Running(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
-  const plays = () => props.engine.picture()?.state.plays ?? [];
   /** The cue stacks that run. `For` keeps the row of each cue stack that stays, so a new picture keeps its Stop button. */
-  const looks = () => runningLooks(plays());
+  const looks = () => props.engine.picture()?.state.plays.map((play) => play.look) ?? [];
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
-  const blink = (look: number) => blinkOf(plays().filter((play) => play.look === look), props.engine.picture()?.state.clock.beat ?? 0);
+  const blink = (look: number) => blinkOf(playOf(props.engine, look), props.engine.picture()?.state.clock.beat ?? 0);
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look)?.colour;
   const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (

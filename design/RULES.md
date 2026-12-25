@@ -8,11 +8,12 @@ No decision: how a value looks, and the state of a hand that is still on a contr
 
 ## The rules
 
-The examples of rules 1 to 4 come with PLAY-ANSWERS, which removes this line. Until then `PlayState` is open and has no `runs`, `waits`, `after` or `Stage`: ask the play with `sounds` and `steps`.
-
-1. **One decision has one owner, and all others ask it.** "Does this cue stack run?" was in 5 places. PLAY-ANSWERS makes it 1: `PlayState::runs` in `engine-core/src/playback.rs`.
+1. **One decision has one owner, and all others ask it.** "Does this cue stack run?" was in 5 places. Now it is in 1: `PlayState::runs` in `engine-core/src/playback.rs`.
 2. **A state is closed.** Its stages are private to its module, and each question about it is a method with a full `match`. Example: `PlayState` has the private enum `Stage`. A new stage does not compile until each question has an answer. The type has no `==` and no public constant, so `matches!` and `==` outside do not compile. No bool field beside it.
-3. **One table says how a state changes.** Example: `PlayState::after` serves the engine thread and `front.rs`. Outside the owner a state is made only by `start`, `after` and `reached`. A test compares the front with the engine thread after each command.
+   - **An act takes a value that only the state can make.** Example: `PlayState::stop` gives `Option<Stop>`, and `PlayState::press` gives `Option<RowPress>` for Go and Back. Their fields are private, and the commands of Stop, Go and Back take these values. So code that finds with its own words that a play can stop, such as `runs() && !holds_sample()`, cannot stop it: that does not compile, and `check.mjs` does not find it. The code got about 30 lines shorter, because the front and the engine thread had the rule "keep, Fade out or end at once" 3 times.
+   - The value has no borrow of the play. It goes through a queue to the engine thread, and a stop can wait there for the launch of another play. So the engine thread asks the play again when it takes the value. A stop with no Fade out is the exception: it always ends the play, because the front already gave its FX places away.
+   - The value proves that a state was asked, and not that it was the state of this play. It does not protect an answer that starts no act, such as a light on a controller, and it does not protect `Release`, which ends a play in each state. A review must find these.
+3. **One table says how a state changes.** Example: `PlayState::after` serves the engine thread and `front.rs`. Outside the owner a state is made only by `start`, `after` and `reached`. The front has a `PlayState<(), ()>` of its own, because it answers a press before the engine thread takes it. It does not know the times, and it does not know if a play that waits started. A test compares the front with the engine thread after each command.
 4. **The engine sends answers, not states.** Example: the picture has only the plays that run, each with `waits`. The window cannot find out that a play is in its Fade out. It can still select a request from the list of plays: rule 5 forbids it, and the row `chosen-command` finds it.
 5. **A request says what the hand did.** No value that the engine can calculate, no list that the window made from the picture, no full object for one changed setting. Example: `PressButton { look }`. A switch sends on or off, as the hand selected (`LockExecute { on }`), so 2 presses from 2 windows do no harm.
 6. **A limit is a constant of the engine.** The window reads it from `engine-api.ts`. Wrong today: `MOST_FX = 8` in `Execute.tsx` and `Cue::FX = 8` in `api.rs`. Names are the same: a name has at most 128 bytes in `text.rs`, and 100 in `Patch.tsx`.
@@ -34,7 +35,7 @@ A second window, a controller and Learn make the same requests, and one owner in
 
 | Module | Decides | Must not decide |
 | --- | --- | --- |
-| engine-core `playback.rs` | Where a play is, and each answer about it | Room in the queue, Lock |
+| engine-core `playback.rs` | Where a play is, each answer about it, and how it stops | Room in the queue, Lock |
 | engine-core `api.rs`, `lib.rs` | The requests, the limits, tap and long press | Which control sends a request |
 | engine-core `mix.rs` | Which source gives each channel | What a stage of a play means |
 | engine-core `clock.rs` | The source of the tempo, the beat | Which play starts |
@@ -57,7 +58,7 @@ A second window, a controller and Learn make the same requests, and one owner in
 
 | When | What | Time |
 | --- | --- | --- |
-| Compile | Closed states, types of the requests | |
+| Compile | Closed states, values that only their owner makes, types of the requests | |
 | After each edit of an agent | `check.mjs --hook`: a new second place in the changed file, with the name of the owner | 0.3 s |
 | `npm run test:checks` | The same against `design/baseline.json`, which has the text of each old place. An old place can go or move, and a new one cannot come in | 0.3 s |
 | `npm run test:tools` | The planted faults, and each tool on a small project of another kind | 20 s |

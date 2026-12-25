@@ -10,7 +10,8 @@ use engine_core::record::{Act, PartKind};
 use engine_core::{
     BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
     HoldName, LEVELS, LONG_PRESS, Member, NameChange, PageSize, PaletteKind, PatchCommand,
-    RawChange, RecordOption, StoredLayout, Target, Transport, rows_after_back, rows_after_go,
+    RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport, rows_after_back,
+    rows_after_go,
 };
 use looks::{CueMove, Deed, Pass, PhaseMap, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -1453,56 +1454,6 @@ impl Version {
     }
 }
 
-/// What the front reserves for a play: its own fact, never the tick's play state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hold {
-    Playing,
-    Kept,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum HoldEvent {
-    Start,
-    KeepSent,
-    KeptRead,
-    Released,
-}
-
-/// The transition function, a calculation. `None` is a free slot.
-const fn next_hold(hold: Option<Hold>, event: HoldEvent) -> Option<Hold> {
-    match (hold, event) {
-        (_, HoldEvent::Start) => Some(Hold::Playing),
-        (Some(Hold::Playing | Hold::Kept), HoldEvent::KeepSent | HoldEvent::KeptRead) => {
-            Some(Hold::Kept)
-        }
-        (None, HoldEvent::KeepSent | HoldEvent::KeptRead) | (_, HoldEvent::Released) => None,
-    }
-}
-
-impl Hold {
-    /// The play state the core's rules ask about (`unkept`).
-    const fn state(self) -> PlayState {
-        match self {
-            Self::Playing => PlayState::Playing,
-            Self::Kept => PlayState::Kept,
-        }
-    }
-}
-
-/// Applies `event` to the play in `slot`. A hold that becomes free frees the slot and
-/// returns the play it held.
-fn apply_hold(slot: &mut Option<Live>, event: HoldEvent) -> Option<Live> {
-    match next_hold(slot.as_ref().map(|live| live.hold), event) {
-        Some(hold) => {
-            if let Some(live) = slot {
-                live.hold = hold;
-            }
-            None
-        }
-        None => slot.take(),
-    }
-}
-
 /// The open song (SONG-SHOW): its audio hash, and its phases while its data gives them.
 struct OpenSong {
     hash: [u8; 32],
@@ -1540,12 +1491,10 @@ impl Source {
 struct Live {
     play: PlayId,
     source: Source,
-    hold: Hold,
-    /// The play is in its Fade out: the front stopped it, or the tick ended its cues
-    /// (A 52). For a press it does not run (A 40).
-    fading: bool,
-    /// The play waits for its Start, and takes no Go or Back until the tick launched it.
-    waits: bool,
+    /// Where the play is once the tick applied each command sent. The front runs before the tick, so
+    /// it does not know when a waiting play launched ([`Live::sends`]), and the tick says it, and
+    /// what a play did by itself ([`Sender::reap`]).
+    state: PlayState<(), ()>,
     /// The work of the play goes first into the part of Record (RECORD-ROOM): Record started
     /// it, or Play again had no other room for it.
     recorded: bool,
@@ -1562,11 +1511,18 @@ struct Live {
 }
 
 impl Live {
-    /// The row `row` of Go and Back of this play, the row of its cue stack when `row` is
-    /// `None`, and the number of cues that Go and Back step through in it: only while it
-    /// plays, and only when the play shows this row with this cue stack (A 55, A 147). The tick
-    /// steps the same rows, so `rows` goes on with it.
-    fn row(&self, row: Option<CueRow>) -> Option<(CueRow, u16)> {
+    /// The front sends `event`. A waiting play can have launched by now, and its slot and its work
+    /// stay booked until the tick says that it ended: so for the front it launched.
+    fn sends(&mut self, event: PlayEvent<()>) {
+        self.state = (self.state.after(PlayEvent::Launch))
+            .and_then(|launched| launched.after(event))
+            .unwrap_or(self.state);
+    }
+
+    /// A press in the row `row` of Go and Back of this play, the row of its cue stack when `row` is
+    /// `None`: only while it plays, and only when the play shows this row with this cue stack
+    /// (A 55, A 147). The tick steps the same rows, so `rows` goes on with it.
+    fn row(&self, row: Option<CueRow>) -> Option<RowPress> {
         let row = match row {
             Some(row) => row,
             None => CueRow {
@@ -1579,36 +1535,26 @@ impl Live {
             cues: self.rows,
             ..CueSteps::default()
         };
-        (self.hold == Hold::Playing && !self.waits)
-            .then(|| plan.rows(steps).nth(usize::from(row.level)))
-            .flatten()
+        (plan.rows(steps).nth(usize::from(row.level)))
             .filter(|shown| shown.look == row.look)
             .and_then(|shown| plan.cue_steps(shown.look))
-            .map(|cues| (row, cues))
+            .and_then(|cues| self.state.press(self.play, row, cues))
     }
 
     /// What a Go sends to this play: the step of the row `row` to its next cue ([`Self::row`]),
     /// with the cue of each row after it. Any other play ignores Go.
     fn go_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
-        let (row, cues) = self.row(row)?;
-        let go = EngineCommand::Go {
-            play: self.play,
-            row,
-            cues,
-        };
-        Some((go, rows_after_go(self.rows, (row.level, cues))?))
+        let press = self.row(row)?;
+        let rows = rows_after_go(self.rows, press.step())?;
+        Some((EngineCommand::Go(press), rows))
     }
 
     /// What a Back sends to this play: the step of the row `row` to the cue before
     /// ([`Self::row`]), with the cue of each row after it. Any other play ignores Back.
     fn back_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
-        let (row, cues) = self.row(row)?;
-        let back = EngineCommand::Back {
-            play: self.play,
-            row,
-            cues,
-        };
-        Some((back, rows_after_back(self.rows, (row.level, cues))?))
+        let press = self.row(row)?;
+        let rows = rows_after_back(self.rows, press.step())?;
+        Some((EngineCommand::Back(press), rows))
     }
 
     /// The places of FX that the play takes, the kept versions of it and the FX that still fade
@@ -1646,7 +1592,7 @@ impl Live {
         song: Option<&OpenSong>,
         moved: Option<CueMove>,
     ) -> Option<Arc<Plan>> {
-        if self.hold != Hold::Playing {
+        if self.state.holds_sample() {
             return None;
         }
         let plan = self.source.plan(looks, song).ok()?;
@@ -1670,7 +1616,7 @@ impl Live {
     /// Once released, only a possible natural end before the release can still sample.
     /// An explicit stop books its terminal sample when the Keep command is queued.
     fn work_before_release(&self) -> usize {
-        if self.hold == Hold::Playing && self.current.ends() {
+        if !self.state.holds_sample() && self.current.ends() {
             self.work()
         } else {
             0
@@ -1678,9 +1624,10 @@ impl Live {
     }
 
     fn wake_work(&self) -> usize {
-        match self.hold {
-            Hold::Kept => self.work(),
-            Hold::Playing => looks::play_work(self.work()),
+        if self.state.holds_sample() {
+            self.work()
+        } else {
+            looks::play_work(self.work())
         }
     }
 }
@@ -2508,7 +2455,7 @@ impl Sender {
         let begun = self.publish(effects, looks.as_ref(), patch.as_deref(), &[], moved)?;
         let rules = looks.as_ref().map_or(self.looks.rules(), Looks::rules);
         if !gone.is_empty() || rules != self.looks.rules() {
-            self.forget(|live| goes(live) || unkept(live.hold.state(), rules));
+            self.forget(|live| goes(live) || unkept(live.state, rules));
         }
         self.group_masters = levels;
         if let Some(patch) = patch {
@@ -2575,7 +2522,9 @@ impl Sender {
         // A start takes the slot of the same cue stack, and a cue stack of its solo group with no
         // Fade out ends in the frame of the start: these plays do not count.
         self.check_fx(plan.fx_places(cues), |live| {
-            live.play.slot() == slot || solo.contains(&Stop::Release { play: live.play })
+            live.play.slot() == slot
+                || (solo.iter())
+                    .any(|stop| stop.play() == live.play && stop.way() == StopWay::Release)
         })?;
         let bytes = plan.bytes() as u64;
         self.check_plan_bytes(bytes)?;
@@ -2625,7 +2574,7 @@ impl Sender {
             let command = if waits {
                 EngineCommand::StopOnLaunch { launch: play, stop }
             } else {
-                stop.command()
+                EngineCommand::Stop(stop)
             };
             (command, Brings::Nothing)
         }));
@@ -2645,20 +2594,16 @@ impl Sender {
                 self.prefix_work
                     .push_back((self.sent, PrefixWork::Plan(old.wake_work())));
             }
-            if let Some(hold) = next_hold(live.as_ref().map(|l| l.hold), HoldEvent::Start) {
-                *live = Some(Live {
-                    play,
-                    source,
-                    hold,
-                    fading: false,
-                    waits,
-                    recorded: record.is_some(),
-                    current: version,
-                    rows: cues,
-                    leaving: (0, 0),
-                    earlier: None,
-                });
-            }
+            *live = Some(Live {
+                play,
+                source,
+                state: PlayState::start(waits.then_some(())),
+                recorded: record.is_some(),
+                current: version,
+                rows: cues,
+                leaving: (0, 0),
+                earlier: None,
+            });
         }
         Ok(play)
     }
@@ -2714,9 +2659,16 @@ impl Sender {
                     None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
+            // A cue stack that only the take has on has no play here: the press stops it in the take.
             ButtonDown::Stop => runs
-                .map_or(Ok(()), |play| self.stop(play))
-                .map(|()| (runs, Begun::Queued)),
+                .map_or(Ok(true), |play| self.stop(play))
+                .map(|changes| {
+                    if changes {
+                        let at_once = false;
+                        self.did(What::Did(Deed::Off { look, at_once }));
+                    }
+                    (runs, Begun::Queued)
+                }),
             ButtonDown::Nothing => Ok((runs, Begun::Queued)),
         };
         let (play, begun) = pressed.inspect_err(|_| {
@@ -2734,11 +2686,7 @@ impl Sender {
                 let holds = press.holds();
                 self.did(What::Did(Deed::On { look, full, holds }));
             }
-            ButtonDown::Stop => {
-                let at_once = false;
-                self.did(What::Did(Deed::Off { look, at_once }));
-            }
-            ButtonDown::Nothing => {}
+            ButtonDown::Stop | ButtonDown::Nothing => {}
         }
         self.presses
             .retain(|pressed| (pressed.hand, pressed.look) != (hand, look));
@@ -3130,7 +3078,7 @@ impl Sender {
         self.plays
             .iter()
             .flatten()
-            .find(|live| live.source == Source::Look(look) && !live.fading)
+            .find(|live| live.source == Source::Look(look) && live.state.runs())
             .map(|live| live.play)
     }
 
@@ -3151,25 +3099,24 @@ impl Sender {
     /// Stops `play` as Stop does, or ends it `at_once` with what it left. Gives its cue stack when
     /// that changes something.
     fn end(&mut self, play: PlayId, at_once: bool) -> Result<Option<u16>, Refusal> {
-        let look = if at_once {
-            let look = self.live(play).and_then(|live| live.source.look());
+        let look = self.live(play).and_then(|live| live.source.look());
+        let changes = if at_once {
             self.release_hold(play)?;
-            look
+            true
         } else {
-            let look = self.stack_that_runs(play);
-            self.stop(play)?;
-            look
+            self.stop(play)?
         };
-        Ok(look)
+        Ok(look.filter(|_| changes))
     }
 
-    /// Stops `play` as Stop does, if it runs ([`Self::stop_of`]).
-    fn stop(&mut self, play: PlayId) -> Result<(), Refusal> {
-        if let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) {
-            self.push(stop.command(), Brings::Nothing)?;
-            self.stopped(stop);
-        }
-        Ok(())
+    /// Stops `play` as Stop does. Gives whether that changes something ([`Self::stop_of`]).
+    fn stop(&mut self, play: PlayId) -> Result<bool, Refusal> {
+        let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) else {
+            return Ok(false);
+        };
+        self.push(EngineCommand::Stop(stop), Brings::Nothing)?;
+        self.stopped(stop);
+        Ok(true)
     }
 
     /// Ends `play`, playing or kept, if it is there: what it held shows what is underneath
@@ -3433,13 +3380,13 @@ impl Sender {
 
     /// Sends `press`, a Go or a Back, to `play`, after which its rows show the cues `rows`: the
     /// cue that comes needs places for its FX, with the cue that fades out (FX-ITEM). Refused,
-    /// the active cue stays. A play in its Fade out takes no press (A 40).
+    /// the active cue stays.
     fn press_row(
         &mut self,
         play: PlayId,
         (press, rows): (EngineCommand, [u16; LEVELS]),
     ) -> Result<(), Refusal> {
-        let Some(live) = self.live(play).filter(|live| !live.fading) else {
+        let Some(live) = self.live(play) else {
             return Ok(());
         };
         let plan = &live.current.plan;
@@ -3453,12 +3400,12 @@ impl Sender {
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             (live.rows, live.leaving) = (rows, (sent, leaving));
             let deed = match (press, live.source.look()) {
-                (EngineCommand::Go { row, .. }, Some(look)) => {
-                    let row = row.level;
+                (EngineCommand::Go(press), Some(look)) => {
+                    let (row, _) = press.step();
                     Some(Deed::Go { look, row })
                 }
-                (EngineCommand::Back { row, .. }, Some(look)) => {
-                    let row = row.level;
+                (EngineCommand::Back(press), Some(look)) => {
+                    let (row, _) = press.step();
                     Some(Deed::Back { look, row })
                 }
                 _ => None,
@@ -3505,23 +3452,11 @@ impl Sender {
             .filter(|live| live.play == play)
     }
 
-    /// What stops `live` when it runs, as Stop does: Keep under rules that keep, else its
-    /// Fade out (M20), or Release when its Fade out is 0 s.
+    /// What stops `live`, as Stop does: its Fade out is the one of its cue stack.
     fn stop_of(&self, live: &Live) -> Option<Stop> {
-        let play = live.play;
-        (live.hold == Hold::Playing).then(|| match stops(self.looks.rules()) {
-            End::Keep => Stop::Keep { play },
-            End::Remove => {
-                let time = (live.source.look())
-                    .map_or(Duration::ZERO, |look| self.looks.fade_out(look).duration());
-                if time.is_zero() {
-                    Stop::Release { play }
-                } else {
-                    // the tick ends it after its Fade out (M20)
-                    Stop::FadeOut { play, time }
-                }
-            }
-        })
+        let fade_out = (live.source.look())
+            .map_or(Duration::ZERO, |look| self.looks.fade_out(look).duration());
+        (live.state).stop(live.play, self.looks.rules(), fade_out)
     }
 
     /// What stops each other cue stack of the solo group of `look` that runs (A 48).
@@ -3543,24 +3478,17 @@ impl Sender {
 
     /// The front keeps up with `stop` of [`Self::stop_of`], which the queue took.
     fn stopped(&mut self, stop: Stop) {
-        match stop {
-            Stop::FadeOut { play, .. } => {
-                if let Some(Some(live)) = self.plays.get_mut(play.slot())
-                    && live.play == play
-                {
-                    live.fading = true;
-                }
+        let Some(Some(live)) = self.plays.get_mut(stop.play().slot()) else {
+            return;
+        };
+        match stop.way() {
+            StopWay::FadeOut(_) => live.sends(PlayEvent::FadeOut(())),
+            StopWay::Keep => {
+                self.prefix_work
+                    .push_back((self.sent, PrefixWork::Plan(live.work())));
+                live.sends(PlayEvent::Keep);
             }
-            Stop::Keep { play } => {
-                if let Some(slot) = self.plays.get_mut(play.slot()) {
-                    if let Some(live) = slot {
-                        self.prefix_work
-                            .push_back((self.sent, PrefixWork::Plan(live.work())));
-                    }
-                    apply_hold(slot, HoldEvent::KeepSent);
-                }
-            }
-            Stop::Release { play } => self.released(play),
+            StopWay::Release => self.released(stop.play()),
         }
     }
 
@@ -3573,11 +3501,7 @@ impl Sender {
 
     /// The front keeps up with the Release of `play`, which the queue took.
     fn released(&mut self, play: PlayId) {
-        if let Some(old) = self
-            .plays
-            .get_mut(play.slot())
-            .and_then(|slot| apply_hold(slot, HoldEvent::Released))
-        {
+        if let Some(old) = self.plays.get_mut(play.slot()).and_then(Option::take) {
             let terminal = old.work_before_release();
             if terminal > 0 {
                 self.prefix_work
@@ -3608,15 +3532,15 @@ impl Sender {
         {
             let Some(live) = slot else { continue };
             if live.play.generation == ended.load(Ordering::Acquire) {
-                apply_hold(slot, HoldEvent::Released);
+                *slot = None;
                 self.retired += 1;
                 continue;
             }
             if live.play.generation == fading.load(Ordering::Acquire) {
-                live.fading = true;
+                live.state = PlayState::reached(PlayEvent::FadeOut(()));
             }
             if live.play.generation == launched.load(Ordering::Acquire) {
-                live.waits = false;
+                live.state = live.state.after(PlayEvent::Launch).unwrap_or(live.state);
             }
             let (sent, booked) = live.leaving;
             if sent <= applied {
@@ -3627,7 +3551,7 @@ impl Sender {
             if let Some(version) = version {
                 live.current = version;
                 live.earlier = None;
-                apply_hold(slot, HoldEvent::KeptRead);
+                live.state = PlayState::reached(PlayEvent::Keep);
             } else if live.current.sent <= applied {
                 live.earlier = None;
             } else if let Some(history) = &mut live.earlier {
@@ -3651,7 +3575,7 @@ impl Sender {
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
         for slot in &mut self.plays {
             if slot.as_ref().is_some_and(&ends)
-                && let Some(old) = apply_hold(slot, HoldEvent::Released)
+                && let Some(old) = slot.take()
             {
                 let terminal = old.work_before_release();
                 if terminal > 0 {
@@ -4468,13 +4392,12 @@ impl Sender {
             | EngineCommand::Grabs
             | EngineCommand::Start { .. }
             | EngineCommand::Priority { .. }
-            | EngineCommand::Keep { .. }
             | EngineCommand::EndFadeIn { .. }
             | EngineCommand::LongPress { .. }
             | EngineCommand::Level { .. }
-            | EngineCommand::Go { .. }
-            | EngineCommand::Back { .. }
-            | EngineCommand::FadeOut { .. }
+            | EngineCommand::Go(_)
+            | EngineCommand::Back(_)
+            | EngineCommand::Stop(_)
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }
             | EngineCommand::Release { .. }
@@ -4503,21 +4426,18 @@ impl Sender {
         let device = sends_back
             && changes
                 .is_some_and(|output| self.lanes.get(output.slot()).is_some_and(Option::is_some));
+        let releases = matches!(command, EngineCommand::Release { .. })
+            || matches!(command, EngineCommand::Stop(stop) if stop.way() == StopWay::Release);
         let back = if let EngineCommand::Start { play, .. } = command {
             self.plays.get(play.slot()).is_some_and(Option::is_some)
         } else {
             device
+                || releases
                 || matches!(brings, Brings::Probe(_))
-                || matches!(
-                    command,
-                    EngineCommand::Plan { .. }
-                        | EngineCommand::Release { .. }
-                        | EngineCommand::Fields
-                )
+                || matches!(command, EngineCommand::Plan { .. } | EngineCommand::Fields)
         };
         // one more box on its way back or held by the tick thread: all but a release
-        let adds = back && !matches!(command, EngineCommand::Release { .. })
-            || matches!(command, EngineCommand::Start { .. });
+        let adds = back && !releases || matches!(command, EngineCommand::Start { .. });
         let next = if let Brings::Device(delivery) | Brings::Reroute(delivery, _) = brings {
             Some(Some(delivery.control.clone()))
         } else {

@@ -4,10 +4,10 @@ use engine_core::{
     Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo, Grid,
     GridCell, HeldPress, Home, Layout, LayoutViews, Light, Limits, LookChaseOrder, LookFadeOut,
     LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction, Member, MixRules, OpenFailure,
-    OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState,
-    Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
-    ReadyLed, Repeat, Rgb, Run, RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout,
-    Swatches, Target, Unopened, Use, Value, View, WaveTarget, Wheel, When,
+    OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, Playback, Position,
+    Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, Repeat, Rgb,
+    Run, RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout, Swatches, Target,
+    Unopened, Use, Value, View, WaveTarget, Wheel, When,
 };
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
@@ -94,7 +94,6 @@ fn typescript_types_match_the_rust_types() {
             PlayId::decl(&config),
             Play::decl(&config),
             PriorityLevel::decl(&config),
-            PlayState::decl(&config),
             When::decl(&config),
             Bpm::decl(&config),
             Reading::decl(&config),

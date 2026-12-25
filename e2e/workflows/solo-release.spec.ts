@@ -295,13 +295,14 @@ async function soloByFader(page: Page, { engine, clock, recording }: Run, debug:
 // Cue stack 1 plays, and the fader of Cue stack 2 leaves 0%: Cue stack 1 stops with its Fade out of 1 s, and Cue stack 3 keeps on.
 // Then a press on the button of Cue stack 1 starts it: Cue stack 2 stops at once, because its Fade out is 0 s, its fader goes to 0%, and Cue stack 3 keeps on.
 // The desk opens a copy of the show file: the options show the solo groups, and the fader of Cue stack 2 again stops Cue stack 1 with its Fade out.
+// PLAY-ANSWERS: Cue stack 1 is in its Fade out of 1 s when the operator sets its Fade out to 0 s and starts Cue stack 2 with its fader. Cue stack 1 is stopped, so its solo group does not stop it again: it finishes its Fade out.
 // The decision for a missing decision, in DECISIONS.md:
 // (A 48) The options of a cue stack have the text field "Solo group" after "Fade out". The cue stacks with the same name are in one solo group, also on different pages.
 // A new cue stack has an empty field. When a cue stack of a solo group starts with its button or when its fader leaves 0%, each other cue stack of the group stops
 // in the same frame with its Fade out, as with Stop in Running. Its button shows the stop at once, and its fader goes to 0%. The show file keeps the solo group.
 // RELEASE-PLACE (owner, 2026-12-22; product audit): Release all is in a line at the top of Running, above the list. Each check of the list also checks its place: it is the same with 0, 1 and 2 cue stacks,
 // also in a low window in which the list scrolls, and in a region with 1 row that scrolls to the side. Each Stop is as high as Release all. After Stop of Cue stack 2 the list is empty, and a press at the place of that Stop changes no DMX value: the Ball stays at full.
-test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays; put two cue stacks in a solo group in their options: when one starts with its button or its fader, the other stops with its Fade out, a cue stack out of the group keeps on, and the show file keeps the solo group", { tag: ["@RUNNING-STOP", "@RELEASE-ALL", "@SOLO-GROUP", "@EXECUTE-LOOK", "@RELEASE-PLACE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays; put two cue stacks in a solo group in their options: when one starts with its button or its fader, the other stops with its Fade out, a cue stack out of the group keeps on, and the show file keeps the solo group", { tag: ["@RUNNING-STOP", "@RELEASE-ALL", "@SOLO-GROUP", "@EXECUTE-LOOK", "@RELEASE-PLACE", "@PLAY-ANSWERS"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -558,4 +559,44 @@ test("the list Running shows each cue stack that plays, also from another page o
   await toggle(buttonOf(page, "Cue stack 3"), true);
   await expectOutput(again.engine, debugAgain, { ...HOME, ...BALL });
   await soloByFader(page, again, debugAgain, device.name, check);
+
+  // PLAY-ANSWERS: Cue stack 1 plays on Page 2, and a press on its button stops it. In the middle of its Fade out of 1 s the operator sets its Fade out to 0 s, and then the fader of Cue stack 2 of its solo group leaves 0%.
+  // Cue stack 1 is stopped, so the start of Cue stack 2 does not stop it again: its dimmer finishes the straight line from 255 to 0 in 1 s, and the Ball of Cue stack 3 keeps 255.
+  await useLayout(page, "Show");
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await expectOutput(again.engine, debugAgain, { ...HOME, ...UV, ...BALL });
+  await again.clock.advance(await framePeriod(again.engine));
+  const fading = await again.clock.now();
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 1"), false);
+  await again.clock.advance(FADE_OUT_MS / 2);
+  await toggle(optionsButton, true);
+  await buttonOf(page, "Cue stack 1").click();
+  await expect(fadeOut).toHaveValue(FADE_OUT);
+  await fadeOut.fill("0");
+  await fadeOut.press("Enter");
+  await expect(fadeOut).toHaveValue("0");
+  await toggle(optionsButton, false);
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectRunning(page, ["Cue stack 3"]);
+  const restarted = await again.clock.now();
+  await faderOf(page, "Cue stack 2").focus();
+  await faderOf(page, "Cue stack 2").press("End");
+  await expectRunning(page, ["Cue stack 2", "Cue stack 3"]);
+  await again.clock.advance(FADE_OUT_MS / 2 + (await framePeriod(again.engine)));
+  const faded = await again.clock.now();
+  const twice = again.recording.read();
+  const first = changeOf(twice.frames, device.name, fading);
+  const stopping = timeOf(twice.frames.filter((frame) => frame.device === device.name && timeOf(frame) < first).at(-1)!);
+  check(expectFade(twice, { fixture: "UV wash", channel: "Dimmer", from: stopping, to: stopping + FADE_OUT_MS, start: 255, end: 0, tolerance: { frames: 0, value: 1 } }));
+  check(expectValue(twice, { fixture: "UV wash", channel: "Dimmer", from: stopping + FADE_OUT_MS, to: faded, value: 0 }));
+  check(expectNoDroppedFrames(twice, { fixture: "UV wash", channel: "Dimmer", from: fading, to: faded }));
+  const solo = changeOf(twice.frames, device.name, restarted);
+  for (const channel of ["Spot: Dimmer", "Wash: Dimmer"]) {
+    check(expectValue(twice, { fixture: "Mover", channel, from: first, to: restarted, value: 0 }));
+    check(expectValue(twice, { fixture: "Mover", channel, from: solo, to: faded, value: 255 }));
+  }
+  check(expectValue(twice, { fixture: "Ball", channel: "Master Dimmer", from: fading, to: faded, value: 255 }));
+  await expectOutput(again.engine, debugAgain, { ...HOME, ...MOVER, ...BALL });
 });

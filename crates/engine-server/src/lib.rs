@@ -89,9 +89,9 @@ use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, Definition,
     ExecuteControl, ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder,
     LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project,
-    ProjectOutput, Real, Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status,
-    StoredLayout, Target, Text, Value,
+    Mapping, OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real,
+    Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Target,
+    Text, Value,
 };
 use library::Shelf;
 use looks::{Looks, Plan, Take, TakeTime};
@@ -2539,16 +2539,6 @@ fn song_why(picture: &Picture, part: SongPart, channel: ChannelNumbers) -> Optio
     json(&Reply::Why { channel, origin })
 }
 
-/// The time and the beats since its start at which `play` sampled in the frame of `snapshot`:
-/// in its Fade out those of its stop, and `None` where the picture does not have them.
-fn sample_of(snapshot: &Snapshot, play: &Play) -> Option<Since> {
-    match play.state {
-        PlayState::Playing => Some(snapshot.sample_since(play)),
-        PlayState::FadingOut { at, .. } => Some(at),
-        PlayState::Kept | PlayState::Waiting { .. } => None,
-    }
-}
-
 /// The cue that `play` shows in the picture's frame: its cue stack, its number counted from
 /// 1, and its values. It is the cue that its plan offers at the time of the frame
 /// ([`looks::Plan::shown_cue`]). A cue stack with Cue timing shows the cue of its last Go or
@@ -2566,7 +2556,7 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
         picture,
         &plan,
         play.steps,
-        sample_of(&picture.snapshot, play),
+        (play.state.samples_at(picture.snapshot.sample_since(play))).map(|(values, _)| values),
     )
 }
 

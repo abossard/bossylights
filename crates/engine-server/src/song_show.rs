@@ -1,7 +1,7 @@
 //! The show of the open song as it sounds in the frame of a picture (SONG-SHOW): `Why`, Running
 //! and Update read it. A calculation.
 
-use super::{Finds, Picture, cue_of, sample_of};
+use super::{Finds, Picture, cue_of};
 use engine::Snapshot;
 use engine_core::{Cue, Hands, Play, Since, SongPart};
 use looks::{Looks, Plan, Sounding, TakeTime};
@@ -58,7 +58,7 @@ impl<'a> SongShow<'a> {
         let play = snapshot
             .active_plays()
             .find(|play| play.song && playhead.shows())?;
-        let since = sample_of(snapshot, &play)?;
+        let (since, _) = play.state.samples_at(snapshot.sample_since(&play))?;
         let plan = &plan?.plan;
         let hands = *state.hands();
         Some(Self {

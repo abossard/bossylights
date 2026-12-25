@@ -12,9 +12,10 @@ use engine_core::record::{
     Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
 };
 use engine_core::{
-    AtPress, CHANNELS, ChannelSet, Cue, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow,
-    FxPlaces, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MODIFIERS, Offers,
-    Play, Progress, ROWS, RawChange, Reading, Since, SongPart, SourceTag, Text, TimeUnit,
+    AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow, FxPlaces,
+    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MODIFIERS, Offers, Play,
+    Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay, Text,
+    TimeUnit,
 };
 use looks::{CueMove, LeafFx, Pressed, Sounding};
 use measure::Times;
@@ -137,34 +138,24 @@ impl Moment {
     fn of(state: &State, play: &Play, frozen: Option<(Elapsed, Since)>) -> Option<Self> {
         let at = state.elapsed_since(play.start);
         let now = state.sample_since(play);
-        match play.state {
-            PlayState::Kept => frozen.map(|(at, since)| Self {
+        if play.state.holds_sample() {
+            return frozen.map(|(at, since)| Self {
                 at,
                 since,
                 moving: since,
                 fade_out: None,
-            }),
-            PlayState::Playing => Some(Self {
-                at,
-                since: now,
-                moving: now,
-                fade_out: None,
-            }),
-            PlayState::FadingOut {
-                since,
-                time,
-                at: stop,
-            } => Some(Self {
-                at,
-                since: stop,
-                moving: now,
-                fade_out: Some(Progress {
-                    elapsed: state.since(since),
-                    time,
-                }),
-            }),
-            PlayState::Waiting { .. } => None,
+            });
         }
+        let (since, moving) = play.state.samples_at(now)?;
+        Some(Self {
+            at,
+            since,
+            moving,
+            fade_out: play.state.fade().map(|fade| Progress {
+                elapsed: state.since(fade.since),
+                time: fade.time,
+            }),
+        })
     }
 }
 
@@ -315,14 +306,12 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::ReleaseChannel { .. }
         | EngineCommand::ReleaseChannels
         | EngineCommand::ReleaseAll => Some(Part::only(PartKind::Programmer)),
-        EngineCommand::Keep { play }
-        | EngineCommand::Plan { play }
+        EngineCommand::Stop(stop) => of(stop.play()),
+        EngineCommand::Go(press) | EngineCommand::Back(press) => of(press.play()),
+        EngineCommand::Plan { play }
         | EngineCommand::EndFadeIn { play }
         | EngineCommand::LongPress { play, .. }
         | EngineCommand::Level { play, .. }
-        | EngineCommand::Go { play, .. }
-        | EngineCommand::Back { play, .. }
-        | EngineCommand::FadeOut { play, .. }
         | EngineCommand::Release { play }
         | EngineCommand::StopOnLaunch { launch: play, .. }
         | EngineCommand::ShowCues { play, .. }
@@ -951,15 +940,13 @@ impl Ticker {
                     _ => None,
                 };
                 match (sent.command, &sent.brings) {
-                    (EngineCommand::Keep { play }, _) => self.stop(play),
-                    (EngineCommand::FadeOut { play, time }, _) => self.fade_out(play, time),
+                    (EngineCommand::Stop(stop), _) => self.stop(stop),
                     (EngineCommand::StopOnLaunch { launch, stop }, _) => {
                         self.stop_on_launch(launch, stop)
                     }
-                    (
-                        EngineCommand::Go { play, row, .. } | EngineCommand::Back { play, row, .. },
-                        _,
-                    ) => self.step(play, row, sent.command),
+                    (EngineCommand::Go(press) | EngineCommand::Back(press), _) => {
+                        self.step(press, sent.command)
+                    }
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => {
                         if let Some(change) = command.raw() {
@@ -1164,35 +1151,30 @@ impl Ticker {
             let Some(play) = self.state.play_at(slot) else {
                 continue;
             };
-            if let PlayState::FadingOut { since, time, .. } = play.state
-                && self.state.since(since) >= time
+            if let Some(fade) = play.state.fade()
+                && self.state.since(fade.since) >= fade.time
             {
                 self.ended(play.play);
-            } else if play.state == PlayState::Playing
+            } else if play.state.plays()
                 && let Some(Some(version)) = self.plans.get(slot)
                 && version.usage.repeat == Repeat::Once
                 && version
                     .plan
                     .finished(self.state.elapsed_since(play.start), version.usage)
+                && let Some(stop) = (play.state).stop(play.play, self.state.rules, Duration::ZERO)
             {
-                match stops(self.state.rules) {
-                    End::Keep => self.stop(play.play),
-                    End::Remove => self.ended(play.play),
-                }
-            } else if play.state == PlayState::Playing
+                self.stop(stop);
+            } else if play.state.plays()
                 && let Some(Some(version)) = self.plans.get(slot)
                 && version.plan.ends()
                 && let Some(time) = version
                     .plan
                     .ended(&play.steps, self.state.sample_since(&play))
+                && let Some(stop) = play.state.stop(play.play, self.state.rules, time)
             {
                 // a cue stack with the order One time stops as Stop stops it (A 52)
-                match stops(self.state.rules) {
-                    End::Keep => self.stop(play.play),
-                    End::Remove if time.is_zero() => self.ended(play.play),
-                    End::Remove => self.fade_out(play.play, time),
-                }
-            } else if play.state == PlayState::Playing
+                self.stop(stop);
+            } else if play.state.plays()
                 && let Some(Some(version)) = self.plans.get(slot)
                 && let Some(starts) = version
                     .plan
@@ -1214,7 +1196,7 @@ impl Ticker {
         let shown = self.shared.launched.iter().zip(&self.shared.leaving);
         for (slot, (launched, leaving)) in shown.enumerate() {
             if let Some(play) = self.state.play_at(slot)
-                && !matches!(play.state, PlayState::Waiting { .. })
+                && !play.state.waits()
             {
                 launched.store(play.play.generation, Ordering::Release);
             }
@@ -1244,53 +1226,48 @@ impl Ticker {
                 .play_at(launch.slot())
                 .filter(|play| play.play == launch)
                 .map(|play| play.state);
-            if matches!(state, Some(PlayState::Waiting { .. })) {
+            if state.is_some_and(PlayState::waits) {
                 continue;
             }
             if let Some(waits) = self.stops_on_launch.get_mut(slot) {
                 *waits = None;
             }
-            if state.is_none() {
-                continue;
-            }
-            let there = |play: PlayId| {
-                self.state
-                    .play_at(play.slot())
-                    .is_some_and(|there| there.play == play)
-            };
-            match stop {
-                Stop::Keep { play } => self.stop(play),
-                Stop::FadeOut { play, time } => self.fade_out(play, time),
-                Stop::Release { play } if there(play) => self.ended(play),
-                Stop::Release { .. } => {}
+            if state.is_some() {
+                self.stop(stop);
             }
         }
     }
 
-    /// `play` stops with the Fade out `time`, from this frame. A waiting play has nothing
-    /// to fade: it ends.
-    fn fade_out(&mut self, id: PlayId, time: Duration) {
-        match self
-            .state
-            .play_at(id.slot())
-            .filter(|p| p.play == id)
-            .map(|p| p.state)
+    /// `stop` takes place in this frame, if its play is there. Since the press the play can have
+    /// stopped or launched, so it is asked again. Only a stop with no Fade out does not ask: it always
+    /// ends the play, because the front gave the FX places of the play away at the press.
+    fn stop(&mut self, stop: Stop) {
+        let id = stop.play();
+        let Some(play) = (self.state.play_at(id.slot())).filter(|play| play.play == id) else {
+            return;
+        };
+        if stop.way() != StopWay::Release && !play.state.takes_stop() {
+            return;
+        }
+        self.apply(EngineCommand::Stop(stop));
+        // The stop ended it, or it has no sample to keep.
+        let stays = (self.state.play_at(id.slot()))
+            .is_some_and(|now| !now.state.holds_sample() || self.freeze(&play));
+        if !stays {
+            return self.ended(id);
+        }
+        if let StopWay::FadeOut(_) = stop.way()
+            && let Some(fading) = self.shared.fading.get(id.slot())
         {
-            Some(PlayState::Playing) => {
-                self.apply(EngineCommand::FadeOut { play: id, time });
-                if let Some(fading) = self.shared.fading.get(id.slot()) {
-                    fading.store(id.generation, Ordering::Release);
-                }
-            }
-            Some(PlayState::Waiting { .. }) => self.ended(id),
-            Some(PlayState::Kept | PlayState::FadingOut { .. }) | None => {}
+            fading.store(id.generation, Ordering::Release);
         }
     }
 
-    /// A Go or Back in the row `row` of `play`, if it plays and its plan has this row with the
-    /// cue stack of `row` now (A 147): first the output now, from which its next cue fades
-    /// (A 55). A row that its play no longer shows does not step.
-    fn step(&mut self, play: PlayId, row: CueRow, command: EngineCommand) {
+    /// `press` in its row, if its play plays and its plan has this row with the cue stack of the
+    /// row now (A 147): first the output now, from which its next cue fades (A 55). A row that its
+    /// play no longer shows does not step.
+    fn step(&mut self, press: RowPress, command: EngineCommand) {
+        let (play, row) = (press.play(), press.row());
         let slot = play.slot();
         let shows = |now: Play| {
             self.plans
@@ -1303,7 +1280,7 @@ impl Ticker {
         if self
             .state
             .play_at(slot)
-            .is_some_and(|now| now.play == play && now.steps() && shows(now))
+            .is_some_and(|now| now.play == play && now.state.plays() && shows(now))
             && let Some(pressed) = self.pressed.get_mut(slot)
         {
             pressed.take(slot, &self.channels, &self.played[..]);
@@ -1322,10 +1299,10 @@ impl Ticker {
         let (Some(play), Some(Some(old))) = (self.state.play_at(slot), self.plans.get(slot)) else {
             return true;
         };
-        if matches!(play.state, PlayState::FadingOut { .. }) {
+        if !play.state.runs() {
             return false;
         }
-        let moment = play.steps().then(|| {
+        let moment = play.state.plays().then(|| {
             let now = self.state.sample_since(&play);
             let ago = self.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
@@ -1339,21 +1316,14 @@ impl Ticker {
         true
     }
 
-    /// Freeze this source's sample at the event, even when a higher priority level covers it.
-    /// Waiting and resting plays have nothing to retain.
-    fn stop(&mut self, id: PlayId) {
-        let slot = id.slot();
-        let Some(play) = self.state.play_at(slot).filter(|p| p.play == id) else {
-            return;
-        };
-        if let PlayState::Kept | PlayState::FadingOut { .. } = play.state {
-            return;
-        }
+    /// Freeze the sample of `play` at the event, even when a higher priority level covers it. Whether
+    /// it had one.
+    fn freeze(&mut self, play: &Play) -> bool {
+        let slot = play.play.slot();
         let at = self.state.elapsed_since(play.start);
-        let since = self.state.sample_since(&play);
+        let since = self.state.sample_since(play);
         let (targets, scratch) = self.table.split();
-        if play.state == PlayState::Playing
-            && let Some(Some(version)) = self.plans.get(slot)
+        if let Some(Some(version)) = self.plans.get(slot)
             && let Some(pressed) = self.pressed.get(slot)
             && version.plan.offer(
                 (at, version.usage),
@@ -1369,9 +1339,9 @@ impl Ticker {
             if let Some(frozen) = self.frozen.get_mut(slot) {
                 *frozen = Some((at, since));
             }
-            self.apply(EngineCommand::Keep { play: id });
+            true
         } else {
-            self.ended(id);
+            false
         }
     }
 
@@ -2094,7 +2064,7 @@ impl Ticker {
             raw_leaves.offer(offers, state.now, count);
         });
         // a play that is kept or in its Fade out starts no cue
-        let plays = || state.sounding_plays().filter(Play::steps);
+        let plays = || state.sounding_plays().filter(|play| play.state.plays());
         let next = plays().filter_map(|play| {
             let moment = Moment::of(state, &play, None)?;
             let slot = play.play.slot();

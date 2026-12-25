@@ -5,9 +5,7 @@
 
 use super::song_show::SongShow;
 use super::{Picture, shown_cue};
-use engine_core::{
-    ADDRESSES, Cue, CueValues, HeldLight, OfferLevel, Play, PlayState, Property, Wheel,
-};
+use engine_core::{ADDRESSES, Cue, CueValues, HeldLight, OfferLevel, Property, Wheel};
 use rig::Given;
 use std::collections::BTreeSet;
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateSource};
@@ -26,7 +24,11 @@ struct Shown<'a> {
 }
 
 fn shown(picture: &Picture) -> Vec<Shown<'_>> {
-    let plays = (picture.snapshot.active_plays().filter(Play::sounds)).filter_map(|play| {
+    let plays = (picture
+        .snapshot
+        .active_plays()
+        .filter(|play| play.state.sounds()))
+    .filter_map(|play| {
         let (look, cue, values) = shown_cue(picture, &play)?;
         Some(Shown {
             at: ActiveCue { look, cue },
@@ -34,7 +36,7 @@ fn shown(picture: &Picture) -> Vec<Shown<'_>> {
             level: OfferLevel::CueStack(play.priority),
             order: play.order,
             fader: play.level,
-            ends: matches!(play.state, PlayState::FadingOut { .. }),
+            ends: !play.state.runs(),
         })
     });
     let show = SongShow::in_picture(picture);

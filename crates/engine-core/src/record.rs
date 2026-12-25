@@ -153,13 +153,12 @@ impl Act {
             | EngineCommand::ShowCues { .. }
             | EngineCommand::CountOnBeat { .. }
             | EngineCommand::FollowPlayhead { .. } => Self::Start,
-            EngineCommand::Keep { .. }
-            | EngineCommand::FadeOut { .. }
+            EngineCommand::Stop(_)
             | EngineCommand::Release { .. }
             | EngineCommand::StopOnLaunch { .. } => Self::Stop,
             EngineCommand::EndFadeIn { .. } | EngineCommand::LongPress { .. } => Self::HeldPress,
-            EngineCommand::Go { .. } => Self::Go,
-            EngineCommand::Back { .. } => Self::Back,
+            EngineCommand::Go(_) => Self::Go,
+            EngineCommand::Back(_) => Self::Back,
             EngineCommand::Level { .. } => Self::Fader,
             EngineCommand::Plan { .. } => Self::CueStack,
             EngineCommand::Priority { .. } => Self::PriorityLevel,

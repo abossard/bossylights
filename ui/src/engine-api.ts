@@ -1843,7 +1843,11 @@ export type Repeat = "Loop" | "Once";
 
 export type PlayId = { slot: number, generation: number, };
 
-export type Play = { play: PlayId, look: number, priority: PriorityLevel, state: PlayState, 
+export type Play = { play: PlayId, look: number, priority: PriorityLevel, 
+/**
+ * The picture has the answer that the window needs: whether it waits for its Start.
+ */
+waits: boolean, 
 /**
  * In beats, as the picture shows it.
  */
@@ -1862,8 +1866,6 @@ level: number,
 rows: Array<{ look: number, cue: number, next: number | null }>, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
-
-export type PlayState = { "Waiting": { beat: number } } | "Playing" | "Kept" | { "FadingOut": {  } };
 
 export type When = "Now" | "Beat" | "Bar";
 
@@ -2203,4 +2205,4 @@ start: number, }>,
  */
 energy: Array<number>, };
 
-export const API_VERSION = 80;
+export const API_VERSION = 81;

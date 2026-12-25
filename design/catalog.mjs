@@ -33,14 +33,12 @@ export default {
     {
       id: "play-state",
       question: "Does a play run, wait, step or give light?",
-      owner: "crates/engine-core/src/playback.rs#sounds",
-      instead: "Ask the play: sounds, steps. A new question is a method there, with a full match.",
+      owner: "crates/engine-core/src/playback.rs#PlayState",
+      instead: "Ask the play: runs, waits, plays, takes_stop, holds_sample, fade, sounds, samples_at. A new question is a method there, with a full match.",
+      // Outside the owner a stage has no name, so ==, matches! and a match on it do not compile.
       shapes: [
-        { language: "rust", any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*PlayState::(Waiting|Playing|Kept|FadingOut|Paused)" }, { any: [{ kind: "scoped_identifier" }, { kind: "scoped_type_identifier" }], regex: "^(\\w+::)*PlayState::(Waiting|Playing|Kept|FadingOut|Paused)" }, { kind: "use_declaration", regex: "PlayState::(\\*|\\{)" }] },
         { language: "rust", files: ["crates/engine/src/**", "crates/engine-server/src/**"], any: [{ kind: "field_declaration", regex: "^(pub(\\(\\w+\\))? )?(\\w+_)?(waits|waiting|fading|paused|kept|stopping|running)(_\\w+)?: (bool|\\[bool|(std::collections::)?(HashSet|BTreeSet)<(u16|PlayId))" }, "$PLAY.fade().is_none()", "$PLAY.fade().is_some()"] },
         { language: "rust", files: ["crates/engine-core/src/playback.rs"], any: [{ kind: "macro_invocation", regex: "(?s)^matches!.*Stage::" }, { kind: "let_condition", regex: "^let Stage::" }] },
-        { language: "rust", files: ["crates/engine/src/front.rs"], any: [{ kind: "field_expression", regex: "^(live|l|old|self)\\.(fading|waits|hold)$", not: { inside: { kind: "call_expression", field: "function" } } }] },
-        { language: "ts", files: VIEWS, any: ['"FadingOut" in $PLAY', '"Waiting" in $PLAY', { kind: "binary_expression", regex: '\\.state === "(Kept|Playing|Paused)"$' }] },
       ],
     },
     {
@@ -136,7 +134,7 @@ export default {
     asks: ["crates/midi/", "crates/engine-server/"],
     // Crates that read files and drive devices: they hold no rule about a play or the show.
     devices: /^crates\/(fixture-library|outputs|audio|os2l|rt-thread|song-data|song-fingerprint|measure|beat-input|matrix-preview)\//,
-    state: "PlayState",
+    state: "Stage",
     window: {
       folder: "ui",
       source: "ui/src/",

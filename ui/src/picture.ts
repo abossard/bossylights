@@ -503,7 +503,7 @@ const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteg
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
   isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isStepRow) &&
-  (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && (isObject(play.state.Waiting) || isObject(play.state.FadingOut))));
+  typeof play.waits === "boolean";
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
   isObject(value) && Object.keys(value).length === 1;

@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, on, Show, type Acce
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading as Clock, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow } from "./PlaybackControls";
+import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, playOf } from "./PlaybackControls";
 import { giveStack, type PhaseTool } from "./Phases";
 import type { TakeEdit } from "./take";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
@@ -94,17 +94,11 @@ const referError = (reply: Reply | undefined): string | undefined =>
 const inUseBy = (reply: Reply | undefined): number | undefined =>
   typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "LookInUse" in reply.Refused.reason ? reply.Refused.reason.LookInUse.look : undefined;
 
-/** A cue stack waits when each of its plays that run waits for its beat or its bar (A 134): no value of it is in the output. */
-const waitsNow = (plays: Play[]): boolean => {
-  const running = plays.filter(runsNow);
-  return running.length > 0 && running.every((play) => typeof play.state === "object" && "Waiting" in play.state);
-};
-
 /**
- * The blink of a cue stack with the plays `plays` at `beat` of the tempo, as an LED of a controller: `undefined` while it does not wait. While it waits, its edge shows (true) in the first half of each beat,
+ * The blink of a cue stack with the play `play` at `beat` of the tempo, as an LED of a controller: `undefined` while it does not wait. While it waits, its edge shows (true) in the first half of each beat,
  * and not (false) in the second half. The beat can be negative.
  */
-export const blinkOf = (plays: Play[], beat: number): boolean | undefined => (waitsNow(plays) ? beat - Math.floor(beat) < 0.5 : undefined);
+export const blinkOf = (play: Play | undefined, beat: number): boolean | undefined => (play?.waits ? beat - Math.floor(beat) < 0.5 : undefined);
 
 /** The colour of a text that lies on the button of a cue stack while it is filled with its own colour `own`. A button with a fill of paper has ink (A 242, A 243). */
 const fillText = (own: LookColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
@@ -610,13 +604,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const look = buttonOn(cell)?.look;
     return props.engine.picture()?.looks.find((each) => each.look === look);
   };
-  const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
   /** The colour of the cue stack `look`: `undefined` when it has none (A 242). */
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look);
-  /** The plays of the cue stack `look` that run. */
-  const runs = (look: number) => plays(look).filter(runsNow);
+  const runs = (look: number) => playOf(props.engine, look);
   /** The level of the fader of the cue stack `look`, as Execute or the take of the open song has it on (RECORD-LIVE). `undefined` while it is off. */
-  const levelOf = (look: number): number | undefined => runs(look)[0]?.level ?? props.engine.picture()?.song_stacks?.find((each) => each.look === look && each.take !== null)?.take ?? undefined;
+  const levelOf = (look: number): number | undefined => runs(look)?.level ?? props.engine.picture()?.song_stacks?.find((each) => each.look === look && each.take !== null)?.take ?? undefined;
   const locked = () => props.engine.picture()?.locked ?? false;
   const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
@@ -645,7 +637,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
    * The list is empty when the cell has no such groups.
    */
   const rowsOf = (look: number): StepRowCues[] => {
-    const play = runs(look)[0];
+    const play = runs(look);
     if (play === undefined || !stepsCues(look)) return [];
     const looks = props.engine.picture()?.looks ?? [];
     return play.rows.map((row, level) => {
@@ -659,8 +651,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** Go: the engine starts the next cue of the cue stack `look`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
   const go = (look: number) => void send([{ Go: { look } }]);
-  /** Back: each play of the cue stack `look` that runs starts the cue before (A 56). */
-  const back = (look: number) => void send(runs(look).map((each) => ({ Back: { play: each.play } })));
+  /** Back: the cue stack `look` starts the cue before, if it runs (A 56). */
+  const back = (look: number) => {
+    const running = runs(look);
+    if (running) void send([{ Back: { play: running.play } }]);
+  };
   /** Go and Back in the row of a level of reference: only its cue stack starts its next cue or the cue before, and each row below it starts again with Cue 1 (A 147). */
   const goRow = (row: StepRowCues) => void send([{ GoRow: { play: row.play, level: row.level, look: row.look } }]);
   const backRow = (row: StepRowCues) => void send([{ BackRow: { play: row.play, level: row.level, look: row.look } }]);
@@ -1153,7 +1148,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   learn={learnText({ Stack: { look: stack().look } })}
                                   own={colourOf(stack().look)?.colour}
                                   state={levelOf(stack().look) !== undefined ? "on" : "off"}
-                                  blink={blinkOf(plays(stack().look), clock()?.beat ?? 0)}
+                                  blink={blinkOf(runs(stack().look), clock()?.beat ?? 0)}
                                   held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
                                   onPress={() => {}}
                                 />
