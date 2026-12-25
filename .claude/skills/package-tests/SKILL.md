@@ -22,3 +22,4 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 - A test ran frame 2 before the thread of the script took frame 1, so it counted 3 and not 4. (STABLE-TESTS, 2026-12-25)
 - A text pattern with a space that only one form of the list has failed for a correct build. Compare the words, and allow each space. (comparison of the models, 2026-12-25)
 - Make the cause of an unstable test on purpose, for example hold the late thread back: then the old code fails each time, and the repair has a proof. (STABLE-TESTS, 2026-12-25: about 1 failure in 25 runs became 57 in 57)
+- On macOS a send over UDP returns before the packet is at the receiver, so a read that does not wait, directly after a send, proves nothing. Send an empty packet of your own last, and read up to it: `arrived` in `crates/engine-server/tests/common/mod.rs`. (STABLE-TESTS, 2026-12-25: 71% or more of 200,000 such reads found nothing, and no packet was lost)
