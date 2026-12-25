@@ -433,8 +433,8 @@ fn put_script_at(place: (u16, u16, u16), file: &str) -> Vec<Command> {
 }
 
 /// A script that shows in the first pixel its step, its beat and how many pictures it drew, and in the
-/// second one whether its White is Rgb (1) or not (2). When it has `gate`, it draws its first picture
-/// only after the test comes to the gate.
+/// second one whether its White is Rgb (1) or not (2). When it has `gate`, it meets the test
+/// there 2 times in its first picture: when it begins to draw, and before it goes on.
 struct Tells {
     drawn: u8,
     gate: Option<Arc<Barrier>>,
@@ -448,6 +448,7 @@ impl Draw for Tells {
         cells: &mut [[u8; 3]],
     ) -> Result<(), FxFault> {
         if let Some(gate) = self.gate.take() {
+            gate.wait();
             gate.wait();
         }
         self.drawn += 1;
@@ -723,6 +724,9 @@ fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
     put_tells(&mut engine, &mut sender, Some(Arc::clone(&gate)));
     let frame = Duration::from_nanos(16_666_667);
     let begun = wakes.wake().unwrap();
+    // the script has the time to draw, and begins with the first frame before the next one comes
+    wakes.set_time(wakes.next_at().unwrap());
+    gate.wait();
     for count in 1..=5 {
         engine.latest();
         wakes.wake_at(begun + count * frame).unwrap();
@@ -1904,19 +1908,19 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     let shown = changes_in(&wakes, cues_of(3), || {
         draws[0].try_iter().for_each(drop);
         let cues = cues_shown(&mut engine, &wakes);
-        // the scripts draw before the next frame, and the test does not wait for Cue 2
-        wakes.set_time(wakes.next_at().unwrap());
-        if cues[0] == 1 {
-            (draws[0].recv()).expect("the script of Cue 1 draws in each frame");
-        }
         frames += 1;
+        if cues[0] == 1 {
+            // the script of Cue 2 has its first ask from the second frame on, and never ends it
+            wakes.written_but(u64::from(frames > 1)).unwrap();
+            (draws[0].try_recv()).expect("the script of Cue 1 draws in each frame");
+        }
         if frames == 1 {
             for cue in [2, 3] {
                 send_all(&mut sender, put_script_of((2, cue.into()), cue));
             }
         }
         if frames == 4 {
-            (draws[2].recv()).expect("the script of Cue 3 loads");
+            (draws[2].try_recv()).expect("the script of Cue 3 loads");
         }
         cues
     });

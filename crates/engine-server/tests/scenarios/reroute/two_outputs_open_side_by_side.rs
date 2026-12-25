@@ -96,12 +96,6 @@ fn until(wire: &UdpSocket, level: u8) {
     while channel_1(wire) != level {}
 }
 
-fn drain(wire: &UdpSocket) {
-    wire.set_nonblocking(true).unwrap();
-    while wire.recv(&mut [0; 1500]).is_ok() {}
-    wire.set_nonblocking(false).unwrap();
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Beside {
     /// S1 and S6: B is a new output.
@@ -204,8 +198,8 @@ async fn walk(case: Beside) {
             )
             .await;
             // S6: a press goes out in the very next frame on the old lanes
-            drain(&old_1);
-            drain(&old_2);
+            common::arrived(&old_1);
+            common::arrived(&old_2);
             assert_eq!(common::command(&mut performer, press(91)).await, accepted);
             wakes.wake().unwrap();
             assert_eq!(channel_1(&old_1), 91, "{case:?}");
@@ -317,8 +311,8 @@ fn press_dmx(level: u8) -> Command {
     }
 }
 
-/// S16: A and B ask for the same adapter. S17: A gives it up for DDP while B asks for
-/// it: B does not wait for the old device of A, and runs once the port is free.
+/// S16: A and B ask for the same adapter: 1 of them gets it. S17: A gives it up for DDP while
+/// B asks for it: B does not wait for the old device of A, and runs once the port is free.
 // proves: f-usbdmx
 #[test]
 fn two_outputs_open_one_adapter_side_by_side() {
@@ -358,14 +352,26 @@ fn two_outputs_open_one_adapter_side_by_side() {
             wait_for(&mut engine, &wakes, 2, Status::Running);
             hearing.recv().unwrap();
         } else {
-            wait_for(&mut engine, &wakes, 1, Status::Running);
-            let b = OutputNumber::try_from(2).unwrap();
+            // An adapter that answers late loses A its port, and the first look after that gets it:
+            // so 1 of them has the adapter, and the other finds none.
+            let holder = loop {
+                let picture = engine.latest();
+                let running = |output| {
+                    let output = OutputNumber::try_from(output).unwrap();
+                    (picture.output(output)).is_some_and(|it| it.has_status(Status::Running))
+                };
+                match (running(1), running(2)) {
+                    (false, false) => wakes.wake().unwrap(),
+                    (true, true) => panic!("{case}: 2 outputs have 1 adapter"),
+                    (true, false) => break 1,
+                    (false, true) => break 2,
+                };
+            };
+            wait_for(&mut engine, &wakes, 3 - holder, Status::NotFound);
+            let holder = OutputNumber::try_from(holder).unwrap();
             assert!(
-                engine
-                    .latest()
-                    .output(b)
-                    .is_some_and(|it| it.has_status(Status::NotFound)),
-                "{case}: B while A holds the port"
+                (engine.latest().output(holder)).is_some_and(|it| it.has_status(Status::Running)),
+                "{case}: the holder keeps the adapter"
             );
         }
     }

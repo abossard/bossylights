@@ -874,7 +874,12 @@ impl Show {
     pub(crate) fn until_beat(&self, at: Duration, hands: &Hands) -> Option<Duration> {
         self.sounding(at, hands)
             .filter_map(|part| part.beat)
-            .map(|beat| self.beat.mul_f64(beat.ceil() - beat))
+            .map(|beat| {
+                // a cast cuts the decimals
+                let part = beat - beat as u64 as f64;
+                let left = if part > 0.0 { 1.0 - part } else { 0.0 };
+                self.beat.mul_f64(left)
+            })
             .min()
     }
 

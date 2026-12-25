@@ -363,9 +363,7 @@ async fn a_press_reaches_the_accepted_output_while_its_replacement_lane_starts()
         tokio::task::yield_now().await;
     }
     let _ = wakes.events();
-    socket.set_nonblocking(true).unwrap();
-    while socket.recv(&mut [0; 1500]).is_ok() {}
-    socket.set_nonblocking(false).unwrap();
+    common::arrived(&socket);
 
     let press = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 91}});
     assert_eq!(common::command(&mut performer, press).await, "Accepted");

@@ -117,7 +117,7 @@ async fn run() -> Run {
     let [ddp, dmx] = [1, 2].map(|n| accepted(&mut engine, n));
     common::heard_until(&heard, |frames| frames.len() >= dmx);
     let run = Run {
-        ddp: packets(&udp),
+        ddp: common::arrived(&udp.into_std().unwrap()),
         dmx: heard.lock().unwrap().clone(),
         advanced,
     };
@@ -156,16 +156,6 @@ async fn advance(address: SocketAddr, span: u64) -> Value {
         output.as_object_mut().unwrap().remove("kind");
     }
     reply
-}
-
-/// Each DDP packet that came, in order.
-fn packets(udp: &UdpSocket) -> Vec<Vec<u8>> {
-    let mut packets = Vec::new();
-    let mut packet = [0; 1500];
-    while let Ok(size) = udp.try_recv(&mut packet) {
-        packets.push(packet[..size].to_vec());
-    }
-    packets
 }
 
 /// The engine's `open` in virtual time: DDP as the engine opens it, adapter 1 a fake DMX USB

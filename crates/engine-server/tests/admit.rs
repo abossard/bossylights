@@ -10,7 +10,7 @@
 mod common;
 mod test_waits;
 
-use common::{Heard, Socket, answer, command, connect, open, send, serve};
+use common::{Heard, Socket, answer, busy, command, connect, open, send, serve};
 use engine::Unsent;
 use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
 use engine_core::{
@@ -491,19 +491,6 @@ fn one_blocking_thread() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-/// Takes the one thread of the blocking pool, as a save, a device opening or another
-/// client's edit being prepared does, until the returned sender is dropped.
-async fn busy() -> std::sync::mpsc::Sender<()> {
-    let (release, gate) = std::sync::mpsc::channel::<()>();
-    let (started, running) = tokio::sync::oneshot::channel();
-    tokio::task::spawn_blocking(move || {
-        let _ = started.send(());
-        let _ = gate.recv();
-    });
-    running.await.unwrap();
-    release
-}
-
 /// A served engine on a stepped clock, its tick held, the frames of its fake DMX USB Pro
 /// in `heard`. A PAR at 1:1 held at full, look 3 blue playing, then look 1 red playing as
 /// `play`, look 2 green saved.
@@ -763,7 +750,6 @@ fn a_subscriber_gets_the_held_channel_and_then_only_the_new_recent_files() {
         .build()
         .unwrap();
     runtime.block_on(async {
-        // A blocking task prevents Tokio from advancing its paused clock.
         // No periodic read can publish another device search during a save.
         let _pause = busy().await;
         let garage = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/garage.bossylights");

@@ -11,12 +11,11 @@ use common::{ASKED, Fake, read_message};
 use engine_core::Outcome;
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings};
-use serialport::{SerialPort, TTYPort};
+use serialport::TTYPort;
 use std::io::{self, Read, Write};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
 /// Takes the frame once the link is free: a busy link drops it, so try again until it is accepted.
 fn take_when_free(device: &mut DmxUsbPro, frame: &[u8]) {
@@ -557,9 +556,6 @@ fn a_0x7e_in_an_answer_after_label_5_is_data_not_a_start() {
     for (case, dmx_in_len, reply, expected) in cases {
         let (find, mut fake) = Fake::silent(true);
         let mut device = DmxUsbPro::open(find).unwrap();
-        let lost_with = device.lost_with();
-        let reading = device.reading();
-        let mut end = fake.next_end();
 
         let [lsb, msb] = u16::try_from(dmx_in_len).unwrap().to_le_bytes();
         let mut wire = vec![0x7E, 5, lsb, msb];
@@ -567,28 +563,27 @@ fn a_0x7e_in_an_answer_after_label_5_is_data_not_a_start() {
         wire.push(0xE7);
         wire.extend_from_slice(&reply);
 
-        read_ask(&mut end);
-        end.write_all(&wire).unwrap();
-
-        // A second try is answered the same; a try not asked is waited for 5 ms.
-        end.set_timeout(Duration::from_millis(5)).unwrap();
-        while reading.settings().is_none() && lost_with.get().is_none() {
-            let mut extra = [0; ASKED.len()];
-            if end.read_exact(&mut extra).is_ok() && extra == ASKED {
-                let _ = end.write_all(&wire);
+        // Each try gets the same answer. An answer that comes late finds its port closed, and the
+        // port thread then asks at the next one. The first frame says that it asks no more.
+        let widget = thread::spawn(move || {
+            loop {
+                let mut end = fake.next_end();
+                let mut head = [0; ASKED.len()];
+                while end.read_exact(&mut head).is_ok() {
+                    if head != ASKED {
+                        return;
+                    }
+                    let _ = end.write_all(&wire);
+                }
             }
-        }
+        });
 
-        assert_eq!(
-            lost_with.get().map(|err| err.to_string()),
-            None,
-            "{case}: valid DMX USB Pro was permanently refused"
-        );
-        assert_eq!(reading.settings(), Some(expected), "{case}");
+        assert_eq!(settings_read(&device), expected, "{case}");
         assert_ne!(
             device.take(&[255; 512]),
             Outcome::Failed,
             "{case}: output failed after valid label-3 answers"
         );
+        widget.join().unwrap();
     }
 }

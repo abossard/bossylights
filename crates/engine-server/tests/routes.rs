@@ -78,11 +78,7 @@ fn no_more_packets(socket: &UdpSocket, wakes: &mut Wakes, at: Duration) {
             break;
         }
     }
-    socket.set_nonblocking(true).unwrap();
-    assert_eq!(
-        socket.recv(&mut [0]).unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
+    assert_eq!(common::arrived(socket), Vec::<Vec<u8>>::new());
 }
 
 const fn span(start: u32, len: u32) -> Span {

@@ -64,21 +64,15 @@ fn read(wire: &UdpSocket, slots: u16) -> u8 {
 
 /// The frames that came after a stop: each one is dark (@DARK-QUIT).
 fn dark(wire: &UdpSocket) -> usize {
-    wire.set_nonblocking(true).unwrap();
-    let mut packet = [0; 1500];
-    let mut frames = 0;
-    while let Ok(size) = wire.recv(&mut packet) {
-        assert_eq!(packet[10..size], vec![0; size - 10]);
-        frames += 1;
+    let frames = common::arrived(wire);
+    for frame in &frames {
+        assert_eq!(frame[10..], vec![0; frame.len() - 10]);
     }
-    frames
+    frames.len()
 }
 
 fn empty(wire: &UdpSocket) {
-    wire.set_nonblocking(true).unwrap();
-    let result = wire.recv(&mut [0; 1500]);
-    wire.set_nonblocking(false).unwrap();
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(common::arrived(wire), Vec::<Vec<u8>>::new());
 }
 
 #[derive(Clone, Copy)]

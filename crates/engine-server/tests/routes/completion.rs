@@ -162,11 +162,7 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
         assert!(!result, "T13 cancels the writer waiting at T5");
     });
     drop(engine);
-    socket.set_nonblocking(true).unwrap();
     // The device took a frame, so its last one is dark (@DARK-QUIT).
     assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2, [0; 510]);
-    assert_eq!(
-        socket.recv(&mut [0]).unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
+    assert_eq!(common::arrived(&socket), Vec::<Vec<u8>>::new());
 }

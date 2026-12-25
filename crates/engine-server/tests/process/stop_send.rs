@@ -2,8 +2,8 @@
 
 use super::{engine, engine_command, exited, listening, spawn, stderr};
 use crate::common::{
-    LARGE_REPLY, LARGE_SHOW_GROUPS, Socket, answer, command, connect_as, connect_unread, reply_cut,
-    reply_started, seed_large_show, send, stop_close, taken,
+    LARGE_REPLY, LARGE_SHOW_GROUPS, Socket, answer, arrived, command, connect_as, connect_unread,
+    reply_cut, reply_started, seed_large_show, send, stop_close, taken,
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -103,10 +103,11 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     assert!(report.contains("stopped at frame "), "{report}");
     assert!(report.contains("output 1: accepted "), "{report}");
     // The process cannot send now. Loopback can still have bytes from before Stop.
-    let mut last = Vec::new();
-    while let Some(size) = queued(&udp, &mut packet) {
-        last.push(channel_one(&packet[..size]));
-    }
+    let udp = udp.into_std().unwrap();
+    let mut last: Vec<u8> = arrived(&udp)
+        .iter()
+        .map(|frame| channel_one(frame))
+        .collect();
     assert_eq!(last.last(), Some(&0), "{last:?}");
     last.retain(|level| *level != 200);
     assert_eq!(last, [0, 0], "one last frame for each output");
@@ -114,7 +115,7 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
         reply_cut(&mut unread).await < LARGE_REPLY,
         "the send was not cut"
     );
-    assert!(queued(&udp, &mut packet).is_none(), "new DDP after exit");
+    assert!(arrived(&udp).is_empty(), "new DDP after exit");
 
     let saved: Value = serde_json::from_slice(&std::fs::read(&show).unwrap()).unwrap();
     assert_eq!(
@@ -130,12 +131,4 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     assert_eq!(listening(&mut next), address.to_string());
     stop(&mut connect_as(address, "tauri://localhost").await.unwrap()).await;
     assert_eq!(exited(&mut next).code(), Some(0));
-}
-
-fn queued(udp: &UdpSocket, bytes: &mut [u8]) -> Option<usize> {
-    match udp.try_recv(bytes) {
-        Ok(size) => Some(size),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
-        Err(error) => panic!("read queued DDP: {error}"),
-    }
 }

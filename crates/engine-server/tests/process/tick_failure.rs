@@ -268,15 +268,10 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
         diagnostic.contains(&engine::TickFailed.to_string()),
         "{diagnostic}"
     );
-    // All sends finished when the process exited. Drain any frames already queued by loopback.
+    // All sends finished when the process exited.
     for socket in [stuck, live] {
-        let socket = socket.into_std().unwrap();
-        loop {
-            match socket.recv(&mut packet) {
-                Ok(size) => assert_eq!(channel_one(&packet[..size]), 91),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) => panic!("cannot read final DDP frame: {error}"),
-            }
+        for frame in wire::arrived(&socket.into_std().unwrap()) {
+            assert_eq!(channel_one(&frame), 91);
         }
     }
 }

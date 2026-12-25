@@ -111,9 +111,7 @@ fn a_patch_during_an_open_must_fit_both_routes_at_the_same_output_bytes() {
     hold(&mut sender, 1024, 91);
     wakes.wake().unwrap();
     sender.finish(opening.open()).unwrap();
-    socket.set_nonblocking(true).unwrap();
-    while socket.recv(&mut [0; 2048]).is_ok() {}
-    socket.set_nonblocking(false).unwrap();
+    common::arrived(&socket);
     wakes.wake().unwrap();
     // After the shift, universe 3 begins at byte 512 of the stream.
     assert_eq!(packet(&socket, 0x40, 0x1B, 0, 1440).2[512], 91);

@@ -1,14 +1,15 @@
 //! @OUTPUT-WAIT, @LOAD-WHOLE-PRESS and @EDIT-DELAY: the garage show, real RGBW DDP and both Load
-//! replies. Only the test moves the engine clock. The server reader has a separate virtual clock.
+//! replies. Only the test moves the engine clock. The clock of the server stands still, so its
+//! reader never polls: each picture here is the answer to a request, which reads the newest one.
 
 mod common;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
 mod test_waits;
 
-use common::{Socket, answer, behind, command, connect, held_edit_turn, send, serve};
+use common::{Socket, answer, behind, busy, command, connect, held_edit_turn, send, serve};
 use engine::{Engine, Event, Wakes};
-use engine_core::{BEAT, Color, Outcome, OutputKind, Rate, ShowFile, Universes};
+use engine_core::{Color, Outcome, OutputKind, Rate, ShowFile, Universes};
 use engine_server::show::Source;
 use outputs::Device;
 use serde_json::{Value, json};
@@ -117,6 +118,8 @@ struct Desk {
     socket: Socket,
     wakes: Wakes,
     devices: Sender<(Receiver<Hold>, SyncSender<Outcome>)>,
+    /// The paused clock of the server stands still until this drops.
+    _still: Sender<()>,
 }
 
 impl Desk {
@@ -126,6 +129,7 @@ impl Desk {
 
     /// The garage show, or the show file `show`.
     async fn start(show: Option<Source>) -> Self {
+        let still = busy().await;
         let (devices, opens) = mpsc::channel();
         let (engine, mut sender, wakes) = Engine::start_stepped(
             Universes::new(5).unwrap(),
@@ -158,8 +162,9 @@ impl Desk {
             socket,
             wakes,
             devices,
+            _still: still,
         };
-        // Give the reader its first turn to request a picture before attaching.
+        // The reader takes the picture of the last wake and asks for the next one.
         desk.picture().await;
         desk
     }
@@ -224,9 +229,8 @@ impl Desk {
         at
     }
 
-    /// One server reader turn, not a wake of the engine. The reader polls twice a beat.
+    /// The newest picture, not a wake of the engine. The reader has then asked for the next one.
     async fn picture(&mut self) -> Value {
-        tokio::time::advance(BEAT).await;
         send(&mut self.socket, &json!("Query")).await;
         let mut reply = answer(&mut self.socket).await;
         assert!(reply["Picture"].is_object(), "{reply}");
@@ -274,6 +278,13 @@ impl Desk {
         send(&mut self.socket, &json!("Load")).await;
         let reply = answer(&mut self.socket).await;
         assert!(reply["Load"]["outputs"].is_array(), "{reply}");
+        assert_eq!(self.load_status().await, reply);
+        assert_eq!(self.wakes.woke(), frame, "a read must not run a frame");
+        reply["Load"]["outputs"].as_array().unwrap().clone()
+    }
+
+    /// `GET /load`.
+    async fn load_status(&self) -> Value {
         let mut tcp = TcpStream::connect(self.address).await.unwrap();
         let request = format!(
             "GET /load HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
@@ -284,9 +295,23 @@ impl Desk {
         tcp.read_to_string(&mut response).await.unwrap();
         assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
         let (_, body) = response.split_once("\r\n\r\n").unwrap();
-        assert_eq!(serde_json::from_str::<Value>(body).unwrap(), reply);
-        assert_eq!(self.wakes.woke(), frame, "a read must not run a frame");
-        reply["Load"]["outputs"].as_array().unwrap().clone()
+        serde_json::from_str(body).unwrap()
+    }
+
+    /// The answer to `request`, or to `GET /load` without one. Of a load, only what the picture
+    /// gives.
+    async fn ask(&mut self, request: Option<&Value>) -> Value {
+        let mut reply = match request {
+            Some(request) => {
+                send(&mut self.socket, request).await;
+                answer(&mut self.socket).await
+            }
+            None => self.load_status().await,
+        };
+        if reply.get("Load").is_some() {
+            return reply["Load"]["outputs"][0]["lateness"].take();
+        }
+        reply
     }
 
     async fn row(&mut self) -> Value {
@@ -380,6 +405,50 @@ async fn equal_presses_wait_for_their_own_frame_including_a_stalled_drop() {
     for row in [&recovered, &normal] {
         waiting(row, Duration::ZERO, None, Some((retry - next, 1)));
     }
+}
+
+/// @STABLE-TESTS: a request for the state now answers from the last frame, also when no `Query`
+/// came after that frame. Each frame counts one more lateness for the load.
+#[tokio::test(start_paused = true)]
+async fn each_request_for_the_state_now_reads_the_last_frame() {
+    let mut desk = Desk::garage().await;
+    let rate = Rate::FortyFour;
+    let strip = desk.attach(2, rate).await;
+    let mut due = desk.wakes.next_at().unwrap();
+    for _ in 0..2 {
+        desk.frame(&strip, due, 0);
+        desk.published().await;
+        due += rate.period();
+    }
+    let channel = |address| json!({"universe": 3, "address": address});
+    let press = |address| json!({"SetChannel": {"channel": channel(address), "value": 91}});
+    let unpatch = |fixture| json!({"Unpatch": {"fixture": fixture}});
+    let place = json!({"NextPlace": {
+        "after": {"universe": 4, "address": 1}, "channels": 40, "quantity": 1
+    }});
+    let mut old = vec![];
+    for (change, request) in [
+        (press(1), Some(json!("Load"))),
+        (press(2), None),
+        (press(3), Some(json!({"Why": {"channel": channel(3)}}))),
+        (press(4), Some(json!("UpdateSources"))),
+        (unpatch(9), Some(json!({"Controls": {"fixture": 9}}))),
+        (unpatch(8), Some(place)),
+    ] {
+        let before = desk.ask(request.as_ref()).await;
+        desk.accept(change).await;
+        desk.frame(&strip, due, 0);
+        due += rate.period();
+        let now = desk.ask(request.as_ref()).await;
+        desk.published().await;
+        let newest = desk.ask(request.as_ref()).await;
+        assert_ne!(newest, before, "the change must show: {request:?}");
+        if now != newest {
+            old.push(request.unwrap_or_else(|| json!("GET /load")));
+        }
+    }
+    send(&mut desk.socket, &json!("Stop")).await;
+    assert_eq!(old, Vec::<Value>::new(), "answers from an old frame");
 }
 
 /// @OUTPUT-WAIT: move the engine clock with a press in the queue and the last

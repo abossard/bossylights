@@ -73,7 +73,8 @@ pub(crate) fn take_all(
         if tail.windows(ASKED.len()).any(|w| w == ASKED) {
             let [break_steps, mark_steps, rate] = crate::wire_common::DEFAULTS;
             let answer = [0x7E, 3, 5, 0, 44, 1, break_steps, mark_steps, rate, 0xE7];
-            end.write_all(&answer).unwrap();
+            // A late answer finds the port closed: the port thread asks again at the next one.
+            let _ = end.write_all(&answer);
             tail.clear();
         }
         tail.drain(..tail.len().saturating_sub(ASKED.len()));

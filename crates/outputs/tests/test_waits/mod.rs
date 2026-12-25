@@ -15,16 +15,10 @@ use std::path::{Path, PathBuf};
 /// The folders of the tests, as paths from `crates/`.
 const TREES: [&str; 2] = ["engine/tests", "outputs/tests"];
 
-/// The read times that stay, with the file of each. The short read slice of the DMX USB Pro reader lets a loop look again.
+/// The read times that stay, with the file of each.
 /// The end of the fake DMX USB Pro has no limit for a read: `set_timeout` has no `None`, so it gets the longest time.
 /// A file that is not here has no read time, or `None`.
-const READ_TIMES: [(&str, &[&str]); 2] = [
-    (
-        "outputs/tests/dmx_usb_pro.rs",
-        &["Duration::from_millis(5)"],
-    ),
-    ("outputs/tests/common/mod.rs", &["Duration::MAX"]),
-];
+const READ_TIMES: [(&str, &[&str]); 1] = [("outputs/tests/common/mod.rs", &["Duration::MAX"])];
 
 /// The tests with a gate: a device that waits until the test lets it go.
 /// Each test gate lets go when it drops, and it drops before the engine or the device does: its guard is made after the call that starts them.

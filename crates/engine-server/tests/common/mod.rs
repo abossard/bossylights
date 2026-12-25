@@ -19,7 +19,7 @@ use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
 use serialport::{SerialPort, TTYPort};
 use std::io::{ErrorKind, Read, Write};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,6 +41,21 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Every complete message the fake adapter got, in order: its 512 channels.
 pub type Heard = Arc<Mutex<Vec<[u8; 512]>>>;
+
+/// Each datagram that was sent to `socket` before this call, in order. A send returns before the
+/// loopback gives its datagram to the socket, but the loopback keeps the order of the sends. So an
+/// empty datagram, sent last, says that all of them are there.
+pub fn arrived(socket: &UdpSocket) -> Vec<Vec<u8>> {
+    socket.set_nonblocking(false).unwrap();
+    let end = UdpSocket::bind("127.0.0.1:0").unwrap();
+    end.send_to(&[], socket.local_addr().unwrap()).unwrap();
+    let mut packet = [0; 2048];
+    std::iter::from_fn(|| {
+        let size = socket.recv(&mut packet).unwrap();
+        (size > 0).then(|| packet[..size].to_vec())
+    })
+    .collect()
+}
 
 /// What a fake device tells the waits of the tests: its port heard a message, or it took a frame.
 /// All fake devices share it: a wait looks again at its own condition each time.
@@ -85,7 +100,7 @@ fn read_open_port(end: &mut TTYPort, bytes: &mut Vec<u8>) -> bool {
 /// Reads the test's end of a fake port that the device opened, until the device closes it, and
 /// keeps the channels of every full message. With no `heard`, it reads only until the widget
 /// answered. A widget that `answers` break, mark and rate answers each label 3 request with
-/// them.
+/// them. A late answer finds the port closed: the device asks again at its next port.
 fn listen(end: &mut TTYPort, heard: Option<&Heard>, answers: Option<[u8; 3]>) {
     let Some(heard) = heard else {
         if let Some(settings) = answers {
@@ -100,7 +115,7 @@ fn listen(end: &mut TTYPort, heard: Option<&Heard>, answers: Option<[u8; 3]>) {
             bytes.drain(..start);
             if bytes.starts_with(&ASKED) {
                 if let Some(settings) = answers {
-                    end.write_all(&widget_answer(settings)).unwrap();
+                    let _ = end.write_all(&widget_answer(settings));
                 }
                 bytes.drain(..ASKED.len());
                 continue;
@@ -133,7 +148,7 @@ fn answer_first_ask(end: &mut TTYPort, settings: [u8; 3]) {
     let mut bytes = Vec::new();
     while read_open_port(end, &mut bytes) {
         if bytes.windows(ASKED.len()).any(|window| window == ASKED) {
-            end.write_all(&widget_answer(settings)).unwrap();
+            let _ = end.write_all(&widget_answer(settings));
             return;
         }
     }
@@ -448,6 +463,20 @@ pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16
         Err(Error::Http(response)) => Err(response.status().as_u16()),
         Err(error) => panic!("no answer to the upgrade: {error}"),
     }
+}
+
+/// Takes the one thread of the blocking pool, as a save, a device opening or another
+/// client's edit being prepared does, until the returned sender is dropped.
+/// A paused tokio clock moves by itself only while no blocking task runs, so this holds it still.
+pub async fn busy() -> mpsc::Sender<()> {
+    let (release, gate) = mpsc::channel::<()>();
+    let (started, running) = tokio::sync::oneshot::channel();
+    tokio::task::spawn_blocking(move || {
+        let _ = started.send(());
+        let _ = gate.recv();
+    });
+    running.await.unwrap();
+    release
 }
 
 pub async fn send(socket: &mut Socket, request: &Value) {

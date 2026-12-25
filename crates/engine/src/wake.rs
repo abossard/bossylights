@@ -553,11 +553,17 @@ mod stepped {
         /// the time until the next wake for the picture that the tick asked it for, and has then
         /// drawn it, so the next wake shows it.
         pub fn written(&self) -> io::Result<()> {
+            self.written_but(0)
+        }
+
+        /// Waits as [`Wakes::written`], but `held` of the pictures asked for may stay undrawn,
+        /// because the test itself holds up their scripts.
+        pub fn written_but(&self, held: u64) -> io::Result<()> {
             let next = self.steps.asked.load(SeqCst);
             self.steps.given.fetch_max(next, SeqCst);
             // The tick waits: no hand-over comes until the next wake.
             let handed = self.steps.handed.load(Relaxed);
-            self.until(|steps| steps.done.load(Acquire) >= handed)
+            self.until(|steps| steps.done.load(Acquire) + held >= handed)
         }
 
         /// The number of the last wake: the frame it made.

@@ -371,6 +371,7 @@ where
     }
     let (kept, shown) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
+    let (newest_asks, newest_asked) = mpsc::unbounded_channel();
     let show_id = 0;
     let saved = show::Kept::of_show(&sender, show_id, songs.all());
     let (patch, _) = watch::channel(saved.clone());
@@ -447,6 +448,7 @@ where
         connections: watch::channel(()).0,
         places: AtomicU16::new(0),
         pictures,
+        newest_asks,
         shelf,
         test_page: test_page(),
         clock: asks,
@@ -471,6 +473,7 @@ where
             api: Arc::clone(&api),
         },
         ticking,
+        newest_asked,
         finished,
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
@@ -632,6 +635,8 @@ struct Api {
     places: AtomicU16,
     /// The newest frame, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
+    /// Asks the reader to look now ([`Api::newest`]).
+    newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
     /// In virtual time: each command asks the reader for 1 engine frame.
@@ -1158,11 +1163,13 @@ impl Reading {
     }
 }
 
-/// Poll twice a beat. Publish each frame as soon as the matching project is available. In virtual time, also run the engine
-/// frames that the commands and the debug route ask for.
+/// Poll twice a beat, and look at once for each of `newest_asks`. Publish each frame as soon as the
+/// matching project is available. In virtual time, also run the engine frames that the commands
+/// and the debug route ask for.
 async fn read(
     mut reading: Reading,
     mut ticking: Option<clock::Ticking>,
+    mut newest_asks: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     mut finished: oneshot::Receiver<()>,
 ) -> Engine {
     let mut poll = tokio::time::interval(engine_core::BEAT / 2);
@@ -1171,6 +1178,11 @@ async fn read(
         let ask = tokio::select! {
             _ = &mut finished => return reading.engine,
             ask = clock::asked(&mut ticking) => ask,
+            Some(looked) = newest_asks.recv() => {
+                reading.look();
+                let _ = looked.send(());
+                continue;
+            }
             _ = poll.tick() => {
                 reading.look();
                 continue;
@@ -1301,7 +1313,7 @@ async fn health_status(State(api): State<Arc<Api>>) -> Response {
 }
 
 async fn load_status(State(api): State<Arc<Api>>) -> Response {
-    let now = Arc::clone(&api.pictures.borrow());
+    let now = api.newest().await;
     report(&api, load_report(&api, &now))
 }
 
@@ -1528,10 +1540,13 @@ impl Waiting {
 
     /// What the first slot gives now. `answer` answers a request answered when its turn
     /// comes.
-    fn next(&mut self, answer: impl FnOnce(Later) -> Option<String>) -> Next {
+    async fn next<F: Future<Output = Option<String>>>(
+        &mut self,
+        answer: impl FnOnce(Later) -> F,
+    ) -> Next {
         match self.slots.pop_front() {
             Some(Slot::Ready { reply, times }) => Next::Reply(reply, times),
-            Some(Slot::Later(later)) => Next::Reply(answer(later), NonZeroU64::MIN),
+            Some(Slot::Later(later)) => Next::Reply(answer(later).await, NonZeroU64::MIN),
             Some(slot @ Slot::Working { .. }) => {
                 self.slots.push_front(slot);
                 Next::Edit
@@ -1640,8 +1655,9 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
     let mut waiting = Waiting::new();
     loop {
-        while let Next::Reply(reply, times) =
-            waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription))
+        while let Next::Reply(reply, times) = waiting
+            .next(|later| answer(&api, later, &mut pictures, &mut subscription))
+            .await
         {
             if !deliver_times(&api, &mut socket, reply, times).await {
                 return; // this socket cannot finish its replies
@@ -1717,7 +1733,10 @@ async fn drain(
     mut subscription: Option<Subscription>,
 ) {
     loop {
-        match waiting.next(|later| answer(api, later, &mut pictures, &mut subscription)) {
+        match waiting
+            .next(|later| answer(api, later, &mut pictures, &mut subscription))
+            .await
+        {
             Next::Reply(reply, times) => {
                 if !deliver_times(api, socket, reply, times).await {
                     return;
@@ -1760,9 +1779,10 @@ async fn close_once(socket: &mut impl SocketWrite, frame: Option<CloseFrame>) {
     let _ = once(socket.write(Message::Close(frame))).await;
 }
 
-/// Polls `future` one time, then drops it: its output if it was ready then. It never waits.
+/// Polls `future` one time, then drops it: its output if it was ready then. It never waits. A
+/// task that has used its turn makes each tokio future pending, so the poll counts no turn.
 async fn once<F: Future>(future: F) -> Option<F::Output> {
-    let mut future = std::pin::pin!(future);
+    let mut future = std::pin::pin!(tokio::task::unconstrained(future));
     poll_fn(|context| match future.as_mut().poll(context) {
         Poll::Ready(output) => Poll::Ready(Some(output)),
         Poll::Pending => Poll::Ready(None),
@@ -2557,7 +2577,7 @@ fn got(
 }
 
 /// The reply to a request answered when its turn comes.
-fn answer(
+async fn answer(
     api: &Api,
     later: Later,
     pictures: &mut watch::Receiver<Arc<Picture>>,
@@ -2565,7 +2585,7 @@ fn answer(
 ) -> Option<String> {
     match later {
         Later::Query => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             let show = *api.show.borrow();
             let files = Arc::clone(&api.saves.files.borrow());
             picture(
@@ -2599,11 +2619,11 @@ fn answer(
         }
         Later::Failures => api.shelf.borrow().failures(),
         Later::Load => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             load_report(api, &now)
         }
         Later::Controls { fixture } => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             fixture_controls(&now.patch, fixture)
         }
         Later::NextPlace {
@@ -2611,16 +2631,16 @@ fn answer(
             channels,
             quantity,
         } => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             let at = (now.patch).next_place(&now.project, after, channels.into(), quantity);
             json(&Reply::NextPlace { at })
         }
         Later::Sent { output } => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             sent(&api.sends, &now.project, output)
         }
         Later::FxPicture(item) => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             fx_picture(&now.snapshot, item)
         }
         Later::Bodies => {
@@ -2636,11 +2656,11 @@ fn answer(
             })
         }
         Later::Why { channel } => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             why(&now, channel)
         }
         Later::UpdateSources => {
-            let now = Arc::clone(&pictures.borrow());
+            let now = api.newest().await;
             let (sources, active) = update::sources(&now);
             json(&Reply::UpdateSources {
                 sources: &sources,
@@ -3456,6 +3476,16 @@ impl Api {
 
     fn running(&self) -> bool {
         !self.tick_failed() && !self.life.borrow().ending()
+    }
+
+    /// The newest picture that the engine gave: the reader takes it now, not at its next poll.
+    /// Once the reader has ended, the last picture.
+    async fn newest(&self) -> Arc<Picture> {
+        let (done, looked) = oneshot::channel();
+        if self.newest_asks.send(done).is_ok() {
+            let _ = looked.await;
+        }
+        Arc::clone(&self.pictures.borrow())
     }
 
     /// A place for one connection, if [`place`] gives one. The check and the take are one
