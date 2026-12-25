@@ -7,3 +7,7 @@ Use `@FX-LAYERS` on each test. Add the tag of each part that the test covers.
 The end-to-end test builds a cue in the real UI with 3 layers on the garage rig: a colour script, a script as Brightness, and a script as Mask with a mirror and a beat change. It presses Go and compares the DMX values of each light over the whole animation with the values that the frames of the 3 layers give, also at the beat where the mask changes. Then it moves the mask below the colour script, and takes the mask out, and the light changes each time. The same check reads the live preview of the desk, which shows the joined picture. The same layers also go over DDP to the WLED simulator, and the test compares its picture. The check is automatic (owner, 2026-12-23: "autoatic is prefferable").
 
 First commit of the package (design review of SCRIPT-FX, 2026-12-24): today the picture of a script comes off the offers with the inverse of an addition, at the end of the frame in `crates/engine/src/tick.rs`. The joins Mask and Subtract have no inverse at full level, so the next Go would fade from a wrong value. When a script puts a word on a field, note the field and the word below it, and write these words only into the copy for the next fade.
+
+Done, 2026-12-25. FX 1 is the lowest layer, and the FX preview shows the joined picture of the cue. The list White shows only on a colour layer with the join Normal. One open point is `@FX-FADE-STEP` in SMALL-REST.
+
+Proof: `e2e/workflows/xy-pad.spec.ts`.
