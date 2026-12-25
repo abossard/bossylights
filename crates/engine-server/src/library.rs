@@ -359,11 +359,13 @@ impl Shelf {
                 left_out: left_out(&fixture.warnings, &mode.name),
             })
             .collect();
+        let takes: Vec<_> = fixture.modes.iter().map(rig::properties_in).collect();
         json(&Reply::Fixture {
             maker: &fixture.maker,
             model: &fixture.model,
             kind: kind(&fixture.kind),
             modes: &modes,
+            takes: &takes,
         })
     }
 

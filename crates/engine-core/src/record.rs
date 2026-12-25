@@ -55,7 +55,9 @@ pub enum What {
         late: u32,
     },
     /// How long a part worked in the wake: each play that gave values, each FX, and the Playhead
-    /// while it runs. For the desk window it is how late the window drew a picture.
+    /// while it runs. For the desk window it is how late the window drew a picture. No time of a
+    /// part in the group Play is inside the time of another one, because the projection takes each
+    /// one off the time of the frame.
     Took { part: Part, ns: u32 },
     /// Data of an input came.
     Came { part: Part },
@@ -192,7 +194,7 @@ impl Act {
                 Transport::Show => Self::Start,
             },
             EngineCommand::Tap => Self::Tap,
-            EngineCommand::ReleaseTempo | EngineCommand::Feed { .. } => Self::Tempo,
+            EngineCommand::Feed { .. } => Self::Tempo,
             EngineCommand::Select { .. } => Self::TempoSource,
             EngineCommand::Offset { .. } => Self::BeatOffset,
             EngineCommand::StartOnAudio { .. } => Self::StartOnAudio,

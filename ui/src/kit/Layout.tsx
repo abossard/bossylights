@@ -45,7 +45,7 @@ export function View(props: { name: string; tools?: JSX.Element; side?: JSX.Elem
  *
  * | kind | is                                                            |
  * |------|---------------------------------------------------------------|
- * | wrap | on more lines when one is too short. A `Stack` in it takes the rest of the width |
+ * | wrap | on more lines when one is too short. A `Stack` in it takes the rest of the width. A `small` and then a `strong` is a label with its name, in one line |
  * | end  | as wrap, at the right edge                                    |
  * | line | one line that scrolls to the side, so each line under it keeps its place |
  * | fill | one line that is as high as the view at most, for faders  |
@@ -58,7 +58,7 @@ export function Row(props: { kind?: "wrap" | "end" | "line" | "fill"; label?: st
   );
 }
 
-/** Parts under each other. With a `label` they are a region with that name, or with `group` a group. A `title` shows over them, and it is their label when they have no other one. A `tall` stack needs more height than one row: a strip does not show it. A stack that `opens` comes with a press on another control, so its slot scrolls to it. */
+/** Parts under each other. With a `label` they are a region with that name, or with `group` a group. A `title` shows over them, and it is their label when they have no other one. A `tall` stack needs more height than one row: a strip does not show it. A button in it is as wide as the stack. A stack that `opens` comes with a press on another control, so its slot scrolls to it. */
 export function Stack(props: { title?: string; label?: string; group?: boolean; tall?: boolean; opens?: boolean; children: JSX.Element }) {
   let stack: HTMLElement | undefined;
   onMount(() => props.opens && stack?.scrollIntoView({ block: "nearest" }));

@@ -686,46 +686,46 @@ impl Grabs {
 
     /// Every light a grab holds, live or kept, in light order: what the picture shows.
     pub fn held_lights(&self) -> Vec<HeldLight> {
-        let value = |light: usize, property: Property| {
-            self.holder(light, property)
-                .and_then(|entry| self.grab(entry))
-                .map(|grab| grab.value)
+        let lights = (1..).take(self.holders.len());
+        lights.filter_map(|light| self.held_light(light)).collect()
+    }
+
+    /// What the grabs hold on the light `light`, counted from 1. `None` when they hold nothing.
+    pub fn held_light(&self, light: u16) -> Option<HeldLight> {
+        let at = usize::from(light).checked_sub(1)?;
+        if !self.holders.get(at)?.iter().any(Option::is_some) {
+            return None;
+        }
+        let value = |property: Property| {
+            let entry = self.holder(at, property)?;
+            Some(self.grab(entry)?.value)
         };
-        (0..self.holders.len())
-            .filter(|&light| {
-                self.holders
-                    .get(light)
-                    .is_some_and(|h| h.iter().any(Option::is_some))
-            })
-            .filter_map(|light| {
-                let intensity = match value(light, Property::Intensity) {
-                    Some(Value::Intensity(level)) => Some(level),
-                    _ => None,
-                };
-                let colour = match value(light, Property::Colour) {
-                    Some(Value::Colour(colour)) => Some(colour),
-                    _ => None,
-                };
-                let position = match value(light, Property::Position) {
-                    Some(Value::Position(position)) => Some(position),
-                    _ => None,
-                };
-                let gobo = |wheel| value(light, Property::Gobo(wheel)).is_some();
-                Some(HeldLight {
-                    light: u16::try_from(light + 1).ok()?,
-                    intensity,
-                    colour,
-                    position,
-                    zoom: value(light, Property::Zoom).is_some(),
-                    gobos: core::array::from_fn(|at| {
-                        u8::try_from(at + 1)
-                            .ok()
-                            .and_then(Wheel::new)
-                            .is_some_and(gobo)
-                    }),
-                })
-            })
-            .collect()
+        let intensity = match value(Property::Intensity) {
+            Some(Value::Intensity(level)) => Some(level),
+            _ => None,
+        };
+        let colour = match value(Property::Colour) {
+            Some(Value::Colour(colour)) => Some(colour),
+            _ => None,
+        };
+        let position = match value(Property::Position) {
+            Some(Value::Position(position)) => Some(position),
+            _ => None,
+        };
+        let gobo = |wheel| value(Property::Gobo(wheel)).is_some();
+        Some(HeldLight {
+            light,
+            intensity,
+            colour,
+            position,
+            zoom: value(Property::Zoom).is_some(),
+            gobos: core::array::from_fn(|at| {
+                u8::try_from(at + 1)
+                    .ok()
+                    .and_then(Wheel::new)
+                    .is_some_and(gobo)
+            }),
+        })
     }
 }
 

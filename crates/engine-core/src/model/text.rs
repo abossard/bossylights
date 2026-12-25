@@ -1,6 +1,7 @@
 //! A text a client sends: a search, a maker, a model, a name. The library's answers are
 //! in `crates/wire`.
 
+use crate::Refusal;
 use core::fmt;
 use serde::de::{Deserializer, Error, Visitor};
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,18 @@ impl Text {
     pub fn cut(text: &str) -> Self {
         let (start, _) = text.split_at(text.floor_char_boundary(Self::MOST));
         Self::new(start).unwrap_or_default() // the start has room
+    }
+
+    /// The text with no spaces at its ends, as each name that a hand gives.
+    #[must_use]
+    pub fn trimmed(self) -> Self {
+        Self::cut(self.as_str().trim())
+    }
+
+    /// The text as a name that a hand gives a thing: [`Self::trimmed`], and `none` when it is empty.
+    pub fn given(self, none: Refusal) -> Result<Self, Refusal> {
+        let name = self.trimmed();
+        if name.len == 0 { Err(none) } else { Ok(name) }
     }
 
     pub fn as_str(&self) -> &str {

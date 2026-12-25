@@ -188,6 +188,14 @@ fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song
     next.map(Into::into)
 }
 
+/// Changes the Song list with `change`: the show that the desk saves follows the list.
+fn change_list<T>(api: &Api, change: impl FnOnce(&Songs) -> T) -> T {
+    let done = change(&api.songs);
+    let songs = api.songs.all();
+    api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
+    done
+}
+
 /// Gives the songs of the list the grids of `decks`, after each change of the decks or of the
 /// list, until the engine of `api` ends. The list changes under an edit turn, as in
 /// [`add_folder`].
@@ -201,10 +209,7 @@ pub(crate) async fn keep_grids(api: Arc<Api>, mut decks: watch::Receiver<Arc<Dec
             if !api.running() {
                 break;
             }
-            if api.songs.take_grids(&found.grids) {
-                let songs = api.songs.all();
-                api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
-            }
+            change_list(&api, |songs| songs.take_grids(&found.grids));
         }
         tokio::select! {
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
@@ -248,10 +253,7 @@ async fn changed<T>(
     if turn.publisher.show_id != show_id {
         return Err(Outcome::Stale);
     }
-    let done = change(&api.songs);
-    let songs = api.songs.all();
-    api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
-    Ok(done)
+    Ok(change_list(api, change))
 }
 
 /// The most bytes of a file in one answer to a range. The browser asks for the rest, so the

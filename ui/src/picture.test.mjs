@@ -175,7 +175,7 @@ const unopened = [
   ["CannotRead", "The engine could not read the show file."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
   [{ Taken: { fixture: 12 } }, "Fixture 12 repeats a fixture or light number."],
-  [{ LookTaken: { look: 7 } }, "More than one look uses number 7."],
+  [{ LookTaken: { look: 7 } }, "More than one cue stack uses number 7."],
   [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
   [{ Refused: { reason: { LookInUse: { look: 7 } } } }, "The engine could not apply the settings in this show."],
   [{ TooBig: { most: 67_108_864 } }, "The show file exceeds the size limit of 67,108,864 bytes."],

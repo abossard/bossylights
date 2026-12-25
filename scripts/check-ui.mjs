@@ -18,12 +18,11 @@ const update = process.argv.includes("--update");
 const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : undefined;
 const { rose, fell } = baseline ? compare(counts, baseline) : { rose: [], fell: [] };
 
-for (const line of rose) {
-  const [rule] = line.split(" ");
-  console.log(line);
+for (const { rule, from, to } of rose) {
+  console.log(`${rule} rose from ${from} to ${to}`);
   for (const [file, places] of Object.entries(Object.groupBy(faults.filter((each) => each.rule === rule), (each) => each.file))) console.log(`  ${file} ${places.length}`);
 }
-for (const line of fell) console.log(line);
+for (const { rule, from, to } of fell) console.log(`${rule} fell from ${from} to ${to}`);
 
 if (update) {
   if (rose.length > 0) process.exit(1);

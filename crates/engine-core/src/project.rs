@@ -11,9 +11,9 @@
 //! in the `match` below, walked by a test.
 
 use crate::{
-    BlackoutAsk, ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList,
-    Members, OutputKind, OutputNumber, PatchCommand, PhaseEdit, Property, Rate, Refusal, Rgb, Run,
-    RunNumbers, Target, Text, Universes, Value,
+    ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members,
+    OutputKind, OutputNumber, PatchCommand, PhaseEdit, Press, Property, Rate, Refusal, Rgb, Run,
+    RunNumbers, StoredLayout, Target, Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -184,7 +184,9 @@ pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
     /// The front counts who keeps Blackout on and tells the tick (`BlackoutHold`).
-    Blackout(BlackoutAsk),
+    Blackout { on: bool, press: Press },
+    /// The system took the press with Hybrid.
+    BlackoutLost,
     /// The patch checks this and says what follows (`crates/rig`).
     Patch(PatchCommand),
     /// The front lets go of each property that the programmer holds on the lights `target`
@@ -300,12 +302,19 @@ impl Project {
                         channels,
                         hold: ChannelHold::Leave(fade.duration()),
                     },
-                    Command::Blackout { on } => ProjectEffect::Blackout(BlackoutAsk::Hold { on }),
-                    Command::SetBlackoutLatch { on } => {
-                        ProjectEffect::Blackout(BlackoutAsk::Latch { on })
-                    }
+                    Command::Blackout { on, press } => ProjectEffect::Blackout { on, press },
+                    Command::BlackoutLost => ProjectEffect::BlackoutLost,
                     Command::SetMaster { level } => {
                         ProjectEffect::Send(EngineCommand::Master { level })
+                    }
+                    Command::AddOutput { kind, universes } => {
+                        let output = self.free_output().ok_or(Refusal::NoSuchOutput)?;
+                        return self.update(ProjectEvent::Client(Command::SetOutput {
+                            output,
+                            kind,
+                            universes,
+                            rate: None,
+                        }));
                     }
                     Command::SetOutput {
                         output,
@@ -372,7 +381,7 @@ impl Project {
                         mode,
                         at,
                     } => ProjectEffect::Patch(PatchCommand::Patch {
-                        name,
+                        name: name.given(Refusal::InvalidName)?,
                         maker,
                         model,
                         mode,
@@ -386,7 +395,7 @@ impl Project {
                         at,
                         quantity,
                     } => ProjectEffect::Patch(PatchCommand::PatchMany {
-                        name,
+                        name: name.given(Refusal::InvalidName)?,
                         maker,
                         model,
                         mode,
@@ -399,7 +408,7 @@ impl Project {
                         color,
                         at,
                     } => ProjectEffect::Patch(PatchCommand::PatchStrip {
-                        name,
+                        name: name.given(Refusal::InvalidName)?,
                         pixels,
                         color,
                         at,
@@ -412,7 +421,7 @@ impl Project {
                         at,
                         quantity,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
-                        name,
+                        name: name.given(Refusal::InvalidName)?,
                         columns,
                         rows,
                         color,
@@ -437,10 +446,13 @@ impl Project {
                         ProjectEffect::Patch(PatchCommand::Unpatch { fixture })
                     }
                     Command::Rename { fixture, name } => {
-                        ProjectEffect::Patch(PatchCommand::Rename { fixture, name })
+                        ProjectEffect::Patch(PatchCommand::Rename {
+                            fixture,
+                            name: name.given(Refusal::InvalidName)?,
+                        })
                     }
-                    Command::SetOptions { fixture, options } => {
-                        ProjectEffect::Patch(PatchCommand::SetOptions { fixture, options })
+                    Command::SetOption { fixture, option } => {
+                        ProjectEffect::Patch(PatchCommand::SetOption { fixture, option })
                     }
                     Command::SetIntensity { target, intensity } => {
                         ProjectEffect::Patch(PatchCommand::Grab {
@@ -492,9 +504,10 @@ impl Project {
                     }
                     Command::EndGrab { grab } => ProjectEffect::Look(LookCommand::EndGrab { grab }),
                     Command::SetGroup { name, members } => match members {
-                        MemberList::Fits(members) => {
-                            ProjectEffect::Patch(PatchCommand::SetGroup { name, members })
-                        }
+                        MemberList::Fits(members) => ProjectEffect::Patch(PatchCommand::SetGroup {
+                            name: name.given(Refusal::InvalidName)?,
+                            members,
+                        }),
                         MemberList::TooMany => {
                             return Err(Refusal::TooManyMembers {
                                 most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
@@ -502,13 +515,20 @@ impl Project {
                         }
                     },
                     Command::RenameGroup { from, to } => {
-                        ProjectEffect::Patch(PatchCommand::RenameGroup { from, to })
+                        ProjectEffect::Patch(PatchCommand::RenameGroup {
+                            from,
+                            to: to.given(Refusal::InvalidName)?,
+                        })
                     }
                     Command::RemoveGroup { name } => {
                         ProjectEffect::Patch(PatchCommand::RemoveGroup { name })
                     }
                     Command::RenamePalette { kind, from, to } => {
-                        ProjectEffect::Patch(PatchCommand::RenamePalette { kind, from, to })
+                        ProjectEffect::Patch(PatchCommand::RenamePalette {
+                            kind,
+                            from,
+                            to: to.given(Refusal::InvalidName)?,
+                        })
                     }
                     Command::RemovePalette { kind, name } => {
                         ProjectEffect::Patch(PatchCommand::RemovePalette { kind, name })
@@ -540,7 +560,7 @@ impl Project {
                         green,
                         blue,
                     } => ProjectEffect::Patch(PatchCommand::SetColourPalette {
-                        name,
+                        name: name.given(Refusal::InvalidName)?,
                         colour: Rgb { red, green, blue },
                     }),
                     Command::ApplyPalette {
@@ -554,7 +574,10 @@ impl Project {
                     }),
                     Command::SetPositionPalette { name, members } => match members {
                         MemberList::Fits(members) => {
-                            ProjectEffect::Look(LookCommand::SetPositionPalette { name, members })
+                            ProjectEffect::Look(LookCommand::SetPositionPalette {
+                                name: name.given(Refusal::InvalidName)?,
+                                members,
+                            })
                         }
                         MemberList::TooMany => {
                             return Err(Refusal::TooManyMembers {
@@ -642,7 +665,10 @@ impl Project {
                     }),
                     Command::AddPage => ProjectEffect::Look(LookCommand::AddPage),
                     Command::SetPageName { page, name } => {
-                        ProjectEffect::Look(LookCommand::SetPageName { page, name })
+                        ProjectEffect::Look(LookCommand::SetPageName {
+                            page,
+                            name: name.trimmed(),
+                        })
                     }
                     Command::RemovePage { page } => {
                         ProjectEffect::Look(LookCommand::RemovePage { page })
@@ -679,9 +705,20 @@ impl Project {
                     Command::SetFadeIn { look, cue, seconds } => {
                         ProjectEffect::Look(LookCommand::SetFadeIn { look, cue, seconds })
                     }
-                    Command::PutFx { look, cue, at, fx } => {
-                        ProjectEffect::Look(LookCommand::PutFx { look, cue, at, fx })
+                    Command::AddFx { look, cue, group } => {
+                        ProjectEffect::Look(LookCommand::AddFx { look, cue, group })
                     }
+                    Command::SetFx {
+                        look,
+                        cue,
+                        at,
+                        change,
+                    } => ProjectEffect::Look(LookCommand::SetFx {
+                        look,
+                        cue,
+                        at,
+                        change,
+                    }),
                     Command::RemoveFx { look, cue, at } => {
                         ProjectEffect::Look(LookCommand::RemoveFx { look, cue, at })
                     }
@@ -695,11 +732,15 @@ impl Project {
                         ProjectEffect::Look(LookCommand::SetFadeOut { look, seconds })
                     }
                     Command::SetSoloGroup { look, group } => {
-                        ProjectEffect::Look(LookCommand::SetSoloGroup { look, group })
+                        ProjectEffect::Look(LookCommand::SetSoloGroup {
+                            look,
+                            group: group.trimmed(),
+                        })
                     }
-                    Command::SetName { look, name } => {
-                        ProjectEffect::Look(LookCommand::SetName { look, name })
-                    }
+                    Command::SetName { look, name } => ProjectEffect::Look(LookCommand::SetName {
+                        look,
+                        name: name.given(Refusal::InvalidStackName)?,
+                    }),
                     Command::SetTiming { look, timing } => {
                         ProjectEffect::Look(LookCommand::SetTiming { look, timing })
                     }
@@ -740,8 +781,9 @@ impl Project {
                     Command::EditSongCues { edit } => {
                         ProjectEffect::Look(LookCommand::EditSongCues(edit))
                     }
-                    Command::RecordSongCue { at } => {
-                        ProjectEffect::Look(LookCommand::RecordSongCue { at })
+                    Command::RecordSongCue => ProjectEffect::Look(LookCommand::RecordSongCue),
+                    Command::LabelPlayhead { label } => {
+                        ProjectEffect::Look(LookCommand::LabelPlayhead(label))
                     }
                     Command::SetStackColour { look, colour } => {
                         ProjectEffect::Look(LookCommand::SetStackColour { look, colour })
@@ -750,10 +792,19 @@ impl Project {
                         ProjectEffect::Look(LookCommand::SetDefaultFadeOut { seconds })
                     }
                     Command::StoreLayout(layout) => {
-                        ProjectEffect::Look(LookCommand::StoreLayout(layout))
+                        ProjectEffect::Look(LookCommand::StoreLayout(StoredLayout {
+                            name: layout.name.given(Refusal::InvalidLayoutName)?,
+                            ..layout
+                        }))
+                    }
+                    Command::AddLayout(layout) => {
+                        ProjectEffect::Look(LookCommand::AddLayout(layout))
                     }
                     Command::RenameLayout { from, to } => {
-                        ProjectEffect::Look(LookCommand::RenameLayout { from, to })
+                        ProjectEffect::Look(LookCommand::RenameLayout {
+                            from,
+                            to: to.given(Refusal::InvalidLayoutName)?,
+                        })
                     }
                     Command::RemoveLayout { name } => {
                         ProjectEffect::Look(LookCommand::RemoveLayout { name })
@@ -764,6 +815,17 @@ impl Project {
                     Command::MapControl(mapping) => {
                         ProjectEffect::Look(LookCommand::MapControl(mapping))
                     }
+                    Command::SetMapping {
+                        profile,
+                        control,
+                        shift,
+                        change,
+                    } => ProjectEffect::Look(LookCommand::SetMapping {
+                        profile,
+                        control,
+                        shift,
+                        change,
+                    }),
                     Command::UnmapControl {
                         profile,
                         control,
@@ -843,7 +905,6 @@ impl Project {
                         ProjectEffect::Look(LookCommand::SetReportPeriod { period })
                     }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
-                    Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
                     Command::StopLook { play } => {
                         ProjectEffect::Look(LookCommand::StopLook { play })
                     }
@@ -1045,6 +1106,13 @@ impl Project {
     fn settled(&self, output: OutputNumber) -> Settled {
         self.slot(output)
             .map_or(Settled::Empty, |slot| slot.setup.settled())
+    }
+
+    /// The first number that has no output and opens no device.
+    fn free_output(&self) -> Option<OutputNumber> {
+        (0..MAX_OUTPUTS)
+            .filter_map(OutputNumber::from_slot)
+            .find(|output| self.settled(*output) == Settled::Empty && self.idle(*output).is_ok())
     }
 
     /// `Opening` while the device of `output` is being opened.

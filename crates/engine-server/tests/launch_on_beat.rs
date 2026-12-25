@@ -291,8 +291,9 @@ async fn taps_set_the_tempo_and_launches_land_on_the_tapped_and_the_fed_beat() {
     assert_eq!(desk.shows(780).await, RED);
     assert_eq!(desk.shows(1475).await, RED);
     assert_eq!(desk.shows(1500).await, GREEN);
-    // released at 1500: the feed's beat at 2000; blue asked at 1520
-    desk.send(json!("ReleaseTempo")).await;
+    // a typed tempo ends the taps at 1500, also when it is the tempo from before the taps: its beat
+    // at 2000; blue asked at 1520
+    desk.send(json!({"SetInternalTempo": {"bpm": 120}})).await;
     let state = desk.picture(1520).await;
     assert_eq!(state["clock"]["bpm"], 120.0, "{state}");
     assert_eq!(state["clock"]["source"], "Feed");

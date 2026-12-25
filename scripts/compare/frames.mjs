@@ -29,15 +29,28 @@ function songIn(folder) {
   return { song, data: join(folder, "data"), index: (title, seconds) => writeFileSync(join(analysis, "index.json"), JSON.stringify({ "0000000000000001": { path: song, title, duration: seconds } })) };
 }
 
-/** Sends the command of an act: the first form that the engine knows. It gives [command, reply]. */
+/** Sends the command of an act: the first form that the engine knows. It gives [the first form, reply]: an older engine gets another form of the same press. `on.older` then says so. */
 async function sent(on, { send, window }) {
-  let answer;
+  const forms = [];
   for (const form of [send].flat()) {
     const command = typeof form === "function" ? form(await on.picture()) : form;
-    answer = [command ?? "none", command ? await on.ask({ Send: { command } }, window) : "no play runs"];
-    if (answer[1]?.Refused?.reason !== "NotACommand") break;
+    forms.push(command ?? "none");
+    const reply = command ? await on.ask({ Send: { command } }, window) : "no play runs";
+    if (reply?.Refused?.reason !== "NotACommand" || forms.length === [send].flat().length) {
+      on.older ||= forms.length > 1;
+      return [forms[0], reply];
+    }
   }
-  return answer;
+}
+
+/** Sends an act of the programmer, or its commands `old` to an engine that does not know the request. It gives [act, the refusal or "taken"]: the 2 forms have other replies. */
+async function programmed(on, { program, old, window }) {
+  const reply = await on.ask({ Program: { act: program } }, window);
+  if (reply?.Refused?.reason !== "NotACommand") return [program, reply?.Refused ? reply : "taken"];
+  const replies = [];
+  for (const command of old) replies.push(await on.ask({ Send: { command } }, window));
+  await on.ask({ Select: { press: "Applied" } }, window);
+  return [program, replies.find((each) => each?.Refused) ?? "taken"];
 }
 
 /** What the engine `program` gives for the presses: each frame with its time and the part of the presses, each answer, and the LEDs. */
@@ -45,7 +58,7 @@ async function run(program, acts) {
   const folder = mkdtempSync(join(tmpdir(), "frames-"));
   const { song, data, index } = songIn(folder);
   const on = await desk(resolve(program), readFileSync("e2e/garage.bossylights", "utf8"), data);
-  const [answers, parts] = [[], []];
+  const [answers, parts, between] = [[], [], new Set()];
   try {
     index("Purple Hat", 1);
     await on.addFolder(join(folder, "songs"));
@@ -53,17 +66,27 @@ async function run(program, acts) {
     index(title, length / 1000);
     await until("the phases of the song", async () => (await on.picture()).songs[0].data?.Read?.phases?.length);
     for (const act of acts(on.device.address)) {
+      if (act.values) await on.time();
+      const from = on.times.length;
       if (act.part) parts.push({ part: act.part, frame: on.device.frames.length });
       if (act.ms) await on.advance(act.ms);
-      if (act.midi) await on.hand(act.midi, act.gives);
+      if (act.midi) await on.hand(act.midi, [act.gives].flat().at(on.older ? -1 : 0));
       if (act.os2l) await on.os2l({ ...act.os2l, "deck 1 get_filepath": song }, (await on.time()) + 1);
       // a thread of its own finds the song of a deck by its audio hash, in real time: the time stands still until then
       if (act.found) await until("the song of the deck in the list", async () => JSON.stringify((await on.picture()).virtualdj).includes('"InList"'));
       if (act.ask) answers.push([act.ask, await on.ask(act.ask, act.window)]);
+      if (act.program) answers.push(await programmed(on, act));
       if (act.send) answers.push(await sent(on, act));
+      // 1 value for 2 fixtures is 1 command from one hand and 2 from another. Each command is 1 frame of the virtual time, so a command that changes nothing takes the place of a missing one, and only the last of these frames counts
+      if (act.values) {
+        for (await on.time(); on.times.length < from + act.values; await on.time()) await on.ask({ Send: { command: { ReleaseChannel: { channel: { universe: 8, address: 512 } } } } });
+        for (let n = from; n < from + act.values - 1; n += 1) between.add(n);
+      }
     }
     await on.advance(500);
-    return { frames: on.device.frames, times: on.times, answers, parts, leds: on.leds() };
+    const last = (_, n) => !between.has(n);
+    const shifted = parts.map(({ part, frame }) => ({ part, frame: frame - [...between].filter((n) => n < frame).length }));
+    return { frames: on.device.frames.filter(last), times: on.times.filter(last), answers, parts: shifted, leds: on.leds() };
   } finally {
     await on.close();
     rmSync(folder, { recursive: true, force: true });

@@ -37,11 +37,11 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase, Definition,
-    ExecuteControl, ExecutePage, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
+    ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
-    LookTiming, Mapping, MappingAction, MixRules, NameChange, PageSize, PhaseLabel, Playback,
-    Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed, StackTiming,
-    StoredLayout, TempoSource, Text, TimeUnit, When,
+    LookTiming, Mapping, MappingAction, MappingChange, MixRules, NameChange, PageSize, PhaseLabel,
+    Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed,
+    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
@@ -51,7 +51,7 @@ pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use line::{Line, Values};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
-pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding};
+pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
 
@@ -475,8 +475,8 @@ impl Looks {
         Ok(next)
     }
 
-    /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name, a name of
-    /// spaces and its own number, for example "Page 2", take the name away: the page then shows
+    /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name
+    /// and its own number, for example "Page 2", take the name away: the page then shows
     /// its number. `InvalidPageName` when another page has the name, or when it is "Page" and
     /// another number, which a page can show later. `OutsideGrid` when Execute has no such page.
     pub fn name_page(&self, page: u16, name: Text) -> Result<Self, Refusal> {
@@ -627,11 +627,11 @@ impl Looks {
     }
 
     /// The looks with the cue stack `look` named `name` on each of its rows (STACK-NAME, A 151).
-    /// Refused with `InvalidStackName` when `name` is empty or another look has it (A 152). A
+    /// Refused with `InvalidStackName` when another look has the name (A 152). A
     /// plan keeps no name, so the plans stay as they are.
     pub fn with_name(&self, look: u16, name: Text) -> Result<Self, Refusal> {
         let rows = self.cue_stack(look)?;
-        if name.as_str().trim().is_empty() || self.is_taken(look, &name) {
+        if self.is_taken(look, &name) {
             return Err(Refusal::InvalidStackName);
         }
         let rows: Arc<[SavedLook]> = rows.iter().map(|row| SavedLook { name, ..*row }).collect();
@@ -950,21 +950,30 @@ impl Looks {
         Ok(next)
     }
 
+    /// The looks with the regions of `layout` in a new layout after the last one, and the new
+    /// layout. Its name is the first number after the layouts of the desk that no layout has
+    /// (A 87).
+    pub fn with_added_layout(&self, layout: StoredLayout) -> Result<(Self, StoredLayout), Refusal> {
+        let is_taken = |name: &Text| self.layouts.iter().any(|stored| stored.name == *name);
+        let name = (StoredLayout::BUILT_IN.len() + 1..)
+            .map(|number| Text::cut(&alloc::format!("{number}")))
+            .find(|name| !is_taken(name))
+            .unwrap_or_default();
+        let added = StoredLayout { name, ..layout };
+        Ok((self.with_layout(added)?, added))
+    }
+
     /// The looks with the stored layout `from` named `to` (A 88). The layout keeps its place and
     /// its regions. A layout of the desk keeps its name, and `to` is a name that no layout has.
     pub fn with_layout_renamed(&self, from: &Text, to: Text) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let named = to.as_str().trim();
-        let invalid = named.is_empty()
-            || named != to.as_str()
-            || Self::is_built_in(&to)
-            || self.layouts.iter().any(|stored| stored.name == to);
+        let taken = Self::is_built_in(&to) || self.layouts.iter().any(|stored| stored.name == to);
         let stored = next
             .layouts
             .iter_mut()
             .find(|stored| stored.name == *from && !Self::is_built_in(from))
             .ok_or(Refusal::NoSuchLayout)?;
-        if invalid {
+        if taken {
             return Err(Refusal::InvalidLayoutName);
         }
         stored.name = to;
@@ -1057,6 +1066,22 @@ impl Looks {
     fn unmap(&mut self, actions: &[MappingAction]) {
         self.mappings
             .retain(|mapping| !actions.contains(&mapping.action));
+    }
+
+    /// The looks with `change` in the mapping of `control` of the MIDI profile `profile`, with Shift
+    /// or without. `Stale` when the show has no such mapping.
+    pub fn change_mapping(
+        &self,
+        profile: &Text,
+        control: &Text,
+        shift: bool,
+        change: MappingChange,
+    ) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        let mapping = (next.mappings.iter_mut()).find(|each| each.is_of(profile, control, shift));
+        let mapping = mapping.ok_or(Refusal::Stale)?;
+        *mapping = mapping.with(change);
+        Ok(next)
     }
 
     /// Whether `name` is a layout of the desk, which is always there.
@@ -1166,32 +1191,41 @@ impl Looks {
         self.change_cue((look, cue), |each| patch.updated(&each, held), patch)
     }
 
-    /// The looks with `fx` as the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM):
-    /// Cue 1 is `cue` 1 and the first FX is `at` 1, and the number after the last one adds an
-    /// FX. Refused with `NotACommand` for another number and for a cue that refers to a cue
-    /// stack, and with `NoFreeFx` for more FX than run at the same time.
-    pub fn put_fx(
+    /// The looks with a new FX of the group `group` after the last one of the cue `cue` of the cue
+    /// stack `look` (FX-ITEM): Cue 1 is `cue` 1. `Stale` for a cue that refers to a cue stack,
+    /// and refused with `NoFreeFx` for more FX than run at the same time.
+    pub fn add_fx(&self, cue: (u16, u16), group: Text, patch: &Patch) -> Result<Self, Refusal> {
+        let change = |each: Cue| {
+            if each.refers_to().is_some() {
+                return Err(Refusal::Stale);
+            }
+            let list = [each.fx(), &[CueFx::added(group)]].concat();
+            each.with_fx(&list).ok_or(Refusal::NoFreeFx)
+        };
+        self.change_cue(cue, change, patch)
+    }
+
+    /// The looks with `change` in the FX `at` of the cue `cue` of the cue stack `look`: the first FX
+    /// is `at` 1. `Stale` for an FX that is not there or has no such setting.
+    pub fn change_fx(
         &self,
-        (look, cue): (u16, u16),
+        cue: (u16, u16),
         at: u16,
-        fx: CueFx,
+        change: FxChange,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let change = |each: Cue| {
             let mut list = each.fx().to_vec();
-            let at = usize::from(at).checked_sub(1);
-            match at.filter(|at| *at <= list.len() && each.refers_to().is_none()) {
-                Some(at) if at == list.len() => list.push(fx),
-                Some(at) => *list.get_mut(at).ok_or(Refusal::NotACommand)? = fx,
-                None => return Err(Refusal::NotACommand),
-            }
+            let fx = (usize::from(at).checked_sub(1)).and_then(|at| list.get_mut(at));
+            let fx = fx.ok_or(Refusal::Stale)?;
+            *fx = fx.with(change).ok_or(Refusal::Stale)?;
             each.with_fx(&list).ok_or(Refusal::NoFreeFx)
         };
-        self.change_cue((look, cue), change, patch)
+        self.change_cue(cue, change, patch)
     }
 
     /// The looks without the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM).
-    /// Refused with `NotACommand` when the cue has no such FX.
+    /// `Stale` when the cue has no such FX.
     pub fn remove_fx(
         &self,
         (look, cue): (u16, u16),
@@ -1202,8 +1236,8 @@ impl Looks {
             let mut list = each.fx().to_vec();
             let at = usize::from(at).checked_sub(1);
             let at = at.filter(|at| *at < list.len());
-            list.remove(at.ok_or(Refusal::NotACommand)?);
-            each.with_fx(&list).ok_or(Refusal::NotACommand)
+            list.remove(at.ok_or(Refusal::Stale)?);
+            each.with_fx(&list).ok_or(Refusal::Stale)
         };
         self.change_cue((look, cue), change, patch)
     }
@@ -1585,9 +1619,10 @@ impl Looks {
             stacks.remove(gone);
             *stacks != PhaseStacks::default()
         });
-        for show in next.song_shows.values_mut() {
+        next.song_shows.retain(|_, show| {
             Arc::make_mut(show).remove(gone);
-        }
+            **show != SongShow::default()
+        });
         for take in next.takes.values_mut() {
             if take.looks().any(|look| gone.contains(&look)) {
                 Arc::make_mut(take).remove(gone, |look| Some(self.get(look)?.name));

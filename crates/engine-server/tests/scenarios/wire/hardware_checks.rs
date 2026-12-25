@@ -400,7 +400,7 @@ async fn blackout_while_the_light_is_on_ends_the_check() {
     let rig = Rig::with(Some(library(&[RGB])), Universes::ONE).await;
     let check = rig.start("light", &options(&GENERIC_RGB, "600"));
     rig.until_lit(&[255; 3]).await;
-    let latch = json!({"SetBlackoutLatch": {"on": true}});
+    let latch = json!({"Blackout": {"on": true, "press": "Toggle"}});
     assert_eq!(rig.ask(latch).await, json!("Accepted"));
     let run = rig.finish(check).await;
     let (out, err) = (text(&run.stdout), text(&run.stderr));

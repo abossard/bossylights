@@ -160,8 +160,8 @@ impl<'de> Deserialize<'de> for MemberList {
 
 /// A client's command that the patch checks: it changes the patch, or names a light the
 /// patch has. Made from a [`crate::Command`] by [`crate::Project::update`].
-/// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
-/// its home values. Moved once per request, off the tick thread.
+/// No heap: `Patch` carries its four names in place, and `SetGroup` its members.
+/// Moved once per request, off the tick thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatchCommand {
     Patch {
@@ -210,9 +210,9 @@ pub enum PatchCommand {
         fixture: u16,
         name: Text,
     },
-    SetOptions {
+    SetOption {
         fixture: u16,
-        options: FixtureOptions,
+        option: FixtureOption,
     },
     /// A new direct grab of `value` on the lights `target` names.
     Grab {
@@ -416,6 +416,71 @@ pub struct FixtureOptions {
     pub maximum_intensity: u8,
 }
 
+/// One option of a fixture, as the hand changes it. The engine keeps the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FixtureOption {
+    ExcludeGrandMaster(bool),
+    ExcludeBlackout(bool),
+    DimmerCurve(DimmerCurve),
+    /// In percent.
+    MaximumIntensity(u8),
+    /// The ends of the pan and of the tilt, in degrees. The other end stays: the limit that the
+    /// fixture has, or the end of its travel.
+    MinimumPan(u16),
+    MaximumPan(u16),
+    MinimumTilt(u16),
+    MaximumTilt(u16),
+    /// The home value of a channel.
+    Home {
+        channel: u16,
+        value: u8,
+    },
+}
+
+impl FixtureOptions {
+    /// The options with `option`. `pan` and `tilt` are the travel of the fixture in degrees. `None`
+    /// when a home value has no room.
+    pub fn with(mut self, option: FixtureOption, (pan, tilt): (u16, u16)) -> Option<Self> {
+        let from = |limits: Option<Limits>, max| limits.unwrap_or(Limits { min: 0, max });
+        match option {
+            FixtureOption::ExcludeGrandMaster(on) => self.exclude_grand_master = on,
+            FixtureOption::ExcludeBlackout(on) => self.exclude_blackout = on,
+            FixtureOption::DimmerCurve(curve) => self.dimmer_curve = curve,
+            FixtureOption::MaximumIntensity(percent) => self.maximum_intensity = percent,
+            FixtureOption::MinimumPan(min) => {
+                self.pan = Some(Limits {
+                    min,
+                    ..from(self.pan, pan)
+                });
+            }
+            FixtureOption::MaximumPan(max) => {
+                self.pan = Some(Limits {
+                    max,
+                    ..from(self.pan, pan)
+                });
+            }
+            FixtureOption::MinimumTilt(min) => {
+                self.tilt = Some(Limits {
+                    min,
+                    ..from(self.tilt, tilt)
+                });
+            }
+            FixtureOption::MaximumTilt(max) => {
+                self.tilt = Some(Limits {
+                    max,
+                    ..from(self.tilt, tilt)
+                });
+            }
+            FixtureOption::Home { channel, value } => {
+                self.home = self.home.with(Home { channel, value })?;
+            }
+        }
+        Some(self)
+    }
+}
+
 impl Default for FixtureOptions {
     fn default() -> Self {
         Self {
@@ -484,6 +549,16 @@ impl Homes {
 
     pub fn as_slice(&self) -> &[Home] {
         self.homes.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    /// The home values with `home` in place of the one of its channel. `None` when it has no room.
+    fn with(mut self, home: Home) -> Option<Self> {
+        let len = usize::from(self.len);
+        let of_channel = |held: &Home| held.channel == home.channel;
+        let at = self.as_slice().iter().rposition(of_channel).unwrap_or(len);
+        *self.homes.get_mut(at)? = home;
+        self.len = u16::try_from(len.max(at + 1)).ok()?;
+        Some(self)
     }
 
     /// The home value of `channel` (counted from 1 in the mode), if it has one.

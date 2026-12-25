@@ -1,4 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
+import { LIMITS } from "./engine-api.ts";
 import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
@@ -34,6 +35,7 @@ export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   return song && correctedSong(picture?.song_phases, song);
 };
 /** Record live, the take that the open song plays and the actions that are in no take yet. */
+type LostAtQuit = NonNullable<Extract<Reply, { Picture: unknown }>["Picture"]["lost_at_quit"]>;
 type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"];
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 /** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
@@ -100,6 +102,8 @@ export interface Picture {
   project: Pick<Project, "outputs">;
   /** Undefined while the first `Picture` has a bad `show`: the desk does not know the save state. */
   show: ShowFile | undefined;
+  /** What is lost when the engine stops now. Null when nothing is lost. */
+  lost_at_quit?: LostAtQuit | null;
   /** A change of show invalidates selections even if both shows use the same fixture numbers. */
   show_id?: number;
   /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
@@ -726,12 +730,9 @@ const isPatch = (patch: unknown): boolean => Array.isArray(patch) && patch.every
 const isMember = (member: unknown): boolean =>
   singleTag(member) && ("Fixture" in member ? isObject(member.Fixture) && number16(member.Fixture.fixture) : isObject(member.Light) && number16(member.Light.light));
 
-/** The most cells of a grid (`Grid::MOST`): the Programmer draws each cell. */
-const MOST_CELLS = 512;
-
 /** The grid of a group: a cell for each of its `members`, and no more cells than a grid has at most. */
 const isGrid = (grid: unknown, members: number): boolean =>
-  isObject(grid) && number16(grid.columns) && number16(grid.rows) && grid.columns * grid.rows <= MOST_CELLS &&
+  isObject(grid) && number16(grid.columns) && number16(grid.rows) && grid.columns * grid.rows <= LIMITS.grid_cells &&
   Array.isArray(grid.cells) && grid.cells.length === members && grid.cells.every((cell) => Array.isArray(cell) && cell.length === 2 && number16(cell[0]) && number16(cell[1]));
 
 const isGroups = (groups: unknown): boolean =>
@@ -823,12 +824,10 @@ const READERS: Record<Part, Place[]> = {
   load: [],
 };
 
-/** Whether the place reads a part that the desk could not read in its last reply. */
-export const unreadIn = (picture: Picture | undefined, place: Place): boolean => picture?.unread.some((part) => READERS[part].includes(place)) ?? false;
-
-/** The fault that a place shows while `unreadIn` is true. */
-export const unreadText = (place: Place): string =>
-  place === "Bar" ? "The desk cannot read the layouts from the engine. The bar shows only the layouts that the desk can read." : `The desk cannot read ${place} from the engine. ${place} shows only the values that the desk can read.`;
+/** The fault that a place shows while it reads a part that the desk could not read in its last reply. */
+export const unreadOf = (picture: Picture | undefined, place: Place): string | undefined =>
+  !picture?.unread.some((part) => READERS[part].includes(place)) ? undefined
+  : place === "Bar" ? "The desk cannot read the layouts from the engine. The bar shows only the layouts that the desk can read." : `The desk cannot read ${place} from the engine. ${place} shows only the values that the desk can read.`;
 
 /** A reply is an object that holds the library. Each other part has a check of its own. */
 const isParts = (value: unknown): value is Record<string, unknown> => isObject(value) && value.library !== undefined;
@@ -940,7 +939,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -948,6 +947,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
+  const lost = body.lost_at_quit === null || (isText(body.lost_at_quit) && body.lost_at_quit in LOST_AT_QUIT) ? (body.lost_at_quit as LostAtQuit | null) : picture.lost_at_quit;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
@@ -955,6 +955,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   return {
     parts: {
       ...whole,
+      ...((lost !== undefined || "lost_at_quit" in body) && { lost_at_quit: lost }),
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
       ...((name || "show_name" in body) && { show_name: name }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
@@ -979,18 +980,18 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   return [...by.values()].sort((a, b) => a.light - b.light);
 }
 
-function unopenedReason(why: Unopened): string {
-  if (why === "CannotRead") return "The engine could not read the show file.";
+function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
+  if (why === "CannotRead") return `The ${by} could not read the show file.`;
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
-  if ("LookTaken" in why) return `More than one look uses number ${why.LookTaken.look}.`;
-  if ("Refused" in why) return "The engine could not apply the settings in this show.";
+  if ("LookTaken" in why) return `More than one cue stack uses number ${why.LookTaken.look}.`;
+  if ("Refused" in why) return `The ${by} could not apply the settings in this show.`;
   return `The show file exceeds the size limit of ${why.TooBig.most.toLocaleString("en-US")} bytes.`;
 }
 
 /** A healthy file needs no trouble notice. Kept includes an automatic write still in progress. */
 export function showTrouble(show: ShowFile): string | undefined {
-  if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why)} Changes are unsaved.`;
+  if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why, "engine")} Changes are unsaved.`;
   switch (show) {
     case "Kept": return undefined;
     case "None": return "No show file chosen. Changes are unsaved.";
@@ -998,11 +999,11 @@ export function showTrouble(show: ShowFile): string | undefined {
   }
 }
 
-/** What a quit loses, as the question of Quit Bossylights says it. The desk saves the show, but the pass of Record live that runs is in no take. */
-export function lostAtQuit(show: ShowFile, live: RecordLive): string | undefined {
-  if (showTrouble(show) !== undefined) return "Unsaved changes are lost";
-  return live.on && live.tail.length > 0 ? "Record live is on: its last actions are lost" : undefined;
-}
+/** What a quit loses, as the question of Quit Bossylights says it. */
+export const LOST_AT_QUIT: Record<LostAtQuit, string> = {
+  Changes: "Unsaved changes are lost",
+  RecordLive: "Record live is on: its last actions are lost",
+};
 
 const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 
@@ -1034,15 +1035,7 @@ export function saveError(reply: Reply | undefined): string | undefined {
   if (reply === "Accepted") return undefined;
   if (!reply) return "The engine disconnected before confirming the save.";
   if (reply === "Stopping") return "The engine is stopping.";
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused?.reason === "Stale") return "The show changed. Try again.";
-  if (typeof reply === "object" && "OpenFailed" in reply) {
-    const { why } = reply.OpenFailed;
-    if (why === "CannotRead") return "The desk could not read the show file.";
-    if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or head number.`;
-    if ("LookTaken" in why) return `More than one cue stack uses number ${why.LookTaken.look}.`;
-    if ("Refused" in why) return "The desk could not apply the settings in this show.";
-    return unopenedReason(why);
-  }
+  if (typeof reply === "object" && "OpenFailed" in reply) return unopenedReason(reply.OpenFailed.why, "desk");
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
   return "Save failed. Try again.";
 }
@@ -1052,6 +1045,9 @@ export const CHANNELS = 512;
 
 /** A channel counted from 0 over all universes. */
 export const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
+
+/** The fixture that uses the channel `at`, counted from 0 over all universes. A free channel has none. */
+export const fixtureAt = (patch: readonly Patched[], at: number): Patched | undefined => patch.find((fixture) => flat(fixture) <= at && at < flat(fixture) + fixture.channels);
 
 /** Whether the programmer holds a value: of a light, or a channel. */
 export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0);
@@ -1134,12 +1130,6 @@ export function outputFaults(picture: Picture): string {
       return fault ? [`${outputName(picture.project.outputs[at])}, ${stateWord(output.status)}`] : [];
     })
     .join(" · ");
-}
-
-/** The first output number with no output set, counted from 1. Undefined when each number has one. */
-export function freeOutput(picture: Picture): number | undefined {
-  const at = picture.project.outputs.findIndex((output) => !output);
-  return at < 0 ? undefined : at + 1;
 }
 
 /** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */

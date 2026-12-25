@@ -250,7 +250,7 @@ impl Playhead {
     /// Whether the show of the song gives light. PERFORM starts the show before a deck plays the
     /// song: it gives light from the first run of the Playhead, and then also while the
     /// Playhead holds. [`Transport::Show`] gives the light at once.
-    pub const fn shows(self) -> bool {
+    pub(crate) const fn shows(self) -> bool {
         self.shows
     }
 

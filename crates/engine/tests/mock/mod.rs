@@ -114,6 +114,11 @@ pub fn single_output(universes: Universes) -> (SingleOutput, Sender) {
 }
 
 impl SingleOutput {
+    /// The time goes on to `at`, with no frame. A press then comes at `at`.
+    pub fn time_to(&self, at: Duration) {
+        self.wakes.set_time(at);
+    }
+
     /// The first frame is due on attachment. Each later wake serves this output.
     #[track_caller]
     pub fn step(&mut self, sender: &Sender) -> Frame<'_> {

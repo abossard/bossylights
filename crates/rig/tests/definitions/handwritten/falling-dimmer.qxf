@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Test</Manufacturer>
+ <Model>Falling dimmer</Model>
+ <Type>Dimmer</Type>
+ <Channel Name="Dimmer" Default="255">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="255" Preset="BigToSmall">Dimmer 100% to 0%</Capability>
+ </Channel>
+ <Mode Name="Default">
+  <Channel Number="0">Dimmer</Channel>
+ </Mode>
+</FixtureDefinition>

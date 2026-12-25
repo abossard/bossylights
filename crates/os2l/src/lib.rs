@@ -98,10 +98,17 @@ impl Fields {
 
     /// Forgets the fields of the message before.
     fn clear(&mut self) {
-        self.evt = Evt::Other;
-        self.beat = BARE;
-        self.trigger = None;
-        self.value.keep(Value::Other);
+        // each field by its name, so a new one does not compile until it is here
+        let Self {
+            evt,
+            beat,
+            trigger,
+            value,
+        } = self;
+        *evt = Evt::Other;
+        *beat = BARE;
+        *trigger = None;
+        value.keep(Value::Other);
     }
 
     /// Keeps one member of the top level. When a key occurs 2 times, the last value holds.

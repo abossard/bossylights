@@ -1,11 +1,10 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
-import type { Mapping, MappingAction, Reply } from "./engine-api";
+import type { Command, Mapping, MappingAction, Reply } from "./engine-api";
 import { colourNamed, COLOURS } from "./Execute";
 import { actionName, controlOf, hasPress, isLevel, learnedOf, mappingName } from "./mapping";
-import { commandError } from "./PlaybackControls";
-import { Button, List, named, Note, type Off, offWith, Picker, type PickOption, Stack, View } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { AT, commandError } from "./refusals";
+import { Button, List, named, Note, Picker, type PickOption, Stack, View } from "./kit/index";
 
 /** The first value of the settings Press, Ready LED and Running LED: the MIDI profile decides. */
 const FROM_PROFILE = "From the profile";
@@ -16,8 +15,7 @@ const MAPPING_COLOURS = named([FROM_FUNCTION, ...Object.keys(COLOURS)]);
 const READY_LEDS = named([FROM_PROFILE, "Off", "Dim", "Bright"] satisfies (typeof FROM_PROFILE | Mapping["ready"])[]);
 const RUNNING_LEDS = named([FROM_PROFILE, "Bright", "Blink"] satisfies (typeof FROM_PROFILE | Mapping["running"])[]);
 
-/** What the desk says while Lock is on and the operator tries to change a mapping. */
-const MAPPINGS_LOCKED = "The mappings are locked.";
+const { Locked: MAPPINGS_LOCKED } = AT.mapping;
 
 /** The value of a setting with the name `name`: `null` for the first one, From the profile. */
 const settingOf = <T extends string>(name: string): T | null => (name === FROM_PROFILE ? null : (name as T));
@@ -40,9 +38,7 @@ export function createLearn(props: { engine: Engine; on: Accessor<boolean>; set:
   const waiting = () => props.engine.picture()?.controller.learn ?? undefined;
   const hear = async (answer: Promise<Reply | undefined>) => {
     setReason("");
-    const reply = await answer;
-    const locked = typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked";
-    setReason(locked ? MAPPINGS_LOCKED : (commandError(reply) ?? ""));
+    setReason(commandError(await answer, "mapping") ?? "");
   };
   const take = (event: Event) => {
     const text = props.on() && event.target instanceof Element ? event.target.closest("[data-learn]")?.getAttribute("data-learn") : undefined;
@@ -80,7 +76,7 @@ export function createLearn(props: { engine: Engine; on: Accessor<boolean>; set:
       } else if (props.engine.picture()?.locked ?? false) setRefusal(MAPPINGS_LOCKED);
       else props.set(true);
     },
-    change: (mapping: Mapping, part: Partial<Mapping>) => void hear(props.engine.command({ MapControl: { ...mapping, ...part } })),
+    change: ({ profile, control, shift }: Mapping, change: Extract<Command, { SetMapping: unknown }>["SetMapping"]["change"]) => void hear(props.engine.command({ SetMapping: { profile, control, shift, change } })),
     remove: ({ profile, control, shift }: Mapping) => void hear(props.engine.command({ UnmapControl: { profile, control, shift } })),
   };
 }
@@ -96,8 +92,8 @@ function waitText(action: MappingAction | undefined, engine: Engine): string {
 }
 
 /** A setting of a mapping: with no value of its own, the MIDI profile decides. */
-function Setting(props: { label: string; options: PickOption[]; picked: string | null; off: Off | undefined; onPick: (name: string) => void }) {
-  return <Picker kind="segments" label={props.label} options={props.options} picked={props.picked ?? FROM_PROFILE} {...offWith(props.off)} onPick={props.onPick} />;
+function Setting(props: { label: string; options: PickOption[]; picked: string | null; onPick: (name: string) => void }) {
+  return <Picker kind="segments" label={props.label} options={props.options} picked={props.picked ?? FROM_PROFILE} onPick={props.onPick} />;
 }
 
 /**
@@ -105,7 +101,6 @@ function Setting(props: { label: string; options: PickOption[]; picked: string |
  * Only a mapping of a cue stack or Blackout has Press. A fader has no LED: its Colour is the colour of the value on the pads before the pickup. Tap is never on, so it has no Running LED.
  */
 export function LearnOptions(props: { engine: Engine; learn: Learn }) {
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   // By control, so that a button keeps its focus when a mapping changes.
   const controls = createMemo(() => props.learn.mappings().map(controlOf), [], { equals: (was, now) => was.length === now.length && was.every((each, at) => each === now[at]) });
   const mappingOf = (control: string) => props.learn.mappings().find((each) => controlOf(each) === control);
@@ -120,16 +115,16 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
         {(mapping) => (
           <Stack title={nameOf(mapping())}>
             <Show when={hasPress(mapping().action)}>
-              <Setting label="Press" options={PRESSES} picked={mapping().press} off={off()} onPick={(name) => props.learn.change(mapping(), { press: settingOf(name) })} />
+              <Setting label="Press" options={PRESSES} picked={mapping().press} onPick={(name) => props.learn.change(mapping(), { Press: settingOf(name) })} />
             </Show>
-            <Picker kind="list" label="Colour" options={MAPPING_COLOURS} picked={colourNamed(mapping().colour) ?? FROM_FUNCTION} {...offWith(off())} onPick={(name) => props.learn.change(mapping(), { colour: COLOURS[name] ?? null })} />
+            <Picker kind="list" label="Colour" options={MAPPING_COLOURS} picked={colourNamed(mapping().colour) ?? FROM_FUNCTION} onPick={(name) => props.learn.change(mapping(), { Colour: COLOURS[name] ?? null })} />
             <Show when={!isLevel(mapping().action)}>
-              <Setting label="Ready LED" options={READY_LEDS} picked={mapping().ready} off={off()} onPick={(name) => props.learn.change(mapping(), { ready: settingOf(name) })} />
+              <Setting label="Ready LED" options={READY_LEDS} picked={mapping().ready} onPick={(name) => props.learn.change(mapping(), { Ready: settingOf(name) })} />
               <Show when={mapping().action !== "TapTempo"}>
-                <Setting label="Running LED" options={RUNNING_LEDS} picked={mapping().running} off={off()} onPick={(name) => props.learn.change(mapping(), { running: settingOf(name) })} />
+                <Setting label="Running LED" options={RUNNING_LEDS} picked={mapping().running} onPick={(name) => props.learn.change(mapping(), { Running: settingOf(name) })} />
               </Show>
             </Show>
-            <Button label="Remove" colour="danger" {...offWith(off())} onPress={() => props.learn.remove(mapping())} />
+            <Button label="Remove" colour="danger" onPress={() => props.learn.remove(mapping())} />
           </Stack>
         )}
       </Show>
@@ -138,7 +133,7 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
           <For each={controls()}>
             {(control) => (
               <li>
-                <Button kind="toggle" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
+                <Button local kind="toggle" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
               </li>
             )}
           </For>

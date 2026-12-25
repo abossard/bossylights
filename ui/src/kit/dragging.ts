@@ -80,7 +80,9 @@ export function dragHandlers(ends: () => DragEnds) {
       send("cancel");
     },
     onKeyDown: (e: KeyboardEvent) => {
-      if (e.key === "Escape") send("cancel");
+      if (e.key !== "Escape" || state === "idle") return;
+      e.stopPropagation(); // this Escape ends only the drag
+      send("cancel");
     },
   };
 }

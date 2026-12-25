@@ -58,7 +58,7 @@ for (const [what, sources, rule] of cases) {
   test(what, () => {
     const counts = countsOf(uiFaults({ ...NO_VIEWS, ...sources }));
     assert.deepEqual(counts, rule ? { ...NONE, [rule]: 1 } : NONE);
-    assert.deepEqual(compare(counts, NONE), { rose: rule ? [`${rule} rose from 0 to 1`] : [], fell: [] });
+    assert.deepEqual(compare(counts, NONE), { rose: rule ? [{ rule, from: 0, to: 1 }] : [], fell: [] });
   });
 }
 
@@ -69,9 +69,9 @@ test("a fault says its rule, its file and its line", () => {
 // [what, counts, baseline, rose, fell]
 const compared = [
   ["the counts of the baseline", { "small-text": 2 }, { "small-text": 2 }, [], []],
-  ["a number that rises", { "small-text": 3 }, { "small-text": 2 }, ["small-text rose from 2 to 3"], []],
-  ["a number that falls", { "small-text": 1 }, { "small-text": 2 }, [], ["small-text fell from 2 to 1"]],
-  ["one number rises and one falls", { "small-text": 3, "tsx-class": 0 }, { "small-text": 2, "tsx-class": 1 }, ["small-text rose from 2 to 3"], ["tsx-class fell from 1 to 0"]],
+  ["a number that rises", { "small-text": 3 }, { "small-text": 2 }, [{ rule: "small-text", from: 2, to: 3 }], []],
+  ["a number that falls", { "small-text": 1 }, { "small-text": 2 }, [], [{ rule: "small-text", from: 2, to: 1 }]],
+  ["one number rises and one falls", { "small-text": 3, "tsx-class": 0 }, { "small-text": 2, "tsx-class": 1 }, [{ rule: "small-text", from: 2, to: 3 }], [{ rule: "tsx-class", from: 1, to: 0 }]],
 ];
 for (const [what, counts, baseline, rose, fell] of compared) {
   test(what, () => assert.deepEqual(compare({ ...NONE, ...counts }, { ...NONE, ...baseline }), { rose, fell }));

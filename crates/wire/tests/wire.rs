@@ -9,17 +9,54 @@ use engine_core::{
     Run, RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout, Swatches, Target,
     Unopened, Use, Value, View, WaveTarget, Wheel, When,
 };
+use engine_core::{BeatOffset, FxSpeed, Percent, Period, Real, ReportPeriod};
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
     PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
 };
-use engine_core::{Percent, Period, Real};
 use fixture_library::{Problem, Refused};
+use serde_json::json;
 use ts_rs::{Config, TS};
 use wire::*;
 
 /// The UI's types for the engine API, generated from these types and the core's.
 const TYPESCRIPT: &str = "../../ui/src/engine-api.ts";
+
+/// The limits of the engine, and the layouts of the desk in the order of their buttons: the window
+/// reads them, so that each of them has one place. A pair is the least and the most.
+fn limits() -> String {
+    let limits = [
+        ("beat_offset", json!([BeatOffset::LEAST, BeatOffset::MOST])),
+        ("fx_of_a_cue", json!(Cue::FX)),
+        ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
+        ("grid_cells", json!(Grid::MOST)),
+        (
+            "layout_columns",
+            json!([
+                StoredLayout::COLUMNS_BETWEEN.start(),
+                StoredLayout::COLUMNS_BETWEEN.end()
+            ]),
+        ),
+        (
+            "layout_rows",
+            json!([
+                StoredLayout::ROWS_BETWEEN.start(),
+                StoredLayout::ROWS_BETWEEN.end()
+            ]),
+        ),
+        (
+            "report_period",
+            json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
+        ),
+        ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
+    ];
+    let lines = limits.map(|(name, limit)| format!("  {name}: {limit},\n"));
+    format!(
+        "\nexport const LIMITS = {{\n{}}} as const;\n\nexport const LAYOUTS = {} as const;\n",
+        lines.concat(),
+        json!(StoredLayout::BUILT_IN),
+    )
+}
 
 #[test]
 fn typescript_types_match_the_rust_types() {
@@ -163,7 +200,8 @@ fn typescript_types_match_the_rust_types() {
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),
-    ) + &format!("\nexport const API_VERSION = {API_VERSION};\n");
+    ) + &format!("\nexport const API_VERSION = {API_VERSION};\n")
+        + &limits();
     if std::env::var_os("UPDATE_TS").is_some() {
         std::fs::write(TYPESCRIPT, &generated).expect("write the TypeScript types");
     }

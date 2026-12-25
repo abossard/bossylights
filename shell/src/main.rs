@@ -262,16 +262,13 @@ fn may_stop(address: SocketAddr) -> bool {
 #[cfg(target_os = "macos")]
 fn lost_at_quit(address: SocketAddr) -> &'static str {
     let answer = ask(address, "\"Query\"").unwrap_or_default();
-    let (show, live) = (
-        &answer["Picture"]["show"],
-        &answer["Picture"]["record_live"],
-    );
-    if show != "Kept" {
-        " Unsaved changes are lost."
-    } else if live["on"] == true && live["tail"].as_array().is_some_and(|tail| !tail.is_empty()) {
+    let picture = &answer["Picture"];
+    if picture["lost_at_quit"] == "RecordLive" {
         " Record live is on: its last actions are lost."
-    } else {
+    } else if picture.is_object() && picture["lost_at_quit"].is_null() {
         ""
+    } else {
+        " Unsaved changes are lost."
     }
 }
 

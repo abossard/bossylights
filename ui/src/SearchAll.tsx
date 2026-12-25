@@ -1,8 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { Field, Item, Note, offWith, type StatusProps } from "./kit/index";
+import { Field, Item, Note, type StatusProps } from "./kit/index";
 import { neighbour } from "./kit/common";
-import { ENGINE_GONE } from "./kit/situations";
 import { correctedSong, type Song } from "./picture";
 import { PhaseStrip } from "./Phases";
 import { openError } from "./SongList";
@@ -76,7 +75,6 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
   const [picked, setPicked] = createSignal<number>();
   const [reason, setReason] = createSignal("");
   let box!: HTMLDivElement;
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   // Memos, because each engine frame gives a new picture: with no other change, the rows and the place of the list stay.
   const songs = createMemo(() => props.engine.picture()?.songs ?? []);
   const corrected = createMemo(() => props.engine.picture()?.song_phases);
@@ -104,7 +102,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
     } else if (event.key === "Enter") {
       event.preventDefault();
       const place = selected();
-      if (!event.repeat && place !== undefined && off() === undefined) void open(place);
+      if (!event.repeat && place !== undefined && props.engine.ready()) void open(place);
     } else if (event.key === "Escape") {
       event.preventDefault(); // Chromium clears a search field.
       props.leave();
@@ -122,7 +120,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
 
   return (
     <div class="search-all" role="dialog" aria-label="Search all" ref={(element) => { box = element; props.ref(element); }} onKeyDown={key} onMouseDown={press}>
-      <Field kind="search" label="Search all" value="" onText={(value) => { setText(value); setPicked(undefined); }} />
+      <Field local kind="search" label="Search all" value="" onText={(value) => { setText(value); setPicked(undefined); }} />
       <Show when={words().length === 0}>
         <p class="k-sub">Type a part of a song title.</p>
       </Show>
@@ -134,7 +132,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
           <For each={found()}>
             {(place) => (
               <li>
-                <Item kind="row" title={songs()[place]?.title ?? ""} standing={place === selected() ? "picked" : "plain"} marks={songs()[place] && marksOf(songs()[place])} {...offWith(off())} onPress={() => void open(place)} />
+                <Item kind="row" title={songs()[place]?.title ?? ""} standing={place === selected() ? "picked" : "plain"} marks={songs()[place] && marksOf(songs()[place])} onPress={() => void open(place)} />
                 <Show when={songs()[place]}>{(song) => <PhaseStrip data={correctedSong(corrected(), song()).data} />}</Show>
               </li>
             )}

@@ -28,6 +28,9 @@ export const GARAGE = "e2e/garage.bossylights";
 /** The clock of the engines of a test: virtual time, or the real-time clock. */
 export type ClockMode = "virtual" | "real";
 
+/** The time that the UI waits before it connects again, in milliseconds (`RETRY_MS` in `ui/src/engine.ts`). */
+export const RETRY_MS = 1000;
+
 /** The engine time of a test. */
 export type Clock = {
   /**

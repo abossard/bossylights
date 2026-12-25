@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Test</Manufacturer>
+ <Model>Shaking gobos</Model>
+ <Type>Moving Head</Type>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Gobo wheel">
+  <Group Byte="0">Gobo</Group>
+  <Capability Min="0" Max="127" Preset="GoboShakeMacro" Res1="Others/gobo00013.svg">Gobo 1 Shake Slow-Fast</Capability>
+  <Capability Min="128" Max="255" Preset="GoboShakeMacro" Res1="Others/gobo00115.svg">Gobo 2 Shake Slow-Fast</Capability>
+ </Channel>
+ <Mode Name="Default">
+  <Channel Number="0">Dimmer</Channel>
+  <Channel Number="1">Gobo wheel</Channel>
+ </Mode>
+</FixtureDefinition>

@@ -156,12 +156,12 @@ pub enum TakeEdit {
     reason = "no heap in a client's command: the numbers travel in place"
 )]
 pub enum SongCueEdit {
-    /// Each cue stack of `looks` gets a cue at `at`, up to the end of the phase there. In no phase
-    /// it lasts 4 bars.
+    /// Each cue stack of `looks` gets a cue at the bar that starts nearest to the Playhead, up to
+    /// the end of the phase there. In no phase it lasts 4 bars, and in a song with no bars it starts
+    /// at the Playhead.
     Add {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         looks: StackRuns,
-        at: u32,
     },
     /// The cue plays from `start` to `end`, and belongs to the phase at `start`. `NotACommand` when
     /// it would have no length.

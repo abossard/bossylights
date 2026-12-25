@@ -1,8 +1,9 @@
 import { For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
+import { LIMITS } from "./engine-api";
 import { Field, Meter, Note, Row, Stack } from "./kit/index";
 import type { Deck } from "./picture";
-import { commandError } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { songLength } from "./song-time";
 
 /** What `text` gives for a value of VirtualDJ. A value that did not come has no text. */
@@ -48,7 +49,7 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
       <small>Decks</small>
       {/* Before the lines of the decks: a deck that comes moves no control. */}
       <Row>
-        <Field kind="number" label="Report period" least={1} most={1000} value={String(virtualdj()?.report_period ?? 10)} saves="enter or leave" onText={(text) => void setReportPeriod(text)} />
+        <Field kind="number" label="Report period" least={LIMITS.report_period[0]} most={LIMITS.report_period[1]} value={String(virtualdj()?.report_period ?? 10)} saves="enter or leave" onText={(text) => void setReportPeriod(text)} />
         <Show when={crossfader()}>
           {(percent) => (
             <Row>

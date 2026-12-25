@@ -1,8 +1,24 @@
 // The steps of the operator with the cue stacks of the desk, for the workflow of the show file (`workflows/show-file.spec.ts`) and for the real app (`shell.spec.ts`).
 import { expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import type { Command } from "../ui/src/engine-api.ts";
+import { send } from "./api";
 import { barOf, type Layout, programmerOf, showFader, useLayout } from "./layout";
 import { afterFile } from "./settled";
+
+/** One setting of an FX of a cue, as the hand changes it (INTENT-ONLY). */
+type FxChange = Extract<Command, { SetFx: unknown }>["SetFx"]["change"];
+
+/** Gives the FX `at` of a cue these settings, one after the other, with commands. */
+export async function changeFx(engine: string, fx: { look: number; cue: number; at: number }, ...changes: FxChange[]) {
+  for (const change of changes) expect(await send(engine, { SetFx: { ...fx, change } }), JSON.stringify(change)).toBe("Accepted");
+}
+
+/** Adds an FX of `group` to a cue with a command, and gives it these settings: `at` is its number, the next one of the cue. */
+export async function addFxOf(engine: string, group: string, fx: { look: number; cue: number; at: number }, ...changes: FxChange[]) {
+  expect(await send(engine, { AddFx: { look: fx.look, cue: fx.cue, group } }), `FX ${fx.at} of Cue ${fx.cue}`).toBe("Accepted");
+  await changeFx(engine, fx, ...changes);
+}
 
 const region = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
 

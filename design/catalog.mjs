@@ -7,13 +7,15 @@ import { readFileSync } from "node:fs";
 const VIEWS = ["ui/src/*.ts", "ui/src/*.tsx"];
 const SERVER = ["crates/engine-server/src/**"];
 
-/** The types of what a window sends. `Act` comes with INTENT-ONLY. */
-const REQUESTS = ["Command", "Request", "Act"];
+/** The types of what a window sends. The acts of the programmer are inside `Program` of `Request`. */
+const REQUESTS = ["Command", "Request"];
 
 /** The names of the requests, from the types that the wire crate writes: the keys that are not inside another object. `Fixture` is also a target: a list of targets is a second place too. */
 function requests() {
   const text = readFileSync(new URL("../ui/src/engine-api.ts", import.meta.url), "utf8").replace(/\/\*.*?\*\//gs, "");
-  return [...text.matchAll(new RegExp(`export type (?:${REQUESTS.join("|")}) = (.*?);\n`, "gs"))].flatMap(([, type]) => {
+  const types = [...text.matchAll(new RegExp(`export type (?:${REQUESTS.join("|")}) = (.*?);\n`, "gs"))].map(([, type]) => type);
+  const [, acts] = /"Program": \{ act: (.*?), show_id/s.exec(text);
+  return [...types, acts].flatMap((type) => {
     let depth = 0;
     const outer = [...type].map((char) => { if (char === "{") depth += 1; const at = depth; if (char === "}") depth -= 1; return at <= 1 ? char : ""; }).join("");
     return [...outer.matchAll(/"(\w+)"/g)].map(([, name]) => name);
@@ -46,8 +48,8 @@ export default {
       question: "Which command does a press give in this state?",
       owner: "crates/engine/src/front.rs#press_button",
       instead: "Send what the hand did. The engine selects. A switch is the exception: it sends on or off, as the hand selected.",
-      // The hand selected the cue stack on or off in the cell, and the kind of the palette. No rule of the engine answers these.
-      allowed: ["ui/src/Phases.tsx#RemovePhaseStack", "ui/src/selection.ts#ApplyPositionPalette"],
+      // The hand selected the cue stack on or off in the cell. No rule of the engine answers these.
+      allowed: ["ui/src/Phases.tsx#RemovePhaseStack"],
       shapes: [
         { language: "ts", files: VIEWS, any: [{ kind: "ternary_expression", all: [{ has: { field: "consequence", ...COMMAND } }, { has: { field: "alternative", ...COMMAND } }] }, { kind: "if_statement", all: [{ has: { field: "consequence", has: { ...PAIR, stopBy: "end" } } }, { has: { field: "alternative", has: { ...PAIR, stopBy: "end" } } }] }] },
         { language: "ts", files: VIEWS, any: [{ kind: "if_statement", all: [{ has: { field: "consequence", has: SENDS } }, { not: { has: { field: "alternative", kind: "else_clause" } } }], any: [{ precedes: OTHER }, { follows: OTHER }] }] },
@@ -56,17 +58,17 @@ export default {
     {
       id: "command-for-each",
       question: "On which plays, lights or fixtures does an act work?",
-      owner: { "the selection": "crates/engine-server/src/programmer.rs#each", "the play of a cue stack": "crates/engine/src/front.rs#runs", "the values of Update": "crates/engine-server/src/update.rs#sources" },
+      owner: { "the selection": "crates/engine-server/src/programmer.rs#act", "the play of a cue stack": "crates/engine/src/front.rs#runs", "the values of Update": "crates/engine-server/src/update.rs#stores" },
       instead: "Name the cue stack or the selection in one request. The engine finds the parts.",
       shapes: [{ language: "ts", files: VIEWS, any: [{ pattern: "$LIST.map($EACH)", has: { field: "arguments", has: { kind: "object", has: PAIR, stopBy: "end" }, stopBy: "end" } }, "{ Members: $LIST }"] }],
     },
     {
       id: "old-object",
       question: "What are the other settings after one setting changes?",
-      owner: { "an FX": "crates/looks/src/lib.rs#put_fx", "a mapping": "crates/looks/src/lib.rs#with_mapping", "a fixture": "crates/rig/src/patch.rs#SetOptions" },
+      owner: { "an FX": "crates/engine-core/src/api.rs#CueFx", "a mapping": "crates/engine-core/src/api.rs#Mapping", "a fixture": "crates/engine-core/src/patch.rs#FixtureOptions" },
       instead: "Send only the setting that the hand changed. Another window can have changed the others.",
-      // Store layout stores the arrangement of this window, and a rename sends only the 2 names.
-      allowed: ["ui/src/Arrange.tsx#copy", "ui/src/Arrange.tsx#renamed"],
+      // A rename sends only the 2 names.
+      allowed: ["ui/src/Arrange.tsx#renamed"],
       shapes: [
         { language: "ts", files: VIEWS, any: [{ kind: "spread_element", inside: SENDS }] },
         // the object is made first, and the request takes its name
@@ -101,8 +103,9 @@ export default {
       owner: "crates/engine/src/blackout.rs#Blackout",
       instead: "Send that the press goes down and comes up.",
       shapes: [
-        { language: "ts", files: ["ui/src/**"], any: [{ kind: "property_identifier", regex: "^SetBlackoutLatch$" }] },
-        { language: "rust", files: SERVER, any: ["Command::SetBlackoutLatch { $$$ }"] },
+        // the window calculates the press from the latch
+        { language: "ts", files: VIEWS, any: [{ pattern: "!$PICTURE.blackout_hold.latched", inside: SENDS }] },
+        { language: "rust", files: SERVER, any: [{ kind: "identifier", regex: "^LONG_PRESS$" }] },
       ],
     },
     {
@@ -133,9 +136,19 @@ export default {
     {
       id: "refusal-words",
       question: "Which words does the desk say for a refusal?",
-      owner: "ui/src/PlaybackControls.tsx#commandError",
+      owner: { "a reason": "ui/src/refusals.ts#WORDS", "a reason in one place": "ui/src/refusals.ts#AT" },
       instead: "Add the words to the table there.",
       shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: '^"[A-Z][A-Za-z]+" in [\\w.]*(reason|refusal)$' }, { kind: "binary_expression", regex: '(reason|refusal) === "[A-Z]\\w+"$' }] }],
+    },
+    {
+      id: "lost-at-quit",
+      question: "What does a quit lose?",
+      owner: "crates/engine-server/src/lib.rs#lost_at_quit",
+      instead: "Show `lost_at_quit` of the picture.",
+      shapes: [
+        { language: "ts", files: VIEWS, any: ["$LIVE.tail.length > 0"] },
+        { language: "rust", files: ["shell/src/**"], any: ['$LIVE["tail"]', '$PICTURE["show"]'] },
+      ],
     },
     {
       id: "test-hooks",
@@ -143,6 +156,13 @@ export default {
       owner: "shell/build.rs#test_hooks",
       instead: "Ask cfg(test_hooks).",
       shapes: [{ language: "rust", files: ["shell/src/**"], any: [{ kind: "identifier", regex: "^debug_assertions$" }] }],
+    },
+    {
+      id: "engine-gone",
+      question: "Is a control off because the engine is gone?",
+      owner: "ui/src/main.tsx#deskOf",
+      instead: "Give no reason: each control of the kit asks the desk (inDesk). A control that needs no engine is `local`.",
+      shapes: [{ language: "ts", files: VIEWS, any: ["$READY ? undefined : ENGINE_GONE", "$GONE ? ENGINE_GONE : $OTHER"] }],
     },
   ],
   // What facts.mjs reads for a study.

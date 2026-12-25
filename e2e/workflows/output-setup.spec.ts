@@ -5,11 +5,12 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import type { Reply, Request } from "../../ui/src/engine-api.ts";
 import { expectNoDroppedFrames } from "../checks";
+import { latePictures } from "../commands";
 import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
-import { expectUnderFinger, isAt, pressOn, pressUndo, programmerOf, showFader, undoOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterFrames } from "../settled";
+import { barOf, expectUnderFinger, isAt, pressOn, pressUndo, programmerOf, showFader, undoOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterFrames, afterRequests } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
@@ -586,4 +587,36 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await Promise.all(widgets.map((widget) => widget.unplug()));
     udp.close();
   }
+});
+
+// DESIGN-DEBT: 2 windows work faster than the picture. The first window does not show yet what the second one added, so only the engine can give the next free number: "+" and "Add output" of the 2 windows add 2 things.
+test("while the picture is late, + and Add output in 2 windows add 2 layouts and 2 outputs, and none replaces the other", { tag: ["@DESIGN-DEBT"] }, async ({ page, context, engine, network }) => {
+  const pictures = await latePictures(page, engine);
+  const other = await context.newPage();
+  const desks = [other, page];
+  const devices = [await network.plug("Strip"), await network.plug("Strip")];
+  for (const desk of desks) {
+    await desk.goto(`/?engine=ws://${engine}/api`);
+    await expect(desk.getByTestId("status")).toHaveText("connected");
+    await useLayout(desk, "Outputs");
+  }
+  const has = async () => {
+    const { layouts, project } = await query(engine);
+    return { layouts: new Set(layouts.map(({ name }) => name)).size, outputs: project.outputs.filter((output) => output !== null).length };
+  };
+  const before = await has();
+  pictures.hold();
+  for (const [at, desk] of desks.entries()) {
+    const add = desk.getByRole("button", { name: "Add output", exact: true });
+    const fields = add.locator("..");
+    await fields.getByLabel("IP address", { exact: true }).fill(devices[at].address);
+    await fields.getByLabel("First universe", { exact: true }).fill("6");
+    await add.click();
+    await afterRequests(async () => (await has()).outputs, `Add output of window ${at + 1}`).toBe(before.outputs + at + 1);
+  }
+  for (const [at, desk] of desks.entries()) {
+    await barOf(desk).getByRole("button", { name: "+", exact: true }).click();
+    await afterRequests(async () => (await has()).layouts, `+ of window ${at + 1}`).toBe(before.layouts + at + 1);
+  }
+  pictures.show();
 });

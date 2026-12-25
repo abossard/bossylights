@@ -317,7 +317,6 @@ impl ShowBase {
         let looks = looks.rebind(&patch)?;
         let mut commands = vec![
             (EngineCommand::ReleaseAll, Brings::Nothing),
-            (EngineCommand::ReleaseTempo, Brings::Nothing),
             (
                 EngineCommand::Transport(Transport::Perform(false)),
                 Brings::Nothing,

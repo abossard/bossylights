@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply, Request } from "../../ui/src/engine-api.ts";
 import { connect, framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
-import { commandsOf, nameOf, recordCommands, sentBy } from "../commands";
+import { commandsOf, latePictures, nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
@@ -183,7 +183,7 @@ const LONG_PRESS_MS = 350;
  * Holds `button` down for a long press: the engine clock and the browser clock move 1 frame period past the long press time. While it is down, the output sends `held`.
  * After the release, the output sends `released`. It gives the commands that the page sent while the operator held the button, and all commands of the press.
  */
-async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit): Promise<{ holding: Command[]; gesture: Command[] }> {
+async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit): Promise<{ holding: Sent[]; gesture: Sent[] }> {
   const page = button.page();
   await button.scrollIntoViewIfNeeded();
   const box = await button.boundingBox();
@@ -211,12 +211,12 @@ type Presses = { name: string; press: Press; lit: Lit; tapStays: boolean; holdSt
  * The press and the release are the same commands for a start and a stop, and for a tap and a long press: the engine applies the setting "Press".
  * It gives the press and the release.
  */
-async function expectPresses(execute: Locator, clock: Clock, engine: string, debug: Locator, row: Presses): Promise<Command[]> {
+async function expectPresses(execute: Locator, clock: Clock, engine: string, debug: Locator, row: Presses): Promise<Sent[]> {
   const page = execute.page();
   await recordCommands(page);
   const button = execute.getByRole("button", { name: named(row.name) });
   /** The commands that the page sent for each press, in order. */
-  const gestures: Command[][] = [];
+  const gestures: Sent[][] = [];
   const sentFor = async (press: () => Promise<void>) => {
     const from = (await commandsOf(page)).length;
     await press();
@@ -578,9 +578,8 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     // Tap each button, then hold it down for a long press. Hybrid: the tap starts and the next tap stops, the long press plays only while held.
     // Toggle: the tap and the long press start the cue stack, and it continues after the release. Flash: each press plays only while held.
     // BUTTON-GESTURE: the page sends the press and the release with the same commands for each setting "Press". The engine applies the setting.
-    const gestures: Command[][] = [];
+    const gestures: Sent[][] = [];
     for (const row of PRESSES) gestures.push(await expectPresses(execute, clockThird, THIRD, debugThird, row));
-    const nameOf = (command: Command) => (typeof command === "string" ? command : Object.keys(command)[0]);
     for (const gesture of gestures) expect(gesture.map(nameOf)).toEqual(gestures[0].map(nameOf));
 
     // Record the UV wash at 50%. Cue stack 6 puts its button in the next free cell, column 5, row 1. Press its button to stop it.
@@ -811,9 +810,11 @@ async function choose(options: Locator, name: string, picked: string) {
   await options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { name: picked, exact: true }).click();
 }
 
-/** Sets Press of a mapping, and waits until the desk has it: the settings show the picture of the engine, and the controller reads the same picture. */
+/** Sets Press of a mapping, and waits until the desk has it: the settings show the picture of the engine, and the controller reads the same picture. The window sends only this setting (INTENT-ONLY). */
 async function setPress(options: Locator, picked: string) {
-  await choose(options, "Press", picked);
+  const [profile, control] = [expect.any(String), expect.any(String)];
+  const change = { Press: picked === FROM_PROFILE ? null : picked };
+  expect(await sentBy(options.page(), () => choose(options, "Press", picked)), `Press ${picked} is one setting`).toEqual([{ SetMapping: { profile, control, shift: expect.any(Boolean), change } }]);
   await expect(options.getByRole("radiogroup", { name: "Press", exact: true }).getByRole("radio", { name: picked, exact: true })).toBeChecked();
 }
 
@@ -4887,4 +4888,41 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   await release.click();
   await expectPinkFill(release, false, "after Release with no selection");
   await expectChange({});
+});
+
+// DESIGN-DEBT: Learn waits with the name of a layout or the number of a cue stack. When it goes or gets another name, Learn waits for nothing, as with a page and a group, so the next press on the controller makes no mapping that the desk refuses.
+// INTENT-ONLY: another window removes a mapping while the picture is late. The desk refuses the new Press of the mapping and says that the show changed.
+test("Learn waits for a layout or a cue stack that goes or gets a new name: Learn then waits for nothing. A change of a mapping that is gone says that the show changed", { tag: ["@DESIGN-DEBT", "@INTENT-ONLY"] }, async ({ page, engine, midi }) => {
+  const pictures = await latePictures(page, engine);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(engine, { SetIntensity: { target: { Fixture: { fixture: 1 } }, intensity: 65535 } })).toEqual({ Grabbed: { grab: expect.anything() } });
+  expect(await send(engine, "Record")).toEqual({ Started: { play: expect.anything() } });
+  expect(await send(engine, { StoreLayout: { name: "Band", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 12, 8] }] } })).toBe("Accepted");
+  await midi.plug();
+  await toolsOf(page).getByRole("button", { name: "Learn", exact: true }).click();
+  const says = learnOf(page).getByRole("status");
+  const layoutButton = (name: string) => barOf(page).getByRole("button", { name, exact: true });
+  const stack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
+  const cases: Array<{ on: Locator; waits: string; change: Command }> = [
+    { on: layoutButton("Band"), waits: "Band", change: { RenameLayout: { from: "Band", to: "Drums" } } },
+    { on: layoutButton("Drums"), waits: "Drums", change: { RemoveLayout: { name: "Drums" } } },
+    { on: stack, waits: "Cue stack 1", change: { RemoveLook: { look: 1 } } },
+  ];
+  for (const { on, waits, change } of cases) {
+    await on.click();
+    await expect(says).toHaveText(`Press a button or a pad on the MIDI controller for ${waits}.`);
+    expect(await send(engine, change)).toBe("Accepted");
+    await expect.soft(says, `after ${nameOf(change)}`).toHaveText("Press a control on the screen.");
+  }
+
+  const below1 = { profile: "APC mini mk2", control: "Below 1", shift: false };
+  expect(await send(engine, { MapControl: { ...below1, action: "Blackout", press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
+  const region = await settingsOf(page, "Blackout on Below 1");
+  pictures.hold();
+  expect(await send(engine, { UnmapControl: below1 })).toBe("Accepted");
+  await choose(region, "Press", "Flash");
+  await expect(region.getByRole("alert"), "the mapping is gone").toHaveText("The show changed. Try again.");
+  pictures.show();
+  await expect(mappingOf(page, "Blackout on Below 1")).toHaveCount(0);
 });

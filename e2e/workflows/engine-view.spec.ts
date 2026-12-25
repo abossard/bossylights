@@ -6,7 +6,7 @@ import { connect, lateBy, query, request, send } from "../api";
 import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks } from "../click-track";
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
-import { execute, faderTo, inOptions, playAgain, record, stack, toggle } from "../cue-stacks";
+import { addFxOf, execute, faderTo, inOptions, playAgain, record, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { type Clock, expect, test as base } from "../engine";
 import type { Frame } from "../frames";
@@ -1199,9 +1199,9 @@ withLogs.describe(() => {
     const { fixture } = (await query(engine)).patch.find(({ name }) => name === "UV wash")!;
     expect(await send(engine, { SetGroup: { name: SONG.title, members: [{ Fixture: { fixture } }] } })).toBe("Accepted");
     const white = { red: 100, green: 100, blue: 100 };
-    const script = { file: "huesinglecolor.js", colours: [white], settings: {}, turn: "None" as const, mirror: { horizontal: false, vertical: false, blend: "Flip" as const }, on_beat: null, white: "Rgbw" as const };
-    for (const [at, kind] of [[1, { Colour: white }], [2, { Script: script }]] as const) {
-      expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx: { group: SONG.title, kind, speed: 100, size: 100 } } })).toBe("Accepted");
+    const each = [[{ Colour: white }], [{ Script: "huesinglecolor.js" }, { ScriptColour: { at: 1, colour: white } }]];
+    for (const [n, changes] of each.entries()) {
+      await addFxOf(engine, SONG.title, { look: 1, cue: 1, at: n + 1 }, ...changes);
       await clock.advance(SPAN_MS);
     }
 

@@ -1,11 +1,11 @@
 import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelFunction, ChannelNumbers, Color, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, ModeChannels, Patched, ProjectOutput, Reply } from "./engine-api";
-import { CHANNELS, flat, sentChannels, type Picture } from "./picture";
-import { commandError } from "./PlaybackControls";
+import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Property, Reply } from "./engine-api";
+import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
+import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
 import { valueFault } from "./Channels";
-import { CUE_FULL, sizeFault, usedBy, usesText } from "./Programmer";
+import { sizeFault, usedBy, usesText } from "./Programmer";
 import { fixturesOf } from "./selection";
 import { Button, Confirm, Field, Found, List, ListRow, named, offWith, Picker, Row, Stack, View } from "./kit/index";
 
@@ -14,9 +14,6 @@ export const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/
 
 /** Why a text is not the address of a fixture: a channel from 1 to 512. */
 const addressFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) && Number(text) <= 512 ? undefined : "Type an address from 1 to 512");
-
-/** Why a text is not the name of a fixture: the engine takes a name of 128 bytes, and it adds a number to it. */
-const nameFault = (text: string): string | undefined => (new TextEncoder().encode(text).length <= 100 ? undefined : "Type a shorter name");
 
 /** The name of a pixel panel that the patch adds when the field Name is empty (A 14). */
 const PIXEL_PANEL = "Pixel panel";
@@ -66,11 +63,7 @@ const CURVES: Record<DimmerCurve, string> = { Linear: "Linear", SquareLaw: "Squa
 const rangeFault = (text: string, least: number, most: number): string | undefined => (/^\d+$/.test(text.trim()) && Number(text) >= least && Number(text) <= most ? undefined : `Type a value from ${least} to ${most}`);
 
 /** The fixture on each channel of `universe`, from channel 1 to 512. A free channel has none. */
-const fixturesOn = (patch: Patched[], universe: number): Array<Patched | undefined> => {
-  const on = Array<Patched | undefined>(CHANNELS).fill(undefined);
-  for (const fixture of patch) if (fixture.universe === universe) on.fill(fixture, fixture.address - 1, fixture.address - 1 + fixture.channels);
-  return on;
-};
+const fixturesOn = (patch: Patched[], universe: number): Array<Patched | undefined> => Array.from({ length: CHANNELS }, (_, at) => fixtureAt(patch, flat({ universe, address: at + 1 })));
 
 /** On the first cell of a fixture in a row: how many cells of that row the fixture takes from there. 0 on each other cell. */
 const nameRun = (on: Array<Patched | undefined>, at: number): number => {
@@ -81,80 +74,11 @@ const nameRun = (on: Array<Patched | undefined>, at: number): number => {
   return end - at;
 };
 
-/** The first channel of a fixture of `channels` channels at `from` or after it, counted from 0 over all universes: address 1 of the next universe when the rest of this one does not hold it and a whole universe does. The engine has the same rule for a quantity of fixtures. */
-const placeFrom = (from: number, channels: number): number => {
-  const rest = CHANNELS - (from % CHANNELS);
-  return channels <= rest || channels > CHANNELS ? from : from + rest;
-};
-
-/** The next free place for a fixture of `channels` channels after `quantity` of them from `at` on. The universes of the desk can have none. */
-const nextPlace = (picture: Picture, at: ChannelNumbers, channels: number, quantity: number): ChannelNumbers | undefined => {
-  let from = flat(at);
-  for (let added = 0; added < quantity; added++) from = placeFrom(from + channels, channels);
-  while (from + channels <= picture.universes.length * CHANNELS) {
-    const end = from + channels;
-    const used = picture.patch.find((fixture) => flat(fixture) < end && from < flat(fixture) + fixture.channels);
-    if (!used) return { universe: Math.floor(from / CHANNELS) + 1, address: (from % CHANNELS) + 1 };
-    from = placeFrom(flat(used) + used.channels, channels);
-  }
-};
-
 /** How many cues use a fixture: a cue has values for one of its heads or its channels, or for a group with the fixture. */
 const cuesWith = ({ first, lights, fixture }: Patched, { groups, patch, looks }: Picture): string => {
   const its = new Set(groups.filter((group) => fixturesOf(group, patch).includes(fixture)).map(({ name }) => name));
   const uses = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || [...(cue.groups ?? []), ...(cue.fx ?? [])].some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture));
   return usesText(uses);
-};
-
-/** The refusal of a reply, when it is one. */
-const refusalOf = (reply: Reply | undefined) => (typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined);
-
-/** The channels of its last universe that `output` does not send, because they make no whole pixel. RGBW sends each channel. */
-const unsent = (output: ProjectOutput): ChannelNumbers[] => {
-  const { first, count } = "Kind" in output ? output.Kind.universes : output.Attached.universes;
-  const universe = first + count - 1;
-  const sent = sentChannels([output], universe)[universe - 1] ?? CHANNELS;
-  return Array.from({ length: CHANNELS - sent }, (_, at) => ({ universe, address: sent + at + 1 }));
-};
-
-/** The names of channels, for example "6/511 and 6/512". */
-const channelNames = (channels: ChannelNumbers[]): string => channels.map(({ universe, address }) => `${universe}/${address}`).join(" and ");
-
-/** Why the desk did not add `output`. When it does not send a channel of a fixture, the reason gives the channels and the fixture. */
-export const outputError = (reply: Reply | undefined, output: ProjectOutput, patch: Patched[]): string | undefined => {
-  const reason = refusalOf(reply);
-  const fixture = typeof reason === "object" && "StreamsFixture" in reason ? patch.find((each) => each.fixture === reason.StreamsFixture.fixture) : undefined;
-  const lost = fixture ? unsent(output) : [];
-  if (!fixture || !lost.some((at) => flat(fixture) <= flat(at) && flat(at) < flat(fixture) + fixture.channels)) return commandError(reply);
-  return `RGB does not send ${channelNames(lost)}. ${fixture.name} uses a channel there. Select RGBW, or move ${fixture.name}.`;
-};
-
-/** Why the desk did not remove an output, and what helps. */
-export const removeOutputError = (reply: Reply | undefined, patch: Patched[]): string | undefined => {
-  const reason = refusalOf(reply);
-  if (reason === "Opening") return "The desk still opens this output. Try again.";
-  const fixture = typeof reason === "object" && "StreamsFixture" in reason ? patch.find((each) => each.fixture === reason.StreamsFixture.fixture) : undefined;
-  return fixture ? `${fixture.name} needs this output. Add an output for its universes, or remove the fixture.` : commandError(reply);
-};
-
-/** Why the desk did not add, move, change or remove a fixture of `channels` channels, and what helps. A fixture on a channel that another fixture uses gives the name of that fixture. */
-const patchError = (reply: Reply | undefined, picture: Picture | undefined, channels = 0): string | undefined => {
-  const reason = refusalOf(reply);
-  if (reason === "NoLightsLeft") return "The desk has too few free heads. Use a mode with fewer heads, or fewer fixtures.";
-  if (typeof reason === "object") {
-    if ("PastTheEnd" in reason || "NoSuchUniverse" in reason) return `The desk has ${picture?.universes.length ?? 0} universes. Select another address.`;
-    if ("NotStreamed" in reason) {
-      const { first, last } = reason.NotStreamed;
-      return channels > CHANNELS ? `One output must send universes ${first} to ${last} for this fixture` : `The fixture does not fit in the rest of universe ${first}. Select another address.`;
-    }
-    if ("Unsupported" in reason) return "The desk cannot set the colour of this mode. Select another mode.";
-    if ("TooManyEntries" in reason) return CUE_FULL;
-    const output = "NotSent" in reason ? picture?.project.outputs[reason.NotSent.output - 1] : undefined;
-    if (output) return `The RGB output does not send ${channelNames(unsent(output))}. Select another address.`;
-    const used = "Overlaps" in reason ? picture?.patch.find(({ fixture }) => fixture === reason.Overlaps.fixture) : undefined;
-    if (used) return `${used.name} uses these channels`;
-  }
-  return commandError(reply);
 };
 
 /**
@@ -208,29 +132,20 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected?: nu
   );
 }
 
-/** The channel functions that take a value of each attribute, in the order of the glossary. A cue has no value for the other functions, for example amber, hue or focus. A fixture that mixes a colour has intensity also with no dimmer. */
-const ATTRIBUTES: Record<string, readonly ChannelFunction[]> = {
-  intensity: ["Dimmer", "Red", "Green", "Blue", "White", "Cyan", "Magenta", "Yellow"],
-  colour: ["Red", "Green", "Blue", "White", "Cyan", "Magenta", "Yellow", "ColorWheel"],
-  position: ["Pan", "Tilt"],
-  beam: ["Zoom"],
-  gobo: ["Gobo"],
-};
+/** The attribute of a property of a light, in the words of the glossary. */
+const attributeOf = (property: Property): string => (typeof property === "object" ? "gobo" : property === "Zoom" ? "beam" : property.toLowerCase());
 
-/** The attributes that `channels` take a value of. */
-const attributesOf = (channels: readonly { function: ChannelFunction }[]): string[] =>
-  Object.entries(ATTRIBUTES)
-    .filter(([, functions]) => channels.some((channel) => functions.includes(channel.function)))
-    .map(([attribute]) => attribute);
+/** A mode of a fixture type in the library, with the properties that a value can set on the fixture. */
+type LibraryMode = ModeChannels & { takes: Property[] };
 
 /** The modes of a fixture type in the library: none when the library does not have it, and undefined while no reply came. */
-function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): Accessor<ModeChannels[] | undefined> {
+function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): Accessor<LibraryMode[] | undefined> {
   // A library that the engine still reads does not have the type yet.
   const typed = () => (engine.picture()?.library === "Reading" ? undefined : type());
   const reply = createReply(engine, typed, ["maker", "model"], ({ maker, model }) => engine.fixtureType(maker, model));
   return () => {
     const answer = reply.loading ? undefined : reply();
-    if (typeof answer === "object") return "Fixture" in answer ? answer.Fixture.modes : [];
+    if (typeof answer === "object") return "Fixture" in answer ? answer.Fixture.modes.map((mode, at) => ({ ...mode, takes: answer.Fixture.takes[at] ?? [] })) : [];
   };
 }
 
@@ -243,10 +158,10 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
   const controls = createControls(props.engine, () => props.fixture);
   /** No reply from before: a home value goes to a channel by its number, and another mode can have another channel there. */
   const reply = () => (controls.loading ? undefined : controls());
-  const send = async (command: Command, channels?: number) => {
+  const send = async (command: Command, channels = 0) => {
     props.refused("");
     const reply = await props.engine.command(command);
-    props.refused(patchError(reply, props.engine.picture(), channels) ?? "");
+    props.refused(commandError(reply, "patch", { picture: props.engine.picture(), channels }) ?? "");
   };
   const modes = createModes(props.engine, () => props.fixture);
   /** The modes of the fixture type, or only the mode in use while they are not known. */
@@ -255,7 +170,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     return all.length > 0 ? all.map(({ name, channels }) => ({ name, sub: channelCount(channels.length) })) : [{ name: props.fixture.mode, sub: channelCount(props.fixture.channels) }];
   });
   /** Changes the fixture to the mode `mode` of a type with the modes `of`. */
-  const change = ({ maker, model, mode }: FixtureType & { mode: string }, of: ModeChannels[] | undefined) =>
+  const change = ({ maker, model, mode }: FixtureType & { mode: string }, of: LibraryMode[] | undefined) =>
     void send({ ChangeType: { fixture: props.fixture.fixture, maker, model, mode } }, of?.find(({ name }) => name === mode)?.channels.length);
   const setMode = (mode: string) => {
     const { maker, model } = props.fixture;
@@ -267,25 +182,24 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     const now = reply();
     const next = newModes()?.find(({ name }) => name === props.type?.mode);
     if (typeof now !== "object" || !("Controls" in now) || !next) return [];
-    const kept = attributesOf(next.channels);
-    return attributesOf(now.Controls.cells.flatMap((cell) => cell.channels)).filter((attribute) => !kept.includes(attribute));
+    const kept = new Set(next.takes.map(attributeOf));
+    return [...new Set(now.Controls.takes.map(attributeOf))].filter((attribute) => !kept.has(attribute));
   };
-  const set = (change: Partial<FixtureOptions>) => void send({ SetOptions: { fixture: props.fixture.fixture, options: { ...props.fixture.options, ...change } } });
-  const setHome = (channel: number, value: number) => set({ home: [...props.fixture.options.home.filter((each) => each.channel !== channel), { channel, value }] });
+  const set = (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => void send({ SetOption: { fixture: props.fixture.fixture, option } });
   return (
     <Stack label={`Options of ${props.fixture.name}`} title={`${props.fixture.name}, ${props.fixture.universe}/${props.fixture.address}`} opens>
       <Row>
-        <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" refuse={nameFault} onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
+        <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
         <Picker kind="cards" label="Mode" options={choices()} picked={props.fixture.mode} {...offWith(modes()?.length === 0 ? "This fixture type is not in the library" : undefined)} onPick={setMode} />
       </Row>
       <Confirm label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type, newModes())} />
       <Row>
-        <Button kind="toggle" label="Exclude from Grand Master" state={props.fixture.options.exclude_grand_master ? "on" : "off"} onPress={() => set({ exclude_grand_master: !props.fixture.options.exclude_grand_master })} />
-        <Button kind="toggle" label="Exclude from Blackout" state={props.fixture.options.exclude_blackout ? "on" : "off"} onPress={() => set({ exclude_blackout: !props.fixture.options.exclude_blackout })} />
+        <Button kind="toggle" label="Exclude from Grand Master" state={props.fixture.options.exclude_grand_master ? "on" : "off"} onPress={() => set({ ExcludeGrandMaster: !props.fixture.options.exclude_grand_master })} />
+        <Button kind="toggle" label="Exclude from Blackout" state={props.fixture.options.exclude_blackout ? "on" : "off"} onPress={() => set({ ExcludeBlackout: !props.fixture.options.exclude_blackout })} />
       </Row>
       <Row>
-        <Picker kind="segments" label="Dimmer curve" options={named(Object.values(CURVES))} picked={CURVES[props.fixture.options.dimmer_curve]} onPick={(name) => set({ dimmer_curve: name === CURVES.SquareLaw ? "SquareLaw" : "Linear" })} />
-        <Field kind="text" label="Maximum intensity" value={String(props.fixture.options.maximum_intensity)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, 100)} onText={(typed) => set({ maximum_intensity: Number(typed) })} />
+        <Picker kind="segments" label="Dimmer curve" options={named(Object.values(CURVES))} picked={CURVES[props.fixture.options.dimmer_curve]} onPick={(name) => set({ DimmerCurve: name === CURVES.SquareLaw ? "SquareLaw" : "Linear" })} />
+        <Field kind="text" label="Maximum intensity" value={String(props.fixture.options.maximum_intensity)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, 100)} onText={(typed) => set({ MaximumIntensity: Number(typed) })} />
       </Row>
       <Show when={travelOf(reply())}>
         {(travel) => (
@@ -294,8 +208,8 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
               const limits = () => limitsOf(props.fixture, axis, travel());
               return (
                 <Row>
-                  <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set({ [axis]: { ...limits(), min: Number(typed) } })} />
-                  <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set({ [axis]: { ...limits(), max: Number(typed) } })} />
+                  <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set(axis === "pan" ? { MinimumPan: Number(typed) } : { MinimumTilt: Number(typed) })} />
+                  <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set(axis === "pan" ? { MaximumPan: Number(typed) } : { MaximumTilt: Number(typed) })} />
                 </Row>
               );
             }}
@@ -305,7 +219,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
       <Row>
         <For each={restsOf(reply())}>
           {(rest) => (
-            <Field kind="text" label={`Home value of ${rest.name}`} value={String(homeOf(props.fixture, rest))} saves="enter or leave" refuse={valueFault} onText={(typed) => setHome(rest.channel, Number(typed))} />
+            <Field kind="text" label={`Home value of ${rest.name}`} value={String(homeOf(props.fixture, rest))} saves="enter or leave" refuse={valueFault} onText={(typed) => set({ Home: { channel: rest.channel, value: Number(typed) } })} />
           )}
         </For>
       </Row>
@@ -389,10 +303,9 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     const at = { universe: Number(universe()), address: Number(address()) };
     const many = Number(quantity());
     const reply = await props.engine.command(patching(at, many));
-    const picture = props.engine.picture();
-    if (typeof reply !== "object" || !("Patched" in reply)) return setReason(patchError(reply, picture, channels) ?? "");
-    const next = picture && nextPlace(picture, at, channels, many);
-    if (next) aim(next);
+    if (typeof reply !== "object" || !("Patched" in reply)) return setReason(commandError(reply, "patch", { picture: props.engine.picture(), channels }) ?? "");
+    const next = await props.engine.nextPlace(at, channels, many);
+    if (typeof next === "object" && "NextPlace" in next && next.NextPlace.at) aim(next.NextPlace.at);
   };
   const add = async () => {
     const match = type();
@@ -411,7 +324,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     if (!address()) return setReason("Type the address");
     setReason("");
     const reply = await props.engine.command({ Move: { fixture: fixture.fixture, at: { universe: Number(universe()), address: Number(address()) } } });
-    setReason(patchError(reply, props.engine.picture(), fixture.channels) ?? "");
+    setReason(commandError(reply, "patch", { picture: props.engine.picture(), channels: fixture.channels }) ?? "");
   };
   const usesOfSelected = () => {
     const picture = props.engine.picture();
@@ -421,7 +334,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
   const remove = async () => {
     const fixture = selected();
     if (!fixture) return setReason("Select a fixture on the universe grid");
-    const why = patchError(await props.engine.command({ Unpatch: { fixture: fixture.fixture } }), props.engine.picture());
+    const why = commandError(await props.engine.command({ Unpatch: { fixture: fixture.fixture } }), "patch", { picture: props.engine.picture() });
     setReason(why ?? "");
     if (why) return;
     setChosen(undefined);
@@ -456,7 +369,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
       <Row>
         <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="each letter" refuse={universeFault} onText={(typed) => setUniverse(typed.trim())} />
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
-        <Field kind="text" label="Name" value={name()} placeholder={type()?.model} saves="enter or leave" clears refuse={nameFault} onText={setName} />
+        <Field kind="text" label="Name" value={name()} placeholder={type()?.model} saves="enter or leave" clears onText={setName} />
         <Field kind="text" label="Quantity" value={quantity()} saves="enter or leave" refuse={sizeFault} onText={setQuantity} />
       </Row>
       <Row>

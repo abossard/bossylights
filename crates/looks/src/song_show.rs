@@ -392,25 +392,38 @@ fn cue_of(cues: &mut [SongCue], cue: u16) -> Result<&mut SongCue, Refusal> {
     cues.get_mut(usize::from(cue)).ok_or(Refusal::NotACommand)
 }
 
+/// The song time in ms at which a new cue starts, in a song whose data gives `data` and with the
+/// Playhead at `playhead`.
+fn new_cue_at(data: Option<&PhaseMap>, playhead: Duration) -> u32 {
+    millis(data.map_or(playhead, |data| data.downbeat(data.bar_of(playhead))))
+}
+
 /// The phase at the song time `at`. Each border counts in whole ms, as the cues have it: a cue that
 /// starts at a border is in the phase after it.
 fn phase_at(phases: &[Phase], at: u32) -> Option<&Phase> {
     (phases.iter()).find(|phase| (millis(phase.start)..millis(phase.end)).contains(&at))
 }
 
+/// The number of each phase of a song with `labels`, in their order: its place among the phases with
+/// its label, counted from 1.
+pub fn phase_numbers(labels: impl IntoIterator<Item = PhaseLabel>) -> impl Iterator<Item = u16> {
+    let mut counts: BTreeMap<PhaseLabel, u16> = BTreeMap::new();
+    labels.into_iter().map(move |label| {
+        let count = counts.entry(label).or_default();
+        *count = count.saturating_add(1);
+        *count
+    })
+}
+
 /// `phases`, each with its number.
 fn numbered(phases: Vec<CorrectedPhase>) -> Vec<Phase> {
-    let mut counts: BTreeMap<PhaseLabel, u16> = BTreeMap::new();
-    (phases.into_iter())
-        .map(|CorrectedPhase { label, time, .. }| {
-            let count = counts.entry(label).or_default();
-            *count = count.saturating_add(1);
-            Phase {
-                label,
-                number: *count,
-                start: time.start,
-                end: time.end,
-            }
+    let numbers: Vec<u16> = phase_numbers(phases.iter().map(|phase| phase.label)).collect();
+    (phases.into_iter().zip(numbers))
+        .map(|(CorrectedPhase { label, time, .. }, number)| Phase {
+            label,
+            number,
+            start: time.start,
+            end: time.end,
         })
         .collect()
 }
@@ -1082,18 +1095,21 @@ impl Looks {
     }
 
     /// These looks after `edit` of the cues of the song with the audio hash `song`, whose data gives
-    /// the phases `data` ([`SongCueEdit`]).
+    /// the phases `data`, with the Playhead at `playhead` ([`SongCueEdit`]). `NotACommand` for a new
+    /// cue with no Playhead.
     pub fn with_song_cue_edit(
         &self,
         song: &[u8; 32],
         data: Option<&PhaseMap>,
+        playhead: Option<Duration>,
         edit: SongCueEdit,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let phases = self.numbered_phases(song, data);
         self.with_song_cues(song, patch, |cues| {
             match edit {
-                SongCueEdit::Add { looks, at } => {
+                SongCueEdit::Add { looks } => {
+                    let at = new_cue_at(data, playhead.ok_or(Refusal::NotACommand)?);
                     for look in (looks.as_slice().iter()).flat_map(|&(first, last)| first..=last) {
                         self.cue_stack(look)?;
                         cues.push(SongCue::new(at, &phases, beat_of(data), Cue::refers(look)));
@@ -1127,18 +1143,19 @@ impl Looks {
         })
     }
 
-    /// These looks with the values of `cue` as a cue of the song with the audio hash `song` at `at`
-    /// ms, up to the end of the phase there. In no phase it lasts 4 bars.
+    /// These looks with the values of `cue` as a new cue of the song with the audio hash `song`, with
+    /// the Playhead at `playhead` ([`SongCueEdit::Add`]).
     pub fn with_song_cue(
         &self,
         song: &[u8; 32],
         data: Option<&PhaseMap>,
-        at: u32,
+        playhead: Duration,
         cue: Cue,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let phases = self.numbered_phases(song, data);
         self.with_song_cues(song, patch, |cues| {
+            let at = new_cue_at(data, playhead);
             cues.push(SongCue::new(at, &phases, beat_of(data), cue));
             Ok(())
         })

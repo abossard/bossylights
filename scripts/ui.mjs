@@ -121,9 +121,8 @@ export function uiFaults(sources) {
 /** One number for each rule, also 0. */
 export const countsOf = (faults) => Object.fromEntries(RULES.map((rule) => [rule, faults.filter((fault) => fault.rule === rule).length]));
 
-/** The numbers that rose and that fell against the baseline, each as one line. */
+/** The numbers that rose and that fell against the baseline, each as { rule, from, to }. */
 export function compare(counts, baseline) {
-  const lines = (word, changed) =>
-    RULES.filter((rule) => changed(counts[rule] ?? 0, baseline[rule] ?? 0)).map((rule) => `${rule} ${word} from ${baseline[rule] ?? 0} to ${counts[rule] ?? 0}`);
-  return { rose: lines("rose", (now, before) => now > before), fell: lines("fell", (now, before) => now < before) };
+  const all = RULES.map((rule) => ({ rule, from: baseline[rule] ?? 0, to: counts[rule] ?? 0 }));
+  return { rose: all.filter(({ from, to }) => to > from), fell: all.filter(({ from, to }) => to < from) };
 }

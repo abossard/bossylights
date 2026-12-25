@@ -1,4 +1,4 @@
-import { expect, test, type Clock, type Recorder } from "../engine";
+import { expect, RETRY_MS, test, type Clock, type Recorder } from "../engine";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -325,9 +325,6 @@ async function holdDown(button: Locator) {
 
 /** A second desk on the engine: its page, and the loss of its connection while the operator holds buttons there (BUTTON-HAND-RELEASE). */
 type Desk = { page: Page; lose: () => Promise<void> };
-
-/** The time that the UI waits before it connects again, in milliseconds (`RETRY_MS` in `ui/src/engine.ts`). */
-const RETRY_MS = 1000;
 
 /**
  * Opens a second desk on `engine` in a new page of `context`, in the layout Show. `lose` cuts the connection of the desk to the engine, as a network that breaks.

@@ -437,11 +437,11 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
       ...Object.fromEntries(Array.from({ length: 10 }, (_, head) => [[`1/${ADDRESS + 7 + 4 * head}`, 255], [`1/${ADDRESS + 9 + 4 * head}`, 128]]).flat()),
     });
 
-    // Change it to the wash, which has zoom. The profile has focus and prism, but the desk has no value for them: the first press says that beam goes.
+    // Change it to the wash, which has zoom. The profile has focus and prism, but the desk has no value for them. Its file gives both colour wheels as a fine byte, so the desk sends no colour to them. The first press says that colour and beam go.
     await changeTo(patch, PANEL.name, ZOOM_WASH);
     await pickType(patch, PROFILE);
     await patch.getByRole("button", { name: "Change fixture type", exact: true }).click();
-    await expect(patch.getByRole("button", { name: `Press again to change ${PANEL.name} to ${PROFILE.maker} ${PROFILE.model}` })).toHaveText(/It has no beam$/);
+    await expect(patch.getByRole("button", { name: `Press again to change ${PANEL.name} to ${PROFILE.maker} ${PROFILE.model}` })).toHaveText(/It has no colour, beam$/);
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
@@ -1494,4 +1494,81 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   expectFollows(await move("1/27"), "2/400", "1/27");
   await clock.advance(FADE_MS - FADE_MS / 4 + (await framePeriod(ENGINE)));
   await expectOutput(holds("1/27", 128));
+});
+
+// DESIGN-DEBT: the desk has one answer to which fixture is on a channel, to the next free place and to what a fixture type can do. The engine gives it, and each view shows it.
+// A panel of 20 by 10 RGB pixels has 600 channels: from 6/1 to 7/88. The universe grid and Why name it on 7/50, and a press on 7/50 selects it.
+test("press a channel of a pixel panel in its second universe: the grid and Why name the panel", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine, network }) => {
+  const { address: to } = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 6, count: 2 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { PatchPanel: { name: "Wall", columns: 20, rows: 10, color: "Rgb", at: { universe: 6, address: 1 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByLabel("Universe", { exact: true }).fill("7");
+  const grid = patch.getByRole("grid", { name: "Universe 7", exact: true });
+  await afterEngine(() => blocksOf(grid, 7)).toEqual({ cells: 512, channels: 512, blocks: [{ fixture: "Wall", from: 1, to: 88 }, { fixture: null, from: 89, to: 512 }] });
+  await grid.getByRole("gridcell", { name: "7/50", exact: true }).click();
+  await expectWhy(page.getByRole("region", { name: "Why", exact: true }), { Channel: "7/50", Fixture: "Wall" });
+});
+
+// An RGB output of universe 6 sends 510 channels, because 511 and 512 make no whole pixel. After a dimmer on 6/510 the next free place is 7/1, and the desk takes the next dimmer there with one more press.
+test("add a dimmer on the last channel that an RGB output sends: the fields show the next place that the desk takes, and one more press adds a dimmer there", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine, network }) => {
+  const { address: to } = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgb" } }, universes: { first: 6, count: 1 }, rate: null } })).toBe("Accepted");
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  const [universe, address] = ["Universe", "Address"].map((name) => patch.getByLabel(name, { exact: true }));
+  await pickType(patch, DIMMER);
+  await universe.fill("6");
+  await address.fill("510");
+  const dimmers = async () => (await query(engine)).patch.filter(({ model }) => model === DIMMER.model).map((each) => `${each.universe}/${each.address}`);
+  const add = patch.getByRole("button", { name: "Add fixture", exact: true });
+  await add.click();
+  await afterEngine(dimmers).toEqual(["6/510"]);
+  await expect(universe).toHaveValue("7");
+  await expect(address).toHaveValue("1");
+  await add.click();
+  await afterEngine(dimmers).toEqual(["6/510", "7/1"]);
+  await expect(patch.getByRole("alert")).toHaveCount(0);
+});
+
+// The dimmer "Falling dimmer" gives full light at 0 and none at 255. Its picture in the Fixture selection shows the light, and not the DMX value.
+// "Amber and UV" has no channel that takes a colour, so the Programmer has no colour for it, as for a fixture with only a dimmer.
+// Each gobo of "Shaking gobos" shakes, and a cue has no value for that. So the change of the Mover to it loses the static gobo.
+test("a falling dimmer shows its light, a fixture with only amber and UV takes no colour, and a change to a type with only shaking gobos says that the gobo goes", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine, network }) => {
+  const { address: to } = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 6, count: 1 }, rate: null } })).toBe("Accepted");
+  for (const [model, channel] of [["Falling dimmer", 1], ["Amber and UV", 2]] as const) {
+    expect(await send(engine, { Patch: { name: model, maker: "Test", model, mode: "Default", at: { universe: 6, address: channel } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  }
+  const falling = async () => (await sent(engine, OUTPUT)).bytes[0];
+
+  await useLayout(page, "Programmer");
+  const fixtures = page.getByRole("region", { name: "Fixture selection", exact: true }).getByRole("group", { name: "Fixtures", exact: true });
+  const dimmer = fixtures.getByRole("button", { name: "Falling dimmer", exact: true });
+  await afterEngine(falling, "the dimmer gives no light at 255").toBe(255);
+  await expect.soft(dimmer).toHaveText(/^Falling dimmer0%$/);
+  await selectFixture(dimmer);
+  await faderTo(programmerOf(page), "Intensity", 100);
+  await afterEngine(falling, "the dimmer gives full light at 0").toBe(0);
+  await expect.soft(dimmer).toHaveText(/^Falling dimmer100%$/);
+
+  await selectFixture(fixtures.getByRole("button", { name: "Amber and UV", exact: true }));
+  await showAttribute(page, "Colour");
+  await expect.soft(programmerOf(page).getByRole("slider", { name: /^(Red|Green|Blue)$/ })).toHaveCount(0);
+
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByLabel("Universe", { exact: true }).fill("1");
+  await patch.getByRole("gridcell", { name: "1/1", exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  await pickType(patch, { maker: "Test", model: "Shaking gobos", mode: "Default" });
+  await patch.getByRole("button", { name: "Change fixture type", exact: true }).click();
+  await expect(patch.getByRole("button", { name: "Press again to change Mover to Test Shaking gobos" })).toHaveText(/It has no .*\bgobo$/);
 });

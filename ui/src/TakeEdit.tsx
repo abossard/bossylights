@@ -2,7 +2,8 @@ import { type Accessor, createEffect, createMemo, createSignal, For, on, onClean
 import type { Engine } from "./engine";
 import type { Mode } from "./Execute";
 import { Button, type DragEnds, named, Picker } from "./kit/index";
-import { commandError, isTyping } from "./PlaybackControls";
+import { isTyping } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { type BeatGrid, exactTime, startBeat } from "./song-time";
 import { didText, edited, endOf, lineOf, type Names, percentText, runsOfPlaces, type Shown, snapEdit, type Take, type TakeEdit, thingName } from "./take";
 
@@ -59,7 +60,7 @@ export function takeHand(props: { engine: Engine; take: Accessor<Take | undefine
     const [take, next] = [props.number(), handAfter(from, edit, point)];
     setHand(next);
     if (!edit || take === undefined) return;
-    const error = commandError(await props.engine.command({ EditTake: { take, edit } }));
+    const error = commandError(await props.engine.command({ EditTake: { take, edit } }), "song");
     if (error !== undefined) setHand((held) => (held === next ? from : held));
     props.say(error ?? "");
   };
@@ -220,7 +221,7 @@ type NamedTake = { take: number; name: string; plays: boolean };
 function TakeChoice(props: { engine: Engine; takes: NamedTake[]; say: (reason: string) => void }) {
   async function choose(name: string) {
     const take = props.takes.find((each) => each.name === name)?.take ?? null;
-    props.say(commandError(await props.engine.command({ ChooseTake: { take } })) ?? "");
+    props.say(commandError(await props.engine.command({ ChooseTake: { take } }), "song") ?? "");
   }
   return <Picker kind="segments" label="Take" options={named([NO_TAKE, ...props.takes.map(({ name }) => name)])} picked={props.takes.find(({ plays }) => plays)?.name ?? NO_TAKE} onPick={(name) => void choose(name)} />;
 }

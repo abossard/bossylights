@@ -200,7 +200,7 @@ impl Kept {
     /// New rules: reads the records from the oldest state on again.
     pub(crate) fn rules(&mut self, rules: Rules) {
         let (next, oldest) = self.oldest();
-        self.projection = oldest.refold(rules);
+        self.projection = oldest.refold(rules, self.projection.as_of());
         self.next = next;
         for shown in self
             .shows
@@ -211,7 +211,6 @@ impl Kept {
         }
         self.copies.clear();
         self.read_all();
-        self.projection.revised();
     }
 
     /// The oldest state from which the records can be read again, and the number of the first

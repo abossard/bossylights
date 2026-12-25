@@ -170,11 +170,16 @@ pub enum LookCommand {
         cue: u16,
         note: crate::Text,
     },
-    PutFx {
+    AddFx {
+        look: u16,
+        cue: u16,
+        group: crate::Text,
+    },
+    SetFx {
         look: u16,
         cue: u16,
         at: u16,
-        fx: crate::CueFx,
+        change: crate::FxChange,
     },
     RemoveFx {
         look: u16,
@@ -214,10 +219,9 @@ pub enum LookCommand {
     /// One correction of the phases of the open song (PHASE-EDIT).
     CorrectPhase(crate::PhaseChange),
     EditSongCues(crate::SongCueEdit),
-    /// The values of the programmer as a cue of the open song at `at` ms.
-    RecordSongCue {
-        at: u32,
-    },
+    /// The values of the programmer as a cue of the open song at the Playhead.
+    RecordSongCue,
+    LabelPlayhead(crate::PhaseLabel),
     EditTake {
         take: u16,
         edit: crate::TakeEdit,
@@ -233,6 +237,7 @@ pub enum LookCommand {
         seconds: crate::Real,
     },
     StoreLayout(crate::StoredLayout),
+    AddLayout(crate::StoredLayout),
     RenameLayout {
         from: crate::Text,
         to: crate::Text,
@@ -243,6 +248,12 @@ pub enum LookCommand {
     /// The layout as the desk showed it before a change of it (A 92).
     KeepLayout(crate::StoredLayout),
     MapControl(crate::Mapping),
+    SetMapping {
+        profile: crate::Text,
+        control: crate::Text,
+        shift: bool,
+        change: crate::MappingChange,
+    },
     UnmapControl {
         profile: crate::Text,
         control: crate::Text,
@@ -479,7 +490,16 @@ impl<W: Copy, F: Copy> PlayState<W, F> {
         self.takes_stop().then_some(Stop { play, way })
     }
 
-    /// Whether it holds the last sample that it gave: it takes no new plan and samples nothing.
+    /// Whether a change of its cue stack gives it a new plan. A kept play and a play in its Fade out
+    /// keep their plan, so the light goes out as it was.
+    pub const fn takes_plan(self) -> bool {
+        match self.0 {
+            Stage::Waiting(_) | Stage::Playing => true,
+            Stage::Kept | Stage::FadingOut(_) => false,
+        }
+    }
+
+    /// Whether it holds the last sample that it gave: it samples nothing.
     pub const fn holds_sample(self) -> bool {
         match self.0 {
             Stage::Kept => true,
@@ -1189,11 +1209,11 @@ impl Plays {
         self.0.get(slot).copied().flatten()
     }
 
-    /// Whether a new plan for `play` installs: not in a kept play, and not when it ended or another
-    /// play has its slot. Then the plan goes back.
+    /// Whether a new plan for `play` installs ([`PlayState::takes_plan`]): not when it ended or
+    /// another play has its slot. Then the plan goes back.
     pub fn takes_plan(&self, play: PlayId) -> bool {
         self.at(play.slot())
-            .is_some_and(|now| now.play == play && !now.state.holds_sample())
+            .is_some_and(|now| now.play == play && now.state.takes_plan())
     }
 
     /// Whether a play is in `slot`.

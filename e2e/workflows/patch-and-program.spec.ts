@@ -1,13 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { expect, GARAGE, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import { expectFade, expectValue, frameAfter, timeOf } from "../checks";
+import { latePictures, recordCommands, sentBy } from "../commands";
 import { execute as executeOf, inOptions, toggle as toggleStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
 import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, programmerOf, setChannels, showAttribute, useLayout } from "../layout";
-import { afterEngine, settled } from "../settled";
+import { afterEngine, afterRequests, settled } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -959,9 +961,10 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   }
 
   // The maximum pan of the Mover is 400°: 189 at 1/1 and 160 at 1/2. The programmer holds 255 on the two channels of Pan and 100 on Tilt, and the output has them. In the cue the pan stays in its limits. The tilt, 74°, is in its limits.
-  const { fixture: moverNumber, options: moverOptions } = (await query(ENGINE)).patch.find(({ name }) => name === "Mover")!;
-  const limitTilt = async (tilt: { min: number; max: number }) => expect(await send(ENGINE, { SetOptions: { fixture: moverNumber, options: { ...moverOptions, pan: { min: 0, max: 400 }, tilt } } })).toBe("Accepted");
-  await limitTilt({ min: 0, max: 150 });
+  const { fixture: moverNumber } = (await query(ENGINE)).patch.find(({ name }) => name === "Mover")!;
+  const limit = async (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => expect(await send(ENGINE, { SetOption: { fixture: moverNumber, option } })).toBe("Accepted");
+  await limit({ MaximumPan: 400 });
+  await limit({ MaximumTilt: 150 });
   await choose("Changed attributes");
   await press(mover);
   await setChannels(page, "1, 2", 255);
@@ -971,11 +974,12 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   await expectOutput({ "1/1": 189, "1/2": 160 }, "the pan of Cue stack 8 is at its limit, and the tilt does not change");
   // While the cue plays, new limits leave its tilt below the minimum of 100°, 134 at 1/3 and 188 at 1/4, then above the maximum of 50°, 67 and 94, and then in the limits again.
-  await limitTilt({ min: 100, max: 150 });
+  await limit({ MinimumTilt: 100 });
   await expectOutput({ "1/3": 134, "1/4": 188 }, "the tilt of Cue stack 8 is at its minimum");
-  await limitTilt({ min: 0, max: 50 });
+  await limit({ MinimumTilt: 0 });
+  await limit({ MaximumTilt: 50 });
   await expectOutput({ "1/3": 67, "1/4": 94 }, "the tilt of Cue stack 8 is at its maximum");
-  await limitTilt({ min: 0, max: 150 });
+  await limit({ MaximumTilt: 150 });
   await expectOutput({ "1/3": 100, "1/4": 0 }, "the tilt of Cue stack 8 is in its limits again");
   await toggle(stack(8), false);
   await expectOutput({ "1/1": 0, "1/2": 0, "1/3": 0 }, "Cue stack 8 stops");
@@ -1095,6 +1099,136 @@ const EDITS: Array<Pick<Press, "look" | "lines" | "to">> = [
   { look: 6, lines: FULL },
   { look: 7, lines: FULL },
 ];
+
+// INTENT-ONLY (owner, 2026-12-24: "fully overhaul the parts in the code"): each control of the programmer sends one act with what the hand did, for 1 and for 2 fixtures. The engine finds
+// the fixtures, the other parts of a colour or a position, and the values that a store takes. The Mover and the UV wash are selected, the Mover first, and each act has its effect at the output.
+test("press Mover and UV wash and use each control of the programmer: the window sends one act for each press, and only the channels of the act change", { tag: ["@INTENT-ONLY"] }, async ({ page, engine: ENGINE, network }) => {
+  const { address } = await network.plug("Strip");
+  const { programmer, fixtures, groups, buttonIn, press, setFader, expectOutput } = await programmerDesk(page, ENGINE, address);
+  await recordCommands(page);
+  const button = (name: string) => buttonIn(programmer, name);
+  const store = (field: string, name: string, label: string) => async () => {
+    await programmer.getByLabel(field, { exact: true }).fill(name);
+    await button(label).click();
+  };
+  const palette = (kind: string, name: string) => () => buttonIn(programmer.getByRole("group", { name: kind, exact: true }), name).click();
+  const byte = (value: number) => ({ SetChannels: { channels: [[6, 6]], value } });
+  await press(buttonIn(fixtures, "Mover"));
+  await press(buttonIn(fixtures, "UV wash"));
+  const uses: Array<{ on: (typeof ATTRIBUTES)[number]; hand: () => Promise<unknown>; act: object; lit: Lit; why: string }> = [
+    { on: "Intensity", hand: () => setFader("Intensity", 100, "End"), act: { Set: { Intensity: 65535 } }, lit: { "1/6": 255, "1/14": 255, "1/27": 255 }, why: "Intensity 100%" },
+    { on: "Colour", hand: () => setFader("Red", 100, "End"), act: { Move: { fader: "Red", to: 65535 } }, lit: { "1/8": 18, "1/16": 255 }, why: "Red 100%" },
+    { on: "Palettes", hand: store("Palette name", " Warm ", "Store colour palette"), act: { StoreColour: { name: "Warm" } }, lit: {}, why: "the store of Warm" },
+    { on: "Colour", hand: () => setFader("Red", 0, "Home"), act: { Move: { fader: "Red", to: 0 } }, lit: { "1/16": 0 }, why: "Red 0%" },
+    { on: "Palettes", hand: palette("Colour palettes", "Warm"), act: { Apply: { kind: "Colour", name: "Warm", fade: 0 } }, lit: { "1/16": 255 }, why: "Warm" },
+    { on: "Position", hand: () => programmer.getByRole("application", { name: /^XY pad/ }).click(), act: { Set: { Position: { pan: expect.any(Number), tilt: expect.any(Number) } } }, lit: { "1/1": 128, "1/3": 128 }, why: "the middle of the XY pad" },
+    { on: "Palettes", hand: store("Palette name", " Middle ", "Store position palette"), act: { StorePositions: { name: "Middle" } }, lit: {}, why: "the store of Middle" },
+    { on: "Position", hand: () => setFader("Pan", 0, "Home"), act: { Move: { fader: "Pan", to: 0 } }, lit: { "1/1": 0 }, why: "Pan at 0°" },
+    { on: "Palettes", hand: palette("Position palettes", "Middle"), act: { Apply: { kind: "Position", name: "Middle", fade: 0 } }, lit: { "1/1": 128 }, why: "Middle" },
+    { on: "Beam", hand: () => programmer.getByRole("radiogroup", { name: "Static gobo", exact: true }).getByRole("radio", { name: "Gobo 3", exact: true }).click(), act: { Set: { Gobo: { wheel: 1, slot: 4 } } }, lit: { "1/9": 27 }, why: "Gobo 3" },
+    { on: "Channels", hand: () => setChannels(page, "6", 200), act: byte(200), lit: { "1/6": 200 }, why: "200 on channel 6" },
+    { on: "Channels", hand: () => button("Zero").click(), act: byte(0), lit: { "1/6": 0 }, why: "Zero on channel 6" },
+    { on: "Channels", hand: () => button("Full").click(), act: byte(255), lit: { "1/6": 255 }, why: "Full on channel 6" },
+    { on: "Channels", hand: () => setChannels(page, "6 to 7", 9), act: { SetChannels: { channels: [[6, 7]], value: 9 } }, lit: { "1/6": 9, "1/7": 9 }, why: "9 on the channels 6 and 7" },
+    { on: "Channels", hand: () => button("Release channels").click(), act: { ReleaseChannels: { channels: [[6, 7]], fade: 0 } }, lit: { "1/6": 255, "1/7": 0 }, why: "Release channels" },
+    { on: "Channels", hand: store("Group name", " Both ", "Store group"), act: { StoreGroup: { name: "Both" } }, lit: {}, why: "the store of Both" },
+    { on: "Channels", hand: () => button("Release").click(), act: { Release: { fade: 0 } }, lit: { "1/1": 0, "1/3": 0, "1/6": 0, "1/8": 0, "1/9": 0, "1/14": 0, "1/16": 0, "1/27": 0 }, why: "Release" },
+  ];
+  for (const { on, hand, act, lit, why } of uses) {
+    await showAttribute(page, on);
+    expect.soft(await sentBy(page, async () => void (await hand())), `${why} is one act`).toEqual([{ Program: { act } }]);
+    await expectOutput(lit, why);
+    await expect(programmer.getByRole("alert"), why).toHaveCount(0);
+  }
+  await expect(buttonIn(groups, "Both")).toHaveCount(1);
+
+  // Update: Cue stack 1 plays the intensity of the 2 fixtures. The programmer holds another one, and Confirm is one act: the engine finds what the cue gets.
+  await showAttribute(page, "Intensity");
+  for (const name of ["Mover", "UV wash"]) if ((await buttonIn(fixtures, name).getAttribute("aria-pressed")) !== "true") await press(buttonIn(fixtures, name));
+  await setFader("Intensity", 100, "End");
+  await expectOutput({ "1/6": 255, "1/14": 255, "1/27": 255 }, "Intensity 100% again");
+  await button("Record").click();
+  await expectOutput({}, "Cue stack 1 plays");
+  await press(buttonIn(fixtures, "UV wash"));
+  await setFader("Intensity", 90, "PageUp", "End", "PageDown");
+  await expectOutput({ "1/27": 230 }, "the UV wash at 90%");
+  await button("Update").click();
+  const list = programmer.getByRole("region", { name: "Update", exact: true });
+  await expect(list.getByRole("listitem")).toHaveText(["Cue stack 1, Cue 1"]);
+  expect(await sentBy(page, () => list.getByRole("button", { name: "Confirm", exact: true }).click()), "Confirm is one act").toEqual([{ Program: { act: { Confirm: expect.anything() } } }]);
+  await expect(list).toHaveCount(0);
+  await button("Release").click();
+  await expectOutput({}, "the cue has the 90%");
+});
+
+// INTENT-ONLY: 2 hands work faster than the picture. The window does not show yet what the other hand did, so only the engine knows the other parts of a colour and the selection.
+// A second hand gives the Mover Red, then the window gives Green: the Mover has both. A press on the Strobe after a value starts a new selection, and the next value goes only to the Strobe.
+// The engine refuses a palette that is gone, and the selection stays: the next press on a fixture adds it.
+// Each step up on the fader of a strobe with only 32 DMX values gives the next value, also when the window does not show the step before.
+test("while the picture is late, Green of the window keeps the Red of another hand, a value goes to the fixture that the hand selected last, a refused value keeps the selection, and each step up of a strobe gives the next DMX value", { tag: ["@INTENT-ONLY"] }, async ({ page, engine: ENGINE, network }) => {
+  const { address } = await network.plug("Strip");
+  const pictures = await latePictures(page, ENGINE);
+  const { programmer, fixtures, buttonIn, press, setFader, lit } = await programmerDesk(page, ENGINE, address);
+  const [mover, strobe, uv] = ["Mover", "Strobe", "UV wash"].map((name) => buttonIn(fixtures, name));
+  const end = (name: string) => programmer.getByRole("slider", { name, exact: true }).press("End");
+  /** Red, Green and Blue of the wash of the Mover, then of the Strobe. */
+  const colours = async () => {
+    const now = await lit();
+    return ["1/16", "1/17", "1/18", "1/81", "1/82", "1/83"].map((channel) => now[channel] ?? 0);
+  };
+  expect(await send(ENGINE, { SetColourPalette: { name: "Gone", red: 65535, green: 65535, blue: 65535 } })).toBe("Accepted");
+  await showAttribute(page, "Colour");
+  await press(mover);
+  await settled(page);
+  expect(await colours()).toEqual([0, 0, 0, 0, 0, 0]);
+
+  pictures.hold();
+  expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: 65535, green: 0, blue: 0 } })).toEqual({ Grabbed: { grab: expect.anything() } });
+  await end("Green");
+  await afterRequests(colours, "Red of the other hand and Green of the window on the Mover").toEqual([255, 255, 0, 0, 0, 0]);
+  await strobe.click();
+  await end("Blue");
+  await afterRequests(colours, "Blue goes only to the Strobe, which the hand selected last").toEqual([255, 255, 0, 0, 0, 255]);
+  pictures.show();
+  await settled(page);
+  await expect(strobe).toHaveAttribute("aria-pressed", "true");
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+
+  await press(uv);
+  await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  await showAttribute(page, "Palettes");
+  const gone = buttonIn(programmer.getByRole("group", { name: "Colour palettes", exact: true }), "Gone");
+  await expect(gone).toHaveCount(1);
+  pictures.hold();
+  expect(await send(ENGINE, { RemovePalette: { kind: "Colour", name: "Gone" } })).toBe("Accepted");
+  await gone.click();
+  await expect(programmer.getByRole("alert"), "the desk refuses the palette that is gone").toHaveCount(1);
+  pictures.show();
+  await settled(page);
+  await press(strobe);
+  await expect(uv, "the refused value keeps the UV wash selected").toHaveAttribute("aria-pressed", "true");
+  await afterEngine(colours, "the refused palette changes nothing").toEqual([255, 255, 0, 0, 0, 255]);
+
+  expect(await send(ENGINE, { Patch: { name: "Spot", ...SPOT, at: { universe: 1, address: 100 } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  for (const button of [strobe, uv]) {
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+  }
+  await press(buttonIn(fixtures, "Spot"));
+  await showAttribute(page, "Beam");
+  await setFader("Random Strobing Slow-Fast", 39, "Home", "PageUp", "PageUp", "PageUp", "PageUp");
+  const strobing = async () => (await lit())["1/107"];
+  await afterEngine(strobing, "39% of the values 192 to 223").toBe(204);
+  pictures.hold();
+  const steps: Array<number | undefined> = [];
+  for (let step = 1; step <= 9; step += 1) {
+    await programmer.getByRole("slider", { name: "Random Strobing Slow-Fast", exact: true }).press("ArrowUp");
+    await afterRequests(async () => steps.push(await strobing()), `step ${step}`).toBe(step);
+  }
+  expect(steps, "each step up gives the next value").toEqual([205, 206, 207, 208, 209, 210, 211, 212, 213]);
+  pictures.show();
+  await settled(page);
+});
 
 // PROGRAMMER-CHANNELS: a fade of a channel value starts from the value at the output, and goes in a straight line to the value of the cue. So two cues with the same light, one with an intensity, a colour and a position
 // and one with channel values, show no flash and no dark frame between them: at a start, a stop, Go, Back and each step of a chase. The Strobe has no dimmer, and the intensity of a cue scales its colour but not a channel value.
@@ -1219,4 +1353,68 @@ test("start, stop, Go, Back and a chase between a cue with an intensity, a colou
   await programmer.getByRole("button", { name: "Release channels", exact: true }).click();
   expect(await send(engine, { ChangeType: { fixture: 1, maker: "MARQ", model: "Colormax Par64", mode: "8-Channel" } })).toBe("Accepted");
   await expectOutput({ "1/2": 0, "1/6": 7, "1/21": 0 }, "the new fixture type of the Mover is at rest");
+});
+
+// DESIGN-DEBT: the Mover has 2 lights, the Spot and the Wash. A fader is pink while the programmer holds its value for one of them, as the fader Zoom is.
+test("the programmer holds the intensity of only the Wash of the Mover: the fader Intensity of the Mover is pink, and Release takes the pink away", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine: ENGINE, network }) => {
+  const { address } = await network.plug("Strip");
+  const { programmer, fixtures, buttonIn, press, expectOutput } = await programmerDesk(page, ENGINE, address);
+  await press(buttonIn(fixtures, "Mover"));
+  await showAttribute(page, "Intensity");
+  await settled(page);
+  await expectHeldThumbs(programmer, { Intensity: false }, "at the start");
+  const { first, lights } = (await query(ENGINE)).patch.find(({ name }) => name === "Mover")!;
+  expect(await send(ENGINE, { SetIntensity: { target: { Light: { light: first + lights - 1 } }, intensity: 65535 } })).toEqual({ Grabbed: { grab: expect.anything() } });
+  await expectOutput({ "1/14": 255 }, "only the Wash is at full");
+  await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds the Wash");
+  await buttonIn(programmer, "Release").click();
+  await expectOutput({ "1/14": 0 }, "after Release");
+  await expectHeldThumbs(programmer, { Intensity: false }, "after Release");
+});
+
+// DESIGN-DEBT: one rule for each name. The engine cuts the spaces at both ends, and it refuses an empty name with one reason for each kind of thing.
+// A name of a fixture can have 128 bytes, as each other name. The second row of a case has the name of the first row with a space, so it is the same name.
+test("a name with spaces at its ends is the name with no spaces, an empty name is refused, and a fixture takes a name of 110 characters", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine: ENGINE, network }) => {
+  const { address } = await network.plug("Strip");
+  await programmerDesk(page, ENGINE, address);
+  const grabbed = { Grabbed: { grab: expect.anything() } };
+  for (const fixture of [1, 2]) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toEqual(grabbed);
+    expect(await send(ENGINE, "Record")).toEqual({ Started: { play: expect.anything() } });
+  }
+  const layout = { columns: 12, rows: 8, regions: [{ view: "Execute" as const, at: [1, 1, 12, 8] as [number, number, number, number] }] };
+  const members = [{ Fixture: { fixture: 1 } }];
+  const colour = { red: 65535, green: 0, blue: 0 };
+  const has = async () => {
+    const { layouts, groups, palettes, patch, looks } = await query(ENGINE);
+    return { layouts: layouts.map(({ name }) => name), groups: groups.map(({ name }) => name), palettes: palettes.map(({ name }) => name), patch: patch.map(({ name }) => name), looks: looks.map(({ name }) => name) };
+  };
+  const cases: Array<{ in: keyof Awaited<ReturnType<typeof has>>; name: string; to: (name: string) => Command }> = [
+    { in: "layouts", name: "Front", to: (name) => ({ StoreLayout: { name, ...layout } }) },
+    { in: "layouts", name: "Back", to: (to) => ({ RenameLayout: { from: "Front", to } }) },
+    { in: "groups", name: "Wall", to: (name) => ({ SetGroup: { name, members } }) },
+    { in: "groups", name: "Floor", to: (to) => ({ RenameGroup: { from: "Wall", to } }) },
+    { in: "palettes", name: "Sea", to: (name) => ({ SetColourPalette: { name, ...colour } }) },
+    { in: "palettes", name: "Sky", to: (to) => ({ RenamePalette: { kind: "Colour", from: "Sea", to } }) },
+    { in: "looks", name: "Drop", to: (name) => ({ SetName: { look: 1, name } }) },
+    { in: "patch", name: "Left", to: (name) => ({ Rename: { fixture: 1, name } }) },
+  ];
+  for (const { in: list, name, to } of cases) {
+    const before = (await has())[list];
+    for (const empty of ["", "  "]) expect.soft(await send(ENGINE, to(empty)), `an empty name is refused for ${name}`).toEqual({ Refused: { reason: expect.stringMatching(/^Invalid\w*Name$/) } });
+    expect.soft((await has())[list], `a refused name changes nothing for ${name}`).toEqual(before);
+    expect.soft(await send(ENGINE, to(` ${name} `)), `the name ${name}`).toBe("Accepted");
+    expect.soft((await has())[list], `${name} has no spaces`).toContain(name);
+  }
+  expect.soft(await send(ENGINE, { SetName: { look: 2, name: "Drop " } }), "Cue stack 1 has this name").toEqual({ Refused: { reason: "InvalidStackName" } });
+
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("gridcell", { name: "1/1", exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const field = patch.getByRole("textbox", { name: "Name", exact: true }).last();
+  const long = "n".repeat(110);
+  await field.fill(long);
+  await field.press("Enter");
+  await afterEngine(async () => (await has()).patch[0], "the name of 110 characters").toBe(long);
 });

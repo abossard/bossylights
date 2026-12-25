@@ -24,8 +24,9 @@
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
+//! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the free place for the next fixture after `quantity` fixtures of `channels` channels, or `null` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
-//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
+//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids` and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on. While PERFORM is on, the show of the song starts at once |
@@ -39,6 +40,7 @@
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer` |
+//! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
 //! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
@@ -58,6 +60,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
+use core::num::NonZeroU16;
 
 mod controller;
 mod controls;
@@ -83,7 +86,7 @@ pub use library::{
 };
 pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{speeds, with_cells, zoom};
-pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
+pub use programmer::{Act, Attribute, Linear, Programmer, Ring, Select, UpdateLine};
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
@@ -106,7 +109,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 83;
+pub const API_VERSION: u16 = 84;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -121,6 +124,16 @@ pub fn engine_lock(port: u16) -> String {
         ".cache/bossylights"
     };
     format!("{folder}/engine-{port}.lock")
+}
+
+/// What is lost when the engine stops. The question before a quit says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum LostAtQuit {
+    /// The changes that are not in a show file.
+    Changes,
+    /// The actions of the pass of Record live that runs.
+    RecordLive,
 }
 
 /// What the lock file of an engine holds once it ended after a `Stop`, a `StopAndKeep` or a SIGTERM. It is
@@ -226,6 +239,13 @@ pub enum Request {
     },
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
+    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on.
+    NextPlace {
+        after: ChannelNumbers,
+        channels: u16,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        quantity: NonZeroU16,
+    },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
     /// What gives `channel` its value at the output now (M1).
@@ -295,6 +315,17 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(inline))]
         press: Select,
     },
+    /// What a hand did with a control of the programmer. The engine takes it on the selection of the
+    /// moment when its turn comes, after each request before it. All its stores with one number in
+    /// `step` are one change for `Undo`, as in `Send`.
+    Program {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        act: Act,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        step: Option<u32>,
+    },
     /// The next control of the MIDI controller that fits gets this function (Q37), `None` to wait
     /// no more.
     Learn {
@@ -338,7 +369,7 @@ pub enum Reply<'a> {
     Started { play: PlayId },
     /// The grab holds from the very next frame.
     Grabbed { grab: GrabId },
-    /// `Undo` took back a change of this layout: the desk shows it as it was before the change.
+    /// The desk shows this layout: `Undo` took back a change of it, or `AddLayout` made it.
     Layout { layout: StoredLayout },
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
@@ -451,6 +482,9 @@ pub enum Reply<'a> {
         programmer: Programmer<'a>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
+        /// What is lost when the engine stops now, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        lost_at_quit: Option<LostAtQuit>,
         show_id: u32,
         /// The name of the show file without its extension. `None` while the show has no file,
         /// and until the engine tells the file of a new show.
@@ -607,6 +641,9 @@ pub enum Reply<'a> {
         programmer: Option<Programmer<'a>>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
+        /// What is lost when the engine stops now, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        lost_at_quit: Option<LostAtQuit>,
         show_id: u32,
         /// The name of the show file when it changed since the last message, else `None`.
         show_name: Option<&'a str>,
@@ -647,6 +684,8 @@ pub enum Reply<'a> {
         model: &'a str,
         kind: FixtureKind<'a>,
         modes: &'a [ModeChannels<'a>],
+        /// The properties that a value can set on the fixture in each of `modes`.
+        takes: &'a [Vec<Property>],
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
@@ -689,7 +728,15 @@ pub enum Reply<'a> {
         /// Its channels with strobes or speeds, as the attribute Beam shows them.
         #[cfg_attr(feature = "ts", ts(inline))]
         speeds: &'a [SpeedChannel<'a>],
+        /// The channel with its zoom, from 1 in the fixture.
+        zoom: Option<u16>,
+        /// Whether the faders of a colour do something: amber and UV take no part of one.
+        mixes_colour: bool,
+        /// The properties that a value can set on it.
+        takes: &'a [Property],
     },
+    /// The answer to `NextPlace`: `None` when no universe has room.
+    NextPlace { at: Option<ChannelNumbers> },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
     /// The show did not open. The current show stays live.
@@ -713,7 +760,7 @@ pub enum Reply<'a> {
         #[cfg_attr(
             feature = "ts",
             ts(
-                type = "Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: number | null } | null }>"
+                type = "Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: string | null } | null }>"
             )
         )]
         sources: &'a [UpdateSource],
@@ -823,7 +870,8 @@ pub struct AudioInput<'a> {
 
 /// One value that the programmer holds, and the cue that gives the value below the
 /// programmer, `None` when no cue controls it (UPDATE-ADD).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateSource {
     pub held: HeldValue,
     pub cue: Option<SourceCue>,
@@ -831,24 +879,26 @@ pub struct UpdateSource {
 
 /// A value that the programmer holds: `property` of the light `light`, or the raw channels
 /// `first` to `last` of the fixture `fixture`, each counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum HeldValue {
     Light { light: u16, property: Property },
     Channels { fixture: u16, first: u16, last: u16 },
 }
 
-/// The cue `cue` of the cue stack `look`, counted from 1. `palette` is the number of the
-/// palette that the cue refers to for a colour or a position, from 1 in the order the
-/// palettes were made (Q21), else `None`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// The cue `cue` of the cue stack `look`, counted from 1. `palette` is the name of the
+/// palette that the cue refers to for a colour or a position, else `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SourceCue {
     pub look: u16,
     pub cue: u16,
-    pub palette: Option<u16>,
+    pub palette: Option<Text>,
 }
 
 /// A cue that is active now: the cue `cue` of the cue stack `look`, counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActiveCue {
     pub look: u16,
     pub cue: u16,

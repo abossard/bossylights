@@ -9,7 +9,9 @@ mod test_waits;
 
 use burst::{burst_schedule, fill};
 use engine::{Engine, Sender};
-use engine_core::{Command, Outcome, OutputNumber, Rate, Refusal, RunNumbers, Target, Universes};
+use engine_core::{
+    Command, Outcome, OutputNumber, Press, Rate, Refusal, RunNumbers, Target, Universes,
+};
 use outputs::Device;
 use rig::{RED, Workload, colour, prepare, send, wave_group};
 use std::time::Duration;
@@ -92,7 +94,10 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
         );
         assert_eq!(sender.sent() - before, room as u64);
         assert_eq!(
-            sender.send(Command::Blackout { on: true }),
+            sender.send(Command::Blackout {
+                on: true,
+                press: Press::Flash
+            }),
             Err(engine::Unsent::Refused(Refusal::QueueFull))
         );
         engine.latest();

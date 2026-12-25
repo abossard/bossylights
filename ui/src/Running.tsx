@@ -2,7 +2,8 @@ import { createSignal, For, Index } from "solid-js";
 import type { Engine } from "./engine";
 import { blinkOf } from "./Execute";
 import { LEVEL_TEXT } from "./Phases";
-import { commandError, playOf, stopStack } from "./PlaybackControls";
+import { playOf, stopStack } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { Button, List, ListRow, Row, View } from "./kit/index";
 
 /**

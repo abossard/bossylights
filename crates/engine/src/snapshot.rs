@@ -10,8 +10,8 @@ use crate::{
 };
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, PLAYS, Play, Since, SongPart,
-    SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, PLAYS, Play, Since,
+    SongPart, SourceBeat, SourceTag, TempoSource,
 };
 use measure::{Summary, Times};
 use std::sync::Arc;
@@ -66,6 +66,10 @@ pub(crate) struct Publication<'a> {
     pub frame: &'a [Levels],
     /// Who set each channel of the frame, as the Mixer tags it.
     pub sources: &'a [SourceTag; CHANNELS],
+    /// What each channel has while the programmer does not hold it, and then the intensity of each
+    /// light that no dimmer carries.
+    pub plays: &'a [SourceTag; CHANNELS],
+    pub intensities: &'a [SourceTag; MAX_LIGHTS as usize],
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
@@ -85,6 +89,8 @@ pub struct Snapshot {
     holds: [ChannelSet; MAX_UNIVERSES as usize],
     frame: Box<[Levels; MAX_UNIVERSES as usize]>,
     sources: Box<[SourceTag; CHANNELS]>,
+    plays: Box<[SourceTag; CHANNELS]>,
+    intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
     playhead: Times,
@@ -129,6 +135,8 @@ impl Snapshot {
             holds: [ChannelSet::NONE; MAX_UNIVERSES as usize],
             frame: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             sources: Box::new([SourceTag::REST; CHANNELS]),
+            plays: Box::new([SourceTag::REST; CHANNELS]),
+            intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             playhead: Times::ZERO,
@@ -150,6 +158,8 @@ impl Snapshot {
             *to = *from;
         }
         self.sources.copy_from_slice(from.sources);
+        self.plays.copy_from_slice(from.plays);
+        self.intensities.copy_from_slice(from.intensities);
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.playhead = from.playhead;
@@ -237,7 +247,23 @@ impl Snapshot {
             .get(at.index())
             .copied()
             .unwrap_or(SourceTag::REST);
-        Ok(match (tag, tag.entry()) {
+        Ok(self.origin_of(tag))
+    }
+
+    /// What gives the channel `at` of the Mixer its value while the programmer does not hold it,
+    /// as the Mixer decided it in this wake's frame. `at` counts from 0 over the space, with the
+    /// intensity of each light that no dimmer carries after the channels ([`Pair::intensity`]).
+    pub fn below_programmer(&self, at: u32) -> Origin {
+        let at = at as usize;
+        let tag = match at.checked_sub(CHANNELS) {
+            None => self.plays.get(at),
+            Some(at) => self.intensities.get(at / 2),
+        };
+        self.origin_of(tag.copied().unwrap_or(SourceTag::REST))
+    }
+
+    fn origin_of(&self, tag: SourceTag) -> Origin {
+        match (tag, tag.entry()) {
             (SourceTag::RAW, _) => Origin::Programmer,
             (_, None) => Origin::Home,
             // The source table has the plays by slot first, then the grabs, then the parts of
@@ -246,7 +272,7 @@ impl Snapshot {
                 self.play_at(slot).map_or(Origin::Home, Origin::Play)
             }
             (_, Some(entry)) => SongPart::at(entry).map_or(Origin::Programmer, Origin::Song),
-        })
+        }
     }
 
     /// For each channel of this wake's frame that has a source: the part of the show of the open

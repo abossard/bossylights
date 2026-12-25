@@ -1,11 +1,11 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
-import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
-import { ENGINE_GONE } from "./kit/situations";
+import { shownValue, targetStep, type Target } from "./kit/machines";
 import type { Engine } from "./engine";
-import type { Command, MappingAction, Play, Reply } from "./engine-api";
+import type { Command, MappingAction, Play, Press, Reply } from "./engine-api";
 import { learnText, masterName } from "./mapping";
 import { Button, Confirm, Fader, named, offWith, Picker, Row, Stack, View } from "./kit/index";
 import type { Picture } from "./picture";
+import { commandError } from "./refusals";
 
 export interface ConnectedControl {
   engine: Engine;
@@ -77,78 +77,33 @@ export function commandFeedback(props: ConnectedControl) {
 
 export type Feedback = ReturnType<typeof commandFeedback>;
 
-/** What Undo says while it has no change to take back. */
-export const NO_CHANGE = "No change to undo";
-
-/** Why the only cue of a cue stack cannot go (CUE-REMOVE). */
-export const LAST_CUE = "Use Remove in Execute for the full cue stack.";
-
-/** Why the desk refuses a change or a removal while Lock is on (A 36). */
-export const LOCKED = "Execute is locked.";
-
-export function commandError(reply: Reply | undefined): string | undefined {
-  if (!reply) return "The engine disconnected before answering.";
-  if (reply === "Stopping") return "The engine is stopping.";
-  if (reply === "Failed") return "The engine could not apply the command.";
-  if (typeof reply !== "object" || !("Refused" in reply)) return;
-  const reason = reply.Refused.reason;
-  if (reason === "QueueFull") return "The engine's command queue is full.";
-  if (reason === "PlayFull") return "All playback slots are in use.";
-  if (reason === "NoFreeFx") return "8 FX run at the same time. Stop a cue stack first.";
-  if (reason === "NoNextPhase") return "The song has no later phase with this label.";
-  if (reason === "NoRoomInPhase") return "The next phase with this label is too short for this cue.";
-  if (reason === "NoSuchLook") return "This look is no longer in the show.";
-  if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
-  if (reason === "EmptyProgrammer") return "The programmer holds no value.";
-  if (reason === "NothingToUndo") return NO_CHANGE;
-  if (reason === "LastCue") return LAST_CUE;
-  if (reason === "Locked") return LOCKED;
-  if (reason === "InvalidName") return "Type a name that is not in use.";
-  if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
-  if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
-  if (typeof reason === "object" && "TooManyXyPads" in reason) return `Execute has at most ${reason.TooManyXyPads.most} XY pads.`;
-  if (typeof reason === "object" && "TooManyColourPalettes" in reason) return `Execute holds the colour palettes of at most ${reason.TooManyColourPalettes.most} groups.`;
-  if (reason === "NoSuchLayout") return "This layout is no longer in the show file.";
-  if (reason === "InvalidLayoutName") return "Type a name that no layout has.";
-  if (reason === "InvalidStackName") return "Type a name that no other cue stack has.";
-  if (typeof reason === "object" && "TooManyMappings" in reason) return `The desk has at most ${reason.TooManyMappings.most} mappings.`;
-  if (typeof reason === "object" && "TooManyLayouts" in reason) return `The desk has at most ${reason.TooManyLayouts.most} stored layouts.`;
-  return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
-}
-
 /** Whether a key press goes into a text: then the key is no command of the desk. */
 export const isTyping = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /** Blackout, with the key that holds it. `feedback` has the refusal of the engine: the caller shows it. */
 export function BlackoutButton(props: ConnectedControl & { feedback: Feedback }) {
-  const latch = inputTarget<boolean>(props);
-  let gesture: BlackoutGesture = "idle";
-  createEffect(on(props.session, () => { gesture = "idle"; }));
+  /** The presses of this window that are down on this connection: Space with Flash, and the button with Hybrid. */
+  const down = new Set<Press>();
+  createEffect(on(props.session, () => down.clear()));
 
-  function press(event: PressEvent | "spaceDown" | "spaceUp") {
-    const state = props.engine.picture()?.state;
-    if (!props.session() || !state) return;
-    const latched = latch.read(state.blackout_hold.latched);
-    const next = blackoutGesture(gesture, event, latched);
-    if ((event === "down" || event === "spaceDown") && next.state !== gesture) props.feedback.clear();
-    gesture = next.state;
-    for (const command of next.commands) {
-      const response = props.feedback.send(command);
-      if ("SetBlackoutLatch" in command) {
-        const settle = latch.expect(command.SetBlackoutLatch.on);
-        void response.then((reply) => settle(reply === "Accepted"));
-      }
-    }
+  /** The press `source` goes down or comes up. The engine decides what it means. A press that the system took sends that it is lost. */
+  function press(on: boolean, source: Press, command: Command = { Blackout: { on, press: source } }) {
+    if (!props.session() || down.has(source) === on) return;
+    if (on) {
+      down.add(source);
+      props.feedback.clear();
+    } else down.delete(source);
+    void props.feedback.send(command);
   }
 
   const key = (event: KeyboardEvent) => {
     if (event.key !== " " || !props.session()) return;
     const typing = isTyping(event.target);
     if (!typing) event.preventDefault(); // Space must not also click the focused button or pad.
-    if (event.type === "keyup") press("spaceUp"); // The focus can move into a field while Space is down.
-    else if (!typing && !event.repeat) press("spaceDown");
+    if (event.type === "keyup") press(false, "Flash"); // The focus can move into a field while Space is down.
+    else if (!typing && !event.repeat) press(true, "Flash");
   };
-  const letGo = () => press("spaceUp");
+  const letGo = () => press(false, "Flash");
   const visibility = () => { if (document.hidden) letGo(); };
   onMount(() => {
     window.addEventListener("keydown", key);
@@ -167,10 +122,9 @@ export function BlackoutButton(props: ConnectedControl & { feedback: Feedback })
   return (
     <Button colour="danger" label={name()} says={name()} filled={active()}
       sub={active() && !props.engine.picture()?.state.blackout_hold.latched ? "While held" : "Key Space"}
-      off={props.engine.ready() ? undefined : ENGINE_GONE}
       learn={learnText("Blackout")}
       holds={["Blackout", "Blackout on", "While held", "Key Space"]} onPress={() => {}}
-      held={{ onDown: () => press("down"), onUp: (ms) => press(pressUp(ms)), onLost: () => press("cancel") }} />
+      held={{ onDown: () => press(true, "Hybrid"), onUp: () => press(false, "Hybrid"), onLost: () => press(false, "Hybrid", "BlackoutLost") }} />
   );
 }
 
@@ -184,7 +138,6 @@ export function MasterFader(props: ConnectedControl & { label: string; learn: Ma
   const shown = () => level.read(masterPercent(props.level));
   return (
     <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} beside={props.beside === true} most={100} value={shown()}
-      off={props.engine.ready() ? undefined : ENGINE_GONE}
       onChange={(percent) => {
         props.feedback.clear();
         const settle = level.expect(percent);

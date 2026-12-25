@@ -1,8 +1,9 @@
 //! The attribute, the selection and the page of Channels of the programmer, as each window and the
 //! MIDI controller share them (APC-PROGRAMMER).
 
-use crate::Band;
-use engine_core::{Level, Text};
+use crate::{ActiveCue, Band, UpdateSource};
+use alloc::vec::Vec;
+use engine_core::{ChannelRuns, Kind, Level, PaletteKind, Real, Text, Value};
 use serde::{Deserialize, Serialize};
 
 /// An attribute of the programmer: the view Programmer shows the controls of one.
@@ -52,12 +53,112 @@ pub enum Select {
     },
     /// The page of the attribute Channels that starts at this channel, from 1 in the fixture.
     Channel { channel: u16 },
-    /// The selection got a value: the next press on a fixture starts a new selection.
-    Applied,
+}
+
+/// What a hand did with a control of the programmer (INTENT-ONLY). It names no fixture and no other
+/// part of the value: the engine finds the selection, the parts that the programmer holds, and the
+/// commands.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Act {
+    /// The fader of one value goes to the word `to`: 65,535 is its top.
+    Move {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        fader: Linear,
+        to: u16,
+    },
+    /// The fader of a channel over the values `band` goes `by` steps of one percent from the value
+    /// that the channel has now. Each step gives another DMX value until the end of `band`, also
+    /// when it has less than 100 values.
+    Step { channel: u16, band: Band, by: i16 },
+    /// A control that has the whole value: the XY pad, a gobo, the intensity.
+    Set(Value),
+    /// The channels, from 1 in the fixture, get the DMX value.
+    SetChannels {
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
+        value: u8,
+    },
+    /// The programmer lets the channels go in `fade` seconds.
+    ReleaseChannels {
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
+        fade: Real,
+    },
+    /// The programmer lets the selection go in `fade` seconds, or all when nothing is selected.
+    Release { fade: Real },
+    /// The palette `name` of the kind `kind`, in `fade` seconds.
+    Apply {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: PaletteKind,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        fade: Real,
+    },
+    /// The selected fixtures become the group `name`.
+    StoreGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// The held colour of the first selected fixture becomes the colour palette `name`.
+    StoreColour {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// The held position of each selected fixture becomes the position palette `name`.
+    StorePositions {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// Confirm of Update: each held value of `lines` goes into its palette or its cue, and a value
+    /// that no cue controls goes into `cue`, when the operator selected one.
+    Confirm {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        lines: Vec<UpdateLine>,
+        #[cfg_attr(feature = "ts", ts(type = "{ look: number, cue: number } | null"))]
+        cue: Option<ActiveCue>,
+    },
+}
+
+impl Act {
+    /// What the act is to the engine, as [`engine_core::Command::kind`] of its commands: a store is
+    /// an edit.
+    pub const fn kind(&self) -> Kind {
+        match self {
+            Self::Move { .. }
+            | Self::Step { .. }
+            | Self::Set(_)
+            | Self::SetChannels { .. }
+            | Self::Apply { .. } => Kind::Hold,
+            Self::ReleaseChannels { .. } | Self::Release { .. } => Kind::Release,
+            Self::StoreGroup { .. }
+            | Self::StoreColour { .. }
+            | Self::StorePositions { .. }
+            | Self::Confirm { .. } => Kind::Edit,
+        }
+    }
+}
+
+/// One line of the list of Update, with what the operator selected in it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct UpdateLine {
+    /// The values of the line, as `UpdateSources` gave them. So a cue stack that goes on while the
+    /// list shows does not change the cue that takes them.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Extract<Reply, { UpdateSources: unknown }>[\"UpdateSources\"][\"sources\"]")
+    )]
+    pub sources: Vec<UpdateSource>,
+    /// Whether a value that the cue has from a palette goes into the palette, and not into the cue.
+    pub palette: bool,
 }
 
 /// A value of the programmer that one fader sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Linear {
     Intensity,

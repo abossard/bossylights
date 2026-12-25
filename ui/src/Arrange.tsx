@@ -1,23 +1,19 @@
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Command, Reply, StoredLayout, View } from "./engine-api";
-import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
+import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import type { Learn } from "./Learn";
-import { commandError, commandFeedback, type Feedback, NO_CHANGE } from "./PlaybackControls";
+import { commandFeedback, type Feedback } from "./PlaybackControls";
+import { AT, commandError, WORDS } from "./refusals";
 import { Button, Confirm, Field, List, ListRow, Note, offWith, Row, saidOnce, Stack, View as Frame } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
 
-/** What the desk says while Lock is on and the operator tries to change the layout. */
-const LAYOUT_LOCKED = "The layout is locked.";
-
-/** Why the engine refused a change that Lock protects, or another one. */
-const layoutError = (reply: Reply | undefined) => (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply));
+const { Locked: LAYOUT_LOCKED } = AT.layout;
 
 /** Lock (A 36): while it is on, the desk refuses Arrange, each change of the layout and a change of the buttons and pages in Execute. The engine keeps it. `feedback` has the refusal of the engine: the caller shows it. */
 function LockButton(props: { engine: Engine; feedback: Feedback }) {
   const locked = () => props.engine.picture()?.locked ?? false;
   return (
-    <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => {
+    <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} onPress={() => {
       props.feedback.clear();
       void props.feedback.send({ LockExecute: { on: !locked() } });
     }} />
@@ -39,13 +35,13 @@ export function createLayoutStore(props: {
   const [stored, setStored] = createSignal("");
   /** The names of the layout buttons. */
   const names = createMemo(() => layoutsOf(props.engine.picture()?.layouts ?? []).map((each) => each.name));
-  const send = async (command: Command, then?: () => void) => {
+  const send = async (command: Command, then?: (reply: Reply | undefined) => void) => {
     setReason("");
     setStored("");
     const reply = await props.engine.command(command);
-    const refusal = layoutError(reply);
+    const refusal = commandError(reply, "layout");
     if (refusal) setReason(refusal);
-    else then?.();
+    else then?.(reply);
   };
   const ofShown = (use: (layout: StoredLayout) => void) => {
     const layout = props.shown();
@@ -66,10 +62,9 @@ export function createLayoutStore(props: {
     store: () => ofShown((layout) => void send({ StoreLayout: layout }, () => setStored(layout.name))),
     /** A new layout from the layout that shows, and it shows. */
     add: () =>
-      ofShown((layout) => {
-        const copy = { ...layout, name: nextNumber(names()) };
-        void send({ StoreLayout: copy }, () => props.show(copy.name, copy));
-      }),
+      ofShown((layout) => void send({ AddLayout: layout }, (reply) => {
+        if (typeof reply === "object" && "Layout" in reply) props.show(reply.Layout.layout.name, reply.Layout.layout);
+      })),
     /** The stored layout that shows has the name `to`. */
     rename: (to: string) =>
       ofShown((layout) => {
@@ -113,7 +108,7 @@ export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout
     },
     press: async () => {
       const reply = await props.engine.command("Undo");
-      const refusal = layoutError(reply);
+      const refusal = commandError(reply, "layout");
       setReason(refusal ?? "");
       if (typeof reply === "object" && "Layout" in reply) props.restore(reply.Layout.layout);
       if (refusal === undefined) props.done();
@@ -170,11 +165,11 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
         <For each={refusals()}>{(why) => <Note colour="danger" role="alert">{why}</Note>}</For>
         <Show when={props.store.stored()}>{(name) => <Note colour="ok" role="status">Stored the layout {name()}.</Note>}</Show>
       </div>
-      <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={press} />
-      <Button label="Store layout" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.store.store} />
-      <Button label="Undo" holds={["Undo", NO_CHANGE]} {...offWith(props.undo.can() ? undefined : NO_CHANGE)} onPress={() => void props.undo.press()} />
+      <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} onPress={press} />
+      <Button label="Store layout" onPress={props.store.store} />
+      <Button label="Undo" holds={["Undo", WORDS.NothingToUndo]} {...offWith(props.undo.can() ? undefined : WORDS.NothingToUndo)} onPress={() => void props.undo.press()} />
       <LockButton engine={props.engine} feedback={lock} />
-      <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void props.learn.press()} />
+      <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} onPress={() => void props.learn.press()} />
       <div class="play-again">
         <Show when={played()}>{(names) => <PlayAgain engine={props.engine} names={names()} feedback={again} />}</Show>
       </div>
@@ -286,8 +281,8 @@ export function Steps(props: { of: string; columns: number; rows: number; step: 
       readings={[String(own.size)]}
       actions={
         <>
-          <Button glyph="−" label={`Fewer ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, -1)} />
-          <Button glyph="+" label={`More ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, 1)} />
+          <Button local glyph="−" label={`Fewer ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, -1)} />
+          <Button local glyph="+" label={`More ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, 1)} />
         </>
       }
     />
@@ -347,7 +342,7 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
             <Stack title="Views that do not show">
               <Row>
                 <For each={VIEWS.filter((view) => !at(view))} fallback={<Note>Each view shows.</Note>}>
-                  {(view) => <Button label={view} onPress={() => arrangement.place(view)} />}
+                  {(view) => <Button local label={view} onPress={() => arrangement.place(view)} />}
                 </For>
               </Row>
             </Stack>
@@ -358,11 +353,11 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
           <>
             <Stack title={view()} label={`Options of ${view()}`}>
               <Steps of={view()} columns={at(view())?.[2] ?? 1} rows={at(view())?.[3] ?? 1} step={arrangement.size} />
-              <Button label="Hide view" onPress={arrangement.hide} />
+              <Button local label="Hide view" onPress={arrangement.hide} />
             </Stack>
             <Stack title="View in this region">
               <Row>
-                <For each={VIEWS}>{(other) => <Button kind="toggle" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>
+                <For each={VIEWS}>{(other) => <Button local kind="toggle" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>
               </Row>
             </Stack>
           </>

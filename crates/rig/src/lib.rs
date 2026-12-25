@@ -59,7 +59,7 @@ pub use capabilities::{gobos, supports};
 pub use fields::LightFields;
 pub use patch::{
     Axis, Given, GroupHold, Limit, Paint, Paints, PaletteNumbers, Patch, PatchEffect, Placed,
-    Swing, Unplaced, WaveBinding, Whole,
+    Swing, Unplaced, WaveBinding, Whole, properties_in,
 };
 pub use table::{FieldPlan, Targets, Words};
 

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { Engine, LogSetting } from "./engine";
 import { EngineTimeline } from "./EngineTimeline";
-import { controlLines, curve, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, NODE, type Layout, type Room, type Line, type Marks, type PartNow } from "./enginePicture";
+import { controlLines, curve, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, marksOfWay, NODE, STILL_MS, type Layout, type Room, type Line, type Marks, type PartNow } from "./enginePicture";
 import { cardsOf, causeOf, doesOf, listOf, measureName, measureText, pressSteps, reachOf, readoutOf, samePart, STAGES, stepsOf, timeText, titleOf, wayOf, worstOf, type EngineAnswer, type Incident, type Part } from "./incidents";
 import { Button, Facts, Field, LivePicture, Note, Reading, Row, Stack, Status, View, type StatusProps } from "./kit/index";
 import type { FixtureLight } from "./output-light";
@@ -352,7 +352,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     }
     if (shows === "press") return steps().find(({ parts }) => parts.some((each) => samePart(each, part)))?.says ?? "";
     for (const incident of marked()) {
-      const found = incident.findings.find((finding) => samePart(finding.part, part) && finding.end + 300 >= (shown()?.as_of ?? 0));
+      const found = incident.findings.find((finding) => samePart(finding.part, part) && finding.end + STILL_MS >= (shown()?.as_of ?? 0));
       if (found) return found.says;
       if (incident.cause.some((cause) => samePart(cause, part))) return causeOf(incident, nameOf) ?? incident.says;
     }

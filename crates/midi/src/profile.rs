@@ -42,7 +42,7 @@ pub struct Profile {
 
 /// How the controller takes what an LED shows.
 #[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[serde(tag = "kind")]
 enum Led {
     Palette(PaletteLed),
     Rgb(RgbLed),

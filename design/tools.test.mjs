@@ -233,6 +233,11 @@ test("planted faults show that each shape finds its fault, and that right code a
   assert.equal(wrong.length, 1, "a place in code that is right");
   assert.match(wrong[0], /src\/door\.rs/);
 
+  const item = { ...settings, decisions: [{ ...settings.decisions[0], owner: "src/heater.rs#Stage", allowed: ["web/src/lamp.ts#isWarm"] }] };
+  const beside = [["heats", "src/heater.rs", "pub fn glows(stage: Stage) -> bool {\n    matches!(stage, Stage::Hot)\n}"], ["heats", "web/src/lamp.ts", `const isWarmer = stage === "Warm";`]];
+  const owned = [["src/heater.rs", `${OWNER}impl Stage {\n    pub fn warms(self) -> bool {\n        matches!(self, Stage::Warm)\n    }\n}`], ["web/src/lamp.ts", `const isWarm = stage === "Warm";`]];
+  assert.deepEqual(misses(item, beside, owned), [], "only the named item and its impl are free, and not the rest of the file or a longer name");
+
   write(root, "as-on-linux", `#!/bin/sh\nfor each; do [ \${#each} -lt 131072 ] || exit 7; done\nexec "${resolve("node_modules/.bin/ast-grep")}" "$@"\n`);
   chmodSync(join(root, "as-on-linux"), 0o755);
   const many = Array.from({ length: 200 }, (_, at) => ({ ...settings.decisions[0], id: `heats${at}` }));

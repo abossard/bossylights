@@ -127,12 +127,6 @@ const FREE_EVERY: Duration = Duration::from_millis(100);
 /// How long `SetOutput` waits for the devices on their way back before it opens.
 const FREE_WITHIN: Duration = Duration::from_secs(1);
 
-/// Whether `command` edits what the show file keeps (the patch, groups or looks).
-/// A shared front prepares show edits and output routes without its publisher lock.
-pub const fn edits(command: &Command) -> bool {
-    matches!(command.kind(), engine_core::Kind::Edit)
-}
-
 /// The way of the beats of the tempo sources to the clock (M29). The tick takes the beats
 /// sent before the cutoff of a wake in that wake, after its commands and before its frame.
 pub struct Beats {

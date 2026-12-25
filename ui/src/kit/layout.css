@@ -34,6 +34,10 @@
   .k-view[data-wide]:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(var(--least, 0px), 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
   .k-view[data-wide] > .k-view-side { height: clamp(25cqh, calc(3 * var(--target) + var(--sp-2) + var(--rule)), 33cqh); border: 0; border-top: var(--rule) solid var(--line); }
   .k-view[data-wide] > .k-view-side .k-pick[data-kind="cards"] .k-pick-opt { min-height: var(--target); }
+  /* the names, their choices and the button after them are beside each other */
+  .k-view[data-wide] :is(.k-found, .k-found + .k-stack) { height: auto; overflow: visible; }
+  .k-view[data-wide] .k-row > .k-found { flex-basis: calc(1.7 * var(--col)); }
+  .k-view[data-wide] .k-found + .k-stack + .k-btn { width: min-content; overflow-wrap: normal; }
 }
 /* a view that is too low for its tools and 2 rows of a list has its tools at the right of the body. A canvas keeps them over its drawing, so the drawing keeps its width and each slot has a place of its own */
 @container view (width > 20rem) and (height < 180px) {
@@ -137,12 +141,7 @@
 .k-found .k-list-opt { width: 100%; border-width: 0 0 0 4px; white-space: normal; text-align: start; }
 .k-found .k-list-opt:not([aria-selected="true"]) { background: var(--s1); }
 .k-found .k-list-opt + .k-list-opt { box-shadow: 0 calc(-1 * var(--hair)) var(--line); }
-/* with the side under the body, the names, their choices and the button after them are beside each other. In a narrow view and in a strip the button is beside the field, because the names and the choices have no fixed place there */
-@container view (width < 64rem) {
-  .k-found, .k-found + .k-stack { height: auto; overflow: visible; }
-  .k-row > .k-found { flex-basis: calc(1.7 * var(--col)); }
-  .k-found + .k-stack + .k-btn { width: min-content; overflow-wrap: normal; }
-}
+/* in a narrow view and in a strip the button is beside the field, because the names and the choices have no fixed place there */
 @container view (width < 44rem) { .k-row:has(> .k-found) > :is(.k-field, .k-btn) { order: -1; } }
 
 /* ---- Cells: a cell with a text has another ground than a free cell. The picked cell is filled with paper, and a picked free cell has an edge of paper */

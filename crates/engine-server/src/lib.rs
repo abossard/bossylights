@@ -20,7 +20,7 @@
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -91,13 +91,12 @@ use engine_core::{
     ExecuteControl, ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder,
     LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
     Mapping, OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real,
-    Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Target,
-    Text, Value,
+    Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::{Looks, Plan, Take, TakeTime};
 use measure::Summary;
-use programmer::Programmer;
+use programmer::{Change, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::Patch;
@@ -121,9 +120,9 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
-    LinkLoad, Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, Reply, Request,
-    SaveFailure, ScopeStacks, SongCues, SongPhases, SongStack,
+    API_VERSION, Act, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
+    LinkLoad, Load, LogSetting, LostAtQuit, NamedTake, OpenSong, OutputLoad, PhaseStacks, Reply,
+    Request, SaveFailure, ScopeStacks, Select, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -1580,13 +1579,29 @@ const fn on_message(full: bool, running: bool, heard: Heard) -> Read {
 enum Later {
     Query,
     Subscribe,
-    Search { text: Text },
-    Fixture { maker: Text, model: Text },
+    Search {
+        text: Text,
+    },
+    Fixture {
+        maker: Text,
+        model: Text,
+    },
     Failures,
     Load,
-    Controls { fixture: u16 },
-    Sent { output: OutputNumber },
-    Why { channel: ChannelNumbers },
+    Controls {
+        fixture: u16,
+    },
+    NextPlace {
+        after: ChannelNumbers,
+        channels: u16,
+        quantity: NonZeroU16,
+    },
+    Sent {
+        output: OutputNumber,
+    },
+    Why {
+        channel: ChannelNumbers,
+    },
     UpdateSources,
     FxPicture(FxItem),
 }
@@ -1808,6 +1823,10 @@ async fn deliver(api: &Api, socket: &mut impl SocketWrite, reply: Option<String>
 enum Job {
     /// The command, and the number of its step of Undo.
     Send(Command, Option<u32>),
+    /// What the hand did in the programmer, and the number of its step of Undo.
+    Program(Act, Option<u32>),
+    /// A press in the programmer.
+    Select(Select),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -1845,9 +1864,11 @@ impl Job {
     /// an open song, Play and Pause do not.
     fn edits(&self) -> bool {
         match self {
-            Self::Send(command, _) => is_edit(command),
+            Self::Send(command, _) => is_edit(command.kind()),
+            Self::Program(act, _) => is_edit(act.kind()),
             Self::Save(_) => true,
-            Self::AudioHash(_)
+            Self::Select(_)
+            | Self::AudioHash(_)
             | Self::FxScripts
             | Self::Engine(_)
             | Self::EngineRules(_)
@@ -1863,6 +1884,12 @@ impl Job {
             | Self::PlayAgain
             | Self::ClosePlayAgain => false,
         }
+    }
+
+    /// Whether the job is a press: it starts when each request before it is admitted, and does not
+    /// wait for their answers.
+    fn presses(&self) -> bool {
+        matches!(self, Self::Send(..) | Self::Program(..) | Self::Select(_)) && !self.edits()
     }
 }
 
@@ -1955,9 +1982,14 @@ async fn take(
     match request {
         Request::Send {
             command, show_id, ..
-        } if !behind && !is_edit(&command) => Slot::ready(json(&replied(
+        } if !behind && !is_edit(command.kind()) => Slot::ready(json(&replied(
             send(api, command, hand, view(show_id), arrived).await,
         ))),
+        Request::Program { act, show_id, step } if !behind && !is_edit(act.kind()) => {
+            let sent = program(api, (&act, step), hand, view(show_id), arrived).await;
+            Slot::ready(json(&replied(sent)))
+        }
+        Request::Program { act, show_id, step } => enqueue(Job::Program(act, step), show_id),
         Request::Send {
             command,
             show_id,
@@ -2000,6 +2032,15 @@ async fn take(
         Request::Failures => Slot::Later(Later::Failures),
         Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
+        Request::NextPlace {
+            after,
+            channels,
+            quantity,
+        } => Slot::Later(Later::NextPlace {
+            after,
+            channels,
+            quantity,
+        }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
@@ -2035,10 +2076,8 @@ async fn take(
                 .send_if_modified(|place| place.show(layout, page, turn));
             Slot::ready(json(&Reply::Accepted))
         }
-        Request::Select { press } => {
-            api.program(|programmer, patch| programmer.press(press, patch));
-            Slot::ready(json(&Reply::Accepted))
-        }
+        Request::Select { press } if !behind => Slot::ready(json(&select(api, press))),
+        Request::Select { press } => enqueue(Job::Select(press), None),
         Request::Learn { action, show_id } => {
             let show_id = view(show_id);
             if action.is_some()
@@ -2051,6 +2090,12 @@ async fn take(
             Slot::ready(json(&Reply::Accepted))
         }
     }
+}
+
+/// A press in the programmer of `api`.
+fn select(api: &Api, press: Select) -> Reply<'static> {
+    api.program(|programmer, patch| programmer.press(press, patch));
+    Reply::Accepted
 }
 
 /// Whether the show `show_id` can get one more mapping.
@@ -2095,8 +2140,7 @@ fn worker(
                 arrived,
             }) = todo.recv().await
             {
-                let press = matches!(&job, Job::Send(command, _) if !is_edit(command));
-                if !press && answered.wait_for(|sent| *sent == taken).await.is_err() {
+                if !job.presses() && answered.wait_for(|sent| *sent == taken).await.is_err() {
                     return;
                 }
                 if done.is_closed() {
@@ -2110,64 +2154,61 @@ fn worker(
                         let rest: Rest<Option<String>> = match job {
                             Job::Send(command, step) => {
                                 let sent = (command, step);
-                                let rest = begin(&api, sent, hand, show_id, arrived).await;
-                                said(async move { replied(rest.await) })
+                                let rest =
+                                    boxed(|| begin(&api, sent, hand, show_id, arrived)).await;
+                                said(move || async move { replied(rest.await) })
                             }
-                            Job::Save(target) => said(api.begin_save(target, show_id).await),
-                            Job::AudioHash(path) => said(audio_hash(Arc::clone(&api), path)),
-                            Job::FxScripts => Box::pin(fx_scripts(Arc::clone(&api))),
-                            Job::Engine(question) => {
-                                Box::pin(engine_view(Arc::clone(&api), question))
+                            Job::Program(act, step) => {
+                                let act = (&act, step);
+                                let sent =
+                                    boxed(|| program(&api, act, hand, show_id, arrived)).await;
+                                said(move || std::future::ready(replied(sent)))
                             }
+                            Job::Select(press) => {
+                                said(move || std::future::ready(select(&api, press)))
+                            }
+                            Job::Save(target) => {
+                                let saved = boxed(|| api.begin_save(target, show_id)).await;
+                                said(move || saved)
+                            }
+                            Job::AudioHash(path) => said(move || audio_hash(api, path)),
+                            Job::FxScripts => boxed(move || fx_scripts(api)),
+                            Job::Engine(question) => boxed(move || engine_view(api, question)),
                             Job::EngineRules(text) => {
-                                said(async move { did(engine_view::write(&api, text).await) })
+                                said(
+                                    move || async move { did(engine_view::write(&api, text).await) },
+                                )
                             }
-                            Job::SessionLog(setting) => {
-                                said(async move { did(engine_view::choose(&api, setting).await) })
-                            }
-                            Job::AddFolder(path) => {
-                                said(add_folder(Arc::clone(&api), path, show_id))
-                            }
+                            Job::SessionLog(setting) => said(move || async move {
+                                did(engine_view::choose(&api, setting).await)
+                            }),
+                            Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
-                                said(open_song(Arc::clone(&api), song, show_id, arrived))
+                                said(move || open_song(api, song, show_id, arrived))
                             }
-                            Job::NewRecording => {
-                                said(new_recording(Arc::clone(&api), show_id, arrived))
+                            Job::NewRecording => said(move || new_recording(api, show_id, arrived)),
+                            Job::PlaySong => {
+                                said(move || transport(api, show_id, arrived, Sender::play_song))
                             }
-                            Job::PlaySong => said(transport(
-                                Arc::clone(&api),
-                                show_id,
-                                arrived,
-                                Sender::play_song,
-                            )),
-                            Job::PauseSong => said(transport(
-                                Arc::clone(&api),
-                                show_id,
-                                arrived,
-                                Sender::pause_song,
-                            )),
-                            Job::JumpSong(at) => said(transport(
-                                Arc::clone(&api),
-                                show_id,
-                                arrived,
-                                move |sender| {
+                            Job::PauseSong => {
+                                said(move || transport(api, show_id, arrived, Sender::pause_song))
+                            }
+                            Job::JumpSong(at) => said(move || {
+                                transport(api, show_id, arrived, move |sender| {
                                     sender.jump_song(Duration::from_millis(u64::from(at)))
-                                },
-                            )),
-                            Job::PerformSong(on) => said(transport(
-                                Arc::clone(&api),
-                                show_id,
-                                arrived,
-                                move |sender| sender.perform_song(on),
-                            )),
+                                })
+                            }),
+                            Job::PerformSong(on) => said(move || {
+                                transport(api, show_id, arrived, move |sender| {
+                                    sender.perform_song(on)
+                                })
+                            }),
                             Job::RecordLive(on) => {
                                 api.record_live.tell(Told::On(on));
-                                said(std::future::ready(Reply::Accepted))
+                                said(move || std::future::ready(Reply::Accepted))
                             }
-                            Job::PlayAgain => said(play_again(Arc::clone(&api), show_id, arrived)),
-                            Job::ClosePlayAgain => {
-                                said(close_play_again(Arc::clone(&api), show_id))
-                            }
+                            Job::PlayAgain => said(move || play_again(api, show_id, arrived)),
+                            Job::ClosePlayAgain => said(move || close_play_again(api, show_id)),
                         };
                         let _ = admitted.send(());
                         rest.await
@@ -2197,8 +2238,18 @@ fn worker(
 }
 
 /// A job's reply as it goes out.
-fn said(reply: impl Future<Output = Reply<'static>> + Send + 'static) -> Rest<Option<String>> {
+fn said<F: Future<Output = Reply<'static>> + Send + 'static>(
+    reply: impl FnOnce() -> F,
+) -> Rest<Option<String>> {
+    let reply = boxed(reply);
     Box::pin(async move { json(&reply.await) })
+}
+
+/// The work that `make` gives, on the heap, with no copy of it in the frame of the caller. A
+/// function that starts work of many kinds has a copy of each one in a debug build, and the stack
+/// of a press then has no room below it.
+fn boxed<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(make())
 }
 
 fn replied(sent: Result<Reply<'static>, Refusal>) -> Reply<'static> {
@@ -2404,13 +2455,18 @@ fn song_cues_of(looks: &Looks, facts: &SongFacts) -> Arc<[SongCues]> {
         .collect()
 }
 
+/// The place of the Playhead in the open song, from the engine state `state`.
+fn playhead_of(state: &engine_core::State) -> Duration {
+    state.playhead().at(state.now)
+}
+
 /// The open song as the picture shows it: its place, and its Playhead from the engine state
 /// `state` (SONG-PLAY-RUN), with the deck that it follows while the deck plays (SONG-FOLLOW).
 fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
     let playhead = state.playhead();
     OpenSong {
         song,
-        playhead: u32::try_from(playhead.at(state.now).as_millis()).unwrap_or(u32::MAX),
+        playhead: u32::try_from(playhead_of(state).as_millis()).unwrap_or(u32::MAX),
         runs: playhead.runs(),
         perform: playhead.perform(),
         follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {
@@ -2442,6 +2498,18 @@ fn same_record_live(last: &Picture, now: &Picture) -> bool {
     last.finds.record_live == now.finds.record_live
         && same_takes(last, now)
         && take_times(last) == take_times(now)
+}
+
+/// What a stop of the engine loses. It saves the show, and that save can fail too when the last one
+/// did. The pass of Record live that runs is in no take.
+fn lost_at_quit(show: ShowFile, now: &Picture) -> Option<LostAtQuit> {
+    let live = &now.finds.record_live;
+    match show {
+        ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. } => {
+            Some(LostAtQuit::Changes)
+        }
+        ShowFile::Kept => (live.on && !live.tail.is_empty()).then_some(LostAtQuit::RecordLive),
+    }
 }
 
 /// Record live of `now` for the messages, after the message of `last`. The take does not go out with
@@ -2514,6 +2582,15 @@ fn answer(
         Later::Controls { fixture } => {
             let now = Arc::clone(&pictures.borrow());
             fixture_controls(&now.patch, fixture)
+        }
+        Later::NextPlace {
+            after,
+            channels,
+            quantity,
+        } => {
+            let now = Arc::clone(&pictures.borrow());
+            let at = (now.patch).next_place(&now.project, after, channels.into(), quantity);
+            json(&Reply::NextPlace { at })
         }
         Later::Sent { output } => {
             let now = Arc::clone(&pictures.borrow());
@@ -2709,20 +2786,27 @@ fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
 
 /// The answer to `Controls`: the patch of the same picture.
 fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
-    wire::with_cells(patch, fixture, |cells| {
-        json(&Reply::Controls {
-            fixture,
-            cells,
-            speeds: &wire::speeds(cells),
+    let controls = || {
+        let takes = patch.properties_of(fixture)?;
+        let mixes_colour = patch.mixes_colour(fixture)?;
+        wire::with_cells(patch, fixture, |cells| {
+            json(&Reply::Controls {
+                fixture,
+                cells,
+                speeds: &wire::speeds(cells),
+                zoom: wire::zoom(cells).map(|(channel, _)| channel),
+                mixes_colour,
+                takes: &takes,
+            })
         })
-    })
-    .unwrap_or_else(|reason| json(&Reply::Refused { reason }))
+    };
+    controls().unwrap_or_else(|reason| json(&Reply::Refused { reason }))
 }
 
 /// An edit is prepared off the front and may wait for a device: an engine edit or an
 /// output change ([`Command::kind`]).
-fn is_edit(command: &Command) -> bool {
-    matches!(command.kind(), Kind::Edit | Kind::Output)
+fn is_edit(kind: Kind) -> bool {
+    matches!(kind, Kind::Edit | Kind::Output)
 }
 
 /// The only writer of the current revision's FIFO range.
@@ -2883,8 +2967,8 @@ enum Press {
 }
 
 impl Press {
-    const fn of(command: &Command) -> Self {
-        match command.kind() {
+    const fn of(kind: Kind) -> Self {
+        match kind {
             Kind::Hold => Self::Holds,
             Kind::Release => Self::Releases,
             // An edit or an output change pays in `edit`.
@@ -2912,7 +2996,7 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 
 /// Sends `command` to the front, with the library as it is read so far. A press is
 /// prepared and admitted under the front at once: no thread hop between it and the next
-/// frame. An edit ([`engine::edits`]) is prepared on a thread of the blocking pool,
+/// frame. An edit ([`Kind::Edit`]) is prepared on a thread of the blocking pool,
 /// without the front (a patch measures its show file, a look compiles), and admitted
 /// under it: every other client is answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
@@ -2942,20 +3026,22 @@ async fn begin(
     arrived: Arrived,
 ) -> Rest<Result<Reply<'static>, Refusal>> {
     let mut credit = None;
-    let begun = if is_edit(&command) {
+    let begun = if is_edit(command.kind()) {
         let shelf = Arc::clone(&api.shelf.borrow());
-        edit(
-            api,
-            (command, step),
-            &shelf,
-            &mut credit,
-            hand,
-            show_id,
-            arrived,
-        )
+        boxed(|| {
+            edit(
+                api,
+                (command, step),
+                &shelf,
+                &mut credit,
+                hand,
+                show_id,
+                arrived,
+            )
+        })
         .await
     } else {
-        let pressed = press(api, command, hand, show_id, arrived).await;
+        let pressed = boxed(|| press(api, command, hand, show_id, arrived)).await;
         pressed.map_or(Edited::Stopped, |pressed| {
             Edited::from_result(pressed.map(|(begun, _)| begun))
         })
@@ -3018,14 +3104,14 @@ async fn press(
     arrived: Arrived,
 ) -> Option<Result<(Begun, Option<u64>), Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
-    let mut credit = match Press::of(&command).credit(api) {
+    let mut credit = match Press::of(command.kind()).credit(api) {
         Ok(credit) => credit,
         Err(reason) => return Some(Err(reason)),
     };
     // These controls belong to the desk. A release after Open still ends the hold.
     let desk = matches!(
         command,
-        Command::Blackout { .. } | Command::SetBlackoutLatch { .. } | Command::SetMaster { .. }
+        Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
     api.pressing(arrived, (!desk).then_some(show_id), &mut credit, |sender| {
         let before = sender.sent();
@@ -3036,21 +3122,106 @@ async fn press(
     .await
 }
 
-/// The programmer takes each of `values` on the lights of its target, all in one frame. Gives the
-/// number of the command that it queued as [`press`] does.
-async fn hold(
-    api: &Api,
-    values: &[(Target, Value)],
+/// The engine takes `act` of `hand` on the selection of the turn of the act. Its stores are one step
+/// of Undo with the number `step`, and each store is made also when another one is refused. Gives the
+/// first refusal.
+async fn program(
+    api: &Arc<Api>,
+    (act, step): (&Act, Option<u32>),
+    hand: Hand,
     show_id: u32,
     arrived: Arrived,
-) -> Option<Result<Option<u64>, Refusal>> {
-    let mut credit = match Press::Holds.credit(api) {
+) -> Result<Reply<'static>, Refusal> {
+    let kind = act.kind();
+    if !is_edit(kind) {
+        let picture = Arc::clone(&api.pictures.borrow());
+        let picture = Some(&*picture);
+        let change = |programmer: &Programmer, sender: &Sender| {
+            programmer.act(act, &Now { sender, picture })
+        };
+        return match hold(api, kind, change, hand, show_id, arrived).await {
+            Some(taken) => {
+                taken?;
+                api.program(|programmer, _| programmer.changed(Vec::new()));
+                Ok(Reply::Accepted)
+            }
+            None => Ok(Reply::Stopping),
+        };
+    }
+    let stores = {
+        let turn = api.turn(Turn::Press).await;
+        if turn.publisher.show_id != show_id {
+            return Err(Refusal::Stale);
+        }
+        let programmer = Arc::clone(api.place.borrow().programmer());
+        let sender = &turn.publisher.sender;
+        programmer.act(
+            act,
+            &Now {
+                sender,
+                picture: None,
+            },
+        )?
+    };
+    let mut refused = None;
+    for store in stores.commands() {
+        let stored = begin(api, (store, step), hand, show_id, arrived).await;
+        match stored.await {
+            Ok(Reply::Accepted) => {}
+            Ok(other) => return Ok(other),
+            Err(reason) => refused = refused.or(Some(reason)),
+        }
+    }
+    refused.map_or(Ok(Reply::Accepted), Err)
+}
+
+/// What the programmer took, and the number of the last command that it queued as [`press`] gives
+/// it.
+struct Taken {
+    change: Change,
+    sent: Option<u64>,
+}
+
+/// The programmer takes what `change` makes of the selection and of the values that it holds, in one
+/// turn: so 2 fast hands lose no value, and all targets have it in one frame. The next press on a
+/// fixture then starts a new selection. The first refusal when no target takes it, and then the
+/// selection stays. `kind` is the kind of the commands.
+async fn hold(
+    api: &Api,
+    kind: Kind,
+    change: impl FnOnce(&Programmer, &Sender) -> Result<Change, Refusal>,
+    hand: Hand,
+    show_id: u32,
+    arrived: Arrived,
+) -> Option<Result<Taken, Refusal>> {
+    let shelf = Arc::clone(&api.shelf.borrow());
+    let mut credit = match Press::of(kind).credit(api) {
         Ok(credit) => credit,
         Err(reason) => return Some(Err(reason)),
     };
     api.pressing(arrived, Some(show_id), &mut credit, |sender| {
-        sender.hold(values)?;
-        Ok(Some(sender.sent()))
+        let before = sender.sent();
+        let programmer = Arc::clone(api.place.borrow().programmer());
+        let change = change(&programmer, sender)?;
+        match &change {
+            Change::Values(values) => sender.hold(values)?,
+            Change::Commands(commands) => {
+                let taken = commands.iter().map(|command| {
+                    let begun = sender.begin_as(hand, *command, shelf.fixtures());
+                    begun.map(|_| ())
+                });
+                let taken: Vec<_> = taken.collect();
+                if !taken.iter().any(Result::is_ok) {
+                    taken.into_iter().collect::<Result<(), _>>()?;
+                }
+            }
+        }
+        api.program(|programmer, _| programmer.applied());
+        let sent = sender.sent();
+        Ok(Taken {
+            change,
+            sent: (sent != before).then_some(sent),
+        })
     })
     .await
 }
@@ -3115,7 +3286,8 @@ async fn edit(
             }
             if !front.publisher.sender.waits_for_cutover(&command) {
                 before = Some(front.publisher.sender.patch());
-                break front.publisher.sender.base();
+                let state = api.pictures.borrow().snapshot.performance();
+                break (front.publisher.sender.base()).at_playhead(playhead_of(&state));
             }
             drop(front);
             if waiting_since.elapsed() >= CUTOVER_WAIT {
@@ -3138,18 +3310,7 @@ async fn edit(
         }
     }
     if let (Edited::Begun(_), Some(before)) = (&begun, before) {
-        // Learn can wait with the number of a page that went or that moved up, and with the
-        // group master of a group that went or that has a new name. Undo can do each of them.
-        if matches!(
-            command,
-            Command::RemovePage { .. }
-                | Command::RenameGroup { .. }
-                | Command::RemoveGroup { .. }
-                | Command::RemoveGroupMaster { .. }
-                | Command::Undo
-        ) {
-            api.place.send_if_modified(controller::Place::end_learn);
-        }
+        api.place.send_if_modified(|place| place.forget(&command));
         api.program(|programmer, patch| programmer.follow(&command, &before, patch));
     }
     begun
@@ -3579,6 +3740,7 @@ fn picture(
         session_log: &now.finds.session_log,
         programmer: now.finds.place.programmer().shown(),
         show,
+        lost_at_quit: lost_at_quit(show, now),
         show_id: now.show_id,
         show_name: files.name(now.show_id),
         recent_files: &files.recent,
@@ -3747,6 +3909,7 @@ fn changed(
         programmer: (last.finds.place.programmer() != now.finds.place.programmer())
             .then(|| now.finds.place.programmer().shown()),
         show,
+        lost_at_quit: lost_at_quit(show, now),
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),

@@ -2,8 +2,9 @@ import { type Accessor, createMemo, Index, onCleanup, onMount, Show, type Signal
 import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
 import { Button, Handle, offWith } from "./kit/index";
-import { LABELS, type Phase, phaseKey, phaseNumber } from "./Phases";
-import { commandError, inputTarget, isTyping } from "./PlaybackControls";
+import { LABELS, type Phase, phaseKey } from "./Phases";
+import { inputTarget, isTyping } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { barAt, type Bars, barsIn, type Scale, xOf } from "./time-scale";
 import { type Transport, transportError } from "./transport";
 
@@ -66,7 +67,7 @@ function Edge(props: Props & { session: Accessor<symbol | undefined>; before: Ph
     const from = bar();
     if (to === from) return;
     const settle = target.expect(to);
-    const error = commandError(await props.engine.command({ CorrectPhase: { change: { Move: { from, to } } } }));
+    const error = commandError(await props.engine.command({ CorrectPhase: { change: { Move: { from, to } } } }), "song");
     settle(error === undefined);
     props.say(error ?? "");
   }
@@ -75,11 +76,11 @@ function Edge(props: Props & { session: Accessor<symbol | undefined>; before: Ph
       <div class="timeline-edge" style={{ left: `${x() - room() / 2}px`, width: `${room()}px` }}>
         <Handle
           kind="edge"
-          label={`Border at the start of ${props.phase.label} ${phaseNumber(props.phases, props.phase)}`}
+          label={`Border at the start of ${props.phase.label} ${props.phase.number}`}
           onLift={(dx) => setHeld({ from: props.phase.start_bar, to: dragged(dx) })}
           onDrop={(dx) => void move(dragged(dx))}
           onCancel={letGo}
-          onPress={(dx) => props.select(phaseKey(props.phases, dx < 0 ? props.before : props.phase))}
+          onPress={(dx) => props.select(phaseKey(dx < 0 ? props.before : props.phase))}
           onNudge={(by) => void move(goes(by))}
         />
       </div>
@@ -138,9 +139,10 @@ export function PhaseTools(props: ToolProps) {
   /** The bars, while the song takes a change. */
   const bars = () => (props.engine.ready() && props.none === undefined ? props.bars : undefined);
 
-  async function change(to: PhaseChange) {
-    props.say(commandError(await props.engine.command({ CorrectPhase: { change: to } })) ?? "");
+  async function send(command: Command) {
+    props.say(commandError(await props.engine.command(command), "song") ?? "");
   }
+  const change = (to: PhaseChange) => send({ CorrectPhase: { change: to } });
   async function playBefore(phase: Phase, every: number) {
     const jumped = transportError(await props.engine.jumpSong(Math.round(Math.max(0, phase.start - every))), "Jump");
     props.say(jumped ?? (await props.transport.press("Play")) ?? "");
@@ -148,9 +150,9 @@ export function PhaseTools(props: ToolProps) {
 
   const tools = (): Tool[] => {
     const [grid, phase] = [bars(), props.phase];
-    const at = phase?.start_bar ?? (grid && barAt(grid, props.playhead));
     const on = (run: (phase: Phase, grid: Bars) => void) => (grid && phase ? () => run(phase, grid) : undefined);
-    const labels = LABELS.map((label, place) => ({ label, key: String(place + 1), run: grid && at !== undefined ? () => void change({ Put: { at, label } }) : undefined }));
+    const put = (label: Phase["label"]) => (phase ? change({ Put: { at: phase.start_bar, label } }) : send({ LabelPlayhead: { label } }));
+    const labels = LABELS.map((label, place) => ({ label, key: String(place + 1), run: grid && (() => void put(label)) }));
     if (props.cue) return labels;
     return [
       ...labels,

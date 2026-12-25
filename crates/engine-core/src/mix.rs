@@ -1039,6 +1039,12 @@ impl Offers<'_> {
         self.channels.sources()
     }
 
+    /// Who has the intensity of the light `light`, an index, that no dimmer carries, after the
+    /// offers so far.
+    pub fn intensity_source(&self, light: u16) -> SourceTag {
+        (self.channels.intensity_source(light)).unwrap_or(SourceTag::REST)
+    }
+
     /// Adds the part `by` of the travel of `at` to the value that the channel has, from an item of
     /// the play in `slot` and at the level of the play (M11, FX-MOVE). `from` and `to` are the
     /// words at the 2 ends of the travel, and the value stays between them. A value outside the

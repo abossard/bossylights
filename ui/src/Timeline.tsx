@@ -6,7 +6,8 @@ import { DetailRows, energyFacts } from "./PhaseDetail";
 import { type Held, PhaseEdges, phaseSays, PhaseTools } from "./PhaseEdit";
 import { NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
 import { openSongData, openSongOf, type Song } from "./picture";
-import { commandError, isTyping } from "./PlaybackControls";
+import { isTyping } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { fixtureOf } from "./selection";
 import { cueHand, CueTools, NewCues } from "./SongCues";
 import { cueKey, cuePlaces } from "./song-cues";
@@ -325,7 +326,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
           </div>
           <Row kind="line">
             <Row>
-              <NewCues engine={props.engine} hand={cuesInHand} mode={props.mode} bars={bars()} playhead={playhead()} keys={keys} />
+              <NewCues engine={props.engine} hand={cuesInHand} mode={props.mode} keys={keys} />
               <Show
                 when={picksActions()}
                 fallback={

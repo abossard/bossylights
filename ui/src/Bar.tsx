@@ -5,9 +5,8 @@ import { ReleaseButton, releaseOff } from "./Programmer";
 import type { ProgrammerState } from "./selection";
 import { isDesk } from "./layouts";
 import { learnText } from "./mapping";
-import { holdsValue, unreadIn, unreadText } from "./picture";
-import { Button, keepInStrip, LayoutButton, Note, offWith } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { holdsValue, unreadOf } from "./picture";
+import { Button, keepInStrip, LayoutButton, Note } from "./kit/index";
 
 /**
  * The bar (A 66): it stays on the screen in each layout. `names` are the names of the layout buttons: a name keeps its button when the engine reports a new frame. It holds Blackout, the layout buttons with "+", Release and the Grand Master. Arrange, Store layout and Lock are in the line under the bar (A 82, A 86).
@@ -84,7 +83,7 @@ function LowMasters(props: { engine: Engine }) {
               return (
                 <div ref={follow}>
                   <Show when={low()}>
-                    <Button ellipsis label={group} sub={`${percentOf(group)}%`} says={`${group} ${percentOf(group)}%`} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => reset(group)} />
+                    <Button ellipsis label={group} sub={`${percentOf(group)}%`} says={`${group} ${percentOf(group)}%`} onPress={() => reset(group)} />
                   </Show>
                 </div>
               );
@@ -109,8 +108,8 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
         <For each={props.names()}>
           {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} learn={learnText({ Layout: { name } })} onPress={() => props.show(name)} />}
         </For>
-        <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
-        <Says why={unreadIn(props.engine.picture(), "Bar") ? unreadText("Bar") : ""} />
+        <Button label="+" onPress={props.add} />
+        <Says why={unreadOf(props.engine.picture(), "Bar") ?? ""} />
       </div>
       <Part says={refusal()}>
         <ReleaseButton engine={props.engine} programmer={props.programmer} refused={setRefusal} />

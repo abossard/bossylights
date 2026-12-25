@@ -1,8 +1,8 @@
 // The light of each fixture as the outputs send it: the colour and the intensity, from the bytes of the frame (PROGRAMMER-LAYOUT).
 import { createMemo, mapArray, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ControlValue, Levels, Patched, RangeColour } from "./engine-api";
-import { byteAt, cellsOf, coarseOf, createControls, firstChannel } from "./fixture-controls";
+import type { Band, Cell, ControlValue, Levels, Patched, RangeColour } from "./engine-api";
+import { byteAt, cellsOf, coarseOf, createControls, firstChannel, partIn } from "./fixture-controls";
 import { flat } from "./picture";
 
 /** What a fixture shows now. */
@@ -22,9 +22,12 @@ type Part = { at: number; mix: Mix };
 const ADDS: Readonly<Record<string, Mix>> = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], White: [1, 1, 1], Amber: [1, 0.75, 0], Uv: [0.4, 0, 1], Indigo: [0.3, 0, 1], Lime: [0.75, 1, 0] };
 const TAKES: Readonly<Record<string, Mix>> = { Cyan: [1, 0, 0], Magenta: [0, 1, 0], Yellow: [0, 0, 1] };
 
+/** A dimmer: its channel, and its travel from no light to full light. */
+type Dimmer = { at: number; travel: Band };
+
 /** A head that gives light. Each channel counts from 0 at the first channel of the fixture. */
 interface Head {
-  dimmers: number[];
+  dimmers: Dimmer[];
   adds: Part[];
   takes: Part[];
   /** The colour wheel: its channel, and each range that has a colour. */
@@ -34,7 +37,7 @@ interface Head {
 /** The head of the cell `cell` when its channels start `by` channels later. `from` is the first channel of the fixture. */
 function headOf({ channels, controls }: Cell, from: number, by: number): Head {
   const at = (value: ControlValue) => flat(coarseOf(value)) - from + by;
-  const functionOf = (value: ControlValue) => channels.find((rule) => flat(rule.channel) === flat(coarseOf(value)))?.function;
+  const ruleOf = (value: ControlValue) => channels.find((rule) => flat(rule.channel) === flat(coarseOf(value)));
   const parts = (mixes: Readonly<Record<string, Mix>>): Part[] =>
     controls.flatMap((control) => ("Colour" in control ? control.Colour.parts : [])).flatMap(({ role, value }) => {
       const mix = typeof role === "string" ? mixes[role] : undefined;
@@ -46,13 +49,13 @@ function headOf({ channels, controls }: Cell, from: number, by: number): Head {
     const colours = control.Choice.choices.flatMap(({ low, high, does }) => (typeof does === "object" && does !== null && "Colour" in does ? [{ low, high, colour: does.Colour.colour }] : []));
     return colours.length > 0 ? [{ at: at(control.Choice.value), colours }] : [];
   });
-  return { dimmers: values.filter((value) => functionOf(value) === "Dimmer").map(at), adds: parts(ADDS), takes: parts(TAKES), wheel: wheels[0] };
+  return { dimmers: values.flatMap((value) => { const rule = ruleOf(value); return rule?.function === "Dimmer" ? [{ at: at(value), travel: rule.travel }] : []; }), adds: parts(ADDS), takes: parts(TAKES), wheel: wheels[0] };
 }
 
 /** The heads of a fixture type that give light, in their order, and the dimmers of the fixture that act on each of them. */
 interface Heads {
   heads: Head[];
-  masters: number[];
+  masters: Dimmer[];
 }
 
 function headsOf(cells: readonly Cell[]): Heads {
@@ -78,7 +81,7 @@ function colourOf({ adds, takes, wheel }: Head, byte: (at: number) => number): M
 function lightOf(fixture: Patched, { heads, masters }: Heads, frame: readonly Levels[]): FixtureLight {
   const start = flat(fixture);
   const byte = (at: number) => byteAt(frame, start + at);
-  const dim = (dimmers: readonly number[]) => dimmers.reduce((all, at) => (all * byte(at)) / 255, 1);
+  const dim = (dimmers: readonly Dimmer[]) => dimmers.reduce((all, { at, travel }) => all * partIn(byte(at), travel), 1);
   const master = dim(masters);
   const colours = heads.map((head) => {
     const colour = colourOf(head, byte);

@@ -2,9 +2,8 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, send, sent } from "../api";
-import { nameOf, recordCommands, sentBy } from "../commands";
+import { nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import { boxOf, coloursOf, inLayout, PAPER_FILL, pressInPlace, programmerOf, showFader, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
@@ -504,7 +503,7 @@ const START_COMMAND = "StartLook";
  * GO-STARTS-STACK: `commands` are the commands that the page sent for `presses` presses on Go. Each press sends one command, and it is the same command for a stopped cue stack,
  * a running cue stack and a cue stack in its Fade out. The page keeps no list of plays: no command names a play.
  */
-function expectGoCommands(commands: Command[], presses: number, what: string) {
+function expectGoCommands(commands: Sent[], presses: number, what: string) {
   expect(commands, `${what}: each press on Go sends one command`).toHaveLength(presses);
   expect(commands.map(nameOf), `${what}: each press on Go sends the same command`).toEqual(Array(presses).fill(nameOf(commands[0])));
   expect(nameOf(commands[0]), `${what}: the page sends a Go command, not the command of a start`).not.toBe(START_COMMAND);
@@ -789,7 +788,7 @@ const RELEASE_COMMAND = "ReleaseHold";
  * REMOVE-ONE-STEP: `commands` are the commands that the page sent for one press on Remove, then on the button of a cue stack. The press sends one command, for a stopped cue stack,
  * a cue stack that runs, a cue stack in its Fade out and a cue stack that the engine refuses to remove. The page keeps no list of plays: it stops no play, and no command names a play.
  */
-function expectRemoveCommands(commands: Command[], what: string) {
+function expectRemoveCommands(commands: Sent[], what: string) {
   expect(commands, `${what}: a press on Remove sends one command`).toHaveLength(1);
   expect(nameOf(commands[0]), `${what}: the page does not stop a play`).not.toBe(RELEASE_COMMAND);
   expect(JSON.stringify(commands[0]), `${what}: the command names no play`).not.toContain('"play"');
@@ -854,7 +853,7 @@ async function recordRemovable(page: Page, engine: string, debug: Locator) {
  * Then Cue stack 2 stops, and the output is at rest. It gives the commands that the page sent.
  */
 async function removesPlaying(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
-  const removed: Command[] = [];
+  const removed: Sent[] = [];
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 2"), true);
   await expectOutput(engine, debug, BLUE_LOW);
@@ -1141,7 +1140,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   /** Each command that the page sends for a press on Remove, then on a button, whatever the state of the cue stack and the answer of the engine (REMOVE-ONE-STEP). */
-  const removals: Command[] = [];
+  const removals: Sent[] = [];
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");

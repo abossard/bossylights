@@ -3,7 +3,6 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
-use core::cmp::Ordering;
 use core::mem::{size_of, size_of_val};
 use engine_core::{
     Cue, CueFx, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since, Speed,
@@ -205,16 +204,22 @@ impl LeafFx {
 }
 
 /// The place in `next` of the FX at the place `at` of `now`, the FX of a cue before and after a
-/// change: one FX comes or goes, else each FX keeps its place. `None` for the FX that is gone.
-/// Allocates nothing.
+/// change. The FX before the first change and after the last one stay in their order, and an FX
+/// that only got other settings keeps its place. `None` for an FX that is gone. Allocates nothing.
 pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<usize> {
     let same = |(now, next): &(&LeafFx, &LeafFx)| now.fx == next.fx;
-    let first = now.iter().zip(next).take_while(same).count();
-    match next.len().cmp(&now.len()) {
-        Ordering::Less if at == first => None,
-        Ordering::Less if at > first => Some(at - 1),
-        Ordering::Greater if at >= first => Some(at + 1),
-        Ordering::Less | Ordering::Equal | Ordering::Greater => Some(at),
+    let start = now.iter().zip(next).take_while(same).count();
+    let rest = |all: &'_ [LeafFx]| all.len() - start;
+    let end = (now.iter().rev().zip(next.iter().rev()))
+        .take(rest(now).min(rest(next)))
+        .take_while(same)
+        .count();
+    if at < start {
+        Some(at)
+    } else if at + end >= now.len() {
+        (next.len() + at).checked_sub(now.len())
+    } else {
+        (now.len() == next.len()).then_some(at)
     }
 }
 

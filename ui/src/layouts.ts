@@ -1,7 +1,4 @@
-import type { StoredLayout, View } from "./engine-api";
-
-/** The layouts of the desk, in the order of their buttons in the bar. The desk starts in the first one (A 66). */
-export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine"] as const;
+import { LAYOUTS, LIMITS, type StoredLayout, type View } from "./engine-api.ts";
 
 /** A layout has 12 columns and 8 rows at first (A 78). */
 const COLUMNS = 12;
@@ -58,13 +55,6 @@ export const deskLayout = (name: string): StoredLayout | undefined => (isDesk(na
  */
 export function layoutsOf(stored: readonly StoredLayout[]): StoredLayout[] {
   return [...LAYOUTS.map((name) => stored.find((each) => each.name === name) ?? BUILT_IN[name]), ...stored.filter((each) => !isDesk(each.name))];
-}
-
-/** The name that "+" gives to a new layout: the smallest whole number, from the count of the layouts of the desk plus 1, that no layout button has as its name (A 87). */
-export function nextNumber(names: readonly string[]): string {
-  let number = LAYOUTS.length + 1;
-  while (names.includes(String(number))) number += 1;
-  return String(number);
 }
 
 /** The region of the view `view` in the layout `layout`: its column, its row, its columns and its rows. `undefined` when the layout does not show the view. */
@@ -133,16 +123,13 @@ export function sizeView(layout: StoredLayout, view: View, axis: Axis, by: 1 | -
   return { ...layout, regions };
 }
 
-/** A layout has 6 to 16 columns and 4 to 12 rows. The first entry is the columns and the second entry is the rows. */
-const GRID_LIMITS = [[6, 16], [4, 12]] as const;
-
 /**
  * The layout after a change of its columns or its rows by 1 (`by` is 1 or -1), or the refusal as a text. These are the rules of `theorylab/src/round3/layouts.js`.
  * A new column or row is free. The limits have priority: a step past a limit gives the text of the limit, also when a view is in the last column or row.
  * A step to fewer columns or rows refuses when a view is in the last one, so no view changes.
  */
 export function sizeGrid(layout: StoredLayout, axis: Axis, by: 1 | -1): StoredLayout | string {
-  const [least, most] = GRID_LIMITS[axis];
+  const [least, most] = axis === 0 ? LIMITS.layout_columns : LIMITS.layout_rows;
   const word = axis === 0 ? "column" : "row";
   const to = (axis === 0 ? layout.columns : layout.rows) + by;
   if (to < least || to > most) return `A layout has ${least} to ${most} ${word}s.`;

@@ -432,9 +432,8 @@ pub enum Unplaced {
 /// What a cue gives one channel ([`Patch::given`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Given {
-    /// A channel value of the cue. `brightness` is its distance from the dark value on a
-    /// dimmer channel, and 0 on each other channel.
-    Channel { brightness: u8 },
+    /// A channel value of the cue.
+    Channel,
     /// A value of the light that uses the channel: the property that the channel shows, and
     /// the values that the cue gives the light.
     Light {
@@ -693,8 +692,11 @@ impl Patch {
                 let patch = self.changed(fixture, |entry| entry.name = name.as_str().to_string());
                 Ok((Some(patch), vec![]))
             }
-            PatchCommand::SetOptions { fixture, options } => {
-                let mode = &self.entry(fixture)?.mode;
+            PatchCommand::SetOption { fixture, option } => {
+                let entry = self.entry(fixture)?;
+                let mode = &entry.mode;
+                let travel = mode.degrees.map_or((0, 0), |d| (d.pan, d.tilt));
+                let options = (entry.options.with(option, travel)).ok_or(Refusal::NoSuchChannel)?;
                 let channels = mode.channels.len();
                 let homes = options.home;
                 if (homes.as_slice().iter())
@@ -1552,7 +1554,7 @@ impl Patch {
 
     /// The values that `cue` shows on the light `light`, counted from 1, with its FX. `None`
     /// when no entry and no FX of the cue has the light.
-    pub fn cue_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
+    pub fn shown_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
         let light = u32::from(light);
         self.layers(cue)
             .ok()?
@@ -2215,40 +2217,81 @@ impl Patch {
     }
 
     /// The first fixture that would lose a channel with the outputs of `project`: its
-    /// number, and why. `NotStreamed`: it runs over more than one universe and no output
-    /// streams them all as one run. `NotSent`: an output streams one of its channels and
-    /// never sends it. A fixture in one universe needs no output. The front keeps this
-    /// `None` through every change of the patch and of the outputs.
+    /// number, and why ([`Self::lost`]). The front keeps this `None` through every change of
+    /// the patch and of the outputs.
     pub fn unstreamed(&self, project: &Project) -> Option<(u16, Refusal)> {
-        self.fixtures.iter().find_map(|e| {
-            let first = flat(e.at);
-            let end = first + e.mode.channels.len();
-            let last = unflat(end.checked_sub(1)?)?.universe;
-            if last > e.at.universe && !project.streams(e.at.universe, last) {
-                let first = e.at.universe;
-                return Some((e.number, Refusal::NotStreamed { first, last }));
-            }
-            let unsent = project.sends().find_map(|(output, kind, run)| {
-                let from = flat(ChannelNumbers {
-                    universe: run.first(),
-                    address: 1,
-                });
-                let to = from + usize::from(run.count()) * ADDRESSES;
-                let whole = usize::from(kind.map_or(1, |kind| (self.whole.0)(kind).get()));
-                let sent = from + (to - from) / whole * whole;
-                // its channels from `sent` to `to` are streamed and never sent
-                let lost = first.max(sent);
-                (lost < end.min(to))
-                    .then_some(lost)
-                    .and_then(unflat)
-                    .map(|at| Refusal::NotSent {
-                        output,
-                        universe: at.universe,
-                        address: at.address,
-                    })
+        (self.fixtures.iter())
+            .find_map(|e| Some((e.number, self.lost(project, e.at, e.mode.channels.len())?)))
+    }
+
+    /// Why a fixture of `channels` channels at `at` would lose a channel with the outputs of
+    /// `project`. `NotStreamed`: it runs over more than one universe and no output streams them
+    /// all as one run. `NotSent`: an output streams one of its channels and never sends it. A
+    /// fixture in one universe needs no output.
+    fn lost(&self, project: &Project, at: ChannelNumbers, channels: usize) -> Option<Refusal> {
+        let first = flat(at);
+        let end = first + channels;
+        let last = unflat(end.checked_sub(1)?)?.universe;
+        if last > at.universe && !project.streams(at.universe, last) {
+            let first = at.universe;
+            return Some(Refusal::NotStreamed { first, last });
+        }
+        project.sends().find_map(|(output, kind, run)| {
+            let from = flat(ChannelNumbers {
+                universe: run.first(),
+                address: 1,
             });
-            unsent.map(|refusal| (e.number, refusal))
+            let to = from + usize::from(run.count()) * ADDRESSES;
+            let whole = usize::from(kind.map_or(1, |kind| (self.whole.0)(kind).get()));
+            let sent = from + (to - from) / whole * whole;
+            // its channels from `sent` to `to` are streamed and never sent
+            let lost = first.max(sent);
+            (lost < end.min(to))
+                .then_some(lost)
+                .and_then(unflat)
+                .map(|at| Refusal::NotSent {
+                    output,
+                    universe: at.universe,
+                    address: at.address,
+                })
         })
+    }
+
+    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on:
+    /// the first place from there that has room and that the outputs of `project` send. `None` when
+    /// the universes have none.
+    pub fn next_place(
+        &self,
+        project: &Project,
+        after: ChannelNumbers,
+        channels: usize,
+        quantity: NonZeroU16,
+    ) -> Option<ChannelNumbers> {
+        let mut at = (0..quantity.get()).try_fold(after, |at, _| following(at, channels))?;
+        while flat(at) + channels <= usize::from(self.universes.count()) * ADDRESSES {
+            let used = (self.fixtures.iter()).find(|e| overlaps(e, at, channels));
+            at = if let Some(used) = used {
+                fitting(flat(used.at) + used.mode.channels.len(), channels)?
+            } else if self.lost(project, at, channels).is_some() {
+                // the channels that an output does not send are the last ones of a universe
+                unflat((flat(at) / ADDRESSES + 1) * ADDRESSES)?
+            } else {
+                return Some(at);
+            };
+        }
+        None
+    }
+
+    /// The properties that a value can set on the fixture `fixture`, in the order of
+    /// [`Property::ALL`].
+    pub fn properties_of(&self, fixture: u16) -> Result<Vec<Property>, Refusal> {
+        Ok(shown_by(&self.entry(fixture)?.fields))
+    }
+
+    /// Whether the fixture `fixture` mixes a colour, or a part of one.
+    pub fn mixes_colour(&self, fixture: u16) -> Result<bool, Refusal> {
+        let fields = &self.entry(fixture)?.fields;
+        Ok(fields.iter().any(LightFields::takes_colour))
     }
 
     /// Every group, in the order they were made, as the picture shows it.
@@ -2349,21 +2392,27 @@ impl Patch {
         let shown = self.fixtures.iter().find_map(|entry| {
             (entry.first.index()..)
                 .zip(&entry.fields)
-                .find_map(|(light, fields)| Some((entry, light + 1, fields.property_on(at)?)))
+                .find_map(|(light, fields)| Some((light + 1, fields.property_on(at)?)))
         });
         let bound = self.bind_channels(cue).ok()?;
-        if let Some((_, value)) = bound.into_iter().find(|(held, _)| *held == at) {
-            let dark = shown
-                .filter(|(.., property)| *property == Property::Intensity)
-                .and_then(|(entry, ..)| entry.configured.iter().find(|c| c.at == at))
-                .map(|c| c.dark);
-            return Some(Given::Channel {
-                brightness: dark.map_or(0, |dark| value.abs_diff(dark)),
-            });
+        if bound.into_iter().any(|(held, _)| held == at) {
+            return Some(Given::Channel);
         }
-        let (_, light, property) = shown?;
-        let values = self.cue_values_at(cue, light)?;
+        let (light, property) = shown?;
+        let values = self.shown_values_at(cue, light)?;
         (values.has(property)).then_some(Given::Light { property, values })
+    }
+
+    /// The channel of the Mixer that has `property` of the light `light`, counted from 1. A light
+    /// with no such channel has the one of another light of its fixture, for example the pan of the
+    /// Spot for the Wash of a moving head.
+    pub fn channel_of(&self, light: u16, property: Property) -> Option<u32> {
+        let index = light.checked_sub(1)?;
+        (self.fixtures.iter()).find_map(|entry| {
+            let at = index.checked_sub(entry.first.index())?;
+            let own = entry.fields.get(usize::from(at))?.channel_of(property);
+            own.or_else(|| (entry.fields.iter()).find_map(|light| light.channel_of(property)))
+        })
     }
 
     /// The name of the palette that `cue` refers to for what `channel` shows: a colour
@@ -3002,7 +3051,11 @@ fn free_number(fixtures: &[Arc<Entry>]) -> Option<NonZeroU16> {
 /// at address 1 of the next universe when the rest of this one does not hold it and a whole
 /// universe does.
 fn following(at: ChannelNumbers, channels: usize) -> Option<ChannelNumbers> {
-    let next = flat(at) + channels;
+    fitting(flat(at) + channels, channels)
+}
+
+/// The place `next`, or address 1 of the universe after it, as [`following`] says.
+fn fitting(next: usize, channels: usize) -> Option<ChannelNumbers> {
     let rest = ADDRESSES - next % ADDRESSES;
     let holds = channels <= rest || channels > ADDRESSES;
     unflat(if holds { next } else { next + rest })
@@ -3011,15 +3064,35 @@ fn following(at: ChannelNumbers, channels: usize) -> Option<ChannelNumbers> {
 /// The lowest number of `fixtures` other than `number` that has one of the `channels`
 /// channels from `at` (checked), counted over every universe in a row.
 fn on(fixtures: &[Arc<Entry>], number: u16, at: ChannelNumbers, channels: usize) -> Option<u16> {
-    let (from, to) = (flat(at), flat(at) + channels);
     fixtures
         .iter()
         .filter(|e| e.number != number)
-        .find(|e| {
-            let first = flat(e.at);
-            first < to && from < first + e.mode.channels.len()
-        })
+        .find(|e| overlaps(e, at, channels))
         .map(|e| e.number)
+}
+
+/// Whether `entry` has one of the `channels` channels from `at` on.
+fn overlaps(entry: &Entry, at: ChannelNumbers, channels: usize) -> bool {
+    let first = flat(entry.at);
+    first < flat(at) + channels && flat(at) < first + entry.mode.channels.len()
+}
+
+/// The properties that a value can set on the lights with `fields`, in the order of
+/// [`Property::ALL`].
+fn shown_by(fields: &[LightFields]) -> Vec<Property> {
+    let shows = |property: &Property| fields.iter().any(|light| light.shows(*property));
+    Property::ALL.into_iter().filter(shows).collect()
+}
+
+/// The properties that a value can set on a fixture in the mode `mode`.
+pub fn properties_in(mode: &Mode) -> Vec<Property> {
+    let first = ChannelNumbers {
+        universe: 1,
+        address: 1,
+    };
+    let rigged = LightNumber::new(0, Lights::MOST)
+        .and_then(|light| compile(mode, first, light, Universes::DEFAULT, Lights::MOST).ok());
+    rigged.map_or_else(Vec::new, |rigged| shown_by(&rigged.fields))
 }
 
 /// The fields of each light of a fixture with `options`.
@@ -3057,7 +3130,7 @@ fn place_in<T: AsRef<str>>(before: &[T], now: &[T], name: &str) -> Option<usize>
     })
 }
 
-/// The one of `names` that is `from` becomes `to`. `InvalidName` when `to` is empty or another
+/// The one of `names` that is `from` becomes `to`. `InvalidName` when another
 /// one is `to`, and `missing` when no one is `from`.
 fn rename<'a>(
     names: impl Iterator<Item = &'a mut String>,
@@ -3071,9 +3144,6 @@ fn rename<'a>(
         } else if name.as_str() == to.as_str() {
             return Err(Refusal::InvalidName);
         }
-    }
-    if to.as_str().trim().is_empty() {
-        return Err(Refusal::InvalidName);
     }
     *found.ok_or(missing)? = to.as_str().to_string();
     Ok(())

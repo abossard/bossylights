@@ -4005,7 +4005,7 @@ async function refusing(page: Page, engine: string): Promise<RefuseNext> {
     });
     client.onMessage(async (message) => {
       const request = JSON.parse(String(message));
-      const refused = next && ("Send" in Object(request) || "SessionLog" in Object(request));
+      const refused = next && ["Send", "Program", "SessionLog"].some((each) => each in Object(request));
       // The answer to Subscribe is the pictures.
       if (request !== "Subscribe") replies.push(refused ? "refusal" : "engine");
       if (!refused) return server.send(message);

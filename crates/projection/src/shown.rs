@@ -78,6 +78,8 @@ pub struct Line {
     pub from: Part,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub to: Part,
+    /// Whether a fault of `from` can give one of `to` ([`Graph::results`]).
+    pub carries: bool,
 }
 
 /// The picture.
@@ -185,7 +187,11 @@ pub(crate) fn shown(
         parts: parts.collect(),
         lines: lines
             .into_iter()
-            .map(|(from, to)| Line { from, to })
+            .map(|(from, to)| Line {
+                from,
+                to,
+                carries: Graph::carries(from, to),
+            })
             .collect(),
         hidden,
     }

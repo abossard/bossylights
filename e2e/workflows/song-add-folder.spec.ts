@@ -1595,6 +1595,8 @@ const FINE: Record<string, string> = { "1/1": "1/2", "1/3": "1/4" };
 const MIDDLE = DROP_START + 3000;
 const DROP_CUE_1 = mover(255, [23, 180, 40, 108]);
 const DROP_MIDDLE = mover(255, [35, 142, 60, 162]);
+/** Cue stack 1 after the Fade in of its Cue 2. */
+const DROP_CUE_2 = mover(255, [47, 104, 80, 215]);
 /** Cue stack 2 adds red: the colour wheel of the Spot at 1/8 and Red of the Wash at 1/16. */
 const RED: Lit = { "1/8": 18, "1/16": 255 };
 /** The Mover of `lit` at `level`: a hit, or Execute, wins over its intensity and over nothing else. */
@@ -2511,6 +2513,22 @@ test.describe("the song data", () => {
         await jumpTo(page, seconds * 1000);
         await afterEngine(() => litAt(again), { message: `the second engine at 0:0${seconds}` }).toEqual(lit);
       }
+    });
+
+    // DESIGN-DEBT: a label with no selected phase goes to the bar at the Playhead of the engine. The picture of the window is late: it shows the Playhead in the first Drop, and another hand moved it into the Breakdown.
+    // The label Drop makes a Drop from its bar at 7 s. Cue stack 1 plays on from the first Drop, now in its Cue 2, and the hit starts again: at 7.75 s it is in its Cue 2.
+    test("@DESIGN-DEBT While the picture is late, a label goes to the bar at the Playhead of the engine", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test.slow();
+      const pictures = await slowPictures(page, engine);
+      const { cola, jumpGives, openHeld } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      await openHeld(cola);
+      await jumpGives(4, DROP_CUE_1, "in the first Drop");
+      pictures.hold();
+      expect(await request(engine, { JumpSong: { at: 7750 } })).toBe("Accepted");
+      await afterRequests(() => litAt(engine), "in the Breakdown").toEqual(REST);
+      await timelineOf(page).getByRole("button", { name: /^Drop\b.*\b3$/ }).click();
+      await afterRequests(async () => litAt(engine), "the Breakdown at the Playhead is a Drop").toEqual(dimmed(DROP_CUE_2, 51));
+      await pictures.free();
     });
 
     test.describe("set from the desk", () => {
@@ -4152,10 +4170,15 @@ test.describe("the song data", () => {
         await moverToFull(page, engine);
         await showSong();
         await zoomIn();
-        await pressTime(1300);
+        await pressTime(2900);
         await outputIs(moverAt(255), "from the programmer");
         await expect(tool("Record as cue")).toBeVisible();
+        // The picture of the window is late: another hand moved the Playhead. The cue goes to the bar at the Playhead of the engine.
+        pictures.hold();
+        expect(await request(engine, { JumpSong: { at: 1700 } })).toBe("Accepted");
         await page.keyboard.press("Shift+R");
+        await afterRequests(() => litAt(engine), "after Record as cue, while the picture is late").toEqual(moverAt(255));
+        await pictures.free();
         await expect(cues).toHaveCount(4);
         await isSelected(blockOf(row, "Cue 1"), "the recorded cue");
         await isOn("Record live", false);

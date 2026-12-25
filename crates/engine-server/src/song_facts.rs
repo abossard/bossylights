@@ -14,7 +14,7 @@ use crate::hashes::Hashes;
 use crate::{Api, Turn};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel};
-use looks::{CorrectedPhase, Looks, PhaseMap};
+use looks::{CorrectedPhase, Looks, PhaseMap, phase_numbers};
 use measure::{Summary, Times};
 use song_data::{Found, Grid, Label, Reader, Song, Source, bars_to, time_of};
 use std::collections::HashMap;
@@ -89,14 +89,23 @@ impl SongFacts {
                     .collect();
                 Some(SongPhases {
                     song: AudioHash(*song),
-                    phases,
+                    phases: numbered(phases),
                 })
             })
             .collect()
     }
 }
 
-/// `phase` as the picture shows it, on the bars of `map`. `data` is the phases of the data. The
+/// `phases`, each with its number.
+fn numbered(mut phases: Vec<Phase>) -> Vec<Phase> {
+    let numbers: Vec<u16> = phase_numbers(phases.iter().map(|phase| phase.label)).collect();
+    for (phase, number) in phases.iter_mut().zip(numbers) {
+        phase.number = number;
+    }
+    phases
+}
+
+/// `phase` as the picture shows it, on the bars of `map`, before [`numbered`]. `data` is the phases of the data. The
 /// confidence is about the start of a phase of the data, so a piece without it has none.
 fn corrected_phase(phase: CorrectedPhase, map: &PhaseMap, data: &[Phase]) -> Phase {
     let CorrectedPhase { label, time, of } = phase;
@@ -106,6 +115,7 @@ fn corrected_phase(phase: CorrectedPhase, map: &PhaseMap, data: &[Phase]) -> Pha
     let of = of.and_then(|place| data.get(place));
     Phase {
         label,
+        number: 0,
         start_bar: bar(time.start),
         end_bar: bar(time.end),
         start,
@@ -241,16 +251,12 @@ fn data_of(reader: &Reader, hashes: &Hashes, song: &show_file::Song) -> SongRead
 /// `phases`, which count on them. A phase plays with each confidence.
 fn phase_map((grid, bars): (Grid, u32), phases: &[Phase], length: u32) -> Option<PhaseMap> {
     let at = |ms: u32| Duration::from_millis(u64::from(ms));
-    let inner = (1..bars).map(|bar| bar_start(grid, bar, length));
     Some(PhaseMap {
         phases: (phases.iter())
             .map(|phase| (phase.label, at(phase.start)..at(phase.end)))
             .collect(),
-        bars: [0]
-            .into_iter()
-            .chain(inner)
-            .chain([length])
-            .map(at)
+        bars: (0..=bars)
+            .map(|bar| at(bar_start((grid, bars), bar, length)))
             .collect(),
         beat: Duration::try_from_secs_f64(ms(grid.period) / 1000.0).ok()?,
     })
@@ -293,20 +299,25 @@ fn ms(seconds: f64) -> f64 {
     (seconds * 1e9).round() / 1e6
 }
 
-/// The start of the bar `bar` on `grid` in ms, inside a song of `length` ms.
+/// The start of the bar `bar` in ms, in a song of `length` ms with `bars` bars on `grid`. The first
+/// bar starts with the song, and the last one ends with it.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "clamped to the length of the song"
 )]
-fn bar_start(grid: Grid, bar: u32, length: u32) -> u32 {
-    ms(time_of(grid, f64::from(bar)))
-        .round()
-        .clamp(0.0, f64::from(length)) as u32
+fn bar_start((grid, bars): (Grid, u32), bar: u32, length: u32) -> u32 {
+    match bar {
+        0 => 0,
+        bar if bar >= bars => length,
+        bar => ms(time_of(grid, f64::from(bar)))
+            .round()
+            .clamp(0.0, f64::from(length)) as u32,
+    }
 }
 
 fn parts(song: &Song, length: u32) -> SongParts {
-    let time = |bar| bar_start(song.grid, bar, length);
+    let time = |bar| bar_start((song.grid, song.bars), bar, length);
     let last = song.phases.len().saturating_sub(1);
     let phases = song
         .phases
@@ -329,7 +340,7 @@ fn parts(song: &Song, length: u32) -> SongParts {
         },
         grid_from: source(song.grid_from),
         grid_confidence: song.grid_confidence,
-        phases,
+        phases: numbered(phases),
         left_out: song
             .left_out
             .iter()
@@ -344,6 +355,7 @@ fn parts(song: &Song, length: u32) -> SongParts {
 fn phase_of(phase: &song_data::Phase, start: u32, end: u32) -> Phase {
     Phase {
         label: label(phase.label),
+        number: 0,
         start_bar: phase.start_bar,
         end_bar: phase.end_bar,
         start,
@@ -353,28 +365,25 @@ fn phase_of(phase: &song_data::Phase, start: u32, end: u32) -> Phase {
     }
 }
 
-/// What each source says about the song `read` of `length` ms. A phase that has the first or the
-/// last bar of the song goes to that end of the song, as the phases of the song do.
+/// What each source says about the song `read` of `length` ms.
 fn detail(read: &Song, length: u32) -> SongDetail {
-    let time = |bar| match bar {
-        0 => 0,
-        bar if bar >= read.bars => length,
-        bar => bar_start(read.grid, bar, length),
-    };
+    let time = |bar| bar_start((read.grid, read.bars), bar, length);
     SongDetail {
         strips: (read.strips.iter())
             .map(|(by, phases)| SongStrip {
                 from: source(*by),
-                phases: (phases.iter())
-                    .map(|phase| phase_of(phase, time(phase.start_bar), time(phase.end_bar)))
-                    .collect(),
+                phases: numbered(
+                    (phases.iter())
+                        .map(|phase| phase_of(phase, time(phase.start_bar), time(phase.end_bar)))
+                        .collect(),
+                ),
             })
             .collect(),
         events: (read.events.iter())
             .filter_map(|event| {
                 Some(SongEvent {
                     kind: event_kind(&event.kind)?,
-                    start: bar_start(read.grid, event.bar, length),
+                    start: time(event.bar),
                 })
             })
             .collect(),

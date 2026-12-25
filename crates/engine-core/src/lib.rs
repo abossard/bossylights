@@ -63,13 +63,13 @@ mod show;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition,
-    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxEffect, FxKind, FxMirror, FxMove, FxOnBeat,
-    FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress, InputState,
-    LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange,
-    PageSize, Palette, Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat,
-    RunningLed, SavedLook, Speed, StackRuns, StackTiming, StoredLayout, Swatches, TimeUnit, Use,
-    View, WaveTarget,
+    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxKind, FxMirror, FxMove,
+    FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite, HeldLight, HeldPress,
+    InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut,
+    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
+    MappingChange, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press,
+    ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackRuns, StackTiming,
+    StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -98,9 +98,9 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
-    Layout, Limits, Member, MemberList, Members, NameChange, PaletteKind, PatchCommand, Patched,
-    Pixels, PositionPalette, Target,
+    ColourPalette, DimmerCurve, FixtureOption, FixtureOptions, Grid, GridCell, GroupMaster,
+    Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members, NameChange, PaletteKind,
+    PatchCommand, Patched, Pixels, PositionPalette, Target,
 };
 pub use playback::{
     CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
@@ -471,71 +471,6 @@ impl BlackoutHold {
     pub const fn dark(self) -> bool {
         self.latched || self.holders > 0
     }
-
-    /// Returns the change that `event` from one hand causes. `held` says if that hand holds
-    /// Blackout. This is the statechart of Blackout (`docs/design/slice.md`). It changes no state.
-    ///
-    /// | Latch \ event | latch on | latch off |
-    /// |---|---|---|
-    /// | off | on | off |
-    /// | on | on | off |
-    ///
-    /// | The hand's hold \ event | its `Blackout{on}` | its `Blackout{off}` | it drops |
-    /// |---|---|---|---|
-    /// | none | held | none | none |
-    /// | held | held | none | none |
-    pub const fn step(self, held: bool, event: BlackoutEvent) -> BlackoutStep {
-        match event {
-            BlackoutEvent::Ask(BlackoutAsk::Latch { on }) if on != self.latched => {
-                BlackoutStep::Latch(Self {
-                    latched: on,
-                    ..self
-                })
-            }
-            BlackoutEvent::Ask(BlackoutAsk::Hold { on: true }) if !held => {
-                BlackoutStep::Holds(Self {
-                    holders: self.holders.saturating_add(1),
-                    ..self
-                })
-            }
-            BlackoutEvent::Ask(BlackoutAsk::Hold { on: false }) | BlackoutEvent::Drops if held => {
-                BlackoutStep::LetsGo(Self {
-                    holders: self.holders.saturating_sub(1),
-                    ..self
-                })
-            }
-            BlackoutEvent::Ask(_) | BlackoutEvent::Drops => BlackoutStep::Same,
-        }
-    }
-}
-
-/// An event that one hand sends to Blackout. The hand makes an ask, or the hand drops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlackoutEvent {
-    Ask(BlackoutAsk),
-    Drops,
-}
-
-/// The change that a Blackout event causes. This is data: the tick has not yet applied it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlackoutStep {
-    /// Nothing changes. The tick gets no message.
-    Same,
-    /// The latch changes. The tick gets this hold.
-    Latch(BlackoutHold),
-    /// The hand starts to hold. The tick gets this hold.
-    Holds(BlackoutHold),
-    /// The hand stops its hold. The tick gets this hold.
-    LetsGo(BlackoutHold),
-}
-
-/// What a connection asks of Blackout. The front decides with who asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlackoutAsk {
-    /// Its own hold: `Command::Blackout`.
-    Hold { on: bool },
-    /// The latch, whoever asks: `Command::SetBlackoutLatch`.
-    Latch { on: bool },
 }
 
 /// The Record option of the programmer (M7, A 126): which values Record stores.
@@ -555,9 +490,8 @@ pub enum RecordOption {
 
 /// What a client may send: the closed list, numbers as sent. The engine front checks it
 /// against the project ([`Project::update`]); only that makes an [`EngineCommand`].
-/// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
-/// its home values. Moved once per request, off the tick thread. The trace of a MIDI
-/// controller writes it.
+/// No heap: `Patch` carries its four names in place, and `SetGroup` its members.
+/// Moved once per request, off the tick thread. The trace of a MIDI controller writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -590,15 +524,24 @@ pub enum Command {
     /// Let every play, every direct hold and every raw channel go. Blackout, Master and
     /// tempo stay.
     ReleaseAll,
-    /// This connection holds Blackout, or lets it go. While the latch is on or any
-    /// connection holds, every channel that follows Blackout goes to its dark: dimmers,
-    /// emitters no dimmer carries, shutters with a Closed range. Fog, motion and the rest
-    /// stay. The held levels stay and come back when off. A connection that closes lets
-    /// its hold go in the next frame.
-    Blackout { on: bool },
-    /// The Blackout latch: on until a `SetBlackoutLatch` off, whoever sent it. No
-    /// connection's hold changes it.
-    SetBlackoutLatch { on: bool },
+    /// A press of this connection on Blackout goes down (`on`), or comes up. With Flash it holds
+    /// Blackout while it is down. With Hybrid a tap also changes the latch, and a long press ends a
+    /// latch that was on. With Toggle each press changes the latch, and its release does nothing.
+    /// A press shorter than 350 ms is a tap, on the clock of the engine (A 35).
+    ///
+    /// While the latch is on or any connection holds, every channel that follows Blackout goes to
+    /// its dark: dimmers, emitters no dimmer carries, shutters with a Closed range. Fog, motion and
+    /// the rest stay. The held levels stay and come back when off. A connection that closes lets
+    /// its hold go in the next frame, and the latch stays.
+    Blackout {
+        on: bool,
+        #[serde(default = "Press::flash")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Press>", optional))]
+        press: Press,
+    },
+    /// The system took the press of this connection that went down with Hybrid: its hold ends, and
+    /// that is no tap.
+    BlackoutLost,
     /// How much shows of every channel that follows Master, 255 full: a dimmer at 70%
     /// under Master at 50% sends 35%. Full when the engine starts.
     SetMaster { level: u8 },
@@ -630,6 +573,12 @@ pub enum Command {
         kind: OutputKind,
         universes: RunNumbers,
         rate: Option<Rate>,
+    },
+    /// Add an output at the first free number, with the default rate of its kind. Refused with
+    /// `NoSuchOutput` when each number has an output.
+    AddOutput {
+        kind: OutputKind,
+        universes: RunNumbers,
     },
     /// Remove an output. Nothing happens if there is none.
     RemoveOutput { output: OutputNumber },
@@ -717,10 +666,11 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
-    /// Set the options of a fixture.
-    SetOptions {
+    /// Change one option of a fixture. The others stay.
+    SetOption {
         fixture: u16,
-        options: FixtureOptions,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        option: FixtureOption,
     },
     /// `SetProperty` of an intensity: 0 to 65 535 is 0 to 1.
     SetIntensity { target: Target, intensity: u16 },
@@ -998,15 +948,24 @@ pub enum Command {
     /// Set the Hold of the cue `cue` of the cue stack `look` to `seconds` (Q19, A 49): Cue 1
     /// is `cue` 1. A play of it that runs takes the new time at once.
     SetHold { look: u16, cue: u16, seconds: Real },
-    /// Put `fx` as the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM): the FX count
-    /// from 1, and the number after the last one adds an FX. A cue that refers to a cue stack
-    /// takes none. Refused with `NoFreeFx` when more than 8 FX then run.
-    PutFx {
+    /// Add an FX of the group `group` to the cue `cue` of the cue stack `look` (FX-ITEM). It is the
+    /// last one of the cue, and it has the first settings of the engine: a Circle at the Speed 100%
+    /// and the Size 100%. A cue that refers to a cue stack takes none. Refused with `NoFreeFx` when
+    /// more than 8 FX then run.
+    AddFx {
+        look: u16,
+        cue: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
+    /// Change one setting of the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM): the FX
+    /// count from 1. The other settings stay. Refused when the FX has no such setting.
+    SetFx {
         look: u16,
         cue: u16,
         at: u16,
         #[cfg_attr(feature = "ts", ts(inline))]
-        fx: CueFx,
+        change: FxChange,
     },
     /// Remove the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM). Each FX after it
     /// moves 1 number down.
@@ -1099,10 +1058,16 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         edit: SongCueEdit,
     },
-    /// Store every value of the programmer as a cue of the open song at `at` ms, up to the end of
-    /// the phase there, and let every direct hold go, in one change (SONG-CUES). In no phase the cue
-    /// lasts 4 bars. Refused with `NotACommand` while no song is open.
-    RecordSongCue { at: u32 },
+    /// Store every value of the programmer as a cue of the open song, at the place and with the
+    /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change
+    /// (SONG-CUES). Refused with `NotACommand` while no song is open.
+    RecordSongCue,
+    /// Put the label at the Playhead of the open song, on the bar that starts nearest to it, as
+    /// `CorrectPhase` puts it on a bar.
+    LabelPlayhead {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        label: PhaseLabel,
+    },
     /// Edit the take `take` (RECORD-LIVE): each song that plays it follows at once.
     EditTake {
         take: u16,
@@ -1123,6 +1088,9 @@ pub enum Command {
     /// that name that is stored already gets the new regions in its place. Another name
     /// comes after the last layout. Refused while Execute is locked.
     StoreLayout(StoredLayout),
+    /// Store the regions of this layout as a new layout, which gets the next free number as its
+    /// name (A 87): answered `Layout` with the new layout. Refused while Execute is locked.
+    AddLayout(StoredLayout),
     /// Change the name of the stored layout `from` to `to` (A 88). The layout keeps its
     /// place and its regions. Refused while Execute is locked.
     RenameLayout {
@@ -1144,6 +1112,17 @@ pub enum Command {
     /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
     /// Refused while Execute is locked.
     MapControl(Mapping),
+    /// Change one setting of the mapping of `control` of the MIDI profile `profile`, the one with
+    /// Shift or the one without. The others stay. Refused while Execute is locked.
+    SetMapping {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        profile: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        control: Text,
+        shift: bool,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        change: MappingChange,
+    },
     /// Take the mapping of `control` of the MIDI profile `profile` out, the one with Shift or the
     /// one without. The control has its default function again. Refused while Execute is locked.
     UnmapControl {
@@ -1274,10 +1253,8 @@ pub enum Command {
         period: ReportPeriod,
     },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
-    /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
+    /// to 2 s later sets the tempo for every play, until `SetInternalTempo`.
     TapTempo,
-    /// The feed's tempo again, from the grid's phase now.
-    ReleaseTempo,
 }
 
 /// What a command is, for the code that admits it. Hold, Release and Free are presses:
@@ -1317,7 +1294,7 @@ impl Command {
             | Self::ChangeType { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
-            | Self::SetOptions { .. }
+            | Self::SetOption { .. }
             | Self::SetGroup { .. }
             | Self::RenameGroup { .. }
             | Self::RemoveGroup { .. }
@@ -1353,7 +1330,8 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
-            | Self::PutFx { .. }
+            | Self::AddFx { .. }
+            | Self::SetFx { .. }
             | Self::RemoveFx { .. }
             | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
@@ -1369,15 +1347,18 @@ impl Command {
             | Self::SetInstead { .. }
             | Self::CorrectPhase { .. }
             | Self::EditSongCues { .. }
-            | Self::RecordSongCue { .. }
+            | Self::RecordSongCue
+            | Self::LabelPlayhead { .. }
             | Self::EditTake { .. }
             | Self::ChooseTake { .. }
             | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
+            | Self::AddLayout(_)
             | Self::RenameLayout { .. }
             | Self::RemoveLayout { .. }
             | Self::MapControl(_)
+            | Self::SetMapping { .. }
             | Self::UnmapControl { .. }
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
@@ -1390,6 +1371,7 @@ impl Command {
             | Self::AddGroupMaster { .. }
             | Self::RemoveGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
+            | Self::AddOutput { .. }
             | Self::RemoveOutput { .. }
             | Self::SetAcceptableDelay { .. } => Kind::Output,
             Self::SetIntensity { .. }
@@ -1410,7 +1392,7 @@ impl Command {
             | Self::ReleaseChannel { .. }
             | Self::ReleaseChannels
             | Self::Blackout { .. }
-            | Self::SetBlackoutLatch { .. }
+            | Self::BlackoutLost
             | Self::SetMaster { .. }
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
@@ -1428,8 +1410,7 @@ impl Command {
             | Self::BackRow { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
-            | Self::TapTempo
-            | Self::ReleaseTempo => Kind::Free,
+            | Self::TapTempo => Kind::Free,
         }
     }
 }
@@ -1610,7 +1591,6 @@ pub enum EngineCommand {
         thing: Held,
         level: Option<u8>,
     },
-    ReleaseTempo,
     Feed {
         bpm: Bpm,
     },
@@ -1815,10 +1795,6 @@ impl State {
             }
             EngineCommand::HandTakes { thing, level } => {
                 self.hands.take(thing, self.song.at(self.now), level);
-            }
-            EngineCommand::ReleaseTempo => {
-                self.clock = self.clock.release();
-                self.retempo();
             }
             EngineCommand::Feed { bpm } => {
                 self.clock = self.clock.set_feed(bpm);

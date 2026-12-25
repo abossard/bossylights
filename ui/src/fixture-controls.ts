@@ -52,8 +52,8 @@ export const createControls = (engine: Engine, fixture: Accessor<Patched | undef
 /** The cells of a Controls reply: the own channels of the fixture, then its heads. */
 export const cellsOf = (reply: Reply | undefined): Cell[] => (typeof reply === "object" && "Controls" in reply ? reply.Controls.cells : []);
 
-/** True when a fixture has colour mixing, from its Controls reply. */
-export const mixesColour = (reply: Reply | undefined): boolean => cellsOf(reply).some((cell) => cell.controls.some((control) => "Colour" in control));
+/** Whether the faders of a colour do something on a fixture, from its Controls reply. */
+export const mixesColour = (reply: Reply | undefined): boolean => typeof reply === "object" && "Controls" in reply && reply.Controls.mixes_colour;
 
 /** The travel in degrees of a fixture with pan and tilt, from its Controls reply. A fixture type with no travel in degrees has none. */
 export const travelOf = (reply: Reply | undefined): Degrees | undefined => {
@@ -61,7 +61,8 @@ export const travelOf = (reply: Reply | undefined): Degrees | undefined => {
 };
 
 /** The channel that sets the zoom of a fixture, from its Controls reply. */
-export const zoomOf = (reply: Reply | undefined): ChannelRule | undefined => cellsOf(reply).flatMap((cell) => cell.channels).find((rule) => rule.function === "Zoom");
+export const zoomOf = (reply: Reply | undefined): ChannelRule | undefined =>
+  typeof reply === "object" && "Controls" in reply && reply.Controls.zoom !== null ? channelsOf(reply)[reply.Controls.zoom - 1] : undefined;
 
 /** A gobo wheel of a fixture: the name of its channel, the channel, and the gobos that the desk can set. */
 export interface GoboWheel {
@@ -87,22 +88,17 @@ export const channelsOf = (reply: Reply | undefined): ChannelRule[] =>
     .flatMap((cell) => Array.from({ length: cell.count }, (_, at) => cell.channels.map((rule) => ({ ...rule, channel: { ...rule.channel, address: rule.channel.address + at * cell.stride } }))).flat())
     .sort((a, b) => a.channel.universe - b.channel.universe || a.channel.address - b.channel.address);
 
-/** The percent of `byte` on the travel of a channel. */
-export const percentIn = (byte: number, { low, high, sense }: Band): number => {
+/** The part of the travel of a channel that `byte` gives, from 0 to 1. */
+export const partIn = (byte: number, { low, high, sense }: Band): number => {
   const part = high > low ? Math.max(0, Math.min(1, (byte - low) / (high - low))) : 0;
-  return Math.round(100 * (sense === "Falling" ? 1 - part : part));
+  return sense === "Falling" ? 1 - part : part;
 };
 
-/**
- * The byte of `percent` on the travel of a channel that is at the byte `now`: the inverse of `percentIn`.
- * A travel with less than 100 values has one byte for more than one percent. Then another percent than the percent of `now` gives the next byte, so each step of a fader moves the channel.
- */
-export const byteIn = (percent: number, band: Band, now: number): number => {
-  const { low, high, sense } = band;
-  const up = sense === "Falling" ? -1 : 1;
-  const byte = (up > 0 ? low : high) + up * Math.round((percent * (high - low)) / 100);
-  return byte === now ? now + up * Math.sign(percent - percentIn(now, band)) : byte;
-};
+/** The percent of `byte` on the travel of a channel. */
+export const percentIn = (byte: number, travel: Band): number => Math.round(100 * partIn(byte, travel));
+
+/** The 16-bit word that the engine takes for a fader at `percent`. */
+export const intensityOf = (percent: number): number => Math.round((percent * 65535) / 100);
 
 /** A channel with strobes or speeds: its name, its number in the fixture, and for each of these capabilities its name and its values from slow to fast. */
 export type SpeedChannel = Extract<Reply, { Controls: unknown }>["Controls"]["speeds"][number];

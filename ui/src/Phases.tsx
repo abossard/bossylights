@@ -3,7 +3,8 @@ import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
 import type { Mode } from "./Execute";
 import { Button, Note, offWith, Row, Stack, View } from "./kit/index";
-import { commandError, isTyping } from "./PlaybackControls";
+import { isTyping } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { openSongOf, type PhaseStacks, type Song, type SongStack } from "./picture";
 import type { Placed } from "./time-scale";
 
@@ -43,17 +44,14 @@ function phaseText(phase: Phase): string {
 
 const phasesWith = (phases: Phase[], label: Label): Phase[] => phases.filter((each) => each.label === label);
 
-/** The number of a phase among the phases with its label, from 1. */
-export const phaseNumber = (phases: Phase[], phase: Phase): number => phasesWith(phases, phase.label).indexOf(phase) + 1;
-
 /** The key of a phase on the Timeline. It stays with another beat grid, which can give the phase another first bar. */
-export const phaseKey = (phases: Phase[], phase: Phase): string => `phase ${phase.label} ${phaseNumber(phases, phase)}`;
+export const phaseKey = (phase: Phase): string => `phase ${phase.label} ${phase.number}`;
 
 /** The phases of a song on the Timeline. */
 export const phasePlaces = (data: Data): Placed[] =>
-  phasesIn(data).map((phase, _, phases) => {
+  phasesIn(data).map((phase) => {
     const source = phaseSource(phase);
-    return { key: phaseKey(phases, phase), name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
+    return { key: phaseKey(phase), name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
   });
 
 /** The key that is selected after the phases changed from `before` to `now`: the same one while its phase has a part of its old time, else the phase at its old middle. The key of no phase stays. */
@@ -156,8 +154,8 @@ function narrowed(tool: PhaseTool, only: boolean, phases: Phase[], playhead: num
   const { of, hit } = tool.cell.Song;
   const label = labelOf(of);
   if (label === undefined || only === (numberOf(of) !== undefined)) return tool;
-  const here = phasesWith(phases, label).findIndex((each) => each.start <= playhead && playhead < each.end);
-  const scope: Scope = only ? { One: { label, number: tool.phase ?? Math.max(here, 0) + 1 } } : { Each: { label } };
+  const here = phasesWith(phases, label).find((each) => each.start <= playhead && playhead < each.end);
+  const scope: Scope = only ? { One: { label, number: tool.phase ?? here?.number ?? 1 } } : { Each: { label } };
   return { ...tool, cell: { Song: { of: scope, hit } }, adds: false };
 }
 
@@ -243,7 +241,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
     };
     const noHit = () => record()?.hit?.length === 0;
     const instead = () => record()?.instead === true;
-    const send = async (command: Command) => setReason(commandError(await props.engine.command(command)) ?? "");
+    const send = async (command: Command) => setReason(commandError(await props.engine.command(command), "song") ?? "");
     return (
       <>
         <Show when={song() !== undefined && song()?.of !== "Whole"}>
@@ -304,7 +302,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
                   <th scope="row">
                     {label}
                     <Index each={phasesWith(phases(), label)}>
-                      {(_, at) => <Button label={`${label} ${at + 1}`} onPress={() => select({ Song: { of: { Each: { label } }, hit: false } }, at + 1)} />}
+                      {(phase) => <Button label={`${label} ${phase().number}`} onPress={() => select({ Song: { of: { Each: { label } }, hit: false } }, phase().number)} />}
                     </Index>
                   </th>
                   <td>

@@ -2,10 +2,9 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
-import { nameOf, recordCommands, sentBy } from "../commands";
+import { nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import type { Frame } from "../frames";
 import { programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
@@ -193,7 +192,7 @@ const PLAY_COMMANDS = ["StartLook", "SetPlayLevel", "StopLook"];
  * FADER-GESTURE: `commands` are the commands that the page sent for `moves` moves of a fader. Each move sends one command, and it is the same fader command
  * for a start from 0%, a new level and a stop at 0%. The page keeps no list of plays: no command names a play.
  */
-function expectFaderCommands(commands: Command[], moves: number, what: string) {
+function expectFaderCommands(commands: Sent[], moves: number, what: string) {
   expect(commands, `${what}: each move of the fader sends one command`).toHaveLength(moves);
   expect(commands.map(nameOf), `${what}: a start, a level and a stop are the same command`).toEqual(Array(moves).fill(nameOf(commands[0])));
   expect(PLAY_COMMANDS, `${what}: the page sends a fader command, not the command of a start, a level or a stop`).not.toContain(nameOf(commands[0]));

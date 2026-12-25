@@ -11,7 +11,9 @@ the Apache License 2.0 (`COPYING` in the repository root, copied here as
 
 `handwritten/smoke-intensity.qxf` is a local test fixture. Its one pump channel
 declares only `Intensity` and `0-100%`. The file's Smoke type and lack of a lamp
-are the only clues that this channel controls fog.
+are the only clues that this channel controls fog. 3 more local types are for the browser
+tests: `falling-dimmer.qxf` gives full light at 0, `amber-uv.qxf` has no channel that takes a
+colour, and each gobo of `shaking-gobos.qxf` shakes.
 
 | File | Maker folder | Used as |
 |---|---|---|

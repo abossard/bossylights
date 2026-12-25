@@ -36,6 +36,16 @@ impl FxSettings {
             .map(|(_, value)| value)
     }
 
+    /// These settings with the value `value` for the setting `name`. `None` when they have no room,
+    /// or when a text has a character that a setting cannot have.
+    pub fn with(&self, name: &str, value: &str) -> Option<Self> {
+        (self.iter().filter(|(own, _)| *own != name))
+            .chain([(name, value)])
+            .try_fold(Self::default(), |all, (name, value)| {
+                all.ending(name)?.ending(value)
+            })
+    }
+
     /// These settings with `text` and its end after them. `None` when they have no room, or when
     /// `text` has a character that a setting cannot have.
     fn ending(mut self, text: &str) -> Option<Self> {

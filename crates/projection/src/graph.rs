@@ -182,17 +182,19 @@ impl Graph {
         places.filter_map(|&place| self.parts.get(place).copied())
     }
 
-    /// `part` and each part that can have a finding because of a fault there. A fault before the
-    /// engine frame changes the values, but it stops no frame: a finding at the frame, at an
-    /// output or at a light does not come from it.
+    /// Whether a fault of `from` goes on to `to`, the part after it. A fault before the engine frame
+    /// changes the values, but it stops no frame: a finding at the frame, at an output or at a
+    /// light does not come from it.
+    pub(crate) fn carries(from: Part, to: Part) -> bool {
+        to.kind != PartKind::Frame || from.kind.row().group == Group::Engine
+    }
+
+    /// `part` and each part that can have a finding because of a fault there.
     pub(crate) fn results(&self, part: Part) -> BTreeSet<Part> {
-        let stops = |from: Part, to: Part| {
-            to.kind == PartKind::Frame && from.kind.row().group != Group::Engine
-        };
         let mut results = BTreeSet::from([part]);
         let mut open = vec![part];
         while let Some(part) = open.pop() {
-            let next = self.next(part).filter(|&next| !stops(part, next));
+            let next = self.next(part).filter(|&next| Self::carries(part, next));
             open.extend(next.filter(|&next| results.insert(next)));
         }
         results

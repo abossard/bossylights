@@ -8,7 +8,7 @@ mod mock;
 mod test_waits;
 
 use engine::Engine;
-use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Universes};
+use engine_core::{ChannelNumbers, Command, OutputNumber, Press, Rate, RunNumbers, Universes};
 
 fn set(value: u8) -> Command {
     Command::SetChannel {
@@ -72,7 +72,10 @@ fn every_picture_is_one_wake_its_frame_outputs_and_levels_belong_together() {
 
 #[test]
 fn a_fresh_picture_carries_every_command_sent_before() {
-    let blackout = |on| Command::Blackout { on };
+    let blackout = |on| Command::Blackout {
+        on,
+        press: Press::Flash,
+    };
     // (commands, held level of channel 1, blackout)
     let cases = [
         (vec![set(9)], 9, false),

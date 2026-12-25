@@ -51,19 +51,18 @@ impl Copies {
             );
         }
         let mut list = self.list()?;
-        list.failed = kept.is_err();
+        list.failed |= kept.is_err();
         Some(list)
     }
 
     /// The times of the copies, the newest first. Blocks on the disk.
     pub(crate) fn list(&self) -> Option<wire::ShowCopies> {
         let (_, folder) = self.place()?;
-        let mut times = times_in(&folder).unwrap_or_default();
+        let found = times_in(&folder);
+        let failed = found.is_err();
+        let mut times = found.unwrap_or_default();
         times.truncate(KEPT);
-        Some(wire::ShowCopies {
-            times,
-            failed: false,
-        })
+        Some(wire::ShowCopies { times, failed })
     }
 
     /// The text of the copy of the time `time`. Blocks on the disk.

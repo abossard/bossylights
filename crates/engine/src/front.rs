@@ -10,8 +10,8 @@ use engine_core::record::{Act, PartKind};
 use engine_core::{
     BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
     HoldName, LEVELS, LONG_PRESS, Member, NameChange, PageSize, PaletteKind, PatchCommand,
-    RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport, rows_after_back,
-    rows_after_go,
+    PhaseChange, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport,
+    rows_after_back, rows_after_go,
 };
 use looks::{CueMove, Deed, Pass, PhaseMap, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -311,7 +311,7 @@ pub enum Begun {
     Started { play: PlayId },
     /// The grab holds from the very next wake.
     Grabbed { grab: GrabId },
-    /// Undo took back a change of this layout: the desk shows it as it was before the change.
+    /// The desk shows this layout: Undo took back a change of it, or it is new.
     Layout(StoredLayout),
     /// A device must be opened first: [`Opening::open`], then [`Sender::finish`].
     Opening(Opening),
@@ -335,6 +335,8 @@ pub struct Base {
     locked: bool,
     /// The open song: This song and the corrections of the phases are for it.
     song: Option<Arc<OpenSong>>,
+    /// The place of the Playhead, which only the engine thread knows ([`Base::at_playhead`]).
+    playhead: Option<Duration>,
     /// The step that Undo takes back.
     step: Option<Arc<Step>>,
 }
@@ -515,7 +517,12 @@ enum Change {
         option: RecordOption,
     },
     /// Who keeps Blackout on: the front decides with who asks.
-    Blackout(engine_core::BlackoutAsk),
+    Blackout {
+        on: bool,
+        press: Press,
+    },
+    /// The system took the press with Hybrid.
+    BlackoutLost,
     Open {
         output: OutputNumber,
         kind: OutputKind,
@@ -550,9 +557,9 @@ enum Change {
         look: u16,
     },
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
-    /// at `at` ms (SONG-CUES).
+    /// with the Playhead at `playhead` (SONG-CUES).
     RecordSongCue {
-        at: u32,
+        playhead: Duration,
     },
     /// The values of `property` that the programmer holds on the lights of `runs`, read when
     /// the change is admitted, as values of the cue `cue` of the cue stack `look`
@@ -721,6 +728,8 @@ struct Edit {
     moved: Option<CueMove>,
     /// What a press on a value or on a palette does in the programmer (RECORD-LIVE).
     holds: Option<Deed>,
+    /// The layout that comes, for the desk to show.
+    added: Option<StoredLayout>,
     /// [`Change::protected`].
     protected: bool,
 }
@@ -906,7 +915,8 @@ impl Base {
                 | ProjectEffect::GroupMaster { .. }
                 | ProjectEffect::Lock { .. }
                 | ProjectEffect::RecordOption { .. }
-                | ProjectEffect::Blackout(_)
+                | ProjectEffect::Blackout { .. }
+                | ProjectEffect::BlackoutLost
                 | ProjectEffect::Look(_)
                 | ProjectEffect::Undo
                 | ProjectEffect::Patch(_)
@@ -933,7 +943,8 @@ impl Base {
             },
             Some(ProjectEffect::Lock { on }) => Change::Lock { on },
             Some(ProjectEffect::RecordOption { option }) => Change::RecordOption { option },
-            Some(ProjectEffect::Blackout(ask)) => Change::Blackout(ask),
+            Some(ProjectEffect::Blackout { on, press }) => Change::Blackout { on, press },
+            Some(ProjectEffect::BlackoutLost) => Change::BlackoutLost,
             Some(ProjectEffect::Look(command)) => self.look(command)?,
             Some(ProjectEffect::Undo) => return self.undo(),
             Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
@@ -1139,6 +1150,25 @@ impl Base {
         }
     }
 
+    /// This base with the Playhead of the open song at `playhead`.
+    #[must_use]
+    pub fn at_playhead(self, playhead: Duration) -> Self {
+        Self {
+            playhead: Some(playhead),
+            ..self
+        }
+    }
+
+    /// The looks after the change that `change` makes of the phases of the open song.
+    fn with_phase_change(
+        &self,
+        change: impl FnOnce(&PhaseMap) -> PhaseChange,
+    ) -> Result<Looks, Refusal> {
+        let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+        let data = song.phases.as_ref().ok_or(Refusal::NotACommand)?;
+        (self.looks).with_phase_change(&song.hash, data, change(data))
+    }
+
     fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
         Ok(match command {
             LookCommand::PutPattern {
@@ -1163,7 +1193,9 @@ impl Base {
             })?,
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
-            LookCommand::RecordSongCue { at } => Change::RecordSongCue { at },
+            LookCommand::RecordSongCue => Change::RecordSongCue {
+                playhead: self.playhead.ok_or(Refusal::NotACommand)?,
+            },
             LookCommand::RemoveCue { look, cue } => self.protected(|looks| {
                 let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
                 Ok(Edit::moving(looks, moved))
@@ -1263,8 +1295,18 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::PutFx { look, cue, at, fx } => {
-                let looks = self.looks.put_fx((look, cue), at, fx, &self.patch)?;
+            LookCommand::AddFx { look, cue, group } => {
+                let looks = self.looks.add_fx((look, cue), group, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                looks.into()
+            }
+            LookCommand::SetFx {
+                look,
+                cue,
+                at,
+                change,
+            } => {
+                let looks = (self.looks).change_fx((look, cue), at, change, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
@@ -1297,17 +1339,20 @@ impl Base {
                 .looks
                 .with_phase_edit(self.song.as_ref().map(|song| &song.hash), edit, &self.patch)?
                 .into(),
-            LookCommand::CorrectPhase(change) => {
-                let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                let data = song.phases.as_ref().ok_or(Refusal::NotACommand)?;
-                self.looks
-                    .with_phase_change(&song.hash, data, change)?
-                    .into()
+            LookCommand::CorrectPhase(change) => self.with_phase_change(|_| change)?.into(),
+            LookCommand::LabelPlayhead(label) => {
+                let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
+                let put = |data: &PhaseMap| PhaseChange::Put {
+                    at: u32::try_from(data.bar_of(playhead)).unwrap_or(u32::MAX),
+                    label,
+                };
+                self.with_phase_change(put)?.into()
             }
             LookCommand::EditSongCues(edit) => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+                let data = song.phases.as_ref();
                 (self.looks)
-                    .with_song_cue_edit(&song.hash, song.phases.as_ref(), edit, &self.patch)?
+                    .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
                     .into()
             }
             LookCommand::EditTake { take, edit } => {
@@ -1339,6 +1384,13 @@ impl Base {
             LookCommand::StoreLayout(layout) => {
                 self.protected(|looks| looks.with_layout(layout))?
             }
+            LookCommand::AddLayout(layout) => self.protected(|looks| {
+                let (looks, added) = looks.with_added_layout(layout)?;
+                Ok(Edit {
+                    added: Some(added),
+                    ..looks.into()
+                })
+            })?,
             LookCommand::RenameLayout { from, to } => Change::NameLayout {
                 looks: Arc::new(self.unlocked()?.with_layout_renamed(&from, to)?),
                 from,
@@ -1357,6 +1409,12 @@ impl Base {
             LookCommand::MapControl(mapping) => {
                 self.protected(|looks| looks.with_mapping(mapping, &self.patch))?
             }
+            LookCommand::SetMapping {
+                profile,
+                control,
+                shift,
+                change,
+            } => self.protected(|looks| looks.change_mapping(&profile, &control, shift, change))?,
             LookCommand::UnmapControl {
                 profile,
                 control,
@@ -1597,7 +1655,7 @@ impl Live {
     }
 
     /// The plan that a publish of `looks` gives the play while `song` is the open song: `None`
-    /// when it keeps its plan, because it does not play, because its plan stays the same or because
+    /// when it keeps its plan, because its state takes none, because its plan stays the same or because
     /// `looks` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
     /// because the place of the cue that it shows can be another.
     fn new_plan(
@@ -1606,7 +1664,7 @@ impl Live {
         song: Option<&OpenSong>,
         moved: Option<CueMove>,
     ) -> Option<Arc<Plan>> {
-        if self.state.holds_sample() {
+        if !self.state.takes_plan() {
             return None;
         }
         let plan = self.source.plan(looks, song).ok()?;
@@ -1980,42 +2038,36 @@ impl Sender {
     }
 
     /// Tells the tick who keeps Blackout on after `event` from `hand`, when that changes.
-    /// A hand that starts holding keeps a place for its let-go too; refused
+    /// A press that goes down keeps a place for its end too; refused
     /// (`QueueFull`), nothing changes.
     ///
     /// It is a press also when it changes nothing but the take has Blackout, and it needs the room to
     /// take it (RECORD-LIVE).
     fn blackout(&mut self, hand: Hand, event: blackout::Event) -> Result<(), Refusal> {
-        let step = self.blackout.step(hand, event);
-        let was = self.blackout.hold().dark();
-        let takes = event != blackout::Event::Drops && self.take_has(Held::Modifier(BLACKOUT));
-        // a hand that lets go kept its place
-        if takes && !matches!(step, blackout::Step::LetsGo(_)) {
+        let step = self.blackout.step(hand, event, self.clock.now());
+        let was = self.blackout.hold();
+        let takes = event.is_press() && self.take_has(Held::Modifier(BLACKOUT));
+        let changes = step.hold != was;
+        let (before, after) = step.presses();
+        // a press that comes up kept its place
+        if takes && after >= before {
             self.room(3, 0)?;
         }
-        match step {
-            blackout::Step::Same => {}
-            blackout::Step::Latch(hold) => {
-                self.push(EngineCommand::Blackout { hold }, Brings::Nothing)?
-            }
-            blackout::Step::Holds(hold) => {
-                if self.commands.slots() < 2 {
-                    return Err(Refusal::QueueFull);
-                }
-                self.push(EngineCommand::Blackout { hold }, Brings::Nothing)?;
-                self.commands.held += 1;
-            }
-            blackout::Step::LetsGo(hold) => {
-                self.commands.held -= 1;
-                if let Err(refused) = self.push(EngineCommand::Blackout { hold }, Brings::Nothing) {
-                    self.commands.held += 1;
-                    return Err(refused);
-                }
+        if after > before && self.commands.slots() < after - before + usize::from(changes) {
+            return Err(Refusal::QueueFull);
+        }
+        let held = self.commands.held;
+        self.commands.held = held - before + after;
+        if changes {
+            let hold = step.hold;
+            if let Err(refused) = self.push(EngineCommand::Blackout { hold }, Brings::Nothing) {
+                self.commands.held = held;
+                return Err(refused);
             }
         }
-        self.blackout.take(hand, step);
+        self.blackout.take(step);
         let on = self.blackout.hold().dark();
-        if on != was || takes {
+        if on != was.dark() || takes {
             self.did(What::Did(Deed::Blackout { on }));
         }
         Ok(())
@@ -2033,6 +2085,7 @@ impl Sender {
             looks: Arc::clone(&self.looks),
             locked: self.locked,
             song: self.song.clone(),
+            playhead: None,
             step: self.steps.last().cloned(),
         }
     }
@@ -2083,8 +2136,12 @@ impl Sender {
         Ok(match change {
             Change::Nothing => Begun::Queued,
             Change::Refused(reason) => return Err(reason),
-            Change::Blackout(ask) => {
-                self.blackout(hand, blackout::Event::Ask(ask))?;
+            Change::Blackout { on, press } => {
+                self.blackout(hand, blackout::Event::Press { on, press })?;
+                Begun::Queued
+            }
+            Change::BlackoutLost => {
+                self.blackout(hand, blackout::Event::Lost)?;
                 Begun::Queued
             }
             Change::GroupMaster { slot, level } => {
@@ -2241,12 +2298,12 @@ impl Sender {
                 Begun::Queued
             }
             Change::Edit(edit) => {
-                let holds = edit.holds;
+                let (holds, added) = (edit.holds, edit.added);
                 let begun = self.install(*edit)?;
                 if let Some(deed) = holds {
                     self.holds(deed, &begun);
                 }
-                begun
+                added.map_or(begun, Begun::Layout)
             }
             Change::Undo { step, change } => self.undo(hand, step, *change, project)?,
             Change::KeepLayout(layout) => {
@@ -2260,7 +2317,7 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
-            Change::RecordSongCue { at } => self.record_song_cue(at)?,
+            Change::RecordSongCue { playhead } => self.record_song_cue(playhead)?,
             Change::UpdateCue {
                 look,
                 cue,
@@ -2432,6 +2489,7 @@ impl Sender {
             gone,
             moved,
             holds: _,
+            added: _,
             protected: _,
         } = edit;
         let goes = |live: &Live| live.source.look().is_some_and(|look| gone.contains(&look));
@@ -3214,14 +3272,14 @@ impl Sender {
         self.store(looks, &released, Some(CueMove::in_place(look)), Vec::new())
     }
 
-    /// Record as cue: every value of the programmer becomes a cue of the open song at `at` ms
-    /// (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
+    /// Record as cue: every value of the programmer becomes a cue of the open song with
+    /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
     /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is.
-    fn record_song_cue(&mut self, at: u32) -> Result<Begun, Refusal> {
+    fn record_song_cue(&mut self, playhead: Duration) -> Result<Begun, Refusal> {
         let song = self.song.clone().ok_or(Refusal::NotACommand)?;
         let (cue, released) = self.programmer_cue()?;
         let data = song.phases.as_ref();
-        let looks = (self.looks).with_song_cue(&song.hash, data, at, cue, &self.patch)?;
+        let looks = (self.looks).with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
         if self.has_song_show() {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
             return self.store(looks, &released, None, vec![light]);
@@ -4270,6 +4328,18 @@ impl Sender {
         self.grabs.held_lights()
     }
 
+    /// What the programmer holds on the light `light`, counted from 1, after every admitted
+    /// command. `None` when it holds nothing.
+    pub fn held_light(&self, light: u16) -> Option<engine_core::HeldLight> {
+        self.grabs.held_light(light)
+    }
+
+    /// The value of the raw channel `at`, counted from 0 over all universes, while the programmer
+    /// holds it.
+    pub fn held_channel(&self, at: usize) -> Option<u8> {
+        self.raw.value(at)
+    }
+
     /// One more for each admitted command that changed the grabs: [`Sender::held_lights`]
     /// changes only with it.
     pub fn grabs_revision(&self) -> u64 {
@@ -4473,7 +4543,6 @@ impl Sender {
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
             | EngineCommand::HandTakes { .. }
-            | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }

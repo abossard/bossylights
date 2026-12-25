@@ -1,67 +1,81 @@
-//! The answer to `UpdateSources` (UPDATE-CUE, UPDATE-PALETTE, UPDATE-ADD): for each value
-//! that the programmer holds, the cue that gives the value below the programmer and the
-//! palette that the cue refers to for it, and the cues that are active. A calculation on one
-//! picture.
+//! Update (UPDATE-CUE, UPDATE-PALETTE, UPDATE-ADD). The answer to `UpdateSources`, a calculation on
+//! one picture: for each value that the programmer holds, the cue that gives the value below the
+//! programmer and the palette that the cue refers to for it, and the cues that are active. And what
+//! Confirm stores.
 
 use super::song_show::SongShow;
 use super::{Picture, shown_cue};
-use engine_core::{ADDRESSES, Cue, CueValues, HeldLight, OfferLevel, Property, Wheel};
-use rig::Given;
-use std::collections::BTreeSet;
-use wire::{ActiveCue, HeldValue, SourceCue, UpdateSource};
+use engine::Origin;
+use engine_core::{
+    ADDRESSES, ChannelRuns, Command, Cue, HeldLight, Member, MemberList, Members, Property, Rgb,
+    SongPart, Target, Text, Wheel,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
 
-/// A cue that sounds, from a play or from the show of the open song (SONG-SHOW).
+/// The cues that sound, each from a play, by its slot, or from a part of the show of the open song
+/// (SONG-SHOW).
 struct Shown<'a> {
+    picture: &'a Picture,
+    plays: BTreeMap<usize, ShownCue<'a>>,
+    parts: BTreeMap<SongPart, ShownCue<'a>>,
+}
+
+struct ShownCue<'a> {
     at: ActiveCue,
     values: &'a Cue,
-    /// What the Mixer compares: the level, and the start or the place in the show of the song.
-    level: OfferLevel,
-    order: u64,
-    /// The level of the fader of its play.
-    fader: u8,
     /// Whether it is in its Fade out.
     ends: bool,
 }
 
-fn shown(picture: &Picture) -> Vec<Shown<'_>> {
-    let plays = (picture
-        .snapshot
-        .active_plays()
-        .filter(|play| play.state.sounds()))
-    .filter_map(|play| {
-        let (look, cue, values) = shown_cue(picture, &play)?;
-        Some(Shown {
+impl<'a> Shown<'a> {
+    fn of(picture: &'a Picture) -> Self {
+        let shown = |(look, cue, values), ends| ShownCue {
             at: ActiveCue { look, cue },
             values,
-            level: OfferLevel::CueStack(play.priority),
-            order: play.order,
-            fader: play.level,
-            ends: !play.state.runs(),
-        })
-    });
-    let show = SongShow::in_picture(picture);
-    let parts = (show.iter()).flat_map(|show| {
-        show.parts().filter_map(|(part, sounding)| {
-            let (look, cue, values) = show.cue(picture, &sounding)?;
-            Some(Shown {
-                at: ActiveCue { look, cue },
-                values,
-                level: OfferLevel::Song(part.level),
-                order: part.place.into(),
-                fader: u8::MAX,
-                ends: sounding.fade_out.is_some(),
+            ends,
+        };
+        let sounding = picture.snapshot.active_plays();
+        let plays = sounding
+            .filter(|play| play.state.sounds())
+            .filter_map(|play| {
+                let cue = shown_cue(picture, &play)?;
+                Some((play.play.slot(), shown(cue, !play.state.runs())))
+            });
+        let show = SongShow::in_picture(picture);
+        let parts = show.iter().flat_map(|show| {
+            show.parts().filter_map(|(part, sounding)| {
+                let cue = show.cue(picture, &sounding)?;
+                Some((part, shown(cue, sounding.fade_out.is_some())))
             })
-        })
-    });
-    plays.chain(parts).collect()
+        });
+        Self {
+            picture,
+            plays: plays.collect(),
+            parts: parts.collect(),
+        }
+    }
+
+    /// The cue that gives the channel `at` of the Mixer its value below the programmer, as the
+    /// Mixer decided it, while the cue has a value there: `has` gives the palette of this value.
+    fn below(&self, at: u32, has: impl FnOnce(&Cue) -> Option<Option<Text>>) -> Option<SourceCue> {
+        let shown = match self.picture.snapshot.below_programmer(at) {
+            Origin::Play(play) => self.plays.get(&play.play.slot()),
+            Origin::Song(part) => self.parts.get(&part),
+            Origin::Home | Origin::Programmer => None,
+        }?;
+        let ActiveCue { look, cue } = shown.at;
+        let palette = has(shown.values)?;
+        Some(SourceCue { look, cue, palette })
+    }
 }
 
 /// The held values of the picture, each with the cue that gives it: first those that a cue
 /// controls, in the order of the cue stacks and of their cues, and then the others. A colour
-/// or a position that the cue takes from a palette has its number. With them the active
+/// or a position that the cue takes from a palette has its name. With them the active
 /// cues: those of the cue stacks that run, also in the show of the open song, in the same order.
 pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) {
-    let shown = shown(picture);
+    let shown = Shown::of(picture);
     let mut sources = light_sources(picture, &shown);
     sources.extend(channel_sources(picture, &shown));
     sources.sort_by_key(|source| {
@@ -71,36 +85,130 @@ pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) 
         )
     });
     // A cue stack in its Fade out is stopped for the operator (A 40).
-    let active: BTreeSet<ActiveCue> = (shown.iter())
+    let active: BTreeSet<ActiveCue> = (shown.plays.values().chain(shown.parts.values()))
         .filter(|each| !each.ends)
         .map(|each| each.at)
         .collect();
     (sources, active.into_iter().collect())
 }
 
-/// The cue that gives a value below the programmer, as the Mixer decides: the higher
-/// level, then the greater brightness, then the later start. `offered` gives the
-/// brightness and the palette of the value that a cue offers at the fader level of its play,
-/// `None` when the cue has no such value.
-fn below(
-    shown: &[Shown<'_>],
-    offered: impl Fn(&Cue, u8) -> Option<(u64, Option<u16>)>,
-) -> Option<SourceCue> {
-    (shown.iter())
-        .filter_map(|each| {
-            let (brightness, palette) = offered(each.values, each.fader)?;
-            let ActiveCue { look, cue } = each.at;
-            Some((
-                (each.level, brightness, each.order),
-                SourceCue { look, cue, palette },
-            ))
+/// The names of the palettes, in the order of their numbers.
+struct PaletteNames {
+    colours: Vec<Option<Text>>,
+    positions: Vec<Option<Text>>,
+}
+
+impl PaletteNames {
+    fn of(picture: &Picture) -> Self {
+        let colours = picture.patch.palettes().into_iter();
+        let positions = picture.patch.position_palettes().into_iter();
+        Self {
+            colours: colours.map(|each| Text::new(each.name)).collect(),
+            positions: positions.map(|each| Text::new(each.name)).collect(),
+        }
+    }
+
+    /// The name of the palette `number` of `property`, from 1 (Q21).
+    fn name(&self, property: Property, number: Option<u16>) -> Option<Text> {
+        let names = match property {
+            Property::Colour => &self.colours,
+            Property::Position => &self.positions,
+            Property::Intensity | Property::Zoom | Property::Gobo(_) => return None,
+        };
+        *names.get(usize::from(number?).checked_sub(1)?)?
+    }
+}
+
+/// What Confirm stores (A 119, A 122). Each held value of `lines` goes into its cue, or into the cue
+/// `add_to` when no cue controls it. In a line with `palette` a value goes into the palette that the
+/// cue has it from, as the Store buttons do: the colour is the one of the first light in `order`
+/// that holds one, and `colour` gives it. A palette without such a light stays.
+pub(super) fn stores<Place: Ord>(
+    lines: &[UpdateLine],
+    add_to: Option<ActiveCue>,
+    order: impl Fn(u16) -> Place,
+    colour: impl Fn(u16) -> Option<Rgb>,
+) -> Vec<Command> {
+    let mut palettes: Vec<((Text, Property), Vec<u16>)> = Vec::new();
+    let mut lights: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut channels: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for line in lines {
+        for UpdateSource { held, cue } in &line.sources {
+            let palette = cue.and_then(|cue| cue.palette).filter(|_| line.palette);
+            let own = cue.map(|SourceCue { look, cue, .. }| ActiveCue { look, cue });
+            match (*held, palette, own.or(add_to)) {
+                (HeldValue::Light { light, property }, Some(palette), _) => {
+                    let of = (palette, property);
+                    if let Some((_, lights)) = palettes.iter_mut().find(|(each, _)| *each == of) {
+                        lights.push(light);
+                    } else {
+                        palettes.push((of, vec![light]));
+                    }
+                }
+                (HeldValue::Light { light, property }, None, Some(cue)) => {
+                    let members = lights.entry((cue, property)).or_default();
+                    members.push(Member::Light { light });
+                }
+                (
+                    HeldValue::Channels {
+                        fixture,
+                        first,
+                        last,
+                    },
+                    _,
+                    Some(cue),
+                ) => {
+                    let runs = channels.entry((cue, fixture)).or_default();
+                    runs.push((first, last));
+                }
+                (_, _, None) => {}
+            }
+        }
+    }
+    let palettes = palettes
+        .into_iter()
+        .filter_map(|((name, property), mut lights)| {
+            if property == Property::Position {
+                let members: Vec<_> = (lights.into_iter())
+                    .map(|light| Member::Light { light })
+                    .collect();
+                let members = Members::new(&members).map_or(MemberList::TooMany, MemberList::Fits);
+                return Some(Command::SetPositionPalette { name, members });
+            }
+            lights.sort_by_key(|light| order(*light));
+            let Rgb { red, green, blue } = lights.into_iter().find_map(&colour)?;
+            Some(Command::SetColourPalette {
+                name,
+                red,
+                green,
+                blue,
+            })
+        });
+    // a command carries a part of the lights or of the channels when they are too many for it
+    let lights = lights.iter().flat_map(|((at, property), members)| {
+        let parts = members.chunks(Members::MOST).filter_map(Members::new);
+        parts.map(|members| Command::UpdateCue {
+            look: at.look,
+            cue: at.cue,
+            property: *property,
+            target: Target::Members { members },
         })
-        .max_by_key(|(rank, _)| *rank)
-        .map(|(_, cue)| cue)
+    });
+    let channels = channels.iter().flat_map(|((at, fixture), runs)| {
+        let parts = runs.chunks(ChannelRuns::MOST).filter_map(ChannelRuns::new);
+        parts.map(|channels| Command::UpdateCueChannels {
+            look: at.look,
+            cue: at.cue,
+            fixture: *fixture,
+            channels,
+        })
+    });
+    palettes.chain(lights).chain(channels).collect()
 }
 
 /// The held values of the lights.
-fn light_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
+fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
+    let palettes = PaletteNames::of(picture);
     let mut sources = Vec::new();
     for held in picture.held.iter().copied().map(HeldLight::from) {
         let held_properties = [
@@ -117,9 +225,16 @@ fn light_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
                     light: held.light,
                     property,
                 },
-                cue: below(shown, |cue, level| {
-                    let values = picture.patch.cue_values_at(cue, held.light)?;
-                    offered(&values, property, level)
+                cue: (picture.patch.channel_of(held.light, property)).and_then(|at| {
+                    shown.below(at, |cue| {
+                        let values = picture.patch.shown_values_at(cue, held.light)?;
+                        let palette = match property {
+                            Property::Colour => values.colour_palette,
+                            Property::Position => values.position_palette,
+                            Property::Intensity | Property::Zoom | Property::Gobo(_) => None,
+                        };
+                        (values.has(property)).then(|| palettes.name(property, palette))
+                    })
                 }),
             });
         }
@@ -130,20 +245,10 @@ fn light_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
 /// The held raw channels of each fixture: channels one after the other with the same cue
 /// are one value. A channel belongs to the cue that has a value for it, as a channel value or
 /// as a value of a light. A held channel stores into the cue, so it names no palette.
-fn channel_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
+fn channel_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
     let holds = picture.snapshot.holds();
     let held = |at: usize| (holds.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES));
-    let owner = |at: u32| {
-        below(shown, |cue, level| match picture.patch.given(cue, at)? {
-            Given::Channel { brightness } => Some((
-                u64::from(u16::from_be_bytes([brightness; 2])) * u64::from(level),
-                None,
-            )),
-            Given::Light { property, values } => {
-                offered(&values, property, level).map(|(brightness, _)| (brightness, None))
-            }
-        })
-    };
+    let owner = |at: u32| shown.below(at, |cue| picture.patch.given(cue, at).map(|_| None));
     let runs = picture
         .patch
         .channel_runs(|at| held(at).then(|| u32::try_from(at).ok().and_then(owner)));
@@ -157,22 +262,4 @@ fn channel_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> 
             cue,
         })
         .collect()
-}
-
-/// Whether the values `values` that a cue gives a light have `property`, and then the
-/// brightness and the palette of the value. For an intensity it gives the brightness that
-/// the play offers at its fader level, else 0. A colour or a position gives the number of the
-/// palette that gives it, when it has one.
-fn offered(values: &CueValues, property: Property, level: u8) -> Option<(u64, Option<u16>)> {
-    match property {
-        Property::Intensity => values.intensity.map(|value| {
-            (
-                u64::from(value.word(100).unwrap_or(0)) * u64::from(level),
-                None,
-            )
-        }),
-        Property::Colour => values.has(property).then_some((0, values.colour_palette)),
-        Property::Position => values.has(property).then_some((0, values.position_palette)),
-        Property::Zoom | Property::Gobo(_) => values.has(property).then_some((0, None)),
-    }
 }

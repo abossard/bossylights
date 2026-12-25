@@ -331,7 +331,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   await expect(field).toHaveValue("144");
 
   // A tempo that the operator types ends the taps, and the cell shows it: 60. Then the Tap in the cell sets 144 as the Tap below the grid does, and the field and the cell show it.
-  await typeTempo(opened, 60);
+  expect(await sentBy(page, async () => void (await typeTempo(opened, 60))), "the window sends only the tempo, and the engine ends the taps").toEqual([{ SetInternalTempo: { bpm: 60 } }]);
   await expect(field).toHaveValue("60");
   await shows(cell, 60);
   await tapTwice(opened, cellTap);

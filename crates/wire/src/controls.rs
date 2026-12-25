@@ -5,7 +5,7 @@
 use crate::library::ChannelFunction;
 use alloc::vec::Vec;
 use engine_core::{ChannelNumbers, Gobo};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A run of cells with the same controls: the fixture's own (`cell: None`), or cells
 /// `cell` to `cell + count - 1`, counted from 0. Its controls and rules are those of its
@@ -104,7 +104,8 @@ pub struct ChoiceItem<'a> {
 }
 
 /// Bytes `low` to `high`, and which way the effect grows across them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Band {
     pub low: u8,
@@ -112,7 +113,7 @@ pub struct Band {
     pub sense: Sense,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Sense {
     Rising,

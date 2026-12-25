@@ -37,17 +37,31 @@ function asksFor(name) {
   ];
 }
 
-/** The rules of ast-grep for the catalog. The owner of a decision is no second place, except for a shape that names the file of the owner. */
+/** The kinds of an item that `file#name` can name. */
+const ITEMS = {
+  rust: ["function_item", "function_signature_item", "const_item", "static_item", "struct_item", "enum_item", "type_item", "trait_item", "mod_item"],
+  ts: ["function_declaration", "method_definition", "variable_declarator", "class_declaration", "interface_declaration", "type_alias_declaration", "enum_declaration"],
+};
+/** The rules that find the owner in its file: the item with this name, and each `impl` of a type. */
+function itemRules(place) {
+  const [file, name] = place.split("#");
+  const language = file.endsWith(".rs") ? "rust" : "ts";
+  const any = ITEMS[language].map((kind) => ({ kind, has: { field: "name", regex: `^${name}$` } }));
+  if (language === "rust") any.push({ kind: "impl_item", has: { field: "type", regex: `^(\\w+::)*${name}\\b` } });
+  return LANGUAGES[language].map((grammar) => ({ id: `item ${place}`, language: grammar, severity: "error", files: [file], rule: { any } }));
+}
+
+/** The rules of ast-grep for the catalog. A shape that names the file of the owner has the id with " all": the owner is no exception there. */
 const rulesOf = ({ decisions, ignore = [] }) =>
   decisions.flatMap(({ id, shapes = [], ...row }) =>
     shapes.flatMap(({ language, files, enum: name, any = name && asksFor(name) }) => {
       const shape = { any: any.map((each) => (typeof each === "string" ? { pattern: each } : each)) };
       return LANGUAGES[language].map((grammar) => ({
-        id,
+        id: ownersOf(row).some(({ place }) => files?.includes(fileOf(place))) ? `${id} all` : id,
         language: grammar,
         severity: "error",
         files,
-        ignores: [...ignore, ...ownersOf(row).map(({ place }) => fileOf(place)).filter((file) => !files?.includes(file))],
+        ignores: ignore,
         rule: language === "rust" ? { all: [shape, { not: IN_TEST }] } : shape,
       }));
     }),
@@ -78,11 +92,16 @@ function scan(tool, rules, folders, root) {
 
 /** Each place that takes a decision of another module, as { id, file, line, text }: one for each line. `text` is all that the shape found, with one space for each run of spaces and new lines. */
 export function placesIn(settings, root, tool = toolOf(root)) {
-  const allowed = (id, file, text) => settings.decisions.some((each) => each.id === id && each.allowed?.some((place) => fileOf(place) === file && text.includes(place.split("#")[1])));
-  const places = argumentsOf(rulesOf(settings))
-    .flatMap((rules) => scan(tool, rules, settings.roots, root))
-    .filter(({ ruleId, file, lines }) => !allowed(ruleId, file, lines))
-    .map(({ ruleId, file, range, text }) => ({ id: ruleId, file, line: range.start.line + 1, text: text.replace(/\s+/g, " ").trim() }));
+  const rowOf = (ruleId) => settings.decisions.find(({ id }) => ruleId === id || ruleId === `${id} all`);
+  const owned = [...new Set(settings.decisions.filter(({ shapes }) => shapes).flatMap((row) => ownersOf(row).map(({ place }) => place)))];
+  const found = argumentsOf([...rulesOf(settings), ...owned.flatMap(itemRules)]).flatMap((rules) => scan(tool, rules, settings.roots, root));
+  const items = Object.groupBy(found, ({ ruleId }) => (ruleId.startsWith("item ") ? ruleId.slice("item ".length) : ""));
+  const isIn = ({ file, range: { byteOffset } }) => (item) => item.file === file && item.range.byteOffset.start <= byteOffset.start && byteOffset.end <= item.range.byteOffset.end;
+  const isOwner = (hit) => rowOf(hit.ruleId).id === hit.ruleId && ownersOf(rowOf(hit.ruleId)).some(({ place }) => items[place]?.some(isIn(hit)));
+  const isAllowed = ({ ruleId, file, lines }) => rowOf(ruleId).allowed?.some((place) => fileOf(place) === file && new RegExp(`\\b${place.split("#")[1]}\\b`).test(lines));
+  const places = (items[""] ?? [])
+    .filter((hit) => !isOwner(hit) && !isAllowed(hit))
+    .map(({ ruleId, file, range, text }) => ({ id: rowOf(ruleId).id, file, line: range.start.line + 1, text: text.replace(/\s+/g, " ").trim() }));
   return [...new Map(places.map((place) => [`${place.id} ${place.file}:${place.line}`, place])).values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 

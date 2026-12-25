@@ -1,17 +1,15 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type Accessor, type JSX } from "solid-js";
 import { Channels, createChannelValues, Speeds } from "./Channels";
-import type { Engine } from "./engine";
-import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, PlayId, Position, Property, Reply, Rgb, SavedLook, Target, View } from "./engine-api";
-import { cellsOf, channelsOf, createControls, goboWheelsOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
+import type { Act, Engine } from "./engine";
+import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, PlayId, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
+import { cellsOf, channelsOf, createControls, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./output-light";
 import { holdsValue, type Picture, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
-import { backToFull, commandError, inputTarget, playOf, stopStack } from "./PlaybackControls";
-import { applyTo, firstOf, fixtureOf, hasRing, offFor, oneTargetOf, paletteOff, pressPalette, sendFor, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
+import { backToFull, inputTarget, playOf, stopStack } from "./PlaybackControls";
+import { commandError } from "./refusals";
+import { firstOf, fixtureOf, hasRing, PALETTE_KINDS, paletteOff, pressPalette, program, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
 import { Button, Cell, Cells, Confirm as SecondPress, Fader, Field, List, ListRow, LivePicture, LivePictures, named, Note, offWith, PaletteButton, Picker, Row, Stack, View as Frame, XY } from "./kit/index";
-
-/** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
-const intensityOf = (percent: number): number => Math.round((percent * 65535) / 100);
 
 /** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
 export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
@@ -66,16 +64,6 @@ const groupUses = (looks: readonly SavedLook[], name: string): string[] => usedB
 /** How many cues a Used by list has, as the first press on a Remove says it. */
 export const usesText = (uses: string[]): string => (uses.length === 0 ? "No cue uses it" : uses.length === 1 ? "1 cue uses it" : `${uses.length} cues use it`);
 
-/** The kind of a palette, as the commands for its name have it. */
-const PALETTE_KINDS = { colour_palette: "Colour", position_palette: "Position" } as const;
-
-/** Why a change of the show would give a cue more values than it holds. */
-export const CUE_FULL = "A cue has too many different values for this change";
-
-/** Why the desk did not remove a group or a palette. Each cue that uses it takes its values (GROUP-REMOVE). */
-const removeError = (reply: Reply | undefined): string | undefined =>
-  typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "TooManyEntries" in reply.Refused.reason ? CUE_FULL : commandError(reply);
-
 /** The name of a store button (STORE-REPLACES): `label`, or, when `uses` has the cues of a name that is in use, what the button replaces and in how many cues. */
 function storeName(label: string, name: string, uses: string[] | undefined): string {
   if (uses === undefined) return label;
@@ -105,8 +93,8 @@ function NameField(props: { label: string; name: string; rename: (to: string) =>
   createEffect(on(name, () => setTyped(undefined), { defer: true }));
   const rename = async (text: string) => {
     const { refused } = props;
-    setTyped(text.trim());
-    const why = await props.rename(text.trim());
+    setTyped(text);
+    const why = await props.rename(text);
     if (why !== undefined) setTyped(undefined);
     refused(why ?? "");
   };
@@ -138,7 +126,6 @@ const RECORD_OPTIONS: Record<RecordOption, string> = { ChangedAttributes: "Chang
 /** The answer to Update: the values that the programmer holds, each with the cue that controls the channel below it, and the active cues (A 119, UPDATE-ADD). */
 type Sources = Extract<Reply, { UpdateSources: unknown }>["UpdateSources"];
 type Source = Sources["sources"][number];
-type CueAt = Sources["active"][number];
 
 /** What Confirm does with the held value of a palette line (A 122): the palette changes, so each cue that refers to it follows, or only the cue gets the value as its own. */
 const CHOICES = ["Change the palette", "Only this cue"] as const;
@@ -148,20 +135,10 @@ type Choice = (typeof CHOICES)[number];
 interface UpdateLine {
   key: string;
   text: string;
-  palette?: PaletteOf;
+  palette?: string;
   /** The line of the values that no cue controls: the operator selects the cue that takes them (UPDATE-ADD). */
   loose?: boolean;
   sources: Source[];
-}
-
-/** The palette that a held value comes from, by the number that the cue refers to. The n-th palette of a kind has the number n (Q21). */
-function paletteOfSource({ held, cue }: Source, palettes: readonly { name: string }[], positionPalettes: readonly { name: string }[]): PaletteOf | undefined {
-  if (!("Light" in held) || cue === null || cue.palette === null) return undefined;
-  const { property } = held.Light;
-  if (property !== "Colour" && property !== "Position") return undefined;
-  const kind = property === "Colour" ? "colour_palette" : "position_palette";
-  const name = (kind === "colour_palette" ? palettes : positionPalettes)[cue.palette - 1]?.name;
-  return name === undefined ? undefined : { kind, name };
 }
 
 /** The name of the fixture of a held value. */
@@ -173,77 +150,24 @@ const sourceFixture = ({ held }: Source, patch: readonly Patched[]): string | un
  * and one for each cue that controls the other held values, with its cue stack and the cue (A 119). In the order of the cue stacks and of their cues.
  * The last line has the values that no cue controls, with their fixtures (UPDATE-ADD).
  */
-export function updateLines(sources: readonly Source[], looks: readonly SavedLook[], palettes: readonly { name: string }[], positionPalettes: readonly { name: string }[], patch: readonly Patched[]): UpdateLine[] {
+export function updateLines(sources: readonly Source[], looks: readonly SavedLook[], patch: readonly Patched[]): UpdateLine[] {
   const lines = new Map<string, UpdateLine>();
   for (const source of sources) {
-    const { cue } = source;
+    const { cue, held } = source;
     if (cue === null) continue;
     const name = looks.find((look) => look.look === cue.look)?.name;
     if (name === undefined) continue;
-    const palette = paletteOfSource(source, palettes, positionPalettes);
-    const key = JSON.stringify([cue.look, cue.cue, palette?.kind, palette?.name]);
+    const palette = cue.palette ?? undefined;
+    // a colour palette and a position palette can have the same name
+    const key = JSON.stringify([cue.look, cue.cue, palette && "Light" in held && held.Light.property, palette]);
     const where = `${name}, Cue ${cue.cue}`;
-    const line = lines.get(key) ?? { key, text: palette === undefined ? where : `${palette.name}, ${where}`, palette, sources: [] };
+    const line = lines.get(key) ?? { key, text: palette === undefined ? where : `${palette}, ${where}`, palette, sources: [] };
     line.sources.push(source);
     lines.set(key, line);
   }
   const loose = sources.filter((source) => source.cue === null);
   const text = [...new Set(loose.map((source) => sourceFixture(source, patch)))].join(", ");
   return [...lines.values(), ...(loose.length > 0 ? [{ key: "loose", text, loose: true, sources: loose }] : [])];
-}
-
-/** The lights of the held values of `sources`, as members. */
-const lightsOf = (sources: readonly Source[]): Member[] => sources.flatMap(({ held }) => ("Light" in held ? [{ Light: { light: held.Light.light } }] : []));
-
-/**
- * The command that stores the held value of a palette line into its palette, as the Store button of the palette does:
- * the colour of the first light of the line that holds one, or the position of each light of the line.
- * A colour that the programmer let go since the list showed has nothing to store.
- */
-function storeInPalette(palette: PaletteOf, sources: readonly Source[], colourOf: (light: number) => Rgb | null | undefined): Command[] {
-  if (palette.kind === "position_palette") return [{ SetPositionPalette: { name: palette.name, members: lightsOf(sources) } }];
-  const colour = sources.map(({ held }) => ("Light" in held ? colourOf(held.Light.light) : undefined)).find((each) => each);
-  return colour ? [{ SetColourPalette: { name: palette.name, ...colour } }] : [];
-}
-
-/**
- * The commands of Confirm (A 119, A 122). A palette line with "Change the palette" stores the held value into its palette.
- * Each other line stores its held values into their cue, and a value that no cue controls into the cue `addTo`, if the operator selected one:
- * for each cue and property, one command for the lights, and for each cue and fixture, one command for its channels.
- */
-export function updateCommands(lines: readonly UpdateLine[], choiceOf: (line: UpdateLine) => Choice, colourOf: (light: number) => Rgb | null | undefined, addTo: CueAt | undefined): Command[] {
-  const commands: Command[] = [];
-  const lights = new Map<string, { look: number; cue: number; property: Property; members: Member[] }>();
-  const fixtures = new Map<string, { look: number; cue: number; fixture: number; channels: [number, number][] }>();
-  for (const line of lines) {
-    if (line.palette !== undefined && choiceOf(line) === "Change the palette") {
-      commands.push(...storeInPalette(line.palette, line.sources, colourOf));
-      continue;
-    }
-    for (const { held, cue: controls } of line.sources) {
-      const at = controls ?? addTo;
-      if (at === undefined) continue;
-      const { look, cue } = at;
-      if ("Light" in held) {
-        const { light, property } = held.Light;
-        const key = JSON.stringify([look, cue, property]);
-        const group = lights.get(key) ?? { look, cue, property, members: [] };
-        group.members.push({ Light: { light } });
-        lights.set(key, group);
-      } else {
-        const { fixture, first, last } = held.Channels;
-        const key = JSON.stringify([look, cue, fixture]);
-        const group = fixtures.get(key) ?? { look, cue, fixture, channels: [] };
-        group.channels.push([first, last]);
-        fixtures.set(key, group);
-      }
-    }
-  }
-  return [
-    ...commands,
-    ...[...lights.values()].map(({ look, cue, property, members }): Command => ({ UpdateCue: { look, cue, property, target: { Members: { members } } } })),
-    ...[...fixtures.values()].map((held): Command => ({ UpdateCueChannels: held })),
-  ];
 }
 
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
@@ -322,18 +246,18 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const positionPalettes = createMemo(() => props.engine.picture()?.position_palettes ?? []);
   const fixture = () => firstOf(props.engine, selection());
   const off = () => unselected(props.engine, selection());
-  const storeOff = () => off() ?? (name().trim() === "" ? UNNAMED_GROUP : undefined);
-  const unnamed = () => (paletteName().trim() === "" ? UNNAMED_PALETTE : undefined);
+  const storeOff = () => off() ?? (name() === "" ? UNNAMED_GROUP : undefined);
+  const unnamed = () => (paletteName() === "" ? UNNAMED_PALETTE : undefined);
   /** With no held colour a store would store black (STORE-REPLACES). */
   const storeColourOff = () => off() ?? (holds("colour") ? undefined : NO_COLOUR) ?? unnamed();
   const storePositionOff = () => off() ?? unnamed();
   const looks = createMemo(() => props.engine.picture()?.looks ?? []);
   const storeGroupName = () => {
-    const typed = name().trim();
+    const typed = name();
     return storeName("Store group", typed, groups().some((group) => group.name === typed) ? groupUses(looks(), typed) : undefined);
   };
   const storePaletteName = (label: string, kind: PaletteOf["kind"]) => {
-    const typed = paletteName().trim();
+    const typed = paletteName();
     const at = (kind === "colour_palette" ? palettes() : positionPalettes()).findIndex((each) => each.name === typed);
     return storeName(label, typed, at < 0 ? undefined : paletteUses(looks(), kind, at + 1));
   };
@@ -359,10 +283,10 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     first();
     return props.engine.ready() ? Symbol() : undefined;
   });
-  /** Gives the selected fixtures the value `next` of a fader, which `input` shows until the first picture after the reply. */
-  const move = <T,>(input: { expect: (value: T) => (accepted: boolean) => void }, next: T, command: (target: Target) => Command) => {
+  /** Tells the engine what the hand did with a fader. `input` shows its value `next` until the first picture after the reply. */
+  const move = <T,>(input: { expect: (value: T) => (accepted: boolean) => void }, next: T, act: Act) => {
     const settle = input.expect(next);
-    void applyTo(props.engine, props.programmer.selection, command).then((why) => {
+    void program(props.engine, act).then((why) => {
       settle(why === "");
       setReason(why);
     });
@@ -370,15 +294,17 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   /** After a move, the Intensity fader shows the intensity that it sent until the first picture after the reply, so a fast next move starts from it. */
   const intensity = inputTarget<number>({ engine: props.engine, session });
   const shown = () => intensity.read(percentOf(heldLight()?.intensity ?? 0));
-  const setIntensity = (percent: number) => move(intensity, percent, (target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } }));
+  const setIntensity = (percent: number) => move(intensity, percent, { Set: { Intensity: intensityOf(percent) } });
   const controls = createControls(props.engine, fixture);
   /** After a move, Pan, Tilt and the XY pad show the position that they sent until the first picture after the reply, so a fast next move starts from it. */
   const position = inputTarget<Position>({ engine: props.engine, session });
   const shownPosition = () => position.read(heldLight()?.position ?? { pan: 0, tilt: 0 });
-  const setPosition = (next: Position) => move(position, next, (target) => ({ SetProperty: { target, value: { Position: next } } }));
+  const setPosition = (next: Position) => move(position, next, { Set: { Position: next } });
+  /** The fader of one axis goes to the word `to`. */
+  const turn = (fader: "Pan" | "Tilt", to: number) => move(position, { ...shownPosition(), [fader === "Pan" ? "pan" : "tilt"]: to }, { Move: { fader, to } });
   /** The zoom has no value in the picture of the engine: the fader reads it at the output. */
   const zoom = inputTarget<number>({ engine: props.engine, session });
-  const setZoom = (percent: number) => move(zoom, percent, (target) => ({ SetProperty: { target, value: { Zoom: intensityOf(percent) } } }));
+  const setZoom = (percent: number) => move(zoom, percent, { Set: { Zoom: intensityOf(percent) } });
   /** What the programmer holds for the lights of the first selected fixture. */
   const heldLights = (): HeldLight[] => {
     const shown = fixture();
@@ -386,7 +312,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   };
   const setGobo = (wheel: GoboWheel, name: string) => {
     const gobo = wheel.gobos.find((each) => each.name === name)?.gobo;
-    if (gobo) void apply((target) => ({ SetProperty: { target, value: { Gobo: gobo } } }));
+    if (gobo) void program(props.engine, { Set: { Gobo: gobo } }).then(setReason);
   };
   /** The byte that the outputs send for a channel of the Controls reply. */
   const byteOf = (channel: ChannelNumbers): number => {
@@ -397,20 +323,22 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   /** After a move, the Red, Green and Blue faders show the colour that they sent until the first picture after the reply, so a fast next move starts from it. */
   const colour = inputTarget<Rgb>({ engine: props.engine, session });
   const shownColour = () => colour.read(heldColour());
-  const setColour = (next: Rgb) => move(colour, next, (target) => ({ SetColour: { target, ...next } }));
-  /** The thumb is pink while the programmer holds the value, also at 0. The picture holds the colour as one value and the position as one value (A 11, A 15). */
-  const holds = (value: "intensity" | "colour" | "position"): boolean => (heldLight()?.[value] ?? null) !== null;
-  const apply = async (command: (target: Target) => Command | Command[]) => setReason(await applyTo(props.engine, props.programmer.selection, command));
-  /** Sends a store. A store that works clears the name in `named` (STORE-REPLACES). */
-  const stored = async (command: Command, named: (name: string) => void) => {
-    const why = commandError(await props.engine.command(command));
-    setReason(why ?? "");
-    if (why === undefined) named("");
+  /** The fader of one part goes to `percent`. */
+  const mix = (fader: "Red" | "Green" | "Blue", percent: number) => {
+    const to = intensityOf(percent);
+    move(colour, { ...shownColour(), [fader.toLowerCase()]: to }, { Move: { fader, to } });
   };
-  const members = (): Member[] => selection().fixtures.map((each) => ({ Fixture: { fixture: each } }));
-  const store = () => stored({ SetGroup: { name: name().trim(), members: members() } }, setName);
-  const storePalette = () => stored({ SetColourPalette: { name: paletteName().trim(), ...heldColour() } }, setPaletteName);
-  const storePositions = () => stored({ SetPositionPalette: { name: paletteName().trim(), members: members() } }, setPaletteName);
+  /** The thumb is pink while the programmer holds the value, also at 0. The picture holds the colour as one value and the position as one value (A 11, A 15). */
+  const holds = (value: "intensity" | "colour" | "position"): boolean => heldLights().some((light) => light[value] !== null);
+  /** Sends a store. A store that works clears the name in `named` (STORE-REPLACES). */
+  const stored = async (act: Act, named: (name: string) => void) => {
+    const why = await program(props.engine, act);
+    setReason(why);
+    if (why === "") named("");
+  };
+  const store = () => stored({ StoreGroup: { name: name() } }, setName);
+  const storePalette = () => stored({ StoreColour: { name: paletteName() } }, setPaletteName);
+  const storePositions = () => stored({ StorePositions: { name: paletteName() } }, setPaletteName);
   /** A press on a cell of a fixture does what its fixture button does. A press on a free cell selects the cell. */
   const pressPlace = (place: Place) => {
     if (place.fixture) select({ Fixture: { fixture: place.fixture.fixture } });
@@ -465,7 +393,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       to,
       follow: () => props.programmer.grid[1]((now) => (now === from ? to : now)),
     });
-  const removeGroup = async (group: string) => setReason(removeError(await props.engine.command({ RemoveGroup: { name: group } })) ?? "");
+  const removeGroup = async (group: string) => setReason(commandError(await props.engine.command({ RemoveGroup: { name: group } }), "cues") ?? "");
   const renamePalette = ({ kind, name }: PaletteOf, to: string) =>
     rename({ RenamePalette: { kind: PALETTE_KINDS[kind], from: name, to } }, {
       of: kind === "colour_palette" ? palettes : positionPalettes,
@@ -474,7 +402,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       follow: () => setUsing((now) => (typeof now === "object" && now.kind === kind && now.name === name ? { kind, name: to } : now)),
     });
   const removePalette = async ({ kind, name }: PaletteOf) => {
-    const why = removeError(await props.engine.command({ RemovePalette: { kind: PALETTE_KINDS[kind], name } }));
+    const why = commandError(await props.engine.command({ RemovePalette: { kind: PALETTE_KINDS[kind], name } }), "cues");
     setReason(why ?? "");
     if (why === undefined) setUsing("on");
   };
@@ -503,7 +431,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     if (option === undefined) return;
     setReason(commandError(await props.engine.command({ SetRecordOption: { option } })) ?? "");
   };
-  const updateLinesNow = () => updateLines(updating()?.sources ?? [], looks(), palettes(), positionPalettes(), patch());
+  const updateLinesNow = () => updateLines(updating()?.sources ?? [], looks(), patch());
   /** The active cues of the Update list, each with its name. */
   const activeCues = () =>
     (updating()?.active ?? []).flatMap((at) => {
@@ -538,12 +466,10 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
    * The stores are one change that Undo takes back (UNDO).
    */
   const confirm = async () => {
-    const colourOf = (light: number) => props.engine.picture()?.lights.find((each) => each.light === light)?.colour;
-    const step = props.engine.newStep();
-    const replies = await Promise.all(updateCommands(updateLinesNow(), choiceOf, colourOf, addTo()).map((command) => props.engine.command(command, step)));
-    const why = replies.map(commandError).find((each) => each !== undefined);
-    setReason(why ?? "");
-    if (why === undefined) setUpdating(undefined);
+    const lines = updateLinesNow().map((line) => ({ sources: line.sources, palette: choiceOf(line) === "Change the palette" }));
+    const why = await program(props.engine, { Confirm: { lines, cue: addTo() ?? null } });
+    setReason(why);
+    if (why === "") setUpdating(undefined);
   };
   const ColourPalettes = () => (
     <Row label="Colour palettes">
@@ -602,7 +528,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
                   more={
                     <>
                       <Show when={line().palette}>
-                        {(palette) => <Picker kind="segments" label={palette().name} options={named(CHOICES)} picked={choiceOf(line())} onPick={(name) => setChoices({ ...choices(), [line().key]: name as Choice })} />}
+                        {(palette) => <Picker kind="segments" label={palette()} options={named(CHOICES)} picked={choiceOf(line())} onPick={(name) => setChoices({ ...choices(), [line().key]: name as Choice })} />}
                       </Show>
                       <Show when={line().loose}>
                         <Picker kind="list" label="Add to cue" options={named(activeCues().map((each) => each.name))} picked={addName()} onPick={setAddName} />
@@ -632,9 +558,9 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         <Match when={attribute() === "Colour"}>
           <Row>
             <Has when={chosen() && mixesColour(controls())}>
-              <Fader label="Red" ring={hasRing(props.programmer, "Red")} most={100} held={holds("colour")} value={percentOf(shownColour().red)} onChange={(percent) => setColour({ ...shownColour(), red: intensityOf(percent) })} />
-              <Fader label="Green" ring={hasRing(props.programmer, "Green")} most={100} held={holds("colour")} value={percentOf(shownColour().green)} onChange={(percent) => setColour({ ...shownColour(), green: intensityOf(percent) })} />
-              <Fader label="Blue" ring={hasRing(props.programmer, "Blue")} most={100} held={holds("colour")} value={percentOf(shownColour().blue)} onChange={(percent) => setColour({ ...shownColour(), blue: intensityOf(percent) })} />
+              <Fader label="Red" ring={hasRing(props.programmer, "Red")} most={100} held={holds("colour")} value={percentOf(shownColour().red)} onChange={(percent) => mix("Red", percent)} />
+              <Fader label="Green" ring={hasRing(props.programmer, "Green")} most={100} held={holds("colour")} value={percentOf(shownColour().green)} onChange={(percent) => mix("Green", percent)} />
+              <Fader label="Blue" ring={hasRing(props.programmer, "Blue")} most={100} held={holds("colour")} value={percentOf(shownColour().blue)} onChange={(percent) => mix("Blue", percent)} />
             </Has>
             <Stack>
               <ColourPalettes />
@@ -647,8 +573,8 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
               <Show when={travelOf(controls())}>
                 {(travel) => (
                   <>
-                    <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={travel().pan} held={holds("position")} value={degreesOf(shownPosition().pan, travel().pan)} onChange={(degrees) => setPosition({ ...shownPosition(), pan: wordOf(degrees, travel().pan) })} />
-                    <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={travel().tilt} held={holds("position")} value={degreesOf(shownPosition().tilt, travel().tilt)} onChange={(degrees) => setPosition({ ...shownPosition(), tilt: wordOf(degrees, travel().tilt) })} />
+                    <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={travel().pan} held={holds("position")} value={degreesOf(shownPosition().pan, travel().pan)} onChange={(degrees) => turn("Pan", wordOf(degrees, travel().pan))} />
+                    <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={travel().tilt} held={holds("position")} value={degreesOf(shownPosition().tilt, travel().tilt)} onChange={(degrees) => turn("Tilt", wordOf(degrees, travel().tilt))} />
                   </>
                 )}
               </Show>
@@ -751,13 +677,6 @@ export const releaseOff = (engine: Engine, programmer: ProgrammerState) => (unse
  * It is filled while the programmer holds a value. The bar has it in each layout, and the Programmer beside Record.
  */
 export function ReleaseButton(props: { engine: Engine; programmer: ProgrammerState; refused: (why: string) => void }) {
-  const release = async () => {
-    const fade = props.programmer.fade[0]();
-    props.refused(
-      unselected(props.engine, props.programmer.selection[0]()) !== undefined
-        ? commandError(await props.engine.command({ Release: { target: null, fade } })) ?? ""
-        : await sendFor(props.engine, props.programmer.selection, (selected) => [{ Release: { target: oneTargetOf(selected), fade } }]),
-    );
-  };
-  return <Button colour="manual" filled={holdsValue(props.engine.picture())} label="Release" reasons={[HOLDS_NOTHING]} {...offWith(offFor(props.engine, releaseOff(props.engine, props.programmer)))} onPress={() => void release()} />;
+  const release = async () => props.refused(await program(props.engine, { Release: { fade: props.programmer.fade[0]() } }));
+  return <Button colour="manual" filled={holdsValue(props.engine.picture())} label="Release" reasons={[HOLDS_NOTHING]} {...offWith(releaseOff(props.engine, props.programmer))} onPress={() => void release()} />;
 }

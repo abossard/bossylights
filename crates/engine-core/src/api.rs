@@ -3,8 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    FxSettings, Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text, Wheel,
-    When,
+    Command, FxSettings, Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text,
+    Wheel, When,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -187,6 +187,19 @@ pub struct FxMove {
     pub spread: Percent,
 }
 
+impl Default for FxMove {
+    /// The movement that Add FX gives a group.
+    fn default() -> Self {
+        Self {
+            shape: FxShape::Circle,
+            width: Real(60 * Real::UNIT),
+            height: Real(40 * Real::UNIT),
+            turn: Real(0),
+            spread: Percent::MOST,
+        }
+    }
+}
+
 /// How far the picture of a script turns clockwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -308,6 +321,50 @@ impl FxScript {
     /// The most colours that a script takes.
     pub const COLOURS: usize = 5;
 
+    /// The script `file` as the operator gets it first: red, green, blue, white and black, and
+    /// nothing that changes its picture.
+    fn first(file: Text) -> Self {
+        const FULL: Real = Real(100 * Real::UNIT);
+        const NONE: Real = Real(0);
+        let colour = |red, green, blue| CueColour { red, green, blue };
+        Self {
+            file,
+            colours: Items {
+                len: 5,
+                items: [
+                    colour(FULL, NONE, NONE),
+                    colour(NONE, FULL, NONE),
+                    colour(NONE, NONE, FULL),
+                    colour(FULL, FULL, FULL),
+                    colour(NONE, NONE, NONE),
+                ],
+            },
+            settings: FxSettings::default(),
+            turn: FxTurn::None,
+            mirror: FxMirror {
+                horizontal: false,
+                vertical: false,
+                blend: FxBlend::Flip,
+            },
+            on_beat: None,
+            white: FxWhite::Rgbw,
+        }
+    }
+
+    /// The script with its colour `at`, counted from 1, set to `colour`. A colour before it that
+    /// the show file does not have is the first one of its place.
+    fn with_colour(mut self, at: u16, colour: CueColour) -> Option<Self> {
+        for fresh in Self::first(self.file)
+            .colours()
+            .iter()
+            .skip(self.colours().len())
+        {
+            self.colours.push(*fresh)?;
+        }
+        *(self.colours.items).get_mut(usize::from(at).checked_sub(1)?)? = colour;
+        Some(self)
+    }
+
     pub fn colours(&self) -> &[CueColour] {
         self.colours.as_slice()
     }
@@ -327,6 +384,29 @@ pub enum FxKind {
     Script(#[cfg_attr(feature = "ts", ts(inline))] FxScript),
 }
 
+impl FxKind {
+    /// The movement that a change of a movement works on.
+    fn movement(&mut self) -> Option<&mut FxMove> {
+        match self {
+            Self::Move(movement) => Some(movement),
+            Self::Colour(_) | Self::Script(_) => None,
+        }
+    }
+
+    /// The script that a change of a script works on.
+    fn script(&mut self) -> Option<&mut FxScript> {
+        match self {
+            Self::Script(script) => Some(script),
+            Self::Colour(_) | Self::Move(_) => None,
+        }
+    }
+
+    /// The change on the beat that a change of its parts works on.
+    fn on_beat(&mut self) -> Option<&mut FxOnBeat> {
+        self.script()?.on_beat.as_mut()
+    }
+}
+
 /// An FX as an item of a cue (M4): it gives each light of the group `group`, by its name, what
 /// `kind` says, at the level `size`. It goes with its cue through the fades and the levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +423,52 @@ pub struct CueFx {
     pub size: Percent,
 }
 
+/// One setting of an FX, as the hand changes it. The engine keeps the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum FxChange {
+    /// One fixed colour, White at first.
+    OneColour,
+    /// The fixed colour.
+    Colour(CueColour),
+    /// The shape of the movement. An FX of another kind becomes a movement.
+    Shape(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
+    Width(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
+    Height(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
+    Turn(#[cfg_attr(feature = "ts", ts(type = "number"))] Real),
+    Spread(#[cfg_attr(feature = "ts", ts(type = "number"))] Percent),
+    Speed(#[cfg_attr(feature = "ts", ts(type = "number"))] FxSpeed),
+    Size(#[cfg_attr(feature = "ts", ts(type = "number"))] Percent),
+    /// The file of the script. The settings of the script before it go, and the rest stays.
+    Script(#[cfg_attr(feature = "ts", ts(type = "string"))] Text),
+    /// The colour `at` of the script, counted from 1.
+    ScriptColour {
+        at: u16,
+        colour: CueColour,
+    },
+    /// A setting that the script itself has.
+    Setting {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        value: Text,
+    },
+    ScriptTurn(#[cfg_attr(feature = "ts", ts(inline))] FxTurn),
+    /// The mirrors of the script. Their blend stays.
+    Mirror {
+        horizontal: bool,
+        vertical: bool,
+    },
+    Blend(#[cfg_attr(feature = "ts", ts(inline))] FxBlend),
+    /// What a beat does to the picture, or nothing. It changes all parts once in each bar, along
+    /// the rows, at first.
+    OnBeat(#[cfg_attr(feature = "ts", ts(inline))] Option<FxEffect>),
+    BeatParts(#[cfg_attr(feature = "ts", ts(inline))] FxSelection),
+    Along(#[cfg_attr(feature = "ts", ts(inline))] FxAlong),
+    White(#[cfg_attr(feature = "ts", ts(inline))] FxWhite),
+}
+
 impl Default for CueFx {
     /// No group, and black: the value of a free place of a list.
     fn default() -> Self {
@@ -356,6 +482,84 @@ impl Default for CueFx {
 }
 
 impl CueFx {
+    /// What Add FX gives the group `group`: a movement, which gives no flash of light when it
+    /// starts.
+    pub fn added(group: Text) -> Self {
+        Self {
+            group,
+            kind: FxKind::Move(FxMove::default()),
+            speed: FxSpeed::default(),
+            size: Percent::MOST,
+        }
+    }
+
+    /// The FX with `change`. `None` when it has no such setting.
+    pub fn with(mut self, change: FxChange) -> Option<Self> {
+        match change {
+            FxChange::Speed(speed) => self.speed = speed,
+            FxChange::Size(size) => self.size = size,
+            FxChange::OneColour => {
+                if !matches!(self.kind, FxKind::Colour(_)) {
+                    let full = Real(100 * Real::UNIT);
+                    self.kind = FxKind::Colour(CueColour {
+                        red: full,
+                        green: full,
+                        blue: full,
+                    });
+                }
+            }
+            FxChange::Colour(colour) => self.kind = FxKind::Colour(colour),
+            FxChange::Shape(shape) => {
+                let held = self.kind.movement().copied().unwrap_or_default();
+                self.kind = FxKind::Move(FxMove { shape, ..held });
+            }
+            FxChange::Width(width) => self.kind.movement()?.width = width,
+            FxChange::Height(height) => self.kind.movement()?.height = height,
+            FxChange::Turn(turn) => self.kind.movement()?.turn = turn,
+            FxChange::Spread(spread) => self.kind.movement()?.spread = spread,
+            FxChange::Script(file) => {
+                let held = self.kind.script().copied();
+                self.kind = FxKind::Script(FxScript {
+                    file,
+                    settings: FxSettings::default(),
+                    ..held.unwrap_or_else(|| FxScript::first(file))
+                });
+            }
+            FxChange::ScriptColour { at, colour } => {
+                let script = self.kind.script()?;
+                *script = script.with_colour(at, colour)?;
+            }
+            FxChange::Setting { name, value } => {
+                let script = self.kind.script()?;
+                script.settings = script.settings.with(name.as_str(), value.as_str())?;
+            }
+            FxChange::ScriptTurn(turn) => self.kind.script()?.turn = turn,
+            FxChange::Mirror {
+                horizontal,
+                vertical,
+            } => {
+                let mirror = &mut self.kind.script()?.mirror;
+                (mirror.horizontal, mirror.vertical) = (horizontal, vertical);
+            }
+            FxChange::Blend(blend) => self.kind.script()?.mirror.blend = blend,
+            FxChange::OnBeat(effect) => {
+                let script = self.kind.script()?;
+                script.on_beat = effect.map(|effect| FxOnBeat {
+                    effect,
+                    ..script.on_beat.unwrap_or(FxOnBeat {
+                        effect,
+                        selection: FxSelection::Downbeat,
+                        along: FxAlong::Rows,
+                    })
+                });
+            }
+            FxChange::BeatParts(selection) => self.kind.on_beat()?.selection = selection,
+            FxChange::Along(along) => self.kind.on_beat()?.along = along,
+            FxChange::White(white) => self.kind.script()?.white = white,
+        }
+        Some(self)
+    }
+
     /// The values that the FX gives each light of its group: its size as the intensity, and its
     /// colour. A script adds its picture to black. `None` for a movement, which changes the values
     /// below it (M11).
@@ -928,7 +1132,8 @@ impl Cue {
     /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each
     /// value that `held` has replaces the value of the head entry, and the other values of
     /// the cue stay. A light of `held` that no head entry has comes in. The head entries have
-    /// priority over the group entries, so the values of `held` show. Its group entries, its
+    /// priority over the group entries, so the values of `held` show, except where the cue has a
+    /// channel value: it stays, and wins. Its group entries, its
     /// Fade in, its Hold, its note and the cue stack that it refers to stay. `None` when it
     /// then has more than [`Cue::MOST`] entries.
     pub fn updated(&self, held: &Self) -> Option<Self> {
@@ -1018,6 +1223,8 @@ pub type StackRuns = Runs<512>;
 pub struct Runs<const MOST: usize>(Items<(u16, u16), MOST>);
 
 impl<const MOST: usize> Runs<MOST> {
+    pub const MOST: usize = MOST;
+
     /// `None` when there are more than `MOST`.
     pub fn new(runs: &[(u16, u16)]) -> Option<Self> {
         Items::new(runs).map(Self)
@@ -1327,6 +1534,11 @@ pub enum ButtonUp {
 }
 
 impl Press {
+    /// The press on Blackout of a command that names none.
+    pub(crate) const fn flash() -> Self {
+        Self::Flash
+    }
+
     /// Returns what the press does on the way down, with the setting "Held press" `held`,
     /// on a cue stack that `runs` or not. A cue stack in its Fade out does not run (A 40).
     /// This is the statechart of a button. It changes no state.
@@ -2032,6 +2244,36 @@ impl MappingAction {
         }
         Some(self)
     }
+
+    /// Whether `command` can take away what this function names, or give it another name or
+    /// number. Then Learn waits for nothing. Undo can do each of them.
+    pub fn is_lost_by(self, command: &Command) -> bool {
+        match self {
+            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) => false,
+            Self::Layout { name } => {
+                matches!(
+                    *command,
+                    Command::RenameLayout { from: gone, .. } | Command::RemoveLayout { name: gone }
+                        if gone == name
+                ) || matches!(command, Command::Undo)
+            }
+            // the cue stacks of a page go with it, and the pages after it move up
+            Self::Page { .. } => matches!(command, Command::Undo | Command::RemovePage { .. }),
+            Self::Stack { look } | Self::Level(Level::Stack { look }) => {
+                matches!(*command, Command::RemoveLook { look: gone } if gone == look)
+                    || matches!(command, Command::Undo | Command::RemovePage { .. })
+            }
+            Self::Level(Level::GroupMaster { group }) => {
+                matches!(
+                    *command,
+                    Command::RenameGroup { from: gone, .. }
+                    | Command::RemoveGroup { name: gone }
+                    | Command::RemoveGroupMaster { group: gone }
+                        if gone == group
+                ) || matches!(command, Command::Undo)
+            }
+        }
+    }
 }
 
 /// A level that a fader of the MIDI controller sets, from 0 to 255.
@@ -2091,7 +2333,28 @@ pub struct Mapping {
     pub running: Option<RunningLed>,
 }
 
+/// One setting of a mapping, as the hand changes it. With none the MIDI profile decides, or the
+/// function for the colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum MappingChange {
+    Press(Option<Press>),
+    Colour(Option<Rgb>),
+    Ready(Option<ReadyLed>),
+    Running(Option<RunningLed>),
+}
+
 impl Mapping {
+    /// The mapping with `change`.
+    pub fn with(self, change: MappingChange) -> Self {
+        match change {
+            MappingChange::Press(press) => Self { press, ..self },
+            MappingChange::Colour(colour) => Self { colour, ..self },
+            MappingChange::Ready(ready) => Self { ready, ..self },
+            MappingChange::Running(running) => Self { running, ..self },
+        }
+    }
+
     /// The most mappings that the desk stores.
     pub const MOST: usize = 128;
 

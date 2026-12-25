@@ -1,12 +1,12 @@
 // The values that the operator gives to channels by hand: the attribute Channels, and the strobes and speeds of Beam (PROGRAMMER-CHANNELS).
 import { createMemo, createUniqueId, For, Index, Show, type Accessor } from "solid-js";
-import type { Engine } from "./engine";
+import type { Act, Engine } from "./engine";
 import type { Band, ChannelRule, Patched } from "./engine-api";
-import { byteAt, byteIn, percentIn, type SpeedChannel } from "./fixture-controls";
+import { byteAt, intensityOf, percentIn, type SpeedChannel } from "./fixture-controls";
 import { flat, holdsChannel } from "./picture";
 import { inputTarget, type ConnectedControl } from "./PlaybackControls";
 import { Button, Fader, Field, Note, offWith, Row, Stack, type Off } from "./kit/index";
-import { hasRing, membersOf, sendFor, type ProgrammerState } from "./selection";
+import { hasRing, program, type ProgrammerState } from "./selection";
 
 /** The faders of a page of Channels: the first page has each channel of most small fixtures. */
 const PER_PAGE = 12;
@@ -51,6 +51,12 @@ export interface ChannelValues {
   holds: (channel: number) => boolean;
   /** Whether the last change on the MIDI controller set the channel, over the values of `band` when it has one. */
   ring: (channel: number, band?: Band) => boolean;
+  /** The percent of the hand on the fader of the channel over the values of `band`, else the one of its value: 0 for a value outside them. */
+  percentOf: (channel: number, band: Band) => number;
+  /** The fader of the channel over the values of `band` goes to `percent`. */
+  move: (channel: number, band: Band, percent: number) => void;
+  /** The fader of the channel over the values of `band` goes `by` percent. Only the engine knows the value that it starts from. */
+  step: (channel: number, band: Band, by: number) => void;
   /** Gives `value` to the channels, on each selected fixture with the type and the mode of the first one. */
   set: (channels: readonly number[], value: number) => void;
   /** Removes the values of the channels from the programmer, with its Fade, on the same fixtures. */
@@ -63,26 +69,33 @@ export function createChannelValues(props: ConnectedControl & { programmer: Prog
   const moved = inputTarget<{ channels: ReadonlySet<number>; value: number } | undefined>(props);
   const at = (channel: number) => (fixture() === undefined ? -1 : flat(fixture()!) + channel - 1);
   const holds = (channel: number) => holdsChannel(engine.picture()?.held_channels ?? [], at(channel));
-  const target = () => membersOf(programmer.selection[0]().alike);
+  /** The same for the percent of a fader over a band: only the engine knows the value that it gives. */
+  const turned = inputTarget<{ channel: number; band: Band; percent: number } | undefined>(props);
+  const valueOf = (channel: number) => {
+    const sent = moved.read(undefined);
+    if (sent?.channels.has(channel)) return sent.value;
+    const picture = engine.picture();
+    return byteAt((holds(channel) ? picture?.universes : picture?.frame) ?? [], at(channel));
+  };
+  const send = (settle: (accepted: boolean) => void, act: Act) =>
+    void program(engine, act).then((why) => {
+      settle(why === "");
+      refused(why);
+    });
   return {
-    valueOf: (channel) => {
-      const sent = moved.read(undefined);
-      if (sent?.channels.has(channel)) return sent.value;
-      const picture = engine.picture();
-      return byteAt((holds(channel) ? picture?.universes : picture?.frame) ?? [], at(channel));
-    },
+    valueOf,
     holds,
+    percentOf: (channel, band) => {
+      const sent = turned.read(undefined);
+      if (sent?.channel === channel) return sent.band.low === band.low ? sent.percent : 0;
+      const value = valueOf(channel);
+      return value >= band.low && value <= band.high ? percentIn(value, band) : 0;
+    },
+    move: (channel, band, percent) => send(turned.expect({ channel, band, percent }), { Move: { fader: { Channel: { channel, band } }, to: intensityOf(percent) } }),
+    step: (channel, band, by) => void program(engine, { Step: { channel, band, by } }).then(refused),
     ring: (channel, band) => hasRing(programmer, { channel, band }),
-    set: (channels, value) => {
-      const settle = moved.expect({ channels: new Set(channels), value });
-      void sendFor(engine, programmer.selection, () => [{ SetChannels: { target: target(), channels: runsOf(channels), value } }]).then((why) => {
-        settle(why === "");
-        refused(why);
-      });
-    },
-    release: (channels) => {
-      void sendFor(engine, programmer.selection, () => [{ ReleaseFixtureChannels: { target: target(), channels: runsOf(channels), fade: programmer.fade[0]() } }]).then(refused);
-    },
+    set: (channels, value) => send(moved.expect({ channels: new Set(channels), value }), { SetChannels: { channels: runsOf(channels), value } }),
+    release: (channels) => void program(engine, { ReleaseChannels: { channels: runsOf(channels), fade: programmer.fade[0]() } }).then(refused),
   };
 }
 
@@ -162,8 +175,7 @@ export function Channels(props: { engine: Engine; programmer: ProgrammerState; f
 function SpeedFader(props: { label: string; channel: number; band: Band; values: ChannelValues }) {
   const value = () => props.values.valueOf(props.channel);
   const inBand = () => value() >= props.band.low && value() <= props.band.high;
-  const percent = () => (inBand() ? percentIn(value(), props.band) : 0);
-  return <Fader label={props.label} most={100} value={percent()} held={props.values.holds(props.channel) && inBand()} ring={props.values.ring(props.channel, props.band)} onChange={(next) => props.values.set([props.channel], byteIn(next, props.band, value()))} />;
+  return <Fader label={props.label} most={100} value={props.values.percentOf(props.channel, props.band)} held={props.values.holds(props.channel) && inBand()} ring={props.values.ring(props.channel, props.band)} onChange={(next) => props.values.move(props.channel, props.band, next)} onStep={(by) => props.values.step(props.channel, props.band, by)} />;
 }
 
 /** The strobes and the speeds of Beam: a fader for each capability with a speed, in a group with the name of its channel, because two wheels can have a capability with the same name. */

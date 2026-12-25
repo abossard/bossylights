@@ -24,6 +24,8 @@ export interface FaderProps extends Pressable {
   /** Its value and its name are beside a short track, for a line of buttons. */
   beside?: boolean;
   onChange: (value: number) => void;
+  /** The wheel and the keys go `by` from the value that the engine has, for a value that has other steps than the fader. Without it they give `onChange` the next value. */
+  onStep?: (by: number) => void;
 }
 
 /** The thumb's height in px: it travels the track's height less this, so it stays inside. */
@@ -82,6 +84,7 @@ export function Fader(given: FaderProps) {
   const lift = (e: PointerEvent, event: "up" | "cancel") => {
     if (e.pointerId === pointer) end(event);
   };
+  const go = (by: number) => (props.onStep ? props.onStep(by) : props.onChange(scaled(value() + by, props.most)));
   const wheel = (e: WheelEvent & { currentTarget: HTMLElement }) => {
     if (props.off !== undefined || e.deltaY === 0) return;
     const focused = document.activeElement === e.currentTarget;
@@ -96,7 +99,7 @@ export function Fader(given: FaderProps) {
     const turned = wheeled(rest, wheelUp(e.deltaY, e.deltaMode, inverted), e.timeStamp - wheeledAt);
     rest = turned.rest;
     wheeledAt = e.timeStamp;
-    if (turned.steps !== 0) props.onChange(scaled(value() + turned.steps, props.most));
+    if (turned.steps !== 0) go(turned.steps);
   };
   const key = (e: KeyboardEvent) => {
     if (props.off !== undefined) return;
@@ -105,7 +108,9 @@ export function Fader(given: FaderProps) {
     state = step(fader, state, "key").to;
     if (state === "dragging") return;
     e.preventDefault();
-    props.onChange(by === "start" ? 0 : by === "end" ? props.most : scaled(value() + by, props.most));
+    if (by === "start") props.onChange(0);
+    else if (by === "end") props.onChange(props.most);
+    else go(by);
   };
 
   /** The line under the name: why the fader is off, else its own line. */

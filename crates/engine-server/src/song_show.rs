@@ -54,10 +54,7 @@ impl<'a> SongShow<'a> {
     /// before a deck plays the song.
     pub(super) fn of(snapshot: &Snapshot, plan: Option<&'a SongPlan>) -> Option<Self> {
         let state = snapshot.performance();
-        let playhead = state.playhead();
-        let play = snapshot
-            .active_plays()
-            .find(|play| play.song && playhead.shows())?;
+        let play = state.sounding_plays().find(|play| play.song)?;
         let (since, _) = play.state.samples_at(snapshot.sample_since(&play))?;
         let plan = &plan?.plan;
         let hands = *state.hands();

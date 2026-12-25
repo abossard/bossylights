@@ -2,7 +2,8 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 import type { Engine, SaveRequest } from "./engine";
 import type { ShowFile } from "./engine-api";
 import { Button, Confirm, Field, Form, Note, offWith, Row, View } from "./kit/index";
-import { copyTime, lostAtQuit, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
+import { copyTime, LOST_AT_QUIT, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
+import { refusalWords } from "./refusals";
 
 /** This window can pick a local file for its own desktop engine. A browser names a file on its engine's machine. */
 type PickerWindow = Window & { __BOSSYLIGHTS_PICK_SHOW__?: (open: boolean, title: string) => Promise<string | null> };
@@ -34,7 +35,7 @@ const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 /** The line that says how the show file is, and while the desk works on it, what the desk does. */
 const STATUS = "show-file-status";
 
-function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefined; save: Engine["save"]; quit: Engine["quit"]; lost: string | undefined; recent: string[]; copies: Picture["copies"] }) {
+function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefined; save: Engine["save"]; quit: Engine["quit"]; lost: Picture["lost_at_quit"]; recent: string[]; copies: Picture["copies"] }) {
   const trouble = () => showTrouble(props.show);
   const [activity, setActivity] = createSignal<"ready" | "picking" | "saving" | "opening">("ready");
   const [choice, setChoice] = createSignal<Choice>("Save as");
@@ -62,7 +63,7 @@ function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefi
     const reply = await props.save(request);
     if (!connected) return;
     setActivity("ready");
-    setRefusal({ reason: saveError(reply), of: request });
+    setRefusal({ reason: refusalWords(reply) ?? saveError(reply), of: request });
     if (reply === "Accepted" || copyGone()) setPath(undefined);
   }
 
@@ -154,7 +155,7 @@ function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefi
         </Form>
       </Show>
       <Row>
-        <Confirm colour="danger" label="Quit Bossylights" again="Press again to quit: all outputs go dark" says={props.lost} onPress={() => void props.quit()} />
+        <Confirm colour="danger" label="Quit Bossylights" again="Press again to quit: all outputs go dark" says={props.lost ? LOST_AT_QUIT[props.lost] : undefined} onPress={() => void props.quit()} />
       </Row>
     </View>
   );
@@ -180,7 +181,7 @@ export function ShowFileControls(props: { engine: Engine }) {
         </View>
       }
     >
-      {(show) => <ConnectedShowFile show={show()} name={name()} save={props.engine.save} quit={props.engine.quit} lost={lostAtQuit(show(), props.engine.picture()!.record_live)} recent={props.engine.picture()?.recent_files ?? []} copies={props.engine.picture()?.copies} />}
+      {(show) => <ConnectedShowFile show={show()} name={name()} save={props.engine.save} quit={props.engine.quit} lost={props.engine.picture()?.lost_at_quit} recent={props.engine.picture()?.recent_files ?? []} copies={props.engine.picture()?.copies} />}
     </Show>
   );
 }

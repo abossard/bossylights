@@ -11,19 +11,19 @@
 //! ```
 
 use crate::programmer::{self, Change, Programmer};
-use crate::{Api, Picture, ServerLife, hold, press, send};
+use crate::{Api, Picture, ServerLife, Taken, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
-use engine::{Arrived, Hand};
+use engine::{Arrived, Hand, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
-    CellControl, Command, ExecuteControl, GridCell, LONG_PRESS, Level, Mapping, MappingAction,
-    PageSize, Play, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout, Target, Text,
-    Value,
+    CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction, PageSize, Play,
+    Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
 use midi::{
     Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
 };
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -98,7 +98,14 @@ impl Place {
         self.learn.take().is_some()
     }
 
-    pub fn programmer(&self) -> &Programmer {
+    /// Learn waits for nothing when `command` took away what it waits with. Gives whether this is a
+    /// change.
+    pub fn forget(&mut self, command: &Command) -> bool {
+        let lost = |(_, action): (Hand, MappingAction)| action.is_lost_by(command);
+        self.learn.is_some_and(lost) && self.end_learn()
+    }
+
+    pub const fn programmer(&self) -> &Arc<Programmer> {
         &self.programmer
     }
 
@@ -230,6 +237,26 @@ enum Line {
         message: Vec<u8>,
         control: String,
     },
+}
+
+/// The text of a [`Line`] with no text in the fields of its commands: such a text can be a name of
+/// the show, for example of a group.
+pub(crate) fn without_names(line: &str) -> serde_json::Result<Value> {
+    fn clear(value: &mut Value) {
+        match value {
+            Value::String(_) => *value = Value::Null,
+            Value::Array(values) => values.iter_mut().for_each(clear),
+            Value::Object(fields) => fields.values_mut().for_each(clear),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+    let mut line: Value = serde_json::from_str(line)?;
+    let commands = line.pointer_mut("/MidiIn/commands");
+    let commands = commands.and_then(Value::as_array_mut).into_iter().flatten();
+    for command in commands.filter_map(Value::as_object_mut) {
+        command.values_mut().for_each(clear);
+    }
+    Ok(line)
 }
 
 /// The messages between the engine and the controller, in their order, for each trace that runs.
@@ -428,8 +455,6 @@ struct Held {
     /// The show at the press: a release after Open does not reach a cue stack of the new show.
     show_id: u32,
     arrived: Duration,
-    /// Whether Blackout was latched at the press.
-    latched: bool,
 }
 
 /// A press on the controller, which arrived at the engine at `at`.
@@ -661,7 +686,12 @@ impl Plugged {
                     sent
                 }
                 Fades::Programmer(fader) => {
-                    let sent = self.move_value(api, trace, &set, fader).await;
+                    let change = |programmer: &Programmer, sender: &Sender| {
+                        programmer.slid(fader, set.to, sender)
+                    };
+                    let sent = self
+                        .hold(api, trace, set.at, change, set.show_id, set.arrived)
+                        .await;
                     ring.extend(sent.map(|_| Ring::Value(fader.sets())));
                     sent
                 }
@@ -671,32 +701,6 @@ impl Plugged {
         self.ahead.retain(|set| set.sent.is_some());
         if !ring.is_empty() {
             api.program(|programmer, _| programmer.changed(ring));
-        }
-    }
-
-    /// Sends the value of the programmer that `fader` sets, with the number of its command.
-    async fn move_value(
-        &self,
-        api: &Api,
-        trace: &mut Trace,
-        set: &Set,
-        fader: programmer::Fader,
-    ) -> Option<u64> {
-        let picture = Arc::clone(&api.pictures.borrow());
-        let word = |fader: programmer::Fader| {
-            let ahead = self.level_ahead(&picture, Fades::Programmer(fader));
-            ahead.map_or_else(|| fader.word(&picture), programmer::word_of)
-        };
-        let change = api.place.borrow().programmer.moved(fader, word)?;
-        match change {
-            Change::Values(values) => {
-                self.values(api, trace, set.at, &values, set.show_id, set.arrived)
-                    .await
-            }
-            Change::Channel(command) => {
-                self.command(api, trace, set.at, *command, set.show_id, set.arrived)
-                    .await
-            }
         }
     }
 
@@ -723,11 +727,8 @@ impl Plugged {
         let others = self.held.iter().enumerate().filter_map(painted);
         let first = others.min_by_key(|(arrived, _)| *arrived);
         let first = first.map_or(colour, |(_, first)| first);
-        let values = programmer.coloured(first, colour);
-        if values.is_empty() {
-            return;
-        }
-        let sent = self.values(api, trace, at, &values, show_id, arrived).await;
+        let change = |programmer: &Programmer, _: &Sender| programmer.coloured(first, colour);
+        let sent = self.hold(api, trace, at, change, show_id, arrived).await;
         if sent.is_none() {
             return;
         }
@@ -759,13 +760,11 @@ impl Plugged {
             return;
         };
         let first = self.held_as(does).map(|held| held.press);
-        let latched = picture.snapshot.performance().blackout_hold.latched;
         self.held[at] = Some(Held {
             does,
             press: first.unwrap_or(press),
             show_id: picture.show_id,
             arrived,
-            latched,
         });
         if first.is_some() {
             return;
@@ -790,10 +789,7 @@ impl Plugged {
                 }))
             }
             MappingAction::TapTempo => Some(Command::TapTempo),
-            MappingAction::Blackout if press == Some(Press::Toggle) => {
-                Some(Command::SetBlackoutLatch { on: !latched })
-            }
-            MappingAction::Blackout => Some(Command::Blackout { on: true }),
+            MappingAction::Blackout => press.map(|press| Command::Blackout { on: true, press }),
             MappingAction::Layout { name } => {
                 api.place
                     .send_modify(|place| place.turn(|place| place.layout = name));
@@ -813,10 +809,7 @@ impl Plugged {
         api.program(|programmer, _| programmer.changed(Vec::new()));
     }
 
-    /// Of the controls that do the same, the last release counts. Blackout with Hybrid has the
-    /// gesture of the pointer on the screen (`blackout` in `ui/src/kit/machines.ts`): a tap
-    /// latches it or ends its latch, and the latch changes before the hold ends, so a tap has no
-    /// bright frame. With Toggle the press changed the latch, and with Flash only the hold ends.
+    /// Of the controls that do the same, the last release counts.
     async fn release(&mut self, api: &Api, trace: &mut Trace, arrived: Duration, at: usize) {
         let Some(held) = self.held[at].take() else {
             return;
@@ -827,23 +820,17 @@ impl Plugged {
         let Does::Act(action) = held.does else {
             return;
         };
-        let tap = arrived.saturating_sub(held.arrived) < LONG_PRESS;
-        let commands = match action {
-            MappingAction::Stack { look } => [None, Some(Command::ReleaseButton { look })],
+        let command = match action {
+            MappingAction::Stack { look } => Some(Command::ReleaseButton { look }),
             MappingAction::Blackout => {
-                let latch = held.press == Some(Press::Hybrid) && (tap || held.latched);
-                let hold = held.press != Some(Press::Toggle);
-                [
-                    latch.then_some(Command::SetBlackoutLatch { on: !held.latched }),
-                    hold.then_some(Command::Blackout { on: false }),
-                ]
+                (held.press).map(|press| Command::Blackout { on: false, press })
             }
             MappingAction::TapTempo
             | MappingAction::Layout { .. }
             | MappingAction::Page { .. }
             | MappingAction::Level(_) => return,
         };
-        for command in commands.into_iter().flatten() {
+        if let Some(command) = command {
             self.command(api, trace, at, command, held.show_id, arrived)
                 .await;
         }
@@ -867,21 +854,29 @@ impl Plugged {
         sent
     }
 
-    /// [`Self::command`] for values that the programmer takes in one frame.
-    async fn values(
+    /// [`Self::command`] for what the programmer takes ([`hold`]).
+    async fn hold(
         &self,
         api: &Api,
         trace: &mut Trace,
         at: usize,
-        values: &[(Target, Value)],
+        change: impl FnOnce(&Programmer, &Sender) -> Result<Change, Refusal>,
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
-        let sent = hold(api, values, show_id, by_controller(arrived))
-            .await?
-            .ok()?;
-        for &(target, value) in values {
-            trace.gave(at, Command::SetProperty { target, value }, sent);
+        let arrived = by_controller(arrived);
+        let Taken { change, sent } = hold(
+            api,
+            engine_core::Kind::Hold,
+            change,
+            self.hand,
+            show_id,
+            arrived,
+        )
+        .await?
+        .ok()?;
+        for command in change.commands() {
+            trace.gave(at, command, sent);
         }
         trace.look(&api.pictures.borrow());
         sent

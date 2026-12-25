@@ -16,7 +16,10 @@ import { socketPort } from "./socket-port";
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
 
-/** A press in the programmer, or "Applied" after a value is set. The engine has the rules of a press: they are the same for each window and the MIDI controller (APC-PROGRAMMER). */
+/** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
+export type Act = Extract<Request, { Program: unknown }>["Program"]["act"];
+
+/** A press in the programmer. The engine has the rules of a press: they are the same for each window and the MIDI controller (APC-PROGRAMMER). */
 export type SelectPress = Extract<Request, { Select: unknown }>["Select"]["press"];
 
 export interface Engine {
@@ -46,6 +49,8 @@ export interface Engine {
   /** Each channel of a patched fixture with its rules, in cells. */
   controls: (fixture: number) => Promise<Reply | undefined>;
   /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
+  /** Where the next fixture of `channels` channels goes after `quantity` of them from `after` on. */
+  nextPlace: (after: ChannelNumbers, channels: number, quantity: number) => Promise<Reply | undefined>;
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
   fxScripts: () => Promise<Reply | undefined>;
@@ -85,6 +90,8 @@ export interface Engine {
   showPlace: (place: { layout: string; page: number; turn: number }) => Promise<Reply | undefined>;
   /** Selects an attribute, a fixture, a group or a page of Channels in the programmer. */
   select: (press: SelectPress) => Promise<Reply | undefined>;
+  /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
+  program: (act: Act) => Promise<Reply | undefined>;
   /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
   learn: (action: MappingAction | null) => Promise<Reply | undefined>;
   /** Asks the view Engine once, for example about an earlier time. */
@@ -291,6 +298,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     search: (text) => answered({ Search: { text } }),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
+    nextPlace: (after, channels, quantity) => answered({ NextPlace: { after, channels, quantity } }),
     why: (channel) => answered({ Why: { channel } }),
     fxScripts: () => answered("FxScripts"),
     fxPicture: (fx) => answered({ FxPicture: fx }),
@@ -311,6 +319,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
     select: (press) => answered({ Select: { press } }),
+    program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => send("close"),
   });

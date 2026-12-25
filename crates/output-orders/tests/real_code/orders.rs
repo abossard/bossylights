@@ -193,7 +193,14 @@ fn press(front: &Shares, cable: &Cable, press: u8) {
         level(sender, LIT + press);
     }
     sender
-        .begin_as(*hand, Command::Blackout { on }, &[])
+        .begin_as(
+            *hand,
+            Command::Blackout {
+                on,
+                press: Press::Flash,
+            },
+            &[],
+        )
         .map(drop)
         .unwrap();
     cable.note(Event::Done);

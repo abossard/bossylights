@@ -3,8 +3,8 @@
   "port": "APC mini mk2 Control",
   "press": "Hybrid",
   "blackout_on": "Blink",
-  "pad_led": { "dim": 2, "bright": 6, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
-  "key_led": { "off": 0, "on": 1, "blink": 2, "states": { "ready": "Off", "waiting": "Beat", "running": "Bright" } },
+  "pad_led": { "kind": "Palette", "dim": 2, "bright": 6, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
+  "key_led": { "kind": "OneColour", "off": 0, "on": 1, "blink": 2, "states": { "ready": "Off", "waiting": "Beat", "running": "Bright" } },
   "palette": [
     "#000000", "#1e1e1e", "#7f7f7f", "#ffffff", "#ff4c4c", "#ff0000", "#590000", "#190000",
     "#ffbd6c", "#ff5400", "#591d00", "#271b00", "#ffff4c", "#ffff00", "#595900", "#191900",

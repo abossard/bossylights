@@ -75,18 +75,20 @@ impl Pages {
     /// Gives the page `page` the name `name`, or takes its name away, by the rules of
     /// [`crate::Looks::name_page`].
     pub(crate) fn set_name(&mut self, page: u16, name: Text) -> Result<(), Refusal> {
-        let name = name.as_str().trim();
         let number = name
+            .as_str()
             .strip_prefix("Page ")
             .and_then(|number| number.parse::<u16>().ok());
         let taken = self
             .numbered()
-            .any(|(other, has)| other != page && has.name.is_some_and(|has| has.as_str() == name));
-        self.at(page)?.name = if name.is_empty() || number == Some(page) {
+            .any(|(other, has)| other != page && has.name.is_some_and(|has| has == name));
+        self.at(page)?.name = if name == Text::default() || number == Some(page) {
             None
         } else {
-            let given = Text::new(name).filter(|_| number.is_none() && !taken);
-            Some(given.ok_or(Refusal::InvalidPageName)?)
+            if number.is_some() || taken {
+                return Err(Refusal::InvalidPageName);
+            }
+            Some(name)
         };
         Ok(())
     }

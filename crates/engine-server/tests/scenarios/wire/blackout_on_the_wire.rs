@@ -347,7 +347,7 @@ async fn two_hands_hold_blackout_until_both_let_go() {
     let at = || vec![41, 42, 43];
     let (lit, dark) = (vec![200; 3], vec![0; 3]);
     let blackout = |on| json!({"Blackout": {"on": on}});
-    let latch = |on| json!({"SetBlackoutLatch": {"on": on}});
+    let toggle = || json!({"Blackout": {"on": true, "press": "Toggle"}});
     let hold = |latched, holders| json!({"latched": latched, "holders": holders});
     a.heard(at(), lit.clone()).await;
     // (step, who sends, command, bytes after, read back after)
@@ -376,15 +376,15 @@ async fn two_hands_hold_blackout_until_both_let_go() {
     drop(c);
     a.heard(at(), lit.clone()).await;
     until_read(a.address, &mut a.socket, hold(false, 0)).await;
-    // the latch is nobody's: it stays when a holder closes, until any connection lets it go
-    a.accepted(latch(true)).await;
+    // the latch is nobody's: it stays when a holder closes, until a press with Toggle on any connection
+    a.accepted(toggle()).await;
     let mut d = connect(a.address).await;
     assert_eq!(command(&mut d, blackout(true)).await, json!("Accepted"));
     until_read(a.address, &mut a.socket, hold(true, 1)).await;
     drop(d);
     until_read(a.address, &mut a.socket, hold(true, 0)).await;
     a.heard(at(), dark).await;
-    assert_eq!(command(&mut b, latch(false)).await, json!("Accepted"));
+    assert_eq!(command(&mut b, toggle()).await, json!("Accepted"));
     a.heard(at(), lit).await;
     until_read(a.address, &mut a.socket, hold(false, 0)).await;
 }

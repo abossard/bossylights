@@ -5,8 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { framePeriod, lateBy, query, request, send, sent } from "../api";
 import { expectPeaksOnBeats, timeOf } from "../checks";
 import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf } from "../click-track";
-import { recordCommands, sentBy } from "../commands";
-import { execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
+import { latePictures, recordCommands, sentBy } from "../commands";
+import { addFxOf, changeFx, execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import { type Moment, writeFilm } from "../film";
@@ -392,6 +392,9 @@ async function pick(part: Locator, list: Parameters<typeof listOf>[1], name: str
   await listOf(part, list).click();
   await part.getByRole("option", { name, exact: true }).click();
 }
+
+/** The FX 1 of Cue 1 of Cue stack 1, as a command names it. */
+const FX_1 = { look: 1, cue: 1, at: 1 };
 
 const faderOf = (fx: Locator, name: "Size" | "Speed") => fx.getByRole("slider", { name, exact: true });
 
@@ -818,7 +821,7 @@ test("a movement FX has 9 shapes: with the Speed at 0% each head stays at its pl
     await expect(width, "After Undo the field shows the value of the desk").toHaveValue("60");
     // Another client changes the Size while the operator types: the picture that brings it leaves the text.
     await width.fill("75");
-    expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: { group: BACK, kind: { Move: { shape: "Leaf", width: 60, height: 40, turn: 30, spread: 100 } }, speed: 0, size: 50 } } })).toBe("Accepted");
+    await changeFx(engine, FX_1, { Size: 50 });
     await expect(size).toHaveAttribute("aria-valuenow", "50");
     await expect(width, "The text stays while new pictures come").toHaveValue("75");
     await width.press("Escape");
@@ -919,7 +922,7 @@ test("a movement FX runs through its shape: the Spread and the cells of the grou
   };
   expect(await Promise.all([1, 2, 3].map(readingsOf)), "the view Engine has the time of FX 1 and FX 2").toEqual([["time"], ["time"], []]);
   const { lines } = ((await request(engine, { Engine: { text: false } })) as { Engine: { lines: unknown[] } }).Engine;
-  expect(lines, "Cue stack 1 counts in seconds, and its movement gets the beats of the tempo").toContainEqual({ from: { kind: "tempo", number: 1 }, to: { kind: "cuestack", number: 1 } });
+  expect(lines, "Cue stack 1 counts in seconds, and its movement gets the beats of the tempo").toContainEqual({ from: { kind: "tempo", number: 1 }, to: { kind: "cuestack", number: 1 }, carries: true });
   await showLayout(page, "Engine");
   const view = page.getByRole("region", { name: "Engine", exact: true });
   const graph = view.getByRole("group", { name: "Graph", exact: true });
@@ -1363,6 +1366,66 @@ test("a script draws on 4 LED Matrix lines: from the press on, each frame of a b
   expect(presses.map(({ from, ago }) => ({ from, ago })), "the press on Add FX and the press on Script have their time in the window, in ns").toEqual([0, LIST_MS * 1e6].map((ago) => ({ from: "window", ago })));
 });
 
+// INTENT-ONLY: each control of an FX sends the one setting that the hand changed, and the engine keeps the others. The first change comes while the picture is late: the window
+// still shows the Size 100%, and another window set 50%. So the FX has the Width of this window and the Size of the other one. The other tests of FX check what each setting does at the output.
+test("each control of an FX sends one setting, and while the picture is late a change of the Width keeps the Size that another window set", { tag: ["@INTENT-ONLY"] }, async ({ page, engine, network, clock, show }) => {
+  const pictures = await latePictures(page, engine);
+  await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  await recordCommands(page);
+  await inOptions(page, 1, async (options) => {
+    expect.soft(await sentBy(page, async () => void (await addFx(options, 1))), "Add FX names the cue and the group").toEqual([{ AddFx: { look: 1, cue: 1, group: BACK } }]);
+    const fx = await fxOf(options, 1);
+    const one = async (hand: () => Promise<unknown>, change: unknown) =>
+      expect.soft(await sentBy(page, async () => void (await hand())), `${JSON.stringify(change)} is one setting`).toEqual([{ SetFx: { ...FX_1, change } }]);
+    pictures.hold();
+    await changeFx(engine, FX_1, { Size: 50 });
+    await one(() => type(fx, "Width", "90"), { Width: 90 });
+    pictures.show();
+    await settled(page);
+    await expect(faderOf(fx, "Size"), "the Size of the other window").toHaveAttribute("aria-valuenow", "50");
+    await expect(fx.getByLabel("Width", { exact: true }), "the Width of this window").toHaveValue("90");
+
+    for (const [label, value] of [["Height", 50], ["Turn", 30], ["Spread", 70]] as const) await one(() => type(fx, label, String(value)), { [label]: value });
+    await one(() => pick(fx, "Shape", "Leaf"), { Shape: "Leaf" });
+    await expect(fx.getByLabel("Width", { exact: true }), "another Shape keeps the Width").toHaveValue("90");
+    await one(() => speedTo(fx, 200), { Speed: 200 });
+    await one(() => faderOf(fx, "Size").press("End"), { Size: 100 });
+    await one(() => pick(fx, "Shape", "One colour"), "OneColour");
+    await expect(listOf(fx, "Colour")).toHaveAccessibleName(/White$/);
+    await one(() => pick(fx, "Colour", "Blue"), { Colour: { red: 0, green: 0, blue: 100 } });
+    await one(() => pick(fx, "Shape", "Script").then(() => expect(listOf(fx, "Script")).toHaveAccessibleName(/Audio Aurora$/)), { Script: expect.any(String) });
+    await one(() => pick(fx, "Script", "Steps"), { Script: "steps.js" });
+    await expect(faderOf(fx, "Speed"), "a script keeps the Speed").toHaveAttribute("aria-valuenow", "200");
+    const settings: Array<[Setting, string, unknown]> = [
+      ["Turn", "90°", { ScriptTurn: "Quarter" }],
+      ["Mirror", "Top and bottom", { Mirror: { horizontal: false, vertical: true } }],
+      ["Blend", "Highest", { Blend: "Max" }],
+      ["On the beat", "Invert", { OnBeat: "Invert" }],
+      ["Beat parts", "In turn", { BeatParts: "Walk" }],
+      ["Along", "Columns", { Along: "Columns" }],
+      ["White", "RGB", { White: "Rgb" }],
+      ["Shift", "3", { Setting: { name: "shift", value: "3" } }],
+      ["On the beat", "Off", { OnBeat: null }],
+    ];
+    for (const [label, value, change] of settings) await one(() => changeSetting(fx, label, value), change);
+
+    // Another window gives the FX another Shape, and then removes it. The desk refuses a setting that the FX does not have now, and says why.
+    const alert = page.getByRole("region", { name: "Execute", exact: true }).getByRole("alert");
+    const late = async (other: () => Promise<unknown>, hand: () => Promise<unknown>, why: string) => {
+      await expect(alert).toHaveCount(0);
+      pictures.hold();
+      await other();
+      await hand();
+      await expect.soft(alert, why).toHaveText("The show changed. Try again.");
+      pictures.show();
+      await settled(page);
+    };
+    await late(() => changeFx(engine, FX_1, "OneColour"), () => changeSetting(fx, "Mirror", "Off"), "One colour has no Mirror");
+    await one(() => pick(fx, "Colour", "Red"), { Colour: { red: 100, green: 0, blue: 0 } });
+    await late(async () => expect(await send(engine, { RemoveFx: FX_1 })).toBe("Accepted"), () => pick(fx, "Colour", "Blue"), "the FX is gone");
+  });
+});
+
 test("a script fades with its cue: from a cue of one colour and back, below another cue stack that fades in over it, into a cue with the same script, and in the Fade out of its cue stack. It runs on in each fade, also in a cue stack that has a script in 11 of its 12 cues", { tag: ["@FX-2D"] }, async ({ page, engine, network, clock, show }) => {
   const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
   /** A cue with 1 colour on the lines. */
@@ -1383,7 +1446,7 @@ test("a script fades with its cue: from a cue of one colour and back, below anot
   for (let cue = 3; cue <= 12; cue++) {
     await send(engine, { SetProperty: { target: { Fixture: { fixture } }, value: { Intensity: 0.2 * 65535 } } });
     expect(await send(engine, { RecordCue: { look: 1 } }), `Cue ${cue}`).toBe("Accepted");
-    expect(await send(engine, { PutFx: { look: 1, cue, at: 1, fx: scriptFx("steps.js") } }), `the script of Cue ${cue}`).toBe("Accepted");
+    await addFxOf(engine, BACK, { look: 1, cue, at: 1 }, { Script: "steps.js" });
   }
   await record(page, show, "Mover", 20, 2);
   await pressStack(page, 2, false);
@@ -1972,7 +2035,7 @@ test("a fault of a script shows in words at its FX preview, moves no control and
     await path.to(4.5);
     await expectBoth(BLACK, FAULTS.limit, "It stays black");
 
-    expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: scriptFx("gone.js") } })).toBe("Accepted");
+    await changeFx(engine, FX_1, { Script: "gone.js" });
     await path.to(5.5);
     await expectBoth(BLACK, FAULTS.missing, "A script with no file is black");
     await expect(listOf(fx, "Script"), "the list shows the file that the cue names").toHaveAccessibleName(/gone\.js$/);
@@ -1994,15 +2057,14 @@ test("a fault of a script shows in words at its FX preview, moves no control and
     await expectBoth(stepsRgbw(Math.floor(await path.now()) % STEPS), undefined, "Both scripts go on at the step of the tempo");
 
     // The cue is from an older file of the script, which had one more setting.
-    const steps = scriptFx("steps.js");
-    const older = { ...steps, kind: { Script: { ...steps.kind.Script, settings: { old: "1", shift: "3", gain: "0.5" } } } };
+    const older = Object.entries({ old: "1", shift: "3", gain: "0.5" }).map(([name, value]) => ({ Setting: { name, value } }));
     /** Runs the engine to the middle of the next beat: the script has the settings `set`, and FX 1 says that it does not have the setting "old". */
     const expectSettings = async (set: Partial<Settings>, why: string) => {
       await path.to(Math.floor(await path.now()) + 1.5);
       const step = Math.floor(await path.now()) % STEPS;
       await expectBoth((x, y) => withWhite("RGBW", drawn({ ...NEW_SETTINGS, ...set }, step, x, y)), FAULTS.setting, why);
     };
-    expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: older } })).toBe("Accepted");
+    await changeFx(engine, FX_1, { Script: "steps.js" }, ...older);
     await expectSettings({ Shift: "3", Gain: "0.5" }, "The script has the settings that it knows");
     await changeSetting(fx, "Shift", "5");
     await expectSettings({ Shift: "5", Gain: "0.5" }, "A change of the operator works");
@@ -2017,7 +2079,7 @@ test("8 scripts run at the same time in 1 cue: each FX says its load below its F
     await clock.advance(4 * BEAT_MS);
     await settled(page);
     const one = await loadOf(await fxOf(options, 1), 1);
-    for (let at = 2; at <= 8; at++) expect(await send(engine, { PutFx: { look: 1, cue: 1, at, fx: scriptFx("huerainbow.js") } })).toBe("Accepted");
+    for (let at = 2; at <= 8; at++) await addFxOf(engine, BACK, { look: 1, cue: 1, at }, { Script: "huerainbow.js" });
     const each = Array.from({ length: 8 }, (_, at) => at + 1);
     const loads = async () => {
       await settled(page);
@@ -2073,7 +2135,7 @@ test("each script of the script folder runs from the desk: with the sound of the
     const fx = await fxOf(options, 1);
     const lights = () => pictureOn(strip.last()!.channels);
     for (const file of files) {
-      expect(await send(engine, { PutFx: { look: 1, cue: 1, at: 1, fx: scriptFx(file) } })).toBe("Accepted");
+      await changeFx(engine, FX_1, { Script: file });
       const pictures = new Set<string>();
       for (let frame = 1; frame <= 6; frame++) {
         await clock.advance(period);

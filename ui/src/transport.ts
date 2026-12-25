@@ -2,15 +2,12 @@
 import { createEffect, createMemo, createSignal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
-
-/** The key line while PERFORM is on (SONG-PERFORM): why Play, Pause and Jump move nothing. */
-const PERFORM_ON = "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.";
+import { refusalWords } from "./refusals";
 
 /** Why the engine did not take a press on Play, Pause or PERFORM, or a time for Jump: a text, or `undefined` when it did. */
 export function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
   if (reply === "Accepted") return undefined;
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Perform") return PERFORM_ON;
-  return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
+  return reply === undefined ? "The engine disconnected before answering." : refusalWords(reply) ?? `The engine did not take ${name}. Try again.`;
 }
 
 /** One for each page: only the page whose press on Play started the Playhead sounds, so 2 pages do not play the song twice. */

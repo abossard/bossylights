@@ -9,7 +9,7 @@
 //! OneTap --a second tap, 200 ms to 2 s on: their interval----------> Tapped
 //! OneTap --first nanosecond past 2 s, release, or set the list------> Feed
 //! Tapped --tap: the mean of the intervals of the series-------------> Tapped
-//! Tapped --ReleaseTempo, a new list: the list's driver--------------> Feed
+//! Tapped --a typed tempo, a new list: the list's driver--------------> Feed
 //! any    --a beat of the selected source: its tempo, rule E for Audio---> Feed
 //! ```
 //!
@@ -111,12 +111,15 @@ impl Default for Bpm {
 }
 
 impl Bpm {
+    pub const LEAST: Self = Self(30);
+    pub const MOST: Self = Self(300);
+
     /// The internal feed's tempo until a client sets one.
     pub const FEED: Self = Self(124);
 
-    /// `None` outside 30 to 300.
+    /// `None` outside `LEAST` to `MOST`.
     pub const fn new(bpm: u16) -> Option<Self> {
-        if 30 <= bpm && bpm <= 300 {
+        if Self::LEAST.0 <= bpm && bpm <= Self::MOST.0 {
             Some(Self(bpm))
         } else {
             None
@@ -238,9 +241,12 @@ impl TryFrom<u16> for Bpm {
 pub struct BeatOffset(i16);
 
 impl BeatOffset {
-    /// `None` outside -200 to 200.
+    pub const LEAST: Self = Self(-200);
+    pub const MOST: Self = Self(200);
+
+    /// `None` outside `LEAST` to `MOST`.
     pub const fn new(ms: i16) -> Option<Self> {
-        if -200 <= ms && ms <= 200 {
+        if Self::LEAST.0 <= ms && ms <= Self::MOST.0 {
             Some(Self(ms))
         } else {
             None
@@ -273,9 +279,12 @@ impl TryFrom<i16> for BeatOffset {
 pub struct ReportPeriod(u16);
 
 impl ReportPeriod {
-    /// `None` outside 1 to 1000.
+    pub const LEAST: Self = Self(1);
+    pub const MOST: Self = Self(1000);
+
+    /// `None` outside `LEAST` to `MOST`.
     pub const fn new(ms: u16) -> Option<Self> {
-        if 1 <= ms && ms <= 1000 {
+        if Self::LEAST.0 <= ms && ms <= Self::MOST.0 {
             Some(Self(ms))
         } else {
             None
@@ -1550,7 +1559,7 @@ impl Clock {
     }
 
     /// Release the taps and follow the list at the current grid phase.
-    pub fn release(self) -> Self {
+    fn release(self) -> Self {
         let released = Self {
             source: Source::Feed,
             ..self
@@ -1562,14 +1571,11 @@ impl Clock {
         }
     }
 
-    /// The internal tempo follows this setting even while another feed drives.
+    /// The internal tempo follows this setting even while another feed drives. It ends the taps,
+    /// also when it is the tempo from before them.
     pub fn set_feed(self, bpm: Bpm) -> Self {
         let clock = Self { feed: bpm, ..self };
-        if !matches!(self.source(), Source::Tapped { .. }) {
-            clock.at_tempo(bpm.tempo())
-        } else {
-            clock
-        }
+        clock.release().at_tempo(bpm.tempo())
     }
 
     /// Apply a release (4a): the internal tempo drives again.

@@ -6,7 +6,8 @@ import { Bar, ShowButtons } from "./Bar";
 import { EngineView } from "./EngineView";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
-import { outputError, Patch, Pixels, removeOutputError, universeFault } from "./Patch";
+import { Patch, Pixels, universeFault } from "./Patch";
+import { commandError } from "./refusals";
 import { edgeOf, Execute, type Mode } from "./Execute";
 import { PhaseTable } from "./Phases";
 import { createLearn, LearnOptions } from "./Learn";
@@ -26,9 +27,9 @@ import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
-import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
+import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
-import { adapterName, freeOutput, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
+import { adapterName, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadOf } from "./picture";
 import "./frame.css";
 import "./style.css";
 import "./cell.css";
@@ -93,7 +94,7 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
   };
   const remove = async (output: number) => {
     const reply = await props.engine.command({ RemoveOutput: { output } });
-    props.say(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
+    props.say(commandError(reply, "removedOutput", { picture: props.engine.picture() }) ?? "");
   };
   const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
   const lines = createMemo(() => {
@@ -151,7 +152,7 @@ const ipAddressFault = (text: string): string | undefined => (isIpAddress(text.t
 const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number of universes from 1");
 
 /**
- * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number (A 2).
+ * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number, which the engine finds (A 2).
  * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. RGB can lose the last channels of its last universe: the desk refuses it when a fixture uses one of them. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
@@ -178,13 +179,7 @@ function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
   createEffect(() => {
     if (adapter() > found()) setAdapter(0);
   });
-  const output = () => {
-    const picture = props.engine.picture();
-    return picture ? freeOutput(picture) : undefined;
-  };
   const add = async () => {
-    const number = output();
-    if (number === undefined) return;
     const usb = adapter();
     if (usb === 0 && !address()) return props.say(`Type the IP address, ${IP_EXAMPLE}`);
     if (!universe()) return props.say("Type the first universe");
@@ -192,8 +187,8 @@ function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
     props.say("");
     const kind: OutputKind = usb === 0 ? { Ddp: { address: address().trim(), color: colour() } } : { DmxUsbPro: { adapter: usb } };
     const universes = { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 };
-    const reply = await props.engine.command({ SetOutput: { output: number, kind, universes, rate: null } });
-    props.say(outputError(reply, { Kind: { kind, universes } }, props.engine.picture()?.patch ?? []) ?? "");
+    const reply = await props.engine.command({ AddOutput: { kind, universes } });
+    props.say(commandError(reply, "output", { picture: props.engine.picture(), output: { Kind: { kind, universes } } }) ?? "");
   };
   return (
     <Row>
@@ -206,7 +201,7 @@ function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
         <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
         <Pixels order={["Rgbw", "Rgb"]} colour={colour()} onPick={setColour} />
       </Show>
-      <Button label="Add output" {...offWith(output() === undefined ? "Each output number is in use" : undefined)} onPress={() => void add()} />
+      <Button label="Add output" onPress={() => void add()} />
     </Row>
   );
 }
@@ -357,11 +352,6 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     setExecuteOptions(false);
     if (!arranging() && !learn.on()) tool[1](undefined);
   };
-  /** What the parts of each view ask the desk. */
-  const desk: Desk = {
-    off: () => (engine.ready() ? undefined : ENGINE_GONE),
-    unread: (view) => (unreadIn(engine.picture(), view as ViewName) ? unreadText(view as ViewName) : undefined),
-  };
   /** A view in its region. `failed` hears each fault of the view. `simpler` puts the view in a state that has less in it: a view that fails again at Show view again tries that state too. */
   const Pane = (props: { view: ViewName; failed?: () => void; simpler?: () => void; children: JSX.Element }) => {
     let faults = 0;
@@ -386,7 +376,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           props.failed?.();
           return <ViewFault view={props.view} again={() => again(reset)} />;
         }}>
-          <DeskContext.Provider value={desk}>{props.children}</DeskContext.Provider>
+          {props.children}
         </ErrorBoundary>
         <Show when={arranging() && region()}>
           {(at) => <Cover name={props.view} columns={at()[2]} rows={at()[3]} selected={arrangement.view() === props.view} onPress={() => arrangement.select(props.view)} />}
@@ -481,10 +471,25 @@ function createEngineGone(engine: Engine) {
   return gone;
 }
 
-/** Keep Blackout and the Grand Master on the same connection. Replace only the show controls. */
+/** What each part asks the desk. */
+const deskOf = (engine: Engine): Desk => ({
+  off: () => (engine.ready() ? undefined : ENGINE_GONE),
+  unread: (view) => unreadOf(engine.picture(), view as ViewName),
+});
+
 function App(props: { address: Address; stay: Stay }) {
   const engine = connectEngine(props.address);
   onCleanup(engine.close);
+  return (
+    <DeskContext.Provider value={deskOf(engine)}>
+      <DeskWindow engine={engine} address={props.address} stay={props.stay} />
+    </DeskContext.Provider>
+  );
+}
+
+/** Keep Blackout and the Grand Master on the same connection. Replace only the show controls. */
+function DeskWindow(props: { engine: ReturnType<typeof connectEngine>; address: Address; stay: Stay }) {
+  const { engine } = props;
   const gone = createEngineGone(engine);
   /** No engine answers. It stays true while the page tries to connect again, until an engine answers. It is false during the first try. */
   const lost = createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);

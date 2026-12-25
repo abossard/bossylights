@@ -3,10 +3,11 @@ import type { Command } from "./engine-api";
 import type { Engine } from "./engine";
 import type { Mode } from "./Execute";
 import { Button, type DragEnds } from "./kit/index";
-import { commandError, isTyping } from "./PlaybackControls";
+import { isTyping } from "./PlaybackControls";
+import { commandError } from "./refusals";
 import { cueAfter, cueGrip, cueKey, cueMoved, type CuePlace, type Cues, withHeld } from "./song-cues";
 import { runsOfPlaces } from "./take";
-import { type Bars, lineCount, type Placed, type Scale, sizeOf, snapOf, toBar, xOf } from "./time-scale";
+import { type Bars, lineCount, type Placed, type Scale, sizeOf, snapOf, xOf } from "./time-scale";
 import type { Spot } from "./TimelineRow";
 
 /** The cues of the open song and the edits of them (SONG-CUES). */
@@ -26,7 +27,7 @@ export interface CueHand {
 
 /** Sends `command` and shows why the engine refused it. An empty text ends the last reason. */
 async function ask(props: { engine: Engine; say: (reason: string) => void }, command: Command): Promise<boolean> {
-  const error = commandError(await props.engine.command(command));
+  const error = commandError(await props.engine.command(command), "song");
   props.say(error ?? "");
   return error === undefined;
 }
@@ -95,11 +96,11 @@ export function cueHand(props: { engine: Engine; cues: Accessor<Cues>; bars: Acc
 }
 
 /**
- * The buttons of the tool line of the Timeline that make cues, each at the bar nearest to the Playhead (SONG-CUES).
+ * The buttons of the tool line of the Timeline that make cues (SONG-CUES): the engine puts each one at the bar nearest to the Playhead.
  * Add a cue, key A, is a tool: while it is on, a press on a cue stack in Execute selects it, and the second press on the button adds a cue for each selected cue stack. Escape ends it.
  * Record as cue, Shift and key R, makes a cue of the values of the programmer.
  */
-export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mode | undefined>; bars: Bars | undefined; playhead: number; keys: () => boolean }) {
+export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mode | undefined>; keys: () => boolean }) {
   const adding = () => {
     const mode = props.mode[0]();
     return mode?.tool === "cue" ? mode : undefined;
@@ -112,14 +113,13 @@ export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mod
     if (!props.keys()) end();
   });
   onCleanup(end);
-  const at = () => toBar(props.bars, props.playhead);
   function add() {
     const tool = adding();
     if (!tool) return props.mode[1]({ tool: "cue", looks: [] });
     end();
-    if (tool.looks.length > 0) props.hand.change({ EditSongCues: { edit: { Add: { looks: runsOfPlaces(tool.looks), at: at() } } } });
+    if (tool.looks.length > 0) props.hand.change({ EditSongCues: { edit: { Add: { looks: runsOfPlaces(tool.looks) } } } });
   }
-  const record = () => props.hand.change({ RecordSongCue: { at: at() } });
+  const record = () => props.hand.change("RecordSongCue");
 
   const key = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || isTyping(event.target) || !props.keys()) return;

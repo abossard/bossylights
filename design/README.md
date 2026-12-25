@@ -14,7 +14,7 @@ You need git, node 22 and ast-grep 0.42 (in `node_modules` or in PATH). `hook.sh
 4. Look for more decisions. Take a question that the program answers often, and find its places with `python3 design/look.py uses NAME`. Good places to search: a limit that stands as a number in 2 places or in 2 languages, an enum that a page repeats as texts, and `==` with a state.
 5. Make each row true, with `node design/check.mjs design/catalog.mjs --list ID`:
    - `question`: in the words of the domain, for example "Does the heater heat?".
-   - `owner`: the file and the name that must answer it. It is often the enum, and sometimes the module that holds it. If you change the file of the owner, delete the `ID` of the row from `design/baseline.json`: the check then also reads the file of the old owner.
+   - `owner`: the file and the name that must answer it. It is often the enum, and sometimes the module that holds it. If you change the owner, delete the `ID` of the row from `design/baseline.json`: the check then also reads the old owner.
    - `instead`: the method to ask. If there is none yet, say its name and where to add it.
    - Delete the row if the enum is no decision, for example a kind of token, the name of a message, a key or a colour.
    - If a hit is wrong, add the place to `allowed`, with its reason in a comment. If a row gives wrong hits often, make its shape narrower: write `any` in place of `enum`.
@@ -35,7 +35,7 @@ You need git, node 22 and ast-grep 0.42 (in `node_modules` or in PATH). `hook.sh
 | `language` | in a shape | `rust`, `ts` (also finds tsx) or `tsx` | `"rust"` |
 | `enum` | in a shape for `rust` | The name of an enum. The shape finds `matches!`, `==`, `!=`, `if let` and `let else` with its variants | `"Stage"` |
 | `any` | in a shape, in place of `enum` | A list of patterns or rules of ast-grep | `["$X.stage == $Y"]` |
-| `files` | optional, in a shape | Search only here. If it names the file of the owner, that file counts too | `["src/ui/**"]` |
+| `files` | optional, in a shape | Search only here. If it names the file of the owner, the owner counts too | `["src/ui/**"]` |
 | `facts.out` | for the facts | Folder of the tables, which git ignores | `"target/design-facts"` |
 | `facts.rust`, `facts.state` | for the facts | Folders with Rust, and the enum that the proof counts a second time from the text | `["src"]`, `"Stage"` |
 | `facts.decides`, `facts.asks` | optional | The start of the path of the module that decides, and a list of those that ask it | `"src/heater.rs"`, `["src/door.rs"]` |
@@ -44,7 +44,7 @@ You need git, node 22 and ast-grep 0.42 (in `node_modules` or in PATH). `hook.sh
 | `facts.slices` | optional | Parts of the domain, each with its words. The last one takes the rest | `{ heat: /heat\|stage/gi, door: /door/gi }` |
 | `facts.window` | optional | Turns on the part for a page in TypeScript. It needs TypeScript 7 in `node_modules` | see below |
 
-The owner and the test code in a file of the product (`#[test]`, `#[cfg(test)]`) are never a second place. A file with only test code must be in `ignore`: the start writes the usual folders and `tests.rs`. The check fails if an owner or an allowed place is gone from its file.
+The owner is the named item with each `impl` of a type, and not its file. It and the test code in a file of the product (`#[test]`, `#[cfg(test)]`) are never a second place. A file with only test code must be in `ignore`: the start writes the usual folders and `tests.rs`. The check fails if an owner or an allowed place is gone from its file.
 
 The page in TypeScript, with the types of the Rust side in one file and one object that sends and reads:
 

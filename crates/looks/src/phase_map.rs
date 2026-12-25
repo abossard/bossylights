@@ -103,9 +103,23 @@ impl PhaseMap {
     pub fn bar_of(&self, at: Duration) -> usize {
         let after = self.bars.partition_point(|bar| *bar < at);
         let before = after.saturating_sub(1);
-        match (self.bars.get(before), self.bars.get(after)) {
-            (Some(earlier), Some(later)) if at.abs_diff(*earlier) >= at.abs_diff(*later) => after,
-            _ => before,
+        if after < self.bars.len()
+            && at.abs_diff(self.downbeat(before)) >= at.abs_diff(self.downbeat(after))
+        {
+            after
+        } else {
+            before
+        }
+    }
+
+    /// The first beat of the bar `bar`, counted from 0. The first bar also has the time of the song
+    /// before its first beat.
+    pub(crate) fn downbeat(&self, bar: usize) -> Duration {
+        let start = |bar| self.bars.get(bar).copied().unwrap_or_default();
+        if bar == 0 {
+            start(1).saturating_sub(self.beat.saturating_mul(BEATS_PER_BAR as u32))
+        } else {
+            start(bar)
         }
     }
 

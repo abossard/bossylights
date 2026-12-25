@@ -7,8 +7,8 @@ mod test_waits;
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::{
-    ChannelNumbers, Command, Levels, Output, OutputNumber, Rate, Refusal, RunNumbers, Status,
-    Universes,
+    ChannelNumbers, Command, Levels, Output, OutputNumber, Press, Rate, Refusal, RunNumbers,
+    Status, Universes,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
@@ -47,7 +47,10 @@ fn a_command_reaches_the_frame_and_the_state() {
     let release = |universe, address| Command::ReleaseChannel {
         channel: channel(universe, address),
     };
-    let blackout = |on| Command::Blackout { on };
+    let blackout = |on| Command::Blackout {
+        on,
+        press: Press::Flash,
+    };
     // (commands, universe, address, held level, level in the frame)
     let cases = [
         (vec![set(1, 1, 255)], 1, 1, 255, 255),
@@ -262,7 +265,13 @@ fn tick_failure_ends_admission_before_device_cleanup() {
         );
         assert_eq!(sender.project(), project);
         assert_eq!(sender.drop_hand(hand), Err(Refusal::TickFailed));
-        for command in [set(1, 1, 217), Command::Blackout { on: false }] {
+        for command in [
+            set(1, 1, 217),
+            Command::Blackout {
+                on: false,
+                press: Press::Flash,
+            },
+        ] {
             assert_eq!(
                 sender.send(command),
                 Err(Unsent::Refused(Refusal::TickFailed))

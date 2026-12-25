@@ -1,4 +1,4 @@
-// The engine port (docs/design/port.md): wire requests go in, wire replies come out, in order.
+// The engine port: wire requests go in, wire replies come out, in order.
 // The Rust engine is behind it, over its WebSocket.
 import type { Request } from "./engine-api";
 

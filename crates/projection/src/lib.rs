@@ -258,9 +258,11 @@ impl Projection {
         }
     }
 
-    /// The same state with `rules` and with no finding, to read the records after it again.
-    pub fn refold(&self, rules: Rules) -> Self {
+    /// The same state with `rules` and with no finding, to read the records after it again, up to
+    /// the time `until`: a question since before this time gets all.
+    pub fn refold(&self, rules: Rules, until: u64) -> Self {
         let mut projection = self.copy();
+        projection.revised = until;
         projection.rules = Arc::new(rules);
         for state in projection.parts.values_mut() {
             Arc::make_mut(state).forget_runs();
@@ -268,11 +270,6 @@ impl Projection {
         projection.incidents.clear();
         projection.busy = projection.parts.keys().copied().collect();
         projection
-    }
-
-    /// The records after a `refold` are read: a question since before this time gets all.
-    pub fn revised(&mut self) {
-        self.revised = self.as_of();
     }
 
     /// The part whose values the answers have.

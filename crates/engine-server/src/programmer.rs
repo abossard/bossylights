@@ -5,17 +5,22 @@
 //!
 //! ```text
 //! a press in a window, on the controller --> press()   --+
-//! a press or a value on the controller ----> changed() --+
+//! a value from a window or the controller --> act() ------+--> the engine, then applied()
+//! what the controller set ------------------> changed() --+
 //! an edit of the show ---------------------> follow()  --+--> Api::program --> each picture
 //! ```
 
 use crate::Picture;
+use crate::update;
+use engine::Sender;
 use engine_core::{
-    ADDRESSES, ChannelNumbers, ChannelRuns, Command, Grouped, HeldLight, Levels, Member, Members,
-    Patched, Position, Rgb, Target, Text, Value,
+    ADDRESSES, ChannelNumbers, ChannelRuns, Command, Grouped, HeldLight, Levels, Member,
+    MemberList, Members, PaletteKind, Patched, Position, Refusal, Rgb, Target, Text, Value,
 };
 use rig::Patch;
-use wire::{Attribute, Band, Control, Linear, Ring, Select, Sense};
+use std::cmp::Ordering;
+use std::ops::Range;
+use wire::{Act, Attribute, Band, Control, Linear, Ring, Select, Sense};
 
 /// The word of the level 1.
 const LEVEL: u16 = 257;
@@ -57,12 +62,54 @@ pub(crate) struct Fader {
     output: Option<(u16, Band)>,
 }
 
-/// What a fader of the programmer gives the engine.
+/// What an act of the programmer gives the engine.
 pub(crate) enum Change {
-    /// Each target gets its value.
+    /// Each target gets its value, all in one frame.
     Values(Vec<(Target, Value)>),
-    /// `Command::SetChannels`.
-    Channel(Box<Command>),
+    Commands(Vec<Command>),
+}
+
+impl Change {
+    /// The commands that do the same, one after the other.
+    pub fn commands(self) -> Vec<Command> {
+        match self {
+            Self::Values(values) => {
+                let set = |(target, value)| Command::SetProperty { target, value };
+                values.into_iter().map(set).collect()
+            }
+            Self::Commands(commands) => commands,
+        }
+    }
+}
+
+/// What the programmer holds and what the outputs send now, for the parts of a value that the hand
+/// did not change. The front has the held values: the picture comes later, so 2 fast hands would
+/// lose the value of the first one.
+pub(crate) struct Now<'a> {
+    pub sender: &'a Sender,
+    /// The picture for a hand on the screen: a step of its fader starts from the value of a channel
+    /// that the programmer does not hold.
+    pub picture: Option<&'a Picture>,
+}
+
+impl Now<'_> {
+    /// The lights of `fixture`, counted from 1.
+    fn lights(&self, fixture: u16) -> Option<Range<u16>> {
+        let patch = self.sender.patch();
+        let patched = patch.fixtures();
+        let own = patched.iter().find(|each| each.fixture == fixture)?;
+        Some(own.first..own.first + own.lights)
+    }
+
+    /// The byte of the channel `channel` of `fixture` that a step starts from: the held one, else the
+    /// one at the output.
+    fn byte(&self, fixture: u16, channel: u16) -> Option<u8> {
+        let picture = self.picture?;
+        let patched = picture.patch.fixtures();
+        let fixture = patched.iter().find(|each| each.fixture == fixture)?;
+        let held = self.sender.held_channel(place_of(channel, fixture));
+        Some(held.unwrap_or_else(|| byte_of(channel, fixture, picture)))
+    }
 }
 
 /// Fixtures of the patch, in the order of selection.
@@ -90,10 +137,6 @@ impl Programmer {
             Select::Channel { channel } => {
                 return self.with(self.attribute, before.clone(), channel, patch);
             }
-            Select::Applied => Selection {
-                applied: true,
-                ..before.clone()
-            },
             Select::Fixture { fixture } => {
                 let mut fixtures = if before.applied {
                     Vec::new()
@@ -115,13 +158,20 @@ impl Programmer {
         self.with(self.attribute, selection, self.channel, patch)
     }
 
-    /// The programmer after the last change on the controller, which set `ring`. A press sets
-    /// nothing of it, and so it ends the ring.
+    /// The programmer after the selection got a value.
+    pub fn applied(&self) -> Self {
+        let mut applied = self.clone();
+        applied.selection.applied = self.has_fixtures();
+        applied
+    }
+
+    /// The programmer after the last change, where the controller set `ring`. A press and a change in
+    /// a window set nothing of it, and so they end the ring.
     pub fn changed(&self, ring: Vec<Ring>) -> Self {
-        let mut changed = self.clone();
-        changed.selection.applied |= ring.iter().any(|each| matches!(each, Ring::Value(_)));
-        changed.ring = ring;
-        changed
+        Self {
+            ring,
+            ..self.clone()
+        }
     }
 
     /// The programmer after the edit `command`, which made `patch` of the patch `was`. A new cue has the
@@ -130,7 +180,7 @@ impl Programmer {
     pub fn follow(&self, command: &Command, was: &Patch, patch: &Patch) -> Self {
         if matches!(
             command,
-            Command::Record | Command::RecordCue { .. } | Command::RecordSongCue { .. }
+            Command::Record | Command::RecordCue { .. } | Command::RecordSongCue
         ) {
             return self.with(self.attribute, Selection::default(), self.channel, patch);
         }
@@ -155,7 +205,6 @@ impl Programmer {
             Select::Channel { channel } => self.channel == channel,
             Select::Fixture { fixture } => self.selection.fixtures.contains(&fixture),
             Select::Group { group } => self.selection.group == Some(group),
-            Select::Applied => self.selection.applied,
         }
     }
 
@@ -209,9 +258,9 @@ impl Programmer {
 
     /// The selection with the colours from `first` to `last`, in the order of selection: the first
     /// fixture gets `first`, and the last one gets `last`. One fixture gets `first`.
-    pub fn coloured(&self, first: Rgb, last: Rgb) -> Vec<(Target, Value)> {
+    pub fn coloured(&self, first: Rgb, last: Rgb) -> Result<Change, Refusal> {
         if first == last {
-            return self.each(Value::Colour(first));
+            return Ok(Change::Values(self.each(Value::Colour(first))?));
         }
         let fixtures = &self.selection.fixtures;
         let steps = u32::try_from(fixtures.len().saturating_sub(1)).unwrap_or(u32::MAX);
@@ -226,54 +275,163 @@ impl Programmer {
             blue: between(step, first.blue, last.blue),
         };
         let targets = fixtures.iter().map(|&fixture| Target::Fixture { fixture });
-        targets
-            .zip((0..).map(|step| Value::Colour(colour(step))))
-            .collect()
+        let colours = (0..).map(|step| Value::Colour(colour(step)));
+        Ok(Change::Values(targets.zip(colours).collect()))
     }
 
-    /// What the engine gets when `fader` moves. `word` gives the word of a fader of now: a colour and
-    /// a position go with all their parts. `None` when the fader does not show any more.
-    pub fn moved(&self, fader: Fader, word: impl Fn(Fader) -> u16) -> Option<Change> {
-        if !self.faders.contains(&fader) {
-            return None;
-        }
-        let word_of = |sets| word(Fader { sets, ..fader });
-        let value = match fader.sets {
-            Linear::Intensity => Value::Intensity(word(fader)),
-            Linear::Red | Linear::Green | Linear::Blue => Value::Colour(Rgb {
-                red: word_of(Linear::Red),
-                green: word_of(Linear::Green),
-                blue: word_of(Linear::Blue),
-            }),
-            Linear::Pan | Linear::Tilt => Value::Position(Position {
-                pan: word_of(Linear::Pan),
-                tilt: word_of(Linear::Tilt),
-            }),
-            Linear::Zoom => Value::Zoom(word(fader)),
-            Linear::Channel { channel, band } => {
-                let alike = self.selection.alike.iter();
-                let members: Vec<_> = alike.map(|&fixture| Member::Fixture { fixture }).collect();
-                return Some(Change::Channel(Box::new(Command::SetChannels {
-                    target: Target::Members {
-                        members: Members::new(&members)?,
+    /// What the engine gets for `act`, on the selection of now. This is the one table of the
+    /// controls of the programmer: each window and the MIDI controller ask it. `EmptyGroup` when
+    /// nothing is selected and the act needs a fixture.
+    pub fn act(&self, act: &Act, now: &Now) -> Result<Change, Refusal> {
+        let command = match *act {
+            Act::Move { fader, to } => return self.moved(fader, to, now),
+            Act::Step { channel, band, by } => {
+                let first = *(self.selection.fixtures.first()).ok_or(Refusal::EmptyGroup)?;
+                let held = now.byte(first, channel).ok_or(Refusal::NoSuchChannel)?;
+                return self.act(&channel_at(channel, stepped(held, band, by))?, now);
+            }
+            Act::Set(value) => return Ok(Change::Values(self.each(value)?)),
+            Act::Apply { kind, name, fade } => {
+                let applied = |target| match kind {
+                    PaletteKind::Colour => Command::ApplyPalette {
+                        target,
+                        palette: name,
+                        fade,
                     },
-                    channels: ChannelRuns::new(&[(channel, channel)])?,
-                    value: byte_at(level_of(word(fader)), band),
-                })));
+                    PaletteKind::Position => Command::ApplyPositionPalette {
+                        target,
+                        palette: name,
+                        fade,
+                    },
+                };
+                let targets = self.targets()?.into_iter();
+                return Ok(Change::Commands(targets.map(applied).collect()));
+            }
+            Act::Confirm { ref lines, cue } => {
+                let fixtures = self.selection.fixtures.iter();
+                let selected: Vec<_> = fixtures.filter_map(|&each| now.lights(each)).collect();
+                let order = |light: u16| {
+                    let at = selected.iter().position(|lights| lights.contains(&light));
+                    (at.unwrap_or(usize::MAX), light)
+                };
+                let colour = |light| now.sender.held_light(light)?.colour;
+                return Ok(Change::Commands(update::stores(lines, cue, order, colour)));
+            }
+            Act::SetChannels { channels, value } => Command::SetChannels {
+                target: members(&self.selection.alike)?,
+                channels,
+                value,
+            },
+            Act::ReleaseChannels { channels, fade } => Command::ReleaseFixtureChannels {
+                target: members(&self.selection.alike)?,
+                channels,
+                fade,
+            },
+            Act::Release { fade } => Command::Release {
+                target: self.has_fixtures().then(|| self.target()).transpose()?,
+                fade,
+            },
+            Act::StoreGroup { name } => Command::SetGroup {
+                name,
+                members: member_list(&self.selection.fixtures)?,
+            },
+            Act::StoreColour { name } => {
+                let held = self.held(now).and_then(|held| held.colour);
+                let Rgb { red, green, blue } = held.ok_or(Refusal::EmptyProgrammer)?;
+                Command::SetColourPalette {
+                    name,
+                    red,
+                    green,
+                    blue,
+                }
+            }
+            Act::StorePositions { name } => Command::SetPositionPalette {
+                name,
+                members: member_list(&self.selection.fixtures)?,
+            },
+        };
+        Ok(Change::Commands(vec![command]))
+    }
+
+    /// [`Self::act`] for the fader `fader` of the controller, which goes to `level`. `Stale` when it
+    /// does not show any more: the first fixture or the attribute is another one since the move.
+    pub fn slid(&self, fader: Fader, level: u8, sender: &Sender) -> Result<Change, Refusal> {
+        if !self.faders.contains(&fader) {
+            return Err(Refusal::Stale);
+        }
+        let act = Act::Move {
+            fader: fader.sets,
+            to: word_of(level),
+        };
+        let now = Now {
+            sender,
+            picture: None,
+        };
+        self.act(&act, &now)
+    }
+
+    /// The value `fader` goes to the word `to`: a colour and a position keep the other parts that
+    /// the programmer holds on the first light of the first selected fixture.
+    fn moved(&self, fader: Linear, to: u16, now: &Now) -> Result<Change, Refusal> {
+        let held = self.held(now);
+        let colour = held.and_then(|held| held.colour).unwrap_or(Rgb::BLACK);
+        let position = held.and_then(|held| held.position);
+        let position = position.unwrap_or(Position { pan: 0, tilt: 0 });
+        let value = match fader {
+            Linear::Intensity => Value::Intensity(to),
+            Linear::Red => Value::Colour(Rgb { red: to, ..colour }),
+            Linear::Green => Value::Colour(Rgb {
+                green: to,
+                ..colour
+            }),
+            Linear::Blue => Value::Colour(Rgb { blue: to, ..colour }),
+            Linear::Pan => Value::Position(Position {
+                pan: to,
+                ..position
+            }),
+            Linear::Tilt => Value::Position(Position {
+                tilt: to,
+                ..position
+            }),
+            Linear::Zoom => Value::Zoom(to),
+            Linear::Channel { channel, band } => {
+                return self.act(&channel_at(channel, byte_at(to, band))?, now);
             }
         };
-        Some(Change::Values(self.each(value)))
+        Ok(Change::Values(self.each(value)?))
     }
 
-    /// `value` for the group when its button made the selection, else for each selected fixture.
-    fn each(&self, value: Value) -> Vec<(Target, Value)> {
+    /// What the programmer holds on the light that the faders show: the first one of the first
+    /// selected fixture.
+    fn held(&self, now: &Now) -> Option<HeldLight> {
+        let lights = now.lights(*self.selection.fixtures.first()?)?;
+        now.sender.held_light(lights.start)
+    }
+
+    /// `value` for each target of the selection.
+    fn each(&self, value: Value) -> Result<Vec<(Target, Value)>, Refusal> {
+        let targets = self.targets()?.into_iter();
+        Ok(targets.map(|target| (target, value)).collect())
+    }
+
+    /// The group when its button made the selection, else each selected fixture.
+    fn targets(&self) -> Result<Vec<Target>, Refusal> {
         if let Some(group) = self.selection.group {
-            return vec![(Target::Group { group }, value)];
+            return Ok(vec![Target::Group { group }]);
+        }
+        if !self.has_fixtures() {
+            return Err(Refusal::EmptyGroup);
         }
         let fixtures = self.selection.fixtures.iter();
-        fixtures
-            .map(|&fixture| (Target::Fixture { fixture }, value))
-            .collect()
+        Ok(fixtures
+            .map(|&fixture| Target::Fixture { fixture })
+            .collect())
+    }
+
+    /// The selection as one target.
+    fn target(&self) -> Result<Target, Refusal> {
+        let group = self.selection.group.map(|group| Target::Group { group });
+        group.map_or_else(|| members(&self.selection.fixtures), Ok)
     }
 
     /// The programmer with this attribute, this selection and the page of Channels from `channel`
@@ -307,8 +465,9 @@ impl Fader {
 
     /// The nearest level to `level` that the value can have: a speed can have less than 256.
     pub fn nearest(self, level: u8) -> u8 {
-        self.output
-            .map_or(level, |(_, band)| level_in(byte_at(level, band), band))
+        self.output.map_or(level, |(_, band)| {
+            level_in(byte_at(word_of(level), band), band)
+        })
     }
 
     /// The word of the value in `picture`, as its fader on the screen: what the programmer holds on
@@ -364,7 +523,7 @@ fn faders(attribute: Attribute, fixture: u16, channel: u16, patch: &Patch) -> Ve
         let has = |is: fn(&Control) -> bool| cells.iter().any(|cell| cell.controls.iter().any(is));
         match attribute {
             Attribute::Intensity => vec![held(Linear::Intensity)],
-            Attribute::Colour if has(|each| matches!(each, Control::Colour { .. })) => {
+            Attribute::Colour if patch.mixes_colour(fixture) == Ok(true) => {
                 [Linear::Red, Linear::Green, Linear::Blue].map(held).into()
             }
             Attribute::Position
@@ -417,14 +576,19 @@ fn channels_of(fixture: u16, patch: &Patch) -> u16 {
     own.map_or(0, |own| own.channels)
 }
 
-/// The value at the output of the channel `channel` of `fixture`, from 1. The Grand Master and the
-/// group masters do not change it while the programmer holds the channel.
-fn byte_of(channel: u16, fixture: &Patched, picture: &Picture) -> u8 {
+/// The place of the channel `channel` of `fixture`, from 1, counted from 0 over all universes.
+fn place_of(channel: u16, fixture: &Patched) -> usize {
     let first = rig::flat(ChannelNumbers {
         universe: fixture.universe,
         address: fixture.address,
     });
-    let at = first + usize::from(channel) - 1;
+    first + usize::from(channel.saturating_sub(1))
+}
+
+/// The value at the output of the channel `channel` of `fixture`, from 1. The Grand Master and the
+/// group masters do not change it while the programmer holds the channel.
+fn byte_of(channel: u16, fixture: &Patched, picture: &Picture) -> u8 {
+    let at = place_of(channel, fixture);
     let (universe, address) = (at / ADDRESSES, at % ADDRESSES);
     let holds = picture.snapshot.holds().get(universe);
     let rows = if holds.is_some_and(|holds| holds.has(address)) {
@@ -436,13 +600,48 @@ fn byte_of(channel: u16, fixture: &Patched, picture: &Picture) -> u8 {
     rows.get(universe).and_then(byte).unwrap_or(0)
 }
 
-/// The DMX value of `level` in `band`, as the fader on the screen (`byteIn` in
-/// `ui/src/fixture-controls.ts`).
-fn byte_at(level: u8, Band { low, high, sense }: Band) -> u8 {
-    let up = scaled(level, u8::MAX, high.saturating_sub(low));
+/// The act that gives `value` to the channel `channel`.
+fn channel_at(channel: u16, value: u8) -> Result<Act, Refusal> {
+    let channels = ChannelRuns::new(&[(channel, channel)]).ok_or(Refusal::NoSuchChannel)?;
+    Ok(Act::SetChannels { channels, value })
+}
+
+/// The DMX value of the word `to` in `band`.
+fn byte_at(to: u16, band: Band) -> u8 {
+    let up = part(to.into(), u16::MAX.into(), most_of(band).into());
+    turned(band.low + u8::try_from(up).unwrap_or(u8::MAX), band)
+}
+
+/// The DMX value `by` percent from the value `held` in `band`. A band with less than 100 values has
+/// one value for more than one percent: then the next value, so each step moves the channel. A value
+/// outside `band` is at 0%, as on the fader, and a step from it goes into `band`.
+fn stepped(held: u8, band: Band, by: i16) -> u8 {
+    let most = most_of(band);
+    let up = (band.low..=band.high)
+        .contains(&held)
+        .then(|| turned(held, band) - band.low);
+    let percent = part(up.unwrap_or(0).into(), most.into(), 100);
+    let to = percent.saturating_add_signed(by.into()).min(100);
+    let to = u8::try_from(part(to, 100, most.into())).unwrap_or(u8::MAX);
+    let to = match (up, by.cmp(&0)) {
+        (Some(up), Ordering::Greater) => to.max(up.saturating_add(1)).min(most),
+        (Some(up), Ordering::Less) => to.min(up.saturating_sub(1)),
+        (Some(_) | None, _) => to,
+    };
+    turned(band.low + to, band)
+}
+
+/// How many values `band` has above its first one.
+fn most_of(band: Band) -> u8 {
+    band.high.saturating_sub(band.low)
+}
+
+/// The value as far from the slow end of `band` as `byte` is from its low end, and the other way
+/// round.
+fn turned(byte: u8, Band { low, high, sense }: Band) -> u8 {
     match sense {
-        Sense::Rising => low + up,
-        Sense::Falling => high - up,
+        Sense::Rising => byte,
+        Sense::Falling => high - (byte - low),
     }
 }
 
@@ -455,13 +654,14 @@ fn level_in(byte: u8, Band { low, high, sense }: Band) -> u8 {
         Sense::Rising => byte - low,
         Sense::Falling => high - byte,
     };
-    scaled(up, high - low, u8::MAX)
+    let level = part(up.into(), (high - low).into(), u8::MAX.into());
+    u8::try_from(level).unwrap_or(u8::MAX)
 }
 
-/// `part` of `of` as a part of `to`, rounded.
-fn scaled(part: u8, of: u8, to: u8) -> u8 {
-    let [part, of, to] = [part, of.max(1), to].map(u32::from);
-    u8::try_from((part * to + of / 2) / of).unwrap_or(u8::MAX)
+/// `up` of `of` as a part of `to`, rounded.
+fn part(up: u32, of: u32, to: u32) -> u32 {
+    let of = of.max(1);
+    (up * to + of / 2) / of
 }
 
 impl Selection {
@@ -493,6 +693,27 @@ impl Selection {
 
 const fn kind<'a>(fixture: &Patched<'a>) -> [&'a str; 3] {
     [fixture.maker, fixture.model, fixture.mode]
+}
+
+/// `fixtures` as the members of a group.
+fn member_list(fixtures: &[u16]) -> Result<MemberList, Refusal> {
+    if fixtures.is_empty() {
+        return Err(Refusal::EmptyGroup);
+    }
+    let members: Vec<_> = (fixtures.iter())
+        .map(|&fixture| Member::Fixture { fixture })
+        .collect();
+    Ok(Members::new(&members).map_or(MemberList::TooMany, MemberList::Fits))
+}
+
+/// `fixtures` as one target.
+fn members(fixtures: &[u16]) -> Result<Target, Refusal> {
+    match member_list(fixtures)? {
+        MemberList::Fits(members) => Ok(Target::Members { members }),
+        MemberList::TooMany => Err(Refusal::TooManyMembers {
+            most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+        }),
+    }
 }
 
 /// The fixtures of a group, in its order: a member that is a light gives the fixture that has it.

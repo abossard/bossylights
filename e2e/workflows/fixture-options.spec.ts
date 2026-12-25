@@ -2,10 +2,11 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
+import { query, send, sent } from "../api";
+import { latePictures, recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { barControls, programmerOf, showFader, useLayout } from "../layout";
-import { afterEngine, afterFile } from "../settled";
+import { afterEngine, afterFile, settled } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -752,4 +753,60 @@ test("change the dimmer curve and the maximum intensity in the options of a fixt
   } finally {
     udp.close();
   }
+});
+
+// INTENT-ONLY: each control of the options sends the one setting that the hand changed, and the engine keeps the others. The picture is late for the first 3 presses, so the
+// window still shows the options from before them. With all 9 options, the Mover at full goes through the curve and the maximum of 50% to 128 at 1/6 and 1/14, and neither the Grand Master nor Blackout
+// takes it. Pan is at its home value 128, and a pan and a tilt at the end of the travel go out as the maximum of 400° and of 100°: 189 at 1/1 and 134 at 1/3.
+test("press each option of the Mover one time, the first 3 of them while the picture is late: the window sends one setting for each press, and the output has all of them", { tag: ["@INTENT-ONLY"] }, async ({ page, engine, network }) => {
+  const { address } = await network.plug("Strip");
+  const pictures = await latePictures(page, engine);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+  const options = await optionsOf(page, 1, "Mover");
+  const { fixture } = (await query(engine)).patch.find(({ name }) => name === "Mover")!;
+  const type = (label: string, value: number) => async () => {
+    const field = options.getByLabel(label, { exact: true });
+    await field.fill(String(value));
+    await field.press("Enter");
+  };
+  const press = (name: string) => () => options.getByRole("button", { name, exact: true }).click();
+  const uses: Array<[hand: () => Promise<void>, option: object]> = [
+    [press("Exclude from Grand Master"), { ExcludeGrandMaster: true }],
+    [press("Exclude from Blackout"), { ExcludeBlackout: true }],
+    [() => options.getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { name: "Square law", exact: true }).click(), { DimmerCurve: "SquareLaw" }],
+    [type("Maximum intensity", 50), { MaximumIntensity: 50 }],
+    [type("Minimum pan", 90), { MinimumPan: 90 }],
+    [type("Maximum pan", 400), { MaximumPan: 400 }],
+    [type("Minimum tilt", 10), { MinimumTilt: 10 }],
+    [type("Maximum tilt", 100), { MaximumTilt: 100 }],
+    [type("Home value of Pan", 128), { Home: { channel: 1, value: 128 } }],
+  ];
+  await recordCommands(page);
+  const each = async (some: typeof uses) => {
+    for (const [hand, option] of some) expect.soft(await sentBy(page, hand), `${Object.keys(option)[0]} is one setting`).toEqual([{ SetOption: { fixture, option } }]);
+  };
+  pictures.hold();
+  await each(uses.slice(0, 3));
+  pictures.show();
+  await settled(page);
+  for (const use of uses.slice(3)) {
+    await each([use]);
+    await settled(page);
+  }
+  await expect(options.getByRole("alert")).toHaveCount(0);
+
+  /** Pan, Tilt and the 2 dimmers of the Mover. */
+  const mover = async () => {
+    const { first, bytes } = await sent(engine, OUTPUT);
+    return [1, 3, SPOT, WASH].map((channel) => bytes[channel - first]);
+  };
+  await afterEngine(mover, "Pan is at its home value").toEqual([128, expect.any(Number), 0, 0]);
+  const target = { Fixture: { fixture } };
+  for (const value of [{ Intensity: 65535 }, { Position: { pan: 65535, tilt: 65535 } }]) expect(await send(engine, { SetProperty: { target, value } })).toEqual({ Grabbed: { grab: expect.anything() } });
+  await afterEngine(mover, "the Mover at full and at the end of its travel").toEqual([189, 134, 128, 128]);
+  expect(await send(engine, { SetMaster: { level: 0 } })).toBe("Accepted");
+  expect(await send(engine, { Blackout: { on: true } })).toBe("Accepted");
+  await afterEngine(mover, "the Grand Master at 0% and Blackout do not take the Mover").toEqual([189, 134, 128, 128]);
 });

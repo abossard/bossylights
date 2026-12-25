@@ -787,3 +787,44 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   own[0].colour = [153, 0, 0];
   await playEach();
 });
+
+// DESIGN-DEBT: Update names the cue that gives the light, as the mixer decides it. Cue stack 1 holds the UV wash at 100% and is near the end of its Fade out of 10 s, and Cue stack 2 runs at 50%.
+// The output sends the 50% of Cue stack 2, so Update puts the value of the programmer into its cue. Cue stack 1 keeps its 100%.
+const FADE_OUT = 10;
+/** Cue stack 1 then gives 10% of its light. */
+const NEARLY_OUT = 9;
+test("press Update while a brighter cue stack is near the end of its Fade out: the cue stack that gives the light gets the value", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine: ENGINE, network, clock }) => {
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(ENGINE, debug, REST);
+  await hold(page, "UV wash", "Intensity", 100);
+  await recordNew(page, ENGINE, debug, lit(255, 0), "Cue stack 1");
+  await hold(page, "UV wash", "Intensity", 50);
+  await recordNew(page, ENGINE, debug, lit(128, 0), "Cue stack 2");
+  expect(await send(ENGINE, { SetFadeOut: { look: 1, seconds: FADE_OUT } })).toBe("Accepted");
+  await useLayout(page, "Show");
+  for (const stack of [1, 2]) await toggle(buttonOf(page, `Cue stack ${stack}`), true);
+  await expectOutput(ENGINE, debug, lit(255, 0));
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 1"), false);
+  await clock.advance(NEARLY_OUT * 1000);
+  await expectOutput(ENGINE, debug, lit(128, 0));
+
+  await hold(page, "UV wash", "Intensity", 80);
+  await expectOutput(ENGINE, debug, lit(204, 0));
+  await useLayout(page, "Programmer");
+  const programmer = programmerOf(page);
+  await programmer.getByRole("button", { name: "Update", exact: true }).click();
+  const list = programmer.getByRole("region", { name: "Update", exact: true });
+  await expect(list.getByRole("listitem")).toHaveText(["Cue stack 2, Cue 1"]);
+  await list.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(ENGINE, debug, lit(204, 0));
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await expectOutput(ENGINE, debug, lit(255, 0));
+});

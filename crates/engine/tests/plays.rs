@@ -9,10 +9,10 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, LONG_PRESS, Member, MemberList,
-    Members, OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId, Press,
-    Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches, Target,
-    Text, Universes, Use, Value, WaveTarget, When,
+    Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, Kind, LONG_PRESS, Member,
+    MemberList, Members, OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId,
+    Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches,
+    Target, Text, Universes, Use, Value, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
 use looks::{Deed, PhaseMap};
@@ -371,8 +371,9 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
     let (mut engine, mut sender, wakes) = wall(edge);
     let name = Text::new("wall").unwrap();
     let wave = wall_wave;
+    let matrix = wave(1, WaveTarget::Matrix { fixture: 1 });
     assert!(
-        edits(&wave(1, WaveTarget::Matrix { fixture: 1 })),
+        matches!(matrix.kind(), Kind::Edit),
         "Wave compilation belongs in off-lock edit preparation"
     );
     let start = |look| start(look, Repeat::Loop);
@@ -492,6 +493,8 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     let before = frame(&mut engine);
     assert_eq!((before.0.len(), before.1), (2, 255), "the song and the cue");
     assert!(before.0.contains(&play));
+    // Only the server knows the Playhead: without it no bar gets the label.
+    assert!(sender.send(Command::LabelPlayhead { label }).is_err());
 
     let (saved, tail) = (sender.looks().all(), sender.sent());
     assert_eq!(
@@ -685,7 +688,8 @@ fn the_front_says_what_each_accepted_press_did() {
         Master(u8),
         GroupMaster(u8),
         Blackout(bool),
-        Latch(bool),
+        /// A press on Blackout with Toggle: it changes the latch.
+        Latch,
         Song,
         /// This palette with a Fade of 1 s, on the group.
         Palette(Text),
@@ -893,9 +897,9 @@ fn the_front_says_what_each_accepted_press_did() {
                 (0, Master(51)),
                 (100, GroupMaster(102)),
                 (200, Blackout(true)),
-                (300, Latch(true)),
+                (300, Latch),
                 (400, Blackout(false)),
-                (500, Latch(false)),
+                (500, Latch),
                 (600, Blackout(true)),
                 (700, Gone),
             ],
@@ -1087,8 +1091,14 @@ fn the_front_says_what_each_accepted_press_did() {
                     group: heads,
                     level,
                 },
-                Blackout(on) => Command::Blackout { on },
-                Latch(on) => Command::SetBlackoutLatch { on },
+                Blackout(on) => Command::Blackout {
+                    on,
+                    press: Press::Flash,
+                },
+                Latch => Command::Blackout {
+                    on: true,
+                    press: Press::Toggle,
+                },
                 Gone => {
                     sender.drop_hand(hand).unwrap();
                     continue;

@@ -15,6 +15,7 @@
 //! At Off there is no thread, no line, no trace and no request.
 
 use crate::collector::Collector;
+use crate::controller::without_names;
 use crate::{Api, load_report};
 use axum::extract::ws::Utf8Bytes;
 use engine_core::record::{Part, Record};
@@ -338,7 +339,7 @@ impl Traced {
         loop {
             match self.midi.try_recv() {
                 Ok(text) => {
-                    let line = serde_json::from_str(&text).map(without_names);
+                    let line = without_names(&text);
                     lines.extend(line.map(Line::Midi));
                 }
                 Err(TryRecvError::Lagged(missed)) => {
@@ -396,25 +397,6 @@ impl LogFile {
             self.lost.fetch_add(1, Ordering::Relaxed);
         }
     }
-}
-
-/// The line `heard` of the trace of the MIDI controller with no text in the fields of its commands:
-/// such a text can be a name of the show, for example of a group.
-fn without_names(mut heard: Value) -> Value {
-    fn clear(value: &mut Value) {
-        match value {
-            Value::String(_) => *value = Value::Null,
-            Value::Array(values) => values.iter_mut().for_each(clear),
-            Value::Object(fields) => fields.values_mut().for_each(clear),
-            Value::Null | Value::Bool(_) | Value::Number(_) => {}
-        }
-    }
-    let commands = heard.pointer_mut("/MidiIn/commands");
-    let commands = commands.and_then(Value::as_array_mut).into_iter().flatten();
-    for command in commands.filter_map(Value::as_object_mut) {
-        command.values_mut().for_each(clear);
-    }
-    heard
 }
 
 /// What `GET /load` says at the engine time `now`, and what is lost up to then.

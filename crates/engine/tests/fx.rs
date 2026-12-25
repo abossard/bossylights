@@ -13,15 +13,14 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueFx, Definition, FxFault,
-    FxItem, FxKind, FxMove, FxShape, FxSpeed, FxWhite, Gobo, Member, MemberList, Members, OtherEnd,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, Definition, FxChange,
+    FxFault, FxItem, FxShape, FxSpeed, FxWhite, Gobo, Member, MemberList, Members, OtherEnd,
     PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
     Real, Refusal, Rgb, SongCueEdit, SongScope, StackTiming, TakeEdit, Target, Text, Universes,
     Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongShow};
-use serde_json::json;
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver};
@@ -112,29 +111,50 @@ fn movers() -> (Engine, Sender, Wakes) {
     (engine, sender, wakes)
 }
 
-/// Puts `shape` with the speed 150% and the size 80% as the FX 1 of Cue 1.
-fn put(shape: FxShape) -> Command {
-    put_at((1, 1, 1), shape)
-}
-
-/// As [`put`], as the FX `at` of the cue `cue` of the cue stack `look`.
-fn put_at((look, cue, at): (u16, u16, u16), shape: FxShape) -> Command {
-    Command::PutFx {
+/// Gives the FX `at` of the cue `cue` of the cue stack `look` this setting.
+fn set((look, cue, at): (u16, u16, u16), change: FxChange) -> Command {
+    Command::SetFx {
         look,
         cue,
         at,
-        fx: CueFx {
-            group: text("all"),
-            kind: FxKind::Move(FxMove {
-                shape,
-                width: real(90),
-                height: real(50),
-                turn: real(30),
-                spread: Percent::new(70).unwrap(),
-            }),
-            speed: FxSpeed::new(150).unwrap(),
-            size: Percent::new(80).unwrap(),
-        },
+        change,
+    }
+}
+
+/// Adds a movement along `shape` with the speed 150% and the size 80% as the FX 1 of Cue 1.
+fn put(shape: FxShape) -> Vec<Command> {
+    put_at((1, 1, 1), shape)
+}
+
+/// As [`put`], as the FX `at` of the cue `cue` of the cue stack `look`: the next one of the cue.
+fn put_at(place: (u16, u16, u16), shape: FxShape) -> Vec<Command> {
+    let changes = [
+        FxChange::Shape(shape),
+        FxChange::Width(real(90)),
+        FxChange::Height(real(50)),
+        FxChange::Turn(real(30)),
+        FxChange::Spread(Percent::new(70).unwrap()),
+        FxChange::Speed(FxSpeed::new(150).unwrap()),
+        FxChange::Size(Percent::new(80).unwrap()),
+    ];
+    add(place, changes)
+}
+
+/// Adds the FX `at` of the cue, which is the next one, and gives it `changes`.
+fn add(place: (u16, u16, u16), changes: impl IntoIterator<Item = FxChange>) -> Vec<Command> {
+    let (look, cue, _) = place;
+    let add = Command::AddFx {
+        look,
+        cue,
+        group: text("all"),
+    };
+    let changes = changes.into_iter().map(|change| set(place, change));
+    [add].into_iter().chain(changes).collect()
+}
+
+fn send_all(sender: &mut Sender, commands: Vec<Command>) {
+    for command in commands {
+        sender.send(command).unwrap();
     }
 }
 
@@ -186,13 +206,13 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
     let (mut engine, mut sender, wakes) = movers();
     let bpm = Bpm::new(120).unwrap();
     sender.send(Command::SetInternalTempo { bpm }).unwrap();
-    sender.send(put(FxShape::Circle)).unwrap();
+    send_all(&mut sender, put(FxShape::Circle));
     let start = wakes.wake().unwrap();
     // each 0.11 cycles: a frame is never on a corner of a shape with jumps
     let step = 4 * BEAT * 11 / 150;
     let mut run = Duration::ZERO;
     for (shape, path) in SHAPES {
-        sender.send(put(shape)).unwrap();
+        sender.send(set((1, 1, 1), FxChange::Shape(shape))).unwrap();
         for _ in 0..10 {
             run += step;
             let found = frame_at(&mut engine, &wakes, start + run);
@@ -256,7 +276,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
     for by in [By::Phase, By::TakeFrom(2)] {
         let (mut engine, mut sender, wakes) = movers();
         let (name, path) = (FxShape::Eight, Shape::Eight);
-        sender.send(put(name)).unwrap();
+        send_all(&mut sender, put(name));
         sender.send(Command::ReleaseAll).unwrap();
         play_drop(&mut sender, by, 1);
         let begun = wakes.wake().unwrap();
@@ -334,9 +354,9 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
     }
     let shape = FxShape::Circle;
     for at in 1..=8 {
-        sender.send(put_at((1, 2, at), shape)).unwrap();
+        send_all(&mut sender, put_at((1, 2, at), shape));
     }
-    sender.send(put_at((4, 1, 1), shape)).unwrap();
+    send_all(&mut sender, put_at((4, 1, 1), shape));
     let Begun::Started { play } = sender.begin(Command::Go { look: 2 }, &[]).unwrap() else {
         panic!("Go starts Cue stack 2");
     };
@@ -358,29 +378,58 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
     wakes.run();
 }
 
-/// The script `file` as the FX 1 of the cue `cue` of the cue stack `look`.
-fn put_script((look, cue): (u16, u16), file: &str) -> Command {
-    put_script_at((look, cue, 1), file, "Rgb")
+/// DESIGN-DEBT: a cue stack in its Fade out keeps its cues and the places of its FX until its end,
+/// also when the operator removes the cue with the FX.
+#[test]
+fn a_cue_stack_in_its_fade_out_keeps_the_places_of_the_fx_of_a_cue_that_goes() {
+    let (mut engine, mut sender, wakes) = movers();
+    let middle = Command::SetProperty {
+        target: Target::Fixture { fixture: 2 },
+        value: Value::Position(Position {
+            pan: 0x8000,
+            tilt: 0x8000,
+        }),
+    };
+    for record in [Command::RecordCue { look: 1 }, Command::Record] {
+        sender.send(middle).unwrap();
+        sender.send(record).unwrap();
+    }
+    sender.send(Command::ReleaseAll).unwrap();
+    for at in 1..=8 {
+        send_all(&mut sender, put_at((1, 1, at), FxShape::Circle));
+    }
+    send_all(&mut sender, put_at((2, 1, 1), FxShape::Circle));
+    let timing = StackTiming::Cue;
+    sender.send(Command::SetTiming { look: 2, timing }).unwrap();
+    let seconds = real(10);
+    sender
+        .send(Command::SetFadeOut { look: 1, seconds })
+        .unwrap();
+    let play = start(&mut sender, 1);
+    let ms = Duration::from_millis;
+    frame_at(&mut engine, &wakes, ms(1_000));
+    sender.send(Command::StopLook { play }).unwrap();
+    frame_at(&mut engine, &wakes, ms(2_000));
+
+    let full = Err(Unsent::Refused(Refusal::NoFreeFx));
+    assert_eq!(sender.send(Command::Go { look: 2 }), full);
+    sender.send(Command::RemoveCue { look: 1, cue: 1 }).unwrap();
+    assert_eq!(sender.send(Command::Go { look: 2 }), full);
+    frame_at(&mut engine, &wakes, ms(13_000));
+    assert_eq!(sender.send(Command::Go { look: 2 }), Ok(()));
+    wakes.run();
 }
 
-/// Puts the script `file`, with `white` as its White, as the FX `at` of the cue `cue` of the cue
-/// stack `look`.
-fn put_script_at((look, cue, at): (u16, u16, u16), file: &str, white: &str) -> Command {
-    let script = json!({
-        "file": file, "colours": [], "settings": {}, "turn": "None", "white": white,
-        "mirror": {"horizontal": false, "vertical": false, "blend": "Flip"}, "on_beat": null,
-    });
-    Command::PutFx {
-        look,
-        cue,
-        at,
-        fx: CueFx {
-            group: text("all"),
-            kind: FxKind::Script(serde_json::from_value(script).unwrap()),
-            speed: FxSpeed::new(100).unwrap(),
-            size: Percent::new(100).unwrap(),
-        },
-    }
+/// Adds the script `file` as the FX 1 of the cue `cue` of the cue stack `look`.
+fn put_script((look, cue): (u16, u16), file: &str) -> Vec<Command> {
+    put_script_at((look, cue, 1), file)
+}
+
+/// Adds the script `file`, with the White Rgb, as the FX `at` of the cue `cue` of the cue stack
+/// `look`.
+fn put_script_at(place: (u16, u16, u16), file: &str) -> Vec<Command> {
+    let changes = [FxChange::Script(text(file)), FxChange::White(FxWhite::Rgb)];
+    add(place, changes)
 }
 
 /// A script that shows in the first pixel its step, its beat and how many pictures it drew, and in the
@@ -420,7 +469,7 @@ fn draw_tells(engine: &mut Engine, gate: Option<Arc<Barrier>>) {
 /// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
 fn put_tells(engine: &mut Engine, sender: &mut Sender, gate: Option<Arc<Barrier>>) {
     draw_tells(engine, gate);
-    sender.send(put_script((1, 1), "test.js")).unwrap();
+    send_all(sender, put_script((1, 1), "test.js"));
 }
 
 /// The step, the beat and the count of pictures that the script shows at the output in the last
@@ -468,11 +517,10 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
         for look in 2..=LAST {
             let desk = (&mut engine, &mut sender, &wakes);
             put_chase(desk, look.into(), look..=look);
-            let script = put_script((look.into(), 1), "test.js");
-            sender.send(script).unwrap();
+            send_all(&mut sender, put_script((look.into(), 1), "test.js"));
         }
         let of = LAST.into();
-        sender.send(put_at((of, 1, 2), FxShape::Eight)).unwrap();
+        send_all(&mut sender, put_at((of, 1, 2), FxShape::Eight));
         play_drop(&mut sender, by, of);
         let outro = SongScope::One {
             label: PhaseLabel::Outro,
@@ -571,16 +619,20 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
 #[test]
 fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     let (engine, mut sender, wakes) = movers();
+    send_all(&mut sender, put_script((1, 1), "test.js"));
     let cue_with = |white| {
-        let script = put_script_at((1, 1, 1), "test.js", white);
-        sender.send(script).unwrap();
+        let white = set((1, 1, 1), FxChange::White(white));
+        sender.send(white).unwrap();
         let looks = sender.looks();
         let Some(Definition::Cue(cue)) = looks.rows().next().map(|row| row.definition) else {
             panic!("Cue stack 1 has a cue");
         };
         cue
     };
-    let mut cues: Vec<Cue> = ["Rgb", "Rgbw"].into_iter().map(cue_with).collect();
+    let mut cues: Vec<Cue> = [FxWhite::Rgb, FxWhite::Rgbw]
+        .into_iter()
+        .map(cue_with)
+        .collect();
     cues.push(Cue::refers(1));
     let songs = [([1; 32], [0, 0, 1]), ([2; 32], [1, 1, 0])];
     let refers = ([3; 32], [2, 2, 2]);
@@ -820,7 +872,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         blue,
     };
     let heads = [2, 3].map(|fixture| Member::Fixture { fixture });
-    for command in [
+    let before = [
         Command::ReleaseAll,
         Command::SetInternalTempo {
             bpm: Bpm::new(120).unwrap(),
@@ -834,8 +886,10 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         position(both, 0xa000, 0x6000),
         zoom,
         Command::RecordCue { look: STACK },
-        put_at((STACK, 2, 1), FxShape::Circle),
-        put_script_at((STACK, 2, 2), "test.js", "Rgb"),
+    ];
+    let mut fx = put_at((STACK, 2, 1), FxShape::Circle);
+    fx.extend(put_script_at((STACK, 2, 2), "test.js"));
+    let after = [
         fade_in(1),
         fade_in(2),
         fade_in(3),
@@ -860,9 +914,8 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
             fade: Real::default(),
         },
         Command::ReleaseAll,
-    ] {
-        sender.send(command).unwrap();
-    }
+    ];
+    send_all(sender, [before.to_vec(), fx, after.to_vec()].concat());
 }
 
 /// The frames of each 100 ms after `from`, while the operator does `does`. The desk starts a Fade in
@@ -1460,7 +1513,7 @@ fn an_edit_of_a_take_with_no_room_for_its_fx_changes_nothing() {
     }
     for look in [1, 2] {
         for at in 1..=5 {
-            sender.send(put_at((look, 1, at), FxShape::Circle)).unwrap();
+            send_all(&mut sender, put_at((look, 1, at), FxShape::Circle));
         }
     }
     sender.open_song(SONG, Some(no_phases())).unwrap();
@@ -1641,7 +1694,7 @@ fn start(sender: &mut Sender, look: u16) -> PlayId {
 }
 
 /// The script of the cue `cue` of a chase whose cue has the mark `mark`.
-fn put_script_of(cue: (u16, u16), mark: u8) -> Command {
+fn put_script_of(cue: (u16, u16), mark: u8) -> Vec<Command> {
     put_script(cue, &format!("{mark}.js"))
 }
 
@@ -1683,7 +1736,7 @@ fn each_cue_of_40_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of
     let (scripts, _draws) = put_scripts(&mut engine, CUES);
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
-        sender.send(put_script_of((2, cue.into()), cue)).unwrap();
+        send_all(&mut sender, put_script_of((2, cue.into()), cue));
     }
     load(&mut engine, &wakes);
     start(&mut sender, 2);
@@ -1735,7 +1788,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
         let desk = (&mut engine, &mut sender, &wakes);
         put_chase(desk, look, marks.clone());
         for (cue, mark) in (1..).zip(marks) {
-            sender.send(put_script_of((look, cue), mark)).unwrap();
+            send_all(&mut sender, put_script_of((look, cue), mark));
         }
     }
     for (look, to) in [(4, 2), (5, 3)] {
@@ -1843,7 +1896,7 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, draws) = put_scripts(&mut engine, 3);
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=3);
-    sender.send(put_script_of((2, 1), 1)).unwrap();
+    send_all(&mut sender, put_script_of((2, 1), 1));
     load(&mut engine, &wakes);
     let closed = scripts.gate.lock().unwrap();
     start(&mut sender, 2);
@@ -1859,7 +1912,7 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
         frames += 1;
         if frames == 1 {
             for cue in [2, 3] {
-                sender.send(put_script_of((2, cue.into()), cue)).unwrap();
+                send_all(&mut sender, put_script_of((2, cue.into()), cue));
             }
         }
         if frames == 4 {

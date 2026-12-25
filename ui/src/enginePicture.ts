@@ -6,7 +6,8 @@ type Told = Extract<Reply, { Engine: unknown }>["Engine"];
 type Incident = Told["incidents"][number];
 type Part = Incident["findings"][number]["part"];
 export type PartNow = Told["parts"][number];
-export type Line = NonNullable<Told["lines"]>[number];
+type FaultLine = NonNullable<Told["lines"]>[number];
+export type Line = Pick<FaultLine, "from" | "to">;
 export type Level = Incident["reaches"];
 export type Box = { x: number; y: number; w: number };
 
@@ -91,10 +92,10 @@ export const lineId = (from: Part, to: Part): string => `${idOf(from)}>${idOf(to
 
 const RANK: Record<Level, number> = { desk: 0, show: 1, light: 2 };
 /** A finding that ended at most so long before the data still marks its part, in ms. */
-const STILL_MS = 300;
+export const STILL_MS = 300;
 
 /** What the picture marks at the time `asOf`: the parts of each incident, and the lines between them, also through quiet parts. */
-export function marksOf(incidents: readonly Incident[], lines: readonly Line[], asOf: number): Marks {
+export function marksOf(incidents: readonly Incident[], lines: readonly FaultLine[], asOf: number): Marks {
   const parts = new Map<string, Fault>();
   const marked = new Map<string, { level: Level; through: boolean }>();
   for (const incident of incidents) {
@@ -130,13 +131,13 @@ export function marksOf(incidents: readonly Incident[], lines: readonly Line[], 
         }
       }
     }
-    // What can get the fault, and did not change. A fault before the engine frame changes the values, but it stops no frame.
+    // What can get the fault, and did not change.
     if (incident.cause.length > 1 || incident.held.length > 0) continue;
     const reach = [...causes];
     for (let at = reach.shift(); at !== undefined; at = reach.shift()) {
-      for (const { from, to } of lines) {
+      for (const { from, to, carries } of lines) {
         const id = idOf(to);
-        if (idOf(from) !== at || hit.has(id) || parts.has(id) || (to.kind === "frame" && from.kind !== "engine")) continue;
+        if (idOf(from) !== at || hit.has(id) || parts.has(id) || !carries) continue;
         put(id, { role: "exposed", level });
         reach.push(id);
       }

@@ -3,7 +3,7 @@ import { createSocket, type Socket } from "node:dgram";
 import { EventEmitter } from "node:events";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
-import { expect, test as base } from "./engine";
+import { type Clock, expect, RETRY_MS, test as base } from "./engine";
 import { coloursOf, programmerOf, showFader, useLayout } from "./layout";
 import { afterEmitted, afterEngine, afterPicture, transitioned } from "./settled";
 
@@ -11,6 +11,8 @@ const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
 const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
 /** The button in Execute of the cue stack that `recordBlueCue` records. */
 const stack = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
+/** From this time on a press is a long press, on the clock of the engine. */
+const LONG_PRESS_MS = 350;
 const universe = 2;
 const output = 14;
 /** Record gives the first cue stack the look number 1. */
@@ -22,6 +24,16 @@ const fan = { universe: 1, address: 26 };
 async function accepted(engine: string, command: Command) {
   expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
 }
+
+/** Sets the latch of Blackout: a press with Toggle changes it. */
+async function latch(engine: string, on: boolean) {
+  if ((await query(engine)).state.blackout_hold.latched !== on) await accepted(engine, { Blackout: { on: true, press: "Toggle" } });
+}
+
+/** What the window sends when a press on Blackout goes down and comes up: the engine decides what the press means (INTENT-ONLY). Space sends Flash, and the button Hybrid. A press on the button that the system takes is lost. */
+const down = (press: "Flash" | "Hybrid"): Command => ({ Blackout: { on: true, press } });
+const up = (press: "Flash" | "Hybrid"): Command => ({ Blackout: { on: false, press } });
+const LOST: Command = "BlackoutLost";
 
 interface Rig {
   fixture: number;
@@ -69,7 +81,7 @@ const test = base.extend<{ rig: Rig }>({
         await frame(200);
         await use({ fixture: line!.fixture, hold, frame, sent: () => bytes && [...bytes], packets: udp });
       } finally {
-        await accepted(engine, { SetBlackoutLatch: { on: false } });
+        await latch(engine, false);
         await accepted(engine, { ReleaseChannel: { channel: channel(1) } });
         await accepted(engine, { ReleaseChannel: { channel: fan } });
       }
@@ -119,7 +131,7 @@ async function hold(engine: string, latched: boolean, holders: number) {
 
 type PointerSample = [event: "pointerdown" | "pointerup" | "pointercancel" | "lostpointercapture", time: number, id?: number];
 
-// The elapsed time is input to the gesture. Events in one call run before any engine reply.
+// Events in one call run before any engine reply. The time of an event has no effect: the engine measures how long a press is.
 async function point(button: Locator, ...events: PointerSample[]) {
   await button.evaluate((element, events) => {
     for (const [event, time, pointerId = 1] of events) {
@@ -150,7 +162,7 @@ function sentCommands(engine: string, page: Page): Command[] {
 
 // Cut only this browser's connection. The next socket goes to the same running engine.
 // From the time that the test arms `delay`, the old socket holds back each message of the engine: the reply of the next press and the messages behind it are lost with the old socket.
-async function interruptible(engine: string, page: Page, delay?: { armed: boolean }) {
+async function interruptible(engine: string, page: Page, { delay, clock }: { delay?: { armed: boolean }; clock?: Clock } = {}) {
   const newCommands: Command[] = [];
   const connections = new EventEmitter();
   let opened = 0;
@@ -175,22 +187,25 @@ async function interruptible(engine: string, page: Page, delay?: { armed: boolea
   return async () => {
     const previous = opened;
     await disconnect();
+    if (clock) {
+      // The window sets its retry when it sees the loss, so the time of its clock goes on only after that.
+      await expect(page.getByTestId("status")).toHaveText("disconnected");
+      await clock.advance(RETRY_MS);
+    }
     await afterEmitted(connections, "opened", () => opened).toBe(previous + 1);
     await expect(blackout(page)).toBeEnabled();
     return newCommands;
   };
 }
 
-test("a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press", { tag: "@f-panic" }, async ({ page, context, engine, rig }) => {
+test("a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press", { tag: "@f-panic" }, async ({ page, context, engine, rig, clock }) => {
   const commands = sentCommands(engine, page);
   await openDesk(engine, page);
   const other = await context.newPage();
   await openDesk(engine, other);
 
   await point(blackout(page), ["pointerdown", 100], ["pointerup", 101], ["pointerdown", 110], ["pointerup", 111]);
-  await afterEmitted(sentEvents, "sent", () => commands.flatMap((command) =>
-    typeof command === "object" && "SetBlackoutLatch" in command ? [command.SetBlackoutLatch.on] : []
-  )).toEqual([true, false]);
+  await afterEmitted(sentEvents, "sent", () => [...commands]).toEqual([down("Hybrid"), up("Hybrid"), down("Hybrid"), up("Hybrid")]);
   await hold(engine, false, 0);
   await rig.frame(200);
 
@@ -204,18 +219,31 @@ test("a tapped Blackout stays dark after the window closes until a long release,
   await other.reload();
   await expect(blackout(other)).toHaveAccessibleName("Blackout on");
 
+  // A long press ends the latch that was on when it began. With no latch, it holds Blackout only while the finger is down, also while Space is down.
   await point(blackout(other), ["pointerdown", 2000]);
+  await hold(engine, true, 1);
+  await clock.advance(LONG_PRESS_MS);
   await point(blackout(other), ["pointerup", 2350]);
   await hold(engine, false, 0);
   await rig.frame(200);
+  await other.keyboard.down("Space");
+  await point(blackout(other), ["pointerdown", 2400]);
+  await hold(engine, false, 1);
+  await clock.advance(LONG_PRESS_MS);
+  await point(blackout(other), ["pointerup", 2750]);
+  await hold(engine, false, 1);
+  await rig.frame(0);
+  await other.keyboard.up("Space");
+  await hold(engine, false, 0);
+  await rig.frame(200);
 
-  await accepted(engine, { SetBlackoutLatch: { on: true } });
+  await latch(engine, true);
   await expect(blackout(other)).toHaveAccessibleName("Blackout on");
   await point(blackout(other), ["pointerdown", 3000]);
   await point(blackout(other), ["pointercancel", 3001]);
   await hold(engine, true, 0);
   await rig.frame(0);
-  await accepted(engine, { SetBlackoutLatch: { on: false } });
+  await latch(engine, false);
   await hold(engine, false, 0);
   await expect(blackout(other)).toHaveAccessibleName("Blackout");
   await rig.frame(200);
@@ -239,9 +267,7 @@ test("one Enter press or a held Enter toggles focused Blackout exactly once", { 
     await enter(page, repeat);
     await hold(engine, !repeat, 0);
     await rig.frame(repeat ? 200 : 0);
-    expect(commands.slice(start)).toEqual([
-      { Blackout: { on: true } }, { SetBlackoutLatch: { on: !repeat } }, { Blackout: { on: false } },
-    ]);
+    expect(commands.slice(start)).toEqual([down("Hybrid"), up("Hybrid")]);
   }
 });
 
@@ -264,7 +290,7 @@ for (const loss of ["blur", "hidden"] as const) {
     const commands = sentCommands(engine, page);
     await openDesk(engine, page);
     for (const [source, latched] of [["Space", false], ["pointer", false], ["both", false], ["both", true]] as const) {
-      await accepted(engine, { SetBlackoutLatch: { on: latched } });
+      await latch(engine, latched);
       await expect(blackout(page)).toHaveAccessibleName(latched ? "Blackout on" : "Blackout");
       const start = commands.length;
       if (source !== "pointer") await page.keyboard.down("Space");
@@ -277,13 +303,15 @@ for (const loss of ["blur", "hidden"] as const) {
       await page.keyboard.up("Space");
       await point(blackout(page), ["pointerup", 1001], ["pointerup", 1002], ["lostpointercapture", 1003]);
       await rig.frame(latched ? 0 : 200);
-      expect(commands.slice(start), source).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
+      // The window tells of each press. A loss of the window is no tap, so the hold of the button ends as lost.
+      const presses = source === "both" ? (["Flash", "Hybrid"] as const) : ([source === "Space" ? "Flash" : "Hybrid"] as const);
+      expect(commands.slice(start), source).toEqual([...presses.map(down), ...presses.map((press) => (press === "Flash" ? up(press) : LOST))]);
     }
   });
 }
 
-test("Space, the pointer and another desk each keep Blackout dark until their own release", { tag: "@f-panic" }, async ({ page, context, engine, rig }) => {
-  const reconnect = await interruptible(engine, page);
+test("Space, the pointer and another desk each keep Blackout dark until their own release", { tag: "@f-panic" }, async ({ page, context, engine, rig, clock }) => {
+  const reconnect = await interruptible(engine, page, { clock });
   await openDesk(engine, page);
   const button = blackout(page);
   await button.focus();
@@ -291,7 +319,7 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   for (const first of ["pointer", "Space"]) {
     await page.keyboard.down("Space");
     await point(button, ["pointerdown", 1000]);
-    if (first === "pointer") await point(button, ["pointerup", 1350]);
+    if (first === "pointer") await point(button, ["pointercancel", 1350]);
     else await page.keyboard.up("Space");
     await hold(engine, false, 1);
     await rig.frame(0);
@@ -300,6 +328,18 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
     await hold(engine, false, 0);
     await rig.frame(200);
   }
+
+  // The system takes a press on the button while Space is down. The next press on the button is a long one, and Space still holds after it.
+  await page.keyboard.down("Space");
+  await point(button, ["pointerdown", 1400], ["pointercancel", 1401], ["pointerdown", 1402]);
+  await hold(engine, false, 1);
+  await clock.advance(LONG_PRESS_MS);
+  await point(button, ["pointerup", 1800]);
+  await hold(engine, false, 1);
+  await rig.frame(0);
+  await page.keyboard.up("Space");
+  await hold(engine, false, 0);
+  await rig.frame(200);
 
   const other = await context.newPage();
   const otherCommands = sentCommands(engine, other);
@@ -314,7 +354,7 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
     await afterPicture(engine, ({ state }) => ({
       hold: state.blackout_hold, newCommands, otherCommands,
     }), { message }).toEqual({
-      hold: { latched: false, holders: 1 }, newCommands: [], otherCommands: [{ Blackout: { on: true } }],
+      hold: { latched: false, holders: 1 }, newCommands: [], otherCommands: [down("Hybrid")],
     });
   };
   await otherStillHolds("reconnecting drops only this desk's hold");
@@ -381,7 +421,7 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
 
   // The connection breaks while the reply of a press is in transit. The new connection shows the cue stack that runs and sends no command again.
   const delay = { armed: false };
-  const reconnect = await interruptible(engine, page, delay);
+  const reconnect = await interruptible(engine, page, { delay });
   await page.reload();
   await expect(stack(page)).toBeEnabled();
   delay.armed = true;
@@ -395,7 +435,7 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
   await page.keyboard.up("Space");
   await hold(engine, false, 0);
   await rig.frame(200, 255);
-  expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
+  expect(newCommands).toEqual([down("Flash"), up("Flash")]);
 });
 
 test("a refused press is shown without moving the button, and a push of the engine cannot take the reply of the next command", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {

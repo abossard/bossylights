@@ -6,8 +6,8 @@
   "close": "f0002029020d0e00f7",
   "press": "Hybrid",
   "blackout_on": "Beat",
-  "pad_led": { "message": "f0002029020d0303", "dim": 32, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
-  "key_led": { "message": "f0002029020d0303", "dim": 32, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
+  "pad_led": { "kind": "Rgb", "message": "f0002029020d0303", "dim": 32, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
+  "key_led": { "kind": "Rgb", "message": "f0002029020d0303", "dim": 32, "states": { "ready": "Dim", "waiting": "Beat", "running": "Bright" } },
   "controls": [
     { "name": "Pad 1, 1", "kind": "Pad", "place": [1, 1], "address": { "Note": 81 } },
     { "name": "Pad 2, 1", "kind": "Pad", "place": [2, 1], "address": { "Note": 82 } },

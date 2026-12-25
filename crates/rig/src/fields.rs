@@ -102,6 +102,17 @@ impl LightFields {
             .and_then(|(_, feed)| feed.property())
     }
 
+    /// The channel of the Mixer that has `property`: the coarse one of its first field, or the
+    /// place of the intensity of a light that no dimmer carries.
+    pub(crate) fn channel_of(&self, property: Property) -> Option<u32> {
+        let intensity = self.intensity().filter(|_| property == Property::Intensity);
+        let field = || (self.feeds.iter()).find(|(_, feed)| feed.property() == Some(property));
+        match intensity.map(Field::Word).or_else(|| Some(field()?.0))? {
+            Field::Byte(at) => Some(at),
+            Field::Word(pair) => Some(pair.coarse),
+        }
+    }
+
     /// Whether it shows `property`: on a field, or as the intensity of a light that no dimmer
     /// carries.
     pub(crate) fn shows(&self, property: Property) -> bool {
@@ -148,6 +159,11 @@ impl LightFields {
     pub(crate) fn mixes_colour(&self) -> bool {
         let has = |of: Part| self.takes().any(|(_, take)| take.of == of);
         has(Part::Red) && has(Part::Green) && has(Part::Blue)
+    }
+
+    /// Whether a channel takes a part of a colour: not a colour wheel, and not amber or UV.
+    pub(crate) fn takes_colour(&self) -> bool {
+        (self.takes()).any(|(_, take)| take.of.property() == Property::Colour)
     }
 
     /// Whether it has a white of its own for the part that red, green and blue have together.

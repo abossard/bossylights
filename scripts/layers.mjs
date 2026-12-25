@@ -58,7 +58,7 @@ export const UI_FILES = {
   "song-time.ts": "calc", // the rules of the time of a song: its beat grid, and how the desk writes a time
   "press-time.ts": "engine", // the time of the press that a command comes from
   "engine.ts": "engine", // the only module that talks to the engine
-  "port.ts": "data", // the engine port: wire requests in, wire replies out (docs/design/port.md)
+  "port.ts": "data", // the engine port: wire requests in, wire replies out
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
@@ -77,6 +77,7 @@ export const UI_FILES = {
   "OpenSong.tsx": "view",
   "Phases.tsx": "view",
   "Sound.tsx": "view",
+  "refusals.ts": "view", // the words for each refusal of the engine
   "transport.ts": "view", // Play and Pause of this page, and whether it has the sound
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "Patch.tsx": "view",

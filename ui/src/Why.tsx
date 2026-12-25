@@ -1,10 +1,10 @@
 import { Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { ChannelNumbers, Patched, Reply } from "./engine-api";
+import type { ChannelNumbers, Reply } from "./engine-api";
 import { createLiveReply } from "./fixture-controls";
 import { LEVEL_TEXT } from "./Phases";
 import { Facts, Note, View } from "./kit/index";
-import type { Picture } from "./picture";
+import { fixtureAt, flat, type Picture } from "./picture";
 
 type Answer = Extract<Reply, { Why: unknown }>["Why"];
 
@@ -13,17 +13,13 @@ type Line = { label: string; value: string };
 
 const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one.universe === other.universe && one.address === other.address;
 
-/** The fixture that uses `channel`. A free channel has none. */
-const fixtureOn = (patch: Patched[], { universe, address }: ChannelNumbers): Patched | undefined =>
-  patch.find((fixture) => fixture.universe === universe && address >= fixture.address && address < fixture.address + fixture.channels);
-
 /**
  * The lines of the Why view: the channel, its fixture, the playback that plays, and the cue stack, the cue and the palette that give the channel its value (A 29).
  * When the cue of the playback refers to another cue stack, that cue stack gives the value (A 60).
  * A value of the show of a song has a level and no playback (SONG-SHOW).
  */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
-  const fixture = fixtureOn(picture.patch, channel);
+  const fixture = fixtureAt(picture.patch, flat(channel));
   const lines: Line[] = [{ label: "Channel", value: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", value: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
   const { stack: shown, cue, palette } = "Song" in origin ? origin.Song : origin.CueStack;

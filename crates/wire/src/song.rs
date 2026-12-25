@@ -83,6 +83,8 @@ pub struct LeftOutCorrections {
 pub struct Phase {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub label: PhaseLabel,
+    /// Its place among the phases of its list with this label, counted from 1.
+    pub number: u16,
     /// The first bar, counted from 0.
     pub start_bar: u32,
     /// The first bar after the phase.

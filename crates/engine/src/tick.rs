@@ -13,8 +13,8 @@ use engine_core::record::{
 };
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow, FxPlaces,
-    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MODIFIERS, Offers, Play,
-    Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay, Text,
+    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
+    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay, Text,
     TimeUnit,
 };
 use looks::{CueMove, LeafFx, Pressed, Sounding};
@@ -60,6 +60,8 @@ struct Sounded {
     fx: [Option<(FxRun, Duration)>; Cue::FX],
     /// The play that each channel has while the programmer does not hold it.
     plays: Box<[SourceTag; CHANNELS]>,
+    /// The same for the intensity of each light that no dimmer carries, by the index of the light.
+    intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
     /// Each cue stack that the take of the open song has on, and each part of the values that it holds
     /// in the programmer. It never grows past [`SOUNDS`].
     take: Vec<Held>,
@@ -73,6 +75,7 @@ impl Sounded {
             playhead: None,
             fx: [None; Cue::FX],
             plays: Box::new([SourceTag::REST; CHANNELS]),
+            intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
             take: Vec::with_capacity(SOUNDS),
         }
     }
@@ -157,6 +160,17 @@ impl Moment {
             }),
         })
     }
+
+    /// `sounding`, which the plan of `play` gives at this moment, as it sounds in the play: its FX
+    /// count on in the Fade out of the play, and it fades out and starts at once with the play.
+    fn sounding<'a>(&self, play: &Play, sounding: Sounding<'a>) -> Sounding<'a> {
+        Sounding {
+            moving: (sounding.part).map_or(self.moving, |_| sounding.moving),
+            fade_out: self.fade_out.or(sounding.fade_out),
+            at_once: play.at_once || sounding.at_once,
+            ..sounding
+        }
+    }
 }
 
 /// The level, the cues and the last press on Go or Back of what sounds: of the play, or of the part
@@ -184,33 +198,30 @@ fn fx_entry(slot: usize, sounding: &Sounding<'_>) -> usize {
     sounding.fx_of.map_or(slot, SongPart::entry)
 }
 
-/// What the FX of `sounding`, which a play shows at `moment`, count from, and the frame `desk` with
-/// the beat for their scripts.
-fn counted(desk: FxFrame, moment: &Moment, sounding: &Sounding<'_>) -> (Since, FxFrame) {
-    let moving = (sounding.part).map_or(moment.moving, |_| sounding.moving);
+/// The frame `desk` with the beat for the scripts of `sounding`.
+fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
     let beat = sounding.beat.unwrap_or(desk.beat);
-    (moving, FxFrame { beat, ..desk })
+    FxFrame { beat, ..desk }
 }
 
-/// Runs each FX of `sounding`, what `play` shows at `moment` with its `own` level and cues, one
+/// Runs each FX of `sounding`, what the play with the entry `slot` shows with its `own` level and cues, one
 /// frame in `places`, and gives it to the next one of `running`. A script asks its thread for the
 /// frame `desk`, and adds its picture to `offers` at once, because a play above fades from the value
 /// with the picture.
 fn run_fx<'a>(
     offers: &mut Offers<'_>,
     (targets, desk): (Targets<'_>, FxFrame),
-    (play, moment, sounding, own): (&Play, &Moment, &Sounding<'a>, &Own<'a>),
+    (slot, sounding, own): (usize, &Sounding<'a>, &Own<'a>),
     (places, lanes): (&mut FxPlaces, &mut FxLanes),
     running: &mut IterMut<'_, Option<Running<'a>>>,
 ) {
-    let entry = (sounding.part).map_or(play.play.slot(), SongPart::entry);
-    let (moving, frame) = counted(desk, moment, sounding);
-    let fade_out = moment.fade_out.or(sounding.fade_out);
-    let stays = 1.0 - fade_out.map_or(0.0, Progress::part);
-    let places_of = fx_entry(play.play.slot(), sounding);
+    let entry = (sounding.part).map_or(slot, SongPart::entry);
+    let frame = frame_of(desk, sounding);
+    let stays = 1.0 - sounding.fade_out.map_or(0.0, Progress::part);
+    let places_of = fx_entry(slot, sounding);
     sounding.plan.run_fx(
         (places, places_of),
-        (sounding.since, moving, play.at_once || sounding.at_once),
+        (sounding.since, sounding.moving, sounding.at_once),
         (&own.steps, own.pressed),
         |fx, now| {
             let shown = Running {
@@ -330,7 +341,6 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Rules { .. }
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
-        | EngineCommand::ReleaseTempo
         | EngineCommand::Feed { .. }
         | EngineCommand::Select { .. }
         | EngineCommand::Offset { .. }
@@ -1103,6 +1113,7 @@ impl Ticker {
                     ref revision,
                     ref channels,
                     ref plans,
+                    ref sounded,
                     ..
                 } = *self;
                 // The rows of Go and Back of each play, each with the cue that Go starts next in
@@ -1124,6 +1135,8 @@ impl Ticker {
                         holds,
                         frame: channels.values(),
                         sources: channels.sources(),
+                        plays: &sounded.plays,
+                        intensities: &sounded.intensities,
                         output_health: health.as_ref(),
                         latency: *latency,
                         playhead: *playhead,
@@ -1292,16 +1305,12 @@ impl Ticker {
     /// The play of `version` goes on where it is after the change `moved` of the cues of its plan,
     /// or after a new Speed, which `version` brings ([`Plan::steps_after`]). A cue that starts now,
     /// and the cue of a chase in its Fade in, go on from the output of the last frame, as after a
-    /// Go (A 55). Whether the play takes the plan: in its Fade out it keeps its plan, so its light
-    /// goes out as it was.
-    fn move_cue(&mut self, version: &Version, moved: CueMove) -> bool {
+    /// Go (A 55).
+    fn move_cue(&mut self, version: &Version, moved: CueMove) {
         let slot = version.play.slot();
         let (Some(play), Some(Some(old))) = (self.state.play_at(slot), self.plans.get(slot)) else {
-            return true;
+            return;
         };
-        if !play.state.runs() {
-            return false;
-        }
         let moment = play.state.plays().then(|| {
             let now = self.state.sample_since(&play);
             let ago = self.state.since(self.framed);
@@ -1313,7 +1322,6 @@ impl Ticker {
             self.places.press(slot);
         }
         self.state = self.state.with_steps(version.play, steps);
-        true
     }
 
     /// Freeze the sample of `play` at the event, even when a higher priority level covers it. Whether
@@ -1386,9 +1394,10 @@ impl Ticker {
         let device = match brings {
             Brings::Plan(version, moved) => {
                 let slot = version.play.slot();
-                if self.state.takes_plan(version.play)
-                    && moved.is_none_or(|moved| self.move_cue(&version, moved))
-                {
+                if self.state.takes_plan(version.play) {
+                    if let Some(moved) = moved {
+                        self.move_cue(&version, moved);
+                    }
                     if let Some(Some(old)) = self.plans.get(slot) {
                         let to = |item| old.plan.fx_after(item, moved, &version.plan);
                         self.places.moved(slot, to);
@@ -1979,10 +1988,14 @@ impl Ticker {
                                 sounded.cue_stack(entry, sounding.plan.look());
                                 sounded.part(&sounding);
                             }
+                            let sounding = moment.sounding(&play, sounding);
                             let own = Own::of(&play, pressed, &sounding);
-                            let since = sounding.since;
-                            let at_once = play.at_once || sounding.at_once;
-                            let fade_out = moment.fade_out.or(sounding.fade_out);
+                            let Sounding {
+                                since,
+                                at_once,
+                                fade_out,
+                                ..
+                            } = sounding;
                             sounding.plan.offer(
                                 (moment.at, version.usage),
                                 (since, at_once),
@@ -2007,7 +2020,7 @@ impl Ticker {
                                 run_fx(
                                     offers,
                                     (targets, desk),
-                                    (&play, &moment, &sounding, &own),
+                                    (slot, &sounding, &own),
                                     (&mut *places, &mut *lanes),
                                     &mut free,
                                 );
@@ -2053,6 +2066,11 @@ impl Ticker {
             for (play, source) in plays.take(count * ADDRESSES) {
                 *play = *source;
             }
+            for light in targets.dimmed().iter().map(|dimmed| dimmed.light) {
+                if let Some(play) = sounded.intensities.get_mut(usize::from(light)) {
+                    *play = offers.intensity_source(light);
+                }
+            }
             offers.dim(targets.dimmed());
             grab_words(offers, false);
             // the fields that the programmer let go of fade out to the value below (A 65)
@@ -2071,8 +2089,8 @@ impl Ticker {
             let version = plans.get(slot)?.as_ref()?;
             let next = (version.plan).fx_next(&play.steps, moment.since, state.hands());
             Some(next.map(move |(place, sounding, fx)| {
-                let (moving, frame) = counted(desk, &moment, &sounding);
-                let count = fx.count(moving);
+                let frame = frame_of(desk, &sounding);
+                let count = fx.count(moment.sounding(&play, sounding).moving);
                 let of = ScriptOf::new(fx_entry(slot, &sounding), fx.item);
                 (place, of, fx, FxFrame { count, ..frame })
             }))
