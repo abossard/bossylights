@@ -1,19 +1,14 @@
-import { expect, test } from "../engine";
+import { expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { litOf, type Lit } from "../delta";
 import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, showMasters, useLayout } from "../layout";
+import { test, type Level, type Rig } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
 
 const OUTPUT = 12;
-/** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
-const SPOT = 6;
-const WASH = 14;
-/** The UV wash at 1/27 to 1/30: its dimmer is at 1/27. */
-const UV = 27;
-/** The Ball at 1/31 to 1/79: its master dimmer is at 1/36. */
-const BALL = 36;
 /** Stage holds the Mover and the UV wash. Front holds the UV wash and the Ball. The UV wash is in the two groups. */
 const STAGE = "Stage";
 const FRONT = "Front";
@@ -22,26 +17,32 @@ const TRUSS = "Truss";
 /** A name that a group has for some presses. */
 const FLOOR = "Floor";
 
-/** The output with the Mover, the UV wash and the Ball at full intensity, after the masters: Mover on 1/6 and 1/14, UV wash on 1/27, Ball on 1/36. */
-type Output = { mover: number; uv: number; ball: number };
+// The comments name the fixtures and the channels of the garage rig. On the theatre rig the Mover is the head of the rig, the UV wash its dimmer, and the Ball its light that mixes a colour.
 
-/** The debug mode of the output (Q50): the dimmer channels of the Mover, the UV wash and the Ball, 1/21, and the number of channels of universe 1 that are not 0. */
-async function levels(engine: string) {
+/** The output with the Mover, the UV wash and the Ball at full intensity, after the masters: Mover on 1/6 and 1/14, UV wash on 1/27, Ball on 1/36. */
+type Output = { mover: Level; uv: Level; ball: Level };
+
+/** The dimmer channels of the Mover, the UV wash and the Ball for `output`. */
+const dimmersOf = ({ head, dimmer, colour }: Rig, { mover, uv, ball }: Output): Lit => ({ ...head.under(mover), ...dimmer.under(uv), ...colour.under(ball) });
+
+/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
+async function levels(engine: string, { universes }: Rig) {
   const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, spot: bytes[SPOT - 1], wash: bytes[WASH - 1], uv: bytes[UV - 1], ball: bytes[BALL - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
 }
 
-/** What `levels` gives for `output`: the colour macro of the Mover stays at 5, and each channel that is not 0 adds to `lit`. */
-const levelsOf = ({ mover, uv, ball }: Output) => ({ first: 1, full: true, spot: mover, wash: mover, uv, ball, at21: 5, lit: 1 + [mover, mover, uv, ball].filter((value) => value !== 0).length });
+/** What `levels` gives for `output`: the rest values of the rig stay, for example the colour macro of the Mover at 5. */
+const levelsOf = (rig: Rig, output: Output) => ({ first: rig.universes.first, full: true, lit: { ...rig.rest, ...dimmersOf(rig, output) } });
 
 /** Checks `output` at the DMX output and in the debug mode. The debug mode shows each channel that is not 0, with its value. `why` names the step in a failure. */
-async function expectOutput(engine: string, debug: Locator, output: Output, why?: string) {
+async function expectOutput(engine: string, debug: Locator, rig: Rig, output: Output, why?: string) {
   await useLayout(debug.page(), "Outputs");
-  await afterEngine(() => levels(engine), { message: why }).toEqual(levelsOf(output));
-  for (const [address, value] of [[SPOT, output.mover], [WASH, output.mover], [UV, output.uv], [BALL, output.ball]]) {
-    const cell = debug.locator(`[data-channel="1/${address}"]`);
-    if (value === 0) await expect(cell).toHaveCount(0);
-    else await expect(cell).toHaveAttribute("data-value", String(value));
+  await afterEngine(() => levels(engine, rig), { message: why }).toEqual(levelsOf(rig, output));
+  const lit = dimmersOf(rig, output);
+  for (const channel of Object.keys(dimmersOf(rig, { mover: 255, uv: 255, ball: 255 }))) {
+    const cell = debug.locator(`[data-channel="${channel}"]`);
+    if (lit[channel] === undefined) await expect(cell).toHaveCount(0);
+    else await expect(cell).toHaveAttribute("data-value", String(lit[channel]));
   }
 }
 
@@ -160,10 +161,10 @@ async function putGroupMaster(page: Page, group: string, column: number, row: nu
 const otherOf = (view: View): View => (view === "Masters" ? "Execute" : "Masters");
 
 /** Sets the fader of the group master of `group` in `view` to `percent`. The fader in the other view shows the same percent (A 138). Then checks `output` and the buttons in the bar. */
-async function masterTo(page: Page, engine: string, debug: Locator, group: string, { view, percent, output, low, why }: { view: View; percent: number; output: Output; low: string[]; why: string }) {
+async function masterTo(page: Page, engine: string, debug: Locator, rig: Rig, group: string, { view, percent, output, low, why }: { view: View; percent: number; output: Output; low: string[]; why: string }) {
   await faderTo(page, masterOf(group), percent, view);
   await expect(await faderOf(page, masterOf(group), otherOf(view)), why).toHaveAttribute("aria-valuenow", String(percent));
-  await expectOutput(engine, debug, output, why);
+  await expectOutput(engine, debug, rig, output, why);
   await expectLow(page, low, why);
 }
 
@@ -226,7 +227,8 @@ const CELL_GROUP_MASTER_AGAIN: Array<{ view: View; percent: number; output: Outp
 // because the group master fills column 1, row 1. The show file that holds Cue stack 1 holds each change before it. A new engine opens a copy of that show file:
 // Masters shows the two group masters at 50%, column 1, row 1 of Execute holds the fader of Stage at 50%, and the button of Cue stack 1 gives the scaled output
 // with no move of a group master. Then the fader of Stage in Execute sets the intensity of Stage at the output again.
-test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN", "@UNDO"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN", "@UNDO", "@THEATRE-RIG", "@BOTH-RIGS"] }, async ({ page, engine: ENGINE, rig, show, openShow }, testInfo) => {
+  const { head, dimmer, colour } = rig;
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -235,24 +237,24 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: rig.universes, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
-    await expectOutput(ENGINE, debug, { mover: 0, uv: 0, ball: 0 });
+    await expectOutput(ENGINE, debug, rig, { mover: 0, uv: 0, ball: 0 });
 
     // GROUP-MAKE: store the groups Stage and Front in the programmer.
-    await storeGroup(page, STAGE, ["Mover", "UV wash"]);
-    await storeGroup(page, FRONT, ["UV wash", "Ball"]);
+    await storeGroup(page, STAGE, [head.name, dimmer.name]);
+    await storeGroup(page, FRONT, [dimmer.name, colour.name]);
 
     // The programmer sets the Mover, the UV wash and the Ball to full. The Grand Master is at 100%: 255 on each dimmer channel.
-    await intensityTo(page, "Mover", 100);
-    await intensityTo(page, "UV wash", 100);
-    await intensityTo(page, "Ball", 100);
-    await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
+    await intensityTo(page, head.name, 100);
+    await intensityTo(page, dimmer.name, 100);
+    await intensityTo(page, colour.name, 100);
+    await expectOutput(ENGINE, debug, rig, { mover: 255, uv: 255, ball: 255 });
 
     // Add the group master of Stage in Masters. At 100% it does not change the output.
     await addGroupMaster(page, STAGE);
     await expect(await faderOf(page, "Grand Master")).toHaveAttribute("aria-valuenow", "100");
-    await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
+    await expectOutput(ENGINE, debug, rig, { mover: 255, uv: 255, ball: 255 });
 
     // UI-BASE: the box of the value of a fader has one width, for "100" and for "0".
     await showMasters(page);
@@ -260,7 +262,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     const value = master.locator("..").locator(".k-fader-value");
     const at100 = (await boxOf(value)).width;
     await faderTo(page, masterOf(STAGE), 0);
-    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf({ mover: 0, uv: 0, ball: 255 }));
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, { mover: 0, uv: 0, ball: 255 }));
     expect((await boxOf(value)).width, "the box of the value at 0% is as wide as at 100%").toBe(at100);
     await faderTo(page, masterOf(STAGE), 100);
 
@@ -272,7 +274,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     });
     await checkLayout(page, "Masters with 2 rows");
     expect((await boxOf(master)).height, "the track of the fader is shorter with 2 rows").toBeLessThan(track);
-    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf({ mover: 255, uv: 255, ball: 255 }));
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, { mover: 255, uv: 255, ball: 255 }));
     await arranging(page, () => page.getByRole("button", { name: "Reset layout", exact: true }).click());
 
     // MASTERS-SEEN: the bar has no button for a group master at 100%.
@@ -281,13 +283,13 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     for (const { fader, percent, output, low, why } of ONE_GROUP_MASTER) {
       await faderTo(page, fader, percent);
-      await expectOutput(ENGINE, debug, output, why);
+      await expectOutput(ENGINE, debug, rig, output, why);
       await expectLow(page, low, why);
     }
 
     // Stage at 0%: each layout has the button "Stage 0%", and no other control of the bar moved. A press on it in Programmer sets Stage to 100%. A second press at the same place changes nothing.
     await faderTo(page, masterOf(STAGE), 0);
-    await expectOutput(ENGINE, debug, { mover: 0, uv: 0, ball: 255 });
+    await expectOutput(ENGINE, debug, rig, { mover: 0, uv: 0, ball: 255 });
     for (const layout of LAYOUTS) {
       await showLayout(page, layout);
       await expectLow(page, ["Stage 0%"], layout);
@@ -304,7 +306,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await settled(page);
     await expectLow(page, []);
     expect(await barPlaces(page), "no control moves after the press").toEqual(places);
-    await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
+    await expectOutput(ENGINE, debug, rig, { mover: 255, uv: 255, ball: 255 });
     await showMasters(page);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "100");
     await faderTo(page, masterOf(STAGE), 50);
@@ -312,14 +314,14 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     // Add the group master of Front. At 100% it does not change the output. Stage stays at 50%.
     await addGroupMaster(page, FRONT);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
-    await expectOutput(ENGINE, debug, { mover: 128, uv: 128, ball: 255 });
+    await expectOutput(ENGINE, debug, rig, { mover: 128, uv: 128, ball: 255 });
 
     // MASTERS-SEEN: the button of a group master stays at its place when the button of the other one comes or goes.
     const stagePlace = await boxOf(lowOf(page, "Stage 50%"));
     let frontPlace: Awaited<ReturnType<typeof boxOf>> | undefined;
     for (const { fader, percent, output, low, why } of TWO_GROUP_MASTERS) {
       await faderTo(page, fader, percent);
-      await expectOutput(ENGINE, debug, output, why);
+      await expectOutput(ENGINE, debug, rig, output, why);
       await expectLow(page, low, why);
       if (low.includes("Stage 50%")) expect(await boxOf(lowOf(page, "Stage 50%")), why).toEqual(stagePlace);
       if (low.includes("Front 50%")) expect(await boxOf(lowOf(page, "Front 50%")), why).toEqual((frontPlace ??= await boxOf(lowOf(page, "Front 50%"))));
@@ -329,9 +331,9 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await putGroupMaster(page, STAGE, 1, 1);
     await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
-    await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
+    await expectOutput(ENGINE, debug, rig, { mover: 64, uv: 32, ball: 64 });
 
-    for (const row of CELL_GROUP_MASTER) await masterTo(page, ENGINE, debug, STAGE, row);
+    for (const row of CELL_GROUP_MASTER) await masterTo(page, ENGINE, debug, rig, STAGE, row);
 
     // Record: Cue stack 1 holds the full intensities and plays them. The output does not change.
     // Its button goes on the next free cell, column 2, row 1: the group master of Stage fills column 1, row 1.
@@ -340,7 +342,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "true");
     await expect(cellOf(page, 2, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
     await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
-    await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
+    await expectOutput(ENGINE, debug, rig, { mover: 64, uv: 32, ball: 64 });
 
     // The engine saves in the background, and the show file that holds Cue stack 1 holds each change before it. The desk opens a copy of that show file in a new engine. The output is at rest.
     await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 1"')).toBe(true);
@@ -350,7 +352,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugAgain = await debugOf(page, to);
-    await expectOutput(AGAIN, debugAgain, { mover: 0, uv: 0, ball: 0 });
+    await expectOutput(AGAIN, debugAgain, rig, { mover: 0, uv: 0, ball: 0 });
     await expectLow(page, ["Stage 50%", "Front 50%"]);
 
     // The show file keeps each group master and its level: Masters shows Stage and Front at 50%. The Grand Master is at 100%.
@@ -365,13 +367,13 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     // The button of Cue stack 1 plays the full intensities. The two group masters scale them with no move: 128 for the Mover, 64 for the UV wash, 128 for the Ball.
     await playStack(page, 1, true);
-    await expectOutput(AGAIN, debugAgain, { mover: 128, uv: 64, ball: 128 });
+    await expectOutput(AGAIN, debugAgain, rig, { mover: 128, uv: 64, ball: 128 });
 
-    for (const row of CELL_GROUP_MASTER_AGAIN) await masterTo(page, AGAIN, debugAgain, STAGE, row);
+    for (const row of CELL_GROUP_MASTER_AGAIN) await masterTo(page, AGAIN, debugAgain, rig, STAGE, row);
 
     // The Grand Master at 50% multiplies with them again.
     await faderTo(page, "Grand Master", 50);
-    await expectOutput(AGAIN, debugAgain, { mover: 64, uv: 32, ball: 64 });
+    await expectOutput(AGAIN, debugAgain, rig, { mover: 64, uv: 32, ball: 64 });
 
     // MASTERS-SEEN: a show that opens with Stage at 0% shows it with no press. The Mover of Cue stack 1 stays dark. A press on "Stage 0%" gives it back.
     await faderTo(page, masterOf(STAGE), 0);
@@ -384,9 +386,9 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectLow(page, ["Stage 0%", "Front 50%"]);
     const debugDark = await debugOf(page, to);
     await playStack(page, 1, true);
-    await expectOutput(DARK, debugDark, { mover: 0, uv: 0, ball: 128 });
+    await expectOutput(DARK, debugDark, rig, { mover: 0, uv: 0, ball: 128 });
     await lowOf(page, "Stage 0%").click();
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 128 });
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 128, ball: 128 });
     await expectLow(page, ["Front 50%"]);
 
     // GROUP-REMOVE: the group master of Front, at 50%, goes on column 3, row 1 of Execute. Cue stack 2 plays the group Front at full, then Cue stack 1 and Cue stack 2 stop.
@@ -394,7 +396,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await intensityTo(page, FRONT, 100);
     await record(page);
     await playStack(page, 1, false);
-    await expectOutput(DARK, debugDark, { mover: 0, uv: 128, ball: 128 });
+    await expectOutput(DARK, debugDark, rig, { mover: 0, uv: 128, ball: 128 });
     await playStack(page, 2, false);
 
     // The programmer holds the group Front at full while the operator gives it the name Truss: the output stays, and Truss is selected and shows its grid. The desk refuses the name Stage, which another group has.
@@ -405,26 +407,26 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     const mastersOf = (group: string) => page.getByRole("slider", { name: masterOf(group), exact: true });
     // Before that, the operator types the name Floor for Front and taps Stage: Stage is selected and shows its grid, also when Front has its new name.
     await renameAndTap(programmer, "Rename group", FLOOR, buttonOf(STAGE));
-    await expect(groups).toContainText([STAGE, FLOOR]);
+    await expect(groups).toContainText([...rig.groups, STAGE, FLOOR]);
     await expect(buttonOf(STAGE)).toHaveAttribute("aria-pressed", "true");
     await expect(programmer.getByRole("grid", { name: STAGE, exact: true }), "the grid of the group that the operator tapped stays").toHaveCount(1);
     await toggle(buttonOf(FLOOR), true);
     await renameTo(programmer, "Rename group", { taken: STAGE, to: TRUSS });
-    await expect(groups).toHaveCount(2);
-    await expect(groups).toContainText([STAGE, TRUSS]);
+    await expect(groups).toHaveCount(rig.groups.length + 2);
+    await expect(groups).toContainText([...rig.groups, STAGE, TRUSS]);
     await expect(buttonOf(TRUSS)).toHaveAttribute("aria-pressed", "true");
     await expect(programmer.getByRole("grid", { name: TRUSS, exact: true })).toHaveCount(1);
-    await expectOutput(DARK, debugDark, { mover: 0, uv: 128, ball: 128 });
+    await expectOutput(DARK, debugDark, rig, { mover: 0, uv: 128, ball: 128 });
 
     // Cue stack 3 holds Truss and Stage at full, and the own value 50% of the UV wash, which is in both groups. The cue of Cue stack 2 and the value that the programmer held both have the new name.
     await intensityTo(page, STAGE, 100);
-    await intensityTo(page, "UV wash", 50);
+    await intensityTo(page, dimmer.name, 50);
     await record(page);
     const groupName = programmer.getByLabel("Group name", { exact: true });
     await groupName.fill(TRUSS);
     await expect(buttonOf(`Replace ${TRUSS}, in 2 cues`)).toHaveCount(1);
     await groupName.fill("");
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 64, ball: 128 });
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 64, ball: 128 });
 
     // The group master keeps its level and its cell, and each place shows Truss: its fader in Masters and in Execute, and the button in the bar.
     await showMasters(page);
@@ -432,10 +434,10 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(mastersOf(TRUSS)).toHaveCount(2);
     await expect(cellOf(page, 3, 1).getByRole("slider", { name: masterOf(TRUSS), exact: true })).toHaveAttribute("aria-valuenow", "50");
     await expectLow(page, ["Truss 50%"]);
-    await masterTo(page, DARK, debugDark, TRUSS, { view: "Execute", percent: 0, output: { mover: 255, uv: 0, ball: 0 }, low: ["Truss 0%"], why: "The group master of Truss scales its group." });
+    await masterTo(page, DARK, debugDark, rig, TRUSS, { view: "Execute", percent: 0, output: { mover: 255, uv: 0, ball: 0 }, low: ["Truss 0%"], why: "The group master of Truss scales its group." });
 
     // MASTER-REMOVE: remove the group master of Truss at 0%. The first press says that Truss goes back to 100%, and the output stays dark. At the second press the UV wash and the Ball get their light, and the group stays.
-    const keeps = (output: Output) => () => afterEngine(() => levels(DARK)).toEqual(levelsOf(output));
+    const keeps = (output: Output) => () => afterEngine(() => levels(DARK, rig)).toEqual(levelsOf(rig, output));
     await showMasters(page);
     const masters = page.getByRole("region", { name: "Masters", exact: true });
     const choice = masters.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: TRUSS, exact: true });
@@ -444,11 +446,11 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(mastersOf(TRUSS)).toHaveCount(0);
     await expectLow(page, []);
     await expect(masters.getByRole("button", { name: "Add group master", exact: true }), "there is room for another group master").not.toHaveAttribute("aria-disabled", "true");
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 128, ball: 255 });
 
     // GROUP-REMOVE: with the group master of Stage at 50%, the first press on Remove group also says that Stage goes back to 100%. A press on "Stage 50%" in the bar sets Stage to 100% and cancels the first press.
     await faderTo(page, masterOf(STAGE), 50);
-    await expectOutput(DARK, debugDark, { mover: 128, uv: 64, ball: 255 });
+    await expectOutput(DARK, debugDark, rig, { mover: 128, uv: 64, ball: 255 });
     await useLayout(page, "Programmer");
     await toggle(buttonOf(STAGE), true);
     await buttonOf("Remove group").click();
@@ -459,11 +461,11 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
 
     // Remove Stage. The running cue keeps the Mover at full, which it got from the group, and the own value of the UV wash. The two fixtures stay selected.
     await removeAtSecondPress(programmer, { button: "Remove group", what: STAGE, says: /1 cue uses it$/, free: groupName, expectKept: keeps({ mover: 255, uv: 128, ball: 255 }) });
-    await expect(groups).toHaveCount(1);
-    await expect(groups).toContainText([TRUSS]);
-    for (const fixture of ["Mover", "UV wash"]) await expect(buttonOf(fixture)).toHaveAttribute("aria-pressed", "true");
+    await expect(groups).toHaveCount(rig.groups.length + 1);
+    await expect(groups).toContainText([...rig.groups, TRUSS]);
+    for (const fixture of [head.name, dimmer.name]) await expect(buttonOf(fixture)).toHaveAttribute("aria-pressed", "true");
     await expectLow(page, []);
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 128, ball: 255 });
 
     // The group master of Stage and its cell went too. The cues give the same light after a new start, and in a new engine that opens the show file.
     await playStack(page, 3, false);
@@ -472,52 +474,52 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     // Undo takes back the last change of the show or of a layout: here the view Masters in Show.
     await pressUndo(page);
     await expect(masters).toBeHidden();
-    await expectOutput(DARK, debugDark, { mover: 0, uv: 0, ball: 0 });
+    await expectOutput(DARK, debugDark, rig, { mover: 0, uv: 0, ball: 0 });
     await playStack(page, 3, true);
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
-    await afterFile(dark, () => JSON.parse(readFileSync(dark, "utf8")).groups.map(({ name }: { name: string }) => name)).toEqual([TRUSS]);
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 128, ball: 255 });
+    await afterFile(dark, () => JSON.parse(readFileSync(dark, "utf8")).groups.map(({ name }: { name: string }) => name)).toEqual([...rig.groups, TRUSS]);
     const removed = testInfo.outputPath("removed.bossylights");
     copyFileSync(dark, removed);
 
     // UNDO: the group Stage comes back with its group master and its cell in Execute. The group master is at 100%, so the light stays. At 50% it scales the light of Stage again.
     await pressUndo(page);
-    await expectOutput(DARK, debugDark, { mover: 255, uv: 128, ball: 255 });
+    await expectOutput(DARK, debugDark, rig, { mover: 255, uv: 128, ball: 255 });
     await useLayout(page, "Programmer");
-    await expect(groups).toContainText([STAGE, TRUSS]);
+    await expect(groups).toContainText([...rig.groups, STAGE, TRUSS]);
     await showMasters(page);
     await expect(mastersOf(STAGE), "the fader in Masters and the fader in Execute").toHaveCount(2);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "100");
     await expectLow(page, []);
     await faderTo(page, masterOf(STAGE), 50);
-    await expectOutput(DARK, debugDark, { mover: 128, uv: 64, ball: 255 });
+    await expectOutput(DARK, debugDark, rig, { mover: 128, uv: 64, ball: 255 });
 
     const LAST = await openShow(removed);
     await page.goto(`/?engine=ws://${LAST}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugLast = await debugOf(page, to);
     await useLayout(page, "Programmer");
-    await expect(groups).toHaveCount(1);
-    await expect(groups).toContainText([TRUSS]);
+    await expect(groups).toHaveCount(rig.groups.length + 1);
+    await expect(groups).toContainText([...rig.groups, TRUSS]);
     await playStack(page, 3, true);
     await showMasters(page);
     await expect(mastersOf(STAGE)).toHaveCount(0);
-    await expectOutput(LAST, debugLast, { mover: 255, uv: 128, ball: 255 });
+    await expectOutput(LAST, debugLast, rig, { mover: 255, uv: 128, ball: 255 });
     await playStack(page, 3, false);
     await playStack(page, 2, true);
-    await expectOutput(LAST, debugLast, { mover: 0, uv: 255, ball: 255 });
+    await expectOutput(LAST, debugLast, rig, { mover: 0, uv: 255, ball: 255 });
 
     // Truss is selected here, and another window gives it the name Floor. It stays selected, and the Intensity fader and Release still go to its fixtures.
     await useLayout(page, "Programmer");
     await toggle(buttonOf(TRUSS), true);
     expect(await send(LAST, { RenameGroup: { from: TRUSS, to: FLOOR } })).toBe("Accepted");
-    await expect(groups).toContainText([FLOOR]);
+    await expect(groups).toContainText([...rig.groups, FLOOR]);
     await expect(buttonOf(FLOOR), "the group with the new name stays selected").toHaveAttribute("aria-pressed", "true");
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
     await intensity.press("Home");
-    await expectOutput(LAST, debugLast, { mover: 0, uv: 0, ball: 0 });
+    await expectOutput(LAST, debugLast, rig, { mover: 0, uv: 0, ball: 0 });
     await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-    await expectOutput(LAST, debugLast, { mover: 0, uv: 255, ball: 255 });
+    await expectOutput(LAST, debugLast, rig, { mover: 0, uv: 255, ball: 255 });
     await useLayout(page, "Programmer");
     await expect(programmer.getByRole("alert")).toHaveCount(0);
   } finally {

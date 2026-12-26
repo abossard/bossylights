@@ -139,7 +139,8 @@ export default class TestReport implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     const attached = <T>(name: string): T[] => result.attachments.filter((attachment) => attachment.name === name).map(({ body, path }) => JSON.parse(String(body ?? readFileSync(path!))));
     const [[steps], [checks], engines] = [attached<Step[]>("steps"), attached<Checked[]>("checks"), attached<unknown>("load")];
-    const name = test.titlePath().slice(2).join(" › ");
+    const [, project, ...title] = test.titlePath();
+    const name = [...title, ...(project === "theatre" ? ["on the theatre rig"] : [])].join(" › ");
     const waits = (steps ?? []).map(({ step, time, until = time, waits = {} }) => ({ test: name, step, from: time, took: until - time, waits }));
     this.waits.push(...waits);
     this.loaded.push({ test: name, status: result.status, engines, start: (steps?.[0]?.time ?? result.startTime.getTime()) - result.startTime.getTime(), longest: longest(waits, 3) });

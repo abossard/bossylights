@@ -1,0 +1,3972 @@
+{
+  "version": 1,
+  "patch": [
+    {"fixture":21,"name":"Front spot","mode":"American DJ / Focus Spot 4Z / 22 Channel","at":{"universe":2,"address":504},"first":1},
+    {"fixture":7,"name":"Stalls","mode":"Proel / Analogue Dimmer 6Ch / 6Ch Mode","at":{"universe":4,"address":100},"first":2},
+    {"fixture":34,"name":"Profile","mode":"Ayrton / Rivale Profile / Standard","at":{"universe":3,"address":300},"first":8},
+    {"fixture":12,"name":"Cyc","mode":"Generic / RGB strip / 30 pixels","at":{"universe":3,"address":470},"first":9},
+    {"fixture":45,"name":"Border","mode":"Generic / RGB strip / 30 pixels","at":{"universe":5,"address":1},"first":39}
+  ],
+  "groups": [
+    {"name":"House","members":[{"Fixture":{"fixture":7}}]}
+  ],
+  "looks": [],
+  "rules": {"other_end":"Reveal"},
+  "modes": {
+    "American DJ / Focus Spot 4Z / 22 Channel": {
+      "maker": "American DJ",
+      "model": "Focus Spot 4Z",
+      "mode": {
+        "name": "22 Channel",
+        "channels": [
+          {
+            "name": "Pan Movement",
+            "declared": {
+              "preset": "PositionPan"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Pan Fine 16-bit",
+            "declared": {
+              "preset": "PositionPanFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Tilt Movement",
+            "declared": {
+              "preset": "PositionTilt"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Tilt Fine 16-bit",
+            "declared": {
+              "preset": "PositionTiltFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Color Wheel",
+            "declared": {
+              "group": "Colour"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 7,
+                "label": "White",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 255,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 8,
+                "max": 14,
+                "label": "Red",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 0,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 15,
+                "max": 21,
+                "label": "Orange",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 170,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 22,
+                "max": 28,
+                "label": "Yellow",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 255,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 29,
+                "max": 35,
+                "label": "Green",
+                "does": {
+                  "Color": {
+                    "red": 0,
+                    "green": 170,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 36,
+                "max": 42,
+                "label": "Blue",
+                "does": {
+                  "Color": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 43,
+                "max": 49,
+                "label": "Pink",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 85,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 50,
+                "max": 56,
+                "label": "Cyan",
+                "does": {
+                  "Color": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 57,
+                "max": 63,
+                "label": "Magenta",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 170,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 64,
+                "max": 127,
+                "label": "Color Mixing",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "Color Wheel Clockwise Rotation Fast-Slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "Nothing",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Color Wheel Counter Clockwise Rotation Slow-Fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Gobo Wheel",
+            "declared": {
+              "group": "Gobo"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 4,
+                "label": "Open",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/open.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 5,
+                "max": 19,
+                "label": "Gobo 1",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00013.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 20,
+                "max": 34,
+                "label": "Gobo 2",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00115.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 35,
+                "max": 49,
+                "label": "Gobo 3",
+                "does": {
+                  "Gobo": {
+                    "picture": "SGM/gobo00027.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 50,
+                "max": 64,
+                "label": "Gobo 4",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00023.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 65,
+                "max": 79,
+                "label": "Gobo 5",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00086.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 80,
+                "max": 94,
+                "label": "Gobo 6",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00008.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 95,
+                "max": 109,
+                "label": "Gobo 1 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00013.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 110,
+                "max": 124,
+                "label": "Gobo 2 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00115.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 125,
+                "max": 139,
+                "label": "Gobo 3 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "SGM/gobo00027.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 140,
+                "max": 154,
+                "label": "Gobo 4 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00023.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 155,
+                "max": 169,
+                "label": "Gobo 5 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00086.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 170,
+                "max": 189,
+                "label": "Gobo 6 Shake Slow-Fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00008.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 221,
+                "label": "Gobo Wheel Clockwise Rotation Fast-Slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 222,
+                "max": 223,
+                "label": "Nothing",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 224,
+                "max": 255,
+                "label": "Gobo Wheel Counter-Clockwise Rotation Slow-Fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Gobo Rotation",
+            "declared": {
+              "group": "Gobo",
+              "acts_on": 5
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Gobo Rotation Indexing",
+                "does": {
+                  "Rotation": "Indexed"
+                }
+              },
+              {
+                "min": 128,
+                "max": 191,
+                "label": "Gobo Rotation Clockwise Fast-Slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 192,
+                "max": 255,
+                "label": "Gobo Rotation Counter-Clockwise Slow-Fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Shutter & Strobing",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 31,
+                "label": "Shutter Closed (Not Function)",
+                "does": "Closed"
+              },
+              {
+                "min": 32,
+                "max": 63,
+                "label": "Shutter Open",
+                "does": "Open"
+              },
+              {
+                "min": 64,
+                "max": 95,
+                "label": "Strobing Fast-Slow",
+                "does": {
+                  "Strobe": {
+                    "Goes": "Down"
+                  }
+                }
+              },
+              {
+                "min": 96,
+                "max": 127,
+                "label": "Shutter Open",
+                "does": "Open"
+              },
+              {
+                "min": 128,
+                "max": 159,
+                "label": "Pulse Strobing Slow-Fast",
+                "does": {
+                  "Strobe": {
+                    "Goes": "Up"
+                  }
+                }
+              },
+              {
+                "min": 160,
+                "max": 191,
+                "label": "Shutter Open",
+                "does": "Open"
+              },
+              {
+                "min": 192,
+                "max": 223,
+                "label": "Random Strobing Slow-Fast",
+                "does": {
+                  "Strobe": {
+                    "RandomGoes": "Up"
+                  }
+                }
+              },
+              {
+                "min": 224,
+                "max": 255,
+                "label": "Shutter Open",
+                "does": "Open"
+              }
+            ]
+          },
+          {
+            "name": "Master Dimmer",
+            "declared": {
+              "preset": "IntensityMasterDimmer"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Dimmer Fine 16-bit",
+            "declared": {
+              "preset": "IntensityMasterDimmerFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Prism 1",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 31,
+                "label": "Open",
+                "does": "PrismOff"
+              },
+              {
+                "min": 32,
+                "max": 255,
+                "label": "6 Facet Circular Prism",
+                "does": {
+                  "Prism": {
+                    "faces": 6
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism 1 Indexing & Rotation",
+            "declared": {
+              "group": "Prism",
+              "acts_on": 10
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Prism 1 Indexing",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "Clockwise Rotation Fast-Slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "No Rotation",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Counter-Clockwise Rotation Slow-Fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism 1 Indexing Fine 16-bit",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Prism 1 Indexing Fine 16-bit",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Prism 2",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 31,
+                "label": "Open",
+                "does": "PrismOff"
+              },
+              {
+                "min": 32,
+                "max": 255,
+                "label": "5 Facet Linear Prism",
+                "does": {
+                  "Prism": {
+                    "faces": 5
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism 2 Indexing & Rotation",
+            "declared": {
+              "group": "Prism",
+              "acts_on": 13
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Prism 2 Indexing",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "Clockwise Rotation Fast-Slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "No Rotation",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Counter-Clockwise Rotation Slow-Fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism 2 Indexing Fine 16-bit",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Prism 2 Indexing Fine 16-bit",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Focus",
+            "declared": {
+              "preset": "BeamFocusFarNear"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": "Down",
+            "ranges": []
+          },
+          {
+            "name": "Zoom",
+            "declared": {
+              "preset": "BeamZoomSmallBig"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": "Up",
+            "ranges": []
+          },
+          {
+            "name": "Zoom Fine 16-bit",
+            "declared": {
+              "preset": "BeamZoomFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Dim curves",
+            "declared": {
+              "group": "Effect"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 20,
+                "label": "Standard",
+                "does": null
+              },
+              {
+                "min": 21,
+                "max": 40,
+                "label": "Stage",
+                "does": null
+              },
+              {
+                "min": 41,
+                "max": 60,
+                "label": "TV",
+                "does": null
+              },
+              {
+                "min": 61,
+                "max": 80,
+                "label": "Achitectural",
+                "does": null
+              },
+              {
+                "min": 81,
+                "max": 100,
+                "label": "Theatre",
+                "does": null
+              },
+              {
+                "min": 101,
+                "max": 120,
+                "label": "Stage 2",
+                "does": null
+              },
+              {
+                "min": 121,
+                "max": 255,
+                "label": "Default tu Unit Setting",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Pan/Tilt Speed",
+            "declared": {
+              "preset": "SpeedPanTiltFastSlow"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": "Down",
+            "ranges": []
+          },
+          {
+            "name": "Function, reset, internal programs",
+            "declared": {
+              "group": "Maintenance"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 9,
+                "label": "No function",
+                "does": null
+              },
+              {
+                "min": 10,
+                "max": 19,
+                "label": "Blackout with Pan/Tilt Movement",
+                "does": null
+              },
+              {
+                "min": 20,
+                "max": 29,
+                "label": "Blackout with Color Wheel Movement",
+                "does": null
+              },
+              {
+                "min": 30,
+                "max": 39,
+                "label": "Blackout with Gobo Wheel Movement",
+                "does": null
+              },
+              {
+                "min": 40,
+                "max": 59,
+                "label": "Color and Gobo Motor Reset",
+                "does": null
+              },
+              {
+                "min": 60,
+                "max": 69,
+                "label": "Prism Motor Reset",
+                "does": null
+              },
+              {
+                "min": 70,
+                "max": 79,
+                "label": "Pan & Tilt Motor Reset",
+                "does": null
+              },
+              {
+                "min": 80,
+                "max": 89,
+                "label": "Focus Motor Reset",
+                "does": null
+              },
+              {
+                "min": 90,
+                "max": 99,
+                "label": "All Motors Reset",
+                "does": null
+              },
+              {
+                "min": 100,
+                "max": 119,
+                "label": "Internal Program 1 (Scene 1-8 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 120,
+                "max": 139,
+                "label": "Internal Program 2 (Scene 9-16 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 140,
+                "max": 159,
+                "label": "Internal Program 3 (Scene 17-24 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 160,
+                "max": 179,
+                "label": "Internal Program 4 (Scene 25-32 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 180,
+                "max": 199,
+                "label": "Internal Program 5 (Scene 33-40 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 200,
+                "max": 219,
+                "label": "Internal Program 6 (Scene 41-48 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 220,
+                "max": 239,
+                "label": "Internal Program 7 (Scene 49-56 of EEPRO)",
+                "does": null
+              },
+              {
+                "min": 240,
+                "max": 255,
+                "label": "No function",
+                "does": null
+              }
+            ]
+          }
+        ],
+        "pixels": [],
+        "layout": null,
+        "degrees": {
+          "pan": 630,
+          "tilt": 270
+        }
+      }
+    },
+    "Ayrton / Rivale Profile / Standard": {
+      "maker": "Ayrton",
+      "model": "Rivale Profile",
+      "mode": {
+        "name": "Standard",
+        "channels": [
+          {
+            "name": "Pan",
+            "declared": {
+              "preset": "PositionPan"
+            },
+            "byte": "Coarse",
+            "default": 128,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Pan fine",
+            "declared": {
+              "preset": "PositionPanFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Tilt",
+            "declared": {
+              "preset": "PositionTilt"
+            },
+            "byte": "Coarse",
+            "default": 128,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Tilt fine",
+            "declared": {
+              "preset": "PositionTiltFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Pan Motor continuous rotation",
+            "declared": {
+              "group": "Pan"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 63,
+                "label": "stop rotation by spinout",
+                "does": null
+              },
+              {
+                "min": 64,
+                "max": 127,
+                "label": "stop rotation by shortcut",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "orwards Pan rotation from fast to slow",
+                "does": null
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "No rotation",
+                "does": null
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Backwards Pan rotation from slow to fast",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Tilt Motor continuous rotation 1",
+            "declared": {
+              "group": "Tilt"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 63,
+                "label": "stop rotation by spinout",
+                "does": null
+              },
+              {
+                "min": 64,
+                "max": 127,
+                "label": "stop rotation by shortcut",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "orwards Tilt rotation from fast to slow",
+                "does": null
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "No rotation",
+                "does": null
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Backwards Tilt rotation from slow to fast",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Shutter / Strobe",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 10,
+                "label": "Shutter closed",
+                "does": "Closed"
+              },
+              {
+                "min": 11,
+                "max": 20,
+                "label": "Shutter open",
+                "does": "Open"
+              },
+              {
+                "min": 21,
+                "max": 117,
+                "label": "Strobe effect slow to fast",
+                "does": {
+                  "Strobe": {
+                    "Goes": "Up"
+                  }
+                }
+              },
+              {
+                "min": 118,
+                "max": 126,
+                "label": "No function (shutter open)",
+                "does": "Open"
+              },
+              {
+                "min": 127,
+                "max": 180,
+                "label": "Pulse-effect in sequences",
+                "does": {
+                  "Strobe": {
+                    "Goes": "Up"
+                  }
+                }
+              },
+              {
+                "min": 181,
+                "max": 191,
+                "label": "Shutter open",
+                "does": "Open"
+              },
+              {
+                "min": 192,
+                "max": 245,
+                "label": "Random strobe slow…fast",
+                "does": {
+                  "Strobe": {
+                    "RandomGoes": "Up"
+                  }
+                }
+              },
+              {
+                "min": 246,
+                "max": 255,
+                "label": "Shutter open",
+                "does": "Open"
+              }
+            ]
+          },
+          {
+            "name": "Dimmer",
+            "declared": {
+              "preset": "IntensityMasterDimmer"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Dimmer fine",
+            "declared": {
+              "preset": "IntensityMasterDimmerFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Zoom",
+            "declared": {
+              "preset": "BeamZoomSmallBig"
+            },
+            "byte": "Coarse",
+            "default": 128,
+            "direction": "Up",
+            "ranges": []
+          },
+          {
+            "name": "Zoom fine",
+            "declared": {
+              "preset": "BeamZoomFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Focus",
+            "declared": {
+              "preset": "BeamFocusNearFar"
+            },
+            "byte": "Coarse",
+            "default": 128,
+            "direction": "Up",
+            "ranges": []
+          },
+          {
+            "name": "Focus fine",
+            "declared": {
+              "preset": "BeamFocusFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Color Wheel",
+            "declared": {
+              "group": "Colour"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 3,
+                "label": "Open",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 255,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 4,
+                "max": 7,
+                "label": "CTB1/4",
+                "does": {
+                  "Color": {
+                    "red": 134,
+                    "green": 174,
+                    "blue": 216
+                  }
+                }
+              },
+              {
+                "min": 8,
+                "max": 11,
+                "label": "Magenta",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 0,
+                    "blue": 255
+                  }
+                }
+              },
+              {
+                "min": 12,
+                "max": 15,
+                "label": "Congo Blue",
+                "does": {
+                  "Color": {
+                    "red": 26,
+                    "green": 56,
+                    "blue": 133
+                  }
+                }
+              },
+              {
+                "min": 16,
+                "max": 19,
+                "label": "Green",
+                "does": {
+                  "Color": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 20,
+                "max": 23,
+                "label": "Orange",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 165,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 24,
+                "max": 27,
+                "label": "Light Blue",
+                "does": {
+                  "Color": {
+                    "red": 173,
+                    "green": 216,
+                    "blue": 230
+                  }
+                }
+              },
+              {
+                "min": 28,
+                "max": 31,
+                "label": "Red",
+                "does": {
+                  "Color": {
+                    "red": 255,
+                    "green": 0,
+                    "blue": 0
+                  }
+                }
+              },
+              {
+                "min": 32,
+                "max": 127,
+                "label": "Color indexing",
+                "does": null
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "Forwards rainbow effect from fast to slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "No rotation",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Backwards rainbow effect from slow to fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Color Wheel fine",
+            "declared": {
+              "preset": "ColorWheelFine"
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Cyan",
+            "declared": {
+              "preset": "IntensityCyan"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Magenta",
+            "declared": {
+              "preset": "IntensityMagenta"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Yellow",
+            "declared": {
+              "preset": "IntensityYellow"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "CTO",
+            "declared": {
+              "preset": "ColorCTOMixer"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "CTP",
+            "declared": {
+              "group": "Colour"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "CTP(0-white, 255-100% CTP)",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Rotating gobos, 1",
+            "declared": {
+              "group": "Gobo"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 9,
+                "label": "Open",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/open.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 10,
+                "max": 19,
+                "label": "R.Gobo 1",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00029.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 20,
+                "max": 29,
+                "label": "R.Gobo 2",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00040.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 30,
+                "max": 39,
+                "label": "R.Gobo 3",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00138.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 40,
+                "max": 49,
+                "label": "R.Gobo 4",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00139.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 50,
+                "max": 59,
+                "label": "R.Gobo 5",
+                "does": {
+                  "Gobo": {
+                    "picture": "Robe/gobo00067.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 60,
+                "max": 69,
+                "label": "R.Gobo 6",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00019.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 70,
+                "max": 77,
+                "label": "R.Gobo 7",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00141.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 78,
+                "max": 93,
+                "label": "Gobo 1 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00029.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 94,
+                "max": 109,
+                "label": "Gobo 2 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00040.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 110,
+                "max": 125,
+                "label": "Gobo 3 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00138.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 126,
+                "max": 141,
+                "label": "Gobo 4 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00139.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 142,
+                "max": 157,
+                "label": "Gobo 5 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Robe/gobo00067.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 158,
+                "max": 173,
+                "label": "Gobo 6 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00019.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 174,
+                "max": 189,
+                "label": "Gobo 7 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00141.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 221,
+                "label": "Gobo Wheel rotation CW fast…slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 222,
+                "max": 223,
+                "label": "Gobo Wheel rotation stop",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 224,
+                "max": 255,
+                "label": "Gobo Wheel rotation CCW slow…fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Gobo1 Rotation",
+            "declared": {
+              "group": "Speed",
+              "acts_on": 20
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Gobo indexing",
+                "does": {
+                  "Rotation": "Indexed"
+                }
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "Forwards gobo rotation from fast to slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "Gobo stencil rotation stop",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "Backwards gobo rotation from slow to fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Gobo Rotation fine",
+            "declared": {
+              "preset": "GoboIndexFine",
+              "acts_on": 20
+            },
+            "byte": "Fine",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Fixed gobos",
+            "declared": {
+              "group": "Gobo"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 9,
+                "label": "Open",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/open.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 10,
+                "max": 19,
+                "label": "Gobo 1",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00022.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 20,
+                "max": 29,
+                "label": "Gobo 2",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00142.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 30,
+                "max": 39,
+                "label": "Gobo 3",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00053.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 40,
+                "max": 49,
+                "label": "Gobo 4",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00143.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 50,
+                "max": 59,
+                "label": "Gobo 5",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00144.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 60,
+                "max": 69,
+                "label": "Gobo 6",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00145.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 70,
+                "max": 79,
+                "label": "Gobo 7",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00146.svg",
+                    "shakes": false
+                  }
+                }
+              },
+              {
+                "min": 80,
+                "max": 89,
+                "label": "Gobo 8",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00147.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 90,
+                "max": 99,
+                "label": "Gobo 9",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00148.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 100,
+                "max": 109,
+                "label": "Gobo 1 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00022.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 110,
+                "max": 119,
+                "label": "Gobo 2 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00142.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 120,
+                "max": 129,
+                "label": "Gobo 3 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "ClayPaky/gobo00053.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 130,
+                "max": 139,
+                "label": "Gobo 4 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00143.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 140,
+                "max": 149,
+                "label": "Gobo 5 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00144.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 150,
+                "max": 159,
+                "label": "Gobo 6 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00145.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 160,
+                "max": 169,
+                "label": "Gobo 7 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00146.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 170,
+                "max": 179,
+                "label": "Gobo 8 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00147.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 180,
+                "max": 189,
+                "label": "Gobo 9 shake slow…fast",
+                "does": {
+                  "Gobo": {
+                    "picture": "Others/gobo00148.svg",
+                    "shakes": true
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 221,
+                "label": "Clock-wise scroll from fast to slow",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 222,
+                "max": 223,
+                "label": "Reserved",
+                "does": null
+              },
+              {
+                "min": 224,
+                "max": 255,
+                "label": "Counter clock-wise scroll from slow to fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Animation Wheel",
+            "declared": {
+              "group": "Effect"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 7,
+                "label": "Open",
+                "does": null
+              },
+              {
+                "min": 8,
+                "max": 127,
+                "label": "CW fast…slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 128,
+                "max": 135,
+                "label": "No rotation",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 136,
+                "max": 255,
+                "label": "CCW slow to fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Iris",
+            "declared": {
+              "group": "Beam"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 191,
+                "label": "Max. diameter to Min.diameter",
+                "does": null
+              },
+              {
+                "min": 192,
+                "max": 223,
+                "label": "Pulse closing fast…slow",
+                "does": {
+                  "Runs": "Down"
+                }
+              },
+              {
+                "min": 224,
+                "max": 255,
+                "label": "Pulse opening slow…fast",
+                "does": {
+                  "Runs": "Up"
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism1",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "No function",
+                "does": "PrismOff"
+              },
+              {
+                "min": 128,
+                "max": 255,
+                "label": "Prism (5-facet)",
+                "does": {
+                  "Prism": {
+                    "faces": 5
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism1 Rotation",
+            "declared": {
+              "group": "Speed",
+              "acts_on": 26
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Prism indexin",
+                "does": {
+                  "Rotation": "Indexed"
+                }
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "W fast…slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "Prism rotation stop",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "CCW slow…fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism2",
+            "declared": {
+              "group": "Prism"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "No function",
+                "does": "PrismOff"
+              },
+              {
+                "min": 128,
+                "max": 255,
+                "label": "Linear Prism",
+                "does": {
+                  "Prism": {
+                    "faces": 4
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Prism2 Rotation",
+            "declared": {
+              "group": "Speed",
+              "acts_on": 28
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 127,
+                "label": "Prism indexin",
+                "does": {
+                  "Rotation": "Indexed"
+                }
+              },
+              {
+                "min": 128,
+                "max": 189,
+                "label": "CW fast…slow",
+                "does": {
+                  "Rotation": {
+                    "Clockwise": {
+                      "Goes": "Down"
+                    }
+                  }
+                }
+              },
+              {
+                "min": 190,
+                "max": 193,
+                "label": "stop",
+                "does": {
+                  "Rotation": "Stop"
+                }
+              },
+              {
+                "min": 194,
+                "max": 255,
+                "label": "CCW slow…fast",
+                "does": {
+                  "Rotation": {
+                    "CounterClockwise": {
+                      "Goes": "Up"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "Frost1 light",
+            "declared": {
+              "group": "Effect"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Frost off…high",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Frost2 heavy",
+            "declared": {
+              "group": "Effect"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Frost off…high",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 1A",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 1B",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 2A",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 2B",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 3A",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 3B",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 4A",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Blade 4B",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "Open to Close",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "All Blade Rotation",
+            "declared": {
+              "group": "Shutter"
+            },
+            "byte": "Coarse",
+            "default": 128,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 255,
+                "label": "All Blade Rotation",
+                "does": null
+              }
+            ]
+          },
+          {
+            "name": "Maintenance / Programs",
+            "declared": {
+              "group": "Effect"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": [
+              {
+                "min": 0,
+                "max": 4,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 5,
+                "max": 9,
+                "label": "Display Off",
+                "does": null
+              },
+              {
+                "min": 10,
+                "max": 14,
+                "label": "Display On",
+                "does": null
+              },
+              {
+                "min": 15,
+                "max": 19,
+                "label": "Display Invert Off",
+                "does": null
+              },
+              {
+                "min": 20,
+                "max": 24,
+                "label": "Display Invert On",
+                "does": null
+              },
+              {
+                "min": 25,
+                "max": 26,
+                "label": "Auto fan control mode",
+                "does": null
+              },
+              {
+                "min": 27,
+                "max": 28,
+                "label": "Stage fan control mode",
+                "does": null
+              },
+              {
+                "min": 29,
+                "max": 30,
+                "label": "Silence fan control mode",
+                "does": null
+              },
+              {
+                "min": 31,
+                "max": 32,
+                "label": "Super Silence fan control mode",
+                "does": null
+              },
+              {
+                "min": 33,
+                "max": 34,
+                "label": "Constant Fans Off",
+                "does": null
+              },
+              {
+                "min": 35,
+                "max": 36,
+                "label": "Constant Fans On",
+                "does": null
+              },
+              {
+                "min": 37,
+                "max": 44,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 45,
+                "max": 49,
+                "label": "Square Law",
+                "does": null
+              },
+              {
+                "min": 50,
+                "max": 54,
+                "label": "Linear",
+                "does": null
+              },
+              {
+                "min": 55,
+                "max": 58,
+                "label": "1.2k",
+                "does": null
+              },
+              {
+                "min": 59,
+                "max": 62,
+                "label": "2.4k",
+                "does": null
+              },
+              {
+                "min": 63,
+                "max": 66,
+                "label": "16k",
+                "does": null
+              },
+              {
+                "min": 67,
+                "max": 69,
+                "label": "25k",
+                "does": null
+              },
+              {
+                "min": 70,
+                "max": 74,
+                "label": "Gobo correction Off",
+                "does": null
+              },
+              {
+                "min": 75,
+                "max": 79,
+                "label": "Gobo correction On",
+                "does": null
+              },
+              {
+                "min": 80,
+                "max": 84,
+                "label": "All motor reset",
+                "does": null
+              },
+              {
+                "min": 85,
+                "max": 87,
+                "label": "Scan motor reset",
+                "does": null
+              },
+              {
+                "min": 88,
+                "max": 90,
+                "label": "Colors motor reset",
+                "does": null
+              },
+              {
+                "min": 91,
+                "max": 93,
+                "label": "Gobo motor reset",
+                "does": null
+              },
+              {
+                "min": 94,
+                "max": 94,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 95,
+                "max": 95,
+                "label": "Reset P/T Fade Off",
+                "does": null
+              },
+              {
+                "min": 96,
+                "max": 96,
+                "label": "Reset P/T Fade On",
+                "does": null
+              },
+              {
+                "min": 97,
+                "max": 99,
+                "label": "Other motor reset",
+                "does": null
+              },
+              {
+                "min": 100,
+                "max": 102,
+                "label": "Frost Progressive Off",
+                "does": null
+              },
+              {
+                "min": 103,
+                "max": 105,
+                "label": "Frost Progressive On",
+                "does": null
+              },
+              {
+                "min": 106,
+                "max": 108,
+                "label": "CMY speed Fast",
+                "does": null
+              },
+              {
+                "min": 109,
+                "max": 111,
+                "label": "CMY speed Medium",
+                "does": null
+              },
+              {
+                "min": 112,
+                "max": 114,
+                "label": "CMY speed Slow",
+                "does": null
+              },
+              {
+                "min": 115,
+                "max": 117,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 118,
+                "max": 120,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 121,
+                "max": 123,
+                "label": "Sun Protection Off",
+                "does": null
+              },
+              {
+                "min": 124,
+                "max": 126,
+                "label": "Sun Protection On",
+                "does": null
+              },
+              {
+                "min": 127,
+                "max": 129,
+                "label": "Pan Reverse Off",
+                "does": null
+              },
+              {
+                "min": 130,
+                "max": 132,
+                "label": "Pan Reverse On",
+                "does": null
+              },
+              {
+                "min": 133,
+                "max": 135,
+                "label": "Tilt Reverse Off",
+                "does": null
+              },
+              {
+                "min": 136,
+                "max": 138,
+                "label": "Tilt Reverse On",
+                "does": null
+              },
+              {
+                "min": 139,
+                "max": 141,
+                "label": "Pan Degree 540°",
+                "does": null
+              },
+              {
+                "min": 142,
+                "max": 144,
+                "label": "Pan Degree 630°",
+                "does": null
+              },
+              {
+                "min": 145,
+                "max": 147,
+                "label": "Tilt Degree 540°",
+                "does": null
+              },
+              {
+                "min": 148,
+                "max": 150,
+                "label": "Tilt Degree 270°",
+                "does": null
+              },
+              {
+                "min": 151,
+                "max": 153,
+                "label": "Feedback Off",
+                "does": null
+              },
+              {
+                "min": 154,
+                "max": 156,
+                "label": "Feedback On",
+                "does": null
+              },
+              {
+                "min": 157,
+                "max": 159,
+                "label": "Init PAN Off",
+                "does": null
+              },
+              {
+                "min": 160,
+                "max": 162,
+                "label": "Init PAN On",
+                "does": null
+              },
+              {
+                "min": 163,
+                "max": 165,
+                "label": "Init TILT Off",
+                "does": null
+              },
+              {
+                "min": 166,
+                "max": 168,
+                "label": "Init TILT On",
+                "does": null
+              },
+              {
+                "min": 169,
+                "max": 171,
+                "label": "Prerig INIT Off",
+                "does": null
+              },
+              {
+                "min": 172,
+                "max": 174,
+                "label": "Prerig INIT On",
+                "does": null
+              },
+              {
+                "min": 175,
+                "max": 177,
+                "label": "Reset Mode (Fast)",
+                "does": null
+              },
+              {
+                "min": 178,
+                "max": 180,
+                "label": "Reset Mode (All Rot Gobos)",
+                "does": null
+              },
+              {
+                "min": 181,
+                "max": 183,
+                "label": "Pan/Tilt Spd Fast",
+                "does": null
+              },
+              {
+                "min": 184,
+                "max": 186,
+                "label": "Pan/Tilt Spd Medium",
+                "does": null
+              },
+              {
+                "min": 187,
+                "max": 189,
+                "label": "Pan/Tilt Spd Slow",
+                "does": null
+              },
+              {
+                "min": 190,
+                "max": 192,
+                "label": "unused",
+                "does": null
+              },
+              {
+                "min": 193,
+                "max": 195,
+                "label": "Zoom/Focus Spd Fast",
+                "does": null
+              },
+              {
+                "min": 196,
+                "max": 198,
+                "label": "Zoom/Focus Spd Medium",
+                "does": null
+              },
+              {
+                "min": 199,
+                "max": 201,
+                "label": "Zoom/Focus Spd Slow",
+                "does": null
+              },
+              {
+                "min": 202,
+                "max": 204,
+                "label": "Reset LED Fade Off",
+                "does": null
+              },
+              {
+                "min": 205,
+                "max": 207,
+                "label": "Reset LED Fade On",
+                "does": null
+              },
+              {
+                "min": 208,
+                "max": 210,
+                "label": "Defog Off",
+                "does": null
+              },
+              {
+                "min": 211,
+                "max": 213,
+                "label": "Defog Auto",
+                "does": null
+              },
+              {
+                "min": 214,
+                "max": 216,
+                "label": "Defog On",
+                "does": null
+              },
+              {
+                "min": 217,
+                "max": 219,
+                "label": "Gobo Gen2 SN RAxxxx",
+                "does": null
+              },
+              {
+                "min": 220,
+                "max": 222,
+                "label": "Gobo matching Gen1 SN RVxxxxx",
+                "does": null
+              },
+              {
+                "min": 223,
+                "max": 255,
+                "label": "unused",
+                "does": null
+              }
+            ]
+          }
+        ],
+        "pixels": [],
+        "layout": null,
+        "degrees": {
+          "pan": 630,
+          "tilt": 540
+        }
+      }
+    },
+    "Generic / RGB strip / 30 pixels": {
+      "maker": "Generic",
+      "model": "RGB strip",
+      "mode": {
+        "name": "30 pixels",
+        "channels": [
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Red",
+            "declared": {
+              "colour": "Red"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Green",
+            "declared": {
+              "colour": "Green"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Blue",
+            "declared": {
+              "colour": "Blue"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          }
+        ],
+        "pixels": [
+          [
+            0,
+            1,
+            2
+          ],
+          [
+            3,
+            4,
+            5
+          ],
+          [
+            6,
+            7,
+            8
+          ],
+          [
+            9,
+            10,
+            11
+          ],
+          [
+            12,
+            13,
+            14
+          ],
+          [
+            15,
+            16,
+            17
+          ],
+          [
+            18,
+            19,
+            20
+          ],
+          [
+            21,
+            22,
+            23
+          ],
+          [
+            24,
+            25,
+            26
+          ],
+          [
+            27,
+            28,
+            29
+          ],
+          [
+            30,
+            31,
+            32
+          ],
+          [
+            33,
+            34,
+            35
+          ],
+          [
+            36,
+            37,
+            38
+          ],
+          [
+            39,
+            40,
+            41
+          ],
+          [
+            42,
+            43,
+            44
+          ],
+          [
+            45,
+            46,
+            47
+          ],
+          [
+            48,
+            49,
+            50
+          ],
+          [
+            51,
+            52,
+            53
+          ],
+          [
+            54,
+            55,
+            56
+          ],
+          [
+            57,
+            58,
+            59
+          ],
+          [
+            60,
+            61,
+            62
+          ],
+          [
+            63,
+            64,
+            65
+          ],
+          [
+            66,
+            67,
+            68
+          ],
+          [
+            69,
+            70,
+            71
+          ],
+          [
+            72,
+            73,
+            74
+          ],
+          [
+            75,
+            76,
+            77
+          ],
+          [
+            78,
+            79,
+            80
+          ],
+          [
+            81,
+            82,
+            83
+          ],
+          [
+            84,
+            85,
+            86
+          ],
+          [
+            87,
+            88,
+            89
+          ]
+        ],
+        "layout": {
+          "width": 30,
+          "height": 1
+        },
+        "degrees": null
+      }
+    },
+    "Proel / Analogue Dimmer 6Ch / 6Ch Mode": {
+      "maker": "Proel",
+      "model": "Analogue Dimmer 6Ch",
+      "mode": {
+        "name": "6Ch Mode",
+        "channels": [
+          {
+            "name": "Ch1 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Ch2 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Ch3 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Ch4 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Ch5 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          },
+          {
+            "name": "Ch6 Dimmer",
+            "declared": {
+              "preset": "IntensityDimmer",
+              "dimming": "DimmerPack"
+            },
+            "byte": "Coarse",
+            "default": null,
+            "direction": null,
+            "ranges": []
+          }
+        ],
+        "pixels": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ],
+        "layout": {
+          "width": 3,
+          "height": 2
+        },
+        "degrees": null
+      }
+    }
+  },
+  "outputs": [
+    {"id":16,"kind":{"Ddp":{"address":"127.0.0.1:9","color":"Rgbw"}},"rate":"60","universes":{"first":2,"count":3}}
+  ]
+}

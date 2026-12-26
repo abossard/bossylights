@@ -12,7 +12,7 @@ impl Channel {
     /// | # | When | Value |
     /// |---|---|---|
     /// | 1 | a range is marked open (`ShutterOpen`) | the lowest value of the first such range |
-    /// | 2 | a value, from 0 up, that no range covers, or whose range is not marked closed or a strobe and has no dark label | that value |
+    /// | 2 | a value, the channel's default first and then from 0 up, that no range covers, or whose range is not marked closed or a strobe and has no dark label | that value |
     /// | 3 | every value is closed, a strobe or dark | the channel's default, else 0 |
     ///
     /// A dark label says blackout, black out, close, closed, dark, or a lamp, LED, light or
@@ -24,7 +24,7 @@ impl Channel {
         }
         let marked = self.ranges.iter().find(|r| r.does == Some(Does::Open));
         let free = || {
-            (0..=u8::MAX).find(|value| {
+            self.default.into_iter().chain(0..=u8::MAX).find(|value| {
                 self.ranges
                     .iter()
                     .find(|r| (r.min..=r.max).contains(value))

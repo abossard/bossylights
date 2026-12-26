@@ -6,7 +6,8 @@ import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
-import { programmerOf, showFader, useLayout } from "../layout";
+import { programmerOf, showAttribute, showFader, useLayout } from "../layout";
+import { RIGS } from "../rigs";
 import { afterEngine } from "../settled";
 
 const OUTPUT = 1;
@@ -32,27 +33,46 @@ function eightUniverses(show: Show): Show {
   return moverAt({ ...show, patch: [...show.patch, ...added] }, 8, 401);
 }
 
+/** The head that a variant records: its name, its channel of the dimmer, its fade channels and its colour wheel in Cue stack 1. `last` are the fine bytes: 0 at the start and their value at the end. A fine byte is no straight line. `palette`: it has no red, green and blue, so its colour comes from the colour palette Orange. */
+type Head = { name: string; palette?: true; dimmer: string; fades: Array<{ channel: string; end: number }>; last: Array<{ channel: string; end: number }>; wheel: { channel: string; value: number } };
+/** The colour of the cue: Red 100% and Green 60%. */
+const ORANGE = { red: 65535, green: 39321, blue: 0 };
+/** The Mover in Cue stack 1: Intensity 100%, Red 100% and Green 60%. The colour of a cue sets Blue to 0 (A 15). The colour wheel of the Spot is a jump channel. The nearest colour of the wheel is Orange: 36 (A 20). */
+const MOVER: Head = {
+  name: "Mover",
+  dimmer: "Spot: Dimmer",
+  fades: [
+    { channel: "Spot: Dimmer", end: 255 },
+    { channel: "Wash: Dimmer", end: 255 },
+    { channel: "Red", end: 255 },
+    { channel: "Green", end: 153 },
+    { channel: "Blue", end: 0 },
+  ],
+  last: [],
+  wheel: { channel: "Color wheel", value: 36 },
+};
+/** The Front spot of the theatre rig in the same cue stack: a 16-bit dimmer over the end of universe 2, and a colour only on its wheel. Orange is 15 to 21 on the wheel, so 18. */
+const FRONT_SPOT: Head = {
+  name: "Front spot",
+  palette: true,
+  dimmer: "Master Dimmer",
+  fades: [{ channel: "Master Dimmer", end: 255 }],
+  last: [{ channel: "Dimmer Fine 16-bit", end: 255 }],
+  wheel: { channel: "Color Wheel", value: 18 },
+};
+
 /**
  * The calculated variants of the garage rig. `rig` makes the show file from the garage rig, so no second show file is in git.
  * `output` is the output of the variant: a DDP output to a fake DDP device that sends `count` universes from universe 1 at 60 a second,
  * or a DMX USB Pro that sends universe 1 at 44 a second (A 6). `dimmer` is the DMX address of the Spot dimmer of the Mover in the variant.
+ * The last variant is the theatre rig (THEATRE-RIG): its show file is in git, and its `head` is the Front spot.
  */
-const VARIANTS: Array<{ name: string; rig: (show: Show) => Show; output: { Ddp: { count: number } } | "DmxUsbPro"; dimmer: string }> = [
+const VARIANTS: Array<{ name: string; on?: string; head?: Head; tag?: string[]; rig: (show: Show) => Show; output: { Ddp: { count: number } } | "DmxUsbPro"; dimmer: string }> = [
   { name: "a moved fixture", rig: (show) => moverAt(show, 1, 201), output: { Ddp: { count: 1 } }, dimmer: "1/206" },
   { name: "a DMX USB Pro output", rig: (show) => show, output: "DmxUsbPro", dimmer: "1/6" },
   { name: "the rig with 8 universes", rig: eightUniverses, output: { Ddp: { count: 8 } }, dimmer: "8/406" },
+  { name: "the theatre rig", on: "the theatre rig", head: FRONT_SPOT, tag: ["@THEATRE-RIG"], rig: () => JSON.parse(readFileSync(RIGS.theatre.file, "utf8")), output: { Ddp: { count: 4 } }, dimmer: "2/512" },
 ];
-
-/** The fade channels of the Mover in Cue stack 1: Intensity 100%, Red 100% and Green 60%. The colour of a cue sets Blue to 0 (A 15). */
-const FADES: Array<{ channel: string; end: number }> = [
-  { channel: "Spot: Dimmer", end: 255 },
-  { channel: "Wash: Dimmer", end: 255 },
-  { channel: "Red", end: 255 },
-  { channel: "Green", end: 153 },
-  { channel: "Blue", end: 0 },
-];
-/** The colour wheel of the Spot is a jump channel. The nearest colour of the wheel is Orange: 36 (A 20). */
-const WHEEL = { channel: "Color wheel", value: 36 };
 
 /** Presses the toggle button `button` and checks that it is then `pressed`. */
 async function toggle(button: Locator, pressed: boolean) {
@@ -119,15 +139,16 @@ const it = test.extend<{ variant: string }>({
 // The operator records Cue stack 1 on the Mover in the programmer and sets its Fade in to 1.5 s. When it starts, each fade channel goes in a straight line
 // from the home value to the value of the cue in 1.5 s, and the colour wheel jumps at once. When it stops, its Fade out of 0 s jumps back to the home value.
 // The test reads each frame of the fake device in virtual time, and the debug mode of the output.
-for (const { name, output, dimmer } of VARIANTS) {
+for (const { name, on = `the garage rig with ${name}`, head = MOVER, tag = [], output, dimmer } of VARIANTS) {
   it.describe(name, () => {
     it.use({ variant: name });
-    it(`on the garage rig with ${name}: record a cue stack on the Mover and set its Fade in to 1.5 s; when it starts, the intensity and the colour of the Mover go in a straight line to the values of the cue in 1.5 s and the colour wheel jumps, and when it stops, the output goes back to rest; the checks name the Mover, so they are the same for each variant`, { tag: ["@RIG-VARIANTS"] }, async ({ page, engine: ENGINE, network, adapters, clock, recording, check }) => {
+    it(`on ${on}: record a cue stack on the ${head.name} and set its Fade in to 1.5 s; when it starts, the intensity and the colour of the ${head.name} go in a straight line to the values of the cue in 1.5 s and the colour wheel jumps, and when it stops, the output goes back to rest; the checks name the ${head.name}, so they are the same for each variant`, { tag: ["@RIG-VARIANTS", ...tag] }, async ({ page, engine: ENGINE, network, adapters, clock, recording, check }) => {
       // The output, set before the item: a DDP output to a fake DDP device, or a DMX USB Pro.
       const device = output === "DmxUsbPro" ? await plugWidget(adapters, "EN000001") : await network.plug("Strip");
       const kind = output === "DmxUsbPro" ? { DmxUsbPro: { adapter: 1 } } : { Ddp: { address: (device as { address: string }).address, color: "Rgbw" as const } };
       const count = output === "DmxUsbPro" ? 1 : output.Ddp.count;
       expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind, universes: { first: 1, count }, rate: output === "DmxUsbPro" ? "44" : "60" } })).toBe("Accepted");
+      if (head.palette) expect(await send(ENGINE, { SetColourPalette: { name: "Orange", ...ORANGE } })).toBe("Accepted");
 
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
@@ -142,17 +163,21 @@ for (const { name, output, dimmer } of VARIANTS) {
       // The mark keeps the patch and the output for the checks. It gives the address of the Spot dimmer of the Mover in this variant.
       await clock.advance(await framePeriod(ENGINE));
       await recording.mark();
-      const mover = recording.read().rigs[0].fixtures.find((fixture) => fixture.name === "Mover")!;
-      const spot = mover.channels.find((channel) => channel.name === "Spot: Dimmer")!;
+      const mover = recording.read().rigs[0].fixtures.find((fixture) => fixture.name === head.name)!;
+      const spot = mover.channels.find((channel) => channel.name === head.dimmer)!;
       expect(`${spot.universe}/${spot.address}`).toBe(dimmer);
       await expectOutput(ENGINE, debug, spot, 0);
 
       // Record Cue stack 1: the Mover at full with Red 100% and Green 60%. The new cue stack starts, and the output does not change (M12). Its button stops it.
       const programmer = programmerOf(page);
-      const fixture = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
+      const fixture = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: head.name, exact: true });
       await useLayout(page, "Programmer");
       await toggle(fixture, true);
-      for (const [fader, percent] of [["Intensity", 100], ["Red", 100], ["Green", 60]] as const) await faderTo(programmer, fader, percent);
+      for (const [fader, percent] of [["Intensity", 100], ...(head.palette ? [] : [["Red", 100], ["Green", 60]] as const)] as const) await faderTo(programmer, fader, percent);
+      if (head.palette) {
+        await showAttribute(page, "Palettes");
+        await programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button", { name: "Orange", exact: true }).click();
+      }
       await expectOutput(ENGINE, debug, spot, 255);
       await useLayout(page, "Programmer");
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
@@ -189,10 +214,11 @@ for (const { name, output, dimmer } of VARIANTS) {
       const end = await clock.now();
       const frames = recording.read();
       const start = startOf(frames.frames, device.name, before);
-      for (const { channel } of FADES) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: start, value: 0 }));
-      for (const { channel, end: value } of FADES) check(expectFade(frames, { fixture: "Mover", channel, from: start, to: start + FADE_MS, start: 0, end: value, tolerance: { frames: 0, value: 1 } }));
-      check(expectValue(frames, { fixture: "Mover", channel: WHEEL.channel, from: start, to: end, value: WHEEL.value }));
-      check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+      for (const { channel } of [...head.fades, ...head.last]) check(expectValue(frames, { fixture: head.name, channel, from: start, to: start, value: 0 }));
+      for (const { channel, end: value } of head.fades) check(expectFade(frames, { fixture: head.name, channel, from: start, to: start + FADE_MS, start: 0, end: value, tolerance: { frames: 0, value: 1 } }));
+      for (const { channel, end: value } of head.last) check(expectValue(frames, { fixture: head.name, channel, from: start + FADE_MS, to: end, value }));
+      check(expectValue(frames, { fixture: head.name, channel: head.wheel.channel, from: start, to: end, value: head.wheel.value }));
+      check(expectNoDroppedFrames(frames, { fixture: head.name, channel: head.dimmer, from: before, to: end }));
       await expectOutput(ENGINE, debug, spot, 255);
 
       // Stop Cue stack 1, and advance 0.5 s. Its Fade out is 0 s: at the frame of the stop each channel jumps to its home value 0, and stays there.
@@ -203,8 +229,8 @@ for (const { name, output, dimmer } of VARIANTS) {
       const last = await clock.now();
       const stopped = recording.read();
       const stop = startOf(stopped.frames, device.name, running);
-      for (const { channel } of [...FADES, WHEEL]) check(expectValue(stopped, { fixture: "Mover", channel, from: stop, to: last, value: 0 }));
-      check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: running, to: last }));
+      for (const { channel } of [...head.fades, ...head.last, head.wheel]) check(expectValue(stopped, { fixture: head.name, channel, from: stop, to: last, value: 0 }));
+      check(expectNoDroppedFrames(stopped, { fixture: head.name, channel: head.dimmer, from: running, to: last }));
       await expectOutput(ENGINE, debug, spot, 0);
     });
   });

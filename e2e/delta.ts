@@ -6,6 +6,10 @@ import { settled } from "./settled";
 /** Each channel that is not 0, with its value, for example { "1/21": 5 }. */
 export type Lit = Record<string, number>;
 
+/** The channels of `bytes` that are not 0: the values of an output from address 1 of universe `first` on. */
+export const litOf = (first: number, bytes: number[]): Lit =>
+  Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : [])));
+
 /** The channels whose value differs between the frame `before` and the frame `after`, each with its value in `after`. A channel that goes dark has the value 0. */
 export function changes(before: Lit, after: Lit): Lit {
   const channels = new Set([...Object.keys(before), ...Object.keys(after)]);

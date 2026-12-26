@@ -1,32 +1,32 @@
-import { expect, test, type Clock } from "../engine";
+import { expect, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { litOf, type Lit } from "../delta";
 import { programmerOf, useLayout } from "../layout";
+import { test, type Rig } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
-
-/** The output at rest: the colour macro of the Mover, 5 at 1/21. */
-const REST: Lit = { "1/21": 5 };
-/** Cue stack 1: the UV wash at 50%, 128 at its dimmer at 1/27. */
-const UV_HALF: Lit = { ...REST, "1/27": 128 };
-/** Cue stack 2: the Mover at full, 255 at its two dimmer channels, Spot at 1/6 and Wash at 1/14, and the UV wash at full. The UV wash has the highest value of the 2 cue stacks (HTP). */
-const BOTH: Lit = { ...REST, "1/6": 255, "1/14": 255, "1/27": 255 };
-/** The programmer: the Ball at full, 255 at its master dimmer at 1/36. */
-const BALL: Lit = { "1/36": 255 };
+/** The outputs of the test on `rig`. The comments of the test name the fixtures of the garage rig: the Mover is the head of the rig, the UV wash its dimmer, and the Ball its light that mixes a colour. */
+const litsOf = ({ rest, head, dimmer, colour }: Rig) => ({
+  /** The output at rest. */
+  REST: rest as Lit,
+  /** Cue stack 1: the UV wash at 50%. */
+  UV_HALF: { ...rest, ...dimmer.half } as Lit,
+  /** Cue stack 2: the Mover at full and the UV wash at full. The UV wash has the highest value of the 2 cue stacks (HTP). */
+  BOTH: { ...rest, ...head.full, ...dimmer.full } as Lit,
+  /** The programmer: the Ball at full. */
+  BALL: colour.full as Lit,
+});
 
 type OtherEnd = "Reveal" | "Stay";
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
+/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
+async function litAt(engine: string, { universes }: Rig) {
   const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
+  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
 }
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
@@ -37,8 +37,8 @@ async function expectLit(debug: Locator, lit: Lit) {
 }
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+async function expectOutput(engine: string, debug: Locator, rig: Rig, lit: Lit) {
+  await afterEngine(() => litAt(engine, rig)).toEqual({ first: rig.universes.first, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -46,10 +46,10 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 const STEADY_MS = 1000;
 
 /** Checks the output: `lit`. Then the clock of the engine advances 1 s, and the output is the same. */
-async function expectSteady(engine: string, clock: Clock, debug: Locator, lit: Lit) {
-  await expectOutput(engine, debug, lit);
+async function expectSteady(engine: string, clock: Clock, debug: Locator, rig: Rig, lit: Lit) {
+  await expectOutput(engine, debug, rig, lit);
   await clock.advance(STEADY_MS);
-  await expectOutput(engine, debug, lit);
+  await expectOutput(engine, debug, rig, lit);
 }
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
@@ -107,14 +107,14 @@ async function hold(page: Page, fixtures: string[], percent: number) {
 }
 
 /** Puts `fixtures` at `percent` in the programmer and presses Record. The new cue stack `name` starts, and the output does not change (M12). */
-async function record(page: Page, engine: string, debug: Locator, fixtures: string[], percent: number, lit: Lit, name: string) {
+async function record(page: Page, engine: string, debug: Locator, rig: Rig, fixtures: string[], percent: number, lit: Lit, name: string) {
   await hold(page, fixtures, percent);
-  await expectOutput(engine, debug, lit);
+  await expectOutput(engine, debug, rig, lit);
   await useLayout(page, "Programmer");
   await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "true");
-  await expectOutput(engine, debug, lit);
+  await expectOutput(engine, debug, rig, lit);
 }
 
 /**
@@ -144,38 +144,39 @@ async function connect(page: Page, engine: string, device: string) {
  * With Reveal, the kept play goes away: the Mover goes to 0, the UV wash goes back to 128 from Cue stack 1, and the Ball that the programmer holds stays at 255.
  * The show file keeps the rule: an engine that opens it applies the rule to the next Stop. The plays do not come back.
  */
-test("the other end of a cue stack has its own command: with Stay, Stop keeps the play of a cue stack at the DMX output, also when the command repeats and when the show opens again; with Reveal, the kept play goes away and the output goes back to the cue stacks below and the programmer, also when the show opens again", { tag: ["@OTHER-END-ALONE"] }, async ({ page, engine, show, reopen, network, clock }, testInfo) => {
+test("the other end of a cue stack has its own command: with Stay, Stop keeps the play of a cue stack at the DMX output, also when the command repeats and when the show opens again; with Reveal, the kept play goes away and the output goes back to the cue stacks below and the programmer, also when the show opens again", { tag: ["@OTHER-END-ALONE", "@THEATRE-RIG", "@BOTH-RIGS"] }, async ({ page, engine, rig, show, reopen, network, clock }, testInfo) => {
+  const { REST, UV_HALF, BOTH, BALL } = litsOf(rig);
   const device = await network.plug("Strip");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: rig.universes, rate: "60" } })).toBe("Accepted");
   const debug = await connect(page, engine, device.address);
-  await expectOutput(engine, debug, REST);
+  await expectOutput(engine, debug, rig, REST);
   await expectRunning(page, []);
 
   // Record Cue stack 1 with the UV wash at 50%, then Cue stack 2 with the Mover and the UV wash at full. Both play.
-  await record(page, engine, debug, ["UV wash"], 50, UV_HALF, "Cue stack 1");
-  await record(page, engine, debug, ["Mover", "UV wash"], 100, BOTH, "Cue stack 2");
+  await record(page, engine, debug, rig, [rig.dimmer.name], 50, UV_HALF, "Cue stack 1");
+  await record(page, engine, debug, rig, [rig.head.name, rig.dimmer.name], 100, BOTH, "Cue stack 2");
   await expectRunning(page, ["Cue stack 1", "Cue stack 2"]);
 
   // The other end has its own command, and the old command is gone. A change of the other end releases no play.
   await setOtherEnd(engine, "Stay");
   expect(await send(engine, { SetMixRules: { rules: { other_end: "Stay" } } } as never)).toMatchObject({ Refused: { reason: "NotACommand" } });
-  await expectSteady(engine, clock, debug, BOTH);
+  await expectSteady(engine, clock, debug, rig, BOTH);
 
   // Stay: Stop on Cue stack 2 keeps its play. The Mover stays at 255, and the UV wash stays at 255 over Cue stack 1.
   await stop(page, "Cue stack 2");
-  await expectSteady(engine, clock, debug, BOTH);
+  await expectSteady(engine, clock, debug, rig, BOTH);
 
   // The command again with Stay: the kept play stays at the output.
   await setOtherEnd(engine, "Stay");
-  await expectSteady(engine, clock, debug, BOTH);
+  await expectSteady(engine, clock, debug, rig, BOTH);
   const stayShow = testInfo.outputPath("stay.bossylights");
   await copyWhenSaved(show, "Stay", stayShow);
 
   // The programmer holds the Ball at full. Reveal: the kept play goes away at once. The Mover goes to 0, the UV wash goes back to 128, and the Ball keeps 255.
-  await hold(page, ["Ball"], 100);
-  await expectOutput(engine, debug, { ...BOTH, ...BALL });
+  await hold(page, [rig.colour.name], 100);
+  await expectOutput(engine, debug, rig, { ...BOTH, ...BALL });
   await setOtherEnd(engine, "Reveal");
-  await expectSteady(engine, clock, debug, { ...UV_HALF, ...BALL });
+  await expectSteady(engine, clock, debug, rig, { ...UV_HALF, ...BALL });
   await expectRunning(page, ["Cue stack 1"]);
   const revealShow = testInfo.outputPath("reveal.bossylights");
   await copyWhenSaved(show, "Reveal", revealShow);
@@ -183,25 +184,25 @@ test("the other end of a cue stack has its own command: with Stay, Stop keeps th
   // The desk opens the copy that holds Stay in a new engine. No cue stack plays. Cue stack 1 and Cue stack 2 start again, and Stop on Cue stack 2 keeps its play.
   const stayed = await reopen(stayShow);
   const debugStayed = await connect(page, stayed.engine, device.address);
-  await expectOutput(stayed.engine, debugStayed, REST);
+  await expectOutput(stayed.engine, debugStayed, rig, REST);
   await expectRunning(page, []);
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await toggle(buttonOf(page, "Cue stack 2"), true);
-  await expectOutput(stayed.engine, debugStayed, BOTH);
+  await expectOutput(stayed.engine, debugStayed, rig, BOTH);
   await stop(page, "Cue stack 2");
-  await expectSteady(stayed.engine, stayed.clock, debugStayed, BOTH);
+  await expectSteady(stayed.engine, stayed.clock, debugStayed, rig, BOTH);
 
   // The desk opens the copy that holds Reveal in a new engine. The same presses: Stop on Cue stack 2 gives the output back to Cue stack 1, and the kept play goes away.
   const revealed = await reopen(revealShow);
   const debugRevealed = await connect(page, revealed.engine, device.address);
-  await expectOutput(revealed.engine, debugRevealed, REST);
+  await expectOutput(revealed.engine, debugRevealed, rig, REST);
   await expectRunning(page, []);
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await toggle(buttonOf(page, "Cue stack 2"), true);
-  await expectOutput(revealed.engine, debugRevealed, BOTH);
+  await expectOutput(revealed.engine, debugRevealed, rig, BOTH);
   await stop(page, "Cue stack 2");
-  await expectSteady(revealed.engine, revealed.clock, debugRevealed, UV_HALF);
+  await expectSteady(revealed.engine, revealed.clock, debugRevealed, rig, UV_HALF);
   await expectRunning(page, ["Cue stack 1"]);
 });

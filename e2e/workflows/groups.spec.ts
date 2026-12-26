@@ -1,26 +1,26 @@
-import { expect, test } from "../engine";
+import { expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { expectShown, litOf, type Lit } from "../delta";
 import { expectNeutralCells, programmerOf, useLayout } from "../layout";
+import { test, type Rig } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
-/** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
-const SPOT = 6;
-const WASH = 14;
-/** The UV wash of the garage rig at 1/27 to 1/30: its dimmer is at 1/27. */
-const UV = 27;
 const GROUP = "Stage";
 /** The second group of GROUP-GRID-LAYOUT. */
 const SECOND = "Front";
 
-/** The debug mode of the output (Q50): the dimmer channels of the Mover and the UV wash, 1/21, and the number of channels of universe 1 that are not 0. */
-async function levels(engine: string) {
+/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
+async function levels(engine: string, { universes }: Rig) {
   const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, spot: bytes[SPOT - 1], wash: bytes[WASH - 1], uv: bytes[UV - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
 }
+
+/** What `levels` gives when the output of `rig` has its rest values and `lit`. */
+const levelsWith = ({ universes, rest }: Rig, lit: Lit) => ({ first: universes.first, full: true, lit: { ...rest, ...lit } });
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
@@ -94,18 +94,20 @@ async function cellTo(page: Page, grid: Locator, column: number, row: number, fi
  * The group Stage after GROUP-GRID-LAYOUT: 3 columns and 2 rows, the UV wash on column 2, row 1 and the Mover on column 3, row 2.
  * The group button and full intensity give 255 at each fixture. Column 3, row 2 at 0% gives 0 at the Mover only. Column 2, row 1 at 50% gives 128 at the UV wash only.
  */
-async function stageGrid(page: Page, engine: string) {
+async function stageGrid(page: Page, engine: string, rig: Rig) {
+  const { head, dimmer } = rig;
   await useLayout(page, "Programmer");
   await toggle(programmerOf(page).getByRole("button", { name: GROUP, exact: true }), true);
-  const grid = await expectGrid(page, GROUP, [[null, "UV wash", null], [null, null, "Mover"]]);
+  const grid = await expectGrid(page, GROUP, [[null, dimmer.name, null], [null, null, head.name]]);
   await intensityTo(page, 100);
-  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
-  await cellTo(page, grid, 3, 2, "Mover", 0);
-  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
-  await cellTo(page, grid, 2, 1, "UV wash", 50);
-  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 128, at21: 5, lit: 2 });
+  await afterEngine(() => levels(engine, rig)).toEqual(levelsWith(rig, { ...head.full, ...dimmer.full }));
+  await cellTo(page, grid, 3, 2, head.name, 0);
+  await afterEngine(() => levels(engine, rig)).toEqual(levelsWith(rig, dimmer.full));
+  await cellTo(page, grid, 2, 1, dimmer.name, 50);
+  await afterEngine(() => levels(engine, rig)).toEqual(levelsWith(rig, dimmer.half));
 }
 
+// The comments name the fixtures and the channels of the garage rig. On the theatre rig the Mover is the head of the rig, the UV wash its dimmer, and the Ball its light that mixes a colour.
 // GROUP-MAKE (Q12, Q15): in the programmer the operator selects the Mover and the UV wash, types the name "Stage" and stores the two fixtures as a group.
 // As in MagicQ, a press on a fixture button adds the fixture to the selection, and a second press removes it.
 // After a value is set, the next press on a fixture starts a new selection, so the older tests that select one fixture after another stay true.
@@ -120,7 +122,8 @@ async function stageGrid(page: Page, engine: string) {
 // Stage is a list: the Mover on column 1 and the UV wash on column 2. A press on a cell and an intensity give the value at its fixture only.
 // The operator sets 3 columns and 2 rows and moves the Mover to column 3, row 2: a press on that cell gives the value at the Mover.
 // A second group, Front, of the UV wash and then the Mover, is a new list in that order. A new engine opens the show file: it keeps both grids.
-test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT", "@OUTPUT-LAMP", "@PROGRAMMER-FLOW", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT", "@OUTPUT-LAMP", "@PROGRAMMER-FLOW", "@STORE-REPLACES", "@THEATRE-RIG", "@BOTH-RIGS"] }, async ({ page, engine: ENGINE, rig, show, openShow }, testInfo) => {
+  const { rest, head, dimmer, colour } = rig;
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -129,15 +132,15 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of OUT-DDP, set before the item, in debug mode.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: rig.universes, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, {}));
 
     // Programmer: select the Mover and the UV wash. Both stay selected.
     await useLayout(page, "Programmer");
     const programmer = programmerOf(page);
-    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
-    const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
+    const mover = programmer.getByRole("button", { name: head.name, exact: true });
+    const uv = programmer.getByRole("button", { name: dimmer.name, exact: true });
     await toggle(mover, true);
     await toggle(uv, true);
     await expect(mover).toHaveAttribute("aria-pressed", "true");
@@ -152,58 +155,54 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await toggle(mover, false);
     await toggle(uv, false);
     await expect(group).toHaveAttribute("aria-pressed", "false");
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, {}));
 
     // Press the group button and set the intensity to full: 255 at each fixture of the group, at 1/6, 1/14 and 1/27.
     await toggle(group, true);
     await intensityTo(page, 100);
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, { ...head.full, ...dimmer.full }));
     await useLayout(page, "Outputs");
-    await expect(debug.locator("[data-channel]")).toHaveCount(4);
-    await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
-    await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "255");
-    await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys({ ...rest, ...head.full, ...dimmer.full }).length);
+    await expectShown(debug, { ...head.full, ...dimmer.full });
 
     // The intensity at 50%: 128 at each fixture of the group. The fixtures outside the group stay at 0.
     await intensityTo(page, 50);
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, { ...head.half, ...dimmer.half }));
     await useLayout(page, "Outputs");
-    await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
-    await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "128");
-    await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
+    await expectShown(debug, { ...head.half, ...dimmer.half });
 
     // GROUP-GRID-LAYOUT: the new group is a list, a grid with one row, in the order of selection: the Mover on column 1, the UV wash on column 2.
-    const list = await expectGrid(page, GROUP, [["Mover", "UV wash"]]);
+    const list = await expectGrid(page, GROUP, [[head.name, dimmer.name]]);
 
     // A press on column 2 selects the UV wash only. Full intensity: 255 at 1/27. The Mover stays at 128.
-    await cellTo(page, list, 2, 1, "UV wash", 100);
+    await cellTo(page, list, 2, 1, dimmer.name, 100);
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await expect(group).toHaveAttribute("aria-pressed", "false");
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, { ...head.half, ...dimmer.full }));
     await useLayout(page, "Outputs");
-    await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "255");
+    await expectShown(debug, dimmer.full);
 
     // A press on column 1 selects the Mover only. Intensity 0: 0 at 1/6 and 1/14. The UV wash stays at 255.
-    await cellTo(page, list, 1, 1, "Mover", 0);
+    await cellTo(page, list, 1, 1, head.name, 0);
     await expect(uv).toHaveAttribute("aria-pressed", "false");
-    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
+    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsWith(rig, dimmer.full));
 
     // Set 3 columns and 2 rows. Each fixture keeps its cell, and the new cells are free.
     await setField(page, "Columns", 3);
     await setField(page, "Rows", 2);
-    const grid = await expectGrid(page, GROUP, [["Mover", "UV wash", null], [null, null, null]]);
+    const grid = await expectGrid(page, GROUP, [[head.name, dimmer.name, null], [null, null, null]]);
 
     // Select the Mover on its cell, select the free cell on column 3, row 2, and move the Mover there. Column 1, row 1 is then free.
     await cellOf(grid, 1, 1).click();
     await cellOf(grid, 3, 2).click();
     await expect(cellOf(grid, 3, 2)).toHaveAttribute("aria-selected", "true");
     await programmer.getByRole("button", { name: "Move fixture", exact: true }).click();
-    await expectGrid(page, GROUP, [[null, "UV wash", null], [null, null, "Mover"]]);
+    await expectGrid(page, GROUP, [[null, dimmer.name, null], [null, null, head.name]]);
 
     // The output follows the new cells: column 3, row 2 gives the Mover, column 2, row 1 the UV wash.
-    await stageGrid(page, ENGINE);
+    await stageGrid(page, ENGINE, rig);
     await useLayout(page, "Outputs");
-    await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
+    await expectShown(debug, dimmer.half);
 
     // A second group: select the UV wash, then the Mover, and store them as Front. Its grid is a new list in that order. Stage keeps its grid.
     await useLayout(page, "Programmer");
@@ -213,7 +212,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await programmer.getByRole("button", { name: "Store group", exact: true }).click();
     const front = programmer.getByRole("button", { name: SECOND, exact: true });
     await toggle(front, true);
-    await expectGrid(page, SECOND, [["UV wash", "Mover"]]);
+    await expectGrid(page, SECOND, [[dimmer.name, head.name]]);
 
     // The engine saves in the background, and each save holds each change before it. When the show file holds Front, it also holds the grid of Stage.
     // The desk opens a copy of that show file in a new engine. The output is at rest.
@@ -224,25 +223,25 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugAgain = await debugOf(page, to);
-    await afterEngine(() => levels(AGAIN)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(AGAIN, rig)).toEqual(levelsWith(rig, {}));
 
     // The show file keeps the grid of Stage: the same cells give the same fixtures at the output.
-    await stageGrid(page, AGAIN);
+    await stageGrid(page, AGAIN, rig);
     await useLayout(page, "Outputs");
-    await expect(debugAgain.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
+    await expectShown(debugAgain, dimmer.half);
 
     // The show file keeps the grid of Front: a list with the UV wash on column 1 and the Mover on column 2.
     await useLayout(page, "Programmer");
     await toggle(front, true);
-    await expectGrid(page, SECOND, [["UV wash", "Mover"]]);
+    await expectGrid(page, SECOND, [[dimmer.name, head.name]]);
 
     // STORE-REPLACES: the Ball joins the UV wash and the Mover in the selection. The button says that it replaces Stage, which no cue uses. The UV wash and the Mover keep their cells,
     // and the Ball gets the first free cell. The same fixtures on Front, which has no free cell: the Ball gets a new row. A store that works clears the name, and it does not change the output.
-    const stored = await levels(AGAIN);
-    await toggle(programmer.getByRole("button", { name: "Ball", exact: true }), true);
+    const stored = await levels(AGAIN, rig);
+    await toggle(programmer.getByRole("button", { name: colour.name, exact: true }), true);
     for (const [name, rows] of [
-      [GROUP, [["Ball", "UV wash", null], [null, null, "Mover"]]],
-      [SECOND, [["UV wash", "Mover"], ["Ball", null]]],
+      [GROUP, [[colour.name, dimmer.name, null], [null, null, head.name]]],
+      [SECOND, [[dimmer.name, head.name], [colour.name, null]]],
     ] as const) {
       await programmer.getByLabel("Group name", { exact: true }).fill(name);
       const replace = programmer.getByRole("button", { name: `Replace ${name}, in no cue`, exact: true });
@@ -253,11 +252,11 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
       await toggle(programmer.getByRole("button", { name, exact: true }), true);
       await expectGrid(page, name, rows.map((row) => [...row]));
     }
-    await afterEngine(() => levels(AGAIN)).toEqual(stored);
+    await afterEngine(() => levels(AGAIN, rig)).toEqual(stored);
     // A second press on the button of Front clears the selection, and the grid of Front stays. The cell of the Ball gives its intensity, and the Mover keeps the 0 and the UV wash the 128 of before.
     await toggle(front, false);
-    await cellTo(page, programmer.getByRole("grid", { name: SECOND, exact: true }), 1, 2, "Ball", 100);
-    await afterEngine(() => levels(AGAIN)).toEqual({ ...stored, lit: stored.lit + 1 });
+    await cellTo(page, programmer.getByRole("grid", { name: SECOND, exact: true }), 1, 2, colour.name, 100);
+    await afterEngine(() => levels(AGAIN, rig)).toEqual({ ...stored, lit: { ...stored.lit, ...colour.full } });
   } finally {
     udp.close();
   }

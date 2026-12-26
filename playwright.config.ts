@@ -2,11 +2,12 @@ import { defineConfig } from "@playwright/test";
 // Free ports for every run (`e2e/ports.ts`): next to `npm run dev` and next to another run.
 // Each test starts its own engine (`e2e/engine.ts`), so the tests run in parallel.
 import { UI, UI_PORT } from "./e2e/ports";
+import type { RigName } from "./e2e/rigs";
 
 // The log of WebdriverIO (`app.spec.ts`) has only its errors, and not each request.
 process.env.WDIO_LOG_LEVEL ??= "error";
 
-export default defineConfig({
+export default defineConfig<{ on: RigName }>({
   testDir: "e2e",
   fullyParallel: true,
   // Long limits: a busy computer makes a run slower and does not fail it (owner, 2026-12-22).
@@ -19,6 +20,8 @@ export default defineConfig({
   use: { baseURL: UI, browserName: "chromium", screenshot: "only-on-failure" },
   projects: [
     { name: "page", testIgnore: ["shell.spec.ts", "app.spec.ts"] },
+    // The tests with the tag @BOTH-RIGS again, on the theatre rig (`e2e/rigs.ts`).
+    { name: "theatre", testIgnore: ["shell.spec.ts", "app.spec.ts"], grep: /@BOTH-RIGS/, use: { on: "theatre" } },
     // The shell tests share one engine address, one test after the other.
     { name: "shell", testMatch: "shell.spec.ts", fullyParallel: false },
     // The app in its bundle: only `npm run test:app` has it, because it builds the app first (DECISIONS.md, App bundle).

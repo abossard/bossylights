@@ -6,6 +6,7 @@ import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
@@ -393,7 +394,9 @@ export const test = base.extend<
   /** The commit that the engine names as its build (`--build`). By default the engine is a development build. */
   build: [undefined, { option: true }],
   /** This test's engine. `pid` is the process id of the engine that runs now. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build }, use) => {
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build }, use, testInfo) => {
+    // The project `theatre` runs each test with the tag @BOTH-RIGS. Without the `test` of `rigs.ts` it would pass on the garage rig a second time.
+    if (testInfo.project.name === "theatre") expect(basename(show), "A test with the tag @BOTH-RIGS takes `test` from e2e/rigs.ts, so its engine opens the theatre rig").toBe("theatre.bossylights");
     const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build });
     let running = await launch();
     const { address } = running;
