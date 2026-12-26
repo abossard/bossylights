@@ -475,7 +475,8 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             }
         }
 
-        // The cues of the song win over each cue stack. With no phases, a song has only its cues.
+        // The cues of the song win over each cue stack. With no phases, with no song data or with
+        // data that has only its bars, a song has its Whole song cue stacks and its cues.
         let cue = SongCue {
             time: 5_000,
             length: None,
@@ -487,13 +488,18 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             .with_song_shows([(SONG, song(vec![cue]))], &patch)
             .unwrap();
         let show = with_cues.song_show(&SONG, Some(&maps[0]));
-        let alone = with_cues.song_show(&SONG, None);
+        let only_bars = song_of(0, 2000, &[]);
+        let no_phases = [None, Some(&only_bars)].map(|data| with_cues.song_show(&SONG, data));
         for (at, expected) in case.at {
             let cues = format!("Cues at {at}");
-            let below = expected.iter().map(ToString::to_string);
-            let expected: Vec<String> = below.chain([cues.clone()]).collect();
-            assert_eq!(heard(&show, *at), expected, "{} at {at} ms", case.name);
-            assert_eq!(heard(&alone, *at), [cues], "{} with no phases", case.name);
+            let below = || expected.iter().map(ToString::to_string);
+            let all: Vec<String> = below().chain([cues.clone()]).collect();
+            assert_eq!(heard(&show, *at), all, "{} at {at} ms", case.name);
+            let whole = below().filter(|part| part.starts_with("WholeSong"));
+            let whole: Vec<String> = whole.chain([cues]).collect();
+            for alone in &no_phases {
+                assert_eq!(heard(alone, *at), whole, "{} with no phases", case.name);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ import { createSignal, For, Index } from "solid-js";
 import type { Engine } from "./engine";
 import { blinkOf } from "./Execute";
 import { LEVEL_TEXT } from "./Phases";
+import type { SongStack } from "./picture";
 import { playOf, stopStack } from "./PlaybackControls";
 import { commandError } from "./refusals";
 import { Button, List, ListRow, Row, View } from "./kit/index";
@@ -12,7 +13,7 @@ import { Button, List, ListRow, Row, View } from "./kit/index";
  * The mark before the name has the colour of the cue stack, or paper when it has no colour (A 242). While the cue stack waits for its beat or its bar, the edge of the mark blinks as the edge of its button, and the row says "Waits".
  * A press on Release all stops each cue stack at once and releases each value in the programmer (Q29). Blackout stays as it is.
  * Release all is a tool of the view: it never moves, so a second press at the place of a Stop does not hit it.
- * After these come the cue stacks of the show of the open song that sound now (SONG-SHOW): each with its level, its control and its load, and with no Stop, because the Playhead starts and ends them.
+ * After these come the cue stacks of the shows of the songs that sound now (SONG-SHOW, DECK-SHOWS): each with its level, its deck and the level that the crossfader gives its show, its control and its load, and with no Stop, because the Playhead starts and ends them.
  */
 export function Running(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
@@ -21,6 +22,8 @@ export function Running(props: { engine: Engine }) {
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
   const blink = (look: number) => blinkOf(playOf(props.engine, look), props.engine.picture()?.state.clock.beat ?? 0);
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look)?.colour;
+  /** The deck of a show and its level, in the words of Decks: each one that the show has. */
+  const deckOf = ({ deck, show_level: level }: SongStack) => [...(deck === undefined ? [] : [`Deck ${deck}`]), ...(level === undefined ? [] : [`Show ${level} %`])];
   const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (
     <View name="Running" refused={reason()} tools={<Row kind="end"><Button filled label="Release all" onPress={() => void releaseAll()} /></Row>}>
@@ -34,7 +37,7 @@ export function Running(props: { engine: Engine }) {
         <Index each={props.engine.picture()?.song_stacks ?? []}>
           {(stack) => (
             <ListRow name={nameOf(stack().look)} mark={{ own: colourOf(stack().look) }}
-              readings={[LEVEL_TEXT[stack().level], `Control ${stack().control} %`, `Load ${stack().load} ${stack().load === 1 ? "value" : "values"}`]} />
+              readings={[LEVEL_TEXT[stack().level], ...deckOf(stack()), `Control ${stack().control} %`, `Load ${stack().load} ${stack().load === 1 ? "value" : "values"}`]} />
           )}
         </Index>
       </List>

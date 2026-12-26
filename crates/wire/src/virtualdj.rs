@@ -1,7 +1,7 @@
 //! The decks and the crossfader of VirtualDJ, as the desk sees them (VDJ-DECKS).
 
 use alloc::vec::Vec;
-use engine_core::ReportPeriod;
+use engine_core::{Refusal, ReportPeriod};
 use serde::Serialize;
 
 /// The link to VirtualDJ.
@@ -52,6 +52,21 @@ pub struct Deck<'a> {
     /// VirtualDJ sent no path.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub song: Option<OnDeck>,
+    /// The Song link of the song (DECK-SHOWS): the cue stacks that This song has for the Whole
+    /// song. No key while the song has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub link: Option<&'a [u16]>,
+    /// Why the show of the song does not play, while PERFORM is on and the desk has no room for it. No
+    /// key while it has room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub no_room: Option<Refusal>,
+    /// The level that the crossfader gives the show of the deck, in percent (DECK-SHOWS). No key
+    /// while PERFORM is off and while the deck has no show that gives light.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub show_level: Option<u8>,
 }
 
 /// The song file of a deck, and the Song list.

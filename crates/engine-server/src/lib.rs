@@ -375,6 +375,11 @@ where
         fx_scripts.clone(),
         sources.input.clone(),
     ))?;
+    let (tell_sides, sides) = watch::channel([None; 2]);
+    sources.virtualdj.tell_sides(move |songs| {
+        tell_sides.send_replace(songs);
+    });
+    let (no_room, shown_no_room) = watch::channel([None; 2]);
     if let Some(way) = engine.follows() {
         sources.virtualdj.lead(way);
     }
@@ -399,6 +404,7 @@ where
             offer: offer.watch(),
             record_live: record_live.watch(),
             place: place.subscribe(),
+            no_room: shown_no_room,
             session_log: session_log.subscribe(),
             doctor: shown_doctor.subscribe(),
         },
@@ -480,6 +486,7 @@ where
         record_live,
         visualizer: watch::channel(None).0,
         place,
+        no_room,
         session_log,
         doctor: shown_doctor,
         doctor_acts,
@@ -524,6 +531,7 @@ where
     let awake = tokio::spawn(awake::run(Arc::clone(&api), keep_awake));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
+    let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
@@ -570,6 +578,7 @@ where
     let _ = awake.await;
     let _ = facts.await;
     let _ = grids.await;
+    let _ = shows.await;
     let _ = doctor.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
@@ -668,6 +677,8 @@ struct Api {
     visualizer: watch::Sender<Option<(Hand, wire::Drew)>>,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
+    /// The songs on the decks that have no show for want of room, as the front says it.
+    no_room: watch::Sender<engine::NoRoom>,
     /// The choice for the session log. The log owns it (`session_log.rs`).
     session_log: watch::Sender<Arc<wire::SessionLog>>,
     /// What the desk windows show of Doctor. `None` with no Doctor (`doctor.rs`).
@@ -736,10 +747,12 @@ struct Picture {
     /// The cue stacks of the phases of the show file and of This song of each song: the open
     /// song can change with no new revision ([`phase_stacks_of`]).
     phase_rows: Arc<PhaseRows>,
-    /// The show of the open song, `None` while no song is open.
-    song_plan: Option<SongPlan>,
-    /// The cue stacks of the show of the open song that sound in the frame.
+    /// The plans of the shows: of the open song and of each other song whose show has a play.
+    song_plans: Vec<SongPlan>,
+    /// The cue stacks of the shows of the songs that sound in the frame.
     song_stacks: Vec<SongStack>,
+    /// The decks whose show gives light, by number, each with its level in percent (DECK-SHOWS).
+    deck_levels: Vec<(u8, u8)>,
     /// The take that the open song plays, and all of its takes.
     take: Option<Arc<Take>>,
     takes: Vec<NamedTake>,
@@ -791,9 +804,9 @@ impl Picture {
                     (Arc::clone(&last.song_cues), phases, selected)
                 },
             );
-        let song_plan = SongPlan::of(&moment.looks, &finds, last);
-        let song_stacks = SongShow::of(&snapshot, song_plan.as_ref())
-            .map_or_else(Vec::new, |song| song.stacks(&snapshot));
+        let song_plans = SongPlan::all(&snapshot, &moment.looks, &finds, last);
+        let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
+        let deck_levels = SongShow::deck_levels(&snapshot, &song_plans);
         let take = (finds.open_song()).and_then(|song| moment.looks.take(song).cloned());
         let takes = finds.open_song().map_or_else(Vec::new, |song| {
             let plays = moment.looks.playing_take(song);
@@ -817,8 +830,9 @@ impl Picture {
             },
             snapshot,
             finds,
-            song_plan,
+            song_plans,
             song_stacks,
+            deck_levels,
             take,
             takes,
             project,
@@ -949,6 +963,8 @@ struct Finds {
     mixer: Option<Arc<Mixer>>,
     /// The song of the list on each deck.
     deck_songs: Arc<deck_songs::DeckSongs>,
+    /// The songs on the decks that have no show for want of room.
+    no_room: engine::NoRoom,
 }
 
 impl Finds {
@@ -969,6 +985,7 @@ impl Finds {
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
+            no_room: *found.asked.no_room.borrow(),
         }
     }
 
@@ -2642,7 +2659,9 @@ fn same_takes(last: &Picture, now: &Picture) -> bool {
 /// The times in which the take of the open song has each of its things on. An edit of a cue stack
 /// changes them too.
 fn take_times(picture: &Picture) -> &[TakeTime] {
-    (picture.song_plan.as_ref()).map_or(&[], |song| &song.take_times)
+    let open = picture.finds.open_song();
+    let plan = (picture.song_plans.iter()).find(|plan| Some(&plan.song) == open);
+    plan.map_or(&[], |plan| &plan.take_times)
 }
 
 /// Whether Record live of `now` is as in `last`.
@@ -2810,20 +2829,25 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     json(&Reply::Why { channel, origin })
 }
 
-/// The answer to `Why` for a value of the show of a song: the level of its part, and the cue
-/// stack, the cue and the palette that give the value. No playback plays it.
+/// The answer to `Why` for a value of the show of a song: the song, the level of its part, and the
+/// cue stack, the cue and the palette that give the value. No playback plays it.
 fn song_why(picture: &Picture, part: SongPart, channel: ChannelNumbers) -> Option<String> {
-    let show = SongShow::in_picture(picture);
-    let sounding = (show.as_ref()).and_then(|show| {
+    let shows = SongShow::in_picture(picture);
+    let sounding = shows.iter().find_map(|show| {
         let (_, sounding) = show.parts().find(|(each, _)| *each == part)?;
-        Some((sounding, show.cue(picture, &sounding)))
+        Some((show.song, sounding, show.cue(picture, &sounding)))
     });
-    let shown = sounding.and_then(|(_, cue)| cue);
+    let song = sounding.and_then(|(hash, ..)| {
+        let songs = picture.finds.songs.0.iter();
+        songs.into_iter().find(|song| song.hash == hash)
+    });
+    let shown = sounding.and_then(|(.., cue)| cue);
     let origin = wire::Origin::Song {
+        song: song.map(|song| song.title.as_str()),
         level: part.level,
         stack: shown
             .map(|(stack, _, _)| stack)
-            .or_else(|| sounding.and_then(|(now, _)| now.plan.look())),
+            .or_else(|| sounding.and_then(|(_, now, _)| now.plan.look())),
         cue: shown.map(|(_, number, _)| number),
         palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
     };
@@ -2839,7 +2863,7 @@ fn song_why(picture: &Picture, part: SongPart, channel: ChannelNumbers) -> Optio
 /// with Chase timing it has no cue. A pattern has no cue, and the show of a song is no saved
 /// cue stack (SONG-PLAY-RUN).
 fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue)> {
-    if play.song {
+    if play.song.is_some() {
         return None;
     }
     let plan = picture.source.upgrade()?.plan(play.look).ok()?;
@@ -3438,6 +3462,12 @@ async fn edit(
     arrived: Arrived,
 ) -> Edited {
     let mut begun = Edited::Refused(Refusal::Stale);
+    // the song of the Song list that the command names
+    let linked = if let Command::LinkSong { song, .. } = command {
+        api.songs.hash_at(song)
+    } else {
+        None
+    };
     // the patch that the edit changed
     let mut before = None;
     let waiting_since = Instant::now();
@@ -3458,7 +3488,8 @@ async fn edit(
             if !front.publisher.sender.waits_for_cutover(&command) {
                 before = Some(front.publisher.sender.patch());
                 let state = api.pictures.borrow().snapshot.performance();
-                break (front.publisher.sender.base()).at_playhead(playhead_of(&state));
+                let base = front.publisher.sender.base();
+                break base.at_playhead(playhead_of(&state)).linking(linked);
             }
             drop(front);
             if waiting_since.elapsed() >= CUTOVER_WAIT {
@@ -3673,6 +3704,7 @@ impl Api {
         let says = |sender: &Sender| (sender.can_undo(), sender.recorded());
         let said = says(sender);
         let changed = change(sender);
+        self.tell_no_room(sender);
         let mut edited = false;
         self.patch.send_if_modified(|kept| {
             edited = kept.edited_by(sender);
@@ -3691,6 +3723,13 @@ impl Api {
             self.record_live.tell(Told::Done(done));
         }
         changed
+    }
+
+    /// The pictures say which song on a deck has no show for want of room, as `sender` has it.
+    fn tell_no_room(&self, sender: &Sender) {
+        let now = sender.no_room();
+        self.no_room
+            .send_if_modified(|last| std::mem::replace(last, now) != now);
     }
 
     /// Tell the reader which snapshot will contain this change.
@@ -3750,6 +3789,7 @@ impl Api {
         let publisher = &mut turn.publisher;
         let handoff = publisher.sender.publish_show(next)?;
         publisher.show_id = publisher.show_id.wrapping_add(1);
+        self.tell_no_room(&publisher.sender);
         self.songs.replace(Arc::clone(&songs));
         self.offer.close();
         self.place.send_if_modified(controller::Place::end_learn);
@@ -3862,18 +3902,51 @@ fn virtualdj<'a>(now: &'a Picture, songs: &[show_file::Song]) -> wire::VirtualDj
         report_period: now.report_period,
         mixer: now.finds.mixer.as_deref().map(|mixer| wire::Mixer {
             crossfader: mixer.crossfader,
-            decks: mixer
-                .decks
-                .iter()
-                .map(|each| deck(each, now.finds.deck_songs.on_deck(each, songs)))
+            decks: (1..)
+                .zip(&mixer.decks)
+                .map(|(number, each)| {
+                    let song = now.finds.deck_songs.on_deck(each, songs);
+                    let hash = hash_on(song, songs);
+                    let no_room = (now.finds.no_room.into_iter().flatten())
+                        .find(|(song, _)| Some(song) == hash)
+                        .map(|(_, reason)| reason);
+                    let show_level = (now.deck_levels.iter())
+                        .find(|(deck, _)| *deck == number)
+                        .map(|&(_, level)| level);
+                    deck(each, song, (song_link(now, hash), no_room, show_level))
+                })
                 .collect(),
         }),
     }
 }
 
-fn deck(deck: &beat_input::Deck, song: Option<wire::OnDeck>) -> wire::Deck<'_> {
+/// The audio hash of the song of `songs` that `on` names.
+fn hash_on(on: Option<wire::OnDeck>, songs: &[show_file::Song]) -> Option<&[u8; 32]> {
+    let Some(wire::OnDeck::InList { song }) = on else {
+        return None;
+    };
+    Some(&songs.get(usize::try_from(song).ok()?)?.hash)
+}
+
+/// The Song link of the song with the audio hash `song`, `None` while it has none.
+fn song_link<'a>(now: &'a Picture, song: Option<&[u8; 32]>) -> Option<&'a [u16]> {
+    let rows = now.phase_rows.songs.get(song?)?;
+    let whole = rows
+        .iter()
+        .find(|row| row.of == engine_core::SongScope::Whole)?;
+    Some(whole.cue_stacks.as_slice()).filter(|looks| !looks.is_empty())
+}
+
+fn deck<'a>(
+    deck: &'a beat_input::Deck,
+    song: Option<wire::OnDeck>,
+    (link, no_room, show_level): (Option<&'a [u16]>, Option<Refusal>, Option<u8>),
+) -> wire::Deck<'a> {
     wire::Deck {
         song,
+        link,
+        no_room,
+        show_level,
         loaded: deck.loaded,
         playing: deck.playing,
         master: deck.master,

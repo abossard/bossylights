@@ -531,6 +531,7 @@ impl Project {
                     | Command::SetSpeed { .. }
                     | Command::SetTimeUnit { .. }
                     | Command::PutPhaseStack { .. }
+                    | Command::LinkSong { .. }
                     | Command::RemovePhaseStack { .. }
                     | Command::SetNoHit { .. }
                     | Command::SetInstead { .. }

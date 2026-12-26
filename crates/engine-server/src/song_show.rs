@@ -1,83 +1,133 @@
-//! The show of the open song as it sounds in the frame of a picture (SONG-SHOW): `Why`, Running
-//! and Update read it. A calculation.
+//! The shows of the songs as they sound in the frame of a picture (SONG-SHOW, DECK-SHOWS): `Why`,
+//! Running, Update and Decks read them. A calculation.
 
 use super::{Finds, Picture, cue_of};
 use engine::Snapshot;
-use engine_core::{Cue, Hands, Play, Since, SongPart};
+use engine_core::{Cue, Hands, Lit, Play, Since, SongPart, State};
 use looks::{Looks, Plan, Sounding, TakeTime};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::SongStack;
 
-/// The plan of the show of the open song, as the engine calculates it. Most pictures have the one of
+/// The plan of the show of a song, as the engine calculates it. Most pictures have the one of
 /// the picture before: a long take makes a large plan.
 #[derive(Clone)]
 pub(super) struct SongPlan {
-    song: [u8; 32],
+    pub(super) song: [u8; 32],
     plan: Arc<Plan>,
     /// The times in which the take of the song has each of its things on.
     pub(super) take_times: Arc<[TakeTime]>,
 }
 
 impl SongPlan {
-    /// `None` while no song is open. `last` is the picture before.
-    pub(super) fn of(looks: &Arc<Looks>, finds: &Finds, last: Option<&Picture>) -> Option<Self> {
-        let song = *finds.open_song()?;
+    /// The plan of the open song, and of each other song whose show has a play. `last` is the
+    /// picture before.
+    pub(super) fn all(
+        snapshot: &Snapshot,
+        looks: &Arc<Looks>,
+        finds: &Finds,
+        last: Option<&Picture>,
+    ) -> Vec<Self> {
         let source = Arc::downgrade(looks);
-        let same = last
+        let last = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
-            .and_then(|last| last.song_plan.as_ref())
-            .filter(|last| last.song == song);
-        if let Some(last) = same {
-            return Some(last.clone());
-        }
+            .map_or(&[][..], |last| &last.song_plans);
+        let state = snapshot.performance();
+        let songs: BTreeSet<[u8; 32]> = (finds.open_song().copied().into_iter())
+            .chain(state.active_plays().filter_map(|play| play.song))
+            .collect();
+        songs
+            .into_iter()
+            .map(|song| {
+                let same = last.iter().find(|each| each.song == song);
+                same.cloned()
+                    .unwrap_or_else(|| Self::of(song, looks, finds))
+            })
+            .collect()
+    }
+
+    fn of(song: [u8; 32], looks: &Looks, finds: &Finds) -> Self {
         let plan = looks.song_show(
             &song,
             finds.facts.phases_of(&song, looks.selected_grid(&song)),
         );
         let take_times = (looks.take(&song)).map_or_else(Vec::new, |take| plan.take_times(take));
-        Some(Self {
+        Self {
             song,
             plan,
             take_times: take_times.into(),
-        })
+        }
     }
 }
 
-/// The show of the open song and the play that samples it.
+/// The show of a song and the play that samples it.
 pub(super) struct SongShow<'a> {
     play: Play,
+    /// How it gives light, as [`State::lit`] says.
+    lit: Lit,
+    pub(super) song: [u8; 32],
+    /// Whether it is the show of the open song: only that one has the hands and the take.
+    open: bool,
     plan: &'a Plan,
     since: Since,
     hands: Hands,
 }
 
 impl<'a> SongShow<'a> {
-    /// `None` while the show of a song does not play, and before it gives light: PERFORM starts it
-    /// before a deck plays the song.
-    pub(super) fn of(snapshot: &Snapshot, plan: Option<&'a SongPlan>) -> Option<Self> {
-        let state = snapshot.performance();
-        let play = state.sounding_plays().find(|play| play.song)?;
-        let (since, _) = play.state.samples_at(snapshot.sample_since(&play))?;
-        let plan = &plan?.plan;
-        let hands = *state.hands();
+    /// The show that `play` plays, also at the level 0: `None` for a cue stack, and while
+    /// [`State::lit`] gives it no light.
+    fn of(state: &State, plans: &'a [SongPlan], play: Play) -> Option<Self> {
+        let song = play.song?;
+        let lit = state.lit(&song)?;
+        let (since, _) = play.state.samples_at(state.sample_since(&play))?;
         Some(Self {
             play,
-            plan,
+            lit,
+            song,
+            open: state.plays_open(&play),
+            plan: &plans.iter().find(|each| each.song == song)?.plan,
             since,
-            hands,
+            hands: *state.hands_of(&play),
         })
     }
 
-    /// The show in `picture`, as [`Self::of`].
-    pub(super) fn in_picture(picture: &'a Picture) -> Option<Self> {
-        Self::of(&picture.snapshot, picture.song_plan.as_ref())
+    /// Each show that gives light above the level 0, from the lowest in the Mixer.
+    pub(super) fn sounding(snapshot: &Snapshot, plans: &'a [SongPlan]) -> Vec<Self> {
+        let state = snapshot.performance();
+        let plays = state.sounding_plays();
+        plays
+            .filter_map(|play| Self::of(&state, plans, play))
+            .collect()
+    }
+
+    /// The shows in `picture`, as [`Self::sounding`].
+    pub(super) fn in_picture(picture: &'a Picture) -> Vec<Self> {
+        Self::sounding(&picture.snapshot, &picture.song_plans)
+    }
+
+    /// The level that the line of a deck says, with the number of the deck: for each show that
+    /// gives light at this song time, also at the level 0.
+    pub(super) fn deck_levels(snapshot: &Snapshot, plans: &'a [SongPlan]) -> Vec<(u8, u8)> {
+        let state = snapshot.performance();
+        (state.active_plays())
+            .filter(|play| play.state.sounds())
+            .filter_map(|play| Self::of(&state, plans, *play))
+            .filter(|show| show.parts().next().is_some())
+            .filter_map(|show| Some((show.lit.deck?, show.level_percent()?)))
+            .collect()
+    }
+
+    /// The level that the crossfader gives the show, in percent: `None` while PERFORM is off.
+    fn level_percent(&self) -> Option<u8> {
+        let level = u16::from(self.lit.crossfader?);
+        u8::try_from((level * 100 + 127) / 255).ok()
     }
 
     /// Each part that sounds in the frame, from the lowest to the highest.
     pub(super) fn parts(&self) -> impl Iterator<Item = (SongPart, Sounding<'_>)> {
         (self.plan.sounding_with(self.since, &self.hands))
-            .filter_map(|sounding| Some((sounding.part?, sounding)))
+            .filter_map(|sounding| Some((sounding.part?.on(self.lit.side), sounding)))
     }
 
     /// The cue that `sounding`, one of the [`Self::parts`], shows in `picture`, as [`cue_of`].
@@ -94,33 +144,41 @@ impl<'a> SongShow<'a> {
         )
     }
 
-    /// The cue stacks that sound, from the lowest level, each with its control of the frame of
-    /// `snapshot`.
-    pub(super) fn stacks(&self, snapshot: &Snapshot) -> Vec<SongStack> {
-        let parts: Vec<(SongPart, u16, usize, Option<u8>)> = (self.parts())
-            .filter_map(|(part, sounding)| {
-                let take = (sounding.own).filter(|_| sounding.fade_out.is_none());
-                let plan = sounding.plan;
-                Some((part, plan.look()?, plan.work(), take.map(|own| own.level)))
+    /// The cue stacks that sound in `shows`, from the lowest level of each show, each with its
+    /// control of the frame of `snapshot`.
+    pub(super) fn stacks(shows: &[Self], snapshot: &Snapshot) -> Vec<SongStack> {
+        let parts: Vec<(SongPart, SongStack)> = (shows.iter())
+            .flat_map(|show| {
+                show.parts().filter_map(|(part, sounding)| {
+                    let take = (sounding.own).filter(|_| show.open && sounding.fade_out.is_none());
+                    let plan = sounding.plan;
+                    let stack = SongStack {
+                        level: part.level,
+                        look: plan.look()?,
+                        control: 0,
+                        load: u32::try_from(plan.work()).unwrap_or(u32::MAX),
+                        take: take.map(|own| own.level),
+                        deck: show.lit.deck,
+                        show_level: show.level_percent(),
+                    };
+                    Some((part, stack))
+                })
             })
             .collect();
         let mut held = vec![0_u32; parts.len()];
         let mut all = 0_u32;
         for source in snapshot.sources() {
             all += 1;
-            let at = source.and_then(|by| parts.iter().position(|&(part, ..)| part == by));
+            let at = source.and_then(|by| parts.iter().position(|&(part, _)| part == by));
             if let Some(count) = at.and_then(|at| held.get_mut(at)) {
                 *count += 1;
             }
         }
         (parts.into_iter().zip(held))
-            .map(|((part, look, work, take), held)| SongStack {
-                level: part.level,
-                look,
+            .map(|((_, stack), held)| SongStack {
                 control: u8::try_from((held * 100 + all / 2).checked_div(all).unwrap_or(0))
                     .unwrap_or(100),
-                load: u32::try_from(work).unwrap_or(u32::MAX),
-                take,
+                ..stack
             })
             .collect()
     }

@@ -122,7 +122,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 91;
+pub const API_VERSION: u16 = 92;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -1006,9 +1006,11 @@ pub enum Origin<'a> {
         cue: Option<u16>,
         palette: Option<&'a str>,
     },
-    /// The part at `level` of the show of the open song (SONG-SHOW). `stack`, `cue` and
-    /// `palette` as for a cue stack. The cues of the song are no cue stack: each one is `None`.
+    /// The part at `level` of the show of a song (SONG-SHOW, DECK-SHOWS). `song` is its title in
+    /// the Song list, `None` once the list has it no more. `stack`, `cue` and `palette` as for a
+    /// cue stack. The cues of the song are no cue stack: each one is `None`.
     Song {
+        song: Option<&'a str>,
         #[cfg_attr(feature = "ts", ts(inline))]
         level: SongLevel,
         stack: Option<u16>,

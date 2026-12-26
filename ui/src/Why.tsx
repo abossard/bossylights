@@ -16,7 +16,7 @@ const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one
 /**
  * The lines of the Why view: the channel, its fixture, the playback that plays, and the cue stack, the cue and the palette that give the channel its value (A 29).
  * When the cue of the playback refers to another cue stack, that cue stack gives the value (A 60).
- * A value of the show of a song has a level and no playback (SONG-SHOW).
+ * A value of the show of a song has its song and a level, and no playback (SONG-SHOW, DECK-SHOWS).
  */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const fixture = fixtureAt(picture.patch, flat(channel));
@@ -27,6 +27,7 @@ const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const stack = picture.looks.find((each) => each.look === shown);
   return [
     ...lines,
+    ...("Song" in origin && origin.Song.song !== null ? [{ label: "Song", value: origin.Song.song }] : []),
     ...("Song" in origin ? [{ label: "Level", value: LEVEL_TEXT[origin.Song.level] }] : []),
     ...(button ? [{ label: "Playback", value: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
     ...(stack ? [{ label: "Cue stack", value: stack.name }] : []),

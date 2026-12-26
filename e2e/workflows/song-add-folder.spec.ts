@@ -6,7 +6,7 @@ import { chmodSync, constants, copyFileSync, existsSync, linkSync, mkdirSync, re
 import { open, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Request } from "../../ui/src/engine-api.ts";
+import type { PlayId, Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { expectNoDroppedFrames, expectPeaksOnBeats, timeOf } from "../checks";
 import { clickAt, clickTrack, giveSamples, listInputs, pickInput } from "../click-track";
@@ -16,7 +16,7 @@ import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
 import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, fitted, settled } from "../settled";
-import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
+import { crossfadersOf, type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -1532,6 +1532,60 @@ async function deckSays(page: Page, deck: number, says: string, where: string) {
   for (const other of ON_DECK.filter((text) => text !== says)) await expect(line.getByText(other, { exact: true }), `${where}, Deck ${deck} does not say ${other}`).toHaveCount(0);
 }
 
+// DECK-SHOWS (owner, 2026-12-17): the operator links a cue stack to the song of each deck, and the crossfader mixes the 2 shows while PERFORM is on.
+const deckLineOf = (page: Page, deck: number) => songListOf(page).getByRole("group", { name: `Deck ${deck}`, exact: true });
+const songLinkOf = (page: Page, deck: number) => deckLineOf(page, deck).getByRole("combobox", { name: /^Song link\b/ });
+const numbered = (look: number) => new RegExp(`\\b${look}\\b`);
+
+/** The operator picks `option` in the list Song link of the deck `deck`. */
+async function pickSongLink(page: Page, deck: number, option: RegExp | "No cue stack") {
+  await songLinkOf(page, deck).click();
+  await deckLineOf(page, deck).getByRole("option", { name: option, exact: true }).click();
+}
+
+/** The line of each deck says "Show" with the level of its show in %, from deck 1 on. With `null` it says no level: the deck has no show that gives light. */
+async function decksSayLevels(page: Page, levels: (number | null)[], where: string) {
+  for (const [at, level] of levels.entries()) await expect(deckLineOf(page, at + 1).getByText(/^Show \d+ %$/), `the level on the line of deck ${at + 1} ${where}`).toHaveText(level === null ? [] : [`Show ${level} %`]);
+}
+
+/** Running has the cue stack of each of `shows` and no other. Each one says its deck, or none with `null`, and its level in % where the test gives one. */
+async function runningHas(page: Page, shows: { look: number; deck: number | null; level?: number }[], where: string) {
+  const rows = page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem");
+  await expect(rows, `the cue stacks in Running ${where}`).toHaveCount(shows.length);
+  for (const { look, deck, level } of shows) {
+    const row = rows.filter({ hasText: new RegExp(`Cue stack ${look}(?!\\d)`) });
+    if (deck === null) await expect(row, `Cue stack ${look} in Running has no deck ${where}`).not.toHaveText(/Deck \d/);
+    else await expect(row, `the deck of Cue stack ${look} in Running ${where}`).toHaveText(new RegExp(`Deck ${deck}(?!\\d)`));
+    if (level !== undefined) await expect(row, `the level of Cue stack ${look} in Running ${where}`).toHaveText(new RegExp(`Show ${level} %`));
+  }
+}
+
+/** The operator reads the shows of deck 1 and deck 2 in Decks and in Running, where the cue stack 1 is on deck 1 and the cue stack 2 on deck 2. A show at the level 0 is not in Running. */
+async function deskReads(page: Page, levels: (number | null)[], where: string) {
+  await decksSayLevels(page, levels, where);
+  await runningHas(page, levels.flatMap((level, at) => (level ? [{ look: at + 1, deck: at + 1, level }] : [])), where);
+}
+
+/**
+ * The operator selects `channel` of universe 1 in the layout Patch. Why then names the song of the show that gives the channel its value, its cue stack and its cue.
+ * With `null` no show gives the value.
+ */
+async function whyNames(page: Page, channel: string, fixture: string, show: { song: string; look: number; cue: number } | null, where: string) {
+  await useLayout(page, "Patch");
+  await page.getByRole("region", { name: "Patch" }).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: channel, exact: true }).click();
+  const why = page.getByRole("region", { name: "Why", exact: true });
+  const lines = { Channel: channel, Fixture: fixture, ...(show && { Song: show.song, Level: "This song, Whole song", "Cue stack": `Cue stack ${show.look}`, Cue: `Cue ${show.cue}` }) };
+  for (const [label, text] of Object.entries(lines)) await expect(why.getByLabel(label, { exact: true }), `the line ${label} of Why for ${channel} ${where}`).toHaveText(text);
+  await expect(why.getByRole("term"), `the lines of Why for ${channel} ${where}`).toHaveText(Object.keys(lines));
+  if (show === null) await expect(why.getByText("No cue stack and no programmer value controls this channel.", { exact: true }), `Why for ${channel} ${where}`).toHaveCount(1);
+}
+
+async function showSongLayout(page: Page) {
+  const song = barOf(page).getByRole("button", { name: "Song", exact: true });
+  await song.click();
+  await expect(song).toHaveAttribute("aria-pressed", "true");
+}
+
 /** VirtualDJ sends the recording `lines` one frame after now. The result has the lines at the engine time, and `sendTo` sends them up to the line `line`. */
 async function playRecording(engine: string, clock: Clock, lines: RecordedBytes[]) {
   const shift = (await clock.now()) + STEP - lines[0].time;
@@ -1921,6 +1975,106 @@ async function followRecording(rig: FollowRig, testInfo: TestInfo, name: DeckRec
   await deck.sendTo(1);
   await deckSays(rig.page, 1, "Open song", "at line 1");
   return { ...opened, from, deck };
+}
+
+/** The intensity in % of each cue of the 2 shows of DECK-SHOWS: a loop with a cue each `CUE_SPAN` ms. The cues of the show A go up on the UV wash, and the cues of the show B go down on the Ball. */
+const A_CUES = Array.from({ length: 20 }, (_, at) => 5 * (at + 1));
+const B_CUES = [...A_CUES].reverse();
+/** Each cue also holds 2 lights that both shows have: the Mover, and the Strobe, which has no dimmer. The show A has them red at 40 %, and the show B blue at 60 %. */
+const [A_BOTH, B_BOTH] = [40, 60];
+const BLUE_MOVER: Lit = { "1/8": 72, "1/18": 255 };
+
+/** A row of the cue stack `look` for each intensity of `cues` on the lights `light`, with the lights of both shows at `both` in `colour`. */
+const showRows = (look: number, cues: number[], light: object, both: number, colour: object) =>
+  cues.map((intensity) => ({
+    look,
+    name: `Cue stack ${look}`,
+    cue: moverCue({ intensity: both, colour }, { hold: CUE_SPAN / 1000 }, { entries: [{ light: 17, count: 1, values: { intensity: both, colour } }, { ...light, values: { intensity } }] }),
+  }));
+/** 31 cue stacks with a light that no show has. The engine plays 32 at most, so with these and the open song no show of a deck has room. */
+const FILLERS = Array.from({ length: 31 }, (_, at) => at + 3);
+const DECK_LOOKS = [
+  ...showRows(1, A_CUES, { light: 5, count: 1 }, A_BOTH, { red: 100, green: 0, blue: 0 }),
+  ...showRows(2, B_CUES, { light: 6, count: 1 }, B_BOTH, { red: 0, green: 0, blue: 100 }),
+  ...FILLERS.map((look) => ({ look, name: `Cue stack ${look}`, cue: { entries: [{ light: 7, count: 1, values: { intensity: 100 } }], fade_in: 0, hold: 1, note: "" } })),
+];
+/** The cue stack with Cue timing of a take of Purple Hat. The take starts it, and then presses Go 2 times: each Go has a Fade in of 20 s. */
+const GO_STACK = 34;
+const GO_CUES = [100, 20, 100];
+const GO_PRESSES = [50_200, 65_200];
+/** Each cue has its intensity on the UV wash, on the Strobe, which has no dimmer, and as a channel value on the dimmer of the Ball. */
+const goCue = (percent: number, at: number) => ({
+  entries: [5, 17].map((light) => ({ light, count: 1, values: { intensity: percent } })),
+  channels: [{ fixture: 4, channel: 6, count: 1, value: Math.round(2.55 * percent) }],
+  fade_in: at === 0 ? 0 : 20,
+  hold: 1,
+  note: "",
+});
+const GO_PARTS = {
+  looks: [...DECK_LOOKS, ...GO_CUES.map((percent, at) => ({ look: GO_STACK, name: `Cue stack ${GO_STACK}`, cue: goCue(percent, at) }))],
+  timings: [{ look: GO_STACK, timing: "Cue" }],
+  takes: [{ take: 1, name: "Take 1", things: [{ Stack: { look: GO_STACK, name: `Cue stack ${GO_STACK}` } }], actions: [{ at: 40_200, thing: 0, did: { On: {} } }, ...GO_PRESSES.map((at) => ({ at, thing: 0, did: { Go: {} } }))] }],
+  song_shows: [{ song: PURPLE_HASH, cues: [], takes: [1] }],
+};
+
+/** The levels of the shows of deck 1 and of deck 2 at each place of the crossfader in the recording. */
+const LEVELS: Record<number, { a: number; b: number }> = { 0: { a: 1, b: 0 }, 0.25: { a: 1, b: 0.5 }, 0.5: { a: 1, b: 1 }, 0.75: { a: 0.5, b: 1 }, 1: { a: 0, b: 1 } };
+
+/**
+ * The output while the show A is at the song time `a` and the show B at the song time `b`, in ms, at the place `crossfader`. `null` is a show that gives no light.
+ * The higher intensity wins, and the show B has the colour, because its deck played later. A show at the level 0 gives also no colour.
+ */
+function showsAt(crossfader: number, a: number | null, b: number | null): Lit {
+  const { a: levelA, b: levelB } = LEVELS[crossfader];
+  const [aGives, bGives] = [a !== null && levelA > 0, b !== null && levelB > 0];
+  if (!aGives && !bGives) return REST;
+  const byteOf = (percent: number, level: number) => Math.round((255 * percent * level) / 100);
+  const cueOf = (cues: number[], ms: number) => cues[Math.floor(ms / CUE_SPAN) % cues.length];
+  const both = Math.max(aGives ? byteOf(A_BOTH, levelA) : 0, bGives ? byteOf(B_BOTH, levelB) : 0);
+  return {
+    ...moverAt(both),
+    ...(bGives ? { ...BLUE_MOVER, "1/83": both } : { ...RED, "1/81": both }),
+    ...(aGives ? { "1/27": byteOf(cueOf(A_CUES, a!), levelA) } : {}),
+    ...(bGives ? { "1/36": byteOf(cueOf(B_CUES, b!), levelB) } : {}),
+  };
+}
+
+/** The channels of `out` that are not as in `wanted`, to 1 step: the level of a show is a byte. */
+const channelsApart = (out: Lit, wanted: Lit) =>
+  Object.keys({ ...out, ...wanted })
+    .filter((channel) => Math.abs((out[channel] ?? 0) - (wanted[channel] ?? 0)) > 1)
+    .map((channel) => `${channel} is ${out[channel] ?? 0}, wanted ${wanted[channel] ?? 0}`);
+
+/** The 2 lights that only one show has: the UV wash of the show A and the Ball of the show B. */
+const ownLights = (lit: Lit): Lit => ({ "1/27": lit["1/27"] ?? 0, "1/36": lit["1/36"] ?? 0 });
+
+/**
+ * Each frame after the time `from` shows the 2 shows as `showsAt` gives them for the crossfader and for the song time that each deck reported in the last 2 frames.
+ * A frame near the start or the end of a cue, and a frame at a change of the crossfader or of Play, is not compared. The result has the places of the crossfader that the compared frames had, in their order.
+ */
+function checkShows(frames: Frame[], device: string, from: number, lines: RecordedBytes[]) {
+  const crossfaders = crossfadersOf(lines);
+  const decks = [1, 2].map((deck) => songTimesOf(lines, deck));
+  const compared = frames
+    .filter((frame) => frame.device === device && timeOf(frame) > from)
+    .flatMap((frame) => {
+      const now = timeOf(frame);
+      const before = now - 2 * PERIOD;
+      const crossfader = crossfaders.filter(({ time }) => time <= now).at(-1);
+      if (crossfader === undefined || crossfader.time > before) return [];
+      const times = decks.map((reported) => {
+        const started = reported.find((each) => each.started);
+        if (started === undefined || started.time > now) return null;
+        const last = reported.filter(({ time }) => time > before && time <= now).map(({ ms }) => ms);
+        const cues = new Set(last.flatMap((ms) => [ms - CUE_SPAN / 5, ms + CUE_SPAN / 5].map((each) => Math.floor(each / CUE_SPAN))));
+        return started.time <= before && cues.size === 1 ? last[0] : undefined;
+      });
+      const [a, b] = times;
+      if (a === undefined || b === undefined) return [];
+      return [{ crossfader: crossfader.value, bothPlay: a !== null && b !== null, at: now - from, apart: channelsApart(litOf(frame.channels), showsAt(crossfader.value, a, b)) }];
+    });
+  expect(compared.filter(({ apart }) => apart.length > 0), "the frames that do not show the 2 shows at the crossfader and at the song times of their decks").toEqual([]);
+  return runsOf(compared.filter(({ bothPlay }) => bothPlay).map(({ crossfader }) => crossfader));
 }
 
 /** The 2 cue stacks 1 and 2, as a cell of the view Phases reads them. */
@@ -3236,12 +3390,12 @@ test.describe("the song data", () => {
         const channelCell = (channel: string) => page.getByRole("region", { name: "Patch" }).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: channel, exact: true });
         const readout = (name: string) => openSongOf(page).getByRole("timer", { name, exact: true });
         const phaseIs = (text: string) => expect(readout("Phase"), "Open song shows the phase now and the bars to its end").toHaveText(text);
-        /** Why, in the layout Patch, gives `lines` for `channel`: a value of the show of a song has a level, and no playback. */
+        /** Why, in the layout Patch, gives `lines` for `channel`: a value of the show of a song has its song and a level, and no playback. */
         const whyGives = async (channel: string, level: string, look: number, cue: number) => {
           await useLayout(page, "Patch");
           await channelCell(channel).click();
-          for (const [label, text] of Object.entries({ Channel: channel, Level: level, "Cue stack": `Cue stack ${look}`, Cue: `Cue ${cue}` })) await expect(why.getByLabel(label, { exact: true }), `the line ${label} of Why for ${channel}`).toHaveText(text);
-          await expect(why.getByRole("term")).toHaveText(["Channel", "Fixture", "Level", "Cue stack", "Cue"]);
+          for (const [label, text] of Object.entries({ Channel: channel, Song: songs[purple].title, Level: level, "Cue stack": `Cue stack ${look}`, Cue: `Cue ${cue}` })) await expect(why.getByLabel(label, { exact: true }), `the line ${label} of Why for ${channel}`).toHaveText(text);
+          await expect(why.getByRole("term")).toHaveText(["Channel", "Fixture", "Song", "Level", "Cue stack", "Cue"]);
           await showSong();
         };
         /**
@@ -5362,6 +5516,113 @@ test.describe("the song data", () => {
     }
   });
 
+  // DECK-SHOWS (owner, 2026-12-17): the operator links a cue stack to a song with the list Song link on the deck line of Decks. The link is This song, Whole song, in the show file.
+  // A song with no phases plays it for the whole song. The cue stacks 2 and 4 have one name, so the list gives each cue stack with its number.
+  test.describe("the Song link", () => {
+    test.use({
+      show: async ({}, use, testInfo) => {
+        const looks = PHASE_LOOKS.map((each) => (each.look === 2 || each.look === 4 ? { ...each, name: "Twin" } : each));
+        // Purple Hat has 2 cue stacks for the Whole song, a hit, and cues from 29.3 s on, after each song time of this test.
+        const purple = { ...songShowOf(PURPLE_HASH, FOLLOW_CUES), stacks: [{ of: "Whole", cue_stacks: [2, 4], hit: [3], instead: false }] };
+        await use(phaseShow(testInfo.outputPath("link.bossylights"), [], { looks, song_shows: [purple] }));
+      },
+    });
+
+    test("@DECK-SHOWS @UNDO The operator links a cue stack to a song with Song link on its deck line: with PERFORM on, the open song shows it. No cue stack takes it away, Undo gives it back, a song that is not open gets its own link, and the show file keeps each link with the rest of This song", async ({ engine, openShow, page, clock, network }, testInfo) => {
+      test.slow();
+      const { purple } = await openFollowed({ engine, page, network }, testInfo, "play");
+      const cola = 1 - purple;
+      const songs = (await query(engine)).songs as unknown as { title: string; hash: string }[];
+      await songsOf(page).nth(cola).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[cola].title);
+
+      const deckLine = (deck: number) => deckLineOf(page, deck);
+      const songLink = (deck: number) => songLinkOf(page, deck);
+      /** A cue stack as Song link gives it: its number. For a cue stack with the name of another one, its number and its name. */
+      const twin = (look: number) => new RegExp(`^(?=.*\\b${look}\\b).*Twin`);
+      const both = /^(?=.*\b2\b)(?=.*\b4\b).*Twin.*Twin/;
+      const pick = (deck: number, option: RegExp | "No cue stack") => pickSongLink(page, deck, option);
+      const outputIs = (lit: Lit, where: string) => afterEngine(() => litAt(engine), { message: `the output ${where}` }).toEqual(lit);
+      const report = deckReports(engine, clock);
+
+      // Cola has no show and no phases, and it loads on deck 2. The crossfader is in the middle.
+      await report({ crossfader: 0.5, "deck 2 get_filepath": testInfo.outputPath("songs", COLA), "deck 2 loaded": "on", "deck 2 get_time elapsed absolute": 10_000 });
+      await deckSays(page, 2, "Open song", "after deck 2 loads Cola");
+      await pressPerform(page, true);
+      // Only a song time moves the Playhead, so the report of play has one.
+      await report({ "deck 2 play": "on", "deck 2 get_time elapsed absolute": 10_100 });
+      await followSays(page, "Follows deck 2, 100.0 %", "while deck 2 plays Cola");
+      await outputIs(REST, "while deck 2 plays Cola with no Song link");
+      await pressPerform(page, false);
+
+      await expect(songLink(2), "the deck line of Cola has the list Song link").toHaveText("No cue stack");
+      await expect(songLink(1), "a deck with no song has no list Song link").toHaveCount(0);
+      await songLink(2).click();
+      await expect(deckLine(2).getByRole("option"), "No cue stack, and each cue stack").toHaveCount(6);
+      await expect(deckLine(2).getByRole("option", { name: twin(2) })).toHaveCount(1);
+      await deckLine(2).getByRole("option", { name: twin(4) }).click();
+      await expect(songLink(2)).toHaveText(twin(4));
+      await checkLayout(page);
+      await pressPerform(page, true);
+      await outputIs(moverAt(51), "with Cue stack 4, the Mover at 20 %, as Song link of Cola");
+
+      await pick(2, "No cue stack");
+      await outputIs(REST, "with No cue stack");
+      await expect(songLink(2)).toHaveText("No cue stack");
+      await pressUndo(page);
+      await outputIs(moverAt(51), "after Undo");
+      await expect(songLink(2)).toHaveText(twin(4));
+
+      // Purple Hat is not the open song. Deck 1 loads it and does not play it.
+      await report({ "deck 1 get_filepath": testInfo.outputPath("decks", "one.mp3"), "deck 1 loaded": "on", "deck 1 get_time elapsed absolute": 10_000 });
+      await deckSays(page, 1, "In the Song list", "after deck 1 loads Purple Hat");
+      await expect(songLink(1), "the list shows each cue stack of the Song link").toHaveText(both);
+      await pick(1, numbered(2));
+      await expect(songLink(1)).toHaveText(twin(2));
+      await expect(songLink(2), "the link of the open song stays").toHaveText(twin(4));
+      await outputIs(moverAt(51), "after the link of a song that is not open");
+      await pressUndo(page);
+      await expect(songLink(1), "Undo gives the link of Purple Hat back").toHaveText(both);
+      await expect(songLink(2), "the link of the open song stays after Undo").toHaveText(twin(4));
+      await pick(1, numbered(2));
+      await expect(songLink(1)).toHaveText(twin(2));
+
+      // No song is at the place 2 of the Song list, and the show has no Cue stack 9.
+      for (const [song, look, reason] of [[2, 1, "NotACommand"], [cola, 9, "NoSuchLook"]] as const) {
+        expect(await send(engine, { LinkSong: { song, look } }), `Song link of the song ${song} with the cue stack ${look}`).toEqual({ Refused: { reason } });
+      }
+
+      const saved = testInfo.outputPath("linked.bossylights");
+      await saveShowAs(page, saved, songs[cola].hash);
+      type Kept = { song_shows: { song: string; cues: unknown[]; stacks?: { of: unknown; cue_stacks: number[]; hit?: number[] | null }[] }[] };
+      const kept = (JSON.parse(readFileSync(saved, "utf8")) as Kept).song_shows;
+      const showOf = (song: string) => kept.find((each) => each.song === song);
+      expect(showOf(songs[cola].hash)?.stacks, "the Song link of Cola").toEqual([expect.objectContaining({ of: "Whole", cue_stacks: [4] })]);
+      expect(showOf(PURPLE_HASH)?.stacks, "the Song link of Purple Hat, with its hit").toEqual([expect.objectContaining({ of: "Whole", cue_stacks: [2], hit: [3] })]);
+      expect(showOf(PURPLE_HASH)?.cues, "the cues of Purple Hat stay").toHaveLength(FOLLOW_CUES.length);
+
+      // Purple Hat opens and deck 1 plays it: the output shows the link that it got while it was not open.
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+      await songsOf(page).nth(purple).click();
+      await report({ "deck 2 play": "off", "deck 1 play": "on", "deck 1 get_time elapsed absolute": 10_000 });
+      await followSays(page, "Follows deck 1, 100.0 %", "while deck 1 plays Purple Hat");
+      await outputIs({ ...REST, ...RED }, "with Cue stack 2, red, as Song link of Purple Hat");
+
+      // A second engine opens the show file: Cola has its link, and Play shows it.
+      const copy = testInfo.outputPath("linked-opened.bossylights");
+      copyFileSync(saved, copy);
+      const again = await openShow(copy);
+      await page.goto(`/?engine=ws://${again}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+      await songsOf(page).nth(cola).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[cola].title);
+      for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
+      await jumpTo(page, 10_000);
+      await afterEngine(() => litAt(again), { message: "the second engine with the Song link of Cola" }).toEqual(moverAt(51));
+    });
+  });
+
   // SONG-FOLLOW (owner, 2026-12-17; harness/out/waves/PLAN.md): while PERFORM is on and a deck of VirtualDJ plays the open song, the reports of the song time move the Playhead, and the show follows it.
   // The show has a cue each half second, and the output tells which one plays. So the test compares the cue of each frame with the cue of the song time that the recording reports.
   test.describe("the show follows the deck", () => {
@@ -5475,6 +5736,12 @@ test.describe("the song data", () => {
 
         await pressPerform(page, true);
         await followSays(page, "Follows deck 1, 98.4 %", "with no new report");
+        // DECK-SHOWS: in the recording sync the crossfader is at the end of deck 2 from line 78 on, so the show of deck 1 gives no light there.
+        if (crossfadersOf(lines.slice(0, on)).at(-1)!.value === 1) {
+          await clock.advance(STEP);
+          expect(await litAt(engine), "the show of deck 1 with the crossfader at the end of deck 2").toEqual(REST);
+          await deckReports(engine, clock)({ crossfader: 0 });
+        }
         await clock.advance(STEP);
         const start = await clock.now();
         expect(cueIn(await litAt(engine)), "the output shows the cue of the deck with no new report").toBe(cueAt(songTimesOf(lines.slice(0, on)).at(-1)!.ms));
@@ -5543,7 +5810,7 @@ test.describe("the song data", () => {
       expect(text, "the file has no path and no name of the song").not.toMatch(/\/|Purple|\.mp3/);
     });
 
-    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW An eject holds the Playhead and its cue, from the recording eject. The show follows only the open song: with PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@SONG-FOLLOW-JUMP @SONG-FOLLOW An eject holds the Playhead and its cue, from the recording eject. The Playhead follows only the open song: a deck that plays another song with a show gives the light of this show. With PERFORM on, a song that opens while its deck plays follows at once. Release all turns PERFORM off", async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const { device, from, deck, purple } = await followRecording({ engine, page, clock, network }, testInfo, "eject");
       const played = songTimesOf(deck.lines.slice(0, 243));
@@ -5564,10 +5831,15 @@ test.describe("the song data", () => {
       await deck.sendTo(330);
       await followSays(page, WAITING, "while deck 1 plays another song");
       expect(await playheadAt(engine), "the Playhead of Cola does not follow another song: it stands at the place of deck 2, which has Cola and does not play it").toBe(COLA_AT);
-      expect(await litAt(engine), "Cola has no show").toEqual(REST);
+      expect(await litAt(engine), "Cola has no show, and Purple Hat is before its first cue").toEqual(REST);
+
+      // DECK-SHOWS: Purple Hat is not open, and its deck plays it. So its show gives light from here on, also while it opens.
+      const report = deckReports(engine, clock);
+      await report({ "deck 1 get_time elapsed absolute": PLAYS_AT });
+      expect(cueIn(await litAt(engine)), "the show of Purple Hat plays on deck 1 while Cola is the open song").toBe(cueAt(PLAYS_AT));
+      const shows = await clock.now();
 
       // Both decks play. The Timeline of Cola has no cues of 0.5 s that cover each other, so the check of the layout reads Open song with the text of the deck here.
-      const report = deckReports(engine, clock);
       await report({ "deck 2 play": "on" });
       await followSays(page, "Follows deck 2, 100.0 %", "after deck 2 plays Cola");
       await checkLayout(page);
@@ -5576,8 +5848,9 @@ test.describe("the song data", () => {
 
       await songsOf(page).nth(purple).click();
       await followSays(page, "Follows deck 1, 98.4 %", "after Purple Hat opens");
-      near(await playheadAt(engine), songTimesOf(deck.lines.slice(0, 330)).at(-1)!.ms, CUE_SPAN, "the Playhead is at the place of deck 1");
+      near(await playheadAt(engine), PLAYS_AT, CUE_SPAN, "the Playhead is at the place of deck 1");
       await report({ "deck 1 get_time elapsed absolute": PLAYS_AT });
+      expect(changesAfter(frames(), device, shows).map(({ lit }) => lit).filter((lit) => cueIn(lit) < cueAt(PLAYS_AT)), "no frame is without the show of Purple Hat while it opens").toEqual([]);
       expect(cueIn(await litAt(engine)), "the show of Purple Hat plays with no press on Play").toBe(cueAt(PLAYS_AT));
 
       // Release all ends the show of the song, so it turns PERFORM off. PERFORM starts the show again at the place of the deck.
@@ -5776,6 +6049,248 @@ test.describe("the song data", () => {
       await followSays(page, "Follows deck 1, 98.4 %", "with the third new connection");
       near(await playheadAt(engine), PLAYS_AT + CUE_SPAN, CUE_SPAN / 10, "the Playhead is at the first song time of the new connection");
       expect(cueIn(await litAt(engine)), "the output shows the cue of the first song time").toBe(cueAt(PLAYS_AT) + 1);
+    });
+  });
+
+  test.describe("the shows of 2 decks", () => {
+    test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("decks.bossylights"), [], GO_PARTS)) });
+
+    /** Deck 1 has Purple Hat, which is the open song, and deck 2 has Cola. The operator links the show A to Purple Hat and the show B to Cola, and puts PERFORM on. No deck plays. */
+    async function linkShows(rig: FollowRig, testInfo: TestInfo) {
+      const { engine, page, clock } = rig;
+      const opened = await openFollowed(rig, testInfo, "crossfader");
+      const deck = await playRecording(engine, clock, opened.lines);
+      await deck.sendTo(1);
+      await deckSays(page, 1, "Open song", "at line 1");
+      await deckSays(page, 2, "In the Song list", "at line 1");
+      for (const look of [1, 2]) {
+        await pickSongLink(page, look, numbered(look));
+        await expect(songLinkOf(page, look)).toHaveText(numbered(look));
+      }
+      const from = await clock.now();
+      await pressPerform(page, true);
+      return { ...opened, deck, from };
+    }
+
+    test("@DECK-SHOWS The crossfader mixes the shows of 2 songs, from the recording crossfader: at 0 only the show of deck 1, in the middle both, and at 1 only the show of deck 2. Each show has the cue at the song time of its deck, the higher intensity wins, and the later show has the colour", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, deck, from } = await linkShows({ engine, page, clock, network }, testInfo);
+      // At the line 771 deck 1 stops.
+      await deck.sendTo(770);
+      await followSays(page, "Follows deck 1, 98.4 %", "at line 770");
+      expect(checkShows(frames(), device, from, deck.lines.slice(0, 770)), "the places of the crossfader at which the frames show the 2 shows").toEqual([0, 0.25, 0.5, 0.75, 1, 0]);
+    });
+
+    test("@DECK-SHOWS @UNDO The shows of 2 decks go on while another song opens. No cue stack ends the show of its deck and Undo gives it back, PERFORM off ends both, a deck that stops or that loads a song with no link ends its show, with Stay the light of the deck that stops holds, and a show with no room starts when room gets free. Decks and Running give the level of each show as the output has it, and Why and Update name the show of each deck, also while neither song is open. The open Update list follows the crossfader and the decks. A Go in a take fades from the light of the cue before it at each place of the crossfader", async ({ engine, page, clock, frames, network }, testInfo) => {
+      test.slow();
+      const { device, purple } = await linkShows({ engine, page, clock, network }, testInfo);
+      const report = deckReports(engine, clock);
+      const more = testInfo.outputPath("more");
+      mkdirSync(more);
+      copyFileSync(join(MUSIC, DEEP_CONTROL), join(more, DEEP_CONTROL));
+      await addFolder(engine, more);
+      await expect(songsOf(page)).toHaveCount(3);
+      const songs = (await query(engine)).songs as unknown as { title: string }[];
+      const placeOf = (title: string) => songs.findIndex((song) => song.title === title);
+      expect(placeOf(TAG_TITLES[0]), "Purple Hat stays at its place").toBe(purple);
+
+      // Each place is 0.2 s after the start of a cue, and the cues of the 2 places are not the same.
+      const [A_AT, B_AT] = [60_200, 72_700];
+      // VirtualDJ gives each new song time, and the desk takes the same one again for a late report. So each report has a place 1 ms before the last one: the deck went back, and it is there.
+      let back = 0;
+      const placeNow = (deck: 1 | 2) => ({ [`deck ${deck} get_time elapsed absolute`]: (deck === 1 ? A_AT : B_AT) - ++back });
+      const bothPlaces = () => ({ ...placeNow(1), ...placeNow(2) });
+      const outputIs = async (wanted: Lit, where: string) => afterEngine(async () => channelsApart(await litAt(engine), wanted), { message: `the output ${where}` }).toEqual([]);
+      const ownLightsAre = async (wanted: Lit, where: string) => afterEngine(async () => channelsApart(ownLights(await litAt(engine)), ownLights(wanted)), { message: `the UV wash and the Ball ${where}` }).toEqual([]);
+
+      await report({ crossfader: 0.5, "deck 1 play": "on", ...placeNow(1) });
+      await outputIs(showsAt(0.5, A_AT, null), "while only deck 1 plays");
+      await deskReads(page, [100, null], "while only deck 1 plays");
+      await report({ "deck 2 play": "on", ...bothPlaces() });
+      await outputIs(showsAt(0.5, A_AT, B_AT), "while both decks play");
+      await deskReads(page, [100, 100], "while both decks play");
+
+      // The open song of deck 1 holds its cue while its deck stands and no other show gives light.
+      await report({ crossfader: 0, "deck 1 play": "off", ...bothPlaces() });
+      await outputIs(showsAt(0, A_AT, null), "while deck 1 stands and only the open song can give light");
+      await deskReads(page, [100, 0], "while deck 1 stands and only the open song can give light");
+      await report({ crossfader: 0.5, ...bothPlaces() });
+      await outputIs(showsAt(0.5, null, B_AT), "while deck 1 stands and the show of deck 2 gives light");
+      await deskReads(page, [null, 100], "while deck 1 stands and the show of deck 2 gives light");
+      await report({ "deck 1 play": "on", ...bothPlaces() });
+      await outputIs(showsAt(0.5, A_AT, B_AT), "after deck 1 plays again");
+
+      // Cola opens, and then Deep Control, which no deck has. No frame is without one of the shows, and the show B keeps the colour.
+      const opens = await clock.now();
+      for (const title of [TAG_TITLES[1], TAG_TITLES[2]]) {
+        await songsOf(page).nth(placeOf(title)).click();
+        await expect(openSongOf(page).locator("strong")).toHaveText(title);
+        await report(bothPlaces());
+        await outputIs(showsAt(0.5, A_AT, B_AT), `while ${title} is the open song`);
+      }
+      const sharedOf = (lit: Lit): Lit => Object.fromEntries(Object.entries(lit).filter(([channel]) => !(channel in ownLights(lit))));
+      const while2Open = changesAfter(frames(), device, opens).map(({ lit }) => lit);
+      expect(while2Open.filter((lit) => !lit["1/27"] || !lit["1/36"] || channelsApart(sharedOf(lit), sharedOf(showsAt(0.5, A_AT, B_AT))).length > 0), "the frames that lose a show while a song opens").toEqual([]);
+
+      // Neither song of the decks is open. At each place of the crossfader Decks, Running and Why name what the output has: the higher intensity 1/6 and the later colour 1/18 of the Mover can have 2 songs.
+      const a = { song: TAG_TITLES[0], look: 1, cue: 1 };
+      const b = { song: TAG_TITLES[1], look: 2, cue: 6 };
+      const fixtures: Record<string, string> = { "1/6": "Mover", "1/18": "Mover", "1/27": "UV wash", "1/36": "Ball" };
+      const places: [crossfader: number, levels: number[], channels: Record<string, typeof a | null>][] = [
+        [0, [100, 0], { "1/27": a, "1/36": null }],
+        [0.25, [100, 50], { "1/6": a, "1/18": b }],
+        [1, [0, 100], { "1/27": null, "1/36": b }],
+        [0.5, [100, 100], { "1/27": a, "1/36": b, "1/6": b }],
+      ];
+      for (const [crossfader, levels, channels] of places) {
+        const where = `at the crossfader ${crossfader}`;
+        await showSongLayout(page);
+        await report({ crossfader, ...bothPlaces() });
+        await outputIs(showsAt(crossfader, A_AT, B_AT), where);
+        await deskReads(page, levels, where);
+        for (const [channel, show] of Object.entries(channels)) await whyNames(page, channel, fixtures[channel], show, where);
+      }
+
+      // Update and Add to cue find the cue of each show below the programmer, and the cues take the values.
+      await useLayout(page, "Programmer");
+      const programmer = programmerOf(page);
+      for (const name of ["UV wash", "Ball"]) await selectFixture(programmer.getByRole("button", { name, exact: true }));
+      await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), 40);
+      const held = { "1/27": 102, "1/36": 102 };
+      await ownLightsAre(held, "with the UV wash and the Ball at 40 % in the programmer");
+      await report(bothPlaces());
+      await programmer.getByRole("button", { name: "Update", exact: true }).click();
+      const updates = programmer.getByRole("region", { name: "Update", exact: true });
+      const adds = page.getByRole("combobox", { name: /^Add to cue/ });
+      await expect(updates.getByRole("listitem").filter({ hasNot: adds })).toHaveText(["Cue stack 1, Cue 1", "Cue stack 2, Cue 6"]);
+      const loose = updates.getByRole("listitem").filter({ has: adds });
+      await loose.getByRole("combobox").click();
+      await expect(loose.getByRole("option")).toHaveText(["Cue stack 1, Cue 1", "Cue stack 2, Cue 6"]);
+      await page.keyboard.press("Escape");
+      // The open list follows the shows: at the level 0 the cue of deck 1 controls nothing, and deck 2 goes to its next cue.
+      const [ofCues, looseLines] = [updates.getByRole("listitem").filter({ hasNot: adds }), updates.getByRole("listitem").filter({ has: adds })];
+      await report({ crossfader: 1, ...bothPlaces() });
+      await expect(ofCues, "the open list at the end of deck 2").toHaveText(["Cue stack 2, Cue 6"]);
+      await expect(looseLines).toContainText("UV wash");
+      await report({ ...placeNow(1), "deck 2 get_time elapsed absolute": B_AT + CUE_SPAN });
+      await expect(ofCues, "the open list at the next cue of deck 2").toHaveText(["Cue stack 2, Cue 7"]);
+      await report({ crossfader: 0.5, ...bothPlaces() });
+      await expect(ofCues, "the open list with both shows again").toHaveText(["Cue stack 1, Cue 1", "Cue stack 2, Cue 6"]);
+      await loose.getByRole("combobox").click();
+      await loose.getByRole("option", { name: "Cue stack 2, Cue 6", exact: true }).click();
+      await updates.getByRole("button", { name: "Confirm", exact: true }).click();
+      await expect(updates).toHaveCount(0);
+      await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+      await report(bothPlaces());
+      await ownLightsAre(held, "after Update and Release: the cue of each show has the value");
+      await pressUndo(page);
+      await report(bothPlaces());
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT), "after Undo of Update");
+      await showSongLayout(page);
+
+      await pickSongLink(page, 2, "No cue stack");
+      await report(bothPlaces());
+      await outputIs(showsAt(0.5, A_AT, null), "with No cue stack for Cola");
+      await deskReads(page, [100, null], "with No cue stack for Cola");
+      await pressUndo(page);
+      await report(bothPlaces());
+      await outputIs(showsAt(0.5, A_AT, B_AT), "after Undo");
+      await deskReads(page, [100, 100], "after Undo");
+
+      // While PERFORM is off the decks play on. PERFORM shows each show at the place of its deck, with no new report.
+      await pressPerform(page, false);
+      await outputIs(REST, "with PERFORM off, while the open song has no show");
+      await deskReads(page, [null, null], "with PERFORM off");
+      await report(bothPlaces());
+      await outputIs(REST, "with PERFORM off, after the decks report their places");
+      await pressPerform(page, true);
+      await clock.advance(STEP);
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT), "with PERFORM on again");
+      await deskReads(page, [100, 100], "with PERFORM on again");
+
+      // Reveal, as the show file has it: the deck that stops ends its show. The level of the other show follows its side.
+      await report({ "deck 1 play": "off", ...placeNow(2) });
+      await outputIs(showsAt(0.5, null, B_AT), "after deck 1 stops");
+      await deskReads(page, [null, 100], "after deck 1 stops");
+      await report({ crossfader: 0 });
+      await outputIs(REST, "with the crossfader at the end of deck 1, which stands");
+      await deskReads(page, [null, 0], "with the crossfader at the end of deck 1, which stands");
+      await report({ crossfader: 0.5, "deck 1 play": "on", ...bothPlaces() });
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT), "after deck 1 plays again");
+
+      // Deck 2 loads Deep Control, which has no link. The show of Cola ends at once, before the desk knows the new song.
+      await report({ "deck 2 get_filepath": join(more, DEEP_CONTROL), ...placeNow(1) });
+      await outputIs(showsAt(0.5, A_AT, null), "after deck 2 loads another song");
+      await deckSays(page, 2, "Open song", "after deck 2 loads Deep Control");
+      await report({ "deck 2 play": "on", ...bothPlaces() });
+      await outputIs(showsAt(0.5, A_AT, null), "while deck 2 plays a song with no link");
+      await deskReads(page, [100, null], "while deck 2 plays a song with no link");
+
+      // The same song on 2 decks is 1 show on the master deck, which is deck 1: only its line has a level.
+      await report({ "deck 2 get_filepath": testInfo.outputPath("decks", "one.mp3") });
+      await deckSays(page, 2, "In the Song list", "after deck 2 loads the song of deck 1");
+      await report({ "deck 2 play": "on", ...bothPlaces() });
+      await outputIs(showsAt(0.5, A_AT, null), "with the same song on 2 decks");
+      await deskReads(page, [100, null], "with the same song on 2 decks");
+
+      await report({ "deck 2 get_filepath": testInfo.outputPath("songs", COLA) });
+      await deckSays(page, 2, "In the Song list", "after deck 2 loads Cola again");
+      await report({ "deck 2 play": "on", ...bothPlaces() });
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT), "after deck 2 plays Cola again");
+
+      // Stay: the deck that stops holds its cue, and the other show goes on.
+      expect(await send(engine, { SetOtherEnd: { other_end: "Stay" } } as never)).toBe("Accepted");
+      await report(bothPlaces());
+      await report({ "deck 1 play": "off" });
+      await report({ "deck 2 get_time elapsed absolute": B_AT + 3 * CUE_SPAN });
+      await clock.advance(2 * CUE_SPAN);
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT + 5 * CUE_SPAN), "with Stay, 2 cues after deck 1 stops");
+      await deskReads(page, [100, 100], "with Stay, after deck 1 stops");
+
+      // After the eject of deck 1 its show holds on no deck.
+      await report({ "deck 1 loaded": "off", "deck 1 get_filepath": "" });
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT + 5 * CUE_SPAN), "with Stay, after the eject of deck 1");
+      await decksSayLevels(page, [null, 100], "after the eject of deck 1");
+      await runningHas(page, [{ look: 1, deck: null }, { look: 2, deck: 2, level: 100 }], "after the eject of deck 1");
+
+      // A show has the number of the deck with its song, and not of its side: deck 3 is on the side of deck 1.
+      await report({ "deck 3 get_filepath": testInfo.outputPath("decks", "one.mp3"), "deck 3 loaded": "on", "deck 3 get_pitch_value": 100, "deck 3 play": "on", "deck 3 get_time elapsed absolute": A_AT });
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT + 5 * CUE_SPAN), "with the song of deck 1 on deck 3");
+      await decksSayLevels(page, [null, 100, 100], "with the song of deck 1 on deck 3");
+      await runningHas(page, [{ look: 1, deck: 3, level: 100 }, { look: 2, deck: 2, level: 100 }], "with the song of deck 1 on deck 3");
+      await report({ "deck 3 get_filepath": "", "deck 3 loaded": "off", "deck 3 play": "off" });
+      await report({ "deck 1 loaded": "on", "deck 1 get_filepath": testInfo.outputPath("decks", "one.mp3") });
+      await deckSays(page, 1, "In the Song list", "after deck 1 loads its song again");
+
+      // Each show that has no room starts when cue stacks end, with no other press and no new song.
+      await pressPerform(page, false);
+      const started = [];
+      for (const look of FILLERS) started.push(await send(engine, { StartLook: { look } }));
+      const plays = started.map((reply) => (reply as { Started: { play: PlayId } }).Started.play);
+      await pressPerform(page, true);
+      await report({ "deck 1 play": "on", ...bothPlaces() });
+      const noRoom = (deck: number) => deckLineOf(page, deck).getByText("The show of the song does not play. All playback slots are in use.");
+      for (const deck of [1, 2]) await expect(noRoom(deck), `deck ${deck} while 31 cue stacks play`).toBeVisible();
+      await ownLightsAre(REST, "while no show of a deck has room");
+      await decksSayLevels(page, [null, null], "while no show of a deck has room");
+      for (const play of plays.slice(0, 4)) expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+      await report(bothPlaces());
+      await ownLightsAre(showsAt(0.5, A_AT, B_AT), "after 4 cue stacks end");
+      for (const deck of [1, 2]) await expect(noRoom(deck), `deck ${deck} after 4 cue stacks end`).toHaveCount(0);
+      await decksSayLevels(page, [100, 100], "after 4 cue stacks end");
+
+      // The take of Purple Hat plays, and only its deck has a show. In the Fade in after each Go the light starts from what the cues before it gave, at the level of the show.
+      await pickSongLink(page, 2, "No cue stack");
+      await songsOf(page).nth(purple).click();
+      await timelineOf(page).getByRole("radiogroup", { name: "Take", exact: true }).getByRole("radio", { name: "Take 1", exact: true }).click();
+      for (const [at, percent] of [[45_200, 100], [60_200, 60], [75_200, 70]]) {
+        for (const crossfader of [0.25, 0.75, 1]) {
+          await report({ crossfader, "deck 1 get_time elapsed absolute": at - ++back });
+          const byte = Math.round(2.55 * percent * LEVELS[crossfader].a);
+          const goLights = async () => { const lit = await litAt(engine); return Object.fromEntries(["1/27", "1/36", "1/81"].map((channel) => [channel, lit[channel] ?? 0])); };
+          await afterEngine(async () => channelsApart(await goLights(), { "1/27": byte, "1/36": byte, "1/81": byte }), { message: `the UV wash, the Ball and the Strobe at ${at} ms of the take, at the crossfader ${crossfader}` }).toEqual([]);
+        }
+      }
     });
   });
 

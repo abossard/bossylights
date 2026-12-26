@@ -7,6 +7,7 @@
 //!                      --> watch<DeckSongs> --> each picture: what the deck line says
 //!                                           --> `songs::keep_grids`: the VirtualDJ grid
 //!                      --> `VirtualDj::songs`: the deck that the Playhead follows (SONG-FOLLOW)
+//! `VirtualDj::tell_sides` --> [`follow`]: the shows of the songs on the decks (DECK-SHOWS)
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads the file of a deck. A file that gives its
@@ -15,8 +16,9 @@
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
 use crate::songs::is_mp3;
-use beat_input::{Deck, DeckSong, VirtualDj};
-use engine_core::BeatGrid;
+use crate::{Api, Turn};
+use beat_input::{Deck, DeckSong, SideSongs, VirtualDj};
+use engine_core::{BeatGrid, Refusal};
 use show_file::Song;
 use std::collections::HashMap;
 use std::path::Path;
@@ -129,4 +131,53 @@ pub(crate) fn watch(
         virtualdj.songs(found.hashes());
         Arc::new(found)
     })
+}
+
+/// Gives the front the song on each side of the crossfader with the phases that its data gives, after
+/// each change of `sides` or of the data, until the engine of `api` ends. The front starts and ends
+/// the shows of these songs ([`engine::Sender::deck_songs`]). While a show has no room, or the front
+/// refused the songs, it gets them again after each new picture: room gets free with no word of it.
+pub(crate) async fn follow(api: Arc<Api>, mut sides: watch::Receiver<SideSongs>) {
+    let mut facts = api.facts.subscribe();
+    let mut life = api.life.subscribe();
+    let mut no_room = api.no_room.subscribe();
+    let mut pictures = api.pictures.clone();
+    loop {
+        let now = *sides.borrow_and_update();
+        pictures.mark_unchanged();
+        let given = give(&api, now).await;
+        let waits = given.is_err() || no_room.borrow_and_update().iter().any(Option::is_some);
+        tokio::select! {
+            biased;
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
+            changed = sides.changed() => if changed.is_err() { break },
+            changed = facts.changed() => if changed.is_err() { break },
+            // PERFORM can start with no room for a show
+            changed = no_room.changed() => if changed.is_err() { break },
+            changed = pictures.changed(), if waits => if changed.is_err() { break },
+        }
+    }
+}
+
+/// Gives the front the songs of `sides`. In virtual time an engine frame runs only when this sent
+/// something to the engine thread: the songs come at any moment, and each frame moves the time.
+async fn give(api: &Api, sides: SideSongs) -> Result<(), Refusal> {
+    let mut turn = api.turn(Turn::Press).await;
+    if !api.running() {
+        return Ok(());
+    }
+    let songs = {
+        let facts = api.facts.borrow();
+        sides.map(|side| side.map(|song| (song, facts.maps_of(&song))))
+    };
+    let before = turn.publisher.sender.sent();
+    let given = api.publish(&mut turn.publisher, &mut None, |sender| {
+        sender.deck_songs(songs)
+    });
+    if turn.publisher.sender.sent() != before
+        && let Some(clock) = &api.clock
+    {
+        clock.frame().await;
+    }
+    given
 }

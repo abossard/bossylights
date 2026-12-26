@@ -138,6 +138,12 @@ pub struct Sender {
     /// The song whose show Play plays, `None` while no song is open. The show file does not keep
     /// it.
     song: Option<Arc<OpenSong>>,
+    /// The song on each side of the crossfader ([`engine_core::Side::ALL`]), as VirtualDJ said last. One of
+    /// them can be the open song too (DECK-SHOWS).
+    sides: [Option<Arc<OpenSong>>; 2],
+    /// The song of each side that has no show for want of room, and why. It counts only while
+    /// PERFORM is on ([`Self::no_room`]).
+    no_room: NoRoom,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -347,6 +353,9 @@ pub struct Base {
     song: Option<Arc<OpenSong>>,
     /// The place of the Playhead, which only the engine thread knows ([`Base::at_playhead`]).
     playhead: Option<Duration>,
+    /// The audio hash of the song of the Song list that a command names, which only the server
+    /// knows ([`Base::linking`]).
+    linked: Option<[u8; 32]>,
     /// The step that Undo takes back.
     step: Option<Arc<Step>>,
 }
@@ -1165,6 +1174,16 @@ impl Base {
         }
     }
 
+    /// This base with `song` as the song whose Song link a command sets, `None` when the Song list
+    /// has no song at the place that the command names.
+    #[must_use]
+    pub fn linking(self, song: Option<[u8; 32]>) -> Self {
+        Self {
+            linked: song,
+            ..self
+        }
+    }
+
     /// The looks after the change that `change` makes of the phases of the open song.
     fn with_phase_change(
         &self,
@@ -1364,6 +1383,10 @@ impl Base {
             .into(),
             Command::PutPhaseStack { cell, look, alone } => {
                 self.phase_edit(PhaseEdit::Put { cell, look, alone })?
+            }
+            Command::LinkSong { look, .. } => {
+                let song = self.linked.ok_or(Refusal::NotACommand)?;
+                self.looks.with_song_link(song, look)?.into()
             }
             Command::RemovePhaseStack { cell, look } => {
                 self.phase_edit(PhaseEdit::Remove { cell, look })?
@@ -1590,6 +1613,7 @@ pub(crate) struct Version {
 }
 
 /// The open song (SONG-SHOW): its audio hash, and its phases on each grid that its data gives.
+#[derive(PartialEq)]
 struct OpenSong {
     hash: [u8; 32],
     maps: SongMaps,
@@ -1602,11 +1626,45 @@ impl OpenSong {
     }
 }
 
-/// What a play plays: a saved look, or the show of the open song (SONG-PLAY-RUN, A 168).
+/// The song on each side of the crossfader that has no show for want of room, by its audio hash, and
+/// why (DECK-SHOWS).
+pub type NoRoom = [Option<([u8; 32], Refusal)>; 2];
+
+/// The songs whose shows can play: the open song, and the song on each side of the crossfader.
+#[derive(Clone, Copy)]
+struct Songs<'a> {
+    open: Option<&'a OpenSong>,
+    sides: [Option<&'a OpenSong>; 2],
+}
+
+impl<'a> Songs<'a> {
+    /// The song with the audio hash `hash`.
+    fn with(self, hash: &[u8; 32]) -> Option<&'a OpenSong> {
+        let mut songs = self
+            .open
+            .into_iter()
+            .chain(self.sides.into_iter().flatten());
+        songs.find(|song| song.hash == *hash)
+    }
+
+    fn is_open(self, hash: &[u8; 32]) -> bool {
+        self.open.is_some_and(|open| open.hash == *hash)
+    }
+
+    /// Whether the song with the audio hash `hash` has a show in `looks`: the open song always has
+    /// one, and a song on a deck only its own ([`Looks::has_own_show`]).
+    fn have_show(self, hash: &[u8; 32], looks: &Looks) -> bool {
+        self.is_open(hash) || (self.with(hash).is_some() && looks.has_own_show(hash))
+    }
+}
+
+/// What a play plays: a saved look, or the show of the song with this audio hash (SONG-PLAY-RUN,
+/// A 168, DECK-SHOWS). So the show goes on when its song opens, and when another song opens while a
+/// deck plays it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Look(u16),
-    Song,
+    Song([u8; 32]),
 }
 
 impl Source {
@@ -1614,16 +1672,26 @@ impl Source {
     const fn look(self) -> Option<u16> {
         match self {
             Self::Look(look) => Some(look),
-            Self::Song => None,
+            Self::Song(_) => None,
         }
     }
 
-    /// The plan of it in `looks`, while `song` is the open song.
-    fn plan(self, looks: &Looks, song: Option<&OpenSong>) -> Result<Arc<Plan>, Refusal> {
+    /// The song whose show it is.
+    const fn song(self) -> Option<[u8; 32]> {
+        match self {
+            Self::Look(_) => None,
+            Self::Song(song) => Some(song),
+        }
+    }
+
+    /// The plan of it in `looks`, with the data that `songs` have: none for a song that has no show.
+    fn plan(self, looks: &Looks, songs: Songs<'_>) -> Result<Arc<Plan>, Refusal> {
         match self {
             Self::Look(look) => looks.plan(look),
-            Self::Song => song
-                .map(|song| looks.song_show(&song.hash, song.phases(looks)))
+            Self::Song(hash) => songs
+                .with(&hash)
+                .filter(|_| songs.have_show(&hash, looks))
+                .map(|song| looks.song_show(&hash, song.phases(looks)))
                 .ok_or(Refusal::NotACommand),
         }
     }
@@ -1710,34 +1778,34 @@ impl Live {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
     }
 
-    /// The versions that stay with the play after a publish of `looks`, while `song` is the open
-    /// song: a playing play that gets a new plan lets its current version go, unless the tick can
+    /// The versions that stay with the play after a publish of `looks`, with the songs `songs`: a
+    /// playing play that gets a new plan lets its current version go, unless the tick can
     /// keep it (`keeps`) when the play ends by itself before the tick takes the new plan.
     fn versions_after(
         &self,
         looks: Option<&Looks>,
-        song: Option<&OpenSong>,
+        songs: Songs<'_>,
         keeps: bool,
     ) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.plan.ends())
-            && looks.is_some_and(|looks| self.new_plan(looks, song, None).is_some());
+            && looks.is_some_and(|looks| self.new_plan(looks, songs, None).is_some());
         self.versions().skip(usize::from(replaced))
     }
 
-    /// The plan that a publish of `looks` gives the play while `song` is the open song: `None`
+    /// The plan that a publish of `looks` gives the play with the songs `songs`: `None`
     /// when it keeps its plan, because its state takes none, because its plan stays the same or because
     /// `looks` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
     /// because the place of the cue that it shows can be another.
     fn new_plan(
         &self,
         looks: &Looks,
-        song: Option<&OpenSong>,
+        songs: Songs<'_>,
         moved: Option<CueMove>,
     ) -> Option<Arc<Plan>> {
         if !self.state.takes_plan() {
             return None;
         }
-        let plan = self.source.plan(looks, song).ok()?;
+        let plan = self.source.plan(looks, songs).ok()?;
         let plan = plan.after(&self.current.plan);
         let shows = moved.is_some_and(|moved| plan.uses(moved.look));
         (shows || plan != self.current.plan).then_some(plan)
@@ -1833,6 +1901,8 @@ impl Sender {
             record_option: RecordOption::ChangedAttributes,
             recorded: None,
             perform: false,
+            sides: [None, None],
+            no_room: [None, None],
             song: None,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
@@ -2034,7 +2104,7 @@ impl Sender {
         let Deed::Release { target, property } = deed else {
             return false;
         };
-        let song = (self.plays.iter().flatten()).find(|live| live.source == Source::Song);
+        let song = self.song_shows().next();
         let held = song.and_then(|song| song.current.plan.held(name));
         let Some(mut lights) = held else {
             return false;
@@ -2242,6 +2312,7 @@ impl Sender {
             locked: self.locked,
             song: self.song.clone(),
             playhead: None,
+            linked: None,
             step: self.steps.last().cloned(),
         }
     }
@@ -2650,7 +2721,13 @@ impl Sender {
             added: _,
             protected: _,
         } = edit;
-        let goes = |live: &Live| live.source.look().is_some_and(|look| gone.contains(&look));
+        // The show of a song on a deck ends when its song has none any more (DECK-SHOWS).
+        let unlinked =
+            (looks.as_ref()).map_or_else(Vec::new, |looks| self.shows_without_song(looks));
+        let goes = |live: &Live| match live.source {
+            Source::Look(look) => gone.contains(&look),
+            Source::Song(_) => unlinked.contains(&live.play),
+        };
         // A play that takes its new plan in the chunk of the edit never meets the new patch with
         // its old plan (FR2.1). The show of the open song takes its plan from the new looks. A
         // play of a cue stack that stays and refers to one of `gone` keeps it (A 61).
@@ -2663,7 +2740,7 @@ impl Sender {
             .filter(|live| {
                 !goes(live)
                     && live
-                        .versions_after(looks.as_ref(), self.song.as_deref(), keeps)
+                        .versions_after(looks.as_ref(), self.songs(), keeps)
                         .any(wrong)
             })
             .find_map(|live| live.source.look())
@@ -2692,7 +2769,7 @@ impl Sender {
             self.doctor_ended();
         }
         let rules = looks.as_ref().map_or(self.looks.rules(), Looks::rules);
-        if !gone.is_empty() || rules != self.looks.rules() {
+        if !gone.is_empty() || !unlinked.is_empty() || rules != self.looks.rules() {
             self.forget(|live| goes(live) || unkept(live.state, rules));
         }
         self.group_masters = levels;
@@ -2702,6 +2779,7 @@ impl Sender {
         }
         if let Some(looks) = looks {
             self.looks.set(Arc::new(looks));
+            self.start_side_shows();
         }
         Ok(begun)
     }
@@ -2787,9 +2865,16 @@ impl Sender {
         }
         // the show of a song starts with Play or PERFORM: from this frame it samples at the
         // Playhead, which runs or follows the deck (SONG-PLAY-RUN, SONG-FOLLOW). Record as cue starts
-        // it too, and the Playhead stays as it is (SONG-CUES)
-        if source == Source::Song {
-            commands.push((EngineCommand::FollowPlayhead { play }, Brings::Nothing));
+        // it too, and the Playhead stays as it is (SONG-CUES). A deck gives the Playhead of the show of
+        // another song (DECK-SHOWS)
+        if let Source::Song(song) = source {
+            let follows = EngineCommand::FollowPlayhead { play, song };
+            commands.push((follows, Brings::Nothing));
+        }
+        if source
+            .song()
+            .is_some_and(|song| self.songs().is_open(&song))
+        {
             let press = if record.is_some() {
                 Transport::Show
             } else if self.perform {
@@ -3092,8 +3177,7 @@ impl Sender {
         if self.has_song_show() {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
-            let plan = Source::Song.plan(&self.looks, self.song.as_deref())?;
-            self.start_song_show(plan, None)?;
+            self.start_song_show(self.open_plan()?, None)?;
         }
         self.did(What::Moved);
         Ok(())
@@ -3105,6 +3189,12 @@ impl Sender {
         self.song_shows().next().is_some()
     }
 
+    /// The plan of the show of the open song.
+    fn open_plan(&self) -> Result<Arc<Plan>, Refusal> {
+        let open = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+        Source::Song(open.hash).plan(&self.looks, self.songs())
+    }
+
     /// Starts the show of the open song with `plan`. In the chunk of the start, the Playhead runs,
     /// or it follows the deck while PERFORM is on. With `record`, the Playhead stays as it is, and
     /// the programmer lets go of these values.
@@ -3113,8 +3203,9 @@ impl Sender {
         plan: Arc<Plan>,
         record: Option<&Released>,
     ) -> Result<PlayId, Refusal> {
+        let open = self.song.as_ref().ok_or(Refusal::NotACommand)?.hash;
         self.start(
-            (Source::Song, PriorityLevel::Normal),
+            (Source::Song(open), PriorityLevel::Normal),
             (When::Now, false, u8::MAX),
             plan,
             None,
@@ -3204,18 +3295,16 @@ impl Sender {
     /// (SONG-FOLLOW). The show of the song starts now when it does not play, and gives light from
     /// the first run of the Playhead. Play, Pause and Jump are refused, so they move no Playhead
     /// and change no output. When PERFORM turns off, the Playhead holds at its place, and the show
-    /// keeps its cue there. Refused, nothing changes.
+    /// keeps its cue there. The shows of the other songs on the decks start and end with PERFORM
+    /// (DECK-SHOWS). Refused, nothing changes.
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         let before = std::mem::replace(&mut self.perform, on);
         let changed = if on && !self.has_song_show() {
-            (Source::Song.plan(&self.looks, self.song.as_deref()))
-                .and_then(|plan| self.start_song_show(plan, None).map(drop))
+            (self.open_plan()).and_then(|plan| self.start_song_show(plan, None).map(drop))
         } else {
-            self.push(
-                EngineCommand::Transport(Transport::Perform(on)),
-                Brings::Nothing,
-            )
+            let ends = if on { Vec::new() } else { self.side_shows() };
+            self.end_shows(&ends, Transport::Perform(on))
         };
         match changed {
             Ok(()) => self.did(What::Moved),
@@ -3224,6 +3313,7 @@ impl Sender {
         if self.perform {
             self.end_doctor()?;
         }
+        self.start_side_shows();
         changed
     }
 
@@ -3243,48 +3333,167 @@ impl Sender {
     pub fn open_song(&mut self, hash: [u8; 32], maps: SongMaps) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
-        let song = OpenSong { hash, maps };
+        let song = Arc::new(OpenSong { hash, maps });
+        // The show of a song on a deck goes on, also when its song opens, and when it was open.
+        let after = Songs {
+            open: Some(&song),
+            ..self.songs()
+        };
+        let stays = |live: &Live| {
+            let has_show = |of: [u8; 32]| after.have_show(&of, &self.looks);
+            self.perform && live.source.song().is_some_and(has_show)
+        };
+        let (goes_on, shows): (Vec<&Live>, Vec<&Live>) = (self.plays.iter().flatten())
+            .filter(|live| live.source.song().is_some())
+            .partition(|live| stays(live));
+        let plays = (goes_on.iter()).any(|live| live.source == Source::Song(hash));
         // All the checks of the start come first, so the start after them is not refused.
-        let starts = (self.perform)
-            .then(|| self.next_song_show(&song))
+        let starts = (self.perform && !plays)
+            .then(|| self.next_song_show(after, &shows))
             .transpose()?;
-        let shows: Vec<PlayId> = self.song_shows().map(|live| live.play).collect();
+        let shows: Vec<PlayId> = shows.iter().map(|live| live.play).collect();
+        self.end_shows(&shows, Transport::Open(Some(hash)))?;
+        self.song = Some(song);
+        self.did(What::Moved);
+        if let Some(plan) = starts {
+            self.start_song_show(plan, None)?;
+        } else if plays {
+            // The data of the song can be newer than the one that its deck gave. With no room for it the
+            // show keeps its plan up to the next change: the song is open.
+            let looks = self.looks();
+            let _ = self.publish(Vec::new(), Some(&looks), None, &[], None);
+        }
+        self.start_side_shows();
+        Ok(())
+    }
+
+    /// The shows `shows` end in the chunk of `transport`.
+    fn end_shows(&mut self, shows: &[PlayId], transport: Transport) -> Result<(), Refusal> {
         let commands = (shows.iter())
             .map(|&play| (EngineCommand::Release { play }, Brings::Nothing))
-            .chain([(
-                EngineCommand::Transport(Transport::Open(Some(hash))),
-                Brings::Nothing,
-            )])
+            .chain([(EngineCommand::Transport(transport), Brings::Nothing)])
             .collect();
         self.push_all(commands, &[])?;
-        for play in shows {
+        for &play in shows {
             self.released(play);
         }
-        self.song = Some(Arc::new(song));
-        self.did(What::Moved);
-        starts.map_or(Ok(()), |plan| self.start_song_show(plan, None).map(drop))
+        Ok(())
+    }
+
+    /// The songs whose shows can play.
+    fn songs(&self) -> Songs<'_> {
+        Songs {
+            open: self.song.as_deref(),
+            sides: self.sides.each_ref().map(Option::as_deref),
+        }
+    }
+
+    /// The plays of the shows whose songs have no show in `looks`.
+    fn shows_without_song(&self, looks: &Looks) -> Vec<PlayId> {
+        let songs = self.songs();
+        (self.plays.iter().flatten())
+            .filter(|live| (live.source.song()).is_some_and(|song| !songs.have_show(&song, looks)))
+            .map(|live| live.play)
+            .collect()
+    }
+
+    /// The plays of the shows of the songs on the decks but the open song.
+    fn side_shows(&self) -> Vec<PlayId> {
+        let songs = self.songs();
+        (self.plays.iter().flatten())
+            .filter(|live| (live.source.song()).is_some_and(|song| !songs.is_open(&song)))
+            .map(|live| live.play)
+            .collect()
+    }
+
+    /// VirtualDJ has `sides` on the sides of the crossfader, each with the phases that its data gives
+    /// (DECK-SHOWS). While PERFORM is on, the show of a song that comes starts now, so that it is
+    /// ready before its deck plays, and the show of a song that goes ends. With the same songs only a
+    /// show starts that had no room before. Refused, nothing changes.
+    pub fn deck_songs(&mut self, sides: [Option<([u8; 32], SongMaps)>; 2]) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.reap();
+        let sides = sides.map(|side| side.map(|(hash, maps)| Arc::new(OpenSong { hash, maps })));
+        if sides != self.sides {
+            let before = std::mem::replace(&mut self.sides, sides);
+            let looks = self.looks();
+            let gone = self.shows_without_song(&looks);
+            let ends = (gone.iter())
+                .map(|&play| PatchEffect::Send(EngineCommand::Release { play }))
+                .collect();
+            if let Err(refused) = self.publish(ends, Some(&looks), None, &[], None) {
+                self.sides = before;
+                return Err(refused);
+            }
+            self.forget(|live| gone.contains(&live.play));
+        }
+        self.start_side_shows();
+        Ok(())
+    }
+
+    /// While PERFORM is on, the show of each song on a deck starts when it does not play. With no
+    /// room for it the song has no show, and the other show goes on ([`Self::no_room`]).
+    fn start_side_shows(&mut self) {
+        if !self.perform {
+            return;
+        }
+        self.no_room = [None, None];
+        for (side, song) in self.sides.clone().into_iter().enumerate() {
+            let Some(hash) = song.map(|song| song.hash) else {
+                continue;
+            };
+            let source = Source::Song(hash);
+            let plays = (self.plays.iter().flatten()).any(|live| live.source == source);
+            if plays || !self.songs().have_show(&hash, &self.looks) {
+                continue;
+            }
+            let started = source.plan(&self.looks, self.songs()).and_then(|plan| {
+                self.start(
+                    (source, PriorityLevel::Normal),
+                    (When::Now, false, u8::MAX),
+                    plan,
+                    None,
+                    None,
+                )
+            });
+            if let (Err(refused), Some(no_room)) = (started, self.no_room.get_mut(side)) {
+                *no_room = Some((hash, refused));
+            }
+        }
+    }
+
+    /// The songs on the decks that have no show for want of room, and why (DECK-SHOWS): none
+    /// while PERFORM is off.
+    pub const fn no_room(&self) -> NoRoom {
+        if self.perform {
+            self.no_room
+        } else {
+            [None, None]
+        }
     }
 
     /// The plays of the show of the open song.
     fn song_shows(&self) -> impl Iterator<Item = &Live> {
-        (self.plays.iter().flatten()).filter(|live| live.source == Source::Song)
+        let open = self.song.as_ref().map(|song| Source::Song(song.hash));
+        (self.plays.iter().flatten()).filter(move |live| Some(live.source) == open)
     }
 
-    /// The plan of the show of `song`, which can start when the show of the open song ends.
+    /// The plan of the show of the open song of `songs`, which can start when the shows `ending` end.
     /// Refused, when it has no room then.
-    fn next_song_show(&self, song: &OpenSong) -> Result<Arc<Plan>, Refusal> {
-        let plan = Source::Song.plan(&self.looks, Some(song))?;
-        let ends = self.song_shows().count();
+    fn next_song_show(&self, songs: Songs<'_>, ending: &[&Live]) -> Result<Arc<Plan>, Refusal> {
+        let open = songs.open.ok_or(Refusal::NotACommand)?;
+        let plan = Source::Song(open.hash).plan(&self.looks, songs)?;
+        let ends = ending.len();
         if ends == 0 && self.plays.iter().all(Option::is_some) {
             return Err(Refusal::PlayFull);
         }
-        let ending: usize = self.song_shows().map(Live::wake_work).sum();
-        let playing = self.playing_work() - ending + looks::play_work(plan.work());
+        let ended: usize = ending.iter().map(|live| live.wake_work()).sum();
+        let playing = self.playing_work() - ended + looks::play_work(plan.work());
         // The start adds its work after the end, so its show needs the room also when it is smaller.
         self.check_play_room(playing, false)?;
         self.check_work(playing, 0, false)?;
         self.check_fx(plan.fx_places([0; LEVELS]), |live| {
-            live.source == Source::Song
+            ending.iter().any(|ended| ended.play == live.play)
         })?;
         self.check_plan_bytes(plan.bytes() as u64)?;
         // The end of each show and the song that opens, then the start, which follows the Playhead
@@ -3470,7 +3679,7 @@ impl Sender {
             return self.store(looks, &released, None, vec![light]);
         }
         // No play has the cues of this song: the looks need no publish.
-        let plan = Source::Song.plan(&looks, Some(&song))?;
+        let plan = Source::Song(song.hash).plan(&looks, self.songs())?;
         let play = self.start_song_show(plan, Some(&released))?;
         self.looks.set(Arc::new(looks));
         self.did(What::Did(NOTHING_HELD));
@@ -3954,7 +4163,7 @@ impl Sender {
         let mut moved_rows = Vec::new();
         if let Some(looks) = looks {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(looks, self.song.as_deref(), moved) {
+                if let Some(plan) = live.new_plan(looks, self.songs(), moved) {
                     let rows = moved.map_or(live.rows, |moved| {
                         let steps = CueSteps {
                             cues: live.rows,

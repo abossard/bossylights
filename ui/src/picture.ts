@@ -72,6 +72,9 @@ export function collectorSays({ choice, collector, answers }: SessionLog): strin
 export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
 export type Deck = NonNullable<VirtualDj["mixer"]>["decks"][number];
 
+/** Each cue stack of `looks`, one time, in the order of the show. A cue stack has one row of `looks` for each of its cues. */
+export const stacksOf = (looks: readonly SavedLook[]): SavedLook[] => looks.filter((each, at) => "cue" in each && looks.findIndex((other) => other.look === each.look) === at);
+
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
 /** The programmer before the first picture. */
@@ -446,12 +449,19 @@ function recordedAfter(before: RecordLive, now: RecordLive): RecordLive {
 const isTextOrNull = (text: unknown): boolean => text === null || typeof text === "string";
 const isNumberOrNull = (number: unknown): boolean => number === null || typeof number === "number";
 
+/** Why the engine refuses: only its externally tagged shape is needed here. */
+const isReason = (reason: unknown): boolean =>
+  typeof reason === "string" ? reason.length > 0 : singleTag(reason) && isObject(Object.values(reason)[0]);
+
 const isDeck = (deck: unknown): boolean =>
   isObject(deck) &&
   [deck.loaded, deck.playing, deck.master].every((flag) => typeof flag === "boolean") &&
   [deck.title, deck.artist].every(isTextOrNull) &&
   [deck.length, deck.bpm, deck.elapsed, deck.remains, deck.beat].every(isNumberOrNull) &&
-  isOnDeck(deck.song);
+  isOnDeck(deck.song) &&
+  (deck.link === undefined || (Array.isArray(deck.link) && deck.link.every(number16))) &&
+  (deck.no_room === undefined || isReason(deck.no_room)) &&
+  (deck.show_level === undefined || between(deck.show_level, 0, 100));
 
 const isOnDeck = (song: unknown): boolean =>
   song === null || song === "Reading" || song === "Unread" || song === "NotInList" || (isObject(song) && isObject(song.InList) && unsigned(song.InList.song, 0xffff_ffff));
@@ -613,9 +623,8 @@ function isUnopened(why: unknown): boolean {
     case "LookTaken": return unsigned(fields.look, 0xffff);
     case "TooBig": return unsigned(fields.most, 0xffff_ffff);
     case "Refused": {
-      // The notice summarizes the refusal. Only its externally tagged shape is needed here.
-      const reason = fields.reason;
-      return typeof reason === "string" ? reason.length > 0 : singleTag(reason) && isObject(Object.values(reason)[0]);
+      // The notice summarizes the refusal.
+      return isReason(fields.reason);
     }
     default: return false;
   }
@@ -967,7 +976,9 @@ function readRecorded(picture: Picture, recorded: unknown, whole: boolean): { re
 
 const isSongStack = (stack: unknown): boolean =>
   isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.look) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load) &&
-  (stack.take === null || between(stack.take, 0, 255));
+  (stack.take === null || between(stack.take, 0, 255)) &&
+  (stack.deck === undefined || Number.isSafeInteger(stack.deck)) &&
+  (stack.show_level === undefined || between(stack.show_level, 0, 100));
 
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.

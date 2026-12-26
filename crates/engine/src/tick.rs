@@ -15,7 +15,7 @@ use engine_core::record::{
 use engine_core::{
     AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Fade, FadeStart, Field, FxNow, FxPlaces, GRABS,
     GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
-    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay,
+    Play, Progress, ROWS, RawChange, Reading, RowPress, Side, Since, SongPlace, SourceTag, StopWay,
     TempoSource, Text, TimeUnit,
 };
 use looks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
@@ -24,7 +24,7 @@ use rig::{FieldPlan, Targets, Words};
 use std::time::Instant;
 use std::{io, thread};
 
-/// Every channel at rest, on the heap. A debug build passes the 1252 KiB through the stack, which is
+/// Every channel at rest, on the heap. A debug build passes the 1160 KiB through the stack, which is
 /// more than the thread that starts the engine has left, so a thread with its own stack makes them.
 fn channels() -> io::Result<Box<Channels>> {
     let made = thread::Builder::new()
@@ -54,11 +54,11 @@ fn told() -> Box<Told> {
 
 /// What gave values in the last frame, for the records (ENGINE-RECORDS).
 struct Sounded {
-    /// Each cue stack, also those of the show of the open song. It never grows past [`SOUNDS`].
+    /// Each cue stack, also those of the shows of the songs. It never grows past [`SOUNDS`].
     cue_stacks: Vec<Sound>,
     /// The time that the engine took for each play, by slot.
     took: [Option<Duration>; PLAYS],
-    /// The time until the engine knew the place in the song, while its Playhead runs.
+    /// The time until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
     /// The run of each FX and the time that the engine took for it, by its place.
     fx: [Option<(FxRun, Duration)>; Cue::FX],
@@ -121,9 +121,9 @@ impl Sounded {
     }
 }
 
-/// `play` in the records: its cue stack, or the show of the open song.
+/// `play` in the records: its cue stack, or the show of a song.
 fn part_of(play: &Play) -> Part {
-    if play.song {
+    if play.song.is_some() {
         Part::only(PartKind::Song)
     } else {
         Part::cue_stack(play.look)
@@ -132,7 +132,7 @@ fn part_of(play: &Play) -> Part {
 
 /// The show of the open song, while it gives light, with its plan.
 fn song_of<'a>(state: &State, plans: &'a [Option<Version>]) -> Option<(Play, &'a Version)> {
-    let song = state.sounding_plays().find(|play| play.song)?;
+    let song = (state.sounding_plays()).find(|play| state.plays_open(play))?;
     Some((song, plans.get(song.play.slot())?.as_ref()?))
 }
 
@@ -142,6 +142,18 @@ struct Moment {
     since: Since,
     moving: Since,
     fade_out: Option<Progress>,
+}
+
+/// The entry of the source table of what the play in the slot `slot` shows: of a part of the show of a
+/// song, which has `side` in the Mixer, or of the play itself.
+fn entry_of((slot, side): (usize, Side), part: Option<SongPlace>) -> usize {
+    part.map_or(slot, |part| part.on(side).entry())
+}
+
+/// The entry of the FX of what the play in the slot `slot` shows: of the part `fx_of` of the show of a
+/// song, or of the play itself. The FX go on when the show changes its side.
+fn fx_entry_of(slot: usize, fx_of: Option<SongPlace>) -> usize {
+    fx_of.map_or(slot, |part| part.fx_entry(slot))
 }
 
 impl Moment {
@@ -199,30 +211,25 @@ impl<'a> Own<'a> {
     }
 }
 
-/// The entry that has the places of the FX of `sounding`, which the play with the entry `slot` shows.
-fn fx_entry(slot: usize, sounding: &Sounding<'_>) -> usize {
-    sounding.fx_of.map_or(slot, SongPart::entry)
-}
-
 /// The frame `desk` with the beat for the scripts of `sounding`.
 fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
     let beat = sounding.beat.unwrap_or(desk.beat);
     FxFrame { beat, ..desk }
 }
 
-/// Runs each FX of `sounding`, what the play with the entry `slot` shows with its `own` level and cues, one
+/// Runs each FX of `sounding`, what the play of `of` ([`entry_of`]) shows with its `own` level and cues, one
 /// frame in `places`, and gives it a free place in `running`. A script asks its thread for the
 /// frame `desk`.
 fn run_fx<'a>(
     desk: FxFrame,
-    (slot, sounding, own): (usize, &Sounding<'a>, &Own<'a>),
+    (of, sounding, own): ((usize, Side), &Sounding<'a>, &Own<'a>),
     (places, lanes): (&mut FxPlaces, &mut FxLanes),
     running: &mut [Option<Running<'a>>],
 ) {
-    let entry = (sounding.part).map_or(slot, SongPart::entry);
+    let entry = entry_of(of, sounding.part);
     let frame = frame_of(desk, sounding);
     let stays = 1.0 - sounding.fade_out.map_or(0.0, Progress::part);
-    let places_of = fx_entry(slot, sounding);
+    let places_of = fx_entry_of(of.0, sounding.fx_of);
     sounding.plan.run_fx(
         (places, places_of),
         (sounding.since, sounding.moving, sounding.at_once),
@@ -1212,15 +1219,18 @@ impl Ticker {
         }
     }
 
-    /// How long the FX have from `now` to their next step on the beat: on the grid of the open song
-    /// while its show runs, else on the grid of the tempo.
+    /// How long the FX have from `now` to their next step on the beat: on the grid of the songs whose
+    /// shows give light and run, else on the grid of the tempo.
     fn until_step(&self, now: Duration) -> Duration {
         let state = &self.state;
-        let in_song = song_of(state, &self.plans).and_then(|(play, version)| {
-            let next = (version.plan).until_beat(state.sample_since(&play), state.hands())?;
-            state.playhead().until(next)
+        let in_song = state.sounding_plays().filter_map(|play| {
+            let playhead = state.playhead_of(&play)?;
+            let version = self.plans.get(play.play.slot())?.as_ref()?;
+            let next =
+                (version.plan).until_beat(state.sample_since(&play), state.hands_of(&play))?;
+            playhead.until(next)
         });
-        in_song.unwrap_or_else(|| state.clock().settle(now).until_beat(now))
+        (in_song.min()).unwrap_or_else(|| state.clock().settle(now).until_beat(now))
     }
 
     /// Cross waiting launches, the ends of One time, the ends of Fade outs and the
@@ -1930,8 +1940,8 @@ impl Ticker {
     /// that. The values after the offers of the plays, with no picture of a script, stay for the next
     /// Go or Back (A 55), and the values after all offers for the next grab with a Fade (A 64).
     ///
-    /// While the Playhead of the open song runs, it gives the time that the Playhead took in
-    /// the frame: the sample of the show of the open song at it (SONG-PLAYHEAD-LOAD, A 173).
+    /// While the Playhead of a song whose show gives light runs, it gives the time that the Playheads
+    /// took in the frame: the sample of the show of each such song at its own (SONG-PLAYHEAD-LOAD, A 173).
     fn frame(&mut self) -> Option<Duration> {
         let Self {
             state,
@@ -1975,7 +1985,11 @@ impl Ticker {
             held.get(..count).unwrap_or_default(),
             holds.get(..count).unwrap_or_default(),
         ));
-        let runs = state.playhead().runs();
+        let runs = |play: &Play| {
+            state
+                .playhead_of(play)
+                .is_some_and(|playhead| playhead.runs())
+        };
         let Reading { beat, bpm, .. } = state.clock().reading();
         let desk = FxFrame {
             time: state.now,
@@ -1984,7 +1998,8 @@ impl Ticker {
             bpm,
             sound: state.now,
         };
-        let mut work = Duration::ZERO;
+        // the Playhead of the open song also runs with no show
+        let mut work = (state.playhead().runs()).then_some(Duration::ZERO);
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
             let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
                 for (entry, words) in boxes.iter().enumerate() {
@@ -2027,7 +2042,9 @@ impl Ticker {
                 for play in state.sounding_plays() {
                     let slot = play.play.slot();
                     let mut start = clock.now();
-                    let began = (runs && play.song).then(Instant::now);
+                    let began = runs(&play).then(Instant::now);
+                    let side = state.side_of(&play);
+                    let open = state.plays_open(&play);
                     let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
                     if began.is_some() {
                         let found = clock.now();
@@ -2037,12 +2054,17 @@ impl Ticker {
                     if let (Some(moment), Some(Some(version)), Some(pressed)) =
                         (moment, plans.get(slot), pressed.get(slot))
                     {
-                        // the play itself, or each part of the show of the open song
-                        for sounding in version.plan.sounding_with(moment.since, state.hands()) {
-                            let entry = sounding.part.map_or(slot, SongPart::entry);
+                        // the play itself, or each part of the show of a song
+                        for sounding in version
+                            .plan
+                            .sounding_with(moment.since, state.hands_of(&play))
+                        {
+                            let entry = entry_of((slot, side), sounding.part);
                             if intensities != Some(true) {
                                 sounded.cue_stack(entry, sounding.plan.look());
-                                sounded.part(&sounding);
+                                if open {
+                                    sounded.part(&sounding);
+                                }
                             }
                             let sounding = moment.sounding(&play, sounding);
                             let own = Own::of(&play, pressed, &sounding);
@@ -2055,7 +2077,7 @@ impl Ticker {
                             // a picture comes before the words of its play
                             if pass == 0 {
                                 let fx = (&mut *places, &mut *lanes);
-                                run_fx(desk, (slot, &sounding, &own), fx, &mut running);
+                                run_fx(desk, ((slot, side), &sounding, &own), fx, &mut running);
                             }
                             join_layers(
                                 &mut running,
@@ -2093,7 +2115,7 @@ impl Ticker {
                         sounded.took(slot, clock.now().saturating_sub(start));
                     }
                     if let Some(began) = began {
-                        work += began.elapsed();
+                        *work.get_or_insert(Duration::ZERO) += began.elapsed();
                     }
                 }
             }
@@ -2154,11 +2176,11 @@ impl Ticker {
             let moment = Moment::of(state, &play, None)?;
             let slot = play.play.slot();
             let version = plans.get(slot)?.as_ref()?;
-            let next = (version.plan).fx_next(&play.steps, moment.since, state.hands());
+            let next = (version.plan).fx_next(&play.steps, moment.since, state.hands_of(&play));
             Some(next.map(move |(place, sounding, fx)| {
                 let frame = frame_of(desk, &sounding);
                 let count = fx.count(moment.sounding(&play, sounding).moving);
-                let of = ScriptOf::new(fx_entry(slot, &sounding), fx.item);
+                let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
                 (place, of, fx, FxFrame { count, ..frame })
             }))
         });
@@ -2166,6 +2188,6 @@ impl Ticker {
             plays().any(|play| play.look == look)
         });
         *framed = state.now;
-        runs.then_some(work)
+        work
     }
 }

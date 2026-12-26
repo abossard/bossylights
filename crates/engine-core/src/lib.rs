@@ -48,8 +48,8 @@ mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
     CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding,
-    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept,
-    wins,
+    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace,
+    stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -69,6 +69,7 @@ pub use api::{
     MappingAction, MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real,
     Regions, RunningLed, SavedLook, Speed, StackRuns, StackTiming, StoredLayout, TimeUnit, View,
 };
+use channel::Aside;
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
     Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
@@ -105,7 +106,7 @@ pub use playback::{
     Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, StepRow, Stop, StopWay,
     next_cue, rows_after_back, rows_after_go,
 };
-pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, Transport};
+pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 
@@ -173,6 +174,12 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     song: Playhead,
+    /// The Playhead of the song on each side of the crossfader (DECK-SHOWS), in the order of
+    /// [`Side::ALL`]. While PERFORM is on, the open song on a side has the same Playhead here and in
+    /// `song`, so its show goes on when it opens, and when another song opens.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    sides: [Playhead; 2],
     /// What the hand took from the take of the open song (RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -206,6 +213,7 @@ impl State {
             launches: Launches::from(1).0,
             clock: Clock::START,
             song: Playhead::START,
+            sides: [Playhead::START; 2],
             hands: Hands::NONE,
             take: [None; MODIFIERS],
         }
@@ -341,13 +349,98 @@ impl State {
     }
 
     /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]). The
-    /// show of the open song is one of them from the first run of the Playhead
-    /// ([`Playhead::shows`]).
+    /// show of a song is one of them while it gives light: at the level 0 it gives no value at all.
     pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
-        let shows = self.song.shows();
-        self.plays
-            .sounding()
-            .filter(move |play| shows || !play.song)
+        self.plays.sounding(|song| {
+            let lit = self.lit(song).filter(|lit| lit.level() > 0)?;
+            Some(lit.from)
+        })
+    }
+
+    /// Whether the show of `song` gives light now, and how (DECK-SHOWS): `None` while it gives none.
+    ///
+    /// | PERFORM | The show | It gives light |
+    /// |---|---|---|
+    /// | off | the open song | from the first run of its Playhead, at the full level |
+    /// | on | a song on a side of the crossfader | from the first run of its Playhead, while its deck plays. After it, as [`MixRules::other_end`] says |
+    /// | on | the open song | also while its deck does not play or no deck has it, and no other show gives light at a level above 0 |
+    ///
+    /// The level is the one that VirtualDJ says about the song. At the level 0 the show offers nothing.
+    /// Each view that says what a show does asks this.
+    pub fn lit(&self, song: &[u8; 32]) -> Option<Lit> {
+        let open = || self.is_open(song).then_some(self.song);
+        if !self.song.perform() {
+            return Some(Lit {
+                side: Side::Left,
+                crossfader: None,
+                deck: None,
+                from: open()?.ran()?,
+            });
+        }
+        let lit = |side, playhead: Playhead, from| Lit {
+            side,
+            crossfader: Some(playhead.level()),
+            deck: playhead.followed().map(|deck| deck.number),
+            from,
+        };
+        let side = self.side_with(song);
+        if let Some(side) = side
+            && let Some(from) = self.lit_from(side)
+        {
+            return Some(lit(side, *side.of(&self.sides), from));
+        }
+        let another = |side: Side| {
+            let playhead = side.of(&self.sides);
+            let song = playhead.song();
+            let plays = || (self.plays.iter()).any(|play| play.song.is_some() && play.song == song);
+            playhead.level() > 0 && self.lit_from(side).is_some() && plays()
+        };
+        let playhead = open().filter(|_| !Side::ALL.into_iter().any(another))?;
+        Some(lit(side.unwrap_or(Side::Left), playhead, playhead.ran()?))
+    }
+
+    /// From when on the show of the song on `side` gives light, as the deck of the side says it.
+    fn lit_from(&self, side: Side) -> Option<Duration> {
+        let playhead = side.of(&self.sides);
+        let plays = playhead.followed().is_some_and(|deck| deck.plays);
+        let stays = matches!(self.rules.other_end, OtherEnd::Stay);
+        playhead.ran().filter(|_| plays || stays)
+    }
+
+    /// The side of the crossfader that has `song`.
+    fn side_with(&self, song: &[u8; 32]) -> Option<Side> {
+        let has = |side: &Side| side.of(&self.sides).song().as_ref() == Some(song);
+        Side::ALL.into_iter().find(has)
+    }
+
+    /// Whether `song` is the open song.
+    fn is_open(&self, song: &[u8; 32]) -> bool {
+        self.song.song().as_ref() == Some(song)
+    }
+
+    /// Whether `play` plays the show of the open song.
+    pub fn plays_open(&self, play: &Play) -> bool {
+        play.song.is_some_and(|song| self.is_open(&song))
+    }
+
+    /// The side whose place `play`, the show of a song, has in the Mixer ([`SongPart::side`]).
+    pub fn side_of(&self, play: &Play) -> Side {
+        (play.song.and_then(|song| self.lit(&song))).map_or(Side::Left, |lit| lit.side)
+    }
+
+    /// The level of the show that gives light on each side. A show at the level 0 offers nothing, and
+    /// another show can have its side.
+    fn show_levels(&self) -> [u8; 2] {
+        let mut levels = [u8::MAX; 2];
+        let lit = (self.plays.iter()).filter_map(|play| self.lit(&play.song?));
+        for lit in lit.filter(|lit| lit.level() > 0) {
+            let [left, right] = &mut levels;
+            *match lit.side {
+                Side::Left => left,
+                Side::Right => right,
+            } = lit.level();
+        }
+        levels
     }
 
     /// The play currently occupying `slot`.
@@ -385,9 +478,51 @@ impl State {
         self.song
     }
 
-    /// VirtualDJ said `follow`: while PERFORM is on, the Playhead follows it (SONG-FOLLOW).
+    /// The Playhead at which `play` samples: `None` for a cue stack, and for the show of a song that
+    /// no deck has any more.
+    pub fn playhead_of(&self, play: &Play) -> Option<Playhead> {
+        let song = play.song?;
+        if self.is_open(&song) {
+            return Some(self.song);
+        }
+        Some(*self.side_with(&song)?.of(&self.sides))
+    }
+
+    /// What the hand took from the take that `play` plays: only the hand on the open song counts.
+    pub fn hands_of(&self, play: &Play) -> &Hands {
+        if self.plays_open(play) {
+            &self.hands
+        } else {
+            &Hands::NONE
+        }
+    }
+
+    /// VirtualDJ said `follow`: while PERFORM is on, each Playhead follows its deck (SONG-FOLLOW,
+    /// DECK-SHOWS). A song that comes to a side brings the Playhead that it has, from the other side or
+    /// as the open song: so its show goes on. Else it gets a new one.
     pub fn hear(&mut self, follow: Follow) {
-        self.song = self.song.heard(follow, self.now);
+        let (perform, now) = (self.song.perform(), self.now);
+        let [left, right] = self.sides;
+        let had = [Some(left), Some(right), perform.then_some(self.song)];
+        self.sides = follow.sides.map(|on| {
+            let has = |playhead: &Playhead| on.song.is_some() && playhead.song() == on.song;
+            (had.into_iter().flatten().find(has))
+                .unwrap_or(Playhead::new(on.song, perform))
+                .heard((on, follow.linked), now)
+        });
+        self.song = self.song.heard((follow.open, follow.linked), now);
+        self.join_open();
+    }
+
+    /// While PERFORM is on, the open song on a side has 1 Playhead, which follows the deck of the side:
+    /// also between a song that opens and the first word of VirtualDJ about it as the open song.
+    fn join_open(&mut self) {
+        let open = self.song.song().filter(|_| self.song.perform());
+        let on_side = |side: &&mut Playhead| open.is_some() && side.song() == open;
+        if let Some(side) = self.sides.iter_mut().find(on_side) {
+            self.song = self.song.heard(side.hearing(), self.now);
+            *side = self.song;
+        }
     }
 
     /// The Playhead is at its place of this frame: after a loop back the take has each thing again
@@ -397,12 +532,12 @@ impl State {
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
-    /// Playhead for the show of the open song (SONG-PLAY-RUN), else since it began.
+    /// Playhead for the show of a song (SONG-PLAY-RUN), else since it began.
     pub fn sample_since(&self, play: &Play) -> Since {
-        if play.song {
-            self.song.at(self.now).into()
-        } else {
-            play.since(&self.clock, self.now)
+        match (self.playhead_of(play), play.song) {
+            (Some(playhead), _) => playhead.at(self.now).into(),
+            (None, Some(_)) => Duration::ZERO.into(),
+            (None, None) => play.since(&self.clock, self.now),
         }
     }
 }
@@ -1009,6 +1144,10 @@ pub enum Command {
         look: u16,
         alone: bool,
     },
+    /// Set the Song link of the song at place `song` of the Song list, open or not (DECK-SHOWS):
+    /// `look` is the one cue stack of This song for the Whole song, and `None` takes each one
+    /// away. Refused with `NotACommand` when the list has no song there.
+    LinkSong { song: u32, look: Option<u16> },
     /// Take the cue stack `look` out of the cell of the view Phases.
     RemovePhaseStack {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -1328,6 +1467,7 @@ impl Command {
             | Self::SetSpeed { .. }
             | Self::SetTimeUnit { .. }
             | Self::PutPhaseStack { .. }
+            | Self::LinkSong { .. }
             | Self::RemovePhaseStack { .. }
             | Self::SetNoHit { .. }
             | Self::SetInstead { .. }
@@ -1560,11 +1700,12 @@ pub enum EngineCommand {
     CountOnBeat {
         play: PlayId,
     },
-    /// From this frame `play`, the show of the open song, samples at the Playhead
-    /// (SONG-PLAY-RUN), and it gives light when the Playhead runs. The front sends it with the
+    /// From this frame `play`, the show of `song`, samples at the Playhead of the song
+    /// (SONG-PLAY-RUN), and it gives light when this Playhead runs. The front sends it with the
     /// `Start` of the play.
     FollowPlayhead {
         play: PlayId,
+        song: [u8; 32],
     },
     /// From this frame the Playhead of the open song runs, holds, stands at the start or
     /// follows VirtualDJ (SONG-PLAY-RUN, SONG-FOLLOW).
@@ -1612,6 +1753,27 @@ impl EngineCommand {
             return Some(RawChange::leave(channel));
         }
         matches!(self, Self::ReleaseChannels | Self::ReleaseAll).then_some(RawChange::Clear)
+    }
+}
+
+/// How the show of a song gives light ([`State::lit`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Lit {
+    /// Its place in the Mixer.
+    pub side: Side,
+    /// The level that the crossfader gives the show, from 0 to 255, where at 0 it offers nothing.
+    /// `None` while PERFORM is off: then no crossfader sets it, and the show has the full level.
+    pub crossfader: Option<u8>,
+    /// The deck that has the song, from 1: `None` while PERFORM is off and while no deck has it.
+    pub deck: Option<u8>,
+    /// The first run of its Playhead: the show with the later one is above.
+    from: Duration,
+}
+
+impl Lit {
+    /// The level of the show in the Mixer.
+    pub fn level(self) -> u8 {
+        self.crossfader.unwrap_or(u8::MAX)
     }
 }
 
@@ -1765,12 +1927,34 @@ impl State {
             }
             EngineCommand::ShowCues { play, cues } => self.plays.show_cues(play, cues),
             EngineCommand::CountOnBeat { play } => self.plays.count_on_beat(play, &self.clock),
-            EngineCommand::FollowPlayhead { play } => {
-                self.plays.follow_playhead(play);
-                self.song = self.song.with_new_show();
+            EngineCommand::FollowPlayhead { play, song } => {
+                self.plays.follow_playhead(play, song);
+                for playhead in core::iter::once(&mut self.song).chain(&mut self.sides) {
+                    if playhead.song() == Some(song) {
+                        *playhead = playhead.with_new_show(self.now);
+                    }
+                }
             }
             EngineCommand::Transport(transport) => {
-                self.song = self.song.after(transport, self.now);
+                let (now, performed) = (self.now, self.song.perform());
+                let on_side = if let Transport::Open(Some(song)) = transport
+                    && performed
+                {
+                    self.side_with(&song)
+                } else {
+                    None
+                };
+                // the show of a song on a deck goes on when the song opens
+                self.song = on_side.map_or_else(
+                    || self.song.after(transport, now),
+                    |side| *side.of(&self.sides),
+                );
+                // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
+                if self.song.perform() != performed {
+                    self.sides =
+                        (self.sides).map(|side| side.after(transport, now).with_new_show(now));
+                }
+                self.join_open();
                 if !matches!(
                     transport,
                     Transport::Pause | Transport::Perform(false) | Transport::Show
@@ -1817,6 +2001,13 @@ impl State {
 /// follow a modifier, a pair as one word, and the fields in limits.
 pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field], &'a [Limited]);
 
+/// Makes the `mix` of a frame with 2 shows. Only this call takes the room of [`Aside`] from the stack.
+#[inline(never)]
+fn mix_shows(mix: impl FnOnce(Option<&mut Aside>)) {
+    let mut aside = Aside::NONE;
+    mix(Some(&mut aside));
+}
+
 /// The bytes that go out now, written into `channels`, which the caller owns. Every
 /// `patched` channel starts at its rest; `offer` makes each sounding play and grab offer
 /// its words ([`Offers`]), and who wins takes each channel; each of `limited` stays in
@@ -1832,11 +2023,25 @@ pub fn frame(
     offer: impl FnOnce(&mut Offers<'_>),
 ) {
     channels.reset(patched);
-    offer(&mut Offers {
-        channels,
-        plays: &state.plays,
-        grabs,
-    });
+    let mix = |aside: Option<&mut Aside>| {
+        let mut offers = Offers {
+            channels: &mut *channels,
+            plays: &state.plays,
+            grabs,
+            levels: state.show_levels(),
+            lower: None,
+            turn: None,
+            aside,
+        };
+        offer(&mut offers);
+        offers.join_shows();
+    };
+    let shows = state.plays.iter().filter(|play| play.song.is_some());
+    if shows.count() > 1 {
+        mix_shows(mix);
+    } else {
+        mix(None);
+    }
     channels.limit(limited);
     channels.apply_winners(followers, raw, holds, state.levels());
 }

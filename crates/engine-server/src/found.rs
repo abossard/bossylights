@@ -70,6 +70,8 @@ pub(crate) struct Asked {
     pub record_live: watch::Receiver<View>,
     /// What the MIDI controller mirrors. The controller changes it too (`controller.rs`).
     pub place: watch::Receiver<Place>,
+    /// The songs on the decks that have no show for want of room.
+    pub no_room: watch::Receiver<engine::NoRoom>,
     /// The choice for the session log (`session_log.rs`).
     pub session_log: watch::Receiver<Arc<wire::SessionLog>>,
     /// Doctor (`doctor.rs`).

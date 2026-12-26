@@ -377,7 +377,8 @@ pub struct Recorded {
     pub did: Did,
 }
 
-/// A cue stack of the show of the open song that sounds at the Playhead (SONG-SHOW).
+/// A cue stack of the show of a song that sounds at the Playhead of its song (SONG-SHOW,
+/// DECK-SHOWS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SongStack {
@@ -391,4 +392,13 @@ pub struct SongStack {
     /// The level of its fader while the take has it on: `null` in its Fade out, and for each cue
     /// stack that the take does not play.
     pub take: Option<u8>,
+    /// The deck that has the song of the show, from 1. No key while PERFORM is off and while no
+    /// deck has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub deck: Option<u8>,
+    /// The level that the crossfader gives the show, in percent. No key while PERFORM is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub show_level: Option<u8>,
 }

@@ -23,3 +23,4 @@ SONG-READING "A song that the desk did not read yet says so. The test reads it i
 RECORD-RESULT-ALL "Each window shows the cue stack that Record made. The test reads the line in 2 windows."
 SESSION-LOG-DISK evening "The session log goes to Off when the disk refuses its file. The test fills the disk and reads the window and the output."
 STATE-DESIGN "No new light: the desk keeps its page, its layout and its lists right when another window changes the show. The robot presses it on the garage rig."
+DECK-SHOWS "The test sets a Song link in Decks and compares the values at the output."

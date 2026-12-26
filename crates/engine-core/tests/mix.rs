@@ -18,6 +18,14 @@ const NO_FADE: Fade = Fade {
     },
     fade_out: None,
 };
+/// The middle of the Fade in, from the value below.
+const HALF: Fade = Fade {
+    fade_in: Progress {
+        elapsed: Duration::from_secs(1),
+        time: Duration::from_secs(2),
+    },
+    ..NO_FADE
+};
 
 /// Channel `at` of universe 1, counted from 0.
 fn channel(at: u32) -> Channel {
@@ -798,14 +806,6 @@ type Pictured = (usize, Option<u8>, &'static [i32], Fade);
 fn a_picture_moves_the_word_of_its_own_play() {
     /// The value at rest of the channels.
     const REST: u8 = 10;
-    /// The middle of the Fade in, from the value at rest.
-    const HALF: Fade = Fade {
-        fade_in: Progress {
-            elapsed: Duration::from_secs(1),
-            time: Duration::from_secs(2),
-        },
-        ..NO_FADE
-    };
     // the plays, in the order of their starts: the second one is at High, the others at Normal
     let priorities = [
         PriorityLevel::Normal,
@@ -1026,4 +1026,213 @@ fn a_picture_moves_the_word_of_its_own_play() {
             );
         }
     }
+}
+
+/// The channels of `patch`, as a new engine has them. [`Channels`] is large: made in a call of its
+/// own, it takes no room of the stack from the test.
+fn configured(patch: &[Configured]) -> Box<Channels> {
+    let mut all = Box::new(Channels::NEW);
+    all.configure(&[], patch);
+    all
+}
+
+/// DECK-SHOWS: each side of the crossfader has a show, and the shows mix as wholes. In one show a
+/// higher level covers a lower one, also with less light. Between the 2 shows the higher light
+/// wins, and the later show has the colour. Each show offers all its parts, one show after the
+/// other, and then the cue stacks offer.
+#[test]
+fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
+    /// Who offers in a case: a part of the first or of the second show, or a cue stack at Low.
+    #[derive(Clone, Copy)]
+    enum By {
+        First(SongLevel),
+        Second(SongLevel),
+        Stack,
+    }
+    use By::{First, Second, Stack};
+    use SongLevel::{Hit, WholeSong};
+    /// The case, the channel, the offers in their order, the byte out, and the offer that has it.
+    type Case = (&'static str, Flags, Vec<(By, u8, Fade)>, u8, usize);
+
+    let light = Flags::FADE.with(Flags::HIGHEST).with(Flags::INTENSITY);
+    let colour = Flags::FADE;
+    let on = |by, value| (by, value, NO_FADE);
+    let [first, second] = [First(WholeSong), Second(WholeSong)];
+    let cases: [Case; 13] = [
+        (
+            "the higher light of the first show",
+            light,
+            vec![on(first, 200), on(second, 100)],
+            200,
+            0,
+        ),
+        (
+            "the higher light of the second show",
+            light,
+            vec![on(first, 100), on(second, 200)],
+            200,
+            1,
+        ),
+        (
+            "2 equal lights",
+            light,
+            vec![on(first, 100), on(second, 100)],
+            100,
+            1,
+        ),
+        (
+            "the hit of the second show takes its light below the first show",
+            light,
+            vec![on(first, 100), on(second, 200), on(Second(Hit), 50)],
+            100,
+            0,
+        ),
+        (
+            "the hit of the second show is above the first show",
+            light,
+            vec![on(first, 30), on(second, 200), on(Second(Hit), 50)],
+            50,
+            2,
+        ),
+        (
+            "the hit of the first show takes only its own light down",
+            light,
+            vec![on(first, 200), on(First(Hit), 50), on(second, 100)],
+            100,
+            2,
+        ),
+        (
+            "the hit of the first show is above the second show",
+            light,
+            vec![on(first, 200), on(First(Hit), 50), on(second, 40)],
+            50,
+            1,
+        ),
+        (
+            "a Fade in of the second show starts at rest and not at the first show",
+            light,
+            vec![on(first, 50), (second, 200, HALF)],
+            100,
+            1,
+        ),
+        (
+            "a cue stack covers the light of both shows, also at Low",
+            light,
+            vec![on(first, 200), on(second, 100), on(Stack, 30)],
+            30,
+            2,
+        ),
+        (
+            "the colour of the later show",
+            colour,
+            vec![on(first, 200), on(second, 50)],
+            50,
+            1,
+        ),
+        (
+            "a colour that only the first show has",
+            colour,
+            vec![on(first, 200)],
+            200,
+            0,
+        ),
+        (
+            "a colour in a Fade in goes from the first show to the second",
+            colour,
+            vec![on(first, 200), (second, 100, HALF)],
+            150,
+            1,
+        ),
+        (
+            "a cue stack covers the colour of both shows, also at Low",
+            colour,
+            vec![on(first, 200), on(second, 100), on(Stack, 30)],
+            30,
+            2,
+        ),
+    ];
+    let show = |slot: usize, song| {
+        let follow = EngineCommand::FollowPlayhead {
+            play: play(slot),
+            song: [song; 32],
+        };
+        [start(slot, When::Now), follow]
+    };
+    let stack = EngineCommand::Start {
+        play: play(0),
+        look: 7,
+        priority: PriorityLevel::Low,
+        when: When::Now,
+        at_once: false,
+        level: u8::MAX,
+    };
+    let plays = [&[stack][..], &show(1, 1), &show(2, 2)].concat();
+    let (state, (raw, holds), grabs) = after(&plays);
+    let byte = Field::Byte(AT);
+    let pair = Field::Word(Pair {
+        coarse: AT,
+        fine: BESIDE,
+    });
+    for (case, flags, offers, out, has) in cases {
+        for sides in [[Side::Left, Side::Right], [Side::Right, Side::Left]] {
+            let entry = |by| {
+                let part = |side, level| SongPart {
+                    side,
+                    level,
+                    place: 0,
+                };
+                match by {
+                    First(level) => part(sides[0], level).entry(),
+                    Second(level) => part(sides[1], level).entry(),
+                    Stack => 0,
+                }
+            };
+            for (field, flags, beside) in [(byte, flags, 0), (pair, flags.with(Flags::PAIR), out)] {
+                let patch = [AT, BESIDE].map(|at| patched(at, 0, 0, flags, Follows::NONE));
+                let mut all = configured(&patch);
+                let patch = (&patch[..], &[][..], &[][..]);
+                frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
+                    for &(by, value, fade) in &offers {
+                        offer.play(entry(by), field, u16::from(value) * 257, fade);
+                    }
+                });
+                assert_eq!(
+                    (&all.values()[0].0[6..8], all.source(channel(AT))),
+                    (
+                        &[out, beside][..],
+                        SourceTag::of(entry(offers[has].0)).unwrap()
+                    ),
+                    "{case} on {field:?}, first show on {:?}",
+                    sides[0]
+                );
+            }
+        }
+    }
+
+    // each channel of the largest engine is a light of both shows
+    let every = u32::from(MAX_UNIVERSES) * u32::try_from(ADDRESSES).unwrap();
+    let patch: Vec<Configured> = (0..every)
+        .map(|at| patched(at, 0, 0, light, Follows::NONE))
+        .collect();
+    let mut all = configured(&patch);
+    let patch = (&patch[..], &[][..], &[][..]);
+    frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
+        for (side, level, value) in [
+            (Side::Left, WholeSong, 100),
+            (Side::Right, WholeSong, 200),
+            (Side::Right, Hit, 50),
+        ] {
+            let place = 0;
+            let part = SongPart { side, level, place };
+            for at in 0..every {
+                offer.play(part.entry(), Field::Byte(at), value * 257, NO_FADE);
+            }
+        }
+    });
+    let wrong = |levels: &Levels| levels.0.iter().any(|level| *level != 100);
+    assert_eq!(
+        all.values().iter().position(wrong),
+        None,
+        "the first universe with a light that has not the higher light of the 2 shows"
+    );
 }

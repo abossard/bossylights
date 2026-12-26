@@ -5,6 +5,7 @@
 
 use crate::mix::{Ends, InFade};
 use crate::{DimmerCurve, FadeStart, GrabEntry, MAX_LIGHTS, Refusal};
+use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -635,7 +636,7 @@ pub struct Channels {
     levels: [[u8; 2]; CHANNELS],
     /// The fade of the intensity of each light that no dimmer carries, of the play that holds
     /// this intensity in this frame.
-    fades: [Ends<Option<u16>>; MAX_LIGHTS as usize],
+    fades: [LightEnds; MAX_LIGHTS as usize],
     /// The channels that a play holds in this frame with a channel value of its cue, or in a
     /// fade of a colour from or to one (PROGRAMMER-CHANNELS). Such a channel has its value at
     /// the output: the intensity of a cue does not scale it.
@@ -643,6 +644,71 @@ pub struct Channels {
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: Raw,
 }
+
+/// What the lower of the 2 shows of the decks has on the fields with the highest offer that the upper
+/// show offers on too (DECK-SHOWS). The upper show mixes alone on them, from their rest, and
+/// [`Channels::join_shows`] then keeps the higher light. There is a place for each field with the highest
+/// offer: a dimmer has a channel of its own, and so has a light that no dimmer carries. Only a frame with
+/// 2 shows makes it ([`crate::frame`]), because [`Channels`] with it does not fit on a stack.
+pub(crate) struct Aside {
+    fields: [AsideField; CHANNELS],
+    count: usize,
+    /// The fields of these with a value at the output, as [`Channels::direct`].
+    direct: [ChannelSet; MAX_UNIVERSES as usize],
+    /// The fades of these that are the intensity of a light, by light, as [`Channels::fades`].
+    fades: [LightEnds; MAX_LIGHTS as usize],
+}
+
+impl Aside {
+    pub(crate) const NONE: Self = Self {
+        fields: [AsideField::NONE; CHANNELS],
+        count: 0,
+        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
+        fades: [NO_ENDS; MAX_LIGHTS as usize],
+    };
+}
+
+/// One field of [`Aside`], in 10 bytes.
+#[derive(Clone, Copy)]
+struct AsideField {
+    coarse: u16,
+    /// The fine channel of a pair, else `coarse` again.
+    fine: u16,
+    value: u16,
+    plain: u16,
+    source: SourceTag,
+}
+
+impl AsideField {
+    const NONE: Self = Self {
+        coarse: 0,
+        fine: 0,
+        value: 0,
+        plain: 0,
+        source: SourceTag::REST,
+    };
+
+    fn places(self) -> (usize, Option<usize>) {
+        let fine = (self.fine != self.coarse).then_some(usize::from(self.fine));
+        (usize::from(self.coarse), fine)
+    }
+}
+
+/// The ends of the fade of an intensity, in 6 bytes. The intensity 0 is 1 of 65535 here ([`end`]): both
+/// give the same byte.
+type LightEnds = Ends<Option<NonZeroU16>>;
+
+/// `word` as an end in [`LightEnds`].
+fn end(word: Option<u16>) -> Option<NonZeroU16> {
+    word.map(|word| NonZeroU16::new(word).unwrap_or(NonZeroU16::MIN))
+}
+
+/// No fade of an intensity.
+const NO_ENDS: LightEnds = Ends {
+    below: None,
+    from: None,
+    to: None,
+};
 
 /// What pictures add to a word, from -65535 to 65535, in 4 bytes, because [`Channels`] has one for each
 /// field and must fit on a stack: 17 bits for this frame, then 15 bits for the end of the
@@ -726,11 +792,7 @@ impl Channels {
         light: [NO_LIGHT; CHANNELS],
         dimming: [(DimmerCurve::Linear, 100); MAX_LIGHTS as usize],
         levels: [[u8::MAX; 2]; CHANNELS],
-        fades: [Ends {
-            below: None,
-            from: None,
-            to: None,
-        }; MAX_LIGHTS as usize],
+        fades: [NO_ENDS; MAX_LIGHTS as usize],
         direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
         raw: Raw {
             sets: [ChannelSet::NONE; MAX_UNIVERSES as usize],
@@ -882,7 +944,11 @@ impl Channels {
     /// between `ends`.
     pub(crate) fn hold_fade(&mut self, at: usize, ends: Ends<Option<u16>>) {
         if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
-            *fade = ends;
+            *fade = Ends {
+                below: end(ends.below),
+                from: end(ends.from),
+                to: end(ends.to),
+            };
         }
     }
 
@@ -890,7 +956,7 @@ impl Channels {
     /// shows when that play goes.
     pub(crate) fn under_fade(&mut self, at: usize, word: u16) {
         if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
-            fade.below = fade.below.max(Some(word));
+            fade.below = fade.below.max(end(Some(word)));
         }
     }
 
@@ -899,7 +965,11 @@ impl Channels {
     /// it, else the intensity in this frame. `None` where no source offers one (A 19).
     pub(crate) fn intensity_ends(&self, light: u16, by: SourceTag) -> Ends<Option<u16>> {
         match self.fades.get(usize::from(light)) {
-            Some(ends) if self.intensity_source(light) == Some(by) => *ends,
+            Some(ends) if self.intensity_source(light) == Some(by) => Ends {
+                below: ends.below.map(NonZeroU16::get),
+                from: ends.from.map(NonZeroU16::get),
+                to: ends.to.map(NonZeroU16::get),
+            },
             Some(_) | None => {
                 let now = self.intensity(light);
                 Ends {
@@ -1151,17 +1221,103 @@ impl Channels {
         (of.and(self.picture.get(coarse))).map_or_else(InFade::default, |step| step.steps())
     }
 
+    /// The upper show of the decks offers on the field `coarse`, which the lower show has: what the
+    /// lower show has goes to `aside`, and the field is at rest and nobody's. `false` with no place for it.
+    pub(crate) fn set_aside(
+        &mut self,
+        aside: &mut Aside,
+        coarse: usize,
+        fine: Option<usize>,
+    ) -> bool {
+        let (Some(source), Ok(first), Ok(second)) = (
+            self.source_of(coarse),
+            u16::try_from(coarse),
+            u16::try_from(fine.unwrap_or(coarse)),
+        ) else {
+            return false;
+        };
+        let field = AsideField {
+            coarse: first,
+            fine: second,
+            value: self.value_word(coarse, fine),
+            plain: word_in(&self.plain, coarse, fine),
+            source,
+        };
+        let Some(place) = aside.fields.get_mut(aside.count) else {
+            return false;
+        };
+        *place = field;
+        aside.count += 1;
+        let direct = self.is_direct(coarse);
+        if let Some(set) = aside.direct.get_mut(coarse / ADDRESSES) {
+            set.put(coarse % ADDRESSES, direct);
+        }
+        if let Some(light) = light_at(coarse)
+            && let (Some(fade), Some(apart)) = (self.fades.get(light), aside.fades.get_mut(light))
+        {
+            *apart = *fade;
+        }
+        let rest = word_of(&self.rest, coarse, fine);
+        self.show(coarse, fine, (rest, rest), (SourceTag::REST, false));
+        true
+    }
+
+    /// The upper show of the decks offered all its parts: each field that the lower show has too
+    /// keeps the higher light of the 2 shows, and the upper show on a tie (DECK-SHOWS).
+    pub(crate) fn join_shows(&mut self, aside: &mut Aside) {
+        for at in 0..core::mem::take(&mut aside.count) {
+            if let Some(lower) = aside.fields.get(at) {
+                self.join_show(aside, *lower);
+            }
+        }
+    }
+
+    fn join_show(&mut self, aside: &Aside, lower: AsideField) {
+        let (coarse, fine) = lower.places();
+        let dark = word_of(&self.dark, coarse, fine);
+        let upper = self.value_word(coarse, fine);
+        let offers = self
+            .source_of(coarse)
+            .is_some_and(|by| by != SourceTag::REST);
+        let stays = offers && upper.abs_diff(dark) >= lower.value.abs_diff(dark);
+        // at each end of a fade of the light that stays, the other light still shows when it is higher
+        if let Some(light) = light_at(coarse)
+            && let (Some(fade), Some(apart)) = (self.fades.get_mut(light), aside.fades.get(light))
+        {
+            let less = end(offers.then_some(if stays { lower.value } else { upper }));
+            let kept = if stays { *fade } else { *apart };
+            *fade = Ends {
+                below: kept.below.max(less),
+                from: kept.from.max(less),
+                to: kept.to.max(less),
+            };
+        }
+        if !stays {
+            let by = (lower.source, has(&aside.direct, coarse));
+            self.show(coarse, fine, (lower.value, lower.plain), by);
+        }
+    }
+
+    /// The field `coarse` has the word `value`, with `plain` as the word with no picture, from
+    /// `source`, and it is a value at the output or not (`direct`).
+    fn show(
+        &mut self,
+        coarse: usize,
+        fine: Option<usize>,
+        (value, plain): (u16, u16),
+        (source, direct): (SourceTag, bool),
+    ) {
+        self.put(coarse, fine, value);
+        put_word(&mut self.plain, coarse, fine, plain);
+        self.give(coarse, fine, source);
+        for at in core::iter::once(coarse).chain(fine) {
+            self.hold_direct(at, direct);
+        }
+    }
+
     /// The value at `coarse`, or with `fine` the pair's word.
     pub(crate) fn value_word(&self, coarse: usize, fine: Option<usize>) -> u16 {
-        let at = |at: usize| {
-            (self.value.get(at / ADDRESSES))
-                .and_then(|row| row.0.get(at % ADDRESSES))
-                .map_or(0, |byte| *byte)
-        };
-        match fine {
-            Some(fine) => u16::from_be_bytes([at(coarse), at(fine)]),
-            None => u16::from(at(coarse)),
-        }
+        word_in(&self.value, coarse, fine)
     }
 
     /// `by` gives the value at `coarse`, and at `fine` for a pair.
@@ -1189,6 +1345,19 @@ pub(crate) fn put_word(rows: &mut [Levels], coarse: usize, fine: Option<usize>, 
     if let Some(value) = fine.and_then(|fine| byte(rows, fine)) {
         *value = low;
     }
+}
+
+/// The byte at `coarse` of `rows`, or with `fine` the pair's word.
+fn word_in(rows: &[Levels], coarse: usize, fine: Option<usize>) -> u16 {
+    let at = |at: usize| {
+        (rows.get(at / ADDRESSES))
+            .and_then(|row| row.0.get(at % ADDRESSES))
+            .map_or(0, |byte| *byte)
+    };
+    fine.map_or_else(
+        || u16::from(at(coarse)),
+        |fine| u16::from_be_bytes([at(coarse), at(fine)]),
+    )
 }
 
 /// The byte at `coarse` of `bytes`, or with `fine` the pair's word.

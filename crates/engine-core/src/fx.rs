@@ -2,7 +2,7 @@
 //! counted and the part of its size that it has. The tick owns the places and runs each FX of the
 //! cues that show, once in each frame.
 
-use crate::{Cue, Progress, SongPart};
+use crate::{Cue, Progress, SOURCES};
 
 /// An FX of a plan: the FX `at` of the cue `cue` of the cue stack `look`, each counted from 0.
 /// `look` is `None` for a cue of the show of a song.
@@ -37,7 +37,7 @@ pub struct FxNow {
 
 #[derive(Clone, Copy, Debug)]
 struct Place {
-    /// The play, by its entry of the source table.
+    /// The play, by its slot, or the place in the show of a song ([`crate::SongPlace::fx_entry`]).
     entry: usize,
     item: FxItem,
     run: u64,
@@ -102,7 +102,7 @@ impl FxPlaces {
             leaves: false,
             runs: false,
         }));
-        if SongPart::at(entry).is_none() {
+        if entry < SOURCES {
             now.ahead += now.beats * (now.rate - rate);
         }
         if !goes_on {
@@ -131,7 +131,7 @@ impl FxPlaces {
         let left = || {
             (self.places.iter().enumerate())
                 .filter_map(|(at, place)| Some((at, place.as_ref().filter(|p| !p.runs)?)))
-                .filter(|(_, p)| p.entry == entry || p.leaves || SongPart::at(p.entry).is_some())
+                .filter(|(_, p)| p.entry == entry || p.leaves || p.entry >= SOURCES)
                 .min_by(|(_, one), (_, other)| one.part.total_cmp(&other.part))
                 .map(|(at, _)| at)
         };

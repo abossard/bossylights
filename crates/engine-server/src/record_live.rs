@@ -217,7 +217,7 @@ impl Recorder {
             })
         };
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
-            .filter(|play| !play.song && play.state.plays() && !new(play))
+            .filter(|play| play.song.is_none() && play.state.plays() && !new(play))
             .collect();
         plays.sort_unstable_by_key(|play| play.order);
         let on = plays.iter().map(|play| {

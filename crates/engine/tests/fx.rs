@@ -13,11 +13,12 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueColour, FxChange,
-    FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Member,
-    MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
-    Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SelectedGrid, SongCueEdit, SongScope,
-    StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Course, Cue, CueColour, Follow,
+    Followed, FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo,
+    GridCell, Heard, Member, MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell,
+    PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SelectedGrid,
+    SongCueEdit, SongOnDeck, SongScope, StackTiming, TakeEdit, Target, Text, Universes, Value,
+    Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
@@ -665,7 +666,8 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
 
 /// 2 songs have a cue, and then 2 cues that start together, with the same script and another White.
 /// Each cue starts with the picture of its own script: the second song starts in the frame in which
-/// the first one ends, and never shows the last picture of the first one.
+/// the first one ends, and never shows the last picture of the first one. A script goes on through an
+/// edit of the cues, through PERFORM, and through a change of the side of the song on the decks.
 #[test]
 fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     let (engine, mut sender, wakes) = movers();
@@ -710,6 +712,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
     draw_tells(&mut engine, None);
+    let mut decks = engine.follows().unwrap();
     sender.open(Vec::new(), (*patch).clone(), looks).unwrap();
     let mut run = |song| {
         sender.open_song(song, SongMaps::default()).unwrap();
@@ -756,6 +759,64 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
                 wakes.written().unwrap();
                 let now = told(&mut engine);
                 assert!(now[2] >= before[2], "{now:?} comes after {before:?}");
+                before = now;
+            }
+        }
+
+        // the song holds at a place in its last cue, and its deck stands there too
+        let place = 4 * BEAT;
+        sender.pause_song().unwrap();
+        sender.jump_song(place).unwrap();
+        let at = wakes.now() + BEAT;
+        let mut before = told_at(&mut engine, &wakes, at);
+        assert_ne!(before[2], 0, "the script runs");
+        let another = songs[0].0;
+        for (perform, sides) in [
+            (true, [None, None]),
+            (true, [None, Some(song)]),
+            (true, [Some(song), None]),
+            (true, [None, Some(song)]),
+            (false, [None, Some(song)]),
+            (false, [Some(song), Some(another)]),
+        ] {
+            sender.perform_song(perform).unwrap();
+            let on = |number| Followed {
+                number,
+                plays: false,
+                pitch: 0,
+                course: Course::held(place.as_nanos() as i64),
+            };
+            let side = |at: usize| SongOnDeck {
+                song: sides[at],
+                deck: sides[at].map(|_| on(at as u8 + 1)),
+                ..SongOnDeck::NONE
+            };
+            let sides = [side(0), side(1)];
+            let open =
+                (sides.into_iter().find(|side| side.song == Some(song))).unwrap_or(SongOnDeck {
+                    song: Some(song),
+                    ..SongOnDeck::NONE
+                });
+            let follow = Follow {
+                open,
+                linked: true,
+                sides,
+            };
+            decks
+                .push(Heard {
+                    follow,
+                    report: None,
+                })
+                .unwrap();
+            for _ in 0..3 {
+                engine.latest();
+                wakes.wake().unwrap();
+                wakes.written().unwrap();
+                let now = told(&mut engine);
+                assert!(
+                    now[2] >= before[2],
+                    "PERFORM {perform}, {sides:?}: {now:?} comes after {before:?}"
+                );
                 before = now;
             }
         }

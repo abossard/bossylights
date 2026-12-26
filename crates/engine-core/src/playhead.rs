@@ -1,6 +1,6 @@
-//! The Playhead of the open song (SONG-PLAY-RUN, SONG-FOLLOW): a song time that runs on a
-//! [`Course`]. Only a time moves it, and no beat and no bar does (owner, 2026-12-17). A
-//! calculation.
+//! The Playhead of the open song (SONG-PLAY-RUN, SONG-FOLLOW), and of the song on each side of the
+//! crossfader (DECK-SHOWS): a song time that runs on a [`Course`]. Only a time moves it, and no beat
+//! and no bar does (owner, 2026-12-17). A calculation.
 //!
 //! ```text
 //! Play, Pause, Jump, PERFORM, a song opens --> Transport --+
@@ -18,6 +18,11 @@ const FULL_SPEED: i32 = 1_000_000;
 /// An engine time or a song time in nanoseconds.
 fn nanos(time: Duration) -> i64 {
     i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
+}
+
+/// [`nanos`] of an engine time back as a time.
+fn time(nanos: i64) -> Duration {
+    Duration::from_nanos(nanos.max(0).unsigned_abs())
 }
 
 /// How a song time runs on the engine time: it is `at` at the engine time `from`, and it goes on
@@ -128,14 +133,41 @@ impl Course {
     }
 }
 
-/// What VirtualDJ says about the song with the audio hash `song`, which was the open song.
+/// What VirtualDJ says about the song with the audio hash `song`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SongOnDeck {
+    pub song: Option<[u8; 32]>,
+    /// The deck that has it: `None` while no deck has it.
+    pub deck: Option<Followed>,
+    /// The level that the crossfader gives its show, from 0 to 255 (DECK-SHOWS).
+    pub level: u8,
+}
+
+impl SongOnDeck {
+    /// No song.
+    pub const NONE: Self = Self {
+        song: None,
+        deck: None,
+        level: u8::MAX,
+    };
+}
+
+impl Default for SongOnDeck {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// What VirtualDJ says about the song that was the open song, and about each side of the
+/// crossfader, in the order of [`crate::Side::ALL`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Follow {
-    pub song: Option<[u8; 32]>,
-    /// Whether VirtualDJ is connected. After a lost link the deck keeps its last course.
+    pub open: SongOnDeck,
+    /// Whether VirtualDJ is connected. After a lost link a deck keeps its last course.
     pub linked: bool,
-    /// The deck that has the song. `None` while no deck has it.
-    pub deck: Option<Followed>,
+    /// The song of each side. A song whose deck lost it stays, with no deck, until a deck of the side
+    /// has another one. A song is on 1 side only, also when decks of both sides have it.
+    pub sides: [SongOnDeck; 2],
 }
 
 /// What VirtualDJ says, and the report that says it. No report for a change that the desk made, for
@@ -191,7 +223,8 @@ pub enum Transport {
     Show,
 }
 
-/// The Playhead of the open song (SONG-PLAY-RUN, A 168): its song time runs on the course of the
+/// The Playhead of the open song (SONG-PLAY-RUN, A 168), or of the song on a side of the crossfader,
+/// which only a deck moves (DECK-SHOWS): its song time runs on the course of the
 /// desk, or on the course of the deck of VirtualDJ while PERFORM is on (SONG-FOLLOW). At first
 /// it is at the start and holds, and PERFORM is off (SONG-PERFORM, A 175): the front takes no
 /// Play, Pause or Jump while it is on.
@@ -199,12 +232,14 @@ pub enum Transport {
 pub struct Playhead {
     course: Course,
     perform: bool,
-    /// The audio hash of the open song. A [`Follow`] for another song moves nothing, so the order
-    /// in which a song opens and VirtualDJ speaks about it does not count.
+    /// The audio hash of the song. A deck with another song moves nothing, so the order in which
+    /// a song opens and VirtualDJ speaks about it does not count.
     song: Option<[u8; 32]>,
-    follow: Follow,
-    /// Whether the Playhead ran since the show of the song started, or [`Transport::Show`] came.
-    shows: bool,
+    follow: SongOnDeck,
+    linked: bool,
+    /// The engine time at which the Playhead first ran since the show of the song started, or at
+    /// which [`Transport::Show`] came.
+    ran: Option<Duration>,
 }
 
 impl Playhead {
@@ -213,13 +248,19 @@ impl Playhead {
         course: Course::held(0),
         perform: false,
         song: None,
-        follow: Follow {
-            song: None,
-            linked: false,
-            deck: None,
-        },
-        shows: false,
+        follow: SongOnDeck::NONE,
+        linked: false,
+        ran: None,
     };
+
+    /// The Playhead of `song` before its first run. `perform` says whether PERFORM is on.
+    pub(crate) const fn new(song: Option<[u8; 32]>, perform: bool) -> Self {
+        Self {
+            song,
+            perform,
+            ..Self::START
+        }
+    }
 
     /// Its song time at the engine time `now`. A deck can go back to before the start of the
     /// song: there it is at the start.
@@ -248,35 +289,48 @@ impl Playhead {
         self.perform
     }
 
-    /// The audio hash of the open song.
+    /// The audio hash of the song.
     pub const fn song(self) -> Option<[u8; 32]> {
         self.song
     }
 
-    /// Whether the show of the song gives light. PERFORM starts the show before a deck plays the
-    /// song: it gives light from the first run of the Playhead, and then also while the
-    /// Playhead holds. [`Transport::Show`] gives the light at once.
-    pub(crate) const fn shows(self) -> bool {
-        self.shows
+    /// From when on the show of the song can give light: `None` before it. PERFORM starts the show
+    /// before a deck plays the song, so it is the first run of the Playhead.
+    /// [`Transport::Show`] gives the light at once.
+    pub(crate) const fn ran(self) -> Option<Duration> {
+        self.ran
     }
 
-    /// What VirtualDJ says about the deck that has the open song. `None` while PERFORM is off or
+    /// What VirtualDJ says about the deck that has the song. `None` while PERFORM is off or
     /// no deck has it.
     pub fn followed(self) -> Option<Followed> {
         (self.follow.deck).filter(|_| self.perform && self.follow.song == self.song)
     }
 
-    /// Whether VirtualDJ is connected, as it said last.
-    pub const fn linked(self) -> bool {
-        self.follow.linked
+    /// The level that the crossfader gives the show of the song, full with no word of VirtualDJ about
+    /// the song.
+    pub(crate) fn level(self) -> u8 {
+        if self.follow.song == self.song {
+            self.follow.level
+        } else {
+            u8::MAX
+        }
     }
 
-    /// The Playhead when the show of the song starts: the show gives no light until it runs.
-    pub const fn with_new_show(self) -> Self {
-        Self {
-            shows: false,
-            ..self
-        }
+    /// What VirtualDJ said last, as [`Self::heard`] takes it.
+    pub(crate) const fn hearing(self) -> (SongOnDeck, bool) {
+        (self.follow, self.linked)
+    }
+
+    /// Whether VirtualDJ is connected, as it said last.
+    pub const fn linked(self) -> bool {
+        self.linked
+    }
+
+    /// The Playhead when the show of the song starts at the engine time `now`: the show gives no
+    /// light until it runs.
+    pub fn with_new_show(self, now: Duration) -> Self {
+        Self { ran: None, ..self }.led(nanos(now))
     }
 
     /// The Playhead after `transport` at the engine time `now`. A song that opens leaves
@@ -296,6 +350,7 @@ impl Playhead {
             Transport::Open(song) => Self {
                 course: Course::held(0),
                 song,
+                ran: None,
                 ..self
             },
             Transport::Jump(at) => Self {
@@ -308,7 +363,7 @@ impl Playhead {
                 ..self
             },
             Transport::Show => Self {
-                shows: true,
+                ran: self.ran.or(Some(now)),
                 ..self
             },
         };
@@ -316,11 +371,16 @@ impl Playhead {
     }
 
     /// The Playhead after VirtualDJ said `follow`, at the engine time `now`.
-    pub fn heard(self, follow: Follow, now: Duration) -> Self {
-        Self { follow, ..self }.led(nanos(now))
+    pub fn heard(self, (follow, linked): (SongOnDeck, bool), now: Duration) -> Self {
+        Self {
+            follow,
+            linked,
+            ..self
+        }
+        .led(nanos(now))
     }
 
-    /// While PERFORM is on, the deck that has the open song gives the course. With no such deck
+    /// While PERFORM is on, the deck that has the song gives the course. With no such deck
     /// the Playhead holds at its place at the engine time `now`.
     fn led(self, now: i64) -> Self {
         let course = match self.followed() {
@@ -330,7 +390,7 @@ impl Playhead {
         };
         Self {
             course,
-            shows: self.shows || course.runs(),
+            ran: (self.ran).or_else(|| course.runs().then(|| time(now))),
             ..self
         }
     }

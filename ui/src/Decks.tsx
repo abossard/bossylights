@@ -1,8 +1,8 @@
 import { For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
 import { LIMITS } from "./engine-api";
-import { Field, Meter, Note, Row, Stack } from "./kit/index";
-import type { Deck } from "./picture";
+import { Field, Meter, named, Note, Picker, Row, Stack } from "./kit/index";
+import { stacksOf, type Deck } from "./picture";
 import { commandError } from "./refusals";
 import { songLength } from "./song-time";
 
@@ -11,6 +11,12 @@ const textOf = <T,>(value: T | null, text: (value: T) => string) => (value === n
 
 /** What the deck does. */
 const stateOf = (deck: Deck) => (!deck.loaded ? "No song" : deck.playing ? "Plays" : "Stopped");
+
+/** The option of Song link that takes the cue stack of a song away. */
+const NO_STACK = "No cue stack";
+
+/** The place in the Song list of the song of the deck, `undefined` while the list has none. */
+const listedOf = (song: Deck["song"]) => (typeof song === "object" ? song?.InList.song : undefined);
 
 /** What the desk found for the song file of the deck. `open` is the place of the open song in the Song list. */
 function matchOf(song: Deck["song"], open: number | null | undefined) {
@@ -35,7 +41,9 @@ const timesOf = (deck: Deck): string[] =>
 
 /**
  * The decks of VirtualDJ at the bottom of the Song list (VDJ-DECKS): the Report period and the crossfader, then one part for each deck with its song, what the desk found for the song file, its tempo and its position.
- * The engine mirrors VirtualDJ: a press here changes no deck. `say` tells the operator why the engine did not take the Report period.
+ * The line of a song of the Song list has Song link (DECK-SHOWS): the cue stack that plays for the whole song. A line says why the show of its song has no room.
+ * While the show of a deck gives light, its line says Show with the level that the crossfader gives it.
+ * The engine mirrors VirtualDJ: a press here changes no deck. `say` tells the operator why the engine did not take the Report period or the Song link.
  */
 export function Decks(props: { engine: Engine; say: (reason: string) => void }) {
   const virtualdj = () => props.engine.picture()?.virtualdj;
@@ -43,6 +51,16 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
   const crossfader = () => textOf(mixer()?.crossfader ?? null, (place) => String(Math.round(place * 100)));
   async function setReportPeriod(text: string) {
     props.say(commandError(await props.engine.command({ SetReportPeriod: { period: Number(text) } })) ?? "");
+  }
+  const stacks = () => stacksOf(props.engine.picture()?.looks ?? []);
+  /** A cue stack as Song link gives it: its name, and its number too while another one has the same name. */
+  const stackText = (look: number) => {
+    const name = stacks().find((each) => each.look === look)?.name ?? "";
+    return stacks().filter((each) => each.name === name).length > 1 ? `${name} (${look})` : name;
+  };
+  async function linkSong(song: number, text: string) {
+    const look = stacks().find((each) => stackText(each.look) === text)?.look ?? null;
+    props.say(commandError(await props.engine.command({ LinkSong: { song, look } })) ?? "");
   }
   return (
     <Stack label="Decks">
@@ -73,12 +91,25 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
                     <Show when={deck().master}>
                       <span>Master deck</span>
                     </Show>
+                    <Show when={deck().show_level !== undefined}>
+                      <span>{`Show ${deck().show_level} %`}</span>
+                    </Show>
                   </Row>
                   <Row>
                     <strong>{deck().title}</strong>
                     <span>{deck().artist}</span>
                     <span>{matchOf(deck().song, props.engine.picture()?.open_song.song)}</span>
+                    <Show when={listedOf(deck().song) !== undefined}>
+                      <Picker
+                        kind="list"
+                        label="Song link"
+                        options={named([NO_STACK, ...stacks().map((each) => stackText(each.look))])}
+                        picked={deck().link?.map(stackText).join(", ") ?? NO_STACK}
+                        onPick={(text) => void linkSong(listedOf(deck().song)!, text)}
+                      />
+                    </Show>
                   </Row>
+                  <Show when={deck().no_room}>{(reason) => <Note>{`The show of the song does not play. ${commandError({ Refused: { reason: reason() } })}`}</Note>}</Show>
                   <Row>
                     <For each={timesOf(deck())}>{(text) => <span>{text}</span>}</For>
                   </Row>

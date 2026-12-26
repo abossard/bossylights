@@ -13,8 +13,8 @@ use engine_core::{
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
 
-/// The cues that sound, each from a play, by its slot, or from a part of the show of the open song
-/// (SONG-SHOW).
+/// The cues that sound, each from a play, by its slot, or from a part of the show of a song
+/// (SONG-SHOW, DECK-SHOWS).
 struct Shown<'a> {
     picture: &'a Picture,
     plays: BTreeMap<usize, ShownCue<'a>>,
@@ -42,8 +42,8 @@ impl<'a> Shown<'a> {
                 let cue = shown_cue(picture, &play)?;
                 Some((play.play.slot(), shown(cue, !play.state.runs())))
             });
-        let show = SongShow::in_picture(picture);
-        let parts = show.iter().flat_map(|show| {
+        let shows = SongShow::in_picture(picture);
+        let parts = shows.iter().flat_map(|show| {
             show.parts().filter_map(|(part, sounding)| {
                 let cue = show.cue(picture, &sounding)?;
                 Some((part, shown(cue, sounding.fade_out.is_some())))
@@ -73,7 +73,7 @@ impl<'a> Shown<'a> {
 /// The held values of the picture, each with the cue that gives it: first those that a cue
 /// controls, in the order of the cue stacks and of their cues, and then the others. A colour
 /// or a position that the cue takes from a palette has its name. With them the active
-/// cues: those of the cue stacks that run, also in the show of the open song, in the same order.
+/// cues: those of the cue stacks that run, also in the shows of the songs, in the same order.
 pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) {
     let shown = Shown::of(picture);
     let mut sources = light_sources(picture, &shown);

@@ -574,12 +574,14 @@ pub struct Play {
         ts(type = "Array<{ look: number, cue: number, next: number | null }>")
     )]
     pub rows: [Option<StepRow>; LEVELS],
-    /// Whether it plays the show of the open song (SONG-PLAY-RUN): then it samples at the
-    /// Playhead and not at the time since it began, and its `look` is 0, because the show is
-    /// no saved look. A picture does not show it: Running shows the cue stacks of Execute.
+    /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
+    /// at the Playhead of the song and not at the time since it began, and its `look` is 0, because
+    /// the show is no saved look. The song can be the open song, a song on a deck, or both, one after
+    /// the other: the play goes on ([`crate::State::is_open`]). A picture does not show it: Running
+    /// shows the cue stacks of Execute.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
-    pub song: bool,
+    pub song: Option<[u8; 32]>,
 }
 
 impl Play {
@@ -672,7 +674,7 @@ impl Plays {
                 level,
                 steps: CueSteps::default(),
                 rows: [None; LEVELS],
-                song: false,
+                song: None,
             });
         }
         self.launch(clock, launches);
@@ -837,7 +839,9 @@ impl Plays {
     /// Every play of `look` takes the priority level `priority` (M16). The show of the open
     /// song is no look.
     pub fn prioritise(&mut self, look: u16, priority: PriorityLevel) {
-        for play in (self.0.iter_mut().flatten()).filter(|play| play.look == look && !play.song) {
+        for play in
+            (self.0.iter_mut().flatten()).filter(|play| play.look == look && play.song.is_none())
+        {
             play.priority = priority;
         }
     }
@@ -870,12 +874,12 @@ impl Plays {
         }
     }
 
-    /// `play` plays the show of the open song: it samples at the Playhead (SONG-PLAY-RUN).
-    pub fn follow_playhead(&mut self, play: PlayId) {
+    /// `play` plays the show of `song`: it samples at the Playhead of the song (SONG-PLAY-RUN).
+    pub fn follow_playhead(&mut self, play: PlayId, song: [u8; 32]) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
         {
-            now.song = true;
+            now.song = Some(song);
         }
     }
 
@@ -925,19 +929,33 @@ impl Plays {
         self
     }
 
-    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the show
-    /// of the open song, then by priority level, then by start order. So a play that fades blends
-    /// with what the plays below it offer.
-    pub fn sounding(&self) -> impl Iterator<Item = Play> {
-        let mut plays = self.0;
-        plays.sort_unstable_by_key(|play| play.map(|play| (!play.song, play.priority, play.order)));
-        (plays.into_iter().flatten()).filter(|play| play.state.sounds())
+    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the shows
+    /// of the songs, then by priority level, then by start order. So a play that fades blends
+    /// with what the plays below it offer. `ran` says from when on the show of a song gives light, and
+    /// the later one is above: `None` for a show that gives none.
+    pub fn sounding(
+        &self,
+        ran: impl Fn(&[u8; 32]) -> Option<Duration>,
+    ) -> impl Iterator<Item = Play> {
+        let mut plays = self.0.map(|play| {
+            let play = play?;
+            let from = play.song.map(|song| ran(&song));
+            (from != Some(None)).then_some((play, from.flatten()))
+        });
+        plays.sort_unstable_by_key(|play| {
+            play.map(|(play, from)| (play.song.is_none(), from, play.priority, play.order))
+        });
+        let plays = plays.into_iter().flatten().map(|(play, _)| play);
+        plays.filter(|play| play.state.sounds())
     }
 }
 
-/// The plays of the cue stacks that run, without the show of the open song ([`Play::song`]).
+/// The plays of the cue stacks that run, without the shows of the songs ([`Play::song`]).
 impl Serialize for Plays {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().filter(|play| !play.song && play.state.runs()))
+        serializer.collect_seq(
+            self.iter()
+                .filter(|play| play.song.is_none() && play.state.runs()),
+        )
     }
 }

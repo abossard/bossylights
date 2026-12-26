@@ -198,6 +198,13 @@ export default {
       shapes: [{ language: "rust", files: ["shell/src/**"], any: [{ kind: "identifier", regex: "^debug_assertions$" }] }],
     },
     {
+      // Only this method makes a `Lit`, so a view cannot decide it a second time.
+      id: "show-light",
+      question: "Does the show of a song give light now, and at which level?",
+      owner: "crates/engine-core/src/lib.rs#lit",
+      instead: "Ask State::lit with the audio hash of the song. A view asks no side, no deck and no PERFORM.",
+    },
+    {
       id: "engine-gone",
       question: "Is a control off because the engine is gone?",
       owner: "ui/src/main.tsx#deskOf",

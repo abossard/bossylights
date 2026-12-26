@@ -11,7 +11,7 @@ import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, use
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
 import { timeText } from "./incidents";
-import { fxFaultText, fxLoadLine, loadPart, shownPage, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour, type LookTimeUnit } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour, type LookTimeUnit } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
@@ -765,10 +765,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === look) };
   };
   /** Each cue stack of the show, in the order of the cue stacks. */
-  const stacks = () => {
-    const looks = props.engine.picture()?.looks ?? [];
-    return looks.filter((each, at) => "cue" in each && looks.findIndex((other) => other.look === each.look) === at);
-  };
+  const stacks = () => stacksOf(props.engine.picture()?.looks ?? []);
   /** Each other cue stack of the show: a cue of the cue stack `look` can refer to it (A 59). */
   const othersOf = (look: number) => stacks().filter((each) => each.look !== look);
   /** The Speed of the cue stack `look` (A 132). */

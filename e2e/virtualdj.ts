@@ -13,8 +13,9 @@ export const VIRTUALDJ_RECORDING = "e2e/recordings/virtualdj-os2l.tsv";
  * `eject` has an eject that sends an empty path, the same song again, and a last eject that sends no path (VDJ-DECKS).
  * `loop-in-out` has 2 loops of 1 bar, `reverse` plays 3 s back and then forward, and `scratch` has 2 times a touch of the jog wheel with movements.
  * In `same-song-2-decks` both decks play the same song, and deck 2 becomes the master deck. `lost-link` has 2 breaks of the link, with a new connection after each, and 1 jump.
+ * In `crossfader` both decks play a song of their own, and the crossfader goes from 0 over 0.25, 0.5 and 0.75 to 1, and back to 0 (DECK-SHOWS).
  */
-export type DeckRecording = "play" | "tempo-change" | "sync" | "late-reports" | "beat-jump" | "eject" | "loop-in-out" | "reverse" | "scratch" | "same-song-2-decks" | "lost-link";
+export type DeckRecording = "crossfader" | "play" | "tempo-change" | "sync" | "late-reports" | "beat-jump" | "eject" | "loop-in-out" | "reverse" | "scratch" | "same-song-2-decks" | "lost-link";
 export const recordingOf = (name: DeckRecording) => `e2e/recordings/${name}.tsv`;
 
 /**
@@ -98,6 +99,10 @@ export function songTimesOf(lines: RecordedBytes[], deck = 1): SongTime[] {
     [...bytes.matchAll(new RegExp(`"trigger":"deck ${deck} get_time elapsed absolute","value":(\\d+)`, "g"))].map(([, ms]) => ({ line, time, ms: Number(ms), started: start !== -1 && at >= start })),
   );
 }
+
+/** Each value of the crossfader in `lines`, in their order, with the time of its line: 0 is the end of deck 1, and 1 is the end of deck 2 (DECK-SHOWS). */
+export const crossfadersOf = (lines: RecordedBytes[]) =>
+  lines.flatMap(({ time, bytes }) => [...bytes.matchAll(/"trigger":"crossfader","value":([\d.]+)/g)].map(([, value]) => ({ time, value: Number(value) })));
 
 /** The bytes of the reports `values` of VirtualDJ, one `subscribed` message on each line: each trigger with its value, for example `{ "deck 1 play": "on" }` (VDJ-DECKS). */
 export const reports = (values: Record<string, string | number>): string =>

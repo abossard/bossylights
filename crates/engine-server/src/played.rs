@@ -51,7 +51,7 @@ impl Played {
             })
         };
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
-            .filter(|play| !play.song && play.state.runs())
+            .filter(|play| play.song.is_none() && play.state.runs())
             .filter(|play| !flash(play.look))
             .collect();
         plays.sort_unstable_by_key(|play| play.order);
