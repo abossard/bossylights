@@ -1,18 +1,18 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { connect, lateBy, query, request, send } from "../api";
 import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks } from "../click-track";
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
 import { addFxOf, execute, faderTo, inOptions, playAgain, stack, toggle } from "../cue-stacks";
-import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH, WAVE_RED } from "../devices";
+import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, openDesk, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH, WAVE_RED } from "../devices";
 import { type Clock, expect } from "../engine";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
 import { gotSteps, inOrder, type Logged, logged, type LogLine, logsIn, linesOf, onlyLog, pressesOf, stepsOf, us } from "../session-log";
-import { afterEmitted, afterFile, afterPicture, settled } from "../settled";
+import { afterEmitted, afterFile, afterFolder, afterFrames, afterPicture, settled } from "../settled";
 import { giveOs2l } from "../virtualdj";
 import type { Widget } from "../widget";
 
@@ -76,7 +76,7 @@ type Desk = { page: Page; engine: string; clock: Clock; own: Own; show: string; 
   /** What `open` and `ready` of a fault give to its later steps. `sound` is the engine time at which the sound or the beats of VirtualDJ started. */
   controller?: Controller; window?: Awaited<ReturnType<typeof slowWindow>>; sound?: number;
   /** The engine time of the presses while the cable was out, the newest first, and how many frames the DMX USB Pro got before them. */
-  late?: { presses: Toggled[]; frames: number } };
+  late?: { presses: number[]; frames: number } };
 
 /** The operator presses the layout button Engine in the bar. */
 async function openEngine(page: Page) {
@@ -207,38 +207,32 @@ async function expectWay({ graph }: Shown, way: string[], waits?: string) {
   expect(await styleOf("Ball", "color"), "a part that is not on the way is dim").not.toBe(await styleOf("Presses", "color"));
 }
 
-/** A press on the button of Cue stack 1: its engine time, and whether it starts the cue stack. */
-type Toggled = { at: number; on: boolean };
-
 /** The view Delay lists the last presses, at most 9, the newest first, each with its time of day and its way to the light. `pressed` has the newest ones. `sent` is the engine time of the first frame of the DMX USB Pro with the last press, and "waits" while there is none. `way` is the way of the last press. */
-async function expectDelays(shown: Shown, engine: string, pressed: Toggled[] = [], sent?: number | "waits", way = WAY) {
+async function expectDelays(shown: Shown, engine: string, pressed: number[] = [], sent?: number | "waits", way = WAY) {
   const { view } = shown;
   await choose(shown, "Delay");
   const { presses } = await projection(engine);
   expect(presses.length, "the last 9 presses at most").toBeLessThanOrEqual(9);
   const times = presses.map(({ at }) => at);
   expect(times, "the newest press is first").toEqual([...times].sort((a, b) => b - a));
-  // A press that stops the cue stack has 1 row. A press that starts it has 3, the newest first: its release, then the held press and the start at the time of the press. The release can be later, because the engine can run a frame before it.
-  for (const [n, { at, on }] of pressed.entries()) {
-    const own = times.filter((time) => time >= Math.floor(at) && time < Math.floor(pressed[n - 1]?.at ?? Infinity));
-    expect(on ? own.slice(1) : own, `the rows of the press at ${at} without its release`).toEqual(on ? [Math.floor(at), Math.floor(at)] : [Math.floor(at)]);
+  // A press has 1 row, with the release of its button (DELAY-ONE-ROW).
+  for (const [n, at] of pressed.entries()) {
+    const own = times.filter((time) => time >= Math.floor(at) && time < Math.floor(pressed[n - 1] ?? Infinity));
+    expect(own, `the row of the press at ${at}`).toEqual([Math.floor(at)]);
   }
   const rows = view.getByRole("list", { name: "From the press to the light", exact: true }).getByRole("listitem");
   await expect(rows).toHaveText(presses.map(({ output }) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d\\s*${output === null ? "waits" : TIME}$`)));
   const shows = (await rows.allInnerTexts()).map((row) => row.slice(0, 8));
   expect(shows, "the newest press is first").toEqual([...shows].sort().reverse());
-  if (sent === "waits") expect(presses.map(({ output }) => output === null), "only the presses after the fault wait").toEqual(times.map((at) => at >= Math.floor(pressed.at(-1)!.at)));
+  if (sent === "waits") expect(presses.map(({ output }) => output === null), "only the presses after the fault wait").toEqual(times.map((at) => at >= Math.floor(pressed.at(-1)!)));
   else if (sent !== undefined) {
-    for (const [row, { at, read, wait, frame, output }] of presses.slice(0, pressed[0].on ? 3 : 1).entries()) {
-      const release = pressed[0].on && row === 0;
-      const whole = sent - (release ? at : pressed[0].at);
-      expect(output?.part, "the last output that took the press").toEqual({ kind: "output", number: USB_OUTPUT });
-      // The time of a release is known in whole ms.
-      expect(Math.abs(read + wait + frame + output!.after - whole), "the time from the press to its first frame").toBeLessThan(release ? 1 : 0.5);
-      // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second for a long time.
-      const [, value, unit] = /([\d.]+) (m?s)$/.exec(await rows.nth(row).innerText())!;
-      expect(Math.abs(Number(value) * (unit === "s" ? 1000 : 1) - whole), `the row shows ${value} ${unit}`).toBeLessThanOrEqual(100);
-    }
+    const [{ read, wait, frame, output }] = presses;
+    const whole = sent - pressed[0];
+    expect(output?.part, "the last output that took the press").toEqual({ kind: "output", number: USB_OUTPUT });
+    expect(Math.abs(read + wait + frame + output!.after - whole), "the time from the press to its first frame").toBeLessThan(0.5);
+    // The row also has the time of the DMX cable, which is less than 0.1 s, and it shows tenths of a second for a long time.
+    const [, value, unit] = /([\d.]+) (m?s)$/.exec(await rows.first().innerText())!;
+    expect(Math.abs(Number(value) * (unit === "s" ? 1000 : 1) - whole), `the row shows ${value} ${unit}`).toBeLessThanOrEqual(100);
   }
   if (sent !== undefined) await expectWay(shown, way, sent === "waits" ? "DMX USB Pro" : undefined);
   await choose(shown, "Signal");
@@ -247,10 +241,10 @@ async function expectDelays(shown: Shown, engine: string, pressed: Toggled[] = [
 /** The operator stops Cue stack 1 and starts it again while the DMX USB Pro is not there, each press 2 s after the last one. */
 async function pressLate(desk: Desk) {
   const { page, clock, usb, frames } = desk;
-  const presses: Toggled[] = [];
+  const presses: number[] = [];
   for (const on of [false, true]) {
     await clock.advance(SPAN_MS, USB_GONE);
-    presses.unshift({ at: await clock.now(USB_GONE), on });
+    presses.unshift(await clock.now(USB_GONE));
     await toggle(page, 1, on);
   }
   await openEngine(page);
@@ -510,7 +504,7 @@ const CONTROL = ["@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-GRAPH"];
 
 const FAULTS: Fault[] = [
   {
-    tags: STATES,
+    tags: [...STATES, "@SMALL-REST", "@DELAY-ONE-ROW"],
     name: "The operator pulls the DMX cable: the view Engine names the DMX USB Pro and its 5 lights, which keep their last values, and the LED Matrix lines get the same frames as before",
     begin: ({ usb }) => usb.unplug(),
     gone: USB_GONE,
@@ -779,7 +773,7 @@ for (const { name, tags, extra = {}, open, ready, before: expectBefore, begin, d
     });
   });
 
-test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, the view Delay names the cue stack that a press ends, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS", "@EDIT-DELAY", "@STOP-PRESS-WAY", "@UI-EXECUTE"] }, async ({ page, engine, clock, show, devices, frames, spanOf }) => {
+test("60 s with no fault: the view Engine has no finding and no lost record, both outputs get the same values at the same rate, the view Delay names the cue stack that a press ends, and a question reads only the records that are new", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-NEEDS", "@EDIT-DELAY", "@STOP-PRESS-WAY", "@UI-EXECUTE", "@SMALL-REST", "@DELAY-ONE-ROW"] }, async ({ page, engine, clock, show, devices, frames, spanOf }) => {
   await light({ page, engine, show });
   const shown = await showEngine(page);
   const { view, cards, expectTitle, expectNeeds } = shown;
@@ -808,7 +802,27 @@ test("60 s with no fault: the view Engine has no finding and no lost record, bot
     await clock.advance(SPAN_MS);
   });
   expect({ usb: stopped.usb.values, strips: stopped.strips.values }, "the frames after the stop").toEqual({ usb: [AT_REST], strips: [RED_LINE] });
-  await expectDelays(shown, engine, [{ at: pressed, on: false }], frames().filter(({ device }) => device === devices.usb.name)[before].t, END_WAY);
+  await expectDelays(shown, engine, [pressed], frames().filter(({ device }) => device === devices.usb.name)[before].t, END_WAY);
+
+  // DELAY-ONE-ROW: a press of 0.1 s starts Cue stack 1 again and has 1 row, also with its release. A press of 0.4 s stops it, and has 1 row too.
+  const pressFor = async (ms: number, on: boolean) => {
+    await useLayout(page, "Show");
+    await stack(page, 1).hover();
+    const at = await clock.now();
+    await page.mouse.down();
+    await settled(page);
+    await clock.advance(ms);
+    await page.mouse.up();
+    await expect(stack(page, 1)).toHaveAttribute("aria-pressed", String(on));
+    const { usb } = await spanOf(() => clock.advance(SPAN_MS));
+    await openEngine(page);
+    return { at, lit: usb.values };
+  };
+  const short = await pressFor(100, true);
+  expect(short.lit, "the light is on").toEqual([UV_WASH]);
+  const long = await pressFor(400, false);
+  expect(long.lit, "the UV wash is at rest").toEqual([AT_REST]);
+  await expectDelays(shown, engine, [long.at, short.at, pressed]);
 
   // Only a question reads records. The other layouts ask none.
   await useLayout(page, "Show");
@@ -1054,7 +1068,7 @@ const WINDOW_MS = 7;
 
 withLogs.describe(() => {
   withLogs.use({ extra: { songs: [SONG] } });
-  withLogs("The operator selects Off, Metrics, or Metrics and traces for the session: at Off there is no file, Metrics writes the load, and with the traces each press is in the file with the times of its frames at the outputs, with no name, no path and no audio. Nothing goes over the network until the operator types the address of a collector: then it gets each press and the load with the numbers of the file. The outputs do the same in each mode, and also when the collector is lost", { tag: ["@ENGINE-VIEW", "@SESSION-LOG"] }, async ({ page, engine, sessionLogs, collector, clock, show, midi, devices, frames, spanOf }) => {
+  withLogs("The operator selects Off, Metrics, or Metrics and traces for the session: at Off there is no file, Metrics writes the load, and with the traces each press is in the file with the times of its frames at the outputs, with no name, no path and no audio. Nothing goes over the network until the operator types the address of a collector: then it gets each press and the load with the numbers of the file. The outputs do the same in each mode, and also when the collector is lost", { tag: ["@ENGINE-VIEW", "@SESSION-LOG", "@SMALL-REST", "@DELAY-ONE-ROW"] }, async ({ page, engine, sessionLogs, collector, clock, show, midi, devices, frames, spanOf }) => {
     const folder = sessionLogs!;
     const pad = padAt(1, 1);
     await light({ page, engine, show });
@@ -1165,7 +1179,9 @@ withLogs.describe(() => {
     const stopsAndStarts = (lines: LogLine[]) => pressesOf(lines).map(inUs).filter(({ act }) => ["Stop", "Start"].includes(act));
     expect(stopsAndStarts(lines), "each press has the times of its first frames at the outputs").toEqual([lineOf(traces.stopped, "Stop", "window", us(WINDOW_MS)), lineOf(traces.started, "Start", "controller", null)]);
     expect(pressesOf(lines).flatMap(({ act, ago }) => (ago === null ? [] : [{ act, ago }])), "each press of a window has its time in the window, in ns").toEqual([{ act: "Stop", ago: WINDOW_MS * 1e6 }, { act: "Grand Master", ago: 1_500_000 }, { act: "Open song", ago: WINDOW_MS * 1e6 }, { act: "Group master", ago: WINDOW_MS * 1e6 }, { act: "Cue stack", ago: WINDOW_MS * 1e6 }]);
-    const inFile = pressesOf(lines).map(({ at, act, from, play }) => ({ at: Math.floor(at / 1e6), act, from, play }));
+    // The view Delay has 1 row for a press of a hand (DELAY-ONE-ROW). The file keeps each record: a held press, and a record at the time of the record before it, have no row of their own.
+    const ofHands = pressesOf(lines).filter(({ act }) => act !== "Held press").filter(({ at }, n, all) => at !== all[n - 1]?.at);
+    const inFile = ofHands.map(({ at, act, from, play }) => ({ at: Math.floor(at / 1e6), act, from, play }));
     expect(inFile.slice(0, -2).map(({ act: _, ...press }) => press), "the file has the presses of the view Delay").toEqual(presses.map(({ at, from, play }) => ({ at, from: from && from.kind, play })));
     expect(inFile.slice(-2), "then it has the press in the bar and the press on Remove FX").toEqual([{ at: expect.any(Number), act: "Group master", from: "window", play: null }, { at: expect.any(Number), act: "Cue stack", from: "window", play: { kind: "cuestack", number: 1 } }]);
     const heard = (message: number[]) => lines.flatMap(({ midi }) => midi?.MidiIn ?? []).filter((line) => String(line.message) === String(message)).map((line) => ({ ...line, at: logged(line.at) }));
@@ -1244,6 +1260,32 @@ withLogs.describe(() => {
     await chooseLog(shown, engine, "Off");
     expect(await drawnIn("Show"), "at Off the Visualizer has no numbers").toEqual(none);
     expect(stopsAndStarts(linesOf(only().text)).slice(-2), "the file has the presses that the collector did not get").toEqual([lineOf(lost.stopped, "Stop", "window", us(WINDOW_MS)), lineOf(lost.started, "Start", "controller", null)]);
+  });
+});
+
+// SONG-PRESS-WAY: Play and PERFORM are presses on the Song, so the way of each one in the view Delay goes from Presses to the Song with no gap.
+test.describe(() => {
+  // The Mover is on the DMX USB Pro and LED Matrix line 1 on the DDP output, so the last output that takes a press has a light of the song.
+  const values = { intensity: 100, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] };
+  const cue = { entries: [{ light: 1, count: 3, values }, { light: 18, count: 80, values: { ...values, colour: { red: 100, green: 100, blue: 100 } } }], fade_in: 0, hold: 0, note: "" };
+  test.use({ extra: { songs: [SONG], song_shows: [{ song: SONG.hash, cues: [{ time: 0, cue }] }] } });
+  test("Play and PERFORM in the part Open song: the view Delay shows the way of each press from the desk window through the Song to a light of the song", { tag: ["@ENGINE-VIEW", "@SMALL-REST", "@SONG-PRESS-WAY"] }, async ({ page, engine, clock, devices }) => {
+    await openDesk({ page, engine });
+    const songLayout = barOf(page).getByRole("button", { name: "Song", exact: true });
+    await songLayout.click();
+    await page.getByRole("region", { name: "Song list", exact: true }).getByRole("listitem").click();
+    for (const name of ["Play", "PERFORM"]) {
+      await songLayout.click();
+      const button = page.getByLabel("Open song", { exact: true }).getByRole("button", { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await clock.advance(SPAN_MS);
+      const shown = await showEngine(page);
+      await choose(shown, "Delay");
+      const [{ output }] = (await projection(engine)).presses;
+      const last = output!.part.kind === "output" && output!.part.number === USB_OUTPUT ? ["DMX USB Pro", "Mover"] : [`DDP to ${devices.strips.address}`, "LED Matrix line 1"];
+      await expectWay(shown, ["Desk window", "Presses", "Song", "Engine frame", ...last]);
+    }
   });
 });
 
@@ -1335,6 +1377,82 @@ withLogs("A session log shows what went wrong, and each start of the engine begi
   expect(kept, "the oldest logs go, and no other file").toEqual([...added, first, "notes.txt", ...older.slice(2)].sort());
   expect(readFileSync(join(folder, first), "utf8"), "the log of the first session stays as it is").toBe(text);
   expect(collector.connections(), "the new session used no network, also with Metrics").toBe(connections);
+});
+
+withLogs.describe("with a disk that gets full", () => {
+  /** The largest file that the disk takes, in KiB. The show file is smaller. */
+  const LARGEST = 1024;
+  // In virtual time the engine reads what the disk says only at a question. With the real-time clock it reads it also while nobody asks.
+  // Cue stack 2 changes the Mover, so both the outputs and the window go on.
+  withLogs.use({ clockMode: "real", largestFile: LARGEST, extra: MOVER });
+  withLogs("The disk refuses the file while the session log runs: the choice goes to Off by itself, the tab says why, the collector gets nothing more, and both outputs send the same values. When the disk has room again, the operator starts the log again", { tag: ["@ENGINE-VIEW", "@SESSION-LOG", "@SMALL-REST", "@SESSION-LOG-DISK"] }, async ({ page, engine, sessionLogs, collector, show, midi, devices, frames, spanOf }) => {
+    const folder = sessionLogs!;
+    expect(await send(engine, { StartLook: { look: 2 } })).toMatchObject({ Started: { play: {} } });
+    await light({ page, engine, show });
+    const shown = await showEngine(page);
+    const controller = await midi.plug();
+    await openLog(shown);
+    await typeCollector(shown, collector.address);
+    await chooseLog(shown, engine, "Metrics and traces");
+    await expectCollector(shown, "answers");
+    await chooseLog(shown, engine, "Off");
+    const { name, text: first } = onlyLog(folder);
+    const file = join(folder, name);
+    const fact = shown.view.locator("dt").filter({ hasText: /^File$/ }).locator("xpath=following-sibling::dd[1]");
+    const reason = "The disk refused the file, so the session log stopped.";
+    await expect(fact).toHaveText(file);
+
+    // The disk has room for the next choice and for some lines more. A pad with no cue stack changes no light, and each press on it is a line.
+    const filler = (room: string) => `${JSON.stringify({ n: 0, room })}\n`;
+    const free = LARGEST * 1024 - first.length - 2 * first.length;
+    appendFileSync(file, filler("x".repeat(free - filler("").length)));
+    await chooseLog(shown, engine, "Metrics and traces");
+    await expect(fact, "the disk takes the lines of the choice").toHaveText(file);
+
+    const usb = () => frames().filter(({ device }) => device === devices.usb.name);
+    const strips = () => frames().filter(({ device }) => device === devices.strips.name);
+    const span = await spanOf(async () => {
+      for (let press = 0; press < 200; press += 1) controller.tap(padAt(8, 8));
+      // The watch of the folder of the show runs since the first record, so it has the change in the folder of the logs.
+      await afterFolder(dirname(show), () => statSync(file).size, "the file has no more room").toBe(LARGEST * 1024);
+      await expectChoice(shown, "Off");
+      await expect(fact, "the tab says why the log is off").toContainText(reason);
+      await expect(fact).toContainText(file);
+      const before = [usb().length, strips().length];
+      await afterFrames(frames.log, () => new Set(usb().slice(before[0]).map(({ channels }) => channels[5])), "the DMX USB Pro gets both cues of Cue stack 2").toEqual(new Set([51, 255]));
+      await afterFrames(frames.log, () => strips().length, "the LED Matrix gets its frames").toBeGreaterThan(before[1]);
+    });
+    expect(valuesOf(span), "both outputs send only the values from before").toEqual({ usb: [moverAt(255), moverAt(51)], strips: [RED_LINE] });
+    const full = readFileSync(file, "utf8");
+    const lines = linesOf(full.slice(0, full.lastIndexOf("\n"))).map(({ n }) => n);
+    const numbers = lines.filter((n) => n > 0);
+    expect(numbers, "each line is whole up to the last one").toEqual(numbers.map((_, at) => at + 1));
+
+    // The log is off: a press sends nothing to the collector.
+    await settled(page);
+    const asked = collector.connections();
+    for (const [on, value] of [[false, 0], [true, 255]] as const) {
+      await toggle(page, 1, on);
+      await afterFrames(frames.log, () => usb().at(-1)!.channels[26], `the UV wash after Cue stack 1 is ${on ? "on" : "off"}`).toBe(value);
+    }
+    expect(collector.connections(), "at Off no request goes out").toBe(asked);
+
+    // The engine cannot write the file at all, as a file is in place of the folder: the choice stays Off with its reason. Then the folder can come back.
+    rmSync(folder, { recursive: true });
+    writeFileSync(folder, "");
+    await openLog(shown);
+    await logChoice(shown).getByRole("button", { name: "Metrics", exact: true }).click();
+    await expect(shown.view.getByRole("alert"), "the desk says why there is no log").toHaveText(/\w/);
+    await expectChoice(shown, "Off");
+    await expect(fact).toContainText(reason);
+    rmSync(folder);
+    await chooseLog(shown, engine, "Metrics");
+    await expect(fact, "the disk takes the file again").toHaveText(file);
+    await expect(shown.view.getByRole("alert")).toHaveCount(0);
+    // The choice writes 1 load, and the engine writes one more each 10 s of the real-time clock.
+    const kinds = linesOf(onlyLog(folder).text).map(({ session, load }) => (session ? session.choice : load && "load"));
+    expect(kinds.filter((kind, at) => at < 2 || kind !== "load"), "the file has the new choice").toEqual(["Metrics", "load"]);
+  });
 });
 
 /** The 4 cue stacks of the size test, each with 4 cues: the Mover, the UV wash, the Ball and LED Matrix line 1. Each one has another Hold. */

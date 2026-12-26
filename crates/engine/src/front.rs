@@ -128,6 +128,9 @@ pub struct Sender {
     /// The Record option of the programmer (M7, A 126): what Record stores. The show file
     /// does not keep it.
     record_option: RecordOption,
+    /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
+    /// The show file does not keep it.
+    recorded: Option<u16>,
     /// Whether PERFORM is on (SONG-PERFORM, A 175), as the tick has it once it applied every
     /// command sent: Play, Pause and Jump of the open song are refused. The show file does not
     /// keep it.
@@ -1796,6 +1799,7 @@ impl Sender {
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
             record_option: RecordOption::ChangedAttributes,
+            recorded: None,
             perform: false,
             song: None,
             plays: std::array::from_fn(|_| None),
@@ -1896,6 +1900,7 @@ impl Sender {
             return Err(reason);
         }
         self.publish(grabs, None, None, &[], None)?;
+        self.follow_recorded();
         for deed in taken {
             self.did(What::Did(deed));
         }
@@ -2242,11 +2247,20 @@ impl Sender {
         }
         let before = self.before(&change, step.map(|step| (hand, step)));
         let begun = self.apply(hand, change, &project)?;
+        self.follow_recorded();
         self.project = project;
         if let Some(before) = before {
             self.keep_step(before);
         }
         Ok(begun)
+    }
+
+    /// The recorded cue stack ends when the programmer holds a value again and when the show loses
+    /// it. Runs after each change that can do one of them, so it does not come back.
+    fn follow_recorded(&mut self) {
+        self.recorded = self
+            .recorded
+            .filter(|look| self.looks.get(*look).is_some() && self.held_values().is_empty());
     }
 
     /// Queues what `change`, sent by `hand`, does, all of it or none of it. `project` is the
@@ -3418,6 +3432,7 @@ impl Sender {
             Some(&released),
         )?;
         self.looks.set(Arc::new(looks));
+        self.recorded = Some(look);
         self.started((look, u8::MAX, [0; LEVELS]), None);
         self.did(What::Did(NOTHING_HELD));
         Ok(Begun::Started { play })
@@ -4483,6 +4498,11 @@ impl Sender {
         for lane in self.lanes.iter().flatten() {
             lane.cutover().stop();
         }
+    }
+
+    /// The cue stack that the last Record made, until the programmer holds a value again.
+    pub fn recorded(&self) -> Option<u16> {
+        self.recorded
     }
 
     /// Every light a grab holds, live or kept, after every admitted command: what the

@@ -50,10 +50,12 @@ export function View(props: { name: string; reading?: string | undefined; tools?
  * | line | one line that scrolls to the side, so each line under it keeps its place |
  * | fill | one line that is as high as the view at most, for faders  |
  * | slot | in another row: a warning with its button. It keeps its room while it is empty, so a warning that comes moves nothing |
+ *
+ * The parts of a row that is `away` are not there now: they keep their room, do not show and take no press.
  */
-export function Row(props: { kind?: "wrap" | "end" | "line" | "fill" | "slot"; label?: string; children: JSX.Element }) {
+export function Row(props: { kind?: "wrap" | "end" | "line" | "fill" | "slot"; label?: string; away?: boolean; children: JSX.Element }) {
   return (
-    <div class="k-row" data-kind={props.kind ?? "wrap"} role={props.label === undefined ? undefined : "group"} aria-label={props.label}>
+    <div class="k-row" data-kind={props.kind ?? "wrap"} data-away={props.away ? "" : undefined} inert={props.away} role={props.label === undefined ? undefined : "group"} aria-label={props.label}>
       {props.children}
     </div>
   );
@@ -92,6 +94,8 @@ export function List(props: { label: string; empty?: string; testid?: string; ch
  */
 export function ListRow(props: {
   name: string;
+  /** The other texts that the name can have: the row keeps the room of the longest one, so a new name moves no control. */
+  holds?: readonly string[];
   /** A mark before the name: filled with the colour of the thing, or with paper when it has none. With `blink` the thing waits: only the edge of the mark shows, and only while `blink` is true. */
   mark?: { own?: OwnColour | undefined; blink?: boolean | undefined };
   /** What stands before the name, for example a lamp. */
@@ -111,7 +115,10 @@ export function ListRow(props: {
     <li class="k-entry" data-mark={props.mark === undefined ? undefined : ""} data-blink={props.mark?.blink} style={look()}>
       <Show when={props.lead}>{(lead) => <span class="k-entry-lead">{lead()}</span>}</Show>
       <span class="k-entry-text">
-        <span class="k-entry-name">{props.name}</span>
+        <span class="k-entry-name">
+          <span>{props.name}</span>
+          <For each={props.holds}>{(text) => <span class="k-ghost" data-line={text} aria-hidden="true" />}</For>
+        </span>
         <Index each={props.readings}>{(reading) => <span class="k-entry-reading">{reading()}</span>}</Index>
       </span>
       {props.actions}

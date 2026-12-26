@@ -205,10 +205,14 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
               )}
             </Index>
           </ul>
-          <p>{newest() ? `Data ${((line.now.at - line.now.as_of) / 1000).toFixed(1)} s old` : "No new reading"}</p>
-          <Show when={line.now.lost > 0}>
-            <p class="engine-lost">{`Records lost: ${line.now.lost}`}</p>
-          </Show>
+          {/* The lost records are in the line of the data, so they move no part (ENGINE-TITLE). */}
+          <p>
+            {newest() ? `Data ${((line.now.at - line.now.as_of) / 1000).toFixed(1)} s old` : "No new reading"}
+            <Show when={line.now.lost > 0}>
+              {" · "}
+              <span class="engine-lost">{`Records lost: ${line.now.lost}`}</span>
+            </Show>
+          </p>
         </div>
         <div class="engine-views" data-tall="">
           <div class="engine-tabs">
@@ -495,7 +499,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     const log = () => props.engine.picture()?.session_log;
     const facts = () => {
       const now = log();
-      return now ? [{ label: "Collector", value: collectorSays(now) }, { label: "File", value: now.file ?? "none in this session" }] : [];
+      return now ? [{ label: "Collector", value: collectorSays(now) }, { label: "File", value: [now.file ?? "none in this session", ...(now.refused ? ["The disk refused the file, so the session log stopped."] : [])].join("\n") }] : [];
     };
     const choose = async (setting: LogSetting) => {
       const reply = await props.engine.logSession(setting);

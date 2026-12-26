@@ -384,7 +384,7 @@ where
     let session_log = watch::channel(Arc::default()).0;
     let shown_doctor = watch::channel(None).0;
     let (doctor_acts, acted) = mpsc::unbounded_channel();
-    let (facts, shown_facts) = watch::channel(SongFacts::default());
+    let (facts, shown_facts) = watch::channel(SongFacts::before_reading(song_data.is_some()));
     let read_facts = song_facts::watch(
         song_data.clone(),
         songs.watch(),
@@ -720,6 +720,8 @@ struct Picture {
     patch: Arc<Patch>,
     /// Whether Undo has a change to take back.
     undo: bool,
+    /// The cue stack that the last Record made, until the programmer holds a value again.
+    recorded: Option<u16>,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
@@ -822,6 +824,7 @@ impl Picture {
             project,
             patch: Arc::clone(&moment.patch),
             undo: moment.undo,
+            recorded: moment.recorded,
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
             buttons: Arc::clone(
                 moment
@@ -1032,6 +1035,8 @@ struct Moment {
     looks: Arc<Looks>,
     /// Whether Undo has a change to take back.
     undo: bool,
+    /// The cue stack that the last Record made, until the programmer holds a value again.
+    recorded: Option<u16>,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
@@ -1119,6 +1124,7 @@ impl Moment {
             patch: sender.patch(),
             looks: sender.looks(),
             undo: sender.can_undo(),
+            recorded: sender.recorded(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
@@ -2200,8 +2206,10 @@ async fn take(
                 .send_if_modified(|place| place.show(layout, page, turn));
             Slot::ready(json(&Reply::Accepted))
         }
-        Request::Select { press } if !behind => Slot::ready(json(&select(api, press))),
-        Request::Select { press } => enqueue(Job::Select(press), None),
+        Request::Select { press, show_id } if !behind => {
+            Slot::ready(json(&replied(select(api, press, view(show_id)))))
+        }
+        Request::Select { press, show_id } => enqueue(Job::Select(press), show_id),
         Request::Learn { action, show_id } => {
             let show_id = view(show_id);
             if action.is_some()
@@ -2216,10 +2224,13 @@ async fn take(
     }
 }
 
-/// A press in the programmer of `api`.
-fn select(api: &Api, press: Select) -> Reply<'static> {
+/// A press in the programmer of `api`, in a window that shows the show `show_id`.
+fn select(api: &Api, press: Select, show_id: u32) -> Result<Reply<'static>, Refusal> {
+    if api.pictures.borrow().show_id != show_id {
+        return Err(Refusal::Stale);
+    }
     api.program(|programmer, patch| programmer.press(press, patch));
-    Reply::Accepted
+    Ok(Reply::Accepted)
 }
 
 /// Whether the show `show_id` can get one more mapping.
@@ -2288,9 +2299,9 @@ fn worker(
                                     boxed(|| program(&api, act, hand, show_id, arrived)).await;
                                 said(move || std::future::ready(replied(sent)))
                             }
-                            Job::Select(press) => {
-                                said(move || std::future::ready(select(&api, press)))
-                            }
+                            Job::Select(press) => said(move || {
+                                std::future::ready(replied(select(&api, press, show_id)))
+                            }),
                             Job::Save(target) => {
                                 let saved = boxed(|| api.begin_save(target, show_id)).await;
                                 said(move || saved)
@@ -3263,12 +3274,22 @@ async fn press(
         Ok(credit) => credit,
         Err(reason) => return Some(Err(reason)),
     };
+    // A value of a channel holds no light, but it ends the line of Record: only then it needs a place
+    // in the history.
+    let channel = matches!(command, Command::SetChannel { .. });
+    if channel {
+        credit = Press::Holds.credit(api).unwrap_or_default();
+    }
+    let unpaid = channel && credit.is_none();
     // These controls belong to the desk. A release after Open still ends the hold.
     let desk = matches!(
         command,
         Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
     api.pressing(arrived, (!desk).then_some(show_id), &mut credit, |sender| {
+        if unpaid && sender.recorded().is_some() {
+            return Err(Refusal::WorkLimit);
+        }
         let before = sender.sent();
         let begun = api.begun(sender.begin_as(hand, command, shelf.fixtures()))?;
         let sent = sender.sent();
@@ -3653,7 +3674,9 @@ impl Api {
         change: impl FnOnce(&mut Sender) -> T,
     ) -> T {
         let sender = &mut publisher.sender;
-        let (before, undoes) = (sender.project_for_snapshot(), sender.can_undo());
+        let before = sender.project_for_snapshot();
+        let says = |sender: &Sender| (sender.can_undo(), sender.recorded());
+        let said = says(sender);
         let changed = change(sender);
         let mut edited = false;
         self.patch.send_if_modified(|kept| {
@@ -3662,7 +3685,7 @@ impl Api {
         });
         let outputs = !before.same_outputs(&sender.project_for_snapshot());
         let holds = sender.grabs_revision() != publisher.grabs;
-        if edited || outputs || holds || sender.can_undo() != undoes {
+        if edited || outputs || holds || says(sender) != said {
             self.revise(publisher, credit.take());
         } else {
             let sent = sender.sent();
@@ -3901,6 +3924,7 @@ fn picture(
         pages: &now.pages,
         locked: now.snapshot.performance().locked,
         undo: now.undo,
+        recorded: now.recorded,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
         solo_groups: &now.solo_groups,
@@ -3916,7 +3940,7 @@ fn picture(
         mappings: &now.mappings,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
-        songs: &songs::views(songs, &now.finds.facts.songs, &now.selected_grids),
+        songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
         open_song: open_song_of(open, now),
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(),
@@ -4045,13 +4069,7 @@ fn changed(
     let songs = (last.finds.songs != now.finds.songs
         || !last.finds.facts.same_songs(&now.finds.facts)
         || !same_grids)
-        .then(|| {
-            songs::views(
-                &now.finds.songs.0,
-                &now.finds.facts.songs,
-                &now.selected_grids,
-            )
-        });
+        .then(|| songs::views(&now.finds.songs.0, &now.finds.facts, &now.selected_grids));
     let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
     let open_song = Some(open_song_of(now.finds.open, now))
         .filter(|open| *open != open_song_of(last.finds.open, last));
@@ -4077,6 +4095,7 @@ fn changed(
         pages,
         locked,
         undo: (last.undo != now.undo).then_some(now.undo),
+        recorded: (last.recorded != now.recorded).then_some(now.recorded),
         priorities,
         fade_outs,
         solo_groups,

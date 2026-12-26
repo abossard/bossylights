@@ -31,7 +31,7 @@ import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
 import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
 import { ENGINE_GONE, engineGone } from "./kit/situations";
-import { adapterName, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadOf } from "./picture";
+import { adapterName, isIpAddress, outputFaults, outputLines, outputLineTexts, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadOf } from "./picture";
 import "./frame.css";
 import "./style.css";
 import "./cell.css";
@@ -100,6 +100,8 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     props.say(commandError(reply, "removedOutput", { picture: props.engine.picture() }) ?? "");
   };
   const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
+  /** `text` of the output `output`, with the universes that it sends. */
+  const withUniverses = (output: number, text: string) => [text, ...[setUpOf(output)].flatMap((setUp) => (setUp ? [outputUniverses(setUp)] : []))].join(", ");
   const lines = createMemo(() => {
     const picture = props.engine.picture();
     // The last picture says where each output sends; only a connected engine says how it is now.
@@ -118,7 +120,8 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
         {(line) => (
           <ListRow
             lead={<Status kind="lamp" label="" colour={line().running ? "ok" : "plain"} fill={line().running ? "solid" : "outline"} />}
-            name={[line().text, ...[setUpOf(line().output)].flatMap((setUp) => (setUp ? [outputUniverses(setUp)] : []))].join(", ")}
+            name={withUniverses(line().output, line().text)}
+            holds={outputLineTexts(setUpOf(line().output)).map((text) => withUniverses(line().output, text))}
             actions={
               <>
                 <Button local kind="toggle" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
@@ -159,6 +162,7 @@ const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text
  * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. RGB can lose the last channels of its last universe: the desk refuses it when a fixture uses one of them. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
+ * A new state of a device moves no control: the choices are in a line that scrolls to the side and takes its width from the row, Add output comes before the fields, and the fields that only DDP has keep their room.
  * `say` tells why an output was not added.
  */
 function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
@@ -195,16 +199,18 @@ function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
   };
   return (
     <Row>
-      <Picker kind="segments" label="Output" options={options()} picked={picked()} onPick={pick} />
-      <Show when={adapter() === 0}>
-        <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
-      </Show>
-      <Field kind="text" label="First universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
-      <Show when={adapter() === 0}>
-        <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
-        <Pixels order={["Rgbw", "Rgb"]} colour={colour()} onPick={setColour} />
-      </Show>
+      <Row kind="line">
+        <Picker kind="segments" label="Output" options={options()} picked={picked()} onPick={pick} />
+        <Show when={adapter() === 0}>
+          <Pixels order={["Rgbw", "Rgb"]} colour={colour()} onPick={setColour} />
+        </Show>
+      </Row>
       <Button label="Add output" onPress={() => void add()} />
+      <Field kind="text" label="First universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
+      <Row away={adapter() !== 0}>
+        <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
+        <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
+      </Row>
     </Row>
   );
 }

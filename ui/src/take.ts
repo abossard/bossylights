@@ -72,6 +72,9 @@ const same = (a: Thing, b: Thing): boolean => {
   return JSON.stringify(a) === JSON.stringify(b);
 };
 
+/** The first action of the pass that runs whose thing `before` did not have: Record live just made its row (TAKE-IN-VIEW). A take that opens has no action of a pass. */
+export const newRowBy = (actions: Shown[], before: Shown[]): Shown | undefined => actions.find(({ fresh, thing }) => fresh && !before.some((each) => same(each.thing, thing)));
+
 type Property = Extract<Thing, { Programmer: unknown }>["Programmer"]["property"];
 
 /** The lights and the property that an action on `thing` holds in the programmer or lets go. An `undefined` stands for all of them. */

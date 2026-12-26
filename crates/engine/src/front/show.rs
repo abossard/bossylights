@@ -542,6 +542,7 @@ impl Sender {
         self.commands.held -= self.presses.len();
         self.presses.clear();
         self.steps.clear();
+        self.recorded = None;
         self.perform = false;
         self.song = None;
         self.project = next.project;

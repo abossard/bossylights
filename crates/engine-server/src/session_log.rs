@@ -8,7 +8,8 @@
 //!                                                                    collector.rs <----------------+
 //! ```
 //!
-//! A full room or a slow disk loses lines and holds nobody up: each load says how many. At a new
+//! A full room or a slow disk loses lines and holds nobody up: each load says how many. A disk that
+//! refuses a line ends the log: the choice goes to Off, and the window says why. At a new
 //! choice the thread "records" waits for the file, so that the file has each line up to it.
 //! The file has numbers and words of the glossary: no name of the show, no path and no audio.
 //! With a collector it gets the loads and the traces of the file too.
@@ -26,12 +27,12 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::io::{self, BufWriter, ErrorKind, Write as _};
+use std::io::{self, BufWriter, ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast::{self, error::TryRecvError};
@@ -43,6 +44,8 @@ const LOADS: Duration = Duration::from_secs(10);
 const ROOM: usize = 4096;
 /// The sessions whose files the folder keeps.
 const KEPT: usize = 10;
+/// The bytes at the end of the file that have the start of its last line.
+const TAIL: u64 = 1 << 20;
 const EXTENSION: &str = "jsonl";
 
 /// One line of the file.
@@ -124,6 +127,7 @@ struct Running {
     lines: SyncSender<Line>,
     writer: JoinHandle<LogFile>,
     lost: Arc<AtomicU64>,
+    refused: Arc<OnceLock<io::Error>>,
     /// The engine time of the last load.
     loaded: Duration,
     traced: Option<Traced>,
@@ -141,6 +145,8 @@ struct LogFile {
     file: BufWriter<File>,
     lines: u64,
     lost: Arc<AtomicU64>,
+    /// Why the disk refused a line, the first time.
+    refused: Arc<OnceLock<io::Error>>,
     collector: Option<Collector>,
 }
 
@@ -173,12 +179,17 @@ impl SessionLog {
             LogSetting::Choice(choice) => (choice, now.collector),
             LogSetting::Collector(collector) => (now.choice, collector),
         };
+        let ran = self.running.is_some();
         let changed = self.change(choice, collector, records, outputs);
         if let Err(error) = &changed {
             eprintln!("bossylights-engine: no session log: {error}");
         }
         let running = self.running.as_ref();
         let path = self.path.as_ref();
+        let refused = match &changed {
+            Ok(()) => now.refused && !ran && running.is_none(),
+            Err(_) => now.refused || ran,
+        };
         self.api.session_log.send_modify(|shown| {
             // `answers` is of the collector.
             *shown = Arc::new(wire::SessionLog {
@@ -186,6 +197,7 @@ impl SessionLog {
                 file: path.map(|path| path.display().to_string()),
                 collector,
                 answers: shown.answers,
+                refused,
             });
         });
         changed.is_ok()
@@ -199,7 +211,14 @@ impl SessionLog {
         outputs: impl FnOnce() -> BTreeSet<Part>,
     ) -> io::Result<()> {
         let mut file = match self.running.take() {
-            Some(running) => running.end()?,
+            Some(running) => {
+                let file = running.end()?;
+                self.lines = file.lines;
+                if let Some(error) = file.refused.get() {
+                    return Err(io::Error::new(error.kind(), error.to_string()));
+                }
+                file
+            }
             None if choice == LogChoice::Off => return Ok(()),
             None => self.open()?,
         };
@@ -236,11 +255,15 @@ impl SessionLog {
     }
 
     /// Writes what came besides the records, and the load when its time came. The engine lost
-    /// `records` up to now.
+    /// `records` up to now. The log ends when the disk refused a line.
     pub(crate) fn turn(&mut self, records: u64) {
         let Some(running) = &mut self.running else {
             return;
         };
+        if running.refused.get().is_some() {
+            self.choose(LogSetting::Choice(LogChoice::Off), records, BTreeSet::new);
+            return;
+        }
         let traced = running.traced.as_mut();
         for line in traced.map_or_else(Vec::new, |traced| traced.heard(&self.lost)) {
             running.write(line);
@@ -270,7 +293,9 @@ impl SessionLog {
         let folder = self.folder.as_ref().ok_or(ErrorKind::Unsupported)?;
         fs::create_dir_all(folder)?;
         let path = folder.join(self.session.name()).with_extension(EXTENSION);
-        let file = File::options().append(true).create(true).open(&path)?;
+        let mut options = File::options();
+        let mut file = options.read(true).append(true).create(true).open(&path)?;
+        cut_part(&mut file)?;
         if self.path.is_none() {
             remove_old(folder, &path)?;
         }
@@ -279,6 +304,7 @@ impl SessionLog {
             file: BufWriter::new(file),
             lines: self.lines,
             lost: Arc::clone(&self.lost),
+            refused: Arc::default(),
             collector: None,
         })
     }
@@ -291,7 +317,7 @@ impl Running {
         loaded: Duration,
         traced: Option<Traced>,
     ) -> io::Result<Self> {
-        let lost = Arc::clone(&file.lost);
+        let (lost, refused) = (Arc::clone(&file.lost), Arc::clone(&file.refused));
         let (lines, waiting) = sync_channel(ROOM);
         let writer = thread::Builder::new()
             .name("session log".into())
@@ -301,6 +327,7 @@ impl Running {
             lines,
             writer,
             lost,
+            refused,
             loaded,
             traced,
         })
@@ -364,7 +391,7 @@ impl LogFile {
                 self.write(line);
             }
             let flushed = self.flush();
-            self.count(&flushed);
+            self.count(flushed);
         }
         self
     }
@@ -384,7 +411,7 @@ impl LogFile {
         let written = serde_json::to_string(&Numbered { n, line: &line })
             .map_err(io::Error::from)
             .and_then(|line| writeln!(self.file, "{line}"));
-        self.count(&written);
+        self.count(written);
         if let Some(collector) = &self.collector {
             match &line {
                 Line::Load { load, .. } => collector.load(load),
@@ -399,9 +426,10 @@ impl LogFile {
     }
 
     /// What the disk does not take is lost.
-    fn count(&self, written: &io::Result<()>) {
-        if written.is_err() {
+    fn count(&self, written: io::Result<()>) {
+        if let Err(error) = written {
             self.lost.fetch_add(1, Ordering::Relaxed);
+            let _ = self.refused.set(error); // the first one stays
         }
     }
 }
@@ -421,6 +449,19 @@ fn load(api: &Api, now: Duration, records_lost: u64, lines_lost: &AtomicU64) -> 
                 .and_then(|answer| answer.get_mut("Load"))
                 .map(Value::take),
         },
+    }
+}
+
+/// Cuts the part of a line at the end of `file`, which a disk with no more room leaves there.
+fn cut_part(file: &mut File) -> io::Result<()> {
+    let length = file.metadata()?.len();
+    let start = length.saturating_sub(TAIL);
+    file.seek(SeekFrom::Start(start))?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail)?;
+    match tail.iter().rev().position(|byte| *byte == b'\n') {
+        None | Some(0) => Ok(()),
+        Some(part) => file.set_len(length - part as u64),
     }
 }
 

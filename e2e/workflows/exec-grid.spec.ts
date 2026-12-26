@@ -4344,7 +4344,7 @@ async function matrixOf(engine: string, accepted: (command: Command) => Promise<
   return { lines, numbers };
 }
 
-test("While the layout Programmer shows, the buttons at the right of the APC mini mk2 select the attribute and press Record, and the buttons below select the groups and the fixtures of the Fixture selection, with Shift for the next 8. The screen and the LEDs show the same selection and the same attribute, and the cue stack that Record makes keeps the DMX values", { tag: ["@APC-MINI", "@APC-PROGRAMMER"] }, async ({ page, engine, network, midi }) => {
+test("While the layout Programmer shows, the buttons at the right of the APC mini mk2 select the attribute and press Record, and the buttons below select the groups and the fixtures of the Fixture selection, with Shift for the next 8. The screen and the LEDs show the same selection and the same attribute, and the cue stack that Record makes keeps the DMX values. Each window shows the new cue stack until the programmer holds a value again", { tag: ["@APC-MINI", "@APC-PROGRAMMER", "@SMALL-REST", "@RECORD-RESULT-ALL"] }, async ({ page, engine, network, midi }) => {
   const { debug, execute, pages, accepted } = await openForController(page, engine, network);
   const { lines, numbers } = await matrixOf(engine, accepted);
   const profile = { profile: "APC mini mk2", press: null, colour: null, ready: null, running: null };
@@ -4422,11 +4422,37 @@ test("While the layout Programmer shows, the buttons at the right of the APC min
   controller.release(SHIFT);
   await expectSelected(["UV wash", "Ball", lines[3]], "after a press on the line 4 with Shift");
 
-  // Record: the cue stack plays the value, and the programmer holds nothing.
+  // Record: the cue stack plays the value, and the programmer holds nothing. A second window shows the programmer too: each window has the line of the new cue stack (RECORD-RESULT-ALL).
+  const other = await page.context().newPage();
+  await other.goto(`/?engine=ws://${engine}/api`);
+  await useLayout(other, "Programmer");
+  const newStacks = ([[page, "first"], [other, "second"]] as const).map(([each, where]) => ({ where, line: programmerOf(each).getByRole("group", { name: "New cue stack", exact: true }) }));
+  const expectNoLine = async (when: string) => {
+    for (const { where, line } of newStacks) await expect(line, `the ${where} window has no line New cue stack ${when}`).toHaveCount(0);
+  };
+  await expectNoLine("before Record");
   controller.tap(record);
   await expectLeds(controller, on(rightKey(3)), "Record clears the selection and the programmer");
   await expectSelected([], "after Record on the controller");
   await expectHeld(engine, MOVER_FULL);
+  for (const { where, line } of newStacks) {
+    await expect(line, `the ${where} window shows the new cue stack after Record on the controller`).toHaveCount(1);
+    await expect(line.getByLabel("Name", { exact: true })).toHaveValue("Cue stack 3");
+    await expect(line).toContainText("Page 1, column 4, row 1");
+  }
+
+  // A value in the second window takes the line away in both windows. It does not come back when the programmer releases the value.
+  controller.tap(two);
+  await expectSelected(["Mover"], "for a value in the second window");
+  await showFader(other, "Pan");
+  await programmerOf(other).getByRole("slider", { name: "Pan", exact: true }).press("End");
+  await expectLeds(controller, on(rightKey(3), record, two), "the programmer holds the value of the second window");
+  await expectNoLine("while the programmer holds a value");
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectHeld(engine, MOVER_FULL);
+  await expectNoLine("after Release");
+  await other.close();
+  await expectLeds(controller, on(rightKey(3), two), "Release keeps the selection, and the next press starts a new one");
 
   // The group goes: its lines are the buttons 6 to 9 now. The line 1 goes: the lines 2 to 4 are the buttons 6 to 8, and a press on the button 6 takes the line 2 out.
   controller.tap(matrix);

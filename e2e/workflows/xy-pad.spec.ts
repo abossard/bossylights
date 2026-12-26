@@ -1893,13 +1893,17 @@ const FAULTS = {
 
 const faultOf = (fx: Locator) => fx.getByRole("alert");
 
-/** The line Load below the FX preview of FX `at`: the pictures that the script drew, the median of their work in ns, and the frames that it missed. */
+/** A time of the load of an FX, in the form of the view Engine (`timeText`): below 1 ms in µs, then in ms, with 1 decimal below 100. */
+const TIME = "((?:\\d{1,2}\\.\\d|100\\.0|[1-9]\\d\\d|1000) µs|(?:[1-9]\\d?\\.\\d|100\\.0|[1-9]\\d\\d|1000) ms)";
+
+/** The line Load below the FX preview of FX `at`: the pictures that the script drew, the median of their work in ms, and the frames that it missed. */
 async function loadOf(fx: Locator, at: number) {
   const line = fx.getByRole("group", { name: "Load", exact: true });
-  const says = new RegExp(`^FX ${at}: Count (\\d+), Median (\\d+) ns, 95th percentile \\d+ ns, Worst \\d+ ns, Missed (\\d+) frames?$`);
+  const says = new RegExp(`^FX ${at}: Count (\\d+), Median ${TIME}, 95th percentile ${TIME}, Worst ${TIME}, Missed (\\d+) frames?$`);
   await expect(line).toHaveText(says);
-  const [count, median, missed] = says.exec(await line.innerText())!.slice(1).map(Number);
-  return { count, median, missed };
+  const [count, median, , , missed] = says.exec(await line.innerText())!.slice(1);
+  const [value, unit] = median.split(" ");
+  return { count: Number(count), median: Number(value) * (unit === "µs" ? 0.001 : 1), missed: Number(missed) };
 }
 
 /** Runs the engine to the start of the next bar of the desk, and gives this time. */
@@ -1983,7 +1987,7 @@ test("a script hears the selected audio input: each frame has the loudness of th
   }
 });
 
-test("a fault of a script shows in words at its FX preview, moves no control and stops no other FX: a script that throws keeps its picture and goes on, and one that never ends or that has no file is black. The line Load says how many frames a script missed. A setting that the script does not have shows in words, and the other settings work", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show, frames }) => {
+test("a fault of a script shows in words at its FX preview, moves no control and stops no other FX: a script that throws keeps its picture and goes on, and one that never ends or that has no file is black. The line Load says how many frames a script missed. A setting that the script does not have shows in words, and the other settings work", { tag: ["@FX-2D", "@FX-PREVIEW", "@SMALL-REST", "@FX-LOAD-UNIT"] }, async ({ page, engine, network, clock, show, frames }) => {
   const desk = await deskWithBack(page, engine, (await network.plug("Strip")).address, clock, [LINES[0]], 3);
   await storeGroup(page, "Other", [LINES[1]]);
   await setTempo(page, 30);
@@ -2064,7 +2068,7 @@ test("a fault of a script shows in words at its FX preview, moves no control and
   });
 });
 
-test("8 scripts run at the same time in 1 cue: each FX says its load below its FX preview, the 8 loads together are more than the load of 1 FX, and the view Engine shows the 8 FX. The load starts again with another script, and with a new start of the cue stack", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+test("8 scripts run at the same time in 1 cue: each FX says its load below its FX preview, the 8 loads together are more than the load of 1 FX, and the view Engine shows the 8 FX. The load starts again with another script, and with a new start of the cue stack", { tag: ["@FX-2D", "@FX-PREVIEW", "@SMALL-REST", "@FX-LOAD-UNIT"] }, async ({ page, engine, network, clock, show }) => {
   await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
   await inOptions(page, 1, async (options) => void (await pick(await addScript(options, 1), "Script", "Hue Rainbow")));
   await pressStack(page, 1, true);

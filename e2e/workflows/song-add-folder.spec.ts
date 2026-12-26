@@ -15,7 +15,7 @@ import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
 import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
-import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, settled } from "../settled";
+import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, fitted, settled } from "../settled";
 import { type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -603,6 +603,10 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await openSongs(page, engine);
     await moverToFull(page, engine);
 
+    /** Each message in which the desk says that it did not read the data of a song yet. */
+    const stillReads: string[] = [];
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => String(payload).includes('"data":"Reading"') && stillReads.push(String(payload).slice(0, 100))));
+
     // The layout Song has its button in the bar, after Stage. Its Song list has the button Add folder, and no song: the garage rig is an old show file with no list.
     await openSongs(page, engine);
     const addFolderButton = songListOf(page).getByRole("button", { name: "Add folder", exact: true });
@@ -616,6 +620,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await addFolder(engine, folder);
     await moverAtFull(engine, "after Add folder of the test folder");
     await expect(songsOf(page)).toHaveCount(3);
+    expect(stillReads, "a desk with no folder of song data never says that it still reads a song").toEqual([]);
     for (const title of TITLES) await expect(songsOf(page).filter({ hasText: title }), `the Song list has ${title} one time`).toHaveCount(1);
     expect((await hashesOf(engine)) - hashesBefore, "the engine hashed each of the 4 audio files").toBe(4);
     const listed = await songsOf(page).allInnerTexts();
@@ -1921,6 +1926,9 @@ async function followRecording(rig: FollowRig, testInfo: TestInfo, name: DeckRec
 /** The 2 cue stacks 1 and 2, as a cell of the view Phases reads them. */
 const CUE_STACKS_1_AND_2 = /^Cue stack (1\D+Cue stack 2|2\D+Cue stack 1)$/;
 
+/** What the strip of a song says until the desk read its data. */
+const STILL_READS = "The desk still reads the song data.";
+
 test.describe("the song data", () => {
   test.use({
     songData: async ({}, use, testInfo) => use(testInfo.outputPath("support")),
@@ -1931,10 +1939,11 @@ test.describe("the song data", () => {
     },
   });
 
-  test("@SONG-DATA The operator sees the phases of a song, or 'No phases' with the reason. A file that a program writes shows with no reload, and the beat grid of the song data gives Bar . Beat", async ({ engine, page, clock, network, songData }, testInfo) => {
+  test("@SONG-DATA The operator sees the phases of a song, or 'No phases' with the reason, and that the desk still reads a song that it did not read yet, also after a start with a show that has songs. A file that a program writes shows with no reload, and the beat grid of the song data gives Bar . Beat", { tag: ["@SMALL-REST", "@SONG-READING"] }, async ({ engine, page, clock, network, songData, show, openShow }, testInfo) => {
     test.slow();
     const support = songData!;
-    const analysisFolder = join(support, "QLC+", "edm-analysis");
+    const analysisFolderOf = (support: string) => join(support, "QLC+", "edm-analysis");
+    const analysisFolder = analysisFolderOf(support);
     const correction = (program: string) => join(support, "Musicky", "corrections", "0000000000000001", `${program}.json`);
     const folder = testInfo.outputPath("songs");
     const elsewhere = testInfo.outputPath("elsewhere");
@@ -1944,18 +1953,62 @@ test.describe("the song data", () => {
     // A file with the name of Deep Control and the audio of Cola.
     copyFileSync(join(MUSIC, COLA), join(elsewhere, DEEP_CONTROL));
 
-    const device = await network.plug("Strip");
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    /** Makes the index of the analysis in `support` a named pipe: the desk reads it until its bytes are there, as from a slow disk. The returned function gives the bytes, and the index names no song. */
+    const slowIndexIn = (support: string) => {
+      const index = join(analysisFolderOf(support), "index.json");
+      mkdirSync(analysisFolderOf(support), { recursive: true });
+      execFileSync("mkfifo", [index]);
+      return async () => {
+        // The pipe gets the bytes after a file is at its place, so each later reading of the desk gets the file.
+        const pipe = await open(index, "w");
+        writeNew(index, "{}");
+        await pipe.writeFile("{}");
+        await pipe.close();
+      };
+    };
+    const indexComes = slowIndexIn(support);
     await openSongs(page, engine);
     await addFolder(engine, folder);
     await expect(songsOf(page)).toHaveCount(3);
     const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
     const [purple, cola, deep] = TAG_TITLES.map((title) => songs.findIndex((song) => song.title === title));
     expect(songs[purple].hash, "the audio hash of Purple Hat").toBe(PURPLE_HASH);
+
+    // SONG-READING: the desk did not read a song yet. No song is open, because an open song makes the window read the index too.
+    const stripsSay = async (says: string, message: string) => {
+      for (const at of [purple, cola, deep]) await expect(stripOf(page, at), message).toHaveAccessibleName(says);
+    };
+    await stripsSay(STILL_READS, "songs that come while the desk reads");
+
+    // The desk starts with a copy of the show, which has the 3 songs, and its first reading waits too. No output is in the show yet, so the second engine sends no frame.
+    await afterFile(show, () => songs.every(({ title }) => readFileSync(show, "utf8").includes(title))).toBe(true);
+    const copy = testInfo.outputPath("start.bossylights");
+    copyFileSync(show, copy);
+    const slow = testInfo.outputPath("slow");
+    const startIndexComes = slowIndexIn(slow);
+    await openSongs(page, await openShow(copy, { songData: slow }));
+    await expect(songsOf(page)).toHaveCount(3);
+    await stripsSay(STILL_READS, "after a start with songs in the show");
+    // The row Grids of the open song says it too. The window asks for no part of the song here: only the first reading waits for the index.
+    const partOfSong = /\/song\/[^/]+\/(waveform|detail)$/;
+    await page.route(partOfSong, (route) => route.abort());
+    await songsOf(page).nth(purple).click();
+    await timelineOf(page).getByRole("button", { name: /^All grids\b/ }).click();
+    const grids = timelineOf(page).locator(".timeline-grids");
+    await expect(grids, "the row Grids of a song that the desk did not read yet").toHaveText(STILL_READS);
+    await startIndexComes();
+    await stripsSay("No phases", "after the first reading of the start");
+    await expect(grids, "the row Grids after the first reading").toHaveText("No beat grid");
+    await page.unroute(partOfSong);
+
+    await openSongs(page, engine);
+    const device = await network.plug("Strip");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    await indexComes();
     await songsOf(page).nth(purple).click();
 
     // Before the files: no song has phases.
-    for (const at of [purple, cola, deep]) await expect(stripOf(page, at)).toHaveAccessibleName("No phases");
+    await stripsSay("No phases", "after the reading of the index");
     await expect(openSongOf(page).getByText("No phases", { exact: true })).toBeVisible();
     const places = await pressPlacesOf(page);
 
@@ -3735,13 +3788,21 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("take.bossylights"), [1, 2, 3, 6], { phases: [], groups: HEADS, looks: [...PHASE_LOOKS, FIVE_FX] }, [2])),
     });
 
-    test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator busks with Record live on: a held press on Cue stack 2, On, Off and On of Cue stack 1, and Release all. The take gives the same light after a jump and in a run, in the colour that Cue stack 2 has now. The rows and the list Actions show each action, a cue stack that is gone is not in the show, a second engine opens the take, 1 Undo takes back what 1 use of Record live recorded, and a take that has no room to play is in the show and the Timeline says why", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+    test("@TIMELINE @SONG-SHOW-CUES @UNDO @SMALL-REST @TAKE-IN-VIEW The operator busks with Record live on: a held press on Cue stack 2, On, Off and On of Cue stack 1, and Release all. The take gives the same light after a jump and in a run, in the colour that Cue stack 2 has now. The rows and the list Actions show each action, a cue stack that is gone is not in the show, a second engine opens the take, 1 Undo takes back what 1 use of Record live recorded, and a take that has no room to play is in the show and the Timeline says why", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
       test.slow();
       const { songs, purple, cola, outputIs, jumpGives, openHeld, runTo, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, pressTime, replayGives, coloursOf, barsOf, openAgain, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
       const execute = page.getByRole("region", { name: "Execute", exact: true });
 
+      // At this size the rows of a new take are below the visible part of the Timeline (TAKE-IN-VIEW).
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 1280, height: 800 });
       await openHeld(purple);
       await zoomIn();
+      /** How far the rows of the Timeline are scrolled. `scrollBack` is the operator who goes back to the first rows. */
+      const rows = timelineOf(page).locator(".timeline-rows");
+      const scrolled = () => rows.evaluate((each) => each.scrollTop);
+      const scrollBack = () => rows.evaluate((each) => each.scrollTo(0, 0));
+      let recordLiveAt: Awaited<ReturnType<typeof boxOf>>;
 
       // The busk. The desk plays it live, and the output at each place is what the take must give later.
       const HELD: Lights[number] = [1200, { ...REST, ...RED }, "while the operator holds Cue stack 2"];
@@ -3758,17 +3819,34 @@ test.describe("the song data", () => {
           await stackButtonOf(page, 2).hover();
           await page.mouse.down();
           await plays(2, true);
+          await expect.soft(rowOf(page, "Cue stack 2"), "the row of the first thing of the take comes into view").toBeInViewport({ ratio: 1 });
+          expect.soft(await boxOf(recordLive), "Record live stays at its place").toEqual(recordLiveAt);
         }],
         [1500, async () => {
           await page.mouse.up();
           await plays(2, false);
         }],
-        [2000, () => press(1, true)],
-        [5500, () => press(1, false)],
+        [2000, async () => {
+          await scrollBack();
+          await press(1, true);
+          await expect.soft(rowOf(page, "Cue stack 1"), "the row of a new thing comes into view").toBeInViewport({ ratio: 1 });
+        }],
+        [5500, async () => {
+          await scrollBack();
+          await press(1, false);
+        }],
         [6000, () => press(1, true)],
         [7000, async () => {
+          expect.soft(await scrolled(), "an action of a thing that has its row does not scroll, so the operator stays at the first rows").toBe(0);
+          // With the list Actions open, the row of a new thing in the list comes into view.
+          await page.keyboard.press("l");
+          await expect(actions.getByRole("listitem")).toHaveCount(4);
+          await scrollBack();
           await releaseAll();
           await plays(1, false);
+          await expect.soft(actions.getByRole("listitem").filter({ hasText: "Release all" }), "the row of the new thing in the list comes into view").toBeInViewport({ ratio: 1 });
+          await page.keyboard.press("l");
+          await expect(actions).toBeHidden();
         }],
       ];
       await jumpGives(0, REST, "with no take");
@@ -3777,6 +3855,7 @@ test.describe("the song data", () => {
       await recordLiveIs(true, "Waits for Play");
       await pressTransport(page, "Play");
       await recordLiveIs(true, "Records");
+      recordLiveAt = await boxOf(recordLive);
       /** The Playhead just before and just after each gesture. */
       const pressed: [before: number, after: number][] = [];
       let recorded: Rgb = [];
@@ -3793,6 +3872,7 @@ test.describe("the song data", () => {
       await recordLiveIs(true, "Waits for Play");
       await page.keyboard.press("r");
       await recordLiveIs(false, "Key R");
+      await page.setViewportSize(size);
 
       // A row for each thing, with a bar from On to Off and one for a held press, in the colour that the cue stack has now. The running pass had one other colour.
       await expect(rowOf(page, "Release all")).toBeVisible();
@@ -4556,7 +4636,7 @@ test.describe("the song data", () => {
     test.describe("with cues by hand", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("hand.bossylights"), [1, 2], { phases: [], groups: HEADS })) });
 
-      test("@SONG-SHOW-CUES @UNDO The operator adds a cue for each of 2 selected cue stacks at 0:05, and the light changes from rest to Cue stack 1 with red. A move by a bar, a longer end, a copy in the second Drop, the values of the programmer and a dragged border of the phase change the light at their places. A pinned cue keeps its time, 1 Undo takes both new cues back, and a second engine opens the cues", async ({ engine, openShow, page, clock, network, songData }, testInfo) => {
+      test("@SONG-SHOW-CUES @UNDO @SMALL-REST @CUE-TOOLS-IN-VIEW The operator adds a cue for each of 2 selected cue stacks at 0:05, and the light changes from rest to Cue stack 1 with red. A move by a bar, a longer end, a copy in the second Drop, the values of the programmer and a dragged border of the phase change the light at their places. A pinned cue keeps its time, 1 Undo takes both new cues back, and a second engine opens the cues", async ({ engine, openShow, page, clock, network, songData }, testInfo) => {
         test.slow();
         const pictures = await slowPictures(page, engine);
         const { purple, outputIs, jumpGives, openHeld, timeline, press, pressTime, showSong, openAgain, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
@@ -4567,14 +4647,15 @@ test.describe("the song data", () => {
         const tool = (name: string) => timeline.getByRole("button", { name: new RegExp(`^${name}\\b`) });
         const isOn = (name: string, on: boolean) => expect(tool(name)).toHaveAttribute("aria-pressed", String(on));
         const says = (text: string | RegExp) => expect(timeline.getByText(text, { exact: true }), `the Timeline shows ${text}`).toBeVisible();
-        const placesOfTools = () => placesOf(timeline, [...NEW_CUES, ...LABELS, ...VIEW_TOOLS]);
-        /** The operator selects `cue`, which starts at `time`. No button that is there with each selection moves. */
+        /** The operator selects `cue`, which starts at `time`. The buttons at the right end of the line stay. While a cue is selected, its buttons are first in the line, so the buttons of a new cue and the labels stay only from one cue to the next one (CUE-TOOLS-IN-VIEW). */
         const select = async (cue: Locator, time: string) => {
-          const places = await placesOfTools();
+          const selected = (await row.locator('[aria-current="true"]').count()) > 0;
+          const stay = [...(selected ? [...NEW_CUES, ...LABELS] : []), ...VIEW_TOOLS];
+          const places = await placesOf(timeline, stay);
           await cue.click();
           await expect(cue).toHaveAttribute("aria-current", "true");
           await says(`Time ${time}`);
-          expect(await placesOfTools(), "a press on a cue moves no other button").toEqual(places);
+          expect(await placesOf(timeline, stay), "a press on a cue moves no other button").toEqual(places);
         };
         const isSelected = (thing: Locator, what: string) => expect(thing, `${what} is selected`).toHaveAttribute("aria-current", "true");
         /** The operator presses `key` 2 times while the page gets no picture, and then the output is `lit`. The second press comes before the page shows what the first one did, so it does nothing. */
@@ -4736,7 +4817,15 @@ test.describe("the song data", () => {
         await jumpGives(4, HELD_RED, "after the end of the Intro, where the new cue ends");
         await jumpGives(1, moverAt(255), "at the bar where the new cue starts");
         await select(blockOf(row, "Cue 1"), "0:01.00");
-        await page.keyboard.press("Backspace");
+        // The 3 buttons of the selected cue show in full with no scroll, and Delete cue does what the key Backspace does.
+        const size = page.viewportSize()!;
+        for (const window of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+          await page.setViewportSize(window);
+          await fitted(page);
+          for (const name of ["Pin", "Copy to the next phase", "Delete cue"]) await expect.soft(tool(name), `${name} shows in full at ${window.width} x ${window.height}`).toBeInViewport({ ratio: 1 });
+        }
+        await page.setViewportSize(size);
+        await tool("Delete cue").click();
         await outputIs(REST, "after Delete cue");
         await expect(cues).toHaveCount(3);
         // Undo gives the cue back. The operator selected another thing before, so the phase stays selected.

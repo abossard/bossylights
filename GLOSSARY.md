@@ -7,7 +7,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | 2D | The way that the Visualizer draws each fixture as a flat picture: a disc, or lines of pixels. | 2D View |
 | 2D preview | The small picture of the rig in the Programmer: each pixel panel as a line of pixels and each other fixture as a disc, with the colour and the intensity at the output. Each selected fixture has a mark. | 2D View |
 | 3D | The way that the Visualizer draws the fixtures and their beams in a room. | 3D view |
-| 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. | none |
+| 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. Below an FX preview it is in µs, and from 1 ms in ms. | none |
 | Accept | The button of the tool line of the Timeline, key Y. It keeps the selected phase as it is, as a correction. | none |
 | Action | One thing that you did while Record live was on, with its time in the song: On, Off, Held, Go, Back, the line of a fader, Apply, the values of the programmer, Release, or Release all. An action names what you triggered, for example a cue stack, and not its light. So it plays the content that this cue stack has now. | none |
 | Actions | The button of the tool line of the Timeline, key L. It shows a list with each action of the take in place of the rows of the take: the time, Bar . Beat, the phase, the name and the action. | none |
@@ -170,7 +170,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
 | Live | In the view Engine, the button of the timeline that shows the time of now again. | none |
-| Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press, Last gap and Last press for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Playhead error, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The Timeline shows the line Load with the Drawing after it drew the waveform. The options of a cue show the line Load of each FX with a Script below its FX preview, with the number of the FX in the cue and the frames that it Missed. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
+| Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press, Last gap and Last press for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Playhead error, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The Timeline shows the line Load with the Drawing after it drew the waveform. The options of a cue show the line Load of each FX with a Script below its FX preview, with the number of the FX in the cue and the frames that it Missed. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". Below an FX preview each time is in µs, and from 1 ms in ms, as in the view Engine, for example "Median 279 µs". A part that has not run is not in the line. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
@@ -178,7 +178,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Master deck | The deck that VirtualDJ takes its tempo from. Decks shows Master deck in the line of that deck. | none |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
-| Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
+| Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. Below an FX preview it is in µs, and from 1 ms in ms. | none |
 | Metrics | In the tab Session log, the choice that writes the load of each part to the file: when you select it, each 10 s, and when you select another one. | none |
 | Metrics and traces | In the tab Session log, the choice that writes the load and the way of each press: what it does, its input, its engine frame and its first frame at each output. Each MIDI message is in the file too. | none |
 | Mirror | The list of an FX with a Script that mirrors its picture: Off, Left and right, Top and bottom or Both. | none |
@@ -192,7 +192,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Needed | In the view Engine, a part without which a light of the show does not follow the desk: each output. | none |
 | Needs of the show | In the view Engine, the list of the outputs and the inputs that the show uses, each with Needed or Optional, and "not connected" while it is gone. | none |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
-| New cue stack | The line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. The line goes when the programmer holds a value again. | none |
+| New cue stack | The line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. Each window shows it, also after Record on the controller. The line goes when the programmer holds a value again. | none |
 | New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
@@ -200,7 +200,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No hit in this song | The setting of This song for a hit: no hit plays at the start of these phases. | none |
 | No input | The first value of the Audio input: the desk opens no device and hears no sound. | none |
 | No link | The state of the transport of the open song while PERFORM is on, when the link to VirtualDJ ends while a deck plays the open song. The Playhead and the show go on with the last pitch of the deck. | none |
-| No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. | none |
+| No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. Until the desk read a song, they show "The desk still reads the song data." instead. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
 | No song | The state of a deck with no song, for example after an eject. The line of the deck keeps the values of its last song. | none |
 | No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
@@ -300,7 +300,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Search | The field of the Fixture selection that finds a fixture, a group or a palette by its name. | none |
 | Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
 | Selected channels | The channels that Value, Full, Zero and Release channels change, and that a fader of a selected channel moves. A press on the number of a channel selects it, and the field Channels takes a list, for example 1 to 4, 7. | none |
-| Session log | In the view Engine, the tab where you select what the engine writes of this session: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The tab shows the file and the Collector. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. | none |
+| Session log | In the view Engine, the tab where you select what the engine writes of this session: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The tab shows the file and the Collector. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. When the disk refuses the file, the choice goes to Off and the tab says why. | none |
 | Settings | The button of an FX with a Script that shows the settings of the script itself. Each script has its own ones. A new script starts with the values of the script. | Properties |
 | Shape | The list of an FX with the path of its movement: Circle, Eight, Line, Line 2, Diamond, Square, Square choppy, Square true or Leaf. Square true jumps from corner to corner, and Square choppy also stops at the middle of each side. One colour gives a colour and no movement. Script draws a picture with one of the scripts. | Algorithm |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
@@ -357,7 +357,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Whole song | The first row of the Timeline: the whole open song, with a frame at the part that the other rows show. A press moves this part there. The button Whole song, or the key F, shows the whole song on the other rows, and a second press shows the part from before. Whole song is also the row of the view Phases for the cue stacks of This song that play in each phase of the open song. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | Width | The setting of a movement FX: how wide its Shape is, in degrees of pan. | Width |
-| Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |
+| Worst | In the Load line: the longest time of one run of a part, in whole ns. Below an FX preview it is in µs, and from 1 ms in ms. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
 | Zoom | The width of the beam of a fixture, from 0 to 100%. | Zoom |
 

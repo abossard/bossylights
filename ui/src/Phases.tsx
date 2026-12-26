@@ -22,9 +22,13 @@ export const phasesIn = (data: Data | undefined): Phase[] => partsOf(data)?.phas
 /** What the desk says while no song is open. */
 export const NO_SONG = "No song is open. Press a song of the Song list.";
 
+/** What the desk says about a song until it read its data. */
+export const STILL_READS = "The desk still reads the song data.";
+
 /** Why a song has no phases. `undefined` while it has them. */
 export function noPhases(data: Data): string | undefined {
   if (partsOf(data)?.phases.length) return undefined;
+  if (data === "Reading") return STILL_READS;
   if (data === "NewForm") return "No phases. The song data has a new form. Update Bossylights.";
   return data === "Unread" ? "No phases. The desk cannot read the song data." : "No phases";
 }

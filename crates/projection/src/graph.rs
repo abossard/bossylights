@@ -54,7 +54,7 @@ const ALWAYS: [PartKind; 8] = [
 /// The lines from each part of a kind to each part of another kind. An input has the lines of
 /// [`Show::inputs`], an output has a line to the lights of its universes, and the tempo to the cue
 /// stacks that count in beats.
-const LINES: [(PartKind, PartKind); 13] = [
+const LINES: [(PartKind, PartKind); 14] = [
     (PartKind::Engine, PartKind::Press),
     (PartKind::Engine, PartKind::Tempo),
     (PartKind::Engine, PartKind::Playhead),
@@ -62,6 +62,7 @@ const LINES: [(PartKind, PartKind); 13] = [
     (PartKind::Window, PartKind::Press),
     (PartKind::Press, PartKind::Programmer),
     (PartKind::Press, PartKind::CueStack),
+    (PartKind::Press, PartKind::Song),
     (PartKind::Playhead, PartKind::Song),
     (PartKind::Programmer, PartKind::Frame),
     (PartKind::CueStack, PartKind::Frame),

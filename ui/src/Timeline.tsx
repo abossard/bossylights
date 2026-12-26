@@ -14,7 +14,7 @@ import { cueHand, CueTools, NewCues } from "./SongCues";
 import { cueKey, cuePlaces } from "./song-cues";
 import { barsOfGrid, type BeatGrid, exactTime, shownLength, songLength, startBeat } from "./song-time";
 import { boxOf, followed, lineCount, linesOf, type Placed, type Scale, scrolled, sizeOf, type Span, spanAt, ticksOf, timeAt, xOf, zoomed } from "./time-scale";
-import { lanesOf, type Names, shownActions, tracedLanes } from "./take";
+import { lanesOf, type Names, shownActions, tracedLanes, newRowBy } from "./take";
 import { TakeChoices, TakeFacts, takeHand, TakeTools } from "./TakeEdit";
 import { TakeLanes } from "./TakeLanes";
 import { TakeList } from "./TakeList";
@@ -122,6 +122,8 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const takeNumber = () => takes().find(({ plays }) => plays)?.take;
   const hand = takeHand({ engine: props.engine, take: createMemo(() => live()?.take ?? undefined), number: takeNumber, say: setReason });
   const actions = createMemo(() => shownActions(hand.take(), live()?.tail ?? []));
+  /** The action with which Record live just made a row: the rows, or the list, bring it into view. */
+  const added = createMemo(on(actions, (now, before) => before && newRowBy(now, before)));
   const pickedActions = createMemo(() => actions().filter(({ place }) => place !== undefined && hand.places().includes(place)));
   const picksActions = createMemo(() => pickedActions().length > 0);
   const soloGroups = createMemo(() => props.engine.picture()?.solo_groups);
@@ -334,28 +336,27 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
           </div>
           <Row kind="line">
             <Row>
+              {/* The buttons of a selected cue are first, so they are in view (CUE-TOOLS-IN-VIEW). */}
+              <Show when={!picksActions() && pickedCue()}>
+                {(cue) => <Show when={picked()}>{(place) => <CueTools engine={props.engine} hand={cuesInHand} cue={cue()} place={place()} keys={keys} />}</Show>}
+              </Show>
               <NewCues engine={props.engine} hand={cuesInHand} mode={props.mode} keys={keys} />
               <Show
                 when={picksActions()}
                 fallback={
-                  <>
-                    <PhaseTools
-                      engine={props.engine}
-                      transport={props.transport}
-                      phase={pickedPhase()}
-                      cue={pickedCue() !== undefined}
-                      bars={bars()}
-                      playhead={playhead()}
-                      none={noPhases(props.song.data)}
-                      hint={hint}
-                      keys={keys}
-                      end={endSelection}
-                      say={setReason}
-                    />
-                    <Show when={pickedCue()}>
-                      {(cue) => <Show when={picked()}>{(place) => <CueTools engine={props.engine} hand={cuesInHand} cue={cue()} place={place()} keys={keys} />}</Show>}
-                    </Show>
-                  </>
+                  <PhaseTools
+                    engine={props.engine}
+                    transport={props.transport}
+                    phase={pickedPhase()}
+                    cue={pickedCue() !== undefined}
+                    bars={bars()}
+                    playhead={playhead()}
+                    none={noPhases(props.song.data)}
+                    hint={hint}
+                    keys={keys}
+                    end={endSelection}
+                    say={setReason}
+                  />
                 }
               >
                 <TakeTools engine={props.engine} hand={hand} number={takeNumber()} grid={grid()} length={length()} names={names} mode={props.mode} keys={keys} />
@@ -420,14 +421,14 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
           <Blocks places={cues()} lines={cueLines()} scale={scale()} selected={selected()} select={setSelected} />
         </TimelineRow>
         <Show when={gridded()}>
-          <AllGrids engine={props.engine} grids={allGrids()} scale={scale()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} say={setReason} />
+          <AllGrids engine={props.engine} grids={allGrids()} data={props.song.data} scale={scale()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} say={setReason} />
         </Show>
         <Show when={detailed()}>
           <DetailRows detail={detail} wave={wave} scale={scale()} bars={bars()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />
         </Show>
         <TakeChoices engine={props.engine} takes={takes()} say={setReason} compared={compared()} compare={setCompared} />
-        <Show when={listed()} fallback={<TakeLanes engine={props.engine} lanes={lanes()} hand={hand} names={names} scale={scale()} playhead={playhead()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />}>
-          <TakeList actions={actions()} hand={hand} grid={grid()} phases={phasesIn(data())} names={names} />
+        <Show when={listed()} fallback={<TakeLanes engine={props.engine} lanes={lanes()} added={added()} hand={hand} names={names} scale={scale()} playhead={playhead()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />}>
+          <TakeList actions={actions()} added={added()} hand={hand} grid={grid()} phases={phasesIn(data())} names={names} />
         </Show>
         <PlayheadLine class="timeline-playhead" scale={scale()} ms={playhead()} />
       </div>

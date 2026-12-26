@@ -18,11 +18,13 @@ const OUTPUT = 1;
 /** The UV wash of the garage rig (Q58) has its dimmer at 1/27: full intensity gives 255. */
 const UV_WASH = "1/27";
 
-/** The press of a run: PageDown on `fader` in the programmer or in the bar, `presses` times, from 100%. `delta` is the channel that the run changes, with its value after it. */
-const RUNS: Array<{ fader: "Intensity" | "Grand Master"; presses: number; delta: Lit }> = [
+/** The press of a run: PageDown on `fader` in the programmer or in the bar, `presses` times, from 100%. `delta` is the channel that the run changes, with its value after it.
+ * With `busy`, the page has requests with no answer all the time, as a page with much to draw on a busy computer: a wait of the test ends with the answers to the requests before it. */
+const RUNS: Array<{ fader: "Intensity" | "Grand Master"; presses: number; delta: Lit; busy?: true }> = [
   { fader: "Intensity", presses: 1, delta: { [UV_WASH]: 230 } },
   { fader: "Intensity", presses: 5, delta: { [UV_WASH]: 128 } },
   { fader: "Grand Master", presses: 5, delta: { [UV_WASH]: 128 } },
+  { fader: "Grand Master", presses: 1, delta: { [UV_WASH]: 230 }, busy: true },
 ];
 
 /** The desk of a run: the page, its engine and the debug cells of its output. */
@@ -56,6 +58,22 @@ async function operated(desk: Desk, act: () => Promise<void>) {
   return { shown, commands: commands.length, engine: (await query(desk.engine)).state.frame };
 }
 
+/** From now on the page has requests with no answer all the time: it sends 64 on a connection of its own, and one more after each answer. */
+const keepAsking = (page: Page, engine: string) =>
+  page.evaluate(
+    (address) =>
+      new Promise<void>((asks) => {
+        const socket = new WebSocket(address);
+        const ask = () => socket.send(JSON.stringify("Lights"));
+        socket.onmessage = ask;
+        socket.onopen = () => {
+          for (let open = 0; open < 64; open += 1) ask();
+          asks();
+        };
+      }),
+    `ws://${engine}/api`,
+  );
+
 /** In the programmer, the operator presses the button of the UV wash, then End on Intensity. */
 async function holdAtFull(page: Page) {
   await useLayout(page, "Programmer");
@@ -68,9 +86,9 @@ async function holdAtFull(page: Page) {
   await intensity.press("End");
 }
 
-for (const { fader, presses, delta } of RUNS) {
+for (const { fader, presses, delta, busy } of RUNS) {
   test(
-    `after ${presses} ${presses === 1 ? "press" : "presses"} of PageDown on ${fader}, the page shows the frame of the last command, and at that moment its debug cells show the DMX values of that frame`,
+    `after ${presses} ${presses === 1 ? "press" : "presses"} of PageDown on ${fader}, the page shows the frame of the last command, and at that moment its debug cells show the DMX values of that frame${busy ? ", also when the page has open requests all the time" : ""}`,
     { tag: ["@POLL-TO-EVENT"] },
     async ({ page, engine, network }) => {
       const device = await network.plug("Strip");
@@ -78,6 +96,7 @@ for (const { fader, presses, delta } of RUNS) {
       await page.goto(`/?engine=ws://${engine}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       await recordCommands(page);
+      if (busy) await keepAsking(page, engine);
       const debug = await debugOf(page, device.address);
       await recordPictures(debug);
       const desk: Desk = { page, engine, debug };

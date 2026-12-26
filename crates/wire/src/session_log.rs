@@ -39,4 +39,6 @@ pub struct SessionLog {
     pub collector: Option<SocketAddrV4>,
     /// Whether the collector took the last request. `None` while there was none.
     pub answers: Option<bool>,
+    /// Whether the log ended because the disk refused the file: until the disk takes a choice.
+    pub refused: bool,
 }

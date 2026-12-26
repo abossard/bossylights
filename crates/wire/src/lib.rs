@@ -44,7 +44,7 @@
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
-//! | `{"Select": {"press": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer` |
+//! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
 //! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
@@ -122,7 +122,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 89;
+pub const API_VERSION: u16 = 90;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -335,6 +335,9 @@ pub enum Request {
     Select {
         #[cfg_attr(feature = "ts", ts(inline))]
         press: Select,
+        /// The show of the window that got the press.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
     },
     /// What a hand did with a control of the programmer. The engine takes it on the selection of the
     /// moment when its turn comes, after each request before it. All its stores with one number in
@@ -444,6 +447,9 @@ pub enum Reply<'a> {
         locked: bool,
         /// Whether `Undo` has a change to take back.
         undo: bool,
+        /// The cue stack that the last Record made, `null` when there is none, once the programmer
+        /// holds a value again and once the show does not have it (RECORD-RESULT).
+        recorded: Option<u16>,
         /// The priority level of every saved look, by look.
         priorities: &'a [LookPriority],
         /// The Fade out of every saved look, by look.
@@ -592,6 +598,11 @@ pub enum Reply<'a> {
         /// Whether `Undo` has a change to take back when it changed since the last message, else
         /// `None`.
         undo: Option<bool>,
+        /// The cue stack that the last Record made, or `null`, when it changed since the last
+        /// message. No key when it did not.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<Option<u16>>"))]
+        recorded: Option<Option<u16>>,
         /// The priority level of every saved look when the looks changed since the last
         /// message, else `None`.
         priorities: Option<&'a [LookPriority]>,

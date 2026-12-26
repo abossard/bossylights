@@ -19,7 +19,7 @@
 
 use crate::deck_songs::DeckSongs;
 use crate::hashes::Hashes;
-use crate::song_facts::{self, Facts, SelectedGrids};
+use crate::song_facts::{self, SelectedGrids, SongFacts};
 use crate::{Api, Turn};
 use axum::extract::{Path as Part, State};
 use axum::http::header::{
@@ -467,15 +467,22 @@ pub(crate) fn is_mp3(file: &Path) -> bool {
 /// `selected`.
 pub(crate) fn views<'a>(
     songs: &'a [Song],
-    facts: &'a Facts,
+    facts: &'a SongFacts,
     selected: &SelectedGrids,
 ) -> Vec<wire::Song<'a>> {
     const NONE: &wire::SongData = &wire::SongData::None;
+    const READING: &wire::SongData = &wire::SongData::Reading;
     songs
         .iter()
         .map(|song| {
-            let read = facts.get(&song.hash);
+            let read = facts.songs.get(&song.hash);
             let selected = selected.get(&song.hash).copied();
+            // A recording has no file, so no program has data of it.
+            let unread = if facts.reads && song.file().is_some() {
+                READING
+            } else {
+                NONE
+            };
             wire::Song {
                 path: song.file(),
                 hash: AudioHash(song.hash),
@@ -492,7 +499,7 @@ pub(crate) fn views<'a>(
                 },
                 all_grids: read.map_or_else(Vec::new, |read| read.all_grids(selected)),
                 check_grid: read.is_some_and(|read| read.must_check(selected)),
-                data: read.map_or(NONE, |read| read.data(selected)),
+                data: read.map_or(unread, |read| read.data(selected)),
             }
         })
         .collect()

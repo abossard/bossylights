@@ -1,5 +1,5 @@
-// What scrolls so that the operator keeps a control: the picked button of a line, and a control that moves in its view.
-import { onCleanup } from "solid-js";
+// What scrolls so that the operator keeps a control: the picked button of a line, and a control that moves in its view. And how high the buttons of a group are that can scroll.
+import { createEffect, onCleanup } from "solid-js";
 
 /** How far a line scrolls until `low` to `high` is in its part `from` to `to` that shows: 0 when it is there. */
 const past = (low: number, high: number, from: number, to: number): number => (low < from ? low - from : high > to ? high - to : 0);
@@ -16,6 +16,21 @@ export function keepInStrip(button: HTMLElement) {
   });
   sizes.observe(strip);
   onCleanup(() => sizes.disconnect());
+}
+
+/** `group` has `data-roomy` while all its buttons show with no scroll at the height of a target. It is measured at each new size of the group, and when `buttons` changes. */
+export function keepRoomy(group: HTMLElement, buttons: () => unknown) {
+  const measure = () => {
+    group.toggleAttribute("data-roomy", true);
+    group.toggleAttribute("data-roomy", group.scrollHeight <= group.clientHeight);
+  };
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(group);
+  onCleanup(() => sizes.disconnect());
+  createEffect(() => {
+    buttons();
+    measure();
+  });
 }
 
 /** Keeps the place of `control` on the screen: the answer scrolls its view until `control` is there again, and gives the focus back to the control that had it. */

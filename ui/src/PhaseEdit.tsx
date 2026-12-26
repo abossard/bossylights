@@ -118,7 +118,7 @@ interface ToolProps {
   transport: Transport;
   /** The selected phase. `undefined` while no phase is selected. */
   phase: Phase | undefined;
-  /** Whether a cue is selected. The buttons of `CueTools` then have the place of the 4 buttons that need a phase. */
+  /** Whether a cue is selected. The 4 buttons that need a phase then go, and the buttons of `CueTools` are first in the tool line. */
   cue: boolean;
   /** The bars of the beat grid. `undefined` while the song has none. */
   bars: Bars | undefined;

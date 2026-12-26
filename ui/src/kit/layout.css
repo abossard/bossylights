@@ -62,6 +62,7 @@
 /* a button beside a field is in the line of its input, and not of its name */
 .k-row:has(> :is(.k-field, .k-pick-wrap)) { align-items: flex-end; }
 .k-row[data-kind="end"] { justify-content: flex-end; }
+.k-row[data-away] { visibility: hidden; }
 /* each part of a line is as high as a control, also while the line is empty. A line that scrolls to the side cuts what is outside of it, so it has room for the whole ring of the focus and stays where it was */
 .k-row[data-kind="line"] {
   --ring: calc(var(--frame) + var(--rule));
@@ -74,6 +75,8 @@
 }
 .k-row[data-kind="line"], .k-row[data-kind="line"] > .k-row { align-items: stretch; }
 .k-row[data-kind="line"] > * { flex: none; }
+/* a line that is a part of a row has the width that the row gives it, and not the width of its content, so what comes and goes in it moves nothing outside */
+.k-row:not([data-kind="line"]) > .k-row[data-kind="line"] { flex: 1 1 calc(4 * var(--col)); }
 /* the things of one group in a line are close together, so more of them show before a scroll */
 .k-row[data-kind="line"] > .k-row { gap: var(--sp-1); }
 .k-row:has(> :is(.k-stack, .k-fader, .k-lives)) { align-items: flex-start; }
@@ -117,6 +120,10 @@
 .k-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); min-height: var(--target); border-bottom: var(--hair) solid var(--line); }
 .k-entry-text { flex: 1 1 min(var(--col), 100% - 20px); min-width: 0; display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
 .k-entry-name { flex: 1 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the other texts that a name can have take their room in the place of the name and do not show */
+.k-entry-name:has(> .k-ghost) { display: grid; }
+.k-entry-name:has(> .k-ghost) > * { grid-area: 1 / 1; }
+.k-entry-name > .k-ghost { height: auto; font-weight: inherit; }
 .k-entry-reading { font-size: var(--text-sm); }
 /* the mark is an edge that blinks while the thing waits */
 .k-entry[data-mark]::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--mark, var(--paper)); border: var(--rule) solid var(--mark-edge, var(--paper)); }
@@ -169,6 +176,7 @@
 /* ---- Facts: the label is beside its value, and above it in the smallest view */
 .k-facts { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-3); }
 .k-facts > * { overflow-wrap: anywhere; }
+.k-facts > dd { white-space: pre-line; }
 .k-facts > dt { font-size: var(--text-sm); color: var(--mute); }
 @container view (width < 114px) { .k-facts { grid-template-columns: minmax(0, 1fr); } }
 

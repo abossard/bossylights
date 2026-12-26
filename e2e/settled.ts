@@ -10,27 +10,32 @@ import { onQuestion, pictureWhere, query, send } from "./api";
 import { untilWritten } from "./frames";
 import { waited } from "./waits";
 
+/** One request of a page to the engine. */
+type Asked = object;
+
 /** The page after `recordRequests`: the requests that it sent to the engine and that have no answer yet, and the checks that wait for the next message. */
 type Own = {
-  engineRequests?: { open: number; ended: Array<() => void> };
+  engineRequests?: { open: Set<Asked>; ended: Array<() => void> };
   pageChanges?: { count: number; waiting: Array<() => void> };
 };
 
 /** The pages of the test that are open now, in each browser context that `recordRequests` served. */
 const desks = new Set<Page>();
 
-/** Each page with a connection to an engine: the address of the engine, and how many requests of the page it has not answered. */
-const asked = new Map<Page, { engine: string; open: number }>();
+/** Each page with a connection to an engine: the address of the engine, and the requests of the page that it has not answered. */
+const asked = new Map<Page, { engine: string; open: Asked[] }>();
 /** The event `answer`: a page has fewer requests with no answer. */
 const answers = new EventEmitter();
-const allAnswered = (engine: string) => [...asked.values()].every((page) => page.engine !== engine || page.open === 0);
-// A question on the connection of the test can be faster than a press of a page. So it waits until the engine answered each request of the pages: in virtual time the picture then has each press.
+const openTo = (engine: string) => [...asked.values()].flatMap((page) => (page.engine === engine ? page.open : []));
+// A question on the connection of the test can be faster than a press of a page. So it waits until the engine answered each request that the pages sent before it: in virtual time the picture then has each press.
+// A page asks again and again, and on a busy computer it can have an open request all the time. So the question does not wait for the requests after it.
 onQuestion(async (engine) => {
-  if (!allAnswered(engine)) await waited("answer", () => untilEmitted(answers, "answer", () => allAnswered(engine)));
+  const before = new Set(openTo(engine));
+  if (before.size > 0) await waited("answer", () => untilEmitted(answers, "answer", () => !openTo(engine).some((request) => before.has(request))));
 });
 
 /**
- * Keeps `asked` for `page`. It counts the messages on the wire, as the browser tells them to this process: a sent message comes before the end of the press.
+ * Keeps `asked` for `page`. It reads the messages on the wire, as the browser tells them to this process: a sent message comes before the end of the press.
  * So a test that holds an answer back from its page does not hold back a question.
  */
 function countRequests(page: Page) {
@@ -41,14 +46,14 @@ function countRequests(page: Page) {
   page.on("websocket", (socket) => {
     const { host: engine, pathname } = new URL(socket.url());
     if (!pathname.endsWith("/api")) return;
-    const own = { engine, open: 0 };
+    const own = { engine, open: [] as Asked[] };
     asked.set(page, own);
     socket.on("framesent", ({ payload }) => {
-      if (String(payload) !== '"Subscribe"') own.open += 1;
+      if (String(payload) !== '"Subscribe"') own.open.push({});
     });
     socket.on("framereceived", ({ payload }) => {
-      if (/^\{"(?:Picture|Changed|Health)"/.test(String(payload)) || own.open === 0) return;
-      own.open -= 1;
+      if (/^\{"(?:Picture|Changed|Health)"/.test(String(payload)) || own.open.length === 0) return;
+      own.open.shift();
       answers.emit("answer");
     });
     socket.on("close", () => asked.get(page) === own && forget());
@@ -71,7 +76,7 @@ export async function recordRequests(context: BrowserContext) {
   context.on("page", add);
   await context.addInitScript(() => {
     const own = window as unknown as Own;
-    const track = { open: 0, ended: [] as Array<() => void> };
+    const track = { open: new Set<Asked>(), ended: [] as Array<() => void> };
     own.engineRequests = track;
     // The count of the changes of the page: each mutation of its document is one change.
     const changes = { count: 0, waiting: [] as Array<() => void> };
@@ -81,7 +86,7 @@ export async function recordRequests(context: BrowserContext) {
       changes.waiting.splice(0).forEach((wait) => wait());
     }).observe(document, { subtree: true, attributes: true, childList: true, characterData: true });
     /** The requests of each engine connection of the page that have no answer yet. */
-    const queues = new WeakMap<WebSocket, true[]>();
+    const queues = new WeakMap<WebSocket, Asked[]>();
     const end = () => track.ended.splice(0).forEach((wait) => wait());
     const Native = window.WebSocket;
     const send = Native.prototype.send;
@@ -89,8 +94,9 @@ export async function recordRequests(context: BrowserContext) {
       const queue = queues.get(this);
       // The engine answers a `Subscribe` with a `Picture`, which is no answer.
       if (queue && String(data) !== '"Subscribe"') {
-        queue.push(true);
-        track.open += 1;
+        const request = {};
+        queue.push(request);
+        track.open.add(request);
       }
       send.call(this, data);
     };
@@ -98,7 +104,7 @@ export async function recordRequests(context: BrowserContext) {
       construct(target, args: ConstructorParameters<typeof WebSocket>) {
         const socket = new target(...args);
         if (!new URL(String(args[0]), location.href).pathname.endsWith("/api")) return socket;
-        const queue: true[] = [];
+        const queue: Asked[] = [];
         queues.set(socket, queue);
         socket.addEventListener("message", (event) => {
           let reply: unknown;
@@ -108,11 +114,11 @@ export async function recordRequests(context: BrowserContext) {
             return;
           }
           const keys = typeof reply === "object" && reply !== null ? Object.keys(reply) : [];
-          if (!keys.some((key) => ["Picture", "Changed", "Health", "type"].includes(key)) && queue.shift()) track.open -= 1;
+          if (!keys.some((key) => ["Picture", "Changed", "Health", "type"].includes(key)) && queue.length > 0) track.open.delete(queue.shift()!);
           end();
         });
         socket.addEventListener("close", () => {
-          track.open -= queue.splice(0).length;
+          queue.splice(0).forEach((request) => track.open.delete(request));
           end();
         });
         return socket;
@@ -128,7 +134,7 @@ const engineOf = (page: Page) => {
 };
 
 /**
- * Ends when the engine has answered each request of the page. It does not wait for a frame, so it also ends on a page that shows a bad reply of the engine.
+ * Ends when the engine has answered each request that the page sent before the call. It does not wait for a frame, so it also ends on a page that shows a bad reply of the engine.
  * The page runs the check in the task of each message, so the wait has no time and no loop.
  */
 async function answered(page: Page): Promise<void> {
@@ -137,14 +143,15 @@ async function answered(page: Page): Promise<void> {
     () =>
       new Promise<void>((done) => {
         const track = (window as unknown as Own).engineRequests!;
-        const again = () => (track.open === 0 ? done() : track.ended.push(again));
+        const before = [...track.open];
+        const again = () => (before.some((request) => track.open.has(request)) ? track.ended.push(again) : done());
         again();
       }),
   );
 }
 
 /**
- * Ends when the engine has answered each request of the page (`answered`), and the page shows the picture of the frame that the engine has run, its debug cells included (the attribute `data-frame` of the status).
+ * Ends when the engine has answered each request that the page sent before the call (`answered`), and the page shows the picture of the frame that the engine has run, its debug cells included (the attribute `data-frame` of the status).
  * In virtual time the engine has run the frame of each command when it answers the command, and the answer can come before the picture of the frame. So the engine frame is read after the answers.
  * The page runs each check in the task of the message or of the change, so the wait has no time and no loop.
  */

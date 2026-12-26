@@ -1,6 +1,7 @@
 import { Index, Show } from "solid-js";
 import type { Engine } from "./engine";
 import { Button } from "./kit/index";
+import { STILL_READS } from "./Phases";
 import type { Song } from "./picture";
 import { commandError } from "./refusals";
 import { barsOfGrid } from "./song-time";
@@ -18,6 +19,7 @@ export const selectGrid = async (engine: Engine, from: SourceGrid["from"]): Prom
 interface Props {
   engine: Engine;
   grids: SourceGrid[];
+  data: Song["data"];
   scale: Scale;
   onPress: (x: number) => void;
   /** Gets the time in ms of each draw. */
@@ -30,7 +32,7 @@ export function AllGrids(props: Props) {
   return (
     <TimelineRow tall name="Grids" head={<Show when={props.grids.length === 0}><small class="label" aria-hidden="true">Grids</small></Show>} onPress={props.onPress}>
       <div class="timeline-grids">
-        <Index each={props.grids} fallback={<small class="label">No beat grid</small>}>
+        <Index each={props.grids} fallback={<small class="label">{props.data === "Reading" ? STILL_READS : "No beat grid"}</small>}>
           {(each) => (
             <div>
               <Button kind="toggle" label={SOURCE_WORDS[each().from]} state={each().counts ? "on" : "off"} onPress={() => void selectGrid(props.engine, each().from).then(props.say)} />

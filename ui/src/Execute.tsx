@@ -10,11 +10,12 @@ import type { TakeEdit } from "./take";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
+import { timeText } from "./incidents";
 import { fxFaultText, fxLoadLine, loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
-import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, keepPlace, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
+import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, keepPlace, keepRoomy, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
 const NEW_PAGE: ExecutePage = [8, 8];
@@ -336,7 +337,7 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
   /** The picture that the script draws now (FX-PREVIEW). */
   const drawn = () => { const now = reply(); return typeof now === "object" && "FxPicture" in now ? now.FxPicture : undefined; };
   const faultText = () => { const fault = drawn()?.fault; return fault ? fxFaultText(fault) : undefined; };
-  const loadLine = () => { const now = drawn(); return now ? fxLoadLine(props.at.at, now) : undefined; };
+  const loadLine = () => { const now = drawn(); return now ? fxLoadLine(props.at.at, now, timeText) : undefined; };
   const pickScript = (file: string | undefined) => {
     if (file !== undefined) change({ Script: file });
   };
@@ -604,6 +605,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const control = controlOn(cell)?.control;
     return typeof control === "object" && "ColourPalettes" in control ? control.ColourPalettes : undefined;
   };
+  const paletteNames = createMemo(() => (props.engine.picture()?.palettes ?? []).map(({ name }) => name).join("\n"));
   /** The cue stack whose speed `cell` of the page that shows holds: `undefined` when the cell holds another control or none (CELL-SPEED). */
   const speedOn = (cell: GridCell) => {
     const control = controlOn(cell)?.control;
@@ -1216,7 +1218,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       <Show when={palettesOn(cell)}>
                         {(palettes) => (
                           <div class="execute-button execute-palettes" data-compact style={spanOf(undefined)} inert={active("remove")}>
-                            <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
+                            <div role="group" aria-label={`Colour palettes of ${palettes().group}`} ref={(group) => keepRoomy(group, paletteNames)}>
                               <For each={props.engine.picture()?.palettes ?? []}>
                                 {(palette) => <Button label={palette.name} onPress={() => applyPalette(palettes().group, palette.name)} />}
                               </For>

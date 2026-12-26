@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, type Setter, type Signal } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Setter, type Signal } from "solid-js";
 import type { Command } from "./engine-api";
 import type { Engine } from "./engine";
 import type { Mode } from "./Execute";
@@ -142,7 +142,7 @@ export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mod
   );
 }
 
-/** The buttons of the tool line after the 5 labels while the cue `cue` at `place` is selected: Pin, Copy to the next phase and Delete cue. The keys [ and ] move the cue by 1 bar. */
+/** The first buttons of the tool line while the cue `cue` at `place` is selected: Pin, Copy to the next phase and Delete cue. The keys [ and ] move the cue by 1 bar. */
 export function CueTools(props: { engine: Engine; hand: CueHand; cue: Cues[number]; place: Placed; keys: () => boolean }) {
   const pin = () => props.hand.pin(props.cue.cue, !props.cue.pinned);
   const copy = () => props.hand.change({ EditSongCues: { edit: { Copy: { cue: props.cue.cue } } } });
@@ -164,9 +164,13 @@ export function CueTools(props: { engine: Engine; hand: CueHand; cue: Cues[numbe
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
 
+  // The line can be at its labels: the buttons of a cue that gets selected come into view.
+  let first: HTMLButtonElement | undefined;
+  createEffect(on(createMemo(() => props.cue.cue), () => first?.scrollIntoView({ block: "nearest", inline: "nearest" })));
+
   return (
     <>
-      <Button kind="toggle" label="Pin" sub="Key K" state={props.cue.pinned ? "on" : "off"} onPress={pin} />
+      <Button ref={(button) => (first = button)} kind="toggle" label="Pin" sub="Key K" state={props.cue.pinned ? "on" : "off"} onPress={pin} />
       <Button label="Copy to the next phase" sub="Key D" onPress={copy} />
       <Button label="Delete cue" sub="Key Backspace" onPress={remove} />
     </>

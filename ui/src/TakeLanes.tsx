@@ -1,4 +1,4 @@
-import { createMemo, Index, Show } from "solid-js";
+import { createEffect, createMemo, Index, on, Show } from "solid-js";
 import type { Engine } from "./engine";
 import { coloursIn, columnsOf, DIAMOND, didText, gripAt, type Lane, lengthEdit, lineOf, lookOf, marksOf, moveEdit, type Names, namesOf, newPoint, placesBetween, pointEdit, type Shown, STEP } from "./take";
 import type { TakeHand } from "./TakeEdit";
@@ -159,7 +159,10 @@ const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, 
 };
 
 /** The rows of the things of a take, below the other rows of the Timeline. */
-export function TakeLanes(props: { engine: Engine; lanes: Lane[]; hand: TakeHand; names: Names; scale: Scale; playhead: number; length: number; onPress: (x: number) => void; onDrawn: (ms: number) => void }) {
+export function TakeLanes(props: { engine: Engine; lanes: Lane[]; added: Shown | undefined; hand: TakeHand; names: Names; scale: Scale; playhead: number; length: number; onPress: (x: number) => void; onDrawn: (ms: number) => void }) {
+  const rows: HTMLElement[] = [];
+  // Only the row that Record live just made scrolls into view, so the operator can scroll back (TAKE-IN-VIEW).
+  createEffect(on(() => props.added, (added) => added && rows[props.lanes.findIndex(({ actions }) => actions.includes(added))]?.scrollIntoView({ block: "nearest" }), { defer: true }));
   const releases = createMemo(() => props.lanes.find(({ thing }) => thing === "All")?.actions ?? []);
   const colours = createMemo(() => props.engine.picture()?.colours ?? []);
   const palettes = createMemo(() => props.engine.picture()?.palettes ?? []);
@@ -224,8 +227,8 @@ export function TakeLanes(props: { engine: Engine; lanes: Lane[]; hand: TakeHand
   };
   return (
     <Index each={props.lanes}>
-      {(lane) => (
-        <TimelineRow tall name={nameOf(lane())} head={head(lane())} onPress={props.onPress} grip={(at) => grip(lane(), at)} onTwice={(at) => twice(lane(), at)}>
+      {(lane, at) => (
+        <TimelineRow tall ref={(row) => (rows[at] = row)} name={nameOf(lane())} head={head(lane())} onPress={props.onPress} grip={(at) => grip(lane(), at)} onTwice={(at) => twice(lane(), at)}>
           <Drawing name={nameOf(lane())} scale={props.scale} draw={laneDrawing(lane(), releases(), colourOf(lane()), now(lane()), props.length, selected(lane()))} onDrawn={props.onDrawn} />
           <Show when={gone(lane())}>
             <small class="label timeline-gone">Not in the show</small>

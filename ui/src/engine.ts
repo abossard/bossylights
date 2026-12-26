@@ -359,7 +359,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
-    select: (press) => answered({ Select: { press } }),
+    select: (press) => answered({ Select: { press, show_id } }),
     program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => send("close"),

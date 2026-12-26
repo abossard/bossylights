@@ -1,10 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { createSocket, type Socket } from "node:dgram";
 import { EventEmitter } from "node:events";
+import { copyFileSync } from "node:fs";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
-import { type Clock, expect, RETRY_MS, test as base } from "./engine";
-import { coloursOf, programmerOf, showFader, useLayout } from "./layout";
+import { type Clock, expect, GARAGE, RETRY_MS, test as base } from "./engine";
+import { coloursOf, programmerOf, showFader, undoOf, useLayout } from "./layout";
 import { afterEmitted, afterEngine, afterPicture, transitioned } from "./settled";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
@@ -485,11 +486,11 @@ test("a refused press is shown without moving the button, and a push of the engi
 });
 
 // GO-LARGE (owner, 2026-12-22; product audit): Go and Release all are filled while the desk has its engine. With no engine they do nothing, so they look off as Back does: the operator sees no filled button that does not work.
-test("#432 an off Blackout and an off cue stack button keep the focus, say why and send nothing", { tag: ["@r-why", "@STEP-REMOVE", "@EXECUTE-LOOK", "@GO-LARGE", "@RELEASE-PLACE"] }, async ({ page, engine, rig }) => {
+test("#432 an off Blackout, an off cue stack button and an off Undo keep the focus, say why and send nothing", { tag: ["@r-why", "@STEP-REMOVE", "@EXECUTE-LOOK", "@GO-LARGE", "@RELEASE-PLACE", "@SMALL-REST", "@UNDO-GONE"] }, async ({ page, engine, rig, openShow }, testInfo) => {
   const commands: Command[] = [];
   let cut = false;
   let disconnect = async () => {};
-  await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+  const through = (address: string) => page.routeWebSocket(`ws://${address}/api`, (client) => {
     if (cut) return client.close(); // The window stays without its engine until the cut ends.
     const server = client.connectToServer();
     disconnect = async () => { await Promise.all([server.close(), client.close()]); };
@@ -499,9 +500,27 @@ test("#432 an off Blackout and an off cue stack button keep the focus, say why a
       server.send(message);
     });
   });
+  await through(engine);
+  const undo = undoOf(page);
+  const offWithNoEngine = async (control: Locator) => {
+    await expect(control).toHaveAttribute("aria-disabled", "true");
+    await expect(control).toHaveAccessibleDescription("Engine not connected");
+  };
+  // UNDO-GONE: with no change to take back, Undo gives the reason of the desk too, and not "No change to undo". The output of the rig is a change, so another engine has the show with no change.
+  const show = testInfo.outputPath("unchanged.bossylights");
+  copyFileSync(GARAGE, show);
+  const unchanged = await openShow(show);
+  await through(unchanged);
+  await openDesk(unchanged, page);
+  await expect(undo).toHaveAccessibleDescription("No change to undo");
+  cut = true;
+  await disconnect();
+  await offWithNoEngine(undo);
+  cut = false;
   await openDesk(engine, page);
   await recordBlueCue(page, rig);
   await accepted(engine, { SetTiming: { look, timing: "Cue" } });
+  await expect(undo, "Undo has a change to take back").not.toHaveAttribute("aria-disabled", "true");
   const [go, back, releaseAll] = ["Go", "Back", "Release all"].map((name) => page.getByRole("button", { name, exact: true }));
   const grounds = async () => {
     await transitioned(page);
@@ -515,10 +534,7 @@ test("#432 an off Blackout and an off cue stack button keep the focus, say why a
   await expect(stack(page)).toBeEnabled();
   cut = true;
   await disconnect();
-  for (const control of [blackout(page), stack(page)]) {
-    await expect(control).toHaveAttribute("aria-disabled", "true");
-    await expect(control).toHaveAccessibleDescription("Engine not connected");
-  }
+  for (const control of [blackout(page), stack(page), undo]) await offWithNoEngine(control);
   const [goOff, backOff, releaseOff] = await grounds();
   expect({ go: goOff, releaseAll: releaseOff }, "Go and Release all with no engine have the ground of Back, and no fill").toEqual({ go: backOff, releaseAll: backOff });
   const reached = new Set<string>();
@@ -530,7 +546,7 @@ test("#432 an off Blackout and an off cue stack button keep the focus, say why a
   }
   expect([...reached].sort(), "Tab reaches both").toEqual(["Blackout", "Cue stack 1"]);
 
-  for (const control of [blackout(page), stack(page)]) {
+  for (const control of [blackout(page), stack(page), undo]) {
     await control.click({ force: true });
     await control.focus();
     await page.keyboard.press("Enter");

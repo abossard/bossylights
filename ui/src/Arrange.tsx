@@ -169,7 +169,8 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
       </div>
       <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} onPress={press} />
       <Button label="Store layout" onPress={props.store.store} />
-      <Button label="Undo" holds={["Undo", WORDS.NothingToUndo]} {...offWith(props.undo.can() ? undefined : WORDS.NothingToUndo)} onPress={() => void props.undo.press()} />
+      {/* With no engine Undo has the reason of the desk, as each control. */}
+      <Button label="Undo" holds={["Undo", WORDS.NothingToUndo]} {...offWith(props.undo.can() || !props.engine.ready() ? undefined : WORDS.NothingToUndo)} onPress={() => void props.undo.press()} />
       <LockButton engine={props.engine} feedback={lock} />
       <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} onPress={() => void props.learn.press()} />
       <DoctorButton doctor={props.doctor} />

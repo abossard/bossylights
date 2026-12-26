@@ -64,6 +64,8 @@ pub enum SongData {
     NewForm,
     /// A file that the desk cannot read.
     Unread,
+    /// The desk did not read the song yet.
+    Reading,
     Read(#[cfg_attr(feature = "ts", ts(inline))] SongParts),
 }
 

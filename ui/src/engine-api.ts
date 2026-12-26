@@ -26,7 +26,11 @@ frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextP
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
  */
-turn: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, } } | { "Program": { act: { "Move": { fader: "Intensity" | "Red" | "Green" | "Blue" | "Pan" | "Tilt" | "Zoom" | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Confirm": { lines: Array<{ 
+turn: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", } } | { "Fixture": { fixture: number, } } | { "Group": { group: string, } } | { "Channel": { channel: number, } }, 
+/**
+ * The show of the window that got the press.
+ */
+show_id?: number, } } | { "Program": { act: { "Move": { fader: "Intensity" | "Red" | "Green" | "Blue" | "Pan" | "Tilt" | "Zoom" | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Confirm": { lines: Array<{ 
 /**
  * The values of the line, as `UpdateSources` gave them. So a cue stack that goes on while the
  * list shows does not change the cue that takes them.
@@ -195,6 +199,11 @@ locked: boolean,
  * Whether `Undo` has a change to take back.
  */
 undo: boolean, 
+/**
+ * The cue stack that the last Record made, `null` when there is none, once the programmer
+ * holds a value again and once the show does not have it (RECORD-RESULT).
+ */
+recorded: number | null, 
 /**
  * The priority level of every saved look, by look.
  */
@@ -441,7 +450,7 @@ check_grid: boolean,
 /**
  * The data that another program made for the song (SONG-DATA).
  */
-data: "None" | "NewForm" | "Unread" | { "Read": { 
+data: "None" | "NewForm" | "Unread" | "Reading" | { "Read": { 
 /**
  * The grid that the bars of the phases count on: its bar 1 is bar 0 of a phase.
  */
@@ -690,7 +699,11 @@ collector: string | null,
 /**
  * Whether the collector took the last request. `None` while there was none.
  */
-answers: boolean | null, }, 
+answers: boolean | null, 
+/**
+ * Whether the log ended because the disk refused the file: until the disk takes a choice.
+ */
+refused: boolean, }, 
 /**
  * Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
  */
@@ -1198,6 +1211,11 @@ locked: boolean | null,
  */
 undo: boolean | null, 
 /**
+ * The cue stack that the last Record made, or `null`, when it changed since the last
+ * message. No key when it did not.
+ */
+recorded?: number | null, 
+/**
  * The priority level of every saved look when the looks changed since the last
  * message, else `None`.
  */
@@ -1452,7 +1470,7 @@ check_grid: boolean,
 /**
  * The data that another program made for the song (SONG-DATA).
  */
-data: "None" | "NewForm" | "Unread" | { "Read": { 
+data: "None" | "NewForm" | "Unread" | "Reading" | { "Read": { 
 /**
  * The grid that the bars of the phases count on: its bar 1 is bar 0 of a phase.
  */
@@ -1704,7 +1722,11 @@ collector: string | null,
 /**
  * Whether the collector took the last request. `None` while there was none.
  */
-answers: boolean | null, } | null, 
+answers: boolean | null, 
+/**
+ * Whether the log ended because the disk refused the file: until the disk takes a choice.
+ */
+refused: boolean, } | null, 
 /**
  * Doctor when it changed since the last message, else `None`.
  */
@@ -2942,7 +2964,7 @@ facets: number,
  */
 flash: number, };
 
-export const API_VERSION = 89;
+export const API_VERSION = 90;
 
 export const CLOSE_STOPPED = 1001;
 

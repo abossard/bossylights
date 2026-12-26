@@ -3999,8 +3999,8 @@ const QUEUE_FULL = "The engine's command queue is full.";
 /** Makes the next command of the page, or its next choice for the session log, get the refusal QueueFull. With `after` the page hears nothing from the engine until then. */
 type RefuseNext = (after?: Promise<void>) => void;
 
-/** Call the result before a press: the command with the refusal does not go to the engine. */
-async function refusing(page: Page, engine: string): Promise<RefuseNext> {
+/** Call the result before a press: the command with the refusal does not go to the engine. While `says.lost` is not 0, each answer `Engine` says that the engine lost this number of records. */
+async function refusing(page: Page, engine: string, says = { lost: 0 }): Promise<RefuseNext> {
   let next = false;
   let heard = Promise.resolve();
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
@@ -4008,7 +4008,10 @@ async function refusing(page: Page, engine: string): Promise<RefuseNext> {
       if (!next || !["Send", "Program", "SessionLog"].some((each) => each in Object(request))) return;
       next = false;
       return "refuse";
-    }, () => heard);
+    }, () => heard, (message) => {
+      const reply = Object(JSON.parse(String(message)));
+      return says.lost && "Engine" in reply ? JSON.stringify({ Engine: { ...reply.Engine, lost: says.lost } }) : message;
+    });
   });
   return (after = Promise.resolve()) => {
     next = true;
@@ -4064,6 +4067,8 @@ type PartsWork = {
   /** A press that the engine refuses: the refusal shows in the view, no control moves and the output stays. */
   refused: (press: () => Promise<void>, says: string) => Promise<void>;
   refuseNext: RefuseNext;
+  /** What the next answers `Engine` say about lost records. */
+  says: { lost: number };
 };
 
 type PartsRow = {
@@ -4118,6 +4123,44 @@ const CELL_PLACES: Array<{ what: string; places: (view: Locator) => Locator[]; f
   { what: "a colour palette", places: (view) => [buttonIn(view, "Warm")], fills: ["width"] },
   { what: "the speeds and the name over them", places: (view) => [view.locator(".execute-speed-name"), ...["Half", "Normal", "Double"].map((name) => buttonIn(view, name))], fills: ["width", "height"] },
 ];
+
+/**
+ * The texts in the cells of `CELL_CONTROLS` and in the cell of Cue stack 1, with the letters of each one in a cell of 114 px or more. In a narrower cell a name is 13 px in the narrow letters (EXECUTE-NAMES).
+ * Half, Normal and Double are no names: they keep their letters. The reading of the XY pad has its height of a line too.
+ */
+const CELL_TEXTS: Array<{ selector: string; text: string; wide: string; narrow?: string }> = [
+  { selector: ".execute-button > .k-btn .k-label", text: "Cue stack 1", wide: "14px 100%" },
+  { selector: ".execute-button > .k-btn .k-label", text: "Tap", wide: "14px 100%" },
+  { selector: ".execute-master > .k-fader > .k-fader-label", text: "Group master of Movers", wide: "12px 100%" },
+  { selector: ".execute-speed-name", text: "Cue stack 1", wide: "10px 100%" },
+  { selector: ".execute-pad .k-xy-read", text: "XY pad of Movers", wide: "11px 100% 12px", narrow: "13px 62% 14px" },
+  { selector: ".execute-palettes .k-label", text: "Warm", wide: "13px 100%" },
+  { selector: ".execute-speeds .k-label", text: "Normal", wide: "10px 100%", narrow: "10px 100%" },
+];
+
+/** Each text of a cell of Execute has the letters of the width of its cell. */
+async function expectCellTexts(view: Locator, where: string) {
+  for (const { selector, text, wide, narrow = "13px 62%" } of CELL_TEXTS) {
+    const each = view.locator(selector).filter({ hasText: text });
+    await expect(each).toHaveCount(1);
+    const { width, letters } = await each.evaluate((element, line) => {
+      const { fontSize, fontStretch, lineHeight } = getComputedStyle(element);
+      return { width: element.closest('[role="gridcell"]')!.getBoundingClientRect().width, letters: [fontSize, fontStretch, ...(line ? [lineHeight] : [])].join(" ") };
+    }, selector.endsWith(".k-xy-read"));
+    expect.soft(letters, `the letters of "${text}" in a cell of ${Math.round(width)} px ${where}`).toBe(width < 114 ? narrow : wide);
+  }
+}
+
+/** The palette buttons of a cell: their heights, and how many of them show in full in the cell. */
+const palettesIn = (view: Locator) =>
+  view.locator(".execute-palettes").evaluate((box) => {
+    const areas = [box.closest('[role="gridcell"]')!, box.querySelector('[role="group"]')!].map((each) => each.getBoundingClientRect());
+    const buttons = [...box.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+    return {
+      heights: [...new Set(buttons.map(({ height }) => height))],
+      shown: buttons.filter((button) => areas.every((area) => button.top >= area.top - 1 && button.bottom <= area.bottom + 1)).length,
+    };
+  });
 
 /** The px of the side of `cell` that no one of `boxes` covers. */
 function freeRoom(cell: Rect, boxes: Rect[], side: "width" | "height") {
@@ -4541,11 +4584,11 @@ const PARTS_ROWS: PartsRow[] = [
   {
     view: "Execute",
     canvas: true,
-    tag: ["@UI-EXECUTE"],
+    tag: ["@UI-EXECUTE", "@SMALL-REST", "@PAGE-TABS", "@EXECUTE-NAMES"],
     under: "Masters",
     layouts: ["Show", "Song"],
     shows: (view) => [...[1, 2].flatMap((row) => [1, 2, 3, 4, 5, 6, 7, 8].map((column) => view.getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true }))), buttonIn(view, "Move"), view.getByRole("tab", { name: "Page 1", exact: true })],
-    why: "2 rows of cells, Move and the page show with no scroll in the layout Song too, and each tool in the layout Show, the press places in a cell fill it and Go is twice as wide as Back, Add page covers no page, a press on Cue stack 1 ends it and starts it and moves no control, and a refused press shows over the cells",
+    why: "2 rows of cells, Move and the page show with no scroll in the layout Song too, and each tool in the layout Show, the press places in a cell fill it and Go is twice as wide as Back, Add page covers no page, the names in a cell narrower than 114 px are 13 px in the narrow letters, the palette buttons are 44 px only in a cell that then shows all of them, a press on Cue stack 1 ends it and starts it and moves no control, and a refused press shows over the cells",
     async work({ page, view, engine, strip, where, back, plays, refused, refuseNext }) {
       const tools = slotOf(page, "Execute", "tools");
       if (!strip) {
@@ -4600,6 +4643,54 @@ const PARTS_ROWS: PartsRow[] = [
         await toggle(buttonIn(tools, "Page options"), false);
         for (let last = 9; last >= 2; last -= 1) expect(await send(engine, { RemovePage: { page: last } })).toBe("Accepted");
         await expect(pages.getByRole("tab")).toHaveCount(1);
+
+        const size = page.viewportSize()!;
+        const inWindow = async (layout: "Song" | "Show", window: { width: number; height: number }) => {
+          await page.setViewportSize(window);
+          await toggle(barOf(page).getByRole("button", { name: layout, exact: true }), true);
+          await fitted(page);
+        };
+        // The cells are 64 px wide in the layout Song, and 113 and 117 px in the layout Show: both sides of 114 px.
+        for (const [layout, width, narrow] of [["Song", 1280, true], ["Show", 1232, true], ["Show", 1280, false]] as const) {
+          await inWindow(layout, { width, height: 720 });
+          const cell = await nameIn(view).locator('xpath=ancestor::*[@role="gridcell"]').boundingBox();
+          expect(cell!.width < 114, `the cells are ${narrow ? "" : "not "}narrower than 114 px in the layout ${layout} at ${width} px`).toBe(narrow);
+          await expectCellTexts(view, `in the layout ${layout} at ${width} px`);
+          await expect.soft(checkLayout(page, `Execute in the layout ${layout} at ${width} px`)).resolves.toBeUndefined();
+          // With Cue stack 1 on a fader, the name of the fader is a name too.
+          expect(await send(engine, { SetPlayback: { look: 1, playback: "Fader" } })).toBe("Accepted");
+          const fader = view.locator(".execute-button > .k-fader > .k-fader-label").filter({ hasText: "Cue stack 1" });
+          await expect(fader).toHaveCount(1);
+          const letters = await fader.evaluate((label) => `${getComputedStyle(label).fontSize} ${getComputedStyle(label).fontStretch}`);
+          expect.soft(letters, `the letters of the name of the fader of Cue stack 1 in the layout ${layout} at ${width} px`).toBe(narrow ? "13px 62%" : "11.2969px 100%");
+          expect(await send(engine, { SetPlayback: { look: 1, playback: "Button" } })).toBe("Accepted");
+          await expect(fader).toHaveCount(0);
+        }
+
+        // With 4 colours, and then with 8, the buttons are 44 px high only in a cell that then shows each of them. A press gives the same DMX values with each height.
+        const addColours = async (colours: ReadonlyArray<readonly [string, number, number, number]>) => {
+          for (const [name, red, green, blue] of colours) expect(await send(engine, { SetColourPalette: { name, red, green, blue } })).toBe("Accepted");
+          await expect(buttonIn(view, colours.at(-1)![0])).toHaveCount(1);
+          await fitted(page);
+        };
+        const lit = async () => Object.fromEntries([...(await sent(engine, OUTPUT)).bytes].flatMap((value, at) => (value ? [[at + 1, value]] : [])));
+        await addColours([["Cold", 0, 0, 65535], ["Red", 65535, 0, 0], ["Green", 0, 65535, 0]]);
+        for (const [layout, window, high, least] of [["Song", { width: 1280, height: 720 }, 30, 2], ["Show", { width: 1728, height: 1080 }, 44, 4], ["Show", { width: 1280, height: 720 }, 30, 4]] as const) {
+          const at = `in the layout ${layout} at ${window.width} px`;
+          await inWindow(layout, window);
+          const { heights, shown } = await palettesIn(view);
+          expect.soft(heights, `the height of the palette buttons ${at}`).toEqual([high]);
+          expect.soft(shown, `the palette buttons that show in full in the cell ${at}`).toBeGreaterThanOrEqual(least);
+          await buttonIn(view, "Warm").click();
+          await afterEngine(lit, { message: `a press on the palette Warm ${at}` }).toEqual({ 6: 255, 8: 36, 14: 255, 16: 255, 17: 128, 21: 5 });
+          await releaseOf(page).click();
+          await plays(true, `Release takes the colour back ${at}`);
+        }
+        await inWindow("Show", { width: 1728, height: 1080 });
+        await addColours([["Amber", 65535, 49151, 0], ["Cyan", 0, 65535, 65535], ["Pink", 65535, 0, 65535], ["Lime", 32768, 65535, 0]]);
+        const full = await palettesIn(view);
+        expect.soft(full, "8 colours do not show in the cell with buttons of 44 px, so the buttons are 30 px high and each one shows").toEqual({ heights: [30], shown: 8 });
+        await page.setViewportSize(size);
         await back();
         await plays(true, `the pages and the controls in the cells change no DMX value: ${where}`);
       }
@@ -4699,13 +4790,35 @@ const PARTS_ROWS: PartsRow[] = [
   {
     view: "Engine",
     canvas: true,
-    tag: ["@UI-EXECUTE"],
+    tag: ["@UI-EXECUTE", "@SMALL-REST", "@ENGINE-TITLE"],
     layouts: ["Engine"],
     shows: (view) => ["Signal", "Control", "Delay", "Timeline", "Rules", "Session log"].map((name) => buttonIn(view, name)),
-    why: "the findings are in the side and the timeline is in the foot, a press on a part of the graph moves no control, and the choice, the collector and its state of the Session log show with no scroll and a refused choice shows over the view",
-    async work({ page, view, strip, where, back, plays, refused, refuseNext }) {
+    why: "the findings are in the side and the timeline is in the foot, a press on a part of the graph moves no control, the choice, the collector and its state of the Session log show with no scroll, a refused choice shows over the view, and the new line Records lost in the title moves no part",
+    async work({ page, view, strip, where, back, plays, refused, refuseNext, says }) {
+      /** The engine then says that it lost records: the title says it, and `parts` stay at their places. In a narrow window the state of the engine has a line of its own in the title, so a new line in it makes the title higher. */
+      const recordsLost = async (parts: Locator[], at: string) => {
+        const line = view.getByText(/^Records lost/);
+        const size = page.viewportSize()!;
+        for (const width of [size.width, SMALL_WINDOW.width]) {
+          await page.setViewportSize({ width, height: size.height });
+          await expect(line).toHaveCount(0);
+          await fitted(page);
+          const before = await Promise.all(parts.map(rectOf));
+          says.lost = 12345;
+          await expect(view.getByText("Records lost: 12345", { exact: true }), `the title says the lost records: ${at} at ${width} px`).toBeVisible();
+          await fitted(page);
+          expect.soft(await Promise.all(parts.map(rectOf)), `the line Records lost moves no part: ${at} at ${width} px`).toEqual(before);
+          says.lost = 0;
+          await expect(line).toHaveCount(0);
+        }
+        await page.setViewportSize(size);
+      };
       // A strip shows what the engine says and no more, as before.
-      if (strip) return expect(view.getByRole("heading", { level: 3 }).first(), `the engine says how it runs: ${where}`).toBeInViewport({ ratio: 1 });
+      const heading = view.getByRole("heading", { level: 3 }).first();
+      if (strip) {
+        await expect(heading, `the engine says how it runs: ${where}`).toBeInViewport({ ratio: 1 });
+        return recordsLost([heading, view.getByRole("list", { name: "Needs of the show", exact: true })], where);
+      }
       const [side, foot] = [slotOf(page, "Engine", "side"), slotOf(page, "Engine", "foot")];
       await expect(side.getByRole("complementary", { name: "Findings", exact: true })).toHaveCount(1);
       await expect(buttonIn(foot, "Live"), "the timeline is in the foot").toHaveCount(1);
@@ -4724,9 +4837,12 @@ const PARTS_ROWS: PartsRow[] = [
       const log = foot.getByRole("group", { name: "Session log", exact: true });
       const collector = foot.getByRole("textbox", { name: "Collector", exact: true });
       const state = foot.locator("dt").filter({ hasText: /^Collector$/ }).locator("xpath=following-sibling::dd[1]");
+      const parts = [mover, output, graph.getByRole("button", { name: /^Engine frame\b/ })];
+      await recordsLost(parts, where);
       await showLayout(page, "Engine");
+      await recordsLost(parts, "Engine in the layout Engine");
       const size = page.viewportSize()!;
-      const places = () => Promise.all([mover, output, graph.getByRole("button", { name: /^Engine frame\b/ })].map(rectOf));
+      const places = () => Promise.all(parts.map(rectOf));
       const there = await places();
       // The page loads in a high window, so the parts have their places in the middle of a high picture.
       await page.setViewportSize({ ...size, height: 2 * size.height });
@@ -4761,7 +4877,8 @@ const PARTS_ROWS: PartsRow[] = [
 
 /** The desk with an output, the palette Warm and Cue stack 1, which has the Mover at full and plays. `open` opens the page again, `plays` compares the bytes of the output with the bytes of Cue stack 1, and `refuseNext` makes the next command of the page get the refusal QueueFull. */
 async function playMover(page: Page, engine: string, network: Network) {
-  const refuseNext = await refusing(page, engine);
+  const says = { lost: 0 };
+  const refuseNext = await refusing(page, engine, says);
   const open = async () => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
@@ -4774,9 +4891,20 @@ async function playMover(page: Page, engine: string, network: Network) {
   // The operator records Cue stack 1 with the Mover at full. It plays: the output has 255 on the two dimmer channels of the Mover.
   await showLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await selectFixture(buttonIn(programmer, "Mover"));
+  const mover = buttonIn(programmer, "Mover");
+  await selectFixture(mover);
   await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
   await buttonIn(programmer, "Record").click();
+  // The line of the new cue stack stays until the programmer holds a value. So the Mover gets one, and Release gives it back to Cue stack 1. After Release a press on the Mover selects it again, and the next press takes it out: no fixture is selected.
+  const newStack = programmer.getByRole("group", { name: "New cue stack", exact: true });
+  await expect(newStack).toBeVisible();
+  await selectFixture(mover);
+  await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 50);
+  await afterEngine(() => levels(engine), { message: "the programmer holds the Mover" }).toEqual(levelsOf(HALF));
+  await buttonIn(programmer, "Release").click();
+  await expect(newStack).toHaveCount(0);
+  await selectFixture(mover);
+  await toggle(mover, false);
   await showLayout(page, "Show");
   await expect(VIEWS.Running(page).getByRole("listitem")).toHaveCount(1);
   await afterEngine(() => levels(engine), { message: "Cue stack 1 plays" }).toEqual(levelsOf(FULL));
@@ -4786,17 +4914,15 @@ async function playMover(page: Page, engine: string, network: Network) {
     const check = afterEngine(bytes, { message });
     await (same ? check : check.not).toEqual(playing);
   };
-  return { open, plays, refuseNext };
+  return { open, plays, refuseNext, says };
 }
 
 // Each view has the same frame in a region: the head, the inset, the sentence when it has nothing to show, and the refusal over its content. With 1 row it is a strip: its controls and its refusal are in the row. `showLayout` and `back` read the layout, with the rules of UI-PARTS in `e2e/layout.ts`.
 // The controls that show with no scroll in a window of 1280 x 720 stay so.
 for (const { view: name, canvas, tag, beside, under = "Execute", layouts, shows, why, work } of PARTS_ROWS) {
   test(`the view ${name} is ${canvas ? "a canvas in the frame of the kit" : "built from the parts of the kit"}, in a region and in a strip: ${why}`, { tag: ["@UI-PARTS", ...(tag ?? [])] }, async ({ page, engine: ENGINE, network }) => {
-    const { open, plays, refuseNext } = await playMover(page, ENGINE, network);
+    const { open, plays, refuseNext, says } = await playMover(page, ENGINE, network);
     const view = page.getByRole("region", { name, exact: true });
-    // The page loads again, so the Programmer does not show the line of the new cue stack.
-    await open();
     for (const layout of layouts) {
       await (name === "Masters" ? showMasters(page) : showLayout(page, layout));
       for (const control of shows(view)) await expect(control, `a control of ${name} shows with no scroll in the layout ${layout}`).toBeInViewport({ ratio: 1 });
@@ -4829,7 +4955,7 @@ for (const { view: name, canvas, tag, beside, under = "Execute", layouts, shows,
         await back();
         await plays(true, `a refused press changes no DMX value: ${where}`);
       };
-      await work({ page, view, engine: ENGINE, network, strip: rows === 1, where, back, plays, refused, refuseNext });
+      await work({ page, view, engine: ENGINE, network, strip: rows === 1, where, back, plays, refused, refuseNext, says });
       await back();
       await plays(true, `Cue stack 1 plays at the end: ${where}`);
     }
@@ -4991,9 +5117,7 @@ const HOLDS_NOTHING = "The programmer holds no value";
 
 // UI-FRAME: the bar and the frame of the desk keep their places in the window in which the app opens and in a small window. A control that comes, changes or is refused moves no other control.
 test("Release gets a reason, a value and a refusal, and Space holds Blackout: no control of the desk moves at 1280 x 800 and in a small window, each press gives its DMX values, and a press at the old place of a layout button shows its layout", { tag: ["@UI-FRAME"] }, async ({ page, engine: ENGINE, network }) => {
-  const { open, refuseNext } = await playMover(page, ENGINE, network);
-  // The page loads again, so the Programmer does not show the line of the new cue stack.
-  await open();
+  const { refuseNext } = await playMover(page, ENGINE, network);
   const windows = [APP_WINDOW, SMALL_WINDOW];
   const bar = barOf(page);
   const [release, refusal] = [releaseOf(page), bar.getByRole("alert")];

@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type Accessor, type JSX } from "solid-js";
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
-import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, PlayId, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
+import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
 import { cellsOf, channelsOf, createControls, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./lights";
-import { holdsValue, type Picture, type RecordOption } from "./picture";
+import { holdsValue, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
 import { backToFull, inputTarget, playOf, stopStack } from "./PlaybackControls";
 import { commandError } from "./refusals";
@@ -68,21 +68,6 @@ export const usesText = (uses: string[]): string => (uses.length === 0 ? "No cue
 function storeName(label: string, name: string, uses: string[] | undefined): string {
   if (uses === undefined) return label;
   return `Replace ${name}, in ${uses.length === 0 ? "no cue" : uses.length === 1 ? "1 cue" : `${uses.length} cues`}`;
-}
-
-/** The new cue stack of Record (RECORD-RESULT): the play that Record started, until a picture has it and the programmer holds no value, and then its cue stack. */
-type Recorded = { play: PlayId } | { look: number };
-
-/** The cue stack of the play `play`, once the picture has it. */
-const lookOfPlay = ({ slot, generation }: PlayId, picture: Picture | undefined): number | undefined =>
-  picture?.state.plays.find(({ play }) => play.slot === slot && play.generation === generation)?.look;
-
-/** `recorded` after `picture`: undefined once the programmer holds a value again or the show does not have the cue stack. The reply of Record can come before the picture that shows that it released the values. */
-function recordedAfter(recorded: Recorded, picture: Picture | undefined): Recorded | undefined {
-  if (picture === undefined) return recorded;
-  if ("look" in recorded) return !holdsValue(picture) && picture.looks.some(({ look }) => look === recorded.look) ? recorded : undefined;
-  const look = lookOfPlay(recorded.play, picture);
-  return look === undefined || holdsValue(picture) ? recorded : { look };
 }
 
 /** A field for the name of a part of the show. `rename` gives the new name to the desk and says why the desk refuses it: then the field shows the old name again. */
@@ -407,23 +392,8 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     if (why === undefined) setUsing("on");
   };
   const press = async (palette: PaletteOf) => setReason(await pressPalette(props.engine, props.programmer, palette));
-  const [recorded, setRecorded] = createSignal<Recorded>();
-  createEffect(() => {
-    const now = recorded();
-    if (now) setRecorded(recordedAfter(now, props.engine.picture()));
-  });
-  /** The cue stack of the line of the new cue stack, while the line shows. */
-  const newStacks = (): number[] => {
-    const now = recorded();
-    const look = now && ("look" in now ? now.look : lookOfPlay(now.play, props.engine.picture()));
-    return look === undefined ? [] : [look];
-  };
   const record = async () => {
-    const reply = await props.engine.command("Record");
-    const why = commandError(reply);
-    setReason(why ?? "");
-    if (why !== undefined) return;
-    if (typeof reply === "object" && "Started" in reply) setRecorded({ play: reply.Started.play });
+    setReason(commandError(await props.engine.command("Record")) ?? "");
   };
   /** Sets the Record option of the programmer to the mode with the name `name` (A 126). */
   const setRecordOption = async (name: string) => {
@@ -517,7 +487,9 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         <Field kind="text" label="Fade" value={String(fade())} saves="enter or leave" refuse={secondsFault} onText={(text) => setFade(Number(text))} />
       </Row>
       <Picker kind="segments" label="Record option" options={named(Object.values(RECORD_OPTIONS))} picked={RECORD_OPTIONS[props.engine.picture()?.record_option ?? "ChangedAttributes"]} onPick={(name) => void setRecordOption(name)} />
-      <For each={newStacks()}>{(look) => <NewStack engine={props.engine} look={look} refused={setReason} />}</For>
+      <Show when={props.engine.picture()?.recorded} keyed>
+        {(look) => <NewStack engine={props.engine} look={look} refused={setReason} />}
+      </Show>
       <Show when={updating()}>
         <Stack label="Update">
           <List label="Values">

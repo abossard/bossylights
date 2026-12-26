@@ -151,9 +151,19 @@ pub(crate) struct SongFacts {
     /// How many times Save wrote before the reading began. The desk takes no reading that a Save
     /// overtook, because it can have the file from before it.
     saves: u64,
+    /// Whether the desk reads song data: it has a folder of it.
+    pub(crate) reads: bool,
 }
 
 impl SongFacts {
+    /// Before the first reading. `reads` is whether the desk has a folder of song data.
+    pub(crate) fn before_reading(reads: bool) -> Self {
+        Self {
+            reads,
+            ..Self::default()
+        }
+    }
+
     /// Whether both have the same data. Compared by identity, as the Song list, so that a frame
     /// does not compare every phase of every song.
     pub(crate) fn same_songs(&self, other: &Self) -> bool {
@@ -427,7 +437,7 @@ pub(crate) fn watch(
     let watched = support.clone().map(Reader::new);
     let mut times = Times::ZERO;
     let mut seen = None;
-    let mut facts = SongFacts::default();
+    let mut facts = SongFacts::before_reading(support.is_some());
     look("song data", LOOK_EVERY, facts.clone(), move || {
         // No borrow of the list while the files are read.
         let list = Arc::clone(&songs.borrow());

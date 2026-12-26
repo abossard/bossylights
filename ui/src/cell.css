@@ -34,6 +34,8 @@
   --text-least: 10px;
   --text-line: 11px;
   --text-fit: calc((100cqw - var(--sp-3)) / 6.2);
+  /* the height that the track of a fader leaves for its name */
+  --name-room: calc(100cqh - var(--target) - var(--rule) - var(--hair));
   display: grid;
   grid-auto-rows: minmax(var(--cell), 1fr);
   gap: var(--hair);
@@ -317,7 +319,7 @@
 
 .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-label {
   grid-area: 1 / 1 / 2 / -1;
-  font-size: clamp(var(--text-least), min(var(--text-fit), 100cqh - 47px), 14px);
+  font-size: clamp(var(--text-least), min(var(--text-fit), var(--name-room)), 14px);
   line-height: 1;
 }
 
@@ -417,6 +419,28 @@
   white-space: normal;
 }
 
+/* In a cell narrower than 114 px the names are 13 px in the narrow letters (EXECUTE-NAMES). The button is 2 lines narrower than its cell. Go, Back, Half, Normal and Double are no names. */
+@container (width < 110px) {
+  .pane:not([data-size="strip"]) .execute-button > .k-btn .k-label,
+  .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-label,
+  .pane:not([data-size="strip"]) .execute-master > .k-fader > .k-fader-label,
+  .pane:not([data-size="strip"]) .execute-speed-name,
+  .pane:not([data-size="strip"]) .execute-pad .k-xy-read,
+  .pane:not([data-size="strip"]) .execute-palettes .k-label {
+    font-size: var(--text-sm);
+    font-stretch: 62%;
+  }
+
+  /* In a low cell the line of the name goes a little into the track, so the track is as high as with the smaller name. */
+  .pane:not([data-size="strip"]) .execute-button > .k-fader > .k-fader-label {
+    margin-bottom: calc(clamp(var(--text-least), var(--name-room), var(--text-sm)) - var(--text-sm));
+  }
+
+  .pane:not([data-size="strip"]) .execute-pad .k-xy-read {
+    line-height: calc(var(--active-row) + var(--rule));
+  }
+}
+
 /* The XY pad of a group in a cell fills the cell. Its reading is one line at the top of the pad and takes no press, so the pad has the full height (A 243). A strip does not show the reading (A 142). */
 .execute-pad > .k-xy-wrap {
   position: relative;
@@ -463,6 +487,11 @@
   min-height: 30px;
   margin-block-end: calc(-1 * var(--rule));
   padding: 0 var(--sp-1);
+}
+
+/* The buttons have the height of a target only in a cell that then shows all of them (EXECUTE-NAMES). */
+.execute-palettes > [data-roomy] .k-btn {
+  min-height: var(--target);
 }
 
 .execute-palettes .k-label {

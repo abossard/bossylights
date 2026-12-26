@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
@@ -133,6 +133,8 @@ export interface Picture {
   locked: boolean;
   /** Whether Undo has a change to take back (UNDO). */
   undo: boolean;
+  /** The cue stack that the last Record made, until the programmer holds a value again (RECORD-RESULT). */
+  recorded: number | null;
   /** The priority level of each saved look. */
   priorities: LookPriority[];
   /** The Fade out of each saved look, in seconds. */
@@ -490,7 +492,7 @@ const isController = (controller: unknown): boolean =>
 
 /** The tab Session log marks the choice and shows the file and the collector. */
 const isSessionLog = (log: unknown): boolean =>
-  isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean");
+  isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean") && typeof log.refused === "boolean";
 
 /** Doctor shows what the engine says: the 1 thing that is open, the step, the show of tonight and the checks. */
 const isDoctor = (doctor: unknown): boolean =>
@@ -567,18 +569,19 @@ export function outputWaits(reply: Reply | undefined): ReadonlyMap<number, strin
   return lines;
 }
 
-/** One part of a Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. */
-export function loadPart(name: string, report: Load["playhead"]): string | undefined {
+/** One part of a Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. `time` writes each of the 3 times, from ms. Without it they are in ns. */
+export function loadPart(name: string, report: Load["playhead"], time?: (ms: number) => string): string | undefined {
   if (report === null) return undefined;
-  return `${name}: Count ${report.count}, Median ${nsOf(report.median)} ns, 95th percentile ${nsOf(report.p95)} ns, Worst ${nsOf(report.worst)} ns`;
+  const text = (span: { secs: number; nanos: number }) => (time ? time(nsOf(span) / 1_000_000) : `${nsOf(span)} ns`);
+  return `${name}: Count ${report.count}, Median ${text(report.median)}, 95th percentile ${text(report.p95)}, Worst ${text(report.worst)}`;
 }
 
 /** What the script of an FX draws now (FX-PREVIEW). */
 export type FxPicture = NonNullable<Extract<Reply, { FxPicture: unknown }>["FxPicture"]>;
 
-/** The Load line of the FX `at` of a cue: the work for each frame, and the frames that its script missed. */
-export function fxLoadLine(at: number, { load, missed }: FxPicture): string {
-  return `${loadPart(`FX ${at}`, load)}, Missed ${missed} ${missed === 1 ? "frame" : "frames"}`;
+/** The Load line of the FX `at` of a cue: the work for each frame, and the frames that its script missed. `time` writes a time in ms. */
+export function fxLoadLine(at: number, { load, missed }: FxPicture, time: (ms: number) => string): string {
+  return `${loadPart(`FX ${at}`, load, time)}, Missed ${missed} ${missed === 1 ? "frame" : "frames"}`;
 }
 
 /** What is wrong with the script of an FX. */
@@ -627,11 +630,17 @@ const isLevels = (levels: unknown): boolean => Array.isArray(levels) && levels.e
 /** A run of universes: from universe 1, at least 1 universe. */
 const isRun = (run: unknown): boolean => isObject(run) && positive(run.first) && positive(run.count);
 
+/** The word of each status of an output, but "reconnecting", which comes with a count. */
+const STATE_WORDS: Record<Extract<Status, string>, string> = { NotFound: "not found", Connecting: "connecting", Running: "running" };
+
+/** Each rate of an output. */
+const RATES: Record<Rate, true> = { "30": true, "44": true, "60": true };
+
 /** The state of an output: its rate and its status. The lines of Outputs read both. */
 const isOutput = (output: unknown): boolean =>
   output === null ||
-  (isObject(output) && (output.rate === "30" || output.rate === "44" || output.rate === "60") &&
-    (output.status === "NotFound" || output.status === "Connecting" || output.status === "Running" ||
+  (isObject(output) && typeof output.rate === "string" && Object.hasOwn(RATES, output.rate) &&
+    ((typeof output.status === "string" && Object.hasOwn(STATE_WORDS, output.status)) ||
       (singleTag(output.status) && isObject(output.status.Reconnecting) && unsigned(output.status.Reconnecting.failures, Number.MAX_SAFE_INTEGER))));
 
 /** An output as the show sets it up: a test device, a DDP output or a DMX USB Pro, with its universes. */
@@ -789,7 +798,7 @@ const RIG = {
   load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && Array.isArray(load.fx) && load.fx.every(isSummary) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
-type RigPart = keyof typeof RIG | "lights";
+type RigPart = keyof typeof RIG | "lights" | "recorded";
 
 /** A part of a reply that the desk reads. */
 export type Part = ExecutePart | OutputPart | RigPart;
@@ -832,6 +841,7 @@ const READERS: Record<Part, Place[]> = {
   virtualdj: ["Song list"],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
+  recorded: ["Programmer"],
   load: [],
 };
 
@@ -860,6 +870,7 @@ const blank = (library: Library): Picture => ({
   pages: [[8, 8]],
   locked: false,
   undo: false,
+  recorded: null,
   priorities: [],
   fade_outs: [],
   solo_groups: [],
@@ -878,7 +889,7 @@ const blank = (library: Library): Picture => ({
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
   record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
-  session_log: { choice: "Off", file: null, collector: null, answers: null },
+  session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   doctor: null,
   virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,
@@ -906,9 +917,10 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   const read = delta(EXECUTE, picture, reply.Changed);
   const rig = delta(RIG, picture, reply.Changed);
   const lights = readLights(picture, reply.Changed.lights, false);
+  const made = readRecorded(picture, reply.Changed.recorded, false);
   const outputs = readOutputs(picture, reply.Changed, false);
   const record_live = rig.parts.record_live === picture.record_live ? picture.record_live : recordedAfter(picture.record_live, rig.parts.record_live);
-  return { ...outputs.parts, library, ...read.parts, ...rig.parts, record_live, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
+  return { ...outputs.parts, library, ...read.parts, ...rig.parts, record_live, lights: lights.lights, recorded: made.recorded, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
 }
 
 /** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
@@ -917,7 +929,8 @@ function restated(picture: Picture, body: Extract<Reply, { Picture: unknown }>["
   const read = delta(EXECUTE, picture, body, true);
   const rig = delta(RIG, picture, body, true);
   const lights = readLights(picture, body.lights, true);
-  return { ...body, ...outputs.parts, ...read.parts, ...rig.parts, lights: lights.lights, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
+  const made = readRecorded(picture, body.recorded, true);
+  return { ...body, ...outputs.parts, ...read.parts, ...rig.parts, lights: lights.lights, recorded: made.recorded, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
 }
 
 /**
@@ -940,6 +953,12 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
   if (!isLights(lights)) return { lights: picture.lights, unread: ["lights"] };
   if (whole) return { lights, unread: [] };
   return { lights: hold(picture.lights, lights), unread: lights.length === 0 && picture.unread.includes("lights") ? ["lights"] : [] };
+}
+
+/** The recorded cue stack after a reply. A `Changed` reply with no key `recorded` has no new value, because null says that there is none. A bad one keeps the one before and is unread. */
+function readRecorded(picture: Picture, recorded: unknown, whole: boolean): { recorded: number | null; unread: Array<"recorded"> } {
+  if (recorded === undefined && !whole) return { recorded: picture.recorded, unread: picture.unread.includes("recorded") ? ["recorded"] : [] };
+  return recorded === null || number16(recorded) ? { recorded, unread: [] } : { recorded: picture.recorded, unread: ["recorded"] };
 }
 
 const isSongStack = (stack: unknown): boolean =>
@@ -1139,10 +1158,21 @@ export function outputFaults(picture: Picture): string {
 }
 
 /** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */
-export function outputLine(output: Output, setUp: ProjectOutput | null | undefined, seen: Seen): string {
+export function outputLine(output: Pick<Output, "status" | "rate">, setUp: ProjectOutput | null | undefined, seen: Seen): string {
   if (seen === "before") return `${outputName(setUp)}, state not known`;
   const state = stateWord(output.status);
   return [outputName(setUp), state, ...(state === "running" ? [`${output.rate} a second`] : [])].join(", ");
+}
+
+/** Each state that an output can have: each status with each rate. Only "running" says its rate. */
+const EACH_STATE: Array<Pick<Output, "status" | "rate">> = [
+  ...(Object.keys(STATE_WORDS) as Array<keyof typeof STATE_WORDS>).flatMap((status) => (Object.keys(RATES) as Rate[]).map((rate) => ({ status, rate }))),
+  { status: { Reconnecting: { failures: 1 } }, rate: "44" },
+];
+
+/** Each text that `outputLine` can give for the output with `setUp`. A line keeps the room of each one, so a new state moves no control. */
+export function outputLineTexts(setUp: ProjectOutput | null | undefined): string[] {
+  return [...new Set((["now", "before"] as const).flatMap((seen) => EACH_STATE.map((output) => outputLine(output, setUp, seen))))];
 }
 
 /** The name of an output in the UI: where it sends. */
@@ -1166,13 +1196,5 @@ export function adapterName(adapter: number): string {
 }
 
 function stateWord(status: Status): string {
-  if (typeof status !== "string") return "reconnecting";
-  switch (status) {
-    case "NotFound":
-      return "not found";
-    case "Connecting":
-      return "connecting";
-    case "Running":
-      return "running";
-  }
+  return typeof status === "string" ? STATE_WORDS[status] : "reconnecting";
 }

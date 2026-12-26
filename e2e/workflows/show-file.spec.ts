@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { framePeriod, query, request, send, sent } from "../api";
-import { refuseInOrder } from "../commands";
+import { latePictures, refuseInOrder } from "../commands";
 import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
@@ -12,7 +12,7 @@ import { expectShown } from "../delta";
 import { canvasOf3D, DRAWN_MS, drawnAs, pictureOf } from "../draws-3d";
 import { expect, GARAGE, start, test as base } from "../engine";
 import { attributesOf, barOf, channelOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, afterRequests, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
 import { plugWidget } from "../widget";
 
@@ -206,7 +206,7 @@ async function expectName(page: Page, name: string, state: "saved" | "changes ar
   await expect(showFile(page).getByTestId("open-show")).toHaveText(name);
 }
 
-test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY", "@DESK-STATUS", "@SHOW-NAME", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, frames, show }, info) => {
+test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again. A press in a window that still shows the old show selects nothing in the new one", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY", "@DESK-STATUS", "@SHOW-NAME", "@DARK-QUIT", "@SMALL-REST", "@SELECT-OLD-SHOW", "@RECORD-RESULT-ALL"] }, async ({ page, context, engine, desk, clock, network, frames, show }, info) => {
   const garageDevice = await network.plug("Garage");
   const original = garageDevice.address;
   const partyDevice = await network.plug("Party");
@@ -295,6 +295,15 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, party, 0, 0);
   await record(page, saturday, "Hero Spot Wash 140 2in1 RGBW+W", 50, 2);
   await levels(page, engine, party, 128, 0);
+  // RECORD-RESULT-ALL: the garage show has a Cue stack 2 too, and Record did not make it.
+  const newStack = programmerOf(page).getByRole("group", { name: "New cue stack", exact: true });
+  await useLayout(page, "Programmer");
+  await expect(newStack, "Saturday has the new cue stack").toHaveCount(1);
+  for (const [file, name] of [[show, "the garage show"], [saturday, "Saturday, opened again,"]]) {
+    await recent(page, file);
+    await useLayout(page, "Programmer");
+    await expect(newStack, `${name} has no new cue stack`).toHaveCount(0);
+  }
   await restart();
   await levels(page, engine, party, 0, 0);
   await toggle(page, 2, true);
@@ -306,6 +315,36 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, original, 0, 0);
   await toggle(page, 2, true);
   await levels(page, engine, original, 0, 128);
+  await recent(page, saturday);
+  await levels(page, engine, party, 0, 0);
+
+  // SELECT-OLD-SHOW: a second window shows Saturday, and its pictures are late. The first window opens the garage show, which also has fixture 1: the Mover, under another name.
+  const old = await context.newPage();
+  const pictures = await latePictures(old, engine);
+  await old.goto(`/?engine=ws://${engine}/api`);
+  await expect(old.getByTestId("status")).toHaveText("connected");
+  await useLayout(old, "Programmer");
+  const fixtureOne = (name: string) => programmerOf(old).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name, exact: true });
+  await expect(fixtureOne("Hero Spot Wash 140 2in1 RGBW+W")).toHaveAttribute("aria-pressed", "false");
+  const selection = async () => (await query(engine)).programmer.fixtures;
+  const full = () => request(engine, { Program: { act: { Set: { Intensity: 65535 } } } });
+  const dimmer = async () => (await sent(engine, 1)).bytes[5];
+  pictures.hold();
+  await recent(page, show);
+  await levels(page, engine, original, 0, 0);
+  await fixtureOne("Hero Spot Wash 140 2in1 RGBW+W").click();
+  await afterRequests(selection, "a press in the window of the old show selects nothing").toEqual([]);
+  await full();
+  expect(await dimmer(), "a value from the Programmer changes no DMX value").toBe(0);
+  pictures.show();
+  await settled(old);
+  // The new show brings the window to the layout Show.
+  await useLayout(old, "Programmer");
+  await selectFixture(fixtureOne("Mover"));
+  expect(await selection(), "the same press selects fixture 1 of the show that the window now shows").toEqual([1]);
+  await full();
+  expect(await dimmer(), "the value goes to the Mover").toBe(255);
+  await old.close();
   await recent(page, saturday);
   await levels(page, engine, party, 0, 0);
 
