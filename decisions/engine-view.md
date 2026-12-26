@@ -131,6 +131,7 @@
 - The wrong picture of the order of the strips has the 4 colours moved by 1 place. (D3, DOCTOR)
 - Taps count for the beat of the tempo that the desk has. Taps with a middle distance of more than 40 ms count as no answer. (D3, DOCTOR)
 - The result of the taps is about the engine, because the tempo is no part of the show. (D3, DOCTOR)
+- Doctor has no tap step and takes no Space key. (owner, 2026-12-26) The code still has both, until `@DOCTOR-NO-TAP` in SMALL-REST is done. The rules above about taps end then.
 - Why shows the light of Doctor as the programmer. (D3, DOCTOR)
 - Doctor gives its light only while the Grand Master is at full, because the operator compares the light with the value that the desk sends. (D3, DOCTOR)
 - The operator can accept a light that Blackout leaves on, because he can exclude a light from Blackout on purpose. The same is true for each finding of a check with a question whose rule has no limit to change. (D3, DOCTOR)
