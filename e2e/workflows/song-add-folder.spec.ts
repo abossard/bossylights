@@ -2463,12 +2463,17 @@ test.describe("the song data", () => {
         await outputIs(DROP_CUE_1, `after Undo of Delete phase with ${by}`);
         await expect(borders, "the page has the phase again").toHaveCount(PHASES.length - 1);
       }
-      // While Arrange is on, the keys are not for the Timeline: Delete removes a view there.
+      // While Arrange is on, the keys are not for the Timeline: Delete removes a view there, and R, E, G, F and L change no toggle, so Record live stays off.
       await drop.click();
+      const toggles = () => timeline.getByRole("button", { name: /^(Record live|Actions|Whole song|All grids|Detail)\b/ }).evaluateAll((all) => all.map((each) => [each.textContent, each.ariaPressed]));
+      const togglesBefore = await toggles();
+      expect(togglesBefore).toHaveLength(5);
       await arranging(page, async () => {
-        for (const key of ["Backspace", "Delete", "4"]) await page.keyboard.press(key);
+        for (const key of ["Backspace", "Delete", "4", "r", "e", "g", "f", "l"]) await page.keyboard.press(key);
       });
       await outputIs(DROP_CUE_1, "after the keys with Arrange on");
+      expect((await query(engine)).record_live.on, "the key R starts no recording while Arrange is on").toBe(false);
+      expect(await toggles(), "the toggles of the Timeline after the keys with Arrange on").toEqual(togglesBefore);
 
       // Accept keeps a phase of the data as it is, as a correction: the light stays. Back to analysis takes the correction away.
       await breakdown.click();

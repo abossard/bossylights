@@ -17,11 +17,15 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
+/**
+ * The id of the page ([`ShownPage`]).
+ */
+page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -187,10 +191,10 @@ buttons: Array<Button>,
  */
 controls: Array<{ page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { look: number, } }, }>, 
 /**
- * The size and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
+ * The size, the id and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
  * PAGE-NAMES).
  */
-pages: Array<[columns: number, rows: number, name?: string]>, 
+pages: Array<[columns: number, rows: number, id: number, name?: string]>, 
 /**
  * Whether Execute is locked (Q23).
  */
@@ -677,7 +681,7 @@ turn: number,
  */
 layout: string, 
 /**
- * The page of Execute that the desk shows, counted from 1.
+ * The id of the page of Execute that the desk shows ([`crate::ShownPage`]).
  */
 page: number, 
 /**
@@ -723,7 +727,7 @@ unwritten: boolean,
 /**
  * Each line that stays until the desk is as before a check.
  */
-stays: Array<string>, now: "Nothing" | { "Rehearsal": { name: string, 
+stays: Array<string>, now: "Nothing" | { "Rehearsal": { check: string, name: string, 
 /**
  * What the check can take away.
  */
@@ -1196,10 +1200,10 @@ buttons: Array<Button> | null,
  */
 controls: Array<{ page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { look: number, } }, }> | null, 
 /**
- * The size and the name of each page of Execute when the looks changed since the last
+ * The size, the id and the name of each page of Execute when the looks changed since the last
  * message, else `None` (A 149, PAGE-NAMES).
  */
-pages: Array<[columns: number, rows: number, name?: string]> | null, 
+pages: Array<[columns: number, rows: number, id: number, name?: string]> | null, 
 /**
  * Whether Execute is locked (Q23) when it changed since the last message, else
  * `None`.
@@ -1699,7 +1703,7 @@ turn: number,
  */
 layout: string, 
 /**
- * The page of Execute that the desk shows, counted from 1.
+ * The id of the page of Execute that the desk shows ([`crate::ShownPage`]).
  */
 page: number, 
 /**
@@ -1746,7 +1750,7 @@ unwritten: boolean,
 /**
  * Each line that stays until the desk is as before a check.
  */
-stays: Array<string>, now: "Nothing" | { "Rehearsal": { name: string, 
+stays: Array<string>, now: "Nothing" | { "Rehearsal": { check: string, name: string, 
 /**
  * What the check can take away.
  */

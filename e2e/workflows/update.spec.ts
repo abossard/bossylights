@@ -1,10 +1,12 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { copyFileSync, readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
 import { againOf, barControls, inLayout, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toolsOf, undoOf, useLayout } from "../layout";
-import { afterEngine, afterFile } from "../settled";
+import { cue, stackOf } from "../devices";
+import { afterEmitted, afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 
@@ -827,4 +829,147 @@ test("press Update while a brighter cue stack is near the end of its Fade out: t
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await expectOutput(ENGINE, debug, lit(255, 0));
+});
+
+test.describe(() => {
+  // Cue stack 1 has the 2 cues of the UV wash with Cue timing, on column 1, row 1.
+  test.use({
+    show: async ({ show }, use) => {
+      const stacks = { looks: stackOf(1, cue(5, 1, 100), cue(5, 1, 50)), execute: [{ look: 1, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Toggle", held: "AtOnce", playback: "Button", start: "Now" }], timings: [{ look: 1, timing: "Cue" }] };
+      writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), ...stacks }));
+      await use(show);
+    },
+  });
+  // STATE-DESIGN (owner, 2026-12-26): the open Update list shows what the engine has now. Go, one more held value and Release change it, and the choice of a cue that is not active any more goes.
+  // Confirm stores into the cue that the list names. A refused Confirm keeps the list. The list closes when the engine goes, and an answer that comes after the close never shows.
+  test("The Update list is open and the operator presses Go: the list names Cue 2, Confirm stores into Cue 2, and Cue 2 gives the new value at the DMX output while Cue 1 keeps its value. The open list also follows one more held value and Release", { tag: ["@STATE-DESIGN"] }, async ({ page, engine: ENGINE, own, network }) => {
+    /** The replies that the page does not have yet, while the test holds them back. A picture is no reply. */
+    let held: Array<{ reply: string; give: () => void }> | undefined;
+    let refuses = false;
+    const replies = new EventEmitter();
+    await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
+      const server = client.connectToServer();
+      server.onMessage((message) => {
+        const [reply, give] = [String(message), () => client.send(message)];
+        if (held === undefined || /^\{"(?:Picture|Changed)"/.test(reply)) return give();
+        held.push({ reply, give });
+        replies.emit("reply");
+      });
+      // The engine refuses a command for another show. It stands for a Confirm that the engine refuses.
+      client.onMessage((message) => server.send(refuses && String(message).includes('"Confirm"') ? JSON.stringify({ Send: { command: "ReleaseChannels", show_id: 2 ** 32 - 1 } }) : message));
+    });
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    const status = page.getByTestId("status");
+    await expect(status).toHaveText("connected");
+    const device = await network.plug("Strip");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    const debug = await debugOf(page, device.address);
+    await hold(page, "Strobe", "Blue", FIRST.blue / 2.55);
+    await recordNew(page, ENGINE, debug, lit(0, FIRST.blue), "Cue stack 2");
+    await useLayout(page, "Show");
+    for (const stack of [1, 2]) await toggle(buttonOf(page, `Cue stack ${stack}`), true);
+    await expectActive(page, "Cue stack 1", 1);
+    await expectOutput(ENGINE, debug, lit(FIRST.uv[0], FIRST.blue));
+
+    const programmer = programmerOf(page);
+    const list = programmer.getByRole("region", { name: "Update", exact: true });
+    const lines = list.getByRole("listitem");
+    const confirm = list.getByRole("button", { name: "Confirm", exact: true });
+    const update = async () => {
+      await useLayout(page, "Programmer");
+      await programmer.getByRole("button", { name: "Update", exact: true }).click();
+    };
+    /** The programmer lets go of `fixtures` with Release in the bar. */
+    const release = async (...fixtures: string[]) => {
+      await useLayout(page, "Programmer");
+      for (const fixture of fixtures) if ((await fixtureOf(page, fixture).getAttribute("aria-pressed")) !== "true") await toggle(fixtureOf(page, fixture), true);
+      await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+    };
+
+    // Go while the list is open: the held value stays at the output, and the list names Cue 2.
+    await hold(page, "UV wash", "Intensity", 20);
+    await update();
+    await expect(lines).toHaveText(["Cue stack 1, Cue 1"]);
+    await goTo(page, ENGINE, debug, 1, 2, lit(51, FIRST.blue));
+    await useLayout(page, "Programmer");
+    await expect(lines, "the open list names the cue after Go").toHaveText(["Cue stack 1, Cue 2"]);
+    // One more held value comes into the open list. A second press on Update keeps the list open.
+    await hold(page, "Strobe", "Blue", 40);
+    await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
+    await update();
+    await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
+    // The engine refuses Confirm: the list stays, with the reason, and no cue changes.
+    const before = (await query(ENGINE)).looks;
+    refuses = true;
+    await confirm.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(1);
+    await expect(lines).toHaveCount(2);
+    expect((await query(ENGINE)).looks).toEqual(before);
+    refuses = false;
+    // Confirm: Cue 2 has the held value at the output after Release, and Cue 1 keeps its value.
+    await confirm.click();
+    await expect(list).toHaveCount(0);
+    await release("UV wash", "Strobe");
+    await expectOutput(ENGINE, debug, lit(51, 102));
+    await goTo(page, ENGINE, debug, 2, 1, lit(FIRST.uv[0], 102));
+
+    // Release with the list open: it is empty and Confirm is off. The next held value comes into it.
+    await hold(page, "UV wash", "Intensity", 40);
+    await update();
+    await expect(lines).toHaveText(["Cue stack 1, Cue 1"]);
+    await release("UV wash");
+    await expect(lines).toHaveCount(0);
+    await expect(list, "Release does not close the list").toHaveCount(1);
+    await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await expect(confirm).toHaveAccessibleDescription("The programmer holds no value");
+
+    // The operator selects Cue 1 for a value that no cue controls. Go makes Cue 2 the active cue: Confirm waits for a new choice.
+    await hold(page, "Mover", "Intensity", 100);
+    await expect(lines).toHaveCount(1);
+    const add = lines.getByRole("combobox", { name: /^Add to cue/ });
+    await add.click();
+    await lines.getByRole("option", { name: "Cue stack 1, Cue 1", exact: true }).click();
+    await expect(confirm).not.toHaveAttribute("aria-disabled", "true");
+    await useLayout(page, "Show");
+    await stepOf(page, "Cue stack 1", "Go").click();
+    await expectActive(page, "Cue stack 1", 2);
+    await useLayout(page, "Programmer");
+    await expect(confirm, "Cue 1 is not active any more").toHaveAttribute("aria-disabled", "true");
+    await expect(confirm).toHaveAccessibleDescription("Select a cue");
+    await release("Mover");
+    await hold(page, "UV wash", "Intensity", 60);
+    await expect(lines).toHaveText(["Cue stack 1, Cue 2"]);
+
+    // The answer to Confirm waits, and its picture comes first: the list asks again. That answer comes after the close: the list stays closed.
+    // The next press on Update does not show it either: the list opens with the answer to this press.
+    const waiting = held = [] as NonNullable<typeof held>;
+    const asks = () => waiting.filter(({ reply }) => reply.startsWith('{"UpdateSources"')).length;
+    /** Gives the page the replies up to the first one that starts with `start`. Then the page shows Lock from another client, so it has read them. */
+    const giveUpTo = async (start: string) => {
+      const last = waiting.findIndex(({ reply }) => reply.startsWith(start));
+      for (const { give } of waiting.splice(0, last + 1)) give();
+      const on = (await lockOf(page).getAttribute("aria-pressed")) !== "true";
+      expect(await send(ENGINE, { LockExecute: { on } })).toBe("Accepted");
+      await expect(lockOf(page)).toHaveAttribute("aria-pressed", String(on));
+    };
+    await confirm.click();
+    await afterEmitted(replies, "reply", asks, "the open list asks again before the answer to Confirm").toBe(1);
+    await giveUpTo('"Accepted"');
+    await expect(list, "Confirm closes the list").toHaveCount(0);
+    await programmer.getByRole("button", { name: "Update", exact: true }).click();
+    await giveUpTo('{"UpdateSources"');
+    expect(await list.count(), "the answer from before the close does not open the list").toBe(0);
+    held = undefined;
+    for (const { give } of waiting.splice(0)) give();
+    await expect(lines).toHaveText(["Cue stack 1, Cue 2"]);
+
+    // The engine goes: the list closes, and it stays closed when the engine is back.
+    await own.end();
+    await expect(status).toHaveText("disconnected");
+    await expect(list, "the list closes when the engine goes").toHaveCount(0);
+    await own.startAgain();
+    await page.clock.runFor(1000);
+    await expect(status).toHaveText("connected");
+    await expect(list).toHaveCount(0);
+  });
 });

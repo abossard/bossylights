@@ -11,14 +11,14 @@ import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, use
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
 import { timeText } from "./incidents";
-import { fxFaultText, fxLoadLine, loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, shownPage, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour, type LookTimeUnit } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
 import { Button, Confirm, Fader, Field, FxPreview, keepInStrip, keepPlace, keepRoomy, List, ListRow, named, Note, offWith, ownLook, Picker, Reading, Row, Stack, View, XY, type Colour, type OwnColour } from "./kit/index";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
-const NEW_PAGE: ExecutePage = [8, 8];
+const NEW_PAGE: ExecutePage = [8, 8, 1];
 
 /** The cells of a page of `columns` by `rows`, row by row. */
 const cellsOf = ([columns, rows]: ExecutePage): GridCell[][] => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column): GridCell => [column + 1, row + 1]));
@@ -558,7 +558,7 @@ const otherFields = (before: Texts, now: Texts) => (Object.keys({ ...before, ...
  * The colour palettes of a group show as one button for each colour palette of the desk, in the order that the operator made them. A press on one applies the palette to each fixture of the group
  * with the Fade of the programmer, and changes no other fixture and not the selection (A 144). A group master, "Tap tempo", the XY pad of a group and the colour palettes of a group have one cell at most: a control that has a cell leaves it.
  */
-export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; page: Signal<number>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; needsOptions: (on: boolean) => void }) {
+export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; page: Signal<KeptPage>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; needsOptions: (on: boolean) => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [mode, setMode] = props.mode;
@@ -568,8 +568,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** What the operator typed in the fields of the options, until the desk has it or refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Texts>({});
   const pages = createMemo(() => props.engine.picture()?.pages.length ?? 1);
-  /** The page that shows: the last page when the show has fewer pages. */
-  const shown = () => Math.min(page(), pages());
+  /** The number of the page that shows. */
+  const shown = createMemo(() => shownPage(page(), props.engine.picture()?.pages ?? []));
+  /** The id of the page with the number `number`. */
+  const idOf = (number: number) => props.engine.picture()?.pages[number - 1]?.[2];
   /** The columns and the rows of the page that shows (A 149): the grid is made again only when they change. */
   const size = createMemo((): ExecutePage => props.engine.picture()?.pages[shown() - 1] ?? NEW_PAGE, NEW_PAGE, { equals: (before, now) => before[0] === now[0] && before[1] === now[1] });
   const cells = createMemo(() => cellsOf(size()));
@@ -615,8 +617,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const tapOn = (cell: GridCell): boolean => controlOn(cell)?.control === "TapTempo";
   /** Whether a button or a control fills `cell` of the page that shows (A 33, A 138). */
   const filled = (cell: GridCell): boolean => (props.engine.picture()?.buttons ?? []).some((each) => each.page === shown() && fills(each, cell)) || controlOn(cell) !== undefined;
-  /** The free cell that a press with no tool on selected, with its page (A 138). */
-  const [chosen, setChosen] = createSignal<{ page: number; cell: GridCell }>();
+  /** The free cell that a press with no tool on selected, with the id of its page (A 138). */
+  const [chosen, setChosen] = createSignal<{ page: number | undefined; cell: GridCell }>();
   const stackOn = (cell: GridCell) => {
     const look = buttonOn(cell)?.look;
     return props.engine.picture()?.looks.find((each) => each.look === look);
@@ -734,7 +736,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The selected free cell, while no tool is on and it is on the page that shows and free: Execute shows the list "Control in this cell" for it (A 138). */
   const choosing = createMemo((): GridCell | undefined => {
     const at = chosen();
-    return at !== undefined && !selecting() && at.page === shown() && !filled(at.cell) ? at.cell : undefined;
+    return at !== undefined && !selecting() && at.page === idOf(shown()) && !filled(at.cell) ? at.cell : undefined;
   });
   /** A cell is selected when Move, Cue stack options or Add a cue has its button, or when it is the free cell of the list "Control in this cell". Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
@@ -990,9 +992,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(commandError(reply) ?? "");
   };
   const addPage = async () => {
-    const next = pages() + 1;
+    const above = idOf(pages());
     const why = commandError(await props.engine.command("AddPage"));
-    if (why === undefined) setPage(next);
+    // The reply has no id, and it can come before the picture with the new page.
+    if (why === undefined) setPage((now) => ("id" in now ? { ...now, above } : now));
     setReason(why ?? "");
   };
   /** Sets the Name of the page that shows to `text` (PAGE-NAMES). An empty text takes the name away, and so does the number of the page. */
@@ -1014,16 +1017,16 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     return parts.length === 0 ? undefined : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
   };
   /**
-   * Removes the page that shows with its cue stacks and its controls (CELL-REMOVE). The next page shows, or the last page.
+   * Removes the page that shows with its cue stacks and its controls (CELL-REMOVE). The next page shows, and after the last page the one before it.
    * The desk refuses it while a cue on another page refers to a cue stack of the page: then the reason names both.
    */
   const removePage = async () => {
     const page = shown();
     setChosen(undefined);
-    const last = pages() === page;
+    const next = idOf(page + 1);
     const reply = await props.engine.command({ RemovePage: { page } });
     const why = commandError(reply, undefined, { picture: props.engine.picture(), removed: stacksHere() });
-    if (why === undefined && last) setPage(page - 1);
+    if (why === undefined && next !== undefined) setPage({ id: next });
     setReason(why ?? "");
   };
   const setPriority = async (look: number, name: string) => {
@@ -1086,10 +1089,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setMode(undefined);
     setReason(commandError(await props.engine.command({ RemoveControl: { page: shown(), cell } })) ?? "");
   };
-  /** The selection of a cell ends when the cell holds a control: it does not come back when the cell is free again. */
+  /** The selection of a cell ends when the cell holds a control: it does not come back when the cell is free again. It ends with the connection too, because the next engine can give the pages other ids. */
   createEffect(() => {
     const at = chosen();
-    if (at !== undefined && at.page === shown() && filled(at.cell)) setChosen(undefined);
+    if (at !== undefined && (!props.engine.ready() || (at.page === idOf(shown()) && filled(at.cell)))) setChosen(undefined);
   });
   // A refusal is about a press with the tool that is on, or in the controls of the tempo. It goes when they go.
   createEffect(on(() => [mode()?.tool, tempoShows()], () => setReason(""), { defer: true }));
@@ -1105,7 +1108,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
     if (!selecting() && !filled(cell)) {
       const at = choosing();
-      setChosen(locked() || (at !== undefined && sameCell(at, cell)) ? undefined : { page: shown(), cell });
+      setChosen(locked() || (at !== undefined && sameCell(at, cell)) ? undefined : { page: idOf(shown()), cell });
       return;
     }
     const moving = pickedBy("move");
@@ -1134,7 +1137,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             after={{ label: "Add page", onPress: () => void addPage() }}
             onPick={(name) => {
               setChosen(undefined);
-              setPage(tabNames().indexOf(name) + 1);
+              setPage({ number: tabNames().indexOf(name) + 1 });
             }}
           />
         </div>
@@ -1318,7 +1321,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             {/* The options of a tool are the last view of the region, so a refusal in them moves no other view. */}
             <Show when={active("page")}>
               <View name={`Options of ${pageName()}`} refused={reason()}>
-                <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[2] ?? ""} saves="enter or leave" onText={(text) => void setPageName(text)} />
+                <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[3] ?? ""} saves="enter or leave" onText={(text) => void setPageName(text)} />
                 <Steps of={pageName()} columns={size()[0]} rows={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
                 {/* A page with nothing on it goes at the first press. */}
                 <Confirm colour="danger" label="Remove page" again={goesWithPage() === undefined ? undefined : `Press again to remove ${pageName()}`} says={goesWithPage()} off={pages() === 1 ? WORDS.LastPage : undefined} onAsk={() => setReason("")} onPress={() => void removePage()} />

@@ -60,9 +60,9 @@ export function createDoctor({ engine }: { engine: Engine }) {
       setPage({ id });
       void act({ Remember: { check: id } });
     },
-    /** The answer to "Is this a rehearsal?". */
-    permit: (yes: boolean) => {
-      void act({ Rehearsal: { yes } });
+    /** The answer to "Is this a rehearsal?" for the check with the id `check`. */
+    permit: (check: string, yes: boolean) => {
+      void act({ Rehearsal: { check, yes } });
       if (!yes) setNote("This check is for a rehearsal. Doctor starts nothing now.");
     },
   };
@@ -140,8 +140,8 @@ function Pages(props: { doctor: Doctor; view: DoctorView; show: (layout: string)
             <Stack group title="Is this a rehearsal?">
               <Note>{asks().name}. {asks().can}</Note>
               <Note>{asks().plays}</Note>
-              <Button label="Yes, no audience is here" sub="Until the engine ends or PERFORM goes on" onPress={() => props.view.permit(true)} />
-              <Button label="No" sub="Doctor starts nothing" onPress={() => props.view.permit(false)} />
+              <Button label="Yes, no audience is here" sub="Until the engine ends or PERFORM goes on" onPress={() => props.view.permit(asks().check, true)} />
+              <Button label="No" sub="Doctor starts nothing" onPress={() => props.view.permit(asks().check, false)} />
             </Stack>
           )}
         </Match>

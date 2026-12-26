@@ -12,6 +12,7 @@ import { commandsOf, latePictures, nameOf, recordCommands, sentBy, type Sent } f
 import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
+import { cue, stackOf } from "../devices";
 import type { Frame } from "../frames";
 import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, pressUndo, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
@@ -2481,6 +2482,208 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expectPages(pages, [MOVERS], MOVERS);
   expect((await query(LEFT)).looks.map(({ name }) => name), "the show has only Cue stack 3").toEqual(["Cue stack 3"]);
   await playsThird(LEFT, debugLeft);
+});
+
+/** The name of each page of the show of STATE-DESIGN with the value of its cue stack at 1/27: 255, 204, 153 and 102. */
+const PAGE_LIGHT = { One: 255, Two: 204, Three: 153, Four: 102 } as const;
+type LitPage = keyof typeof PAGE_LIGHT;
+const LIT_PAGES = Object.keys(PAGE_LIGHT) as LitPage[];
+/** The parts of a show file for the pages `names`: each one has its cue stack, the UV wash at its own intensity, on column 1, row 1. */
+const pagesShow = (names: LitPage[]) => ({
+  looks: names.flatMap((name, at) => stackOf(at + 1, cue(5, 1, [100, 80, 60, 40][LIT_PAGES.indexOf(name)]))),
+  execute: names.map((_, at) => ({ look: at + 1, page: at + 1, cell: [1, 1], columns: 1, rows: 1, press: "Toggle", held: "AtOnce", playback: "Button", start: "Now" })),
+  pages: names.map((name) => [8, 8, name]),
+});
+
+test.describe(() => {
+  test.use({
+    show: async ({ show }, use) => {
+      writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), ...pagesShow(LIT_PAGES) }));
+      await use(show);
+    },
+  });
+  // STATE-DESIGN (owner, 2026-12-26): the window and the controller keep the page that they show, and not its number. The page has an id, and another client or window can remove and add pages before it.
+  // When the page that shows goes, the last page before it shows, else the first page. Undo in the other window shows the page again. A page that comes after an Undo is another page.
+  // Each step presses cell 1 1 on the screen and stops the cue stack with the pad at the top left: both have the page that shows, and the DMX has the value of its cue stack.
+  test("The window shows page Three and another client removes page Two: page Three stays, a press on cell 1 1 and the pad of the controller play its cue stack at the DMX output, and a page that is added, removed or taken back in another window, or a new engine, changes no page that shows", { tag: ["@STATE-DESIGN"] }, async ({ page, engine, own, show, network, midi }) => {
+    const device = await network.plug("Strip");
+    await page.goto(`/?engine=ws://${engine}/api`);
+    const status = page.getByTestId("status");
+    await expect(status).toHaveText("connected");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    const controller = await midi.plug();
+    const execute = page.getByRole("region", { name: "Execute", exact: true });
+    const grid = execute.getByRole("grid");
+    const pages = execute.getByRole("tablist", { name: "Page", exact: true });
+    const addPage = execute.getByRole("button", { name: "Add page", exact: true });
+    const pageTool = execute.getByRole("button", { name: "Page options", exact: true });
+    const lock = toolsOf(page).getByRole("button", { name: "Lock", exact: true });
+    const first = padAt(1, 1);
+    /** Another client sends `command`: it is no press in this window. */
+    const other = async (command: Command) => expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
+    /** Execute has the pages `names`, and `name` shows on the screen and on the controller. Cell 1 1 and the pad play and stop its cue stack. */
+    const plays = async (names: string[], name: LitPage, where: string) => {
+      const [on, key] = [{ ...REST, "1/27": PAGE_LIGHT[name] }, rightKey(names.indexOf(name) + 1)];
+      await test.step(where, async () => {
+        await expectPages(pages, names, name);
+        await expectLeds(controller, { [first]: WHITE_OFF, [key]: "on" }, `${where}: the controller shows page ${name}`);
+        await expectHeld(engine, REST);
+        await pressAt(grid, 1, 1);
+        await expectHeld(engine, on);
+        await expectLeds(controller, { [first]: WHITE_RUNS, [key]: "on" }, `${where}: the cue stack of page ${name} plays`);
+        controller.tap(first);
+        await expectLeds(controller, { [first]: WHITE_OFF, [key]: "on" }, `${where}: the pad stops the cue stack of page ${name}`);
+        await expectHeld(engine, REST);
+      });
+    };
+    /** The id of each page in the picture. It is after the columns and the rows, and the type comes from the engine. */
+    const ids = async () => (await query(engine)).pages.map((each) => (each as unknown as unknown[])[2]);
+
+    await expectPages(pages, LIT_PAGES, "One");
+    await showPage(pages, "Three");
+    await other({ RemovePage: { page: 2 } });
+    await plays(["One", "Three", "Four"], "Three", "another client removes page Two");
+    await other("Undo");
+    await plays(LIT_PAGES, "Three", "Undo in the other window");
+    expect(await ids(), "a show that opens numbers its pages, and Undo gives a page its old id").toEqual([1, 2, 3, 4]);
+
+    // The controller holds the page too: its button 4 shows page Four, and page Two goes.
+    controller.tap(rightKey(4));
+    await plays(LIT_PAGES, "Four", "the button 4 of the controller");
+    await other({ RemovePage: { page: 2 } });
+    await plays(["One", "Three", "Four"], "Four", "page Two goes after a press on the controller");
+    await other("Undo");
+
+    // The page that shows goes: the last page before it shows, also when a new page comes. 2 Undo give page Four back, and it shows again.
+    await other({ RemovePage: { page: 4 } });
+    await plays(["One", "Two", "Three"], "Three", "another client removes page Four, which shows");
+    await other("AddPage");
+    await plays(["One", "Two", "Three", "Page 4"], "Three", "another client adds a page");
+    await other("Undo");
+    await other("Undo");
+    await plays(LIT_PAGES, "Four", "Undo gives page Four back");
+
+    // Undo of Add page takes the page that shows away. The next Add page makes another page, with an id that no page had.
+    await other("AddPage");
+    await showPage(pages, "Page 5");
+    const before = await ids();
+    await other("Undo");
+    await plays(LIT_PAGES, "Four", "Undo of Add page");
+    await other("AddPage");
+    await plays([...LIT_PAGES, "Page 5"], "Four", "another client adds a page after the Undo");
+    const after = await ids();
+    expect(after.slice(0, 4), "the other pages keep their ids").toEqual(before.slice(0, 4));
+    expect(Number(after[4]), "the new page has a new id").toBeGreaterThan(Number(before[4]));
+    await other("Undo");
+
+    // Add page in this window: the desk refuses it while Lock is on, and then a page of another client does not show. With Lock off the new page shows, and it stays when another client adds one more.
+    await toggle(lock, true);
+    await addPage.click();
+    await expect(page.getByRole("alert")).toHaveText(LOCKED);
+    await toggle(lock, false);
+    await other("AddPage");
+    await plays([...LIT_PAGES, "Page 5"], "Four", "another client adds a page after a refused Add page here");
+    await addPage.click();
+    await expectPages(pages, [...LIT_PAGES, "Page 5", "Page 6"], "Page 6");
+    await other("AddPage");
+    await expectPages(pages, [...LIT_PAGES, "Page 5", "Page 6", "Page 7"], "Page 6");
+    for (const _ of [7, 6, 5]) await other("Undo");
+    await plays(LIT_PAGES, "Four", "3 Undo of Add page");
+
+    // Remove page in this window shows the page after it, and it stays after Undo in the other window. For the last page the page before it shows.
+    /** Presses Remove page of the page `name`, then the same place again. */
+    const removeHere = async (name: LitPage) => {
+      await showPage(pages, name);
+      await toggle(pageTool, true);
+      const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
+      await options.getByRole("button", { name: "Remove page", exact: true }).click();
+      await options.getByRole("button", { name: `Press again to remove ${name}` }).click();
+      await expect(options).toHaveCount(0);
+      await toggle(pageTool, false);
+    };
+    await removeHere("Two");
+    await plays(["One", "Three", "Four"], "Three", "this window removes page Two");
+    await other("Undo");
+    await plays(LIT_PAGES, "Three", "Undo of the removal of this window");
+    await removeHere("Four");
+    await plays(["One", "Two", "Three"], "Three", "this window removes the last page");
+    await other("Undo");
+
+    // A second window shows page Two when it goes. No hand is on that window: it shows page One, and the controller keeps the page of the window where the operator is, also after Undo.
+    const second = await page.context().newPage();
+    await second.goto(`/?engine=ws://${engine}/api`);
+    const there = second.getByRole("region", { name: "Execute", exact: true });
+    const pagesThere = there.getByRole("tablist", { name: "Page", exact: true });
+    await expectPages(pagesThere, LIT_PAGES, "One");
+    /** The second window shows `name`, and the controller has page Three. A press in the second window comes after each message that it sent before, so the engine has them all when the cue stack of `name` plays. */
+    const keeps = async (names: string[], name: LitPage, where: string) => {
+      await expectPages(pagesThere, names, name);
+      for (const on of [{ ...REST, "1/27": PAGE_LIGHT[name] }, REST]) {
+        await pressAt(there.getByRole("grid"), 1, 1);
+        await expectHeld(engine, on);
+      }
+      await plays(names, "Three", where);
+    };
+    await showPage(pagesThere, "Two");
+    await showPage(pages, "Three");
+    await other({ RemovePage: { page: 2 } });
+    await keeps(["One", "Three", "Four"], "One", "another client removes page Two, which the second window shows");
+    await other("Undo");
+    await keeps(LIT_PAGES, "Two", "Undo gives the second window page Two back");
+    await removeHere("Two");
+    await keeps(["One", "Three", "Four"], "One", "this window removes page Two, which the second window shows too");
+    await other("Undo");
+    await keeps(LIT_PAGES, "Two", "Undo of the removal gives the second window page Two back");
+    await second.close();
+
+    // The free cell for a new control belongs to its page: it stays selected when page Two goes, and the control comes on page Three. When page Three goes, no cell is selected.
+    const free = cellOf(grid, 2, 1);
+    const selected = grid.locator('[role="gridcell"][aria-selected="true"]');
+    await showPage(pages, "Three");
+    await free.click();
+    await expect(free).toHaveAttribute("aria-selected", "true");
+    await other({ RemovePage: { page: 2 } });
+    await expectPages(pages, ["One", "Three", "Four"], "Three");
+    await expect(free, "the free cell of page Three stays selected").toHaveAttribute("aria-selected", "true");
+    await cellControlsOf(page).getByRole("button", { name: "Tap tempo", exact: true }).click();
+    await expect(selected).toHaveCount(0);
+    expect((await query(engine)).controls, "Tap is on page Three").toMatchObject([{ page: 2, cell: [2, 1] }]);
+    await cellOf(grid, 3, 1).click();
+    await expect(selected).toHaveCount(1);
+    await other({ RemovePage: { page: 2 } });
+    await plays(["One", "Four"], "One", "page Three goes, and the last page before it shows");
+    await expect(selected).toHaveCount(0);
+    await expect(cellControlsOf(page)).toHaveCount(0);
+    await other({ RemovePage: { page: 1 } });
+    await plays(["Four"], "Four", "the page that shows goes, and no page is before it");
+    for (const _ of [1, 2, 3, 4]) await other("Undo");
+    await plays(LIT_PAGES, "Three", "Undo gives page Three back, and it shows again");
+
+    // A new engine at the same address gives the pages the ids 1, 2 and 3 again. The window comes back to the page with its number, and it holds the new id.
+    /** The engine ends, `change` runs, and the engine starts again with the show file. The window connects again. */
+    const restart = async (change: () => void) => {
+      await own.end();
+      await expect(status).toHaveText("disconnected");
+      change();
+      await own.startAgain();
+      await page.clock.runFor(RETRY_MS);
+      await expect(status).toHaveText("connected");
+    };
+    await showPage(pages, "Three");
+    await other({ RemovePage: { page: 2 } });
+    await expectPages(pages, ["One", "Three", "Four"], "Three");
+    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).pages).toEqual([[8, 8, "One"], [8, 8, "Three"], [8, 8, "Four"]]);
+    await restart(() => {});
+    expect(await ids(), "the new engine numbers the pages again").toEqual([1, 2, 3]);
+    await plays(["One", "Three", "Four"], "Three", "a new engine at the same address");
+    await other({ RemovePage: { page: 1 } });
+    await plays(["Three", "Four"], "Three", "page One goes in the new engine");
+
+    // The show of the new engine has fewer pages than the number that showed: its last page shows.
+    await showPage(pages, "Four");
+    await restart(() => writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), ...pagesShow(["One"]) })));
+    await plays(["One"], "One", "a new engine with 1 page");
+  });
 });
 
 /** Cue 2 of Cue stack 1 in STACK-NAME: the UV wash at 40%, 102 at 1/27. */

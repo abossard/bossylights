@@ -43,7 +43,7 @@
 //! | `{"RecordLive": {"on": ...}}` | `"Accepted"`: Record live turns `on` or off (RECORD-LIVE). While it is on and the Playhead of the open song runs, what each press does with a cue stack, a fader, a master, Blackout, a palette or a value of the programmer becomes an action of a take of the song, and `record_live` of the picture has it. The actions come into the take when the Playhead stops or jumps, and when Record live turns off. All that one use of Record live gives a song is 1 step of Undo |
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
-//! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
+//! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
 //! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
@@ -111,14 +111,14 @@ use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
     FxFault, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder,
     LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, MappingAction, OutputNumber, Patched, PlayId, PositionPalette, Project, Property,
-    Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout, Text,
-    Unopened,
+    Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project,
+    Property, Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout,
+    Text, Unopened,
 };
 use measure::Summary;
 use projection::Question;
 use rig::stage::{Body, Light};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
@@ -325,7 +325,8 @@ pub enum Request {
     ShowPlace {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         layout: Text,
-        page: u16,
+        /// The id of the page ([`ShownPage`]).
+        page: u32,
         /// The `turn` of the picture that the desk shows. The place is not mirrored when the
         /// controller showed another page since.
         turn: u32,
@@ -367,6 +368,30 @@ pub enum SaveFailure {
     InvalidPath,
     AlreadyExists,
     CannotWrite,
+}
+
+/// A page of Execute in a picture: its columns and rows, its id, and its name when the operator gave
+/// it one. The id stays while the show is open, and a later page has a higher id. The number of a
+/// page is its place in the list, and it goes down when a page before it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(type = "[columns: number, rows: number, id: number, name?: string]")
+)]
+pub struct ShownPage {
+    pub page: ExecutePage,
+    pub id: u32,
+}
+
+impl Serialize for ShownPage {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let PageSize(columns, rows) = self.page.size;
+        match self.page.name {
+            Some(name) => (columns, rows, self.id, name).serialize(s),
+            None => (columns, rows, self.id).serialize(s),
+        }
+    }
 }
 
 /// The copies of the show file: its last saved states (SHOW-COPIES).
@@ -439,10 +464,10 @@ pub enum Reply<'a> {
         /// putting (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: &'a [ExecuteControl],
-        /// The size and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
+        /// The size, the id and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
         /// PAGE-NAMES).
         #[cfg_attr(feature = "ts", ts(inline))]
-        pages: &'a [ExecutePage],
+        pages: &'a [ShownPage],
         /// Whether Execute is locked (Q23).
         locked: bool,
         /// Whether `Undo` has a change to take back.
@@ -588,10 +613,10 @@ pub enum Reply<'a> {
         /// since the last message, else `None` (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: Option<&'a [ExecuteControl]>,
-        /// The size and the name of each page of Execute when the looks changed since the last
+        /// The size, the id and the name of each page of Execute when the looks changed since the last
         /// message, else `None` (A 149, PAGE-NAMES).
         #[cfg_attr(feature = "ts", ts(inline))]
-        pages: Option<&'a [ExecutePage]>,
+        pages: Option<&'a [ShownPage]>,
         /// Whether Execute is locked (Q23) when it changed since the last message, else
         /// `None`.
         locked: Option<bool>,

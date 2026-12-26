@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 pub enum DoctorAct {
     /// Start of the check with this `id`.
     Start { check: String },
-    /// The answer to "Is this a rehearsal?".
-    Rehearsal { yes: bool },
+    /// The answer to "Is this a rehearsal?" before the check with the id `check`. An answer for
+    /// another check changes nothing.
+    Rehearsal { check: String, yes: bool },
     /// The operator permits the light of Doctor in the check that runs.
     Light,
     /// The answer to the question of the step `place` ([`DoctorStep::place`]). An answer that comes
@@ -146,8 +147,9 @@ pub enum DoctorLeft {
 pub enum DoctorNow {
     /// No check runs.
     Nothing,
-    /// "Is this a rehearsal?", before the check `name`.
+    /// "Is this a rehearsal?", before the check `name` with the id `check`.
     Rehearsal {
+        check: String,
         name: String,
         /// What the check can take away.
         can: String,

@@ -94,8 +94,23 @@ export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colour
 /** A control in a cell of Execute that is not a cue stack, on its page and its cell (A 138). */
 export type ExecuteControl = Extract<Reply, { Picture: unknown }>["Picture"]["controls"][number];
 
-/** The columns and the rows of a page of Execute, and its name when the operator gave it one. */
+/** The columns and the rows of a page of Execute, its id, and its name when the operator gave it one. The id stays when another page goes, and a later page has a higher id. */
 export type ExecutePage = Extract<Reply, { Picture: unknown }>["Picture"]["pages"][number];
+
+/** The page of Execute that a window keeps: its number while the engine is not there, because the next engine can give other ids, else its id. With `above`, the window waits for the page that it added: the first one with a higher id than `above`. */
+export type KeptPage = { number: number } | { id: number; above?: number };
+
+/** The number of the page that shows. When the page is gone, it is the last page before it, else the first page. */
+export const shownPage = (kept: KeptPage, pages: readonly ExecutePage[]): number =>
+  Math.max(1, "id" in kept ? pages.filter(([, , id]) => id <= kept.id).length : Math.min(kept.number, pages.length));
+
+/** What the window keeps of `kept` with the pages `pages` of the engine, when it is there. It is `kept` itself when nothing changes. */
+export function keptPage(kept: KeptPage, pages: readonly ExecutePage[], ready: boolean): KeptPage {
+  if (!ready) return "id" in kept ? { number: shownPage(kept, pages) } : kept;
+  const { above } = "id" in kept ? kept : {};
+  const to = "id" in kept ? above !== undefined && pages.find(([, , id]) => id > above) : pages[shownPage(kept, pages) - 1];
+  return to ? { id: to[2] } : kept;
+}
 
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
@@ -127,7 +142,7 @@ export interface Picture {
   buttons: Button[];
   /** The page, the cell and the group master of each control in a cell of Execute that is not a cue stack (A 138). */
   controls: ExecuteControl[];
-  /** The columns, the rows and the name of each page of Execute, Page 1 first (A 149, PAGE-NAMES). A show has at least one page. */
+  /** The columns, the rows, the id and the name of each page of Execute, Page 1 first (A 149, PAGE-NAMES). A show has at least one page. */
   pages: ExecutePage[];
   /** Whether Execute is locked (Q23). */
   locked: boolean;
@@ -273,9 +288,9 @@ const positive = (value: unknown): value is number => Number.isSafeInteger(value
 /** A page of Execute: from 1. */
 const isPage = positive;
 
-/** Execute reads the columns, the rows and the name of each page, Page 1 first: a show has at least one page (A 149, PAGE-NAMES). */
+/** Execute reads the columns, the rows, the id and the name of each page, Page 1 first: a show has at least one page (A 149, PAGE-NAMES). */
 const isPages = (pages: unknown): boolean =>
-  Array.isArray(pages) && pages.length >= 1 && pages.every((page) => Array.isArray(page) && positive(page[0]) && positive(page[1]) && (page.length === 2 || (page.length === 3 && typeof page[2] === "string")));
+  Array.isArray(pages) && pages.length >= 1 && pages.every((page) => Array.isArray(page) && positive(page[0]) && positive(page[1]) && positive(page[2]) && (page.length === 3 || (page.length === 4 && typeof page[3] === "string")));
 
 const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
 
@@ -856,7 +871,7 @@ const blank = (library: Library): Picture => ({
   looks: [],
   buttons: [],
   controls: [],
-  pages: [[8, 8]],
+  pages: [[8, 8, 1]],
   locked: false,
   undo: false,
   recorded: null,

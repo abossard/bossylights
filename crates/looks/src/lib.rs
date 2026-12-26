@@ -261,6 +261,12 @@ impl Looks {
         self.pages.numbered().map(|(_, page)| *page)
     }
 
+    /// Each page of Execute with its id, Page 1 first. A page keeps its id while the show is open,
+    /// and a later page has a higher id. The show file has no ids: a show that opens has 1, 2, 3.
+    pub fn pages_with_ids(&self) -> impl Iterator<Item = (u32, ExecutePage)> + '_ {
+        self.pages.with_ids()
+    }
+
     /// Whether a button or a control fills the cell `cell` of the page `page`.
     fn taken(&self, page: u16, cell: GridCell) -> bool {
         self.buttons.values().any(|button| button.fills(page, cell))
@@ -1397,8 +1403,8 @@ impl Looks {
         }
     }
 
-    /// What Undo gives back of these looks: all but the stored layouts of the desk, which it
-    /// leaves as they are. It has no plans, so a kept change pins none (UNDO).
+    /// What Undo gives back of these looks: all but the stored layouts of the desk and the id of the
+    /// next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
     #[must_use]
     pub fn authored(&self) -> Self {
         self.clone().with_unowned_of(&Self::default())
@@ -1413,6 +1419,7 @@ impl Looks {
             hit_plans: live.hit_plans.clone(),
             take_plans: live.take_plans.clone(),
             layouts: live.layouts.clone(),
+            pages: self.pages.numbered_on(&live.pages),
             ..self
         }
     }

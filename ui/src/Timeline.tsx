@@ -274,14 +274,13 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     });
   }
 
-  /** Whether the keys of the tool line are for the Timeline. */
+  /** Whether the keys of the tool line are for the Timeline: Arrange is off, and the view shows, so it has a width. */
   const keys = () => !props.arranging && width() > 0;
   const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on), g: () => setGridded((on) => !on), r: () => void recordLive(), l: () => setListed((on) => !on) };
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
-    // A view that does not show has no width, and takes no key.
     const toggle = toggles[event.key.toLowerCase()];
-    if (!toggle || modified || event.repeat || isTyping(event.target) || width() === 0) return;
+    if (!toggle || modified || event.repeat || isTyping(event.target) || !keys()) return;
     event.preventDefault();
     toggle();
   };

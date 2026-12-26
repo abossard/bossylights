@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Sw
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
 import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
-import { cellsOf, channelsOf, createControls, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
+import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./lights";
 import { holdsValue, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
@@ -219,8 +219,23 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const [reason, setReason] = createSignal("");
   const [cell, setCell] = createSignal<GridCell>();
   createEffect(on(gridName, () => setCell(undefined), { defer: true }));
-  /** The values of the Update list while it shows (A 119). Undefined while it is closed. */
-  const [updating, setUpdating] = createSignal<Sources>();
+  /** The press on Update that opened the list (A 119). Undefined while the list is closed. */
+  const [opening, setOpening] = createSignal<object>();
+  const answer = createLiveReply(props.engine, opening, async (press) => ({ press, reply: await props.engine.updateSources() }));
+  /** What the engine says about this opening: an answer for an opening from before does not count. */
+  const said = () => (answer()?.press === opening() ? answer() : undefined);
+  /** The values of the open list. Undefined while it is closed, and before its first answer. */
+  const updating = createMemo((): Sources | undefined => {
+    const reply = said()?.reply;
+    return typeof reply === "object" && "UpdateSources" in reply ? reply.UpdateSources : undefined;
+  }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  createEffect(() => {
+    const now = said();
+    if (now === undefined || updating() !== undefined) return;
+    setReason(commandError(now.reply) ?? "");
+    setOpening(undefined);
+  });
+  createEffect(() => !props.engine.ready() && setOpening(undefined));
   /** The name of the active cue that the operator selected in "Add to cue", for the values that no cue controls (UPDATE-ADD). */
   const [addName, setAddName] = createSignal("");
   /** The choice of each palette line of the Update list, by its key. A line with no choice has the first one (A 122). */
@@ -417,19 +432,12 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     return activeCues().length === 0 ? "No cue is active" : "Select a cue";
   };
   const choiceOf = (line: { key: string }): Choice => choices()[line.key] ?? CHOICES[0];
-  const sourcesOf = (reply: Reply | undefined): Sources | undefined => (typeof reply === "object" && "UpdateSources" in reply ? reply.UpdateSources : undefined);
-  /** The open list follows the show: its values name cues and palettes by number, and a removed one changes the numbers of the others (PALETTE-REMOVE). The choices of the operator stay. */
-  createEffect(on([looks, palettes, positionPalettes], () => {
-    if (updating() !== undefined) void props.engine.updateSources().then((reply) => setUpdating((open) => open && sourcesOf(reply)));
-  }, { defer: true }));
-  /** A press on Update: the list of the palettes and the cues that control the held values shows. It stores nothing (A 119, A 122). */
-  const update = async () => {
-    const reply = await props.engine.updateSources();
-    const shown = sourcesOf(reply);
-    setReason(shown === undefined ? commandError(reply) ?? "" : "");
+  /** A press on Update: the list of the palettes and the cues that control the held values shows, and it follows the engine while it is open. It stores nothing (A 119, A 122). */
+  const update = () => {
+    setReason("");
     setChoices({});
     setAddName("");
-    setUpdating(shown);
+    setOpening((open) => open ?? {});
   };
   /**
    * A press on Confirm: each held value goes into its palette or its cue as its choice says, and the list closes. The programmer keeps its values (A 119, A 122).
@@ -439,7 +447,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     const lines = updateLinesNow().map((line) => ({ sources: line.sources, palette: choiceOf(line) === "Change the palette" }));
     const why = await program(props.engine, { Confirm: { lines, cue: addTo() ?? null } });
     setReason(why);
-    if (why === "") setUpdating(undefined);
+    if (why === "") setOpening(undefined);
   };
   const ColourPalettes = () => (
     <Row label="Colour palettes">
@@ -474,7 +482,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       <Row>
         <Stack>
           <Button filled colour="manual" label="Record" onPress={() => void record()} />
-          <Button label="Update" onPress={() => void update()} />
+          <Button label="Update" onPress={update} />
         </Stack>
         <LivePictures label="2D preview">
           <For each={patch()}>

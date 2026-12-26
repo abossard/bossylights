@@ -22,3 +22,4 @@ SELECT-OLD-SHOW "A press in a window with the old show selects nothing. The test
 SONG-READING "A song that the desk did not read yet says so. The test reads it in the window."
 RECORD-RESULT-ALL "Each window shows the cue stack that Record made. The test reads the line in 2 windows."
 SESSION-LOG-DISK evening "The session log goes to Off when the disk refuses its file. The test fills the disk and reads the window and the output."
+STATE-DESIGN "No new light: the desk keeps its page, its layout and its lists right when another window changes the show. The robot presses it on the garage rig."

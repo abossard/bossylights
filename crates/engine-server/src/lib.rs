@@ -92,10 +92,10 @@ use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, ExecuteControl,
-    ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
+    FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut,
+    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber,
+    Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod,
+    Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
@@ -126,7 +126,7 @@ use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, CueTime, DoctorAct, Follows,
     HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
-    OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, SongCues,
+    OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, ShownPage, SongCues,
     SongPhases, SongStack,
 };
 
@@ -725,7 +725,7 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
-    pages: Arc<[ExecutePage]>,
+    pages: Arc<[ShownPage]>,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
     solo_groups: Arc<[LookSoloGroup]>,
@@ -836,11 +836,10 @@ impl Picture {
                     .controls
                     .get_or_init(|| moment.looks.controls().collect()),
             ),
-            pages: Arc::clone(
-                moment
-                    .pages
-                    .get_or_init(|| moment.looks.execute_pages().collect()),
-            ),
+            pages: Arc::clone(moment.pages.get_or_init(|| {
+                let pages = moment.looks.pages_with_ids();
+                pages.map(|(id, page)| ShownPage { page, id }).collect()
+            })),
             default_fade_out: moment.looks.default_fade_out(),
             audio_input: moment.looks.audio_input(),
             report_period: moment.looks.vdj_report_period(),
@@ -1041,7 +1040,7 @@ struct Moment {
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
     controls: OnceLock<Arc<[ExecuteControl]>>,
-    pages: OnceLock<Arc<[ExecutePage]>>,
+    pages: OnceLock<Arc<[ShownPage]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,

@@ -14,8 +14,8 @@ pub struct Controller<'a> {
     /// The layout that the desk shows.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub layout: Text,
-    /// The page of Execute that the desk shows, counted from 1.
-    pub page: u16,
+    /// The id of the page of Execute that the desk shows ([`crate::ShownPage`]).
+    pub page: u32,
     /// What the next control that fits gets with Learn. `None` while Learn waits for none.
     pub learn: Option<MappingAction>,
 }

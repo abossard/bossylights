@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, ErrorBoundary, For, Index, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, ErrorBoundary, For, Index, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
 import { Attribute } from "./Attribute";
 import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
@@ -31,7 +31,7 @@ import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
 import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
 import { ENGINE_GONE, engineGone } from "./kit/situations";
-import { adapterName, isIpAddress, outputFaults, outputLines, outputLineTexts, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadOf } from "./picture";
+import { adapterName, isIpAddress, keptPage, outputFaults, outputLines, outputLineTexts, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, shownPage, showTrouble, unreadOf, type KeptPage } from "./picture";
 import "./frame.css";
 import "./style.css";
 import "./cell.css";
@@ -256,8 +256,12 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   /** The channel that the operator selected on the universe grid of the Patch. The Why view shows it in each layout that shows Why (A 105). */
   const channel = createSignal<ChannelNumbers>();
   const layout = createSignal("Show");
-  /** The page of Execute that shows. */
-  const page = createSignal(before?.page ?? 1);
+  /** The page of Execute that this window keeps. A press gives a number or an id, and this effect gives the id while the engine is there. */
+  const page = createSignal<KeptPage>({ number: before?.page ?? 1 });
+  const pages = () => engine.picture()?.pages ?? [];
+  createEffect(() => page[1](keptPage(page[0](), pages(), engine.ready())));
+  /** The number of the page that shows. */
+  const pageNow = createMemo(() => shownPage(page[0](), pages()));
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
   /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72, A 86). */
@@ -288,8 +292,11 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft) });
   /** Shows the layout `name`. A press on a layout button shows it as the show file holds it, so a change that is not stored goes. `draft` is the layout that shows in place of the layout as the show file holds it: a layout that the engine is about to hold, or a layout that Undo gives back (A 86, A 92). */
   const show = (name: string, draft?: StoredLayout) => {
-    layout[1](name);
-    setEdited(draft);
+    // Together, so that a layout that the engine is about to hold is never a layout that is gone.
+    batch(() => {
+      layout[1](name);
+      setEdited(draft);
+    });
     arrangement.clear();
     store.clear();
     undo.clear();
@@ -300,10 +307,14 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     if (!has) return;
     const controller = engine.picture()?.controller;
     const pressed = before !== undefined && controller !== undefined && controller.turn > 0 ? controller : undefined;
-    if (pressed !== undefined) page[1](pressed.page);
+    if (pressed !== undefined) page[1]({ id: pressed.page });
     const first = selected ?? (pressed ?? before)?.layout;
     if (first !== undefined && layoutsOf(stored()).some((each) => each.name === first)) show(first);
   }));
+  /** The show file holds the layout as it shows: no change is left to store, so the layout goes when another window removes or renames it. */
+  createEffect(() => held() && !changedOf(edited(), held()) && setEdited(undefined));
+  /** Another window removed or renamed the layout that shows. */
+  createEffect(() => shown() === undefined && show("Show"));
   /** A press on a layout button. A change that is not stored goes, so Undo keeps it (A 92). */
   const press = (name: string) => {
     if (!drawn()) {
@@ -320,14 +331,15 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   createEffect(on(turns, (turn, before) => {
     const to = engine.picture()?.controller;
     if (turn !== undefined && before !== undefined && turn > before && to !== undefined) {
-      page[1](to.page);
+      page[1]({ id: to.page });
       if (to.layout !== layout[0]()) press(to.layout);
     }
     setHas(turn);
   }));
+  // The window sends the page that it keeps, also when that page is gone: the engine has the same rule for the page that shows then. So a window that nobody touches sends nothing when a page goes.
   createEffect(() => {
-    const turn = has();
-    if (engine.ready() && turn !== undefined) void engine.showPlace({ layout: layout[0](), page: page[0](), turn });
+    const [turn, kept] = [has(), page[0]()];
+    if (engine.ready() && turn !== undefined && "id" in kept) void engine.showPlace({ layout: layout[0](), page: kept.id, turn });
   });
   /** The tool that is on: Arrange, Learn or a tool of Execute. It stays on while the operator shows another layout, but a selected cell of Phases stays only where Phases shows. Two of them are not on at the same time (A 82). */
   const tool = createSignal<Mode>();
@@ -399,7 +411,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   return {
     edge,
     frame,
-    place: () => ({ layout: layout[0](), page: page[0]() }),
+    place: () => ({ layout: layout[0](), page: pageNow() }),
     showOutputs: () => press("Outputs"),
     views: (
       <div class="desk">
@@ -407,7 +419,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           <Pane view="Masters">
             <PlaybackControls engine={engine} />
           </Pane>
-          <Pane view="Execute" failed={endExecute} simpler={() => page[1](1)}>
+          <Pane view="Execute" failed={endExecute} simpler={() => page[1]({ number: 1 })}>
             <Execute engine={engine} mode={tool} page={page} fade={programmer.fade[0]} optionsIn={options} needsOptions={setExecuteOptions} />
           </Pane>
           <Pane view="Running">

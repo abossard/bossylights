@@ -107,5 +107,6 @@ These decisions are for features that open items build or name. The standing rul
 - In a strip a refusal of Execute lies over the cells at the right, so the cells keep their width. It takes no press. (D3, UI-EXECUTE)
 - The palettes in Fixture selection, the channel numbers in Attribute and the controls in Learn are as high as each other button. (D3, UI-EXECUTE)
 - "+" sends the regions of the layout that shows, and the engine gives the new layout the first free number as its name. (D3, DESIGN-DEBT)
+- When another window removes or renames the layout that shows, Show shows, and it stays when a layout gets the old name again. A layout with a change that is not stored stays. (D3, STATE-DESIGN)
 - The engine cuts the spaces at both ends of a name that a hand gives, and refuses an empty name of a layout, a group, a palette, a cue stack and a fixture. A name in an old show file stays as it is. A text of more than 128 bytes gets "This text is too long. Type a shorter text." (D3, DESIGN-DEBT)
 - While the engine is gone, each control of the kit is off, except one that needs no engine: a layout button, the search field, and the controls of Arrange that change only the layout on the screen. (D3, DESIGN-DEBT)

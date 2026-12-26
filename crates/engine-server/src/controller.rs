@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
-use wire::{Attribute, Ring, Select};
+use wire::{Attribute, Ring, Select, ShownPage};
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
 /// at its end stop sends no message for the end stop.
@@ -48,7 +48,8 @@ pub(crate) struct Place {
     /// Goes up at each press on the controller that shows a layout or a page.
     turn: u32,
     layout: Text,
-    page: u16,
+    /// The id of the page.
+    page: u32,
     /// What the next control that fits gets with Learn, and the desk that asked for it.
     learn: Option<(Hand, MappingAction)>,
     programmer: Arc<Programmer>,
@@ -72,7 +73,7 @@ impl Default for Place {
 impl Place {
     /// The desk shows `layout` and `page`, and saw the press `turn` of the controller. A later
     /// press wins: the desk shows its page next. Gives whether this is a change.
-    pub fn show(&mut self, layout: Text, page: u16, turn: u32) -> bool {
+    pub fn show(&mut self, layout: Text, page: u32, turn: u32) -> bool {
         let same = self.layout == layout && self.page == page;
         if same || turn < self.turn {
             return false;
@@ -123,10 +124,11 @@ impl Place {
         self.layout.as_str() == "Programmer"
     }
 
-    /// The page that the desk shows: the last page when the show has fewer pages.
+    /// The number of the page that the desk shows. When its page is gone, it is the last page before
+    /// it, else the first page: a later page has a higher id.
     fn page_of(&self, picture: &Picture) -> u16 {
-        let last = u16::try_from(picture.pages.len()).unwrap_or(u16::MAX);
-        self.page.min(last)
+        let number = picture.pages.partition_point(|page| page.id <= self.page);
+        u16::try_from(number).unwrap_or(u16::MAX).max(1)
     }
 
     /// A press on the controller shows what `to` sets.
@@ -796,8 +798,10 @@ impl Plugged {
                 None
             }
             MappingAction::Page { page } => {
-                api.place
-                    .send_modify(|place| place.turn(|place| place.page = page));
+                if let Some(ShownPage { id, .. }) = page_at(&picture, page) {
+                    api.place
+                        .send_modify(|place| place.turn(|place| place.page = *id));
+                }
                 None
             }
             MappingAction::Level(_) => None,
@@ -1023,6 +1027,11 @@ fn level_of(picture: &Picture, level: Level) -> u8 {
     }
 }
 
+/// The page with the number `page`, counted from 1.
+fn page_at(picture: &Picture, page: u16) -> Option<&ShownPage> {
+    (usize::from(page).checked_sub(1)).and_then(|at| picture.pages.get(at))
+}
+
 /// What each control of the profile does at `place`, with Shift or without: the function of its
 /// mapping, else its default function. With Shift, a control that has no mapping with Shift does
 /// the same as without. The pads mirror a page that has their columns and their rows, and do
@@ -1033,14 +1042,12 @@ fn faces(profile: &Profile, picture: &Picture, place: &Place, shift: bool) -> Ve
     let page = place.page_of(picture);
     let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
     let needs_shift = programs.is_some() && profile.has_shift();
-    let size = usize::from(page)
-        .checked_sub(1)
-        .and_then(|at| picture.pages.get(at));
-    let mirrors = size.is_some_and(|page| page.size == PageSize(columns, rows));
+    let mirrors =
+        page_at(picture, page).is_some_and(|shown| shown.page.size == PageSize(columns, rows));
     let default = |control: &Control| match control.function {
-        Some(Function::Page(page)) => (1..=picture.pages.len())
-            .contains(&usize::from(page))
-            .then_some(Does::Act(MappingAction::Page { page })),
+        Some(Function::Page(page)) => {
+            page_at(picture, page).map(|_| Does::Act(MappingAction::Page { page }))
+        }
         Some(Function::Blackout) => Some(Does::Act(MappingAction::Blackout)),
         Some(Function::GrandMaster) => Some(Does::Act(MappingAction::Level(Level::GrandMaster))),
         None => {

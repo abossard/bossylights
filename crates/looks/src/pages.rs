@@ -1,16 +1,26 @@
 //! The pages of Execute (A 149, PAGE-NAMES): one list with the size and the name of each page,
 //! and the rules of this list. The number of a page is its place in the list, Page 1 first.
+//! Each page has an id too, so that a window and the controller stay on their page when another one
+//! goes. A later page has a higher id, and no 2 pages of a show get the same id, also after Undo.
 
 use alloc::vec::Vec;
 use engine_core::{Button, ExecutePage, PageSize, Refusal, Text};
 
 /// A show has at least one page, so the list is never empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Pages(Vec<ExecutePage>);
+pub(crate) struct Pages {
+    /// Each page with its id.
+    list: Vec<(u32, ExecutePage)>,
+    /// The id of the next page.
+    next: u32,
+}
 
 impl Default for Pages {
     fn default() -> Self {
-        Self(Vec::from([ExecutePage::default()]))
+        Self {
+            list: Vec::from([(1, ExecutePage::default())]),
+            next: 2,
+        }
     }
 }
 
@@ -18,7 +28,10 @@ impl Pages {
     /// The pages of a show file: refused as [`Self::add`], [`Self::set_size`] and
     /// [`Self::set_name`] refuse them one after the other, and with `GridSize` when there is none.
     pub(crate) fn restored(saved: impl IntoIterator<Item = ExecutePage>) -> Result<Self, Refusal> {
-        let mut pages = Self(Vec::new());
+        let mut pages = Self {
+            list: Vec::new(),
+            next: 1,
+        };
         for ExecutePage { size, name } in saved {
             let page = pages.add()?;
             pages.set_size(page, size)?;
@@ -26,7 +39,7 @@ impl Pages {
                 pages.set_name(page, name)?;
             }
         }
-        if pages.0.is_empty() {
+        if pages.list.is_empty() {
             return Err(Self::NUMBER);
         }
         Ok(pages)
@@ -39,29 +52,45 @@ impl Pages {
 
     /// Each page with its number.
     pub(crate) fn numbered(&self) -> impl Iterator<Item = (u16, &ExecutePage)> {
-        (1..=Button::PAGES).zip(&self.0)
+        (1..=Button::PAGES).zip(self.list.iter().map(|(_, page)| page))
+    }
+
+    /// Each page with its id, Page 1 first.
+    pub(crate) fn with_ids(&self) -> impl Iterator<Item = (u32, ExecutePage)> {
+        self.list.iter().copied()
+    }
+
+    /// These pages, and the next page gets the id that it gets in `live`: Undo gives a page its old
+    /// id back, and never gives the id of a page that went to another one.
+    pub(crate) fn numbered_on(self, live: &Self) -> Self {
+        Self {
+            next: live.next,
+            ..self
+        }
     }
 
     /// The size of the page `page`, or `OutsideGrid` when Execute has no such page.
     pub(crate) fn size(&self, page: u16) -> Result<PageSize, Refusal> {
         (usize::from(page).checked_sub(1))
-            .and_then(|at| self.0.get(at))
-            .map(|page| page.size)
+            .and_then(|at| self.list.get(at))
+            .map(|(_, page)| page.size)
             .ok_or(Refusal::OutsideGrid)
     }
 
     fn at(&mut self, page: u16) -> Result<&mut ExecutePage, Refusal> {
         (usize::from(page).checked_sub(1))
-            .and_then(|at| self.0.get_mut(at))
+            .and_then(|at| self.list.get_mut(at))
+            .map(|(_, page)| page)
             .ok_or(Refusal::OutsideGrid)
     }
 
     /// Adds an empty page of 8 by 8 cells after the last page, and gives its number.
     pub(crate) fn add(&mut self) -> Result<u16, Refusal> {
-        let last = (u16::try_from(self.0.len()).ok())
+        let last = (u16::try_from(self.list.len()).ok())
             .filter(|last| *last < Button::PAGES)
             .ok_or(Self::NUMBER)?;
-        self.0.push(ExecutePage::default());
+        self.list.push((self.next, ExecutePage::default()));
+        self.next += 1;
         Ok(last + 1)
     }
 
@@ -97,10 +126,11 @@ impl Pages {
     /// it is the only one.
     pub(crate) fn without(&self, page: u16) -> Result<Self, Refusal> {
         self.size(page)?;
-        if self.0.len() == 1 {
+        if self.list.len() == 1 {
             return Err(Refusal::LastPage);
         }
-        let stay = self.numbered().filter(|(each, _)| *each != page);
-        Ok(Self(stay.map(|(_, page)| *page).collect()))
+        let mut next = self.clone();
+        next.list.remove(usize::from(page) - 1);
+        Ok(next)
     }
 }

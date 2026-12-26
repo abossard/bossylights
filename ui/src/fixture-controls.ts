@@ -19,8 +19,8 @@ export function createReply<T extends object>(engine: Engine, about: Accessor<T 
  * The reply of the engine to the question `ask` about `about`, which follows the output: it asks at each new picture and for each new `about`, one question at a time.
  * When the answer comes after a new picture or a new `about`, it asks again at once, so it drops no change.
  */
-export function createLiveReply<T extends object>(engine: Engine, about: Accessor<T | undefined>, ask: (about: T) => Promise<Reply | undefined>): Accessor<Reply | undefined> {
-  const [reply, setReply] = createSignal<Reply>();
+export function createLiveReply<T extends object, R = Reply | undefined>(engine: Engine, about: Accessor<T | undefined>, ask: (about: T) => Promise<R>): Accessor<R | undefined> {
+  const [reply, setReply] = createSignal<R>();
   const [again, askAgain] = createSignal(undefined, { equals: false });
   let asking = false;
   let missed = false;

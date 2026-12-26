@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query, request, send } from "../api";
+import { latePictures } from "../commands";
 import { record, stack, toggle } from "../cue-stacks";
 import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
 import { expect } from "../engine";
@@ -9,7 +10,7 @@ import { FAULTS, pressesWith, pressWash } from "../faults";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, checkLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
-import { afterFile, afterFrames, settled } from "../settled";
+import { afterFile, afterFrames, afterRequests, settled } from "../settled";
 
 // DOCTOR (plan/open/03-0515-DOCTOR): Doctor checks the real rig with the operator. The desk decides what it can see, and asks 1 clear question for what only a person can see.
 // A robot does each check in the real UI (`person.ts`). It does the text beside Do, and answers from the frames of the fake devices. `faults.ts` has a fault for each line `breaks` of a check.
@@ -358,6 +359,96 @@ test.describe(() => {
   });
 });
 
+/** What Doctor waits for: the rehearsal question of a check, a step of a check, or nothing. */
+type Waits = { asks: string } | { runs: string } | "Nothing";
+const [CABLE, PLACES, BLACK] = ["adapter-cable", "rig-lights", "blackout"] as const;
+const begins = (check: string) => ({ Start: { check } });
+const says = (check: string, yes: boolean) => ({ Rehearsal: { check, yes } });
+/** STATE-DESIGN: what 2 windows send, and what Doctor waits for after it. The check Blackout of this test takes nothing away. */
+const ASKING: Array<{ when: string; acts: Array<object | "PERFORM">; then: Waits }> = [
+  { when: "the second window starts another check", acts: [begins(CABLE), begins(PLACES)], then: { asks: PLACES } },
+  { when: "Yes comes for the check from before", acts: [begins(CABLE), begins(PLACES), says(CABLE, true)], then: { asks: PLACES } },
+  { when: "No comes for the check from before", acts: [begins(CABLE), begins(PLACES), says(CABLE, false)], then: { asks: PLACES } },
+  { when: "Yes comes for the check of the question", acts: [begins(CABLE), begins(PLACES), says(PLACES, true)], then: { runs: PLACES } },
+  { when: "No comes for the check of the question", acts: [begins(CABLE), begins(PLACES), says(PLACES, false)], then: "Nothing" },
+  { when: "Yes comes with no question", acts: [says(CABLE, true)], then: "Nothing" },
+  { when: "No to a question from before gives no permission and takes none away", acts: [begins(CABLE), says(CABLE, false), says(CABLE, true)], then: "Nothing" },
+  { when: "a check that takes nothing starts", acts: [begins(CABLE), begins(BLACK)], then: { runs: BLACK } },
+  { when: "a check that takes nothing starts, and Yes comes for the check from before", acts: [begins(CABLE), begins(BLACK), says(CABLE, true)], then: { runs: BLACK } },
+  { when: "PERFORM goes on and off while a check asks", acts: [begins(CABLE), "PERFORM"], then: "Nothing" },
+  { when: "PERFORM goes on and off while a check runs", acts: [begins(CABLE), says(CABLE, true), "PERFORM"], then: { asks: CABLE } },
+  { when: "Yes and No come for another check while the check that asks runs", acts: [begins(CABLE), says(CABLE, true), "PERFORM", says(PLACES, true), says(PLACES, false)], then: { asks: CABLE } },
+  { when: "Yes comes for the check that runs", acts: [begins(CABLE), says(CABLE, true), "PERFORM", says(CABLE, true)], then: { runs: CABLE } },
+];
+
+test.describe(() => {
+  test.use({
+    extra: { ...ONE_SONG, looks: WASH_ONLY, execute: placesOf(1) },
+    doctorChecks: async ({}, use, testInfo) => {
+      const folder = testInfo.outputPath("checks");
+      cpSync("doctor", folder, { recursive: true });
+      const blackout = join(folder, "blackout.check");
+      writeFileSync(blackout, readFileSync(blackout, "utf8").replace("takes light\n", ""));
+      await use(folder);
+    },
+  });
+  for (const { when, acts, then } of ASKING)
+    test(`The rehearsal question of Doctor is for 1 check: ${when}`, { tag: ["@STATE-DESIGN"] }, async ({ rig }) => {
+      const { engine, clock } = rig;
+      await openDesk(rig);
+      await clock.advance(SPAN_MS);
+      const { doctor } = await query(engine);
+      const nameOf = (id: string) => doctor!.checks.find((check) => check.id === id)!.name;
+      for (const act of acts) {
+        if (act === "PERFORM") {
+          for (const on of [true, false]) {
+            await perform(engine, on);
+            await clock.advance(SPAN_MS);
+          }
+        } else expect(await request(engine, { Doctor: act } as unknown as Parameters<typeof request>[1]), JSON.stringify(act)).toBe("Accepted");
+        await clock.advance(SPAN_MS / 10);
+      }
+      const now = (await query(engine)).doctor!.now as unknown;
+      if (then === "Nothing") expect(now, when).toBe("Nothing");
+      else if ("asks" in then) expect(now, when).toMatchObject({ Rehearsal: { check: then.asks, name: nameOf(then.asks) } });
+      else expect(now, when).toMatchObject({ Step: { name: nameOf(then.runs) } });
+    });
+
+  for (const [answer, word] of [["Yes", /^Yes\b/], ["No", /^No\b/]] as const)
+    test(`2 windows: the first window still shows the rehearsal question of a check, and the second window starts another one. ${answer} in the first window is for its check only: Doctor asks for the other one, no step shows, and both outputs send the same values. Yes then starts the other check`, { tag: ["@STATE-DESIGN"] }, async ({ rig, context, spanOf }) => {
+      const { page, engine, clock } = rig;
+      const pictures = await latePictures(page, engine);
+      await openDesk(rig);
+      const [first, other] = [doctorIn(page), await context.newPage()];
+      await other.goto(`/?engine=ws://${engine}/api`);
+      const second = doctorIn(other);
+      // Both devices send before the check starts.
+      await clock.advance(SPAN_MS);
+      const before = await spanOf(() => clock.advance(SPAN_MS));
+      for (const each of [first, second]) await each.open();
+      await first.start(NAMES[CABLE]);
+      await expect(first.rehearsal).toContainText(NAMES[CABLE]);
+      await expect(second.rehearsal).toContainText(NAMES[CABLE]);
+      // The question of the first check has no button All checks, so the second window starts the other check with its own request.
+      pictures.hold();
+      expect(await request(engine, { Doctor: begins(PLACES) } as unknown as Parameters<typeof request>[1])).toBe("Accepted");
+      await expect(second.rehearsal).toContainText(NAMES[PLACES]);
+      await expect(first.rehearsal, "the picture of the first window is late").toContainText(NAMES[CABLE]);
+      await press(first.rehearsal, word);
+      await afterRequests(async () => ((await query(engine)).doctor!.now as { Rehearsal?: { name: string } }).Rehearsal?.name, { message: `Doctor still asks after ${answer} for the other check` }).toBe(NAMES[PLACES]);
+      pictures.show();
+      for (const each of [first, second]) {
+        await expect(each.rehearsal).toContainText(NAMES[PLACES]);
+        await expect(each.does).toHaveCount(0);
+      }
+      const after = await spanOf(() => clock.advance(SPAN_MS));
+      expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+      await press(first.rehearsal, /^Yes\b/);
+      for (const each of [first, second]) await expect(each.rehearsal).toHaveCount(0);
+      expect((await query(engine)).doctor!.now).toMatchObject({ Step: { name: NAMES[PLACES] } });
+    });
+});
+
 test("1 late press of 10 is no fault, and 2 late presses of 10 are one: the desk decides alone, and both outputs send the same values", { tag: ALONE }, async ({ rig, show, spanOf }) => {
   const { page, clock } = rig;
   await light({ ...rig, show });
@@ -421,6 +512,13 @@ test.describe(() => {
     await clock.advance(SPAN_MS);
     await expect(doctorButton(page)).toContainText("From the show: 2");
     for (const asks of [question, does, rehearsal, mark]) await expect(asks, "a question comes only after a press").toHaveCount(0);
+    // STATE-DESIGN: a check asks for the rehearsal, and another window opens the memory of the check: the question goes. End gives the things for later back.
+    const doctorDoes = async (act: object | "End") => expect(await request(engine, { Doctor: act } as unknown as Parameters<typeof request>[1]), JSON.stringify(act)).toBe("Accepted");
+    await doctorDoes({ Start: { check: "adapter-cable" } });
+    await expect(rehearsal).toHaveCount(1);
+    await doctorDoes({ Remember: { check: "adapter-cable" } });
+    await expect(rehearsal).toHaveCount(0);
+    await doctorDoes("End");
     await press(later, /DMX USB Pro: not connected/);
     expect(await person.follow(), "the operator does nothing: he remembers").toEqual([]);
     await expect(rehearsal).toHaveCount(0);

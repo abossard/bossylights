@@ -26,7 +26,7 @@ export const masterName = (group: string): string => `Group master of ${group}`;
 export const pageNumber = (page: number): string => `Page ${page}`;
 
 /** The text on the tab of each page of Execute: its name or its number (PAGE-NAMES). */
-export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , name], at) => name ?? pageNumber(at + 1));
+export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , name], at) => name ?? pageNumber(at + 1));
 
 /** The name of the function, as its control on the screen has it. */
 export function actionName(action: MappingAction, { looks, pages }: Names): string {

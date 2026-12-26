@@ -571,8 +571,8 @@ impl Doctor {
                     }
                 }
             }
-            DoctorAct::Rehearsal { yes } => {
-                if let Some(check) = self.asks.take() {
+            DoctorAct::Rehearsal { check, yes } => {
+                if self.asks.take_if(|asks| *asks == check).is_some() {
                     self.rehearsal = yes;
                     match &mut self.active {
                         Some(active) if !yes => active.run.end(),
@@ -722,6 +722,7 @@ impl Doctor {
         }
         let stack = stack_for(picture, &wanted);
         self.open.retain(|(open, _)| open != id);
+        self.asks = None;
         self.active = Some(Active {
             run: Run::start(check, watch.has().as_slice(), expects, now_ms()),
             check: id.to_owned(),
@@ -1088,9 +1089,10 @@ impl Doctor {
     }
 
     fn now(&self, plays: &str) -> DoctorNow {
-        let asks = self.asks.as_ref().and_then(|id| self.checks.get(id));
-        if let Some(check) = asks {
+        let asks = (self.asks.as_ref()).and_then(|id| Some((id, self.checks.get(id)?)));
+        if let Some((id, check)) = asks {
             return DoctorNow::Rehearsal {
+                check: id.clone(),
                 name: check.name.clone(),
                 can: can(check).to_owned(),
                 plays: plays.to_owned(),

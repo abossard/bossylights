@@ -3078,6 +3078,80 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
   }
 });
 
+// STATE-DESIGN (owner, 2026-12-26): when another window removes or renames the layout that shows, Show shows, as after Remove layout here, and it stays when a layout gets the old name again. A layout with a change that is not stored stays.
+test("Another window renames or removes the layout that shows: the layout Show shows with its lit button, on the screen and on the controller. It stays when a new layout gets the old name. This is also so for a layout that this window made with +, renamed or stored. A change that is not stored stays, and Store layout stores it again", { tag: ["@STATE-DESIGN"] }, async ({ page, engine }) => {
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  /** Another client sends `command`: it is no press in this window. */
+  const other = async (command: Command) => expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
+  const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
+  const own: Regions = { Execute: [1, 1, COLUMNS, ROWS] };
+  const store = () => other({ StoreLayout: { name: "8", columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, COLUMNS, ROWS] }] } });
+  /** The layout `name` shows `regions`, its button is the only lit one, and the controller mirrors it. */
+  const shows = async (name: string, regions: Regions, where: string) => {
+    await expect(barOf(page).getByRole("group", { name: "Layouts", exact: true }).locator('[aria-pressed="true"]'), where).toHaveText([name]);
+    await expectShown(page, regions, where);
+    await afterEngine(async () => (await query(engine)).controller.layout, { message: `the controller mirrors the layout: ${where}` }).toBe(name);
+  };
+  /** The operator shows the layout 8 that another window stored. */
+  const press = async () => {
+    await store();
+    await buttonOf("8").click();
+    await shows("8", own, "a press on the button of a stored layout");
+  };
+  // The layout goes also when this window made it with "+" or gave it its name, and no press on its button came after that.
+  for (const [by, makes, goes, comes] of [
+    ["removes", press, { RemoveLayout: { name: "8" } }, store],
+    ["renames", press, { RenameLayout: { from: "8", to: "Club" } }, () => other({ RenameLayout: { from: "Club", to: "8" } })],
+    [
+      "removes, after + in this window,",
+      async () => {
+        await other({ RemoveLayout: { name: "8" } });
+        await buttonOf("Stage").click();
+        await plusOf(page).click();
+        await shows("8", REGIONS.Stage, "+ adds a layout");
+      },
+      { RemoveLayout: { name: "8" } },
+      store,
+    ],
+    [
+      "removes, after Rename in this window,",
+      async () => {
+        await press();
+        await toggle(arrangeOf(page), true);
+        await renameOf(page).fill("Gig");
+        await renameOf(page).press("Enter");
+        await toggle(arrangeOf(page), false);
+        await shows("Gig", own, "Rename gives the layout a name");
+      },
+      { RemoveLayout: { name: "Gig" } },
+      () => other({ StoreLayout: { name: "Gig", columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, COLUMNS, ROWS] }] } }),
+    ],
+  ] as const) {
+    await makes();
+    await other(goes);
+    await shows("Show", REGIONS.Show, `another window ${by} the layout that shows`);
+    await comes();
+    await shows("Show", REGIONS.Show, `a layout has the name again after another window ${by} it`);
+  }
+
+  // A layout with a change that is not stored: the layout stays on the screen, and Store layout gives it its place again.
+  await press();
+  await toggle(arrangeOf(page), true);
+  await coverOf(page, "Execute").click();
+  await stepOf(page, "Fewer", "rows", "Execute").click();
+  await toggle(arrangeOf(page), false);
+  const changed: Regions = { Execute: [1, 1, COLUMNS, ROWS - 1] };
+  await expectShown(page, changed, "a change that is not stored");
+  await other({ RemoveLayout: { name: "8" } });
+  await expectShown(page, changed, "the change stays when another window removes the layout");
+  await storeOf(page).click();
+  await shows("8", changed, "Store layout stores the change under its name");
+  // The change is stored, so it is no change any more: the layout goes.
+  await other({ RemoveLayout: { name: "8" } });
+  await shows("Show", REGIONS.Show, "another window removes the layout after Store layout in this window");
+});
+
 // STORED-GREEN (owner, 2026-12-14; A 111): the Show file view says "Autosave on" in green, and only then. A trouble keeps its red words, and a desk with no connection to the engine does not know the state: no green and no red.
 const BROKEN_SHOW = "The show file has an error at line 1, column 2. Changes are unsaved.";
 
