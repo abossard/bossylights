@@ -5,7 +5,7 @@
 **The part `@PHASE-EDIT` is on `main` since 2026-12-24.** The part `@PHASE-GRID` is on `main` since 2026-12-26. Open are these points of `@PHASE-EDIT`:
 
 - The breaks of VirtualDJ, the energy cues of Mixed In Key and the set phase as data on the timeline. The desk does not read them yet.
-- The label none (key N, requirement R10): the shared file `song-corrections/1` has no such label. The owner wants it (2026-12-26): `@NO-PHASE` in SMALL-REST.
+- The label none (key N, requirement R10) does not get built: in a song with phases each bar has one. (owner, 2026-12-26)
 - The song list and the side panel as drawers (keys comma and period): UI-EXECUTE.
 - A cue of a phase that moves with its border: done with SONG-CUES on 2026-12-25.
 
