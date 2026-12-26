@@ -16,7 +16,7 @@
     "app": "node scripts/app.mjs",
     "build": "tsc -p ui && vite build ui && cargo build --workspace",
     "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e",
-    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs && node design/check.mjs design/catalog.mjs",
+    "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs && node scripts/check-ui.mjs && node scripts/check-doctor.mjs && node design/check.mjs design/catalog.mjs",
     "test:rust": "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p looks -p rig -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",

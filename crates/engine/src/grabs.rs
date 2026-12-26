@@ -747,6 +747,26 @@ fn selected(runs: &[LightRun], matches: impl Fn(usize) -> bool) -> Vec<LightRun>
     result
 }
 
+/// The levels of the raw channels and which of them are held, one of each for each universe.
+pub(crate) type RawRows<'a> = (&'a [Levels], &'a [ChannelSet]);
+
+/// The holds of `bytes`, each the place of a channel, counted from 0 over the full space, with its
+/// value: one change for each universe and value.
+pub(crate) fn holds_of(bytes: impl IntoIterator<Item = (usize, u8)>) -> Vec<RawChange> {
+    let mut sets: BTreeMap<(u16, u8), ChannelSet> = BTreeMap::new();
+    for (at, value) in bytes {
+        let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
+        (sets.entry((universe, value)).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+    }
+    (sets.into_iter())
+        .map(|((universe, value), set)| RawChange::Hold {
+            universe,
+            set,
+            value,
+        })
+        .collect()
+}
+
 /// The raw channels that the front holds, once the tick applied each command sent: the levels
 /// and the holds of `engine_core::hold_raw`. Record stores them, and a release names only
 /// channels that are held (PROGRAMMER-CHANNELS).
@@ -778,21 +798,28 @@ impl RawHolds {
     /// The hold of each held channel of `channels` again: one change for each universe and value
     /// (UNDO).
     pub(crate) fn again(&self, channels: impl IntoIterator<Item = usize>) -> Vec<RawChange> {
-        let mut sets: BTreeMap<(u16, u8), ChannelSet> = BTreeMap::new();
-        for at in channels {
-            let Some(value) = self.value(at) else {
-                continue;
-            };
-            let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
-            (sets.entry((universe, value)).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+        let channels = channels.into_iter();
+        holds_of(channels.filter_map(|at| Some((at, self.value(at)?))))
+    }
+
+    /// The levels and the holds, as the Mixer takes them.
+    pub(crate) fn rows(&self) -> RawRows<'_> {
+        (&self.levels, &self.holds)
+    }
+
+    /// These become the holds of `below` with the holds of `top` over them.
+    pub(crate) fn lay(&mut self, (levels, holds): RawRows<'_>, top: &Self) {
+        let below = levels.iter().zip(holds);
+        let own = self.levels.iter_mut().zip(self.holds.iter_mut());
+        for ((own, below), top) in own.zip(below).zip(top.levels.iter().zip(&top.holds)) {
+            (*own.0, *own.1) = (*below.0, *below.1);
+            for at in top.1.addresses() {
+                if let (Some(own), Some(top)) = (own.0.0.get_mut(at), top.0.0.get(at)) {
+                    *own = *top;
+                }
+                own.1.put(at, true);
+            }
         }
-        (sets.into_iter())
-            .map(|((universe, value), set)| RawChange::Hold {
-                universe,
-                set,
-                value,
-            })
-            .collect()
     }
 
     /// The end of the hold of each held channel of `channels`, with the Fade `fade`: one change

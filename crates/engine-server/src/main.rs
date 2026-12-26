@@ -35,7 +35,9 @@
 //! `crates/midi/profiles`, replaces the built-in profile with its name. While the file of
 //! `--engine-rules <file>` is there, its rules of the view Engine replace the default ones. The
 //! engine writes a session log in the folder of `--session-logs <folder>` when the operator
-//! selects one.
+//! selects one. With `--doctor-checks <folder>` and `--doctor <folder>` the desk has Doctor: the
+//! checks are in the first folder, and the second one keeps the results and the limits of the
+//! operator.
 //!
 //! A debug build started with `--clock virtual` runs the engine in virtual time
 //! (`clock.rs` of the library): no engine frame comes unless a command or the debug route
@@ -60,7 +62,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--session-logs <folder>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -94,6 +96,11 @@ struct Settings {
     engine_rules: Option<PathBuf>,
     /// The folder of the session logs.
     session_logs: Option<PathBuf>,
+    /// The folder of the checks of Doctor, and the folder of its results and own limits.
+    doctor_checks: Option<PathBuf>,
+    doctor: Option<PathBuf>,
+    /// The commit that built the engine.
+    build: Option<String>,
     /// A debug build only: the engine runs in virtual time.
     #[cfg(debug_assertions)]
     virtual_time: bool,
@@ -155,6 +162,13 @@ async fn run(settings: Settings) {
         fx_scripts: settings.fx_scripts,
         engine_rules: settings.engine_rules,
         session_logs: settings.session_logs,
+        doctor: (settings.doctor_checks.zip(settings.doctor)).map(|(checks, own)| {
+            engine_server::DoctorFolders {
+                checks,
+                own,
+                build: settings.build,
+            }
+        }),
     };
     let mut engine = Box::pin(engine_server::serve_with(
         listener,
@@ -291,6 +305,9 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         midi_profiles: None,
         engine_rules: None,
         session_logs: None,
+        doctor_checks: None,
+        doctor: None,
+        build: None,
         #[cfg(debug_assertions)]
         virtual_time: false,
     };
@@ -339,6 +356,9 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             "--midi-profiles" => settings.midi_profiles = Some(PathBuf::from(value)),
             "--engine-rules" => settings.engine_rules = Some(PathBuf::from(value)),
             "--session-logs" => settings.session_logs = Some(PathBuf::from(value)),
+            "--doctor-checks" => settings.doctor_checks = Some(PathBuf::from(value)),
+            "--build" => settings.build = Some(value.clone()),
+            "--doctor" => settings.doctor = Some(PathBuf::from(value)),
             "--os2l-name" => settings.os2l_name.clone_from(value),
             #[cfg(debug_assertions)]
             "--clock" => {

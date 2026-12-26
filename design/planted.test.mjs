@@ -48,6 +48,10 @@ const PLANTED = [
   ["refusal-words", "ui/src/Words.tsx", `const words = (reason: Refusal) => { if (reason === "NoFreeFx") return "Too many FX."; };`],
   ["layer-join", "crates/engine-server/src/joined.rs", `fn joined(script: &FxScript, below: u32, value: u32) -> u32 { match script.join { FxJoin::Mask => below * value / 65535, _ => value } }`],
   ["layer-join", "ui/src/Joined.tsx", `const joined = (below: number, value: number) => (props.held.join === "Mask" ? (below * value) / 255 : value);`],
+  ["doctor-result", "ui/src/Verdict.tsx", `const wrong = (fact: DoctorFact, limit: DoctorLimit) => fact.value > limit.value;`],
+  ["doctor-permission", "ui/src/StartCheck.tsx", `const asks = (check: DoctorCheck) => check.takes.length > 0;`],
+  ["doctor-light", "ui/src/DoctorLight.tsx", `const off = () => (engine.picture()?.state.plays.length ? "A cue stack plays." : undefined);`],
+  ["doctor-permission", "ui/src/MayStart.tsx", `const start = () => (doctor().rehearsal ? send({ Doctor: { Start: { check } } }) : ask());`],
   ["test-hooks", "shell/src/page.rs", `#[cfg(all(debug_assertions, target_os = "macos"))]\nfn page() {}`],
   ["test-hooks", "shell/src/start.rs", `fn hidden() -> bool { cfg!(debug_assertions) }`],
 ];

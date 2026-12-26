@@ -243,12 +243,13 @@ function endedDark(log: string, devices: string[]): boolean {
  * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
  * The engine has the FX scripts of `fx-scripts/`, as the app gives them, and those of the folder `ownFxScripts` of the operator (`--own-fx-scripts`).
  * In the folder `sessionLogs` the engine writes the file of each session log (`--session-logs`). `environment` has more variables of the computer for the engine.
+ * With the folder `doctor` the engine has Doctor: it reads the checks of `doctor/` (`--doctor-checks`), as the app gives them, and keeps the results and the limits of the operator in this folder (`--doctor`). With no folder it has no Doctor. With `build` it names this commit as its build (`--build`), as the app gives it.
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment, ownFxScripts }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment, ownFxScripts, doctor, build }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string; doctor?: string; build?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...(doctor === undefined ? [] : ["--doctor-checks", "doctor", "--doctor", doctor]), ...(build === undefined ? [] : ["--build", build]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
@@ -271,7 +272,7 @@ export async function start(program: string, show: string | { locator: string },
 }
 
 /** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */
-type Frames = (() => Frame[]) & { log: string };
+export type Frames = (() => Frame[]) & { log: string };
 
 export const test = base.extend<
   {
@@ -284,6 +285,8 @@ export const test = base.extend<
     sessionLogs: string | undefined;
     environment: Record<string, string> | undefined;
     ownFxScripts: string | undefined;
+    doctor: string | undefined;
+    build: string | undefined;
     engine: string;
     openShow: (show: string, options?: { fixtures?: string }) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
@@ -385,9 +388,13 @@ export const test = base.extend<
   environment: async ({}, use) => use(undefined),
   /** The folder of the FX scripts of the operator. By default he has none. */
   ownFxScripts: async ({}, use) => use(undefined),
+  /** The folder of Doctor for the results and the limits of the operator. By default the engine has no Doctor. */
+  doctor: async ({}, use) => use(undefined),
+  /** The commit that the engine names as its build (`--build`). By default the engine is a development build. */
+  build: [undefined, { option: true }],
   /** This test's engine. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts }, use) => {
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts });
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build });
     let running = await launch();
     const { address } = running;
     await use({

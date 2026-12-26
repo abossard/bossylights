@@ -204,6 +204,11 @@ pub enum Refusal {
     CellTaken,
     /// Execute is locked: the layout does not change, and no cue stack and no cue goes (Q23).
     Locked,
+    /// PERFORM is on: Doctor only reads, and starts no check (DOCTOR).
+    DoctorReads,
+    /// Doctor gives no light: a cue stack plays, the Grand Master is not at full, Blackout is on or
+    /// PERFORM is on (DOCTOR-LIGHT).
+    DoctorNeedsQuiet,
     /// The cue is the only one of its cue stack: `RemoveLook` takes the full cue stack.
     LastCue,
     /// The group has no such member.

@@ -1,0 +1,5 @@
+# The tags of tests that give the operator nothing to see, each with the reason: TAG "REASON", or TAG CHECK "REASON" when its test is also a test of a check.
+VIEW-2D "The Visualizer is a picture in the window. The test compares it with the values at the output."
+VIEW-3D "The Visualizer is a picture in the window. The test compares it with the values at the output."
+SONG-RUN "The test measures each beat at the output. The check The light on the beat of the music asks for the real lights."
+FX-LAYERS "The test compares the joined layers with the values at the output and with the WLED simulator."

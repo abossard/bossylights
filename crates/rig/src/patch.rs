@@ -492,6 +492,15 @@ struct Entry {
     lamps: Lamps,
 }
 
+/// A fixture that gives light.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LitFixture<'a> {
+    pub name: &'a str,
+    /// Its channels that Blackout takes to their dark as its file says, each with this dark. They
+    /// are the same when the fixture is excluded from Blackout. Counted from 0 over the full space.
+    pub channels: Vec<(u32, u8)>,
+}
+
 /// The checked lights and matrix shape of a Wave target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaveBinding {
@@ -2396,6 +2405,78 @@ impl Patch {
     pub fn lights(&self, frame: &[Levels]) -> Vec<stage::Light> {
         let light = |e: &Arc<Entry>| e.lamps.light(e.number, flat(e.at), frame);
         self.fixtures.iter().map(light).collect()
+    }
+
+    /// Each patched fixture that gives light and that a cue can light, by number. A fixture that only
+    /// gives haze is none, and a laser is none ([`stage`]).
+    pub fn lit_fixtures(&self) -> impl Iterator<Item = LitFixture<'_>> {
+        let gives = |entry: &&Arc<Entry>| {
+            let mut fields = entry.fields.iter();
+            entry.lamps.lit()
+                && fields.any(|light| light.shows(Property::Intensity) || light.takes_colour())
+        };
+        self.fixtures.iter().filter(gives).map(|entry| LitFixture {
+            name: &entry.name,
+            channels: (entry.configured.iter())
+                .filter(|channel| channel.follows.has(Follows::BLACKOUT))
+                .map(|channel| (channel.at, channel.dark))
+                .collect(),
+        })
+    }
+
+    /// Each byte of `value` on each light of the fixture `name`, as a cue with these values gives
+    /// it: its channel, counted from 0 over the full space, and the byte.
+    pub fn bytes_of(&self, name: &str, value: &Light) -> Vec<(u32, u8)> {
+        let entry = self.fixtures.iter().filter(|entry| entry.name == name);
+        let words = entry.flat_map(|entry| entry.fields.iter().flat_map(|each| each.offers(value)));
+        words
+            .flat_map(|(field, word)| {
+                let [high, low] = word.to_be_bytes();
+                match field {
+                    Field::Byte(at) => vec![(at, high)],
+                    Field::Word(pair) => vec![(pair.coarse, high), (pair.fine, low)],
+                }
+            })
+            .collect()
+    }
+
+    /// The names of the fixtures that `cue` lights: a light has an intensity, and a colour when no
+    /// dimmer carries its intensity. A script gives them in its picture, and not in the values.
+    pub fn lit_by(&self, cue: &Cue) -> BTreeSet<&str> {
+        let lights = self.cue_lights(cue).unwrap_or_default();
+        let drawn = |gives: FxGives| -> Vec<Range<u32>> {
+            let scripts = cue.fx().iter().filter(|fx| match fx.kind {
+                FxKind::Script(script) => script.gives == gives && script.join.gives_light(),
+                FxKind::Colour(_) | FxKind::Move(_) => false,
+            });
+            let runs = scripts.flat_map(|fx| self.runs(Target::Group { group: fx.group }));
+            runs.flatten().map(ranged).collect()
+        };
+        let (coloured_by, brightened_by) = (drawn(FxGives::Colour), drawn(FxGives::Brightness));
+        let has = |drawn: &[Range<u32>], run: LightRun| {
+            let light = u32::from(run.first().index()) + 1;
+            drawn.iter().any(|lights| lights.contains(&light))
+        };
+        let lit = lights.iter().filter(|(run, light)| {
+            let dimmer =
+                (self.fields(run.first())).is_some_and(|fields| fields.dimmers().next().is_some());
+            let coloured = light
+                .colour
+                .is_some_and(|rgb| rgb.red.max(rgb.green).max(rgb.blue) > 0)
+                || has(&coloured_by, *run);
+            let bright =
+                light.intensity.is_some_and(|level| level > 0) || has(&brightened_by, *run);
+            bright && (dimmer || coloured)
+        });
+        lit.filter_map(|(run, _)| {
+            let at = run.first().index();
+            let mut fixtures = self.fixtures.iter();
+            let own = |entry: &&Arc<Entry>| {
+                (entry.first.index()..entry.first.index() + entry.lights).contains(&at)
+            };
+            fixtures.find(own).map(|entry| entry.name.as_str())
+        })
+        .collect()
     }
 
     /// The lowest and the highest channel any fixture is patched on in the stream of

@@ -1,0 +1,33 @@
+check adapter-cable "Cable of the DMX adapter"
+for RIG-CHECK asks lights wrong "First try with the real adapter"
+for OUTPUT-WAIT robot "The desk opens the adapter again alone"
+tests 33f777
+on output dmx-usb-pro
+when rehearsal memory
+takes connection
+time "1 min"
+harm 4
+do "Press [{stack}] in Execute."
+look "The lights on DMX."
+until Light is on
+else "Press the button [{stack}] in Execute. The Grand Master must not be at 0."
+do "Pull the USB cable of {it} out of the Mac."
+look "The lights on DMX, not this screen."
+until it is lost
+else "Follow the cable from the box {it} to the Mac. Pull the plug at the Mac."
+ask lights choice kept "Kept their light" dark "Went dark" flicker "Flickered" because real-light "What did the lights do?"
+do "Put the USB cable in again."
+look "The same lights."
+until it is ok
+never "did not come back"
+else "Look at the lamp of the box {it}. Pull the plug one more time and put it in fully."
+ask wrong picture it none "None is wrong" because real-light "Press each light that is wrong now."
+rule Not kept at it when lights is not kept says "the lights did not keep their light"
+rule Other output stops at other when missed >= 1 says "misses frames while the cable is out"
+rule Late back at it when back > back-in says "came back late"
+rule Wrong after at light when wrong is yes says "is wrong after the return"
+after it is ok "{it} is not connected. Put the USB cable in."
+breaks adapter-silent finds never
+breaks adapter-slow finds Late back
+breaks other-output-stops finds Other output stops
+breaks light-goes-dark finds Not kept, Wrong after

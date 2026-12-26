@@ -393,6 +393,9 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     // The operator selects Metrics for this session: the file of its log is in the data folder.
     expect(await request(ADDRESS, { SessionLog: { Choice: "Metrics" } })).toBe("Accepted");
     expect(await readdir(join(data, "session-logs")), "the app gives the engine a folder for the session logs").toEqual([expect.stringMatching(/^[0-9a-f]{16}\.jsonl$/)]);
+    // The operator allows another number: the engine knows the limit from the shipped checks, and his number is in the data folder.
+    expect(await request(ADDRESS, { Doctor: { Allow: { limit: "back-in", value: 3 } } } as unknown as Parameters<typeof request>[1]), "the app gives the engine the checks of Doctor").toBe("Accepted");
+    expect(await readFile(join(data, "doctor", "own.rules"), "utf8"), "the app gives the engine a folder for Doctor").toMatch(/^allow back-in 3 /m);
     // No show-location yet: the engine keeps Show.bossylights beside it (docs/history/process/plans/398-slice-3.md, row B1).
     expect((await query(ADDRESS)).show).toBe("Kept");
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };

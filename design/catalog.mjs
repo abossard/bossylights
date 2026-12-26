@@ -18,7 +18,9 @@ function requests() {
   return [...types, acts].flatMap((type) => {
     let depth = 0;
     const outer = [...type].map((char) => { if (char === "{") depth += 1; const at = depth; if (char === "}") depth -= 1; return at <= 1 ? char : ""; }).join("");
-    return [...outer.matchAll(/"(\w+)"/g)].map(([, name]) => name);
+    // An act of Doctor is a value inside its request, and not a request: its act Light has the name of a target.
+    const names = outer.replace(/("Doctor": )[^}]*/, "$1");
+    return [...names.matchAll(/"(\w+)"/g)].map(([, name]) => name);
   });
 }
 const PAIR = { kind: "pair", has: { field: "key", regex: `^(${requests().join("|")})$` } };
@@ -156,6 +158,27 @@ export default {
       owner: { "a reason": "ui/src/refusals.ts#WORDS", "a reason in one place": "ui/src/refusals.ts#AT" },
       instead: "Add the words to the table there.",
       shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: '^"[A-Z][A-Za-z]+" in [\\w.]*(reason|refusal)$' }, { kind: "binary_expression", regex: '(reason|refusal) === "[A-Z]\\w+"$' }] }],
+    },
+    {
+      id: "doctor-result",
+      question: "Is the result of a check of Doctor right?",
+      owner: "crates/projection/src/check.rs#judge",
+      instead: "Show the verdict, the standing and the sentences of `doctor` in the picture.",
+      shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: "(fact\\.value|measured)\\S* [<>]=? |[<>]=? \\S*[lL]imit(\\(\\))?\\.value$" }] }],
+    },
+    {
+      id: "doctor-permission",
+      question: "May a check of Doctor start?",
+      owner: "crates/engine-server/src/doctor.rs#take",
+      instead: "Send Start. The engine asks for the rehearsal or refuses.",
+      shapes: [{ language: "ts", files: VIEWS, any: [{ kind: "member_expression", regex: "[cC]heck(\\(\\))?\\.takes$" }, "$DOCTOR.rehearsal"] }],
+    },
+    {
+      id: "doctor-light",
+      question: "Can Doctor light a light now?",
+      owner: "crates/engine/src/front.rs#doctor_waits",
+      instead: "Show `permit.off` of the step.",
+      shapes: [{ language: "ts", files: ["ui/src/Doctor*.tsx"], any: ["$ENGINE.picture()?.state", "$ENGINE.picture()?.state.$WHAT"] }],
     },
     {
       id: "lost-at-quit",

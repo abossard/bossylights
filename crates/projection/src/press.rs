@@ -3,11 +3,13 @@
 
 use crate::in_ms;
 use alloc::vec::Vec;
-use engine_core::record::Part;
+use engine_core::record::{Act, Part};
 use serde::Serialize;
 
 /// The presses that the answer has.
 const LAST: usize = 9;
+/// The presses of a hand that Doctor compares (`check.rs`).
+const HANDS: usize = 10;
 
 /// One press and the time of each step of its way, in ms.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -86,39 +88,80 @@ impl Taken {
     }
 }
 
+/// Adds `new` to `kept`, which has at most the newest `most`.
+fn push<T>(kept: &mut Vec<T>, new: T, most: usize) {
+    if kept.len() == most {
+        kept.remove(0);
+    }
+    kept.push(new);
+}
+
 /// The last presses, the oldest first.
 #[derive(Clone, Default)]
-pub(crate) struct Presses(Vec<Waiting>);
+pub(crate) struct Presses {
+    all: Vec<Waiting>,
+    /// The same way for each press of a hand: the start of a cue stack can be more than 1 press of
+    /// the engine, and so can the release of its button.
+    hands: Vec<Hand>,
+}
+
+#[derive(Clone)]
+struct Hand {
+    number: u32,
+    at: u64,
+    outputs: Taken,
+}
 
 impl Presses {
-    /// An engine frame has the newest press.
-    pub(crate) fn add(&mut self, press: Waiting) {
-        if self.0.len() == LAST {
-            self.0.remove(0);
+    /// An engine frame has the newest press, which does `act`.
+    pub(crate) fn add(&mut self, press: Waiting, act: Act) {
+        let same = self.hands.last().is_some_and(|hand| hand.at == press.at);
+        if act != Act::HeldPress && !same {
+            let hand = Hand {
+                number: press.number,
+                at: press.at,
+                outputs: press.outputs.clone(),
+            };
+            push(&mut self.hands, hand, HANDS);
         }
-        self.0.push(press);
+        push(&mut self.all, press, LAST);
     }
 
     /// What the last press changes.
     pub(crate) fn last_play(&self) -> Option<Part> {
-        self.0.last()?.play
+        self.all.last()?.play
     }
 
     /// `output` took a frame at `at` that has each press up to `number`.
     pub(crate) fn sent(&mut self, output: Part, number: u32, at: u64) {
-        for press in self.0.iter_mut().filter(|press| press.number <= number) {
-            press.outputs.take(output, at);
+        let all = self.all.iter_mut();
+        let all = all.map(|press| (press.number, &mut press.outputs));
+        let hands = self.hands.iter_mut();
+        let hands = hands.map(|hand| (hand.number, &mut hand.outputs));
+        for (_, outputs) in all.chain(hands).filter(|(press, _)| *press <= number) {
+            outputs.take(output, at);
         }
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
+    }
+
+    /// Of each press of a hand, the outputs that took a frame with it, and the time in ms from the
+    /// press to this frame. The oldest press first.
+    pub(crate) fn ways(&self) -> Vec<Vec<(Part, f64)>> {
+        let way = |hand: &Hand| {
+            let took = hand.outputs.took.iter();
+            took.map(|&(output, at)| (output, in_ms(at.saturating_sub(hand.at))))
+                .collect()
+        };
+        self.hands.iter().map(way).collect()
     }
 
     /// The last presses, the newest first. No press waits for an output that `never` sends.
     pub(crate) fn told(&self, never: impl Fn(Part) -> bool) -> Vec<Press> {
         let since = |from: u64, to: u64| in_ms(to.saturating_sub(from));
-        (self.0.iter().rev())
+        (self.all.iter().rev())
             .map(|press| {
                 let (start, work) = press.frame;
                 let taken = press.at + u64::from(press.read);

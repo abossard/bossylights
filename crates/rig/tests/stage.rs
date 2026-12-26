@@ -72,6 +72,18 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (vec![100, 0, 0], Some(39), None),
             aimed((0., 0.), 25., 0, 0),
         ),
+        // Doctor gives no light to a fixture that is only a laser.
+        (
+            (RGBW, "RGBW", |mode| {
+                for channel in &mut mode.channels {
+                    channel.name = format!("{} laser", channel.name);
+                }
+            }),
+            &[(0, 100), (3, 50)],
+            (Plain, None, &[Size, Beam]),
+            (vec![], None, None),
+            None,
+        ),
         (
             ("JB-Systems-Lounge-Laser-DMX.qxf", "1-Channel", AS_IT_IS),
             &[(0, 200)],
@@ -229,6 +241,11 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (light.fixture, &light.rgb, light.percent, light.haze),
             (1, &rgb, percent, haze),
             "{case}"
+        );
+        assert_eq!(
+            patch.lit_fixtures().count(),
+            usize::from(percent.is_some()),
+            "{case}: Doctor lights what gives light"
         );
         assert_eq!(
             light.heads.len(),

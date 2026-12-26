@@ -45,6 +45,7 @@ pub fn files(show: PathBuf, session_logs: PathBuf) -> Files {
         },
         engine_rules: None,
         session_logs: Some(session_logs),
+        doctor: None,
     }
 }
 

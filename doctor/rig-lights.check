@@ -1,0 +1,18 @@
+check rig-lights "Each light is the light in Patch"
+for DOCTOR-LIGHT asks seen "Doctor lights 1 light after the other"
+for RIG-CHECK asks seen "First try with the real lights"
+tests f209d8
+when rehearsal
+takes light
+by light
+time "1 min"
+harm 3
+permit "Light {count} lights" "Doctor lights 1 light, then the next one."
+each light
+do "Doctor put 1 light on. Find it."
+look "The lights, then the names here."
+light it
+until the answer
+ask seen picture one none "No light is on" because real-light "Press the light that is on."
+rule Other light at light when seen is not sent says "is not the light that went on" open Patch
+breaks light-at-other-address finds Other light

@@ -1,0 +1,9 @@
+check tonight "The show of tonight"
+for RIG-CHECK asks needed "The first check before each show"
+tests e3b0c4
+when show
+harm 3
+# The view Engine knows each part of the show, and which one is gone. The desk asks only for a part that is optional.
+ask needed choice yes "Needed" no "Not needed tonight" because tonight "Do you need {part} tonight?"
+rule Needed at input output when needed is yes says "is necessary tonight, and it is not there"
+breaks controller-missing finds Needed

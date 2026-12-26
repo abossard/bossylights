@@ -500,7 +500,7 @@ impl Sender {
 
     /// Like [`Sender::replace_show`], but the caller finishes the transfers outside
     /// the publisher lock, as for [`Sender::publish_output`].
-    pub fn publish_show(&mut self, next: Replacement) -> Result<ShowHandoff, Refusal> {
+    pub fn publish_show(&mut self, mut next: Replacement) -> Result<ShowHandoff, Refusal> {
         if let Err(reason) = require_tick(&self.shared.life) {
             return Self::refuse_chunk(next.commands, reason);
         }
@@ -520,6 +520,9 @@ impl Sender {
                 return Self::refuse_chunk(next.commands, Refusal::Opening);
             }
         }
+        let doctor = self.doctor.end();
+        next.commands
+            .extend(doctor.map(|end| (end, Brings::Nothing)));
         let before = std::mem::replace(&mut self.lanes, next.base.lanes);
         self.push_all(next.commands, &[]).inspect_err(|_| {
             self.lanes = before;
@@ -532,6 +535,9 @@ impl Sender {
             .into_iter()
             .map(|transfer| self.handoff(transfer.previous, transfer.next, transfer.old))
             .collect();
+        if doctor.is_some() {
+            self.doctor_ended();
+        }
         self.released_all();
         self.commands.held -= self.presses.len();
         self.presses.clear();

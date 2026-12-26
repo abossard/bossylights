@@ -560,6 +560,7 @@ async fn start(folder: &Path, got: &[Arc<Mutex<Got>>; 2]) -> Socket {
         },
         engine_rules: None,
         session_logs: Some(folder.join("session-logs")),
+        doctor: None,
     };
     tokio::spawn(serve_with(
         listener,

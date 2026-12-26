@@ -40,6 +40,8 @@ type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"]
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 /** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
 export type SessionLog = Extract<Reply, { Picture: unknown }>["Picture"]["session_log"];
+/** Doctor with each result and each sentence (DOCTOR). `null` when the engine has none. */
+export type Doctor = NonNullable<Extract<Reply, { Picture: unknown }>["Picture"]["doctor"]>;
 export type LogChoice = SessionLog["choice"];
 /** Each choice with its term. */
 export const LOG_CHOICES: Record<LogChoice, string> = { Off: "Off", Metrics: "Metrics", Traces: "Metrics and traces" };
@@ -167,6 +169,7 @@ export interface Picture {
   controller: Controller;
   /** What the engine writes of this session, and its file. */
   session_log: SessionLog;
+  doctor: Doctor | null;
   /** The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS). */
   virtualdj: VirtualDj;
   /** The attribute that the Programmer shows, and the selection. */
@@ -488,6 +491,10 @@ const isController = (controller: unknown): boolean =>
 const isSessionLog = (log: unknown): boolean =>
   isObject(log) && typeof log.choice === "string" && Object.hasOwn(LOG_CHOICES, log.choice) && (log.file === null || typeof log.file === "string") && (log.collector === null || typeof log.collector === "string") && (log.answers === null || typeof log.answers === "boolean");
 
+/** Doctor shows what the engine says: the 1 thing that is open, the step, the show of tonight and the checks. */
+const isDoctor = (doctor: unknown): boolean =>
+  doctor === null || (isObject(doctor) && typeof doctor.open === "string" && typeof doctor.reads === "boolean" && Array.isArray(doctor.stays) && Array.isArray(doctor.checks) && Array.isArray(doctor.found) && Array.isArray(doctor.later) && typeof doctor.facts === "boolean" && (doctor.now === "Nothing" || isObject(doctor.now)) && isObject(doctor.tonight));
+
 /** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack or its note, its phase and Pin. */
 const isSongCues = (shows: unknown): boolean =>
   Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.look === null || number16(cue.look)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
@@ -773,6 +780,7 @@ const RIG = {
   record_live: isRecordLive,
   controller: isController,
   session_log: isSessionLog,
+  doctor: isDoctor,
   virtualdj: isVirtualDj,
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
@@ -819,6 +827,7 @@ const READERS: Record<Part, Place[]> = {
   record_live: ["Timeline"],
   controller: [],
   session_log: ["Engine"],
+  doctor: [],
   virtualdj: ["Song list"],
   programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
@@ -869,6 +878,7 @@ const blank = (library: Library): Picture => ({
   record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null },
+  doctor: null,
   virtualdj: { report_period: 10, mixer: null },
   programmer: NOTHING_SELECTED,
   patch: [],
@@ -912,11 +922,11 @@ function restated(picture: Picture, body: Extract<Reply, { Picture: unknown }>["
 /**
  * The parts of `checks` after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
  * A bad part keeps the last good value and is unread. A part with no new value (null) keeps its value, and its fault stays.
- * `whole` is true for a `Picture`: it has each part, so null is a bad part.
+ * `whole` is true for a `Picture`: it has each part, so the check decides about null as about each value.
  */
 function delta<Name extends Part & keyof Picture>(checks: Record<Name, (value: unknown) => boolean>, picture: Picture, changed: NoInfer<Record<Name, unknown>>, whole = false): { parts: Pick<Picture, Name>; unread: Name[] } {
   const names = Object.keys(checks) as Name[];
-  const good = (part: Name) => changed[part] !== null && checks[part](changed[part]);
+  const good = (part: Name) => (whole || changed[part] !== null) && checks[part](changed[part]);
   const parts = Object.fromEntries(names.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, Name>;
   return { parts, unread: names.filter((part) => (changed[part] === null && !whole ? picture.unread.includes(part) : !good(part))) };
 }

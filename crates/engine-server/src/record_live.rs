@@ -272,7 +272,7 @@ fn masters_of(picture: &Picture) -> Vec<Deed> {
 }
 
 /// The name of the cue stack `look` in `picture`.
-fn name_of(picture: &Picture, look: u16) -> Text {
+pub(crate) fn name_of(picture: &Picture, look: u16) -> Text {
     (picture.looks.iter())
         .find(|saved| saved.look == look)
         .map_or_else(Text::default, |saved| saved.name)

@@ -4,7 +4,7 @@
 use projection::{DEFAULT_RULES, Rules};
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The rules that count, as text, and the file that they come from.
@@ -46,8 +46,7 @@ impl RulesFile {
         self.path.is_some()
     }
 
-    /// Writes `text` as the own file, first as a new file and then in its place. `None` removes
-    /// the own file.
+    /// Writes `text` as the own file. `None` removes the own file.
     pub(crate) fn write(&self, text: Option<&str>) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Err(ErrorKind::Unsupported.into());
@@ -58,8 +57,13 @@ impl RulesFile {
                 _ => Ok(()),
             };
         };
-        let new = path.with_extension("new");
-        fs::write(&new, text)?;
-        fs::rename(&new, path)
+        replace(path, text)
     }
+}
+
+/// Writes `text` as the file `path`, first as a new file and then in its place.
+pub(crate) fn replace(path: &Path, text: &str) -> io::Result<()> {
+    let new = path.with_extension("new");
+    fs::write(&new, text)?;
+    fs::rename(&new, path)
 }

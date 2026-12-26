@@ -2,6 +2,7 @@
 //! patch, plays reserved for admission, and output openings before the tick sees them.
 
 use crate::blackout::{self, Blackout};
+use crate::doctor_light::{self, DoctorLight, DoctorWaits};
 use crate::fx_lane::LiveLooks;
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
 use crate::lane::Lane;
@@ -9,7 +10,7 @@ use crate::*;
 use engine_core::record::{Act, PartKind};
 use engine_core::{
     BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
-    HoldName, LEVELS, LONG_PRESS, Member, NameChange, PageSize, PaletteKind, PatchCommand,
+    HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind, PatchCommand,
     PhaseChange, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport,
     rows_after_back, rows_after_go,
 };
@@ -116,6 +117,8 @@ pub struct Sender {
     looks: LiveLooks,
     /// What Undo takes back (UNDO).
     steps: Steps,
+    /// The Grand Master, 255 full.
+    master: u8,
     /// The level of each group master slot of `patch`, as the tick has it once it applied
     /// every command sent: full where the patch has no group master.
     group_masters: [u8; GROUP_MASTERS],
@@ -152,6 +155,8 @@ pub struct Sender {
     grabbed: u32,
     /// The last hand given to a connection.
     hands: u64,
+    /// The hands that are not gone.
+    here: Vec<Hand>,
     /// The presses on buttons that the hands hold down, in the order of the presses.
     presses: Vec<Pressed>,
     /// The press that is admitted now ([`Sender::arrived`]).
@@ -162,6 +167,8 @@ pub struct Sender {
     held: Vec<(GrabId, Target)>,
     /// Who keeps Blackout on.
     blackout: Blackout,
+    /// Who permitted the light of Doctor.
+    doctor: DoctorLight,
     /// Boxes this sender sent back from the tick thread, so far. The free thread counts
     /// the ones it freed in `Shared::freed`.
     retired: u64,
@@ -1762,6 +1769,7 @@ impl Sender {
             )),
             looks,
             steps: Steps::default(),
+            master: u8::MAX,
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
             record_option: RecordOption::ChangedAttributes,
@@ -1776,11 +1784,13 @@ impl Sender {
             in_flight,
             grabbed: 0,
             hands: 0,
+            here: Vec::new(),
             presses: Vec::new(),
             arrival: None,
             done: Vec::new(),
             held: Vec::new(),
             blackout: Blackout::new(),
+            doctor: DoctorLight::default(),
             retired: 0,
             devices: 0,
             sent: 0,
@@ -2020,7 +2030,9 @@ impl Sender {
     /// A new hand, for one connection.
     pub fn hand(&mut self) -> Hand {
         self.hands += 1;
-        Hand(self.hands)
+        let hand = Hand(self.hands);
+        self.here.push(hand);
+        hand
     }
 
     /// `hand` is gone: what it holds goes in the next frame. Each button that it holds
@@ -2029,6 +2041,7 @@ impl Sender {
     /// for room.
     pub fn drop_hand(&mut self, hand: Hand) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.here.retain(|here| *here != hand);
         self.reap();
         let looks: Vec<u16> = self
             .presses
@@ -2039,7 +2052,82 @@ impl Sender {
         for look in looks {
             self.release_button(hand, look)?;
         }
+        if self.doctor.is_of(hand) {
+            self.end_doctor()?;
+        }
         self.blackout(hand, blackout::Event::Drops)
+    }
+
+    /// Why Doctor can have no light now. `None` when a press can permit it.
+    pub fn doctor_waits(&mut self) -> Option<DoctorWaits> {
+        self.reap();
+        let plays = self.plays.iter().any(Option::is_some);
+        DoctorWaits::of(
+            plays,
+            self.master,
+            self.blackout.hold().dark(),
+            self.perform,
+        )
+    }
+
+    /// `hand` permits the light of Doctor. It keeps a place in the queue for the end of the light,
+    /// so nothing that ends it is refused for room. A hand that is gone permits nothing: its request
+    /// can wait while its window closes, and then nothing would end the light.
+    pub fn permit_doctor(&mut self, hand: Hand) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        if !self.here.contains(&hand) {
+            return Err(Refusal::NotACommand);
+        }
+        if self.doctor_waits().is_some() {
+            return Err(Refusal::DoctorNeedsQuiet);
+        }
+        if !self.doctor.is_permitted() {
+            self.room(1, 0)?;
+            self.commands.held += 1;
+        }
+        self.doctor.permit(hand);
+        Ok(())
+    }
+
+    /// Whether the light of Doctor is still permitted.
+    pub fn doctor_is_permitted(&self) -> bool {
+        self.doctor.is_permitted()
+    }
+
+    /// Doctor gives each fixture of `lights` its values, and no other fixture a light. Nothing
+    /// changes once the permission ended.
+    pub fn light_doctor(&mut self, lights: &[(String, Light)]) -> Result<(), Refusal> {
+        if !self.doctor.is_permitted() {
+            return Ok(());
+        }
+        let commands = doctor_light::shows(&self.patch, lights).into_iter();
+        self.push_all(commands.map(|each| (each, Brings::Nothing)).collect(), &[])
+    }
+
+    /// The light of Doctor and its permission end.
+    pub fn end_doctor(&mut self) -> Result<(), Refusal> {
+        let Some(end) = self.doctor.end() else {
+            return Ok(());
+        };
+        self.doctor_ended();
+        self.push(end, Brings::Nothing)
+    }
+
+    /// The Grand Master takes `level`. Below full it ends the light of Doctor.
+    fn set_master(&mut self, level: u8) -> Result<(), Refusal> {
+        self.push(EngineCommand::Master { level }, Brings::Nothing)?;
+        self.master = level;
+        self.did(What::Did(Deed::Master { level }));
+        if level < u8::MAX {
+            self.end_doctor()?;
+        }
+        Ok(())
+    }
+
+    /// The permission ends, and its place in the queue is free.
+    fn doctor_ended(&mut self) {
+        self.commands.held -= 1;
+        self.doctor.ended();
     }
 
     /// Tells the tick who keeps Blackout on after `event` from `hand`, when that changes.
@@ -2072,6 +2160,9 @@ impl Sender {
         }
         self.blackout.take(step);
         let on = self.blackout.hold().dark();
+        if on {
+            self.end_doctor()?;
+        }
         if on != was.dark() || takes {
             self.did(What::Did(Deed::Blackout { on }));
         }
@@ -2173,14 +2264,15 @@ impl Sender {
                 self.record_option = option;
                 Begun::Queued
             }
+            Change::Send(EngineCommand::Master { level }) => {
+                self.set_master(level)?;
+                Begun::Queued
+            }
             Change::Send(command) => {
                 if let EngineCommand::Attach { output, .. } = command {
                     self.check_handoff(output)?;
                 }
                 self.push(command, Brings::Nothing)?;
-                if let EngineCommand::Master { level } = command {
-                    self.did(What::Did(Deed::Master { level }));
-                }
                 Begun::Queued
             }
             Change::RemoveOutput { output, dark } => {
@@ -2531,7 +2623,13 @@ impl Sender {
                 .filter(|live| goes(live))
                 .map(|live| PatchEffect::Send(EngineCommand::Release { play: live.play })),
         );
+        // The light of Doctor is on the channels that the fixtures had before.
+        let doctor = patch.as_ref().and_then(|_| self.doctor.end());
+        effects.extend(doctor.map(PatchEffect::Send));
         let begun = self.publish(effects, looks.as_ref(), patch.as_deref(), &[], moved)?;
+        if doctor.is_some() {
+            self.doctor_ended();
+        }
         let rules = looks.as_ref().map_or(self.looks.rules(), Looks::rules);
         if !gone.is_empty() || rules != self.looks.rules() {
             self.forget(|live| goes(live) || unkept(live.state, rules));
@@ -2663,7 +2761,12 @@ impl Sender {
         if let Some(released) = record {
             commands.extend(released.raw.iter().copied().map(raw_command));
         }
+        let doctor = self.doctor.end();
+        commands.extend(doctor.map(|end| (end, Brings::Nothing)));
         self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
+        if doctor.is_some() {
+            self.doctor_ended();
+        }
         if !waits {
             for stop in solo {
                 self.stopped(stop);
@@ -3002,8 +3105,7 @@ impl Sender {
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
         // a stop in its solo group.
         self.room(1 + 4 * starts.len(), starts.len())?;
-        self.push(EngineCommand::Master { level: master }, Brings::Nothing)?;
-        self.did(What::Did(Deed::Master { level: master }));
+        self.set_master(master)?;
         for (look, level, cues, plan) in starts {
             let work = self.playing_work() + looks::play_work(plan.work());
             let record = self.check_work(work, 0, false).is_err();
@@ -3066,6 +3168,9 @@ impl Sender {
         match changed {
             Ok(()) => self.did(What::Moved),
             Err(_) => self.perform = before,
+        }
+        if self.perform {
+            self.end_doctor()?;
         }
         changed
     }
@@ -4520,6 +4625,7 @@ impl Sender {
             | EngineCommand::ReleaseChannel { .. }
             | EngineCommand::ReleaseChannels
             | EngineCommand::Raw(_)
+            | EngineCommand::Doctor(_)
             | EngineCommand::ReleaseAll
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }

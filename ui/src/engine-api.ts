@@ -17,7 +17,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number | Array<number>, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
 /**
  * The mean time of one draw, in ns.
  */
@@ -656,6 +656,255 @@ collector: string | null,
  * Whether the collector took the last request. `None` while there was none.
  */
 answers: boolean | null, }, 
+/**
+ * Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
+ */
+doctor: { 
+/**
+ * The 1 thing that is open, for the button Doctor.
+ */
+open: string, 
+/**
+ * PERFORM is on, so Doctor only reads.
+ */
+reads: boolean, 
+/**
+ * The engine cannot write the results: they end with the engine.
+ */
+unwritten: boolean, 
+/**
+ * Each line that stays until the desk is as before a check.
+ */
+stays: Array<string>, now: "Nothing" | { "Rehearsal": { name: string, 
+/**
+ * What the check can take away.
+ */
+can: string, 
+/**
+ * What plays now.
+ */
+plays: string, } } | { "Step": { 
+/**
+ * The name of the check.
+ */
+name: string, 
+/**
+ * Which step or which light it is, and how many there are.
+ */
+place: string, 
+/**
+ * What the operator does. `None` once the desk saw it.
+ */
+does: string | null, look: string, 
+/**
+ * What the desk waits for, or what it saw. `None` when only the answer ends the step.
+ */
+until: string | null, 
+/**
+ * The button that permits the light of Doctor, before the step.
+ */
+permit: { button: string, 
+/**
+ * What Doctor does with the lights.
+ */
+says: string, 
+/**
+ * Why Doctor can have no light now.
+ */
+off: string | null, } | null, 
+/**
+ * What the desk saw in this step that does not end it.
+ */
+others: Array<string>, stuck: { 
+/**
+ * What the desk did not see.
+ */
+missing: string, 
+/**
+ * What to try.
+ */
+tries: string | null, 
+/**
+ * The result of an end now.
+ */
+ends: "Right" | "Not right" | "Good enough" | "Not known", } | null, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, } | null, 
+/**
+ * The time of what the desk saw, in ms since 1970, when the operator answers from his memory.
+ */
+memory: number | null, } }, tonight: { "Question": { part: string, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, }, } } | { "NotRight": { verdict: "Right" | "Not right" | "Good enough" | "Not known", 
+/**
+ * The end of the run, in ms since 1970. `None` for the show of tonight, which counts now.
+ */
+at: number | null, 
+/**
+ * How far the proof goes.
+ */
+reach: string, 
+/**
+ * The build that gave the facts.
+ */
+build: string, 
+/**
+ * The rules that find a fault, and those with a limit.
+ */
+rules: Array<{ name: string, parts: Array<{ part: string, 
+/**
+ * What the rule says of the part, as a sentence.
+ */
+says: string, standing: "Right" | "Fault" | "Accepted", 
+/**
+ * The operator can accept it.
+ */
+accept: boolean, }>, 
+/**
+ * Each limit of the rule. The operator can change it.
+ */
+limits: Array<{ name: string, value: number, 
+/**
+ * The words after the number, such as `ms` or `of 10`.
+ */
+unit: string, from: number, to: number, step: number, 
+/**
+ * It is the first number of the desk, and not a number of the operator.
+ */
+first: boolean, 
+/**
+ * The worst number of this check.
+ */
+measured: number | null, 
+/**
+ * The number that makes the fault right.
+ */
+allow: number | null, }>, 
+/**
+ * The layout that has the setting to change.
+ */
+open: string | null, }>, 
+/**
+ * Each part with no fact.
+ */
+missing: Array<string>, 
+/**
+ * Each rule that the rig cannot use.
+ */
+unused: Array<string>, } } | { "Remembered": { check: string, at: number, says: string, questions: number, } } | { "Check": string } | { "Ready": { says: string, } }, checks: Array<{ id: string, name: string, group: "Before the show" | "Rehearsal" | "The desk alone", 
+/**
+ * What is new for the operator, while he has to do it. For a check that the desk decides
+ * alone, what it needs.
+ */
+news: string | null, 
+/**
+ * How long it takes the operator.
+ */
+time: string, 
+/**
+ * What the operator does, step by step. Empty for a check with no step.
+ */
+does: Array<string>, 
+/**
+ * What the check can take away, and what plays now.
+ */
+can: string, 
+/**
+ * The output that is necessary for the check and is not there.
+ */
+away: string | null, result: { verdict: "Right" | "Not right" | "Good enough" | "Not known", 
+/**
+ * The end of the run, in ms since 1970. `None` for the show of tonight, which counts now.
+ */
+at: number | null, 
+/**
+ * How far the proof goes.
+ */
+reach: string, 
+/**
+ * The build that gave the facts.
+ */
+build: string, 
+/**
+ * The rules that find a fault, and those with a limit.
+ */
+rules: Array<{ name: string, parts: Array<{ part: string, 
+/**
+ * What the rule says of the part, as a sentence.
+ */
+says: string, standing: "Right" | "Fault" | "Accepted", 
+/**
+ * The operator can accept it.
+ */
+accept: boolean, }>, 
+/**
+ * Each limit of the rule. The operator can change it.
+ */
+limits: Array<{ name: string, value: number, 
+/**
+ * The words after the number, such as `ms` or `of 10`.
+ */
+unit: string, from: number, to: number, step: number, 
+/**
+ * It is the first number of the desk, and not a number of the operator.
+ */
+first: boolean, 
+/**
+ * The worst number of this check.
+ */
+measured: number | null, 
+/**
+ * The number that makes the fault right.
+ */
+allow: number | null, }>, 
+/**
+ * The layout that has the setting to change.
+ */
+open: string | null, }>, 
+/**
+ * Each part with no fact.
+ */
+missing: Array<string>, 
+/**
+ * Each rule that the rig cannot use.
+ */
+unused: Array<string>, } | null, }>, 
+/**
+ * The `id` of the check of a rehearsal that comes next.
+ */
+next: string | null, 
+/**
+ * The faults that the desk found alone in the normal work.
+ */
+found: Array<{ 
+/**
+ * The `id` and the name of its check.
+ */
+id: string, name: string, says: string, }>, 
+/**
+ * What the normal work left for later, the newest one last.
+ */
+later: Array<{ 
+/**
+ * The time in ms since 1970.
+ */
+at: number, says: string, what: { "Check": string } | { "Mark": { plays: string, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, }, } }, }>, 
+/**
+ * Doctor keeps facts of the normal work.
+ */
+facts: boolean, 
+/**
+ * The commit of the engine. `None` for a development build.
+ */
+build: string | null, } | null, 
 /**
  * The attribute that shows and the selection.
  */
@@ -1387,6 +1636,255 @@ collector: string | null,
  */
 answers: boolean | null, } | null, 
 /**
+ * Doctor when it changed since the last message, else `None`.
+ */
+doctor: { 
+/**
+ * The 1 thing that is open, for the button Doctor.
+ */
+open: string, 
+/**
+ * PERFORM is on, so Doctor only reads.
+ */
+reads: boolean, 
+/**
+ * The engine cannot write the results: they end with the engine.
+ */
+unwritten: boolean, 
+/**
+ * Each line that stays until the desk is as before a check.
+ */
+stays: Array<string>, now: "Nothing" | { "Rehearsal": { name: string, 
+/**
+ * What the check can take away.
+ */
+can: string, 
+/**
+ * What plays now.
+ */
+plays: string, } } | { "Step": { 
+/**
+ * The name of the check.
+ */
+name: string, 
+/**
+ * Which step or which light it is, and how many there are.
+ */
+place: string, 
+/**
+ * What the operator does. `None` once the desk saw it.
+ */
+does: string | null, look: string, 
+/**
+ * What the desk waits for, or what it saw. `None` when only the answer ends the step.
+ */
+until: string | null, 
+/**
+ * The button that permits the light of Doctor, before the step.
+ */
+permit: { button: string, 
+/**
+ * What Doctor does with the lights.
+ */
+says: string, 
+/**
+ * Why Doctor can have no light now.
+ */
+off: string | null, } | null, 
+/**
+ * What the desk saw in this step that does not end it.
+ */
+others: Array<string>, stuck: { 
+/**
+ * What the desk did not see.
+ */
+missing: string, 
+/**
+ * What to try.
+ */
+tries: string | null, 
+/**
+ * The result of an end now.
+ */
+ends: "Right" | "Not right" | "Good enough" | "Not known", } | null, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, } | null, 
+/**
+ * The time of what the desk saw, in ms since 1970, when the operator answers from his memory.
+ */
+memory: number | null, } }, tonight: { "Question": { part: string, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, }, } } | { "NotRight": { verdict: "Right" | "Not right" | "Good enough" | "Not known", 
+/**
+ * The end of the run, in ms since 1970. `None` for the show of tonight, which counts now.
+ */
+at: number | null, 
+/**
+ * How far the proof goes.
+ */
+reach: string, 
+/**
+ * The build that gave the facts.
+ */
+build: string, 
+/**
+ * The rules that find a fault, and those with a limit.
+ */
+rules: Array<{ name: string, parts: Array<{ part: string, 
+/**
+ * What the rule says of the part, as a sentence.
+ */
+says: string, standing: "Right" | "Fault" | "Accepted", 
+/**
+ * The operator can accept it.
+ */
+accept: boolean, }>, 
+/**
+ * Each limit of the rule. The operator can change it.
+ */
+limits: Array<{ name: string, value: number, 
+/**
+ * The words after the number, such as `ms` or `of 10`.
+ */
+unit: string, from: number, to: number, step: number, 
+/**
+ * It is the first number of the desk, and not a number of the operator.
+ */
+first: boolean, 
+/**
+ * The worst number of this check.
+ */
+measured: number | null, 
+/**
+ * The number that makes the fault right.
+ */
+allow: number | null, }>, 
+/**
+ * The layout that has the setting to change.
+ */
+open: string | null, }>, 
+/**
+ * Each part with no fact.
+ */
+missing: Array<string>, 
+/**
+ * Each rule that the rig cannot use.
+ */
+unused: Array<string>, } } | { "Remembered": { check: string, at: number, says: string, questions: number, } } | { "Check": string } | { "Ready": { says: string, } }, checks: Array<{ id: string, name: string, group: "Before the show" | "Rehearsal" | "The desk alone", 
+/**
+ * What is new for the operator, while he has to do it. For a check that the desk decides
+ * alone, what it needs.
+ */
+news: string | null, 
+/**
+ * How long it takes the operator.
+ */
+time: string, 
+/**
+ * What the operator does, step by step. Empty for a check with no step.
+ */
+does: Array<string>, 
+/**
+ * What the check can take away, and what plays now.
+ */
+can: string, 
+/**
+ * The output that is necessary for the check and is not there.
+ */
+away: string | null, result: { verdict: "Right" | "Not right" | "Good enough" | "Not known", 
+/**
+ * The end of the run, in ms since 1970. `None` for the show of tonight, which counts now.
+ */
+at: number | null, 
+/**
+ * How far the proof goes.
+ */
+reach: string, 
+/**
+ * The build that gave the facts.
+ */
+build: string, 
+/**
+ * The rules that find a fault, and those with a limit.
+ */
+rules: Array<{ name: string, parts: Array<{ part: string, 
+/**
+ * What the rule says of the part, as a sentence.
+ */
+says: string, standing: "Right" | "Fault" | "Accepted", 
+/**
+ * The operator can accept it.
+ */
+accept: boolean, }>, 
+/**
+ * Each limit of the rule. The operator can change it.
+ */
+limits: Array<{ name: string, value: number, 
+/**
+ * The words after the number, such as `ms` or `of 10`.
+ */
+unit: string, from: number, to: number, step: number, 
+/**
+ * It is the first number of the desk, and not a number of the operator.
+ */
+first: boolean, 
+/**
+ * The worst number of this check.
+ */
+measured: number | null, 
+/**
+ * The number that makes the fault right.
+ */
+allow: number | null, }>, 
+/**
+ * The layout that has the setting to change.
+ */
+open: string | null, }>, 
+/**
+ * Each part with no fact.
+ */
+missing: Array<string>, 
+/**
+ * Each rule that the rig cannot use.
+ */
+unused: Array<string>, } | null, }>, 
+/**
+ * The `id` of the check of a rehearsal that comes next.
+ */
+next: string | null, 
+/**
+ * The faults that the desk found alone in the normal work.
+ */
+found: Array<{ 
+/**
+ * The `id` and the name of its check.
+ */
+id: string, name: string, says: string, }>, 
+/**
+ * What the normal work left for later, the newest one last.
+ */
+later: Array<{ 
+/**
+ * The time in ms since 1970.
+ */
+at: number, says: string, what: { "Check": string } | { "Mark": { plays: string, question: { text: string, 
+/**
+ * The answer of an operator who saw or heard nothing.
+ */
+unseen: string, form: { "Picture": { lights: Array<string>, none: string, } } | { "Choice": Array<[string, string]> } | { "Compare": { pictures: Array<[string, Array<string>]>, none: string, } } | "Slider" | { "Tap": { times: number, again: string | null, } }, }, } }, }>, 
+/**
+ * Doctor keeps facts of the normal work.
+ */
+facts: boolean, 
+/**
+ * The commit of the engine. `None` for a development build.
+ */
+build: string | null, } | null, 
+/**
  * The attribute that shows and the selection when they changed since the last message,
  * else `None`.
  */
@@ -1765,7 +2263,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | "NoFreeFx";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | "NoFreeFx";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -2366,7 +2864,7 @@ facets: number,
  */
 flash: number, };
 
-export const API_VERSION = 86;
+export const API_VERSION = 87;
 
 export const LIMITS = {
   beat_offset: [-200,200],

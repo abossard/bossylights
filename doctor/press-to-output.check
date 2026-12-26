@@ -1,0 +1,8 @@
+check press-to-output "From the press to the outputs"
+for REAL-DELAY robot "The desk measures each press"
+tests b2e5c6
+harm 2
+last 10 presses
+rule Apart at output when apart > split except late-presses of 10 says "came later than the other output"
+rule Slower at output when after > slow x usual except late-presses of 10 says "came later than usual"
+breaks strips-late-sometimes finds Apart, Slower

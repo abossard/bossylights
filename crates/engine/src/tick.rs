@@ -1,6 +1,7 @@
 //! The mutable tick state, scheduler, and cutover accounting. Nothing in this module
 //! waits for the front: commands arrive through one-way queues.
 
+use crate::doctor_light::DoctorHolds;
 use crate::front::{Arrived, Brings, Retired, Sent, Version};
 use crate::fx_lane::{FxFrame, FxLanes, ScriptOf};
 use crate::lane::{Lane, Prefix};
@@ -380,6 +381,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Attach { .. }
         | EngineCommand::RemoveOutput { .. }
         | EngineCommand::Fields
+        | EngineCommand::Doctor(_)
         | EngineCommand::Rules { .. }
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
@@ -442,6 +444,8 @@ pub(crate) struct Ticker {
     universes: Universes,
     held: Box<[Levels; MAX_UNIVERSES as usize]>,
     holds: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
+    /// The light of Doctor, over the raw channels.
+    doctor: DoctorHolds,
     /// The direct grabs, by entry, beside the words each offers. The front keeps a clone
     /// of every box until this thread applied the command that dropped it: nothing is
     /// freed here.
@@ -524,6 +528,10 @@ impl Ticker {
     }
 
     fn update(&mut self, command: EngineCommand) {
+        if let EngineCommand::Doctor(change) = command {
+            self.doctor.apply(change);
+            return;
+        }
         let input = if matches!(command, EngineCommand::Attach { .. }) {
             self.served()
         } else {
@@ -922,6 +930,7 @@ impl Ticker {
             universes,
             held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
+            doctor: DoctorHolds::new(universes),
             grabs: Box::new(Grabs::NONE),
             boxes: std::iter::repeat_with(|| None).take(GRABS).collect(),
             starts: starts(),
@@ -1946,6 +1955,7 @@ impl Ticker {
             universes,
             held,
             holds,
+            doctor,
             grabs,
             boxes,
             starts,
@@ -1978,10 +1988,10 @@ impl Ticker {
         state.set_take_levels(masters.unwrap_or_default());
         let state = &*state;
         let (patch, targets, scratch) = table.parts();
-        let raw = (
+        let raw = doctor.over((
             held.get(..count).unwrap_or_default(),
             holds.get(..count).unwrap_or_default(),
-        );
+        ));
         let runs = state.playhead().runs();
         let Reading { beat, bpm, .. } = state.clock().reading();
         let desk = FxFrame {

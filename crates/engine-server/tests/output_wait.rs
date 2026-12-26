@@ -11,11 +11,12 @@ use common::{Socket, answer, behind, busy, command, connect, held_edit_turn, sen
 use engine::{Engine, Event, Wakes};
 use engine_core::{Color, Outcome, OutputKind, Rate, ShowFile, Universes};
 use engine_server::show::Source;
+use engine_server::{DoctorFolders, Files, FxFolders, Sources, serve_with};
 use outputs::Device;
 use serde_json::{Value, json};
 use std::fs;
 use std::net::{SocketAddr, UdpSocket};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 const OUTPUT: u8 = 12;
 const GARAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../e2e/garage.bossylights");
+const CHECKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../doctor");
 
 fn set_output(kind: OutputKind, universe: u16, rate: Rate) -> Value {
     json!({"Send": {"command": {"SetOutput": {
@@ -118,6 +120,8 @@ struct Desk {
     socket: Socket,
     wakes: Wakes,
     devices: Sender<(Receiver<Hold>, SyncSender<Outcome>)>,
+    /// The folder of the results of Doctor. The engine of the garage show has no Doctor.
+    doctor: Option<PathBuf>,
     /// The paused clock of the server stands still until this drops.
     _still: Sender<()>,
 }
@@ -127,8 +131,8 @@ impl Desk {
         Self::start(None).await
     }
 
-    /// The garage show, or the show file `show`.
-    async fn start(show: Option<Source>) -> Self {
+    /// The garage show, or the show file `show` with Doctor, whose results are beside the file.
+    async fn start(show: Option<PathBuf>) -> Self {
         let still = busy().await;
         let (devices, opens) = mpsc::channel();
         let (engine, mut sender, wakes) = Engine::start_stepped(
@@ -143,10 +147,28 @@ impl Desk {
             }),
         )
         .unwrap();
-        let address = if show.is_some() {
+        let doctor = show.as_ref().map(|file| file.with_file_name("doctor"));
+        let address = if let (Some(show), Some(own)) = (show, doctor.clone()) {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            tokio::spawn(engine_server::serve(listener, engine, sender, None, show));
+            let files = Files {
+                fixtures: None,
+                show: Some(Source::File(show)),
+                song_data: None,
+                copies: None,
+                fx_scripts: FxFolders::default(),
+                engine_rules: None,
+                session_logs: None,
+                doctor: Some(DoctorFolders {
+                    checks: PathBuf::from(CHECKS),
+                    own,
+                    build: None,
+                }),
+            };
+            let sources = Sources::default();
+            tokio::spawn(serve_with(
+                listener, engine, sender, None, sources, files, None,
+            ));
             address
         } else {
             assert_eq!(
@@ -162,6 +184,7 @@ impl Desk {
             socket,
             wakes,
             devices,
+            doctor,
             _still: still,
         };
         // The reader takes the picture of the last wake and asks for the next one.
@@ -217,7 +240,11 @@ impl Desk {
     }
 
     async fn accept(&mut self, change: Value) {
-        assert_eq!(command(&mut self.socket, change).await, "Accepted");
+        let reply = command(&mut self.socket, change).await;
+        assert!(
+            reply == "Accepted" || reply.get("Started").is_some(),
+            "{reply}"
+        );
     }
 
     async fn press(&mut self, universe: u16, red: u8) -> Duration {
@@ -299,7 +326,7 @@ impl Desk {
     }
 
     /// The answer to `request`, or to `GET /load` without one. Of a load, only what the picture
-    /// gives.
+    /// gives. Of a request to Doctor, the cue stacks that play in the line that it wrote.
     async fn ask(&mut self, request: Option<&Value>) -> Value {
         let mut reply = match request {
             Some(request) => {
@@ -310,6 +337,13 @@ impl Desk {
         };
         if reply.get("Load").is_some() {
             return reply["Load"]["outputs"][0]["lateness"].take();
+        }
+        if request.is_some_and(|request| request.get("Doctor").is_some()) {
+            assert_eq!(reply, "Accepted");
+            let results = self.doctor.as_ref().unwrap().join("results.jsonl");
+            let results = fs::read_to_string(results).unwrap();
+            let mut last: Value = serde_json::from_str(results.lines().last().unwrap()).unwrap();
+            return last["marked"]["plays"].take();
         }
         reply
     }
@@ -411,7 +445,15 @@ async fn equal_presses_wait_for_their_own_frame_including_a_stalled_drop() {
 /// came after that frame. Each frame counts one more lateness for the load.
 #[tokio::test(start_paused = true)]
 async fn each_request_for_the_state_now_reads_the_last_frame() {
-    let mut desk = Desk::garage().await;
+    // The garage show with a cue stack on the Mover, which is not on the strip.
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Garage.bossylights");
+    let mut show: Value = serde_json::from_slice(&fs::read(GARAGE).unwrap()).unwrap();
+    show["looks"] = json!([{"look": 1, "name": "Full", "cue": {"entries": [
+        {"light": 1, "count": 1, "values": {"intensity": 100}}
+    ]}}]);
+    fs::write(&file, show.to_string()).unwrap();
+    let mut desk = Desk::start(Some(file)).await;
     let rate = Rate::FortyFour;
     let strip = desk.attach(2, rate).await;
     let mut due = desk.wakes.next_at().unwrap();
@@ -432,6 +474,10 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
         (press(2), None),
         (press(3), Some(json!({"Why": {"channel": channel(3)}}))),
         (press(4), Some(json!("UpdateSources"))),
+        (
+            json!({"StartLook": {"look": 1}}),
+            Some(json!({"Doctor": "Keep"})),
+        ),
         (unpatch(9), Some(json!({"Controls": {"fixture": 9}}))),
         (unpatch(8), Some(place)),
     ] {
@@ -676,7 +722,7 @@ async fn load_counts_a_press_from_its_arrival() {
         played.to_string(),
     )
     .unwrap();
-    let mut desk = Desk::start(Some(Source::File(file))).await;
+    let mut desk = Desk::start(Some(file)).await;
     let mut other = connect(desk.address).await;
     // Answered once the connection has its hand, which takes a turn at the front.
     send(&mut other, &json!("Query")).await;

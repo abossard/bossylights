@@ -13,7 +13,9 @@ const target = execFileSync("rustc", ["--print", "host-tuple"], { encoding: "utf
 mkdirSync("target/sidecar", { recursive: true });
 copyFileSync(engine, `target/sidecar/bossylights-engine-${target}`);
 
-tauriBuild(["--config", "shell/tauri.bundle.json", ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])]);
+// Each result of Doctor names this commit.
+const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+tauriBuild(["--config", "shell/tauri.bundle.json", ...(testApp ? ["--config", "shell/tauri.test.json", "--features", "test-app"] : [])], commit);
 
 const app = join(dirname(engine), "bundle/macos", testApp ? "Bossylights Test.app" : "Bossylights.app");
 if (testApp) {

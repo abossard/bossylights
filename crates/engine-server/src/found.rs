@@ -72,6 +72,8 @@ pub(crate) struct Asked {
     pub place: watch::Receiver<Place>,
     /// The choice for the session log (`session_log.rs`).
     pub session_log: watch::Receiver<Arc<wire::SessionLog>>,
+    /// Doctor (`doctor.rs`).
+    pub doctor: watch::Receiver<Option<Arc<wire::Doctor>>>,
 }
 
 /// Starts the threads of this file and of `deck_songs.rs`. A thread that cannot start finds nothing.

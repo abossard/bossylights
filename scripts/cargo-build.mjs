@@ -30,7 +30,7 @@ export function cargoBuild(args) {
   return executables(lines);
 }
 
-/** Runs `tauri build` with `args`: the release shell with the built UI in it, which goes into the folder of cargo's release programs. */
-export function tauriBuild(args) {
-  execFileSync("tauri", ["build", ...args], { stdio: "inherit", env: RELEASE_ENV });
+/** Runs `tauri build` with `args` for the commit `build`: the release shell with the built UI in it, which goes into the folder of cargo's release programs. */
+export function tauriBuild(args, build) {
+  execFileSync("tauri", ["build", ...args], { stdio: "inherit", env: { ...RELEASE_ENV, BOSSYLIGHTS_BUILD: build } });
 }

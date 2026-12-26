@@ -409,6 +409,17 @@ fn seventeen_hands_hold_blackout() {
     }
 }
 
+/// The light of Doctor ends with the hand that permitted it, so a hand that is gone cannot permit it:
+/// its request can wait while its window closes.
+#[test]
+fn a_hand_that_is_gone_permits_no_light_of_doctor() {
+    let (_desk, mut sender) = lit_strip();
+    let [here, gone] = [sender.hand(), sender.hand()];
+    sender.drop_hand(gone).unwrap();
+    assert!(sender.permit_doctor(gone).is_err());
+    assert_eq!(sender.permit_doctor(here), Ok(()));
+}
+
 /// @SHOW-OPEN (A 190): Blackout follows the operator. Press counts start at each output.
 #[test]
 fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press() {

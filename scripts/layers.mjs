@@ -98,6 +98,7 @@ export const UI_FILES = {
   "Running.tsx": "view",
   "Bar.tsx": "view",
   "Arrange.tsx": "view",
+  "Doctor.tsx": "view", // Doctor in the region at the right edge, and what its button says (DOCTOR)
   "Learn.tsx": "view",
   "mapping.ts": "calc", // the names of the mappings of the MIDI controller
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)

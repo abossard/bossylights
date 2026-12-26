@@ -1,0 +1,21 @@
+check real-sound "The light on the beat of the music"
+for DOCTOR-LIGHT asks music beat "The desk hears the beat, and you tap with the light"
+tests f209d8
+when rehearsal
+takes light
+time "1 min"
+harm 2
+do "Press [{stack}] in Execute."
+look "The light that flashes."
+until Beat runs
+else "Press the button [{stack}] in Execute. It must have a button there."
+do "Listen to the music."
+look "The button here, not the lights."
+until the answer
+ask music tap 8 because room-sound "Tap 8 times with the music. Use this button or the Space key."
+do "Now follow the light, not the music."
+look "The light that flashes."
+until the answer
+ask beat tap 8 after music because real-light "Tap 8 times with the light."
+rule Off the beat at engine when beat > off-beat says "the light is not on the beat of the music"
+breaks sound-late finds Off the beat

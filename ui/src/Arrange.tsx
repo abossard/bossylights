@@ -2,6 +2,7 @@ import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, type Ac
 import type { Engine } from "./engine";
 import type { Command, Reply, StoredLayout, View } from "./engine-api";
 import { type Axis, type Cell, deskLayout, DRAWS, type Draws, drawsOf, drawView, freeCells, hideView, isDesk, layoutsOf, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
+import { DoctorButton, type DoctorView } from "./Doctor";
 import type { Learn } from "./Learn";
 import { commandFeedback, type Feedback } from "./PlaybackControls";
 import { AT, commandError, WORDS } from "./refusals";
@@ -140,9 +141,10 @@ function PlayAgain(props: { engine: Engine; names: string; feedback: Feedback })
  * The line under the bar (A 82): it holds the tools of the layout, Arrange, Store layout, Undo and Lock, and Learn, and it stays on the screen in each layout.
  * A press on Arrange turns it on or off. While Lock is on, the desk refuses to turn Arrange on, and Arrange stays off. A press that turns Arrange off always works.
  * The refusals of the stored layouts and of Undo show here too, also with Arrange off (A 86, A 91). Undo is off while it has no change to take back, and it says why.
+ * Doctor is after the tools, while the engine has it: its button says the 1 thing that is open (DOCTOR).
  * After an end of the engine that was no normal Stop, it holds Play again at its right side. The tools stay in their place when Play again or a sentence comes and goes.
  */
-export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void; store: LayoutStore; undo: LayoutUndo; learn: Learn }) {
+export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void; store: LayoutStore; undo: LayoutUndo; learn: Learn; doctor: DoctorView }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   const [reason, setReason] = createSignal("");
   const lock = commandFeedback({ engine: props.engine, session });
@@ -170,6 +172,7 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
       <Button label="Undo" holds={["Undo", WORDS.NothingToUndo]} {...offWith(props.undo.can() ? undefined : WORDS.NothingToUndo)} onPress={() => void props.undo.press()} />
       <LockButton engine={props.engine} feedback={lock} />
       <Button kind="toggle" label="Learn" state={props.learn.on() ? "on" : "off"} onPress={() => void props.learn.press()} />
+      <DoctorButton doctor={props.doctor} />
       <div class="play-again">
         <Show when={played()}>{(names) => <PlayAgain engine={props.engine} names={names()} feedback={again} />}</Show>
       </div>

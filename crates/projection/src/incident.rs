@@ -22,7 +22,12 @@ const KEEP: u64 = 6_000;
 pub(crate) struct Incidents {
     all: Vec<Arc<Joined>>,
     last: u32,
+    /// How many findings each rule had at each part since the start of the engine.
+    counts: Counts,
 }
+
+/// The number of findings for the name of a rule and a part.
+pub type Counts = BTreeMap<(Arc<str>, Part), u32>;
 
 #[derive(Clone)]
 struct Joined {
@@ -169,7 +174,16 @@ impl Incidents {
         open.map(|found| found.part).collect()
     }
 
-    /// Drops each incident. The next one has a new number.
+    /// The rule `name` has one more finding at `part`.
+    pub(crate) fn count(&mut self, name: &Arc<str>, part: Part) {
+        *self.counts.entry((Arc::clone(name), part)).or_default() += 1;
+    }
+
+    pub(crate) fn counts(&self) -> &Counts {
+        &self.counts
+    }
+
+    /// Drops each incident, and keeps the counts. The next one has a new number.
     pub(crate) fn clear(&mut self) {
         self.all.clear();
     }

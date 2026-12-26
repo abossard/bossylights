@@ -1,0 +1,8 @@
+# The numbers that the rules of the checks allow, each one time for the full desk.
+# allow NAME NUMBER UNIT from NUMBER to NUMBER. The operator can allow another number.
+allow back-in 2 s from 0.1 to 10
+allow split 25 ms from 5 to 200
+allow slow 3 x from 2 to 10
+allow dim 10 % from 2 to 40
+allow off-beat 60 ms from 10 to 200
+allow late-presses 1 press from 0 to 5

@@ -125,6 +125,7 @@ mod engine_src {
     pub mod before;
     pub mod blackout;
     pub mod cutover;
+    pub mod doctor_light;
     pub mod front;
     pub mod fx_lane;
     pub mod grabs;
@@ -150,8 +151,8 @@ use engine_core::{
     Watch, When, changes, due, stops, unkept, update, wait,
 };
 use engine_src::{
-    before, blackout, cutover, front, fx_lane, grabs, lane, life, output_wait, publication,
-    records, recovery, shared, snapshot, tick, wake,
+    before, blackout, cutover, doctor_light, front, fx_lane, grabs, lane, life, output_wait,
+    publication, records, recovery, shared, snapshot, tick, wake,
 };
 use fixture_library::Fixture;
 use front::{

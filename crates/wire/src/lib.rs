@@ -23,6 +23,7 @@
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
+//! | `{"Doctor": {"Start": {"check": "blackout"}}}`, or another act of `DoctorAct` | `"Accepted"` when the engine wrote what it stores of it. `"Failed"` when it could not write. `DoctorReads` while PERFORM is on, `NotACommand` when the engine has no Doctor, no such check or no such limit |
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "frames_per_second": 44, "frame_time": 1200000}}` or `{"VisualizerDrew": null}` | `"Accepted"`: the frames of the Visualizer of this window in the last second, and the mean time of one in ns. `Load` has the numbers of the last window that sent them. `null` or the end of the connection takes them away |
@@ -67,6 +68,7 @@ use core::num::NonZeroU16;
 
 mod controller;
 mod controls;
+mod doctor;
 mod engine_view;
 mod library;
 mod load;
@@ -81,6 +83,11 @@ pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
     Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, SpeedChannel,
     SpeedFader, Ties, Turn,
+};
+pub use doctor::{
+    Doctor, DoctorAct, DoctorAnswer, DoctorCheck, DoctorForm, DoctorFound, DoctorGroup,
+    DoctorLater, DoctorLeft, DoctorLimit, DoctorNow, DoctorPart, DoctorPermit, DoctorQuestion,
+    DoctorResult, DoctorRule, DoctorStep, DoctorStuck, DoctorTonight,
 };
 pub use engine_view::EngineView;
 pub use library::{
@@ -113,7 +120,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 86;
+pub const API_VERSION: u16 = 87;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -241,6 +248,9 @@ pub enum Request {
     /// What the engine writes of this session from now on (SESSION-LOG). The answer comes when the
     /// file has each line up to now.
     SessionLog(#[cfg_attr(feature = "ts", ts(inline))] LogSetting),
+    /// What the hand did in Doctor (DOCTOR). The answer comes when the file has the results.
+    /// `NotACommand` when the engine has no Doctor.
+    Doctor(#[cfg_attr(feature = "ts", ts(inline))] DoctorAct),
     /// The desk window drew the changes that the engine sent at `at` ([`Reply::Changed`]).
     Drew {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -489,6 +499,9 @@ pub enum Reply<'a> {
         /// The choice for the session log, and its file (SESSION-LOG).
         #[cfg_attr(feature = "ts", ts(inline))]
         session_log: &'a SessionLog,
+        /// Doctor. `None` when the engine has none (`--doctor-checks`, `--doctor`).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        doctor: Option<&'a Doctor>,
         /// The attribute that shows and the selection.
         #[cfg_attr(feature = "ts", ts(inline))]
         programmer: Programmer<'a>,
@@ -647,6 +660,9 @@ pub enum Reply<'a> {
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         session_log: Option<&'a SessionLog>,
+        /// Doctor when it changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        doctor: Option<&'a Doctor>,
         /// The attribute that shows and the selection when they changed since the last message,
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]

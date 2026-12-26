@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { createEffect, onCleanup, onMount } from "solid-js";
 
 export interface PreviewProps {
   /** `matrix`: a grid of pixels, as a pixel panel shows an effect. */
@@ -39,7 +39,7 @@ export function Preview(props: PreviewProps) {
         }
       }
     };
-    if (still) return draw(STILL_AT);
+    if (still) return createEffect(() => draw(STILL_AT));
     const start = performance.now();
     let frame = requestAnimationFrame(function next(now) {
       draw((now - start) / 1000);

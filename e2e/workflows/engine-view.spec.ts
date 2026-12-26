@@ -6,15 +6,15 @@ import { connect, lateBy, query, request, send } from "../api";
 import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks } from "../click-track";
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
-import { addFxOf, execute, faderTo, inOptions, playAgain, record, stack, toggle } from "../cue-stacks";
-import type { DdpDevice } from "../ddp";
-import { type Clock, expect, test as base } from "../engine";
+import { addFxOf, execute, faderTo, inOptions, playAgain, stack, toggle } from "../cue-stacks";
+import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH, WAVE_RED } from "../devices";
+import { type Clock, expect } from "../engine";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
 import { gotSteps, inOrder, type Logged, logged, type LogLine, logsIn, linesOf, onlyLog, pressesOf, stepsOf, us } from "../session-log";
 import { afterEmitted, afterFile, afterPicture, settled } from "../settled";
 import { giveOs2l } from "../virtualdj";
-import { plugWidget, type Widget } from "../widget";
+import type { Widget } from "../widget";
 
 // ENGINE-VIEW (decisions/engine-view.md): the layout Engine says if all parts of the engine run as usual, what the show needs, and for each fault its cause and the lights that it reaches.
 // `GET /engine/projection` gives the same data to a test. The faults are real faults of the fake devices and of the engine, in virtual time.
@@ -58,18 +58,9 @@ const incidentsIn = ({ incidents }: Projection) =>
   incidents.map(({ cause, says, open, reaches, findings }) => ({ cause: cause.map(nameOf), says, open, reaches, parts: [...new Set(findings.map(({ part }) => nameOf(part)))].sort() }));
 const incidentsOf = async (engine: string) => incidentsIn(await projection(engine));
 
-const DDP_OUTPUT = 1;
-const USB_OUTPUT = 2;
-/** The fixtures of output 2, then the fixtures of output 1, by their numbers from 1. */
-const DMX_LIGHTS = ["Mover", "Haze", "UV wash", "Ball", "Strobe"];
-const STRIPS = [1, 2, 3, 4].map((line) => `LED Matrix line ${line}`);
-const LIGHTS = [...DMX_LIGHTS, ...STRIPS];
 const partsOf = (others: string[], lights: string[]) => [...others, ...lights.map((name) => `light ${LIGHTS.indexOf(name) + 1}`)].sort();
 const keep = (lights: string[]) => `${lights.slice(0, -1).join(", ")} and ${lights.at(-1)} keep their last values.`;
 
-/** The DMX USB Pro that the test unplugged, as the clock names it. */
-const USB_GONE = "DMX USB Pro 1, not plugged";
-const USB_SERIAL = "EN000001";
 const SPAN_MS = 2000;
 const STEP_MS = 10_000;
 /** Longer than 2 frame periods of the DMX USB Pro, so that each output misses frames. */
@@ -77,30 +68,8 @@ const LATE_MS = 50;
 /** The time between two tries of the page to connect again (`ui/src/engine.ts`). */
 const RETRY_MS = 1000;
 
-/** Each channel that is not 0, with its value. Address 1 of the first universe is channel 1. */
-const lit = (channels: number[]) => channels.flatMap((value, at) => (value > 0 ? [[at + 1, value]] : []));
-const AT_REST = [[21, 5]];
-const UV_WASH = [[21, 5], [27, 255]];
 /** The Mover at the pan 400°, with an intensity from 0 to 255 on its 2 dimmers, beside the UV wash. */
 const moverAt = (value: number) => [[1, 189], [2, 160], [6, value], [14, value], ...UV_WASH];
-/** Each pixel of LED Matrix line 2 in red: red, green, blue, white. It is the second universe of output 1. */
-const RED_LINE = Array.from({ length: 80 }, (_, pixel) => [512 + 4 * pixel + 1, 255]);
-
-/** What a device got in a row of frames: how many frames, each different frame, and each different time between 2 frames in ms of the engine time. */
-const got = (frames: Frame[]) => ({
-  count: frames.length,
-  values: [...new Set(frames.map(({ channels }) => JSON.stringify(lit(channels))))].sort().map((values) => JSON.parse(values) as number[][]),
-  gaps: [...new Set(frames.slice(1).map((frame, at) => Math.round(frame.t! - frames[at].t!)))].sort((a, b) => a - b),
-});
-type Got = ReturnType<typeof got>;
-
-/** The Red of the Strobe, which the Wave takes from 240 to 0 and back in 1 beat. */
-const STROBE_RED = 81;
-const WAVE_RED = 240;
-/** The engine time of each frame in which Red goes up through its half. */
-const passesIn = (frames: Frame[]) => frames.slice(1).flatMap(({ channels, t }, at) => (frames[at].channels[STROBE_RED - 1] < WAVE_RED / 2 && channels[STROBE_RED - 1] >= WAVE_RED / 2 ? [t!] : []));
-/** What both devices got. `wave` is the engine time of each frame of the DMX USB Pro in which a new pass of the Wave on the Strobe begins. */
-type Span = { usb: Got; strips: Got; wave: number[] };
 
 type Own = { address: string; end: () => Promise<void>; startAgain: () => Promise<void> };
 type Desk = { page: Page; engine: string; clock: Clock; own: Own; show: string; adapters: string; midi: Midi; usb: Widget; frames: () => Frame[];
@@ -108,71 +77,6 @@ type Desk = { page: Page; engine: string; clock: Clock; own: Own; show: string; 
   controller?: Controller; window?: Awaited<ReturnType<typeof slowWindow>>; sound?: number;
   /** The engine time of the presses while the cable was out, the newest first, and how many frames the DMX USB Pro got before them. */
   late?: { presses: Toggled[]; frames: number } };
-
-/** The pages whose messages to the engine wait in the test (`slowWindow`). */
-const slow = new Set<Page>();
-
-/** Ends when the engine has the answer of the page to the picture that it shows: the page tells the engine which picture it drew. The first wait ends with the picture, and the second one with the message after it. */
-async function drawn(page: Page) {
-  if (slow.has(page)) return;
-  await settled(page);
-  await settled(page);
-}
-
-/**
- * The garage rig with its 2 outputs, and `extra` in its show file. Both devices are there before the engine starts. The time goes on only after the page drew the last picture (`drawn`).
- * `spanOf` gives what each device got while `act` runs, without the device `gone`, which gets no frame.
- */
-const test = base.extend<{ extra: object; devices: { strips: DdpDevice; usb: Widget }; spanOf: (act: () => Promise<unknown>, gone?: string) => Promise<Span> }>({
-  clockMode: "virtual",
-  extra: [{}, { option: true }],
-  clock: async ({ clock, page }, use) => {
-    await use({
-      ...clock,
-      advance: async (ms, gone) => {
-        await drawn(page);
-        await clock.advance(ms, gone);
-      },
-    });
-    slow.delete(page);
-  },
-  devices: async ({ network, adapters }, use) => use({ strips: await network.plug("LED Matrix"), usb: await plugWidget(adapters, USB_SERIAL) }),
-  show: async ({ show, extra, devices }, use) => {
-    const rig = { ...JSON.parse(readFileSync(show, "utf8")), ...extra };
-    rig.outputs = [
-      { id: DDP_OUTPUT, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, rate: "60", universes: { first: 2, count: 4 } },
-      { id: USB_OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, rate: "44", universes: { first: 1, count: 1 } },
-    ];
-    writeFileSync(show, JSON.stringify(rig));
-    await use(show);
-  },
-  spanOf: async ({ frames, clock, devices: { strips, usb } }, use) => {
-    const of = (name: string) => frames().filter(({ device }) => device === name);
-    await use(async (act, gone) => {
-      await clock.now(gone);
-      const [usbBefore, stripsBefore] = [of(usb.name).length, of(strips.name).length];
-      await act();
-      const now = of(usb.name).slice(usbBefore);
-      return { usb: got(now), strips: got(of(strips.name).slice(stripsBefore)), wave: passesIn(now) };
-    });
-  },
-});
-
-/** The operator records Cue stack 1, the UV wash at full, and sets LED Matrix line 2 to red in the programmer. A button of the APC mini mk2 has a mapping, and no controller is plugged in. */
-async function light({ page, engine, show }: Pick<Desk, "page" | "engine" | "show">) {
-  expect(await send(engine, { MapControl: { profile: "APC mini mk2", control: "Below 1", shift: false, action: { Layout: { name: "Outputs" } }, press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
-  await page.goto(`/?engine=ws://${engine}/api`);
-  await expect(page.getByTestId("status")).toHaveText("connected");
-  await record(page, show, "UV wash", 100, 1);
-  await useLayout(page, "Programmer");
-  const line = programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 2", exact: true });
-  await line.click();
-  await expect(line).toHaveAttribute("aria-pressed", "true");
-  await showFader(page, "Red");
-  const red = programmerOf(page).getByRole("slider", { name: "Red", exact: true });
-  await red.press("End");
-  await expect(red).toHaveAttribute("aria-valuenow", "100");
-}
 
 /** The operator presses the layout button Engine in the bar. */
 async function openEngine(page: Page) {
@@ -438,13 +342,6 @@ type Needs = Array<[name: string, need: "needed" | "optional", connected: boolea
 const needsOf = (usb: boolean, controller = false, ...others: Needs): Needs => [[DDP_NAME, "needed", true], ["DMX USB Pro", "needed", usb], ["APC mini mk2", "optional", controller], ...others];
 const NEEDS = needsOf(true);
 
-/** The operator plugs the DMX USB Pro in. It ends when the desk opened it: the desk asks for its settings (label 3). */
-async function plugAgain({ adapters }: Desk): Promise<Widget> {
-  const back = await plugWidget(adapters, USB_SERIAL);
-  await afterEmitted(back.messages, "message", () => back.count(3), "the desk opens the DMX USB Pro that is plugged in again").toBeGreaterThan(0);
-  return back;
-}
-
 type Fault = {
   name: string;
   tags: string[];
@@ -491,9 +388,6 @@ const valuesOf = ({ usb, strips }: Span) => ({ usb: usb.values, strips: strips.v
 const CABLE: Incident = { cause: [`output ${USB_OUTPUT}`], says: "not connected", reaches: "light", parts: partsOf([`output ${USB_OUTPUT}`], DMX_LIGHTS) };
 const NO_FRAME = { count: 0, values: [], gaps: [] };
 
-/** A cue with `count` lights from light `light` at `intensity` percent and with `more` values, held for `hold` seconds. */
-const cue = (light: number, count: number, intensity: number, hold = 0, more = {}) => ({ entries: [{ light, count, values: { intensity, ...more } }], fade_in: 0, hold });
-const stackOf = (look: number, ...cues: object[]) => cues.map((cue) => ({ look, name: `Cue stack ${look}`, cue }));
 const PAN = { position: { pan: 400, tilt: 0 } };
 /** Cue stack 2 changes the Mover between 100% and 20% each 0.2 s, and holds its position. Cue stack 3 holds the Mover at 60%. The highest intensity wins. */
 const MOVER = {

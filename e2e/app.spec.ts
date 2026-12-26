@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { DEBUG_ONLY, found, TEST_APP_ONLY } from "../scripts/release-shell.mjs";
-import { pictureWhere, sent } from "./api";
+import { pictureWhere, query, sent } from "./api";
 import { type Collector, openCollector } from "./collector";
 import { APP_ENGINE, DRIVER_PORT } from "./ports";
 import { gotSteps, inOrder, linesOf, onlyLog, stepsOf } from "./session-log";
@@ -87,6 +87,7 @@ test("the app in its bundle opens a window as large as the display. A press in t
     const page = await window.execute(() => ({ visibility: document.visibilityState, focus: document.hasFocus(), display: [screen.availWidth, screen.availHeight] }));
     expect(page, "the window is hidden, and as large as the display without the menu bar and the Dock").toEqual({ visibility: "hidden", focus: false, display: [width, height] });
     expect((await pictureWhere(APP_ENGINE, ({ library }) => library !== "Reading")).library, "the engine reads the fixtures in the bundle").toMatchObject({ Read: { read: expect.any(Number) } });
+    expect((await query(APP_ENGINE)).doctor, "each result of Doctor names the commit of this app").toMatchObject({ build: expect.stringMatching(/^[0-9a-f]{7,40}$/) });
   });
 
   await test.step("The operator sets the Mover to full, with no collector", async () => {

@@ -11,6 +11,7 @@ import { commandError } from "./refusals";
 import { edgeOf, Execute, type Mode } from "./Execute";
 import { PhaseTable } from "./Phases";
 import { createLearn, LearnOptions } from "./Learn";
+import { createDoctor, DoctorOptions } from "./Doctor";
 import { Why } from "./Why";
 import { Running } from "./Running";
 import { blackoutOn, PlaybackControls } from "./PlaybackControls";
@@ -348,6 +349,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const [options, setOptions] = createSignal<HTMLElement>();
   /** Whether Execute shows something in the region at the right edge: the options of its tool, the controls of the tempo or a list. */
   const [executeOptions, setExecuteOptions] = createSignal(false);
+  const doctor = createDoctor({ engine });
+  /** Doctor shows in the region at the right edge while nothing else needs the region. */
+  const doctorShows = () => doctor.on() && !arranging() && !learn.on() && !executeOptions();
   /** Execute failed: its tool and its region at the right edge end with it (A 216). */
   const endExecute = () => {
     setExecuteOptions(false);
@@ -442,7 +446,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <FreeCells layout={shown} arrangement={arrangement} />
           </Show>
         </div>
-        <section class="options-edge" aria-label="Tool options" data-testid="options-edge" hidden={!arranging() && !learn.on() && !executeOptions()} ref={setOptions} />
+        <section class="options-edge" aria-label="Tool options" data-testid="options-edge" hidden={!arranging() && !learn.on() && !executeOptions() && !doctorShows()} ref={setOptions} />
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>
@@ -458,10 +462,17 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             </Portal>
           )}
         </Show>
+        <Show when={doctorShows() && options()}>
+          {(mount) => (
+            <Portal mount={mount()}>
+              <DoctorOptions doctor={doctor} show={press} />
+            </Portal>
+          )}
+        </Show>
       </div>
     ),
     buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} programmer={programmer} />,
-    tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} learn={learn} />,
+    tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} learn={learn} doctor={doctor} />,
   };
 }
 

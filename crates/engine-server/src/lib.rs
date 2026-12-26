@@ -41,6 +41,9 @@ mod collector;
 mod controller;
 mod copies;
 mod deck_songs;
+mod doctor;
+mod doctor_watch;
+mod doctor_work;
 mod end;
 mod engine_history;
 mod engine_view;
@@ -120,9 +123,9 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, Act, AudioHash, AudioInput, CueTime, Follows, HeldChannels, LabelStacks, Library,
-    LinkLoad, Load, LogSetting, LostAtQuit, NamedTake, OpenSong, OutputLoad, PhaseStacks, Reply,
-    Request, SaveFailure, ScopeStacks, Select, SongCues, SongPhases, SongStack,
+    API_VERSION, Act, AudioHash, AudioInput, CueTime, DoctorAct, Follows, HeldChannels,
+    LabelStacks, Library, LinkLoad, Load, LogSetting, LostAtQuit, NamedTake, OpenSong, OutputLoad,
+    PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -172,6 +175,7 @@ pub async fn serve_on(
         fx_scripts: FxFolders::default(),
         engine_rules: None,
         session_logs: None,
+        doctor: None,
     };
     let sources = Sources::default();
     serve_with(listener, engine, sender, clock, sources, files, None).await
@@ -211,6 +215,16 @@ pub struct Files {
     pub engine_rules: Option<PathBuf>,
     /// The folder of the session logs (`session_log.rs`). `None`: the engine writes none.
     pub session_logs: Option<PathBuf>,
+    /// The folders of Doctor (`doctor.rs`). `None`: the desk has no Doctor.
+    pub doctor: Option<DoctorFolders>,
+}
+
+/// Where Doctor reads its checks, and where it keeps the results and the limits of the operator.
+pub struct DoctorFolders {
+    pub checks: PathBuf,
+    pub own: PathBuf,
+    /// The commit that built the engine, for each result. `None` for a development build.
+    pub build: Option<String>,
 }
 
 /// [`serve_on`], with the `sources` of the beats, with the folders of the song
@@ -263,6 +277,7 @@ pub async fn serve_waiting(
         fx_scripts: FxFolders::default(),
         engine_rules: None,
         session_logs: None,
+        doctor: None,
     };
     let sources = Sources::default();
     run(
@@ -306,6 +321,7 @@ where
         fx_scripts,
         engine_rules,
         session_logs,
+        doctor,
     } = files;
     let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
@@ -350,6 +366,8 @@ where
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
     let session_log = watch::channel(Arc::default()).0;
+    let shown_doctor = watch::channel(None).0;
+    let (doctor_acts, acted) = mpsc::unbounded_channel();
     let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
     let (facts, shown_facts) = watch::channel(SongFacts::default());
     let found = found::start(
@@ -361,6 +379,7 @@ where
             record_live: record_live.watch(),
             place: place.subscribe(),
             session_log: session_log.subscribe(),
+            doctor: shown_doctor.subscribe(),
         },
         shown_facts,
         sources.clone(),
@@ -440,6 +459,8 @@ where
         visualizer: watch::channel(None).0,
         place,
         session_log,
+        doctor: shown_doctor,
+        doctor_acts,
         engine_view: questions,
         readings: engine.readings(),
         trace,
@@ -464,6 +485,7 @@ where
         engine_rules,
         session_logs,
     ));
+    let doctor = tokio::spawn(doctor::run(Arc::clone(&api), acted, doctor));
     let (finish_reader, finished) = oneshot::channel();
     let reader = tokio::spawn(read(
         Reading {
@@ -522,6 +544,7 @@ where
     let _ = facts.await;
     let _ = grids.await;
     let _ = recorder.await;
+    let _ = doctor.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
@@ -619,6 +642,10 @@ struct Api {
     place: watch::Sender<controller::Place>,
     /// The choice for the session log. The log owns it (`session_log.rs`).
     session_log: watch::Sender<Arc<wire::SessionLog>>,
+    /// What the desk windows show of Doctor. `None` with no Doctor (`doctor.rs`).
+    doctor: watch::Sender<Option<Arc<wire::Doctor>>>,
+    /// What the connections tell Doctor.
+    doctor_acts: mpsc::UnboundedSender<doctor::Act>,
     /// What the connections tell the view Engine.
     engine_view: mpsc::UnboundedSender<engine_view::Said>,
     /// What each open device read about itself, for what follows the handoff of an output.
@@ -873,6 +900,8 @@ struct Finds {
     place: controller::Place,
     /// The choice for the session log, and its file.
     session_log: Arc<wire::SessionLog>,
+    /// Doctor, when the desk has it.
+    doctor: Option<Arc<wire::Doctor>>,
     /// The audio inputs that the engine finds, and the state of the selected one.
     input: InputView,
     /// The decks of VirtualDJ. `None` while it is not connected.
@@ -895,6 +924,7 @@ impl Finds {
             record_live: found.asked.record_live.borrow().clone(),
             place: found.asked.place.borrow().clone(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
+            doctor: found.asked.doctor.borrow().clone(),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
@@ -1862,6 +1892,7 @@ enum Job {
     Engine(Question),
     EngineRules(Option<String>),
     SessionLog(LogSetting),
+    Doctor(DoctorAct),
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// The song at this place of the Song list opens.
@@ -1898,6 +1929,7 @@ impl Job {
             | Self::Engine(_)
             | Self::EngineRules(_)
             | Self::SessionLog(_)
+            | Self::Doctor(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::NewRecording
@@ -2084,6 +2116,7 @@ async fn take(
         Request::Engine(question) => enqueue(Job::Engine(question), None),
         Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
+        Request::Doctor(act) => enqueue(Job::Doctor(act), None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
             Slot::ready(json(&Reply::Accepted))
@@ -2212,6 +2245,11 @@ fn worker(
                             }
                             Job::SessionLog(setting) => said(move || async move {
                                 did(engine_view::choose(&api, setting).await)
+                            }),
+                            Job::Doctor(act) => said(move || async move {
+                                doctor::act(&api, hand, act)
+                                    .await
+                                    .map_or_else(|reason| Reply::Refused { reason }, did)
                             }),
                             Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
@@ -3687,20 +3725,25 @@ impl Api {
     async fn let_go(&self, hand: Hand) {
         self.place.send_if_modified(|place| place.learn(hand, None));
         self.visualizer_drew(hand, None);
+        // never refused for room: its let-go kept a place in the queue
+        let _ = self.at_front(|sender| sender.drop_hand(hand)).await;
+    }
+
+    /// Does `act` at the front in a turn of a press. In virtual time the engine frame of what it
+    /// queued runs before the answer. `None` once the engine stops.
+    async fn at_front<T>(&self, act: impl FnOnce(&mut Sender) -> T) -> Option<T> {
         let mut turn = self.turn(Turn::Press).await;
         if !self.running() {
-            return;
+            return None;
         }
         let queued = turn.publisher.sender.sent();
-        // never refused for room: its let-go kept a place in the queue
-        let _ = self.publish(&mut turn.publisher, &mut None, |sender| {
-            sender.drop_hand(hand)
-        });
+        let did = self.publish(&mut turn.publisher, &mut None, act);
         if turn.publisher.sender.sent() != queued
             && let Some(clock) = &self.clock
         {
             clock.frame().await;
         }
+        Some(did)
     }
 
     /// Stops the engine: under the front, so every change admitted before is one the
@@ -3807,6 +3850,7 @@ fn picture(
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
+        doctor: now.finds.doctor.as_deref(),
         programmer: now.finds.place.programmer().shown(),
         show,
         lost_at_quit: lost_at_quit(show, now),
@@ -3975,6 +4019,7 @@ fn changed(
             .then(|| now.finds.place.shown()),
         session_log: (last.finds.session_log != now.finds.session_log)
             .then_some(&*now.finds.session_log),
+        doctor: (now.finds.doctor.as_deref()).filter(|_| last.finds.doctor != now.finds.doctor),
         programmer: (last.finds.place.programmer() != now.finds.place.programmer())
             .then(|| now.finds.place.programmer().shown()),
         show,

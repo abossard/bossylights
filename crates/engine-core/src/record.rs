@@ -147,8 +147,8 @@ pub enum Act {
 }
 
 impl Act {
-    /// `None` for a command that is no press: Load does not count a change of an output, and the
-    /// engine gives itself the time, its frames and the beats.
+    /// `None` for a command that is no press: Load does not count a change of an output or the light
+    /// of Doctor, and the engine gives itself the time, its frames and the beats.
     pub const fn of(command: &EngineCommand) -> Option<Self> {
         Some(match command {
             EngineCommand::Attach { .. }
@@ -157,6 +157,7 @@ impl Act {
             | EngineCommand::Handed { .. }
             | EngineCommand::Sent { .. }
             | EngineCommand::Settle { .. }
+            | EngineCommand::Doctor(_)
             | EngineCommand::Beat(_) => return None,
             EngineCommand::Start { .. }
             | EngineCommand::ShowCues { .. }
@@ -458,7 +459,7 @@ impl Condition {
     }
 
     /// The state of `output`. An output that starts has no fault before one of its frames fails.
-    fn of_output(output: Output) -> Self {
+    pub fn of_output(output: Output) -> Self {
         match output.connection() {
             Status::Running => Self::Ok,
             Status::Reconnecting { .. } => Self::Lost,

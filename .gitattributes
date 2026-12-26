@@ -1,0 +1,2 @@
+doctor/*.check merge=union
+doctor/none.txt merge=union

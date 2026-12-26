@@ -13,6 +13,7 @@ import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
 /** What the operator changes of the session log. */
+export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
 
@@ -33,6 +34,8 @@ export interface Engine {
   newStep: () => number;
   /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
   keepPress: () => () => void;
+  /** The time of the press that the page works on now, in ms since 1970. */
+  pressedAt: () => number;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** The engine tries to save the show, makes all outputs dark and ends. A save that fails does not stop it. */
   quit: () => Promise<Reply | undefined>;
@@ -108,6 +111,8 @@ export interface Engine {
   writeRules: (text: string | null) => Promise<Reply | undefined>;
   /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
   logSession: (setting: LogSetting) => Promise<Reply | undefined>;
+  /** What the hand did in Doctor (DOCTOR). */
+  doctor: (act: DoctorAct) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -297,9 +302,11 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   const controls = (show_id?: number): Engine => ({
     picture, connection, ready, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
     logSession: (SessionLog) => answered({ SessionLog }),
+    doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     newStep: () => ++steps,
     keepPress: presses.keep,
+    pressedAt: presses.at,
     save: (request) => {
       if (request === "RetrySave") return answered(request);
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });

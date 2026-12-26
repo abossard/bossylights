@@ -1,0 +1,730 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { query, request, send } from "../api";
+import { record, stack, toggle } from "../cue-stacks";
+import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
+import { expect } from "../engine";
+import { FAULTS, playSong, pressesWith, pressWash, SOUND } from "../faults";
+import type { Frame } from "../frames";
+import { averagesOf, barOf, checkLayout, useLayout } from "../layout";
+import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
+import { afterFile, settled } from "../settled";
+
+// DOCTOR (plan/open/03-0515-DOCTOR): Doctor checks the real rig with the operator. The desk decides what it can see, and asks 1 clear question for what only a person can see.
+// A robot does each check in the real UI (`person.ts`). It does the text beside Do, and answers from the frames of the fake devices. `faults.ts` has a fault for each line `breaks` of a check.
+// The garage rig has 2 outputs (`devices.ts`). In most tests Cue stack 1 holds the UV wash at full, 255 at 1/27, and the programmer holds LED Matrix line 2 in red.
+
+const SPAN_MS = 2000;
+/** The time between two tries of the page to connect again (`ui/src/engine.ts`). */
+const RETRY_MS = 1000;
+/** The channel of the UV wash that gives its light. */
+const WASH = 27;
+const NAMES = { tonight: "The show of tonight", blackout: "Blackout on each light", "adapter-cable": "Cable of the DMX adapter", "press-to-output": "From the press to the outputs", evening: "The full evening", "rig-lights": "Each light is the light in Patch", "strips-order": "Order and light of the strips", "real-sound": "The light on the beat of the music" };
+const TAGS = ["@DOCTOR", "@DOCTOR-DESK"];
+const ALONE = ["@DOCTOR", "@DOCTOR-ALONE"];
+const LIGHT = ["@DOCTOR", "@DOCTOR-LIGHT"];
+/** The commit that the engine names as its build in the test of the show. */
+const BUILD = "5a17a37";
+/** What both outputs send when no cue stack plays and the programmer is empty. */
+const DARK = { usb: [AT_REST], strips: [[]] };
+/** PERFORM needs an open song. */
+const ONE_SONG = { songs: [{ path: "Friday.mp3", hash: "ab".repeat(32), title: "Friday", length: 180_000 }] };
+/** The number of the UV wash in Patch, from 1. */
+const WASH_FIXTURE = 3;
+
+/** PERFORM goes on with the song of the show, or it goes off. */
+async function perform(engine: string, on: boolean) {
+  if (on) expect(await request(engine, { OpenSong: { song: 0, show_id: (await query(engine)).show_id } })).toBe("Accepted");
+  expect(await request(engine, { PerformSong: { on } })).toBe("Accepted");
+}
+/** The lines that `scripts/doctor.mjs` prints for the next agent from the results in `folder`. */
+const told = (folder: string, ...more: string[]) => execFileSync("node", ["scripts/doctor.mjs", ...more, folder], { encoding: "utf8" }).trimEnd().split("\n");
+
+/** The engine of the test has Doctor, with a folder for the results and the limits of the operator. The folder is not there yet. `rig` is what the person needs. */
+const test = base.extend<{ rig: Rig }>({
+  doctor: async ({}, use, testInfo) => use(testInfo.outputPath("doctor")),
+  rig: async ({ page, engine, clock, adapters, devices, frames }, use) => use({ page, engine, clock, adapters, devices, frames }),
+});
+
+/** Each different value of `read` in a row of frames, in order, with no value two times after each other. */
+const changesIn = <T>(frames: Frame[], read: (channels: number[]) => T) => frames.map(({ channels }) => read(channels)).filter((value, at, all) => at === 0 || value !== all[at - 1]);
+const washIn = (frames: Frame[]) => changesIn(frames, (channels) => channels[WASH - 1]);
+const lightIn = (frames: Frame[]) => changesIn(frames, (channels) => channels.some((value) => value > 0));
+
+test("The checks have a robot: each line breaks of a check in doctor/ is a fault of the test, with the same rules", { tag: TAGS }, () => {
+  const lines = readdirSync("doctor")
+    .filter((file) => file.endsWith(".check"))
+    .flatMap((file) =>
+      [...readFileSync(join("doctor", file), "utf8").matchAll(/^breaks (\S+) finds (.+)$/gm)].map(([, fault, rules]) => ({ check: file.replace(/\.check$/, ""), fault, rules: rules.split(", ").sort() })),
+    );
+  const rows = Object.entries(FAULTS).map(([fault, { check, finds }]) => ({ check, fault, rules: Object.keys(finds).sort() }));
+  const byName = (a: { fault: string }, b: { fault: string }) => a.fault.localeCompare(b.fault);
+  expect(lines.sort(byName)).toEqual(rows.sort(byName));
+});
+
+test.describe(() => {
+  test.use({ extra: { looks: [...WASH_ONLY, ...ALL], execute: placesOf(1, 2) } });
+  test("A good rig gives Ready: the operator does Blackout and the cable of the adapter as Doctor says, each light goes to 0 and back, 2 windows show the same step, and a new engine has the results", { tag: TAGS }, async ({ rig, own, doctor: folder, context, spanOf }, testInfo) => {
+    const { page, engine, clock, devices, frames } = rig;
+    const of = (name: string) => frames().filter(({ device }) => device === name);
+    await openDesk(rig);
+    const dark = await spanOf(() => clock.advance(SPAN_MS));
+    expect({ usb: dark.usb.values, strips: dark.strips.values }, "the rig is dark").toEqual({ usb: [AT_REST], strips: [[]] });
+
+    // The show of tonight: the desk asks only for the optional controller that is not there. Then Blackout is open.
+    const person = personAt(rig);
+    const { view, does, expectResult } = person.doctor;
+    await person.doctor.open();
+    for (const name of ["Programmer", "Patch", "Outputs", "Stage", "Song", "Engine", "Show"]) {
+      await barOf(page).getByRole("button", { name, exact: true }).click();
+      await expect(doctorButton(page)).toBeInViewport({ ratio: 1 });
+      await checkLayout(page, `Doctor in ${name}, the show of tonight`);
+    }
+    await expect(person.doctor.question).toHaveAccessibleName("Do you need APC mini mk2 tonight?");
+    await person.answer();
+    await expect(doctorButton(page)).toContainText("Open: Blackout");
+
+    // Blackout. No light is on, so Doctor names the cue stack with the most lights.
+    await press(view, /^Start\b/);
+    await press(person.doctor.rehearsal, /^Yes\b/);
+    await expect(does).toHaveText("Press Cue stack 2 in Execute.");
+    await expect(view.getByText("Step 1 of 3", { exact: true })).toHaveCount(1);
+    await checkLayout(page, "Doctor, a step");
+    const other = await context.newPage();
+    await other.goto(`/?engine=ws://${engine}/api`);
+    const second = doctorIn(other);
+    await second.open();
+    await expect(second.does, "2 windows show the same step").toHaveText("Press Cue stack 2 in Execute.");
+    await person.act();
+    for (const { does: step } of [person.doctor, second]) await expect(step).toHaveText("Press Blackout.");
+    await other.close();
+    const lit = await spanOf(() => clock.advance(SPAN_MS));
+    expect(lit.usb.values).not.toEqual(dark.usb.values);
+    const [usbFrom, stripsFrom] = [of(devices.usb.name).length, of(devices.strips.name).length];
+    expect(await person.follow()).toEqual(["Press Blackout.", "Press Blackout again."]);
+    expect(washIn(of(devices.usb.name).slice(usbFrom - 1)), "1/27 goes to 0 and back").toEqual([255, 0, 255]);
+    expect(lightIn(of(devices.strips.name).slice(stripsFrom - 1)), "the strips go to 0 and back").toEqual([true, false, true]);
+    await expectResult("Right");
+    await expect(view.getByText("Up to the light. You looked at it.")).toHaveCount(1);
+    await checkLayout(page, "Doctor, a result");
+    await press(view, "Close");
+    await expect(view.getByText("Ready", { exact: true })).toHaveCount(1);
+    await expect(doctorButton(page)).toContainText("Ready");
+
+    // The cable of the adapter. Doctor asks for the rehearsal only one time.
+    await person.doctor.start(NAMES["adapter-cable"]);
+    await expect(does).toHaveText(/^Pull the USB cable\b/);
+    await person.act();
+    const without = await spanOf(() => clock.advance(SPAN_MS, USB_GONE), USB_GONE);
+    expect({ usb: without.usb.count, strips: without.strips.values }, "only the LED strips get frames").toEqual({ usb: 0, strips: lit.strips.values });
+    expect(await person.follow()).toEqual([expect.stringMatching(/^Put the USB cable in again\.$/)]);
+    await expectResult("Right");
+    const after = await spanOf(() => clock.advance(SPAN_MS));
+    expect({ usb: after.usb.values, strips: after.strips.values }, "the outputs send the same values as before the checks").toEqual({ usb: lit.usb.values, strips: lit.strips.values });
+
+    // The file has the facts and no verdict. A new engine calculates the same results from it.
+    const results = join(folder!, "results.jsonl");
+    await afterFile(results, () => readFileSync(results, "utf8"), "the file has the end of each check").toMatch(/blackout[^]*adapter-cable/);
+    const text = readFileSync(results, "utf8");
+    for (const line of text.trimEnd().split("\n")) expect(JSON.parse(line)).toEqual(expect.any(Object));
+    expect(text).not.toMatch(/Not right|Right|Good enough|Not known/);
+    await own.end();
+    await own.startAgain();
+    await expect(page.getByTestId("status")).toHaveText("disconnected");
+    await page.clock.runFor(RETRY_MS);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await press(view, "All checks");
+    for (const name of [NAMES.blackout, NAMES["adapter-cable"]]) await expect(view.getByRole("button", { name: new RegExp(`^${name}`) })).toContainText(/\bRight\b/);
+    await testInfo.attach("Doctor after a new start", { body: await page.screenshot(), contentType: "image/png" });
+  });
+});
+
+for (const [fault, { check, finds, extra = {}, dark, ready, work, mend, then, ...trouble }] of Object.entries(FAULTS))
+  test.describe(() => {
+    test.use({ extra });
+    test(`Doctor finds the fault ${fault}: the result is Not right with ${Object.keys(finds).join(" and ")}, and the outputs send the same values as before`, { tag: work ? ALONE : dark ? LIGHT : TAGS }, async ({ rig, show, doctor: folder, spanOf }) => {
+      const { page, clock } = rig;
+      await (dark ? openDesk(rig) : light({ ...rig, show }));
+      const first = await spanOf(() => clock.advance(SPAN_MS));
+      expect({ usb: first.usb.values, strips: first.strips.values }).toEqual(dark ? DARK : { usb: [UV_WASH], strips: [RED_LINE] });
+      await ready?.(rig);
+      const before = await spanOf(() => clock.advance(SPAN_MS));
+      const person = personAt(rig, trouble);
+      const { view, does, result, expectResult } = person.doctor;
+      await work?.(rig);
+      await person.doctor.open();
+      if (work) {
+        // The desk decides alone: it shows the fault, and asks nothing for it.
+        await press(person.doctor.found, new RegExp(`^${NAMES[check]}`));
+        await expect(does).toHaveCount(0);
+      } else if (check === "tonight") {
+        await person.answer();
+        await expect(doctorButton(page)).toContainText("Not right");
+      } else {
+        await person.begin(NAMES[check]);
+        await person.follow();
+      }
+      if ("never" in finds) {
+        // The adapter never answers. No event ends the step: the operator says that nothing changed, and the desk says what is missing.
+        await expect(does).toHaveText("Put the USB cable in again.");
+        await press(view, "Nothing changed");
+        await expect(view.getByText("The desk did not see: DMX USB Pro: connected.")).toHaveCount(1);
+        await press(view, /^End with Not right\b/);
+      }
+      await expectResult("Not right");
+      for (const [rule, says] of Object.entries(finds)) await expect(result.getByRole("group", { name: rule === "never" ? "Nothing changed" : rule, exact: true }), `the rule ${rule}`).toContainText(says);
+      if ("never" in finds) {
+        const open = view.getByText("DMX USB Pro is not connected. Put the USB cable in.");
+        await expect(open, "the line stays until the adapter is back").toHaveCount(1);
+        await person.plugIn();
+        await expect(open).toHaveCount(0);
+      }
+      await mend?.(rig);
+      await person.frames();
+      const after = await spanOf(() => clock.advance(SPAN_MS));
+      expect({ usb: after.usb.values, strips: after.strips.values }, "the outputs send the same values as before the check").toEqual({ usb: before.usb.values, strips: before.strips.values });
+      if (!then) return;
+      // He accepts the answer or allows the number. The same facts then give another result, and the outputs do not change.
+      const [rule] = Object.keys(finds);
+      const at = result.getByRole("group", { name: rule, exact: true });
+      if (then.limit) await expect(at.getByText("first value", { exact: true })).not.toHaveCount(0);
+      await expect(at.getByRole("button", { name: then.press }), "the operator can accept it").toHaveCount(1);
+      await press(at, then.press);
+      await expectResult(then.result);
+      if (then.limit) {
+        const limits = join(folder!, "own.rules");
+        await afterFile(limits, () => readFileSync(limits, "utf8"), "the limit of the operator is in his own file").toMatch(then.limit);
+      }
+      const same = await spanOf(() => clock.advance(SPAN_MS));
+      expect({ usb: same.usb.values, strips: same.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+      if (check !== "blackout") return;
+      // What he accepted is no fault of the show of tonight.
+      await press(view, "Close");
+      await person.answer();
+      await expect(doctorButton(page)).toContainText("Ready");
+    });
+  });
+
+for (const fault of ["computer-busy", "other-output-stops"])
+  test.describe(() => {
+    const { check, before, work } = FAULTS[fault];
+    // The rules of the desk, without the rules that find missed frames and a busy computer.
+    test.use({
+      engineRules: async ({}, use, testInfo) => {
+        const file = testInfo.outputPath("engine-rules.txt");
+        const rules = readFileSync("crates/projection/src/default.rules", "utf8").split("\n");
+        writeFileSync(file, rules.filter((line) => !/^rule (?:Misses frames|Computer is busy) /.test(line)).join("\n"));
+        await use(file);
+      },
+    });
+    test(`The operator has his own rules with no rule for missed frames: with the fault ${fault}, Doctor gives Not known and not Right`, { tag: ALONE }, async ({ rig, show }) => {
+      await light({ ...rig, show });
+      await rig.clock.advance(SPAN_MS);
+      const person = personAt(rig, { before });
+      const { view, expectResult } = person.doctor;
+      await work?.(rig);
+      await person.doctor.open();
+      if (work) {
+        await press(view, "All checks");
+        await press(view, new RegExp(`^${NAMES[check]}`));
+      } else {
+        await person.begin(NAMES[check]);
+        await person.follow();
+      }
+      await expectResult("Not known");
+    });
+  });
+
+test("End step while Blackout is on: Doctor says that Blackout is still on until the operator presses it, and a step with no answer gives Not known", { tag: TAGS }, async ({ rig, show, spanOf }) => {
+  const { page, clock } = rig;
+  await light({ ...rig, show });
+  const before = await spanOf(() => clock.advance(SPAN_MS));
+  const person = personAt(rig);
+  const { view, does, question, result, expectResult } = person.doctor;
+  const open = view.getByText("Blackout is still on. Press Blackout.");
+  await person.doctor.open();
+  await person.begin(NAMES.blackout);
+  await person.act();
+  await expect(question).toHaveCount(1);
+  await press(view, "End step");
+  await expect(question).toHaveCount(0);
+  await expect(open).toHaveCount(1);
+  const dark = await spanOf(() => clock.advance(SPAN_MS));
+  expect({ usb: dark.usb.values, strips: dark.strips.values }).toEqual({ usb: [AT_REST], strips: [[]] });
+  await expect(open, "the line stays while Blackout is on").toHaveCount(1);
+  await pressBlackout(page, false);
+  await person.frames();
+  await expect(open).toHaveCount(0);
+  const after = await spanOf(() => clock.advance(SPAN_MS));
+  expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+
+  await person.doctor.start(NAMES.blackout);
+  await expect(does).toHaveText("Press Blackout.");
+  await person.act();
+  await press(view, "I did not see this");
+  await expect(does).toHaveText("Press Blackout again.");
+  await person.act();
+  await expectResult("Not known");
+  await expect(result).toContainText("You did not see it.");
+});
+
+test.describe(() => {
+  test.use({ extra: { looks: WASH_ONLY, execute: placesOf(1) } });
+  test("A cue stack lights only the UV wash: Doctor asks only for this light, and names each light that was dark before Blackout", { tag: TAGS }, async ({ rig }) => {
+    const dark = ["Mover", "Ball", "Strobe", "LED Matrix line 1", "LED Matrix line 2", "LED Matrix line 3", "LED Matrix line 4"];
+    await openDesk(rig);
+    const person = personAt(rig);
+    const { view, does, question, result, expectResult } = person.doctor;
+    await person.doctor.open();
+    await person.answer();
+    await person.begin(NAMES.blackout);
+    await expect(does).toHaveText("Press Cue stack 1 in Execute.");
+    await person.act();
+    await person.act();
+    await expect(question).toHaveCount(1);
+    await expect(question.locator("button[aria-pressed]"), "the picture has only the light that was on").toHaveText(["UV wash"]);
+    await person.follow();
+    await expectResult("Not known");
+    for (const name of dark) await expect(result).toContainText(`${name}: it was dark before Blackout`);
+    await expect(result).not.toContainText("UV wash: it was dark");
+    await press(view, "Close");
+    await expect(view.getByText(/Not seen in Blackout: /)).toHaveText(new RegExp(dark.join(".*")));
+  });
+});
+
+/** An FX with a script on the 4 LED Matrix lines, whose lights are the last 320 of the rig. */
+const scriptOn = (gives: string) => ({ group: "Strips", kind: { Script: { file: "huesinglecolor.js", colours: Array(5).fill({ red: 100, green: 100, blue: 100 }), settings: {}, turn: "None", mirror: { horizontal: false, vertical: false, blend: "Flip" }, on_beat: null, white: "Rgb", gives, join: "Normal" } }, speed: 100, size: 100 });
+/** What the values of the cue give below the script: the colour of the strips at 0%, or nothing. */
+const BELOW = { Colour: [], Brightness: cue(18, 320, 0, 0, { colour: { red: 100, green: 100, blue: 100 } }).entries };
+for (const [gives, entries] of Object.entries(BELOW))
+  test.describe(() => {
+    const strips = { groups: [{ name: "Strips", members: [6, 7, 8, 9].map((fixture) => ({ Fixture: { fixture } })) }] };
+    test.use({ extra: { ...strips, looks: [...WASH_ONLY, ...stackOf(2, { ...cue(1, 1, 0), entries, fx: [scriptOn(gives)] })], execute: placesOf(1, 2) } });
+    test(`Doctor names the cue stack whose script gives the ${gives} of 4 strips, and not the one with 1 light`, { tag: TAGS }, async ({ rig, spanOf }) => {
+      await openDesk(rig);
+      const person = personAt(rig);
+      await person.doctor.open();
+      await person.answer();
+      await person.begin(NAMES.blackout);
+      await expect(person.doctor.does).toHaveText("Press Cue stack 2 in Execute.");
+      await person.act();
+      const { usb, strips } = await spanOf(() => rig.clock.advance(SPAN_MS));
+      expect(usb.values, "only the script gives light").toEqual([AT_REST]);
+      expect(strips.values).not.toEqual([[]]);
+      await expect(person.doctor.does).toHaveText("Press Blackout.");
+    });
+  });
+
+test.describe(() => {
+  test.use({ extra: ONE_SONG });
+  test("No to the rehearsal, or PERFORM on: Doctor starts no check, and both outputs send the same values. After PERFORM a check that was open asks for the rehearsal again", { tag: TAGS }, async ({ rig, show, spanOf }) => {
+    const { engine, clock } = rig;
+    await light({ ...rig, show });
+    const before = await spanOf(() => clock.advance(SPAN_MS));
+    const { view, does, rehearsal, open, start } = doctorIn(rig.page);
+    await open();
+    await start(NAMES["adapter-cable"]);
+    await expect(rehearsal).toContainText("Cue stack 1");
+    await expect(does, "the step waits for the answer").toHaveCount(0);
+    await press(rehearsal, /^No\b/);
+    await expect(rehearsal).toHaveCount(0);
+    await expect(view.getByText("This check is for a rehearsal. Doctor starts nothing now.")).toHaveCount(1);
+    await expect(does).toHaveCount(0);
+
+    // PERFORM ends the permission of the rehearsal.
+    await start(NAMES["adapter-cable"]);
+    await press(rehearsal, /^Yes\b/);
+    await expect(does).toHaveText(/^Pull the USB cable\b/);
+    await perform(engine, true);
+    await clock.advance(SPAN_MS);
+    await expect(view.getByText(/PERFORM is on/)).toHaveCount(1);
+    await expect(does).toHaveCount(0);
+    await perform(engine, false);
+    await clock.advance(SPAN_MS);
+    await expect(rehearsal, "Doctor asks again before it takes a connection").toHaveCount(1);
+    await expect(does).toHaveCount(0);
+    await press(rehearsal, /^No\b/);
+    await expect(rehearsal).toHaveCount(0);
+
+    await perform(engine, true);
+    await clock.advance(SPAN_MS);
+    await expect(view.getByText(/PERFORM is on/)).toHaveCount(1);
+    const reply = await request(engine, { Doctor: { Start: { check: "blackout" } } } as unknown as Parameters<typeof request>[1]);
+    expect(JSON.stringify(reply), "the engine refuses the start").toContain("DoctorReads");
+    await expect(does).toHaveCount(0);
+    const after = await spanOf(() => clock.advance(SPAN_MS));
+    expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+  });
+});
+
+test("1 late press of 10 is no fault, and 2 late presses of 10 are one: the desk decides alone, and both outputs send the same values", { tag: ALONE }, async ({ rig, show, spanOf }) => {
+  const { page, clock } = rig;
+  await light({ ...rig, show });
+  const before = await spanOf(() => clock.advance(SPAN_MS));
+  const { view, found, question, result, open, expectResult } = doctorIn(page);
+  const presses = found.getByRole("button", { name: new RegExp(`^${NAMES["press-to-output"]}`) });
+
+  // The strips have the last press late. The late frame is also a missed frame of the full evening, so the test looks only at the presses.
+  await pressWash(rig, pressesWith(10, 1));
+  await open();
+  await press(view, "All checks");
+  await press(view, new RegExp(`^${NAMES["press-to-output"]}`));
+  await expectResult("Right");
+  await expect(result).toContainText("Up to the output. Nobody looked at the lights.");
+  await expect(result).toContainText(/development build/);
+  await press(view, "Close");
+  await expect(presses).toHaveCount(0);
+  await doctorButton(page).click();
+  await expect(view).toHaveCount(0);
+
+  // The last 10 presses count, so the late press before is one of them.
+  await pressWash(rig, pressesWith(2, 1));
+  await open();
+  await expect(presses).toContainText("2 of 10 presses came late");
+  await presses.click();
+  await expectResult("Not right");
+  await expect(question).toHaveCount(0);
+  const after = await spanOf(() => clock.advance(SPAN_MS));
+  expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+});
+
+test.describe(() => {
+  test.use({ extra: ONE_SONG, build: BUILD });
+  test("The cable comes out while PERFORM is on, and the operator presses Keep this: Doctor asks only after PERFORM, from the memory of the operator, with no change at the outputs. With Facts off a lost cable leaves no question", { tag: ALONE }, async ({ rig, show, doctor: folder, spanOf }) => {
+    const { page, engine, clock } = rig;
+    await light({ ...rig, show });
+    const before = await spanOf(() => clock.advance(SPAN_MS));
+    const { lamp } = FAULTS["light-goes-dark"];
+    const person = personAt(rig, lamp ? { lamp } : {});
+    const { view, does, question, rehearsal, later, mark, facts, result, expectResult } = person.doctor;
+    const same = async (what: string) => {
+      const now = await spanOf(() => clock.advance(SPAN_MS));
+      expect({ usb: now.usb.values, strips: now.strips.values }, what).toEqual({ usb: before.usb.values, strips: before.strips.values });
+    };
+    await person.doctor.open();
+    await person.answer();
+
+    await perform(engine, true);
+    await clock.advance(SPAN_MS);
+    await expect(view.getByText(/PERFORM is on/)).toHaveCount(1);
+    await person.pullOut();
+    const without = await spanOf(() => clock.advance(SPAN_MS, USB_GONE), USB_GONE);
+    expect({ usb: without.usb.count, strips: without.strips.values }, "only the LED strips get frames").toEqual({ usb: 0, strips: before.strips.values });
+    await person.plugIn();
+    await keepThis(page);
+    await expect(view.getByText("For later: 2", { exact: true })).toHaveCount(1);
+    for (const asks of [question, does, rehearsal, later, mark]) await expect(asks, "Doctor asks nothing while PERFORM is on").toHaveCount(0);
+    await same("the outputs send the values of before the cable came out");
+
+    await perform(engine, false);
+    await clock.advance(SPAN_MS);
+    await expect(doctorButton(page)).toContainText("From the show: 2");
+    for (const asks of [question, does, rehearsal, mark]) await expect(asks, "a question comes only after a press").toHaveCount(0);
+    await press(later, /DMX USB Pro: not connected/);
+    expect(await person.follow(), "the operator does nothing: he remembers").toEqual([]);
+    await expect(rehearsal).toHaveCount(0);
+    await expectResult("Not right");
+    await expect(result.getByRole("group", { name: "Not kept", exact: true })).toContainText("the lights did not keep their light");
+    await expect(result).toContainText("Up to the light, from your memory.");
+    await expect(result).toContainText(`build ${BUILD}`);
+    await press(view, "Close");
+    await expect(doctorButton(page)).toContainText(/Not right|From the show: 1/);
+
+    // The cue stack stops from another place while the operator holds the button down: his press still counts.
+    await useLayout(page, "Show");
+    await later.getByRole("button", { name: /You pressed Keep this$/ }).hover();
+    await page.mouse.down();
+    const { play } = (await query(engine)).state.plays.find(({ look }) => look === 1)!;
+    expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+    await expect(stack(page, 1)).toHaveAttribute("aria-pressed", "false");
+    await person.frames();
+    await page.mouse.up();
+    await expect(mark).toHaveCount(1);
+    await toggle(page, 1, true);
+    await press(mark, "Late");
+    await expect(mark).toHaveCount(0);
+    await expect(later).toHaveCount(0);
+    const results = join(folder!, "results.jsonl");
+    await afterFile(results, () => readFileSync(results, "utf8"), "the file has what the operator said of the moment").toMatch(/"Late"/);
+    const kept = readFileSync(results, "utf8").trimEnd().split("\n").find((line) => line.includes('"Late"'));
+    for (const part of ["Cue stack 1", "DMX USB Pro"]) expect(kept, "with what played and what each output sent").toContain(part);
+
+    // The next agent reads the fault in a few lines, with no private data. Before a release each check that nobody did is open.
+    const lines = told(folder!);
+    expect(lines.length).toBeLessThanOrEqual(20);
+    expect(lines.filter((line) => line.includes("adapter-cable")).join("\n")).toMatch(/Not kept/);
+    expect(lines.join("\n")).not.toContain(USB_SERIAL);
+    expect(told(folder!, "--release").filter((line) => line.includes("blackout")).join("\n")).toMatch(/\bopen\b/);
+
+    // With Facts off the desk keeps nothing of the normal work.
+    await expect(facts).toHaveAttribute("aria-pressed", "true");
+    await facts.click();
+    await expect(facts).toHaveAttribute("aria-pressed", "false");
+    await person.pullOut();
+    await person.plugIn();
+    await same("the cable is in again");
+    await expect(later).toHaveCount(0);
+    await expect(doctorButton(page)).not.toContainText("From the show");
+  });
+});
+
+test.describe(() => {
+  test.use({ extra: { looks: ALL, execute: placesOf(2) } });
+  test("The operator presses Blackout in the sound check: Doctor asks 1 question from his memory, and asks for Blackout again only after a change of Patch", { tag: ALONE }, async ({ rig, spanOf }) => {
+    const { page, engine, clock } = rig;
+    await openDesk(rig);
+    await toggle(page, 2, true);
+    const lit = await spanOf(() => clock.advance(SPAN_MS));
+    const person = personAt(rig);
+    const { view, does, question, rehearsal, expectResult } = person.doctor;
+    await pressBlackout(page, true);
+    await person.frames();
+    const dark = person.looks();
+    expect(Object.values(dark), "each light is dark").not.toContain(true);
+    await pressBlackout(page, false);
+    await person.frames();
+
+    await person.doctor.open();
+    await person.answer();
+    await press(view, "Answer 1 question");
+    await expect(question).toHaveAccessibleName("Press each light that still glows.");
+    for (const asks of [does, rehearsal]) await expect(asks).toHaveCount(0);
+    await person.answer(dark);
+    await expectResult("Right");
+    await expect(view.getByText("Up to the light, from your memory.")).toHaveCount(1);
+    const after = await spanOf(() => clock.advance(SPAN_MS));
+    expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: lit.usb.values, strips: lit.strips.values });
+    await press(view, "Close");
+    await expect(doctorButton(page)).toContainText("Ready");
+    await expect(view.getByText("All parts are there"), "a part that the show does not need is not there").toHaveCount(0);
+    await expect(view.getByText(/APC mini mk2.* is not there/)).toHaveCount(1);
+
+    // The answer for the UV wash is old: its light comes from other channels now.
+    expect(await send(engine, { Move: { fixture: WASH_FIXTURE, at: { universe: 1, address: 200 } } })).toBe("Accepted");
+    await person.frames();
+    await expect(doctorButton(page)).toContainText("Open: Blackout");
+    await expect(view.getByText("New: Patch changed.", { exact: true })).toHaveCount(1);
+  });
+});
+
+// The light of Doctor (@DOCTOR-LIGHT). Its press has the act "Light" in the API, and the engine refuses it with DoctorNeedsQuiet.
+
+/** The fixtures that give light, and so the lights of Doctor. */
+const LAMPS = LIGHTS.filter((name) => name !== "Haze");
+const LAMPS_OF = { usb: LAMPS.filter((lamp) => DMX_LIGHTS.includes(lamp)), strips: STRIPS };
+/** Cue stack 2 has each light at full in white, as Doctor lights it: the lights 1 to 3, then the ones after the Haze. */
+const WHITE = stackOf(2, { ...cue(1, 3, 100), entries: [[1, 3], [5, 333]].flatMap(([from, count]) => cue(from, count, 100, 0, { colour: { red: 100, green: 100, blue: 100 } }).entries) });
+/** The last frame of each device. */
+const lastFrames = ({ frames, devices }: Rig) => Object.fromEntries(Object.entries(devices).map(([device, { name }]) => [device, frames().filter((frame) => frame.device === name).at(-1)!.channels])) as Record<keyof Rig["devices"], number[]>;
+const inLamp = (lamp: string, at: number) => at >= CHANNELS[lamp][0] - 1 && at < CHANNELS[lamp][0] - 1 + CHANNELS[lamp][1];
+const valuesIn = ({ usb, strips }: Span) => ({ usb: usb.values, strips: strips.values });
+/** The fixtures of `lamps` that have other values in `now` than in `before`. A channel of no fixture has its number. */
+const changedIn = (lamps: string[], before: number[], now: number[]) => [...new Set(now.flatMap((value, at) => (value === before[at] ? [] : [lamps.find((lamp) => inLamp(lamp, at)) ?? `channel ${at + 1}`])))];
+
+test.describe(() => {
+  test.use({ extra: { looks: WHITE, execute: placesOf(2) } });
+  test("Doctor lights each light one time, one after the other and not in the order of Patch, and the operator presses the light that he sees, also 2 times: only the channels of 1 light change at a time, to the values of full white in a cue, and the last frame is the frame before the first", { tag: LIGHT }, async ({ rig }) => {
+    const { page, clock, devices, frames } = rig;
+    await openDesk(rig);
+    await toggle(page, 2, true);
+    await clock.advance(SPAN_MS);
+    const white = lastFrames(rig);
+    await toggle(page, 2, false);
+    await clock.advance(SPAN_MS);
+    const dark = lastFrames(rig);
+    expect(changedIn(LAMPS_OF.usb, dark.usb, white.usb).sort(), "the cue lights each light of the DMX USB Pro").toEqual([...LAMPS_OF.usb].sort());
+    const from = frames().length;
+
+    // The second press of an answer is no answer for the next light.
+    const person = personAt(rig, { twice: true });
+    await person.doctor.open();
+    await person.begin(NAMES["rig-lights"]);
+    expect(await person.follow(), "1 press permits the light").toEqual([`Press Light ${LAMPS.length} lights.`]);
+    await person.doctor.expectResult("Right");
+    await clock.advance(SPAN_MS);
+    const got = frames().slice(from);
+    const order = got.flatMap(({ device, channels }) => (["usb", "strips"] as const).filter((at) => devices[at].name === device).flatMap((at) => changedIn(LAMPS_OF[at], dark[at], channels)));
+    expect([...new Set(order)], "the next light is not the next name in the picture").not.toEqual(LAMPS);
+    for (const device of ["usb", "strips"] as const) {
+      const lamps = LAMPS_OF[device];
+      const [rest, full] = [dark[device], white[device]];
+      const light = (channels: number[]) => {
+        const changed = changedIn(lamps, rest, channels);
+        const [lamp] = changed;
+        if (lamp === undefined) return "";
+        return changed.length === 1 && lamps.includes(lamp) && channels.every((value, at) => value === (inLamp(lamp, at) ? full : rest)[at]) ? lamp : `other values at ${changed.join(", ")}`;
+      };
+      const lit = changesIn(got.filter((frame) => frame.device === devices[device].name), light);
+      expect(lit.filter(Boolean).sort(), `each light of ${device} one time, alone and as in the cue`).toEqual([...lamps].sort());
+      expect(lit.at(-1), "the last frame is the frame before the first").toBe("");
+    }
+    await checkLayout(page, "the result of the lights");
+  });
+});
+
+/** What ends the light of Doctor: what the operator does, what both outputs send then when it is not what they sent before, and how he takes it back. `there` is the window in which he permitted the light. */
+const ENDS: Record<string, { act: (rig: Rig, there: Rig["page"]) => Promise<unknown>; now?: { usb: number[][][]; strips: number[][][] }; back?: (rig: Rig) => Promise<unknown>; window?: true }> = {
+  Blackout: { act: ({ page }) => pressBlackout(page, true), now: DARK, back: ({ page }) => pressBlackout(page, false) },
+  "a cue stack": { act: ({ page }) => toggle(page, 1, true), now: { usb: [UV_WASH], strips: [RED_LINE] }, back: ({ page }) => toggle(page, 1, false) },
+  "End step": { act: ({ page }) => press(doctorIn(page).view, "End step") },
+  PERFORM: { act: ({ engine }) => perform(engine, true), back: ({ engine }) => perform(engine, false) },
+  "a change of Patch": { act: ({ engine }) => send(engine, { Move: { fixture: WASH_FIXTURE, at: { universe: 1, address: 200 } } }) },
+  "a lost window": { act: (_, there) => there.close(), window: true },
+};
+for (const [end, { act, now, back, window }] of Object.entries(ENDS))
+  test.describe(() => {
+    test.use({ extra: ONE_SONG });
+    test(`The light of Doctor ends with ${end}: 1 light changes beside the red line of the programmer, then both outputs send the same values as before, and the light does not come back`, { tag: LIGHT }, async ({ rig, show, context, spanOf }) => {
+      const { page, engine, clock } = rig;
+      await light({ ...rig, show });
+      await toggle(page, 1, false);
+      const before = await spanOf(() => clock.advance(SPAN_MS));
+      expect(valuesIn(before)).toEqual({ usb: [AT_REST], strips: [RED_LINE] });
+      const rest = lastFrames(rig);
+
+      const there = window ? await context.newPage() : page;
+      if (window) await there.goto(`/?engine=ws://${engine}/api`);
+      const person = personAt({ ...rig, page: there });
+      await person.doctor.open();
+      await person.begin(NAMES["rig-lights"]);
+      /** The colour of each light in the Visualizer of the layout Show. */
+      const drawn = async () => {
+        await settled(page);
+        return averagesOf(page, LAMPS.map((name) => page.getByRole("region", { name: "Visualizer", exact: true }).locator(`[data-fixture="${name}"]`)));
+      };
+      const dark = await drawn();
+      await person.act();
+      await clock.advance(SPAN_MS);
+      const lit = lastFrames(rig);
+      const changed = [...changedIn(LAMPS_OF.usb, rest.usb, lit.usb), ...changedIn(LAMPS_OF.strips, rest.strips, lit.strips)];
+      expect(changed, "Doctor holds 1 light").toEqual([expect.stringMatching(new RegExp(`^(?:${LAMPS.join("|")})$`))]);
+      const shown = await drawn();
+      const apart = (at: number) => Math.max(...shown[at].map((part, colour) => Math.abs(part - dark[at][colour])));
+      expect(LAMPS.filter((_, at) => apart(at) > 20), "the Visualizer shows the light of Doctor, and no other light changes").toEqual(changed);
+
+      await act(rig, there);
+      await person.frames();
+      const after = await spanOf(() => clock.advance(SPAN_MS));
+      expect(valuesIn(after), `the light ended with ${end}`).toEqual(now ?? valuesIn(before));
+      await back?.(rig);
+      await person.frames();
+      const last = await spanOf(() => clock.advance(SPAN_MS));
+      expect(valuesIn(last), "the light does not come back").toEqual(valuesIn(before));
+    });
+  });
+
+/** What does not leave the rig free for the light of Doctor: how it starts, what Doctor says, and how the operator ends it. */
+const BUSY: Record<string, { start: (rig: Rig) => Promise<unknown>; says: RegExp; end: (rig: Rig) => Promise<unknown> }> = {
+  "A cue stack plays": { start: async () => {}, says: /^Press Release all in Execute\. Then Doctor can light the lights\.$/, end: ({ page }) => toggle(page, 1, false) },
+  "The Grand Master is at 60 percent": {
+    start: async ({ page, engine }) => {
+      await toggle(page, 1, false);
+      await send(engine, { SetMaster: { level: 153 } });
+    },
+    says: /Grand Master.* Then Doctor can light the lights\.$/,
+    end: ({ engine }) => send(engine, { SetMaster: { level: 255 } }),
+  },
+};
+for (const [busy, { start, says, end }] of Object.entries(BUSY))
+  test(`${busy}: Doctor says how to make the rig free and lights nothing, and the engine refuses the light. After that the button is there, and only its press gives light`, { tag: LIGHT }, async ({ rig, show, spanOf }) => {
+    const { engine, clock } = rig;
+    await light({ ...rig, show });
+    await start(rig);
+    await clock.advance(SPAN_MS);
+    const before = await spanOf(() => clock.advance(SPAN_MS));
+    const person = personAt(rig);
+    const { view, does } = person.doctor;
+    const permit = view.getByRole("button", { name: new RegExp(`^Light ${LAMPS.length} lights\\b`) });
+    await person.doctor.open();
+    await person.begin(NAMES["rig-lights"]);
+    await expect(does).toHaveText(says);
+    await expect(permit).toBeDisabled();
+    const reply = await request(engine, { Doctor: "Light" } as unknown as Parameters<typeof request>[1]);
+    expect(JSON.stringify(reply), "the engine refuses the light").toContain("DoctorNeedsQuiet");
+    const refused = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(refused)).toEqual(valuesIn(before));
+
+    await end(rig);
+    await expect(does).toHaveText(`Press Light ${LAMPS.length} lights.`);
+    await expect(permit).toBeEnabled();
+    await person.frames();
+    const open = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(open), "no light before the press").toEqual({ usb: [AT_REST], strips: [RED_LINE] });
+    await person.act();
+    await person.frames();
+    const lit = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(lit)).not.toEqual(valuesIn(open));
+  });
+
+test("The operator records a cue while Doctor lights a light: the cue has only the light of the programmer, and nothing of Doctor", { tag: LIGHT }, async ({ rig, show, spanOf }) => {
+  const { page, clock } = rig;
+  await openDesk(rig);
+  const person = personAt(rig);
+  await person.doctor.open();
+  await person.begin(NAMES["rig-lights"]);
+  await person.act();
+  await person.frames();
+  // The light of Doctor is another one than the light of the cue.
+  if (person.looks()["UV wash"]) {
+    await person.answer();
+    await person.frames();
+  }
+  expect(LAMPS.filter((lamp) => person.looks()[lamp]), "Doctor holds 1 light").toEqual([expect.not.stringMatching(/^UV wash$/)]);
+  await record(page, show, "UV wash", 100, 1);
+  await person.frames();
+  const recorded = await spanOf(() => clock.advance(SPAN_MS));
+  expect(valuesIn(recorded), "the cue lights only the UV wash").toEqual({ usb: [UV_WASH], strips: [[]] });
+  await toggle(page, 1, false);
+  await toggle(page, 1, true);
+  await person.frames();
+  const again = await spanOf(() => clock.advance(SPAN_MS));
+  expect(valuesIn(again)).toEqual({ usb: [UV_WASH], strips: [[]] });
+});
+
+test("Doctor gives each LED strip its colour, and the operator selects the picture with the order that he sees and moves the slider to the light that he sees: the strips get red, green, blue and white, then white at 30 percent, then no light, and the DMX USB Pro stays at rest", { tag: LIGHT }, async ({ rig }) => {
+  const { clock, devices, frames } = rig;
+  await openDesk(rig);
+  await clock.advance(SPAN_MS);
+  const from = frames().length;
+  await clock.advance(SPAN_MS);
+  const person = personAt(rig);
+  await person.doctor.open();
+  await person.begin(NAMES["strips-order"]);
+  expect(await person.follow(), "1 press permits the light").toEqual(["Press Light 4 strips."]);
+  await person.doctor.expectResult("Right");
+  await clock.advance(SPAN_MS);
+  const of = (name: string) => frames().slice(from).filter(({ device }) => device === name);
+  const strips = changesIn(of(devices.strips.name), (channels) => [1, 2, 3, 4].map((line) => stripIn(channels, line)).map(({ colour, percent }) => `${colour} ${percent}`).join(", "));
+  const all = (one: string) => [one, one, one, one].join(", ");
+  expect(strips).toEqual([all("dark 0"), "Red 100, Green 100, Blue 100, White 100", all("White 30"), all("dark 0")]);
+  expect(changesIn(of(devices.usb.name), (channels) => JSON.stringify(lit(channels)))).toEqual([JSON.stringify(AT_REST)]);
+});
+
+test.describe(() => {
+  test.use({ extra: SOUND });
+  test("The operator taps with the music and then with the light: Doctor asks again when his taps are too far from each other, and the light on the beat gives Right", { tag: LIGHT }, async ({ rig, spanOf }) => {
+    const { page, clock } = rig;
+    await openDesk(rig);
+    await playSong(rig);
+    const before = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(before)).toEqual(DARK);
+    const person = personAt(rig);
+    const { view, does, question, expectResult } = person.doctor;
+    await person.doctor.open();
+    await person.begin(NAMES["real-sound"]);
+    await person.act();
+    await expect(does).toHaveText(/^Listen to the music\.$/);
+    await person.tapBadly();
+    await expect(view.getByText("Your taps are too far from each other. Tap again, 8 times.")).toHaveCount(1);
+    await expect(question, "the question stays").toHaveCount(1);
+    expect(await person.follow()).toEqual([]);
+    await expectResult("Right");
+    const beating = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(beating), "the light still flashes on the beat").toEqual({ usb: [UV_WASH, AT_REST], strips: [[]] });
+    await toggle(page, 2, false);
+    await person.frames();
+    const after = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(after)).toEqual(DARK);
+  });
+});

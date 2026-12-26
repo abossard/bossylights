@@ -324,6 +324,14 @@ impl FxJoin {
         self == Self::Normal
     }
 
+    /// Whether a light can be on with no light below it.
+    pub fn gives_light(self) -> bool {
+        match self {
+            Self::Normal | Self::Add => true,
+            Self::Mask | Self::Subtract => false,
+        }
+    }
+
     /// The value of the layers up to this one, rounded to the nearest: `value` of this layer at the
     /// size `size` over the value `below` of the layers below it.
     pub fn of(self, below: u16, value: u16, size: Percent) -> u16 {

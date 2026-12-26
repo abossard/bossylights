@@ -5,7 +5,9 @@
 use engine_core::record::{Part, Record, What};
 use engine_core::{ADDRESSES, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit};
 use looks::Looks;
-use projection::{Answer, CueStack, Fixture, Graph, Output, Projection, Question, Rules, Show};
+use projection::{
+    Answer, CueStack, Fixture, Graph, Output, Projection, Question, Rules, Show, Worked,
+};
 use rig::Patch;
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, VecDeque};
@@ -17,6 +19,15 @@ const HISTORY: usize = 524_288;
 const COPIES: u64 = 10_000;
 /// The time of which the values of a picked part are kept, in ms.
 const VALUES: u64 = 120_000;
+
+/// Whether the cue stack `look` follows the beat: its times are in beats, or a cue of it has an FX
+/// that counts them.
+pub(crate) fn in_beats(units: &[LookTimeUnit], looks: &[SavedLook], look: u16) -> bool {
+    let mut units = units.iter().filter(|unit| unit.look == look);
+    let mut rows = looks.iter().filter(|saved| saved.look == look);
+    units.any(|unit| unit.unit == TimeUnit::Beats)
+        || rows.any(|saved| saved.definition.follows_beats())
+}
 
 /// What of a show has parts.
 #[derive(Clone)]
@@ -63,10 +74,6 @@ impl Shown {
         Arc::clone(self.graph.get_or_init(|| {
             let outputs = self.show.project.kept_outputs();
             let fixtures = self.show.patch.fixtures();
-            let follow_beats: BTreeSet<u16> = (self.show.looks.iter())
-                .filter(|saved| saved.definition.follows_beats())
-                .map(|saved| saved.look)
-                .collect();
             Arc::new(Graph::new(&Show {
                 outputs: outputs
                     .map(|(number, _, run, rate)| Output {
@@ -105,9 +112,9 @@ impl Shown {
                     })
                     .collect(),
                 cue_stacks: (self.show.time_units.iter())
-                    .map(|&LookTimeUnit { look, unit }| CueStack {
-                        look,
-                        in_beats: unit == TimeUnit::Beats || follow_beats.contains(&look),
+                    .map(|unit| CueStack {
+                        look: unit.look,
+                        in_beats: in_beats(&self.show.time_units, &self.show.looks, unit.look),
                     })
                     .collect(),
             }))
@@ -168,6 +175,12 @@ impl Kept {
     /// The engine plays another show, from its revision on.
     pub(crate) fn shows(&mut self, shown: Box<Shown>) {
         self.shows.push_back(shown);
+    }
+
+    /// What Doctor reads of the normal work.
+    pub(crate) fn worked(&mut self) -> Worked {
+        self.read_all();
+        self.projection.worked()
     }
 
     /// The outputs that were connected, and that the operator did not remove.

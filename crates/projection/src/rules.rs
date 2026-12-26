@@ -63,32 +63,41 @@ pub(crate) struct Rule {
     pub says: Arc<str>,
 }
 
-#[derive(Clone, Copy)]
-enum Is {
+/// How a rule compares a value with its limit. The checks of Doctor use it too (`check.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Is {
     Over,
     AtLeast,
     Under,
     AtMost,
     Equal,
+    Not,
+}
+
+impl Is {
+    /// Whether `value` is a fault against `limit`.
+    pub(crate) fn finds<T: PartialOrd + ?Sized>(self, value: &T, limit: &T) -> bool {
+        match self {
+            Self::Over => value > limit,
+            Self::AtLeast => value >= limit,
+            Self::Under => value < limit,
+            Self::AtMost => value <= limit,
+            Self::Equal => value == limit,
+            Self::Not => value != limit,
+        }
+    }
 }
 
 impl Rule {
     /// Whether `value` gives a finding. `usual` is there for a relative limit.
     pub(crate) fn finds(&self, value: f64, usual: Option<f64>) -> bool {
-        let limit = self.limit * usual.unwrap_or(1.0);
-        match self.is {
-            Is::Over => value > limit,
-            Is::AtLeast => value >= limit,
-            Is::Under => value < limit,
-            Is::AtMost => value <= limit,
-            Is::Equal => value == limit,
-        }
+        self.is.finds(&value, &(self.limit * usual.unwrap_or(1.0)))
     }
 
     /// The value that is more wrong for this rule.
     pub(crate) fn worse(&self, a: f64, b: f64) -> f64 {
         match self.is {
-            Is::Over | Is::AtLeast | Is::Equal => a.max(b),
+            Is::Over | Is::AtLeast | Is::Equal | Is::Not => a.max(b),
             Is::Under | Is::AtMost => a.min(b),
         }
     }
@@ -143,6 +152,7 @@ fn rule(text: &str) -> Result<Rule, String> {
         value,
         relative,
         count,
+        except: None,
         says,
     }) = words(text)
     else {
@@ -184,27 +194,32 @@ pub(crate) fn code(state: Condition) -> f64 {
     f64::from(state as u8)
 }
 
+/// The name of the limit for the values that can be a fault, and of how many values.
+type Except<'a> = (&'a str, usize);
+
 /// The words of a rule, not checked against the parts and the measures.
-struct Words<'a> {
-    name: &'a str,
-    at: &'a str,
-    measure: &'a str,
-    is: Is,
-    value: &'a str,
-    relative: bool,
-    count: u32,
-    says: &'a str,
+pub(crate) struct Words<'a> {
+    pub name: &'a str,
+    pub at: &'a str,
+    pub measure: &'a str,
+    pub is: Is,
+    pub value: &'a str,
+    pub relative: bool,
+    pub count: u32,
+    /// Only a check of Doctor has it.
+    pub except: Option<Except<'a>>,
+    pub says: &'a str,
 }
 
 /// `None` when `text` does not have the form of a rule.
-fn words(text: &str) -> Option<Words<'_>> {
+pub(crate) fn words(text: &str) -> Option<Words<'_>> {
     let (name, rest) = text.strip_prefix("rule")?.split_once(" at ")?;
     let (at, rest) = rest.split_once(" when ")?;
     let (test, says) = rest.split_once(" says ")?;
     let says = says.trim().strip_prefix('"')?.strip_suffix('"')?;
     let mut test = test.split_whitespace();
     let measure = test.next()?;
-    let is = match test.next()? {
+    let mut is = match test.next()? {
         ">" => Is::Over,
         ">=" => Is::AtLeast,
         "<" => Is::Under,
@@ -212,8 +227,11 @@ fn words(text: &str) -> Option<Words<'_>> {
         "is" => Is::Equal,
         _ => return None,
     };
-    let value = test.next()?;
-    let (relative, count) = ending(test)?;
+    let mut value = test.next()?;
+    if is == Is::Equal && value == "not" {
+        (is, value) = (Is::Not, test.next()?);
+    }
+    let (relative, count, except) = ending(test)?;
     let (name, at) = (name.trim(), at.trim());
     let whole = !name.is_empty() && !at.is_empty() && !says.is_empty() && !says.contains('"');
     whole.then_some(Words {
@@ -224,25 +242,34 @@ fn words(text: &str) -> Option<Words<'_>> {
         value,
         relative,
         count,
+        except,
         says,
     })
 }
 
-/// The end of the test of a rule: `x usual`, then `for` with the number of readings. Each of the
-/// two can be left out.
-fn ending(mut words: SplitWhitespace<'_>) -> Option<(bool, u32)> {
+/// The end of the test of a rule: `x usual`, then `for` with the number of readings, or `except`
+/// with the name of a limit, `of` and a number of values. Each part can be left out.
+fn ending(mut words: SplitWhitespace<'_>) -> Option<(bool, u32, Option<Except<'_>>)> {
     let mut next = words.next();
     let relative = next == Some("x");
     if relative {
         words.next().filter(|word| *word == "usual")?;
         next = words.next();
     }
-    let count = match next {
-        None => 1,
-        Some("for") => words.next()?.parse().ok().filter(|count| *count > 0)?,
+    let (count, except) = match next {
+        None => (1, None),
+        Some("for") => {
+            let count = words.next()?.parse().ok().filter(|count| *count > 0)?;
+            (count, None)
+        }
+        Some("except") => {
+            let limit = words.next()?;
+            words.next().filter(|word| *word == "of")?;
+            (1, Some((limit, words.next()?.parse().ok()?)))
+        }
         Some(_) => return None,
     };
-    words.next().is_none().then_some((relative, count))
+    (words.next().is_none()).then_some((relative, count, except))
 }
 
 fn view(text: &str) -> Result<View, String> {

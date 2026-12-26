@@ -1459,6 +1459,9 @@ pub enum EngineCommand {
     /// A change of the raw holds from the attribute Channels of the programmer or from a change
     /// of the patch (PROGRAMMER-CHANNELS).
     Raw(RawChange),
+    /// A change of the light of Doctor: channels over the raw holds that no show and no programmer
+    /// has (DOCTOR-LIGHT). The tick thread keeps them, and no state here has them.
+    Doctor(RawChange),
     /// Every raw channel, every direct hold and every play let go; the plans of
     /// the plays go back to be freed.
     ReleaseAll,
@@ -1714,6 +1717,7 @@ impl State {
                     hold_raw(universes, holds, change);
                 }
             }
+            EngineCommand::Doctor(_) => {}
             EngineCommand::ReleaseAll => {
                 hold_raw(universes, holds, RawChange::Clear);
                 grabs.release_all();

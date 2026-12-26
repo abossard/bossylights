@@ -9,6 +9,8 @@
 //! follows the number of records: only a part that worked in a reading, or that has a finding, is
 //! compared with the rules. The size of the show does not count.
 //!
+//! `check` has the checks of Doctor, with the same rules (DOCTOR).
+//!
 //! The answer also has the picture of the parts, the way of the last presses and, for a picked
 //! part, its values.
 
@@ -23,6 +25,7 @@
 
 extern crate alloc;
 
+pub mod check;
 mod control;
 mod graph;
 mod incident;
@@ -202,6 +205,27 @@ pub struct Finding {
     pub usual: Option<f64>,
 }
 
+/// What the normal work gave.
+pub struct Worked {
+    /// Of each of the last presses, each output that took it, and the time from the press to this
+    /// in ms.
+    pub presses: Vec<Vec<(Part, f64)>>,
+    /// The findings since the start of the engine.
+    findings: incident::Counts,
+    /// The name of each rule that finds them.
+    rules: BTreeSet<Arc<str>>,
+}
+
+impl Worked {
+    /// How many times `rule` found a fault of `part`. `None` when the operator's own rules do not
+    /// have it: then nobody looked.
+    pub fn found(&self, rule: &str, part: Part) -> Option<u32> {
+        let rule = self.rules.get(rule)?;
+        let count = self.findings.get(&(Arc::clone(rule), part));
+        Some(count.copied().unwrap_or(0))
+    }
+}
+
 /// Reads the records in the order that the engine wrote them, and answers questions.
 #[derive(Clone)]
 pub struct Projection {
@@ -360,6 +384,17 @@ impl Projection {
         self.as_of() + milliseconds(1) <= at
     }
 
+    /// What Doctor reads of the normal work (`check.rs`).
+    pub fn worked(&self) -> Worked {
+        Worked {
+            presses: self.presses.ways(),
+            findings: self.incidents.counts().clone(),
+            rules: (self.rules.rules.iter())
+                .map(|rule| Arc::clone(&rule.name))
+                .collect(),
+        }
+    }
+
     /// The incidents up to the last full reading. `read` counts from the last answer on.
     pub fn answer(&mut self, question: &Question) -> Answer {
         let now = self.reading.unwrap_or(0);
@@ -459,7 +494,10 @@ impl Projection {
                 self.part(TEMPO).put(Measure::Jitter, off);
             }
             What::Press {
-                read, from, play, ..
+                act,
+                read,
+                from,
+                play,
             } => {
                 let waited = in_ms(frame.0.saturating_sub(record.at));
                 let press = Part::only(PartKind::Press);
@@ -467,7 +505,7 @@ impl Projection {
                 let outputs = (self.graph.parts())
                     .filter(|part| part.kind == PartKind::Output)
                     .collect();
-                self.presses.add(Waiting {
+                let press = Waiting {
                     number: record.cause,
                     at: record.at,
                     from: from.map(Part::only),
@@ -475,7 +513,8 @@ impl Projection {
                     read,
                     frame,
                     outputs: Taken::new(outputs),
-                });
+                };
+                self.presses.add(press, act);
             }
             What::Detected { .. }
             | What::Heard { .. }
@@ -596,6 +635,7 @@ impl Projection {
                 match state.compare(at, rule, reading) {
                     part::Step::Same => {}
                     part::Step::Begins(begins) => {
+                        self.incidents.count(&rule.name, part);
                         let named = match rule.measure {
                             Measure::Flips => {
                                 let hands = state.hands().iter().map(|&(_, part)| part);

@@ -323,6 +323,11 @@ impl Lamps {
         }
     }
 
+    /// Whether a head gives light.
+    pub(crate) fn lit(&self) -> bool {
+        !self.heads.is_empty()
+    }
+
     pub(crate) fn body(&self, fixture: u16) -> Body {
         Body {
             fixture,

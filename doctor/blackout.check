@@ -1,0 +1,30 @@
+check blackout "Blackout on each light"
+for MASTERS asks glow "Blackout makes each light dark"
+for FIXT-NO-BLACKOUT robot "A light that you exclude from Blackout keeps its light"
+for RIG-CHECK asks glow "First try with the real lights"
+tests c10e49
+when show memory
+takes light
+by light
+time "20 s"
+harm 4
+do "Press [{stack}] in Execute."
+look "The lights."
+until Light is on
+else "Press the button [{stack}] in Execute. The Grand Master must not be at 0."
+do "Press [Blackout]."
+look "The lights, not this screen."
+until Blackout is on
+else "Press the button [Blackout] at the bottom left. It must be red."
+ask glow picture lit none "All dark" because real-light "Press each light that still glows."
+do "Press [Blackout] again."
+look "The same lights."
+until Blackout is off
+else "Press the button [Blackout] at the bottom left. The red goes away."
+rule Not zero at light when level > 0 says "still gets light from the desk" open Patch
+rule Glows at light when glow is yes says "still glows, and the desk sends 0. Look at its mode." open Patch
+rule Not back at light when moved > 0 says "did not come back to its level"
+after Blackout is off "Blackout is still on. Press [Blackout]."
+breaks fixture-not-in-blackout finds Not zero
+breaks light-ignores-zero finds Glows
+breaks light-stays-dark finds Not back

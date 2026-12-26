@@ -1,0 +1,11 @@
+check evening "The full evening"
+for ENGINE-VIEW robot "The desk finds frames that are missed or late"
+tests a7b674
+harm 3
+last 1 show
+# The numbers are the findings of the rules Misses frames and Computer is busy of the view Engine since the start of the desk. Their limits are there.
+rule Frames missed at output when missed > 0 says "missed frames in this show"
+rule Computer late at engine when busy > 0 says "the computer was late in this show"
+rule Records lost at engine when lost > 0 says "the desk does not know a part of this show"
+breaks computer-busy finds Computer late, Frames missed
+breaks records-full finds Records lost

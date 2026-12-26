@@ -43,6 +43,8 @@ export const WORDS = {
   WorkLimit: "This command exceeds the engine's work limit.",
   EmptyProgrammer: "The programmer holds no value.",
   NothingToUndo: "No change to undo",
+  DoctorReads: "PERFORM is on, so Doctor only reads.",
+  DoctorNeedsQuiet: "Doctor lights the lights when no cue stack plays, the Grand Master is at 100%, Blackout is off and PERFORM is off.",
   LastCue: "Use Remove in Execute for the full cue stack.",
   Locked: "Execute is locked.",
   InvalidName: "Type a name that is not in use.",

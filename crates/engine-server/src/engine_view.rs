@@ -24,7 +24,7 @@ use crate::{Api, Picture};
 use engine::Records;
 use engine_core::record::{Condition, Part, PartKind, Record, What, nanos, number};
 use engine_core::{InputState, OutputNumber, ProjectOutput, TempoSource};
-use projection::Question;
+use projection::{Question, Worked};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -42,6 +42,7 @@ const SCREEN_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// What a connection tells the view Engine.
 pub(crate) enum Said {
     Ask(Ask),
+    Worked(oneshot::Sender<(Worked, u64)>),
     Record(Record),
     Write(Write),
     Choose(Choose),
@@ -87,6 +88,14 @@ pub(crate) async fn ask(api: &Api, question: Question) -> Option<EngineView> {
     Some(view)
 }
 
+/// What Doctor reads of the normal work, and how many records nobody read in time. `None` once the
+/// engine stops.
+pub(crate) async fn worked(api: &Api) -> Option<(Worked, u64)> {
+    let (answer, worked) = oneshot::channel();
+    api.engine_view.send(Said::Worked(answer)).ok()?;
+    worked.await.ok()
+}
+
 /// Writes the own file of rules, `None` to remove it. `false` when the engine could not.
 pub(crate) async fn write(api: &Api, text: Option<String>) -> bool {
     let (done, written) = oneshot::channel();
@@ -118,6 +127,7 @@ enum Tell {
     Show(Box<Shown>),
     /// A question, asked at this engine time.
     Ask(Ask, Duration),
+    Worked(oneshot::Sender<(Worked, u64)>),
     Write(Write),
     Choose(Choose),
 }
@@ -163,6 +173,7 @@ pub(crate) async fn run(
         let mut tells = seen.news(&picture, now);
         tells.extend(said.map(|said| match said {
             Said::Ask(ask) => Tell::Ask(ask, now),
+            Said::Worked(answer) => Tell::Worked(answer),
             Said::Record(record) => Tell::Record(record),
             Said::Write(write) => Tell::Write(write),
             Said::Choose(choose) => Tell::Choose(choose),
@@ -180,25 +191,14 @@ pub(crate) async fn run(
 /// The inputs and the show as the last picture had them.
 #[derive(Default)]
 struct Seen {
-    inputs: Vec<(Part, Condition)>,
+    inputs: Inputs,
     show: Option<ShowParts>,
 }
 
 impl Seen {
     /// What is new in `picture` at the engine time `now`.
     fn news(&mut self, picture: &Picture, now: Duration) -> Vec<Tell> {
-        let before = |part| {
-            let mut inputs = self.inputs.iter();
-            inputs.find_map(|&(each, state)| (each == part).then_some(state))
-        };
-        let (mut inputs, mut lines) = (Vec::new(), Vec::new());
-        for (kind, input) in INPUTS {
-            let part = Part::only(kind);
-            if let Some((state, to)) = input(picture, before(part).unwrap_or_default()) {
-                inputs.push((part, state));
-                lines.extend(to.iter().map(|&to| (part, Part::only(to))));
-            }
-        }
+        let (inputs, lines) = inputs(picture, &self.inputs);
         let changed = inputs.iter().filter(|each| !self.inputs.contains(each));
         let mut news: Vec<_> = changed
             .map(|&(part, state)| Tell::Record(Record::new(now, 0, What::State { part, state })))
@@ -219,6 +219,28 @@ impl Seen {
         self.inputs = inputs;
         news
     }
+}
+
+/// The state of each input that the show uses.
+pub(crate) type Inputs = Vec<(Part, Condition)>;
+
+/// The state of each input that `picture` uses, after its state in `before`, and the lines to the
+/// parts that get its data.
+pub(crate) fn inputs(
+    picture: &Picture,
+    before: &[(Part, Condition)],
+) -> (Inputs, Vec<(Part, Part)>) {
+    let (mut inputs, mut lines) = (Vec::new(), Vec::new());
+    for (kind, input) in INPUTS {
+        let part = Part::only(kind);
+        let state = before.iter().find(|(each, _)| *each == part);
+        let state = state.map_or_else(Condition::default, |&(_, state)| state);
+        if let Some((state, to)) = input(picture, state) {
+            inputs.push((part, state));
+            lines.extend(to.iter().map(|&to| (part, Part::only(to))));
+        }
+    }
+    (inputs, lines)
 }
 
 /// What a picture says of an input, after its state before: its state, and the parts that get its
@@ -310,6 +332,9 @@ fn keep(
                     own: rules.own(),
                     answer,
                 });
+            }
+            Ok(Tell::Worked(answer)) => {
+                let _ = answer.send((kept.worked(), lost));
             }
             Ok(Tell::Write(write)) => {
                 let written = rules.write(write.text.as_deref());

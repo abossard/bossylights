@@ -6,6 +6,7 @@
 
 use engine_core::record::{Part, PartKind, Record, What};
 use engine_core::{Outcome, OutputNumber, Rate, RunNumbers};
+use projection::check::Checks;
 use projection::{
     Answer, Fixture, Frame, Graph, Output, Projection, Question, Rules, Show, Took, Trace, Traces,
     Way, is_only_traced,
@@ -320,4 +321,17 @@ fn a_beat_of_the_sound_leads_to_the_first_frame_of_each_output_with_the_next_ste
     assert_eq!(traces.add(&frame(600)), []);
     let end = [beat(1040, 545, [48, 54, 55], None, &[])];
     assert_eq!(traces.end(), end, "the session ends before the step");
+}
+
+#[test]
+fn a_check_with_two_lines_that_a_merge_joined_is_not_there_and_its_second_line_has_the_error() {
+    for line in ["on output dmx-usb-pro", "when show memory", "tests 3fa9c1"] {
+        let text = format!("check cable \"Cable\"\n{line}\n{line}\n");
+        let checks = Checks::parse(&[("cable.check".to_owned(), text)]);
+        assert_eq!(checks.iter().count(), 0, "{line}");
+        let [error] = checks.errors.as_slice() else {
+            panic!("{line}: {:?}", checks.errors);
+        };
+        assert!(error.starts_with("cable.check, line 3: "), "{error}");
+    }
 }

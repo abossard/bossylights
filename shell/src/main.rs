@@ -113,6 +113,7 @@ fn main() {
                 address,
                 shipped(app, "fixtures").as_deref(),
                 shipped(app, "fx-scripts").as_deref(),
+                shipped(app, "doctor").as_deref(),
                 data(app).as_deref(),
                 song_data(app).as_deref(),
                 own_devices(start),
@@ -806,6 +807,7 @@ fn engine_args(
     address: SocketAddr,
     shelf: Option<&Path>,
     fx_scripts: Option<&Path>,
+    doctor_checks: Option<&Path>,
     data: Option<&Path>,
     song_data: Option<&Path>,
     own_devices: bool,
@@ -817,6 +819,9 @@ fn engine_args(
     if let Some(fx_scripts) = fx_scripts {
         args.extend(["--fx-scripts".into(), fx_scripts.into()]);
     }
+    if let Some(checks) = doctor_checks {
+        args.extend(["--doctor-checks".into(), checks.into()]);
+    }
     if let Some(data) = data {
         args.extend(["--show-locator".into(), data.join("show-location").into()]);
         args.extend(["--midi-profiles".into(), data.join("midi-profiles").into()]);
@@ -825,6 +830,11 @@ fn engine_args(
             data.join("engine-rules.txt").into(),
         ]);
         args.extend(["--session-logs".into(), data.join("session-logs").into()]);
+        args.extend(["--doctor".into(), data.join("doctor").into()]);
+        // The commit that `scripts/app.mjs` builds.
+        if let Some(build) = option_env!("BOSSYLIGHTS_BUILD") {
+            args.extend(["--build".into(), build.into()]);
+        }
         args.extend(["--copies".into(), data.join("copies").into()]);
         args.extend(["--own-fx-scripts".into(), data.join("fx-scripts").into()]);
     }
