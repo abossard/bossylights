@@ -4886,6 +4886,7 @@ const PARTS_ROWS: PartsRow[] = [
           await expect(line).toHaveCount(0);
         }
         await page.setViewportSize(size);
+        await fitted(page);
       };
       // A strip shows what the engine says and no more, as before.
       const heading = view.getByRole("heading", { level: 3 }).first();
