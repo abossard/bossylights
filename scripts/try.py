@@ -8,7 +8,7 @@ Calls that follow each other with no gap are one turn of an agent, so together t
 Other checkouts share this computer: one cargo command and one browser test run at a time, the others wait in a line."""
 import fcntl,os,pathlib,signal,subprocess,sys,time
 ROOT=pathlib.Path(subprocess.run(["git","rev-parse","--show-toplevel"],capture_output=True,text=True).stdout.strip() or ".")
-OUT=pathlib.Path("harness/out/try"); WAIT=float(os.environ.get("TRY_WAIT",230)); GAP=float(os.environ.get("TRY_GAP",3))
+OUT=pathlib.Path("harness/out/try"); WAIT=float(os.environ.get("TRY_WAIT",230)); GAP=float(os.environ.get("TRY_GAP",0.8))
 of=lambda name,kind:ROOT/OUT/f"{name}.{kind}"
 def line(command):
     """The lock of the commands that must not run side by side: Rust, or a browser test. None for all others."""
