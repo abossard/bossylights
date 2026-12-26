@@ -11,7 +11,9 @@ after(() => rmSync(root, { recursive: true, force: true }));
 execFileSync("git", ["init", "-q"], { cwd: root });
 for (const file of ["scripts/try.py", "design/look.py"]) { mkdirSync(join(root, file, ".."), { recursive: true }); cpSync(file, join(root, file)); }
 /** The answer of one call. With `wait` 0 it never waits for the end of the command. */
-const ask = (wait, ...args) => spawnSync("python3", ["scripts/try.py", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, TRY_WAIT: String(wait) } });
+const ask = (wait, ...args) => askAfter(0, wait, ...args);
+/** The same, where a call less than `gap` seconds after the last one is in the same turn of the agent. */
+const askAfter = (gap, wait, ...args) => spawnSync("python3", ["scripts/try.py", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, TRY_WAIT: String(wait), TRY_GAP: String(gap) } });
 
 test("a call gives the result of a command that ends, with the faults of its log and its exit code", () => {
   const good = ask(60, "good", "--", "sh", "-c", "echo noise; echo 'test result: ok. 3 passed'");
@@ -28,6 +30,7 @@ test("a command that needs longer goes on, a later call gives its result, and a 
   const slow = ask(0, "slow", "--", "sh", "-c", `echo begins; until [ -e ${gate} ]; do sleep 0.05; done; echo 'test result: ok. 1 passed'`);
   assert.equal(slow.status, 0);
   assert.match(slow.stdout, /^slow: still runs [^\n]*\. Ask again: scripts\/try\.py slow\n$/);
+  assert.match(askAfter(600, 0, "slow").stdout, /^slow: still runs [^\n]*\. This turn has no wait left\. End it, and ask in the next one: scripts\/try\.py slow\n$/, "a second call in the same turn does not wait again");
   writeFileSync(gate, "");
   assert.match(ask(60, "slow", "good").stdout, /^slow: exit 0 [^\n]*\ntest result: ok\. 1 passed\ngood: exit 0 [^\n]*\ntest result: ok\. 3 passed\n$/);
 });

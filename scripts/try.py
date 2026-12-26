@@ -4,14 +4,21 @@
   scripts/try.py NAME...              the results of commands that still ran
   scripts/try.py --stop NAME          ends a command and all that it started
 The full log is harness/out/try/NAME.log. A call waits 230 seconds at most, because the context of an agent is paid again after 5 minutes.
+Calls that follow each other with no gap are one turn of an agent, so together they wait 230 seconds at most.
 Other checkouts share this computer: one cargo command and one browser test run at a time, the others wait in a line."""
 import fcntl,os,pathlib,signal,subprocess,sys,time
 ROOT=pathlib.Path(subprocess.run(["git","rev-parse","--show-toplevel"],capture_output=True,text=True).stdout.strip() or ".")
-OUT=pathlib.Path("harness/out/try"); WAIT=float(os.environ.get("TRY_WAIT",230))
+OUT=pathlib.Path("harness/out/try"); WAIT=float(os.environ.get("TRY_WAIT",230)); GAP=float(os.environ.get("TRY_GAP",3))
 of=lambda name,kind:ROOT/OUT/f"{name}.{kind}"
 def line(command):
     """The lock of the commands that must not run side by side: Rust, or a browser test. None for all others."""
     return "/tmp/bossylights-rust.lock" if command[0]=="cargo" and command[1:2]!=["fmt"] else "/tmp/bossylights-tests.lock" if "playwright" in command or "test:e2e" in command else None
+
+def turn_began(now):
+    """When the first call of this turn of the agent began: a call less than GAP seconds after the end of the last one is in the same turn."""
+    try: began,ended=map(float,(ROOT/OUT/"turn").read_text().split())
+    except (OSError,ValueError): return now
+    return began if now-ended<GAP else now
 
 def serve(name,command):
     """The process that stays: it holds the lock on NAME.run up to the end of the command."""
@@ -35,11 +42,11 @@ def ended(name,until):
         try: fcntl.flock(run,fcntl.LOCK_SH); return True
         except TimeoutError: return False
         finally: signal.setitimer(signal.ITIMER_REAL,0)
-def result(name,until):
+def result(name,until,used_up):
     if not of(name,"run").exists(): print(f"{name}: no such run"); return 2
     if not ended(name,until):
         state="in the background" if of(name,"run").read_text() else "(it waits for the test run of another checkout)"
-        print(f"{name}: still runs {state}. Ask again: scripts/try.py {name}"); return 0
+        print(f"{name}: still runs {state}. "+("This turn has no wait left. End it, and ask in the next one" if used_up else "Ask again")+f": scripts/try.py {name}"); return 0
     said=of(name,"run").read_text().split("\n"); code,seconds=(said[1].split() if len(said)>2 else ("-1","0")); log=of(name,"log")
     print(f"{name}: exit {code} after {seconds} s, {OUT}/{name}.log"); faults=subprocess.run([sys.executable,ROOT/"design/look.py","log",log],capture_output=True,text=True).stdout.strip("\n")
     if faults: print(faults)
@@ -57,6 +64,6 @@ if __name__=="__main__":
     elif a[:1]==["--stop"] and len(a)==2: stop(a[1])
     elif not a or a[0].startswith("-"): print(__doc__)
     else:
-        names=a[:a.index("--")] if "--" in a else a; until=time.time()+WAIT
+        names=a[:a.index("--")] if "--" in a else a; now=time.time(); began=turn_began(now); until=began+WAIT
         if "--" in a: start(names[0],a[a.index("--")+1:])
-        codes=[result(n,until) for n in names]; sys.exit(next((c if c>0 else 1 for c in codes if c),0))
+        codes=[result(n,until,began<now and until<=now) for n in names]; (ROOT/OUT).mkdir(parents=True,exist_ok=True); (ROOT/OUT/"turn").write_text(f"{began} {time.time()}"); sys.exit(next((c if c>0 else 1 for c in codes if c),0))
