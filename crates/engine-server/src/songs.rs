@@ -19,7 +19,7 @@
 
 use crate::deck_songs::DeckSongs;
 use crate::hashes::Hashes;
-use crate::song_facts::{self, Facts};
+use crate::song_facts::{self, Facts, SelectedGrids};
 use crate::{Api, Turn};
 use axum::extract::{Path as Part, State};
 use axum::http::header::{
@@ -28,7 +28,7 @@ use axum::http::header::{
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use beat_input::VirtualDj;
-use engine_core::{BeatGrid, BeatGrids};
+use engine_core::{BeatGrid, BeatGrids, SelectedGrid};
 use show_file::Song;
 use std::fmt;
 use std::fs;
@@ -113,8 +113,13 @@ impl Songs {
 
     /// The audio hash of the song at place `song` of the list, when the list has one there.
     pub(crate) fn hash_at(&self, song: u32) -> Option<[u8; 32]> {
+        Some(self.at(song)?.hash)
+    }
+
+    /// The song at the place `song` of the list.
+    pub(crate) fn at(&self, song: u32) -> Option<Song> {
         let place = usize::try_from(song).ok()?;
-        self.list.borrow().get(place).map(|song| song.hash)
+        self.list.borrow().get(place).cloned()
     }
 
     /// Opens the song at place `song` of the list, which [`Self::hash_at`] has. It replaces the open
@@ -167,6 +172,20 @@ impl Songs {
 const OTHER_BAR_1_MS: f64 = 0.5;
 const OTHER_PERIOD_MS: f64 = 0.0015;
 
+fn is_grid(one: BeatGrid, other: BeatGrid) -> bool {
+    (one.bar_1_ms - other.bar_1_ms).abs() < OTHER_BAR_1_MS
+        && (one.period_ms - other.period_ms).abs() < OTHER_PERIOD_MS
+}
+
+/// Whether the bars of both grids start at the same times: each source can count another bar as
+/// bar 1.
+pub(crate) fn has_same_bars(one: BeatGrid, other: BeatGrid) -> bool {
+    let bar = 4.0 * one.period_ms;
+    let bars = ((one.bar_1_ms - other.bar_1_ms) / bar).round();
+    let bar_1_ms = other.bar_1_ms + bars * bar;
+    is_grid(one, BeatGrid { bar_1_ms, ..other })
+}
+
 /// `list` with the VirtualDJ grid that `grids` has for a song, by its audio hash: the first grid
 /// of a hash counts. `None` when no song gets another grid.
 fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song]>> {
@@ -175,10 +194,7 @@ fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song
         let Some((_, grid)) = grids.iter().find(|(hash, _)| *hash == song.hash) else {
             continue;
         };
-        let kept = song.grids.virtualdj.is_some_and(|kept| {
-            (kept.bar_1_ms - grid.bar_1_ms).abs() < OTHER_BAR_1_MS
-                && (kept.period_ms - grid.period_ms).abs() < OTHER_PERIOD_MS
-        });
+        let kept = (song.grids.virtualdj).is_some_and(|kept| is_grid(kept, *grid));
         if !kept {
             next.get_or_insert_with(|| list.to_vec())[at]
                 .grids
@@ -306,11 +322,14 @@ pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<Strin
 }
 
 /// `GET /song/<audio hash>/detail`: what each source says about the song in the Song list as JSON
-/// (`wire::SongDetail`), from the last reading of the song data, with no file read. Status 404 when
+/// (`wire::SongDetail`), on the grid that counts in the last picture, with no file read. Status 404 when
 /// no song has the hash or the desk has no data of it.
 pub(crate) async fn detail(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
-    let found = with_hash(&api, &hash)
-        .and_then(|song| serde_json::to_string(api.facts.borrow().detail_of(&song.hash)?).ok());
+    let found = with_hash(&api, &hash).and_then(|song| {
+        let picture = Arc::clone(&api.pictures.borrow());
+        let selected = picture.selected_grids.get(&song.hash).copied();
+        serde_json::to_string(picture.finds.facts.detail_of(&song.hash, selected)?).ok()
+    });
     json_of(found)
 }
 
@@ -390,7 +409,7 @@ pub(crate) async fn take(
     let picture = Arc::clone(&api.pictures.borrow());
     let found = match with_hash(&api, &hash) {
         Some(song) => tokio::task::spawn_blocking(move || {
-            let data = picture.finds.facts.phases_of(&song.hash);
+            let data = picture.phases_of(&song.hash);
             let looks = picture.source.upgrade()?;
             let (take, times) = looks.take_with_times(&song.hash, data, number, &picture.patch)?;
             let (take, times) = (&*take, times.as_slice());
@@ -444,13 +463,19 @@ pub(crate) fn is_mp3(file: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
 }
 
-/// The songs as the picture sends them.
-pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a Facts) -> Vec<wire::Song<'a>> {
+/// The songs as the picture sends them, each on the grid that counts while the operator selected
+/// `selected`.
+pub(crate) fn views<'a>(
+    songs: &'a [Song],
+    facts: &'a Facts,
+    selected: &SelectedGrids,
+) -> Vec<wire::Song<'a>> {
     const NONE: &wire::SongData = &wire::SongData::None;
     songs
         .iter()
         .map(|song| {
             let read = facts.get(&song.hash);
+            let selected = selected.get(&song.hash).copied();
             wire::Song {
                 path: song.file(),
                 hash: AudioHash(song.hash),
@@ -458,8 +483,16 @@ pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a Facts) -> Vec<wire::Song<'
                 length: song.length,
                 grids: &song.grids,
                 // the bars on which the show of the song counts, once the desk read its data
-                grid: read.map_or_else(|| song.grids.counts(), |read| read.grid),
-                data: read.map_or(NONE, |read| &read.data),
+                grid: match read {
+                    Some(read) => read.grid(selected),
+                    None => {
+                        let all: Vec<_> = song.grids.all().collect();
+                        SelectedGrid::counts(selected, &all).copied()
+                    }
+                },
+                all_grids: read.map_or_else(Vec::new, |read| read.all_grids(selected)),
+                check_grid: read.is_some_and(|read| read.must_check(selected)),
+                data: read.map_or(NONE, |read| read.data(selected)),
             }
         })
         .collect()

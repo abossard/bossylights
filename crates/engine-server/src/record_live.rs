@@ -225,7 +225,7 @@ impl Recorder {
             (play.look, name_of(picture, play.look), age)
         });
         let at = playhead.at(from);
-        let phases = picture.finds.facts.phases_of(&song).cloned();
+        let phases = picture.phases_of(&song).cloned();
         let pass = (Pass::starting(at, on).in_song(phases)).with_masters(at, masters_of(picture));
         self.run = Some(Run { song, pass });
         self.begun = Some(at);

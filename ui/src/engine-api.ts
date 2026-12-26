@@ -17,7 +17,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number | Array<number>, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
+text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number | Array<number>, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", frames_per_second: number, 
 /**
  * The mean time of one draw, in ns.
  */
@@ -37,7 +37,7 @@ sources: Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"],
  */
 palette: boolean, }>, cue: { look: number, cue: number } | null, } }, show_id?: number, step?: number, } } | { "Learn": { action: MappingAction | null, show_id?: number, } };
 
-export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | { "SetChannels": { target: Target, channels: Array<[number, number]>, value: number, } } | { "ReleaseFixtureChannels": { target: Target, channels: Array<[number, number]>, fade: Real, } } | "ReleaseAll" | { "Blackout": { on: boolean, press?: Press, } } | "BlackoutLost" | { "SetMaster": { level: number, } } | { "AddGroupMaster": { group: string, } } | { "RemoveGroupMaster": { group: string, } } | { "SetGroupMaster": { group: string, level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "AddOutput": { kind: OutputKind, universes: RunNumbers, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchMany": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, quantity: number, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "PatchPanel": { name: string, columns: Pixels, rows: Pixels, color: Color, at: ChannelNumbers, quantity: number, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "ChangeType": { fixture: number, maker: string, model: string, mode: string, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetOption": { fixture: number, option: { "ExcludeGrandMaster": boolean } | { "ExcludeBlackout": boolean } | { "DimmerCurve": DimmerCurve } | { "MaximumIntensity": number } | { "MinimumPan": number } | { "MaximumPan": number } | { "MinimumTilt": number } | { "MaximumTilt": number } | { "Home": { channel: number, value: number, } }, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, fade?: Real, } } | { "Release": { target: Target | null, fade: Real, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | { "ApplyPalette": { target: Target, palette: string, fade: Real, } } | { "SetPositionPalette": { name: string, members: Array<Member>, } } | { "ApplyPositionPalette": { target: Target, palette: string, fade: Real, } } | { "RenameGroup": { from: string, to: string, } } | { "RemoveGroup": { name: string, } } | { "RenamePalette": { kind: "Colour" | "Position", from: string, to: string, } } | { "RemovePalette": { kind: "Colour" | "Position", name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "RemoveLook": { look: number, } } | "Record" | { "RecordCue": { look: number, } } | { "RemoveCue": { look: number, cue: number, } } | { "MoveCue": { look: number, cue: number, to: number, } } | { "SetRecordOption": { option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", } } | { "UpdateCue": { look: number, cue: number, target: Target, property: Property, } } | { "UpdateCueChannels": { look: number, cue: number, fixture: number, channels: Array<[number, number]>, } } | "Undo" | { "ReferCue": { look: number, to: number, } } | { "MoveButton": { look: number, page: number, cell: GridCell, } } | { "SetButtonSize": { look: number, columns: number | null, rows: number | null, } } | { "SetPageSize": { page: number, columns: number, rows: number, } } | "AddPage" | { "SetPageName": { page: number, name: string, } } | { "RemovePage": { page: number, } } | { "PutControl": { page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { look: number, } }, } } | { "RemoveControl": { page: number, cell: GridCell, } } | { "SetButtonPress": { look: number, press: Press, } } | { "SetHeldPress": { look: number, held: HeldPress, } } | { "SetPlayback": { look: number, playback: Playback, } } | { "SetButtonStart": { look: number, start: When, } } | { "LockExecute": { on: boolean, } } | { "SetPriorityLevel": { look: number, priority: PriorityLevel, } } | { "SetFadeIn": { look: number, cue: number, seconds: Real, } } | { "SetHold": { look: number, cue: number, seconds: Real, } } | { "AddFx": { look: number, cue: number, group: string, } } | { "SetFx": { look: number, cue: number, at: number, change: "OneColour" | { "Colour": CueColour } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Width": number } | { "Height": number } | { "Turn": number } | { "Spread": number } | { "Speed": number } | { "Size": number } | { "Script": string } | { "ScriptColour": { at: number, colour: CueColour, } } | { "Setting": { name: string, value: string, } } | { "ScriptTurn": "None" | "Quarter" | "Half" | "ThreeQuarters" } | { "Mirror": { horizontal: boolean, vertical: boolean, } } | { "Blend": "Flip" | "Max" | "Average" | "Add" } | { "OnBeat": "Mirror" | "Invert" | "Blackout" | "Whiteout" | null } | { "BeatParts": "Downbeat" | "Walk" | "Random" } | { "Along": "Rows" | "Columns" } | { "White": "Rgb" | "Rgbw" | "RgbwBrighter" } | { "Gives": "Colour" | "Brightness" } | { "Join": "Normal" | "Mask" | "Add" | "Subtract" }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "MoveFx": { look: number, cue: number, at: number, to: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | { "EditSongCues": { edit: { "Add": { looks: Array<[number, number]>, } } | { "Place": { cue: number, start: number, end: number, } } | { "Pin": { cue: number, on: boolean, } } | { "Copy": { cue: number, } } | { "Delete": { cue: number, } }, } } | "RecordSongCue" | { "LabelPlayhead": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Point": { action: number, point: number, ms: number, level: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoint": { action: number, point: number, } } | { "Give": { thing: number, look: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { profile: string, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
+export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | { "SetChannels": { target: Target, channels: Array<[number, number]>, value: number, } } | { "ReleaseFixtureChannels": { target: Target, channels: Array<[number, number]>, fade: Real, } } | "ReleaseAll" | { "Blackout": { on: boolean, press?: Press, } } | "BlackoutLost" | { "SetMaster": { level: number, } } | { "AddGroupMaster": { group: string, } } | { "RemoveGroupMaster": { group: string, } } | { "SetGroupMaster": { group: string, level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "AddOutput": { kind: OutputKind, universes: RunNumbers, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchMany": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, quantity: number, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "PatchPanel": { name: string, columns: Pixels, rows: Pixels, color: Color, at: ChannelNumbers, quantity: number, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "ChangeType": { fixture: number, maker: string, model: string, mode: string, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetOption": { fixture: number, option: { "ExcludeGrandMaster": boolean } | { "ExcludeBlackout": boolean } | { "DimmerCurve": DimmerCurve } | { "MaximumIntensity": number } | { "MinimumPan": number } | { "MaximumPan": number } | { "MinimumTilt": number } | { "MaximumTilt": number } | { "Home": { channel: number, value: number, } }, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, fade?: Real, } } | { "Release": { target: Target | null, fade: Real, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | { "ApplyPalette": { target: Target, palette: string, fade: Real, } } | { "SetPositionPalette": { name: string, members: Array<Member>, } } | { "ApplyPositionPalette": { target: Target, palette: string, fade: Real, } } | { "RenameGroup": { from: string, to: string, } } | { "RemoveGroup": { name: string, } } | { "RenamePalette": { kind: "Colour" | "Position", from: string, to: string, } } | { "RemovePalette": { kind: "Colour" | "Position", name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "RemoveLook": { look: number, } } | "Record" | { "RecordCue": { look: number, } } | { "RemoveCue": { look: number, cue: number, } } | { "MoveCue": { look: number, cue: number, to: number, } } | { "SetRecordOption": { option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", } } | { "UpdateCue": { look: number, cue: number, target: Target, property: Property, } } | { "UpdateCueChannels": { look: number, cue: number, fixture: number, channels: Array<[number, number]>, } } | "Undo" | { "ReferCue": { look: number, to: number, } } | { "MoveButton": { look: number, page: number, cell: GridCell, } } | { "SetButtonSize": { look: number, columns: number | null, rows: number | null, } } | { "SetPageSize": { page: number, columns: number, rows: number, } } | "AddPage" | { "SetPageName": { page: number, name: string, } } | { "RemovePage": { page: number, } } | { "PutControl": { page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { look: number, } }, } } | { "RemoveControl": { page: number, cell: GridCell, } } | { "SetButtonPress": { look: number, press: Press, } } | { "SetHeldPress": { look: number, held: HeldPress, } } | { "SetPlayback": { look: number, playback: Playback, } } | { "SetButtonStart": { look: number, start: When, } } | { "LockExecute": { on: boolean, } } | { "SetPriorityLevel": { look: number, priority: PriorityLevel, } } | { "SetFadeIn": { look: number, cue: number, seconds: Real, } } | { "SetHold": { look: number, cue: number, seconds: Real, } } | { "AddFx": { look: number, cue: number, group: string, } } | { "SetFx": { look: number, cue: number, at: number, change: "OneColour" | { "Colour": CueColour } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Width": number } | { "Height": number } | { "Turn": number } | { "Spread": number } | { "Speed": number } | { "Size": number } | { "Script": string } | { "ScriptColour": { at: number, colour: CueColour, } } | { "Setting": { name: string, value: string, } } | { "ScriptTurn": "None" | "Quarter" | "Half" | "ThreeQuarters" } | { "Mirror": { horizontal: boolean, vertical: boolean, } } | { "Blend": "Flip" | "Max" | "Average" | "Add" } | { "OnBeat": "Mirror" | "Invert" | "Blackout" | "Whiteout" | null } | { "BeatParts": "Downbeat" | "Walk" | "Random" } | { "Along": "Rows" | "Columns" } | { "White": "Rgb" | "Rgbw" | "RgbwBrighter" } | { "Gives": "Colour" | "Brightness" } | { "Join": "Normal" | "Mask" | "Add" | "Subtract" }, } } | { "RemoveFx": { look: number, cue: number, at: number, } } | { "MoveFx": { look: number, cue: number, at: number, to: number, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetTimeUnit": { look: number, unit: "Seconds" | "Beats", } } | { "PutPhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, alone: boolean, } } | { "RemovePhaseStack": { cell: { "Show": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", hit: boolean, } } | { "Song": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, hit: boolean, } }, look: number, } } | { "SetNoHit": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "SetInstead": { of: "Whole" | { "Each": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "One": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: number, } }, on: boolean, } } | { "CorrectPhase": { change: { "Put": { at: number, label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "Move": { from: number, to: number, } } | { "Delete": { at: number, } } | { "Back": { at: number, } }, } } | "DiscardCorrections" | { "SelectGrid": { grid: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", } } | { "EditSongCues": { edit: { "Add": { looks: Array<[number, number]>, } } | { "Place": { cue: number, start: number, end: number, } } | { "Pin": { cue: number, on: boolean, } } | { "Copy": { cue: number, } } | { "Delete": { cue: number, } }, } } | "RecordSongCue" | { "LabelPlayhead": { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", } } | { "EditTake": { take: number, edit: { "Move": { actions: Array<[number, number]>, by: number, } } | { "Delete": { actions: Array<[number, number]>, } } | { "Length": { action: number, length: number, } } | { "Point": { action: number, point: number, ms: number, level: number, } } | { "AddPoint": { action: number, ms: number, } } | { "RemovePoint": { action: number, point: number, } } | { "Give": { thing: number, look: number, } }, } } | { "ChooseTake": { take: number | null, } } | { "SetStackColour": { look: number, colour: Rgb | null, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { profile: string, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -306,8 +306,8 @@ phase: { label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", number: nu
  */
 pinned: boolean, }>, }>, 
 /**
- * The phases of each song that has corrections of the operator. `songs` has them as the
- * data gives them.
+ * The phases of each song whose corrections Save did not write (PHASE-SAVE). `songs` has
+ * them with the saved corrections.
  */
 song_phases: Array<{ 
 /**
@@ -337,7 +337,11 @@ start: number, end: number,
 /**
  * In percent, 50 when the analysis does not know. `None` for a correction.
  */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, }>, 
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ */
+changed: boolean, }>, }>, 
 /**
  * Every song of the Song list, in the order of adding.
  */
@@ -413,6 +417,28 @@ bar_1_ms: number,
  */
 period_ms: number, } | null, 
 /**
+ * Each grid that the operator can select for the song, in the order in which they count
+ * (PHASE-GRID).
+ */
+all_grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, 
+/**
+ * Whether the song counts on this one.
+ */
+counts: boolean, }>, 
+/**
+ * Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
+ * operator did not select it.
+ */
+check_grid: boolean, 
+/**
  * The data that another program made for the song (SONG-DATA).
  */
 data: "None" | "NewForm" | "Unread" | { "Read": { 
@@ -457,7 +483,11 @@ start: number, end: number,
 /**
  * In percent, 50 when the analysis does not know. `None` for a correction.
  */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, 
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ */
+changed: boolean, }>, 
 /**
  * The corrections that the phases and the grid go without.
  */
@@ -503,7 +533,12 @@ pitch: number,
 /**
  * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
  */
-linked: boolean, } | null, }, 
+linked: boolean, 
+/**
+ * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
+ * counts (PHASE-GRID).
+ */
+other_grid: boolean, } | null, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
@@ -1313,7 +1348,11 @@ start: number, end: number,
 /**
  * In percent, 50 when the analysis does not know. `None` for a correction.
  */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, }> | null, 
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ */
+changed: boolean, }>, }> | null, 
 /**
  * Every song of the Song list when it changed since the last message, else `None`.
  */
@@ -1389,6 +1428,28 @@ bar_1_ms: number,
  */
 period_ms: number, } | null, 
 /**
+ * Each grid that the operator can select for the song, in the order in which they count
+ * (PHASE-GRID).
+ */
+all_grids: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis" | "Tag", grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, 
+/**
+ * Whether the song counts on this one.
+ */
+counts: boolean, }>, 
+/**
+ * Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
+ * operator did not select it.
+ */
+check_grid: boolean, 
+/**
  * The data that another program made for the song (SONG-DATA).
  */
 data: "None" | "NewForm" | "Unread" | { "Read": { 
@@ -1433,7 +1494,11 @@ start: number, end: number,
 /**
  * In percent, 50 when the analysis does not know. `None` for a correction.
  */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, 
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ */
+changed: boolean, }>, 
 /**
  * The corrections that the phases and the grid go without.
  */
@@ -1480,7 +1545,12 @@ pitch: number,
 /**
  * Whether VirtualDJ is connected. After a lost link the Playhead runs on.
  */
-linked: boolean, } | null, } | null, 
+linked: boolean, 
+/**
+ * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
+ * counts (PHASE-GRID).
+ */
+other_grid: boolean, } | null, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
@@ -2788,7 +2858,11 @@ start: number, end: number,
 /**
  * In percent, 50 when the analysis does not know. `None` for a correction.
  */
-confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, }>, 
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+ */
+changed: boolean, }>, }>, 
 /**
  * The events of the analysis that the desk knows.
  */
@@ -2868,7 +2942,7 @@ facets: number,
  */
 flash: number, };
 
-export const API_VERSION = 88;
+export const API_VERSION = 89;
 
 export const CLOSE_STOPPED = 1001;
 

@@ -1,11 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, type Signal } from "solid-js";
+import { AllGrids } from "./AllGrids";
 import type { Engine } from "./engine";
 import type { Mode } from "./Execute";
 import { Block, Button, Note, Row, View } from "./kit/index";
 import { DetailRows, energyFacts } from "./PhaseDetail";
-import { type Held, PhaseEdges, phaseSays, PhaseTools } from "./PhaseEdit";
-import { NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
-import { openSongData, openSongOf, type Song } from "./picture";
+import { type Held, PhaseEdges, phaseSays, PhaseTools, SaveTools } from "./PhaseEdit";
+import { cannotSave, NO_SONG, noPhases, phasePlaces, phasesIn, PhaseStrip, selectedAfter } from "./Phases";
+import { notSaved, openSongData, openSongOf, type Song } from "./picture";
 import { isTyping } from "./PlaybackControls";
 import { commandError } from "./refusals";
 import { fixtureOf } from "./selection";
@@ -36,16 +37,18 @@ const BY_CONTENT = { equals: (was: unknown, now: unknown) => JSON.stringify(was)
  * A press on an action selects it, and a drag moves it. A drag also moves a cue or one of its ends, to a bar or with Shift to the exact place.
  * It is a canvas: the rows are its body and scroll when they have no room. A strip has the rows Time and Bar and Phases.
  * The button Detail and the key E show 5 more rows with what each source says (PHASE-EDIT). Detail starts off and stays for the next song.
+ * The button All grids and the key G show the row Grids in the same way: the bars of each source with a beat grid, where a press selects the grid of the song (PHASE-GRID).
  */
 export function Timeline(props: { engine: Engine; transport: Transport; arranging: boolean; mode: Signal<Mode | undefined> }) {
   const song = createMemo(() => openSongOf(props.engine.picture()));
   const drawing = drawingLoad();
   const detailed = createSignal(false);
+  const gridded = createSignal(false);
   return (
     <Show when={song()} fallback={<View name="Timeline" canvas><Note>{NO_SONG}</Note></View>}>
       {(open) => (
         <Show when={open().hash} keyed>
-          {(_hash) => <SongLine {...props} song={open()} drawing={drawing} detailed={detailed} />}
+          {(_hash) => <SongLine {...props} song={open()} drawing={drawing} detailed={detailed} gridded={gridded} />}
         </Show>
       )}
     </Show>
@@ -60,7 +63,7 @@ function Blocks(props: { places: Placed[]; lines?: number[]; scale: Scale; selec
       {(each, at) => (
         <Show when={boxOf(props.scale, each().start, each().end)}>
           {(box) => (
-            <div class="timeline-block" data-word={each().word} style={{ ...place(box()), "--line": props.lines?.[at], "--lines": count() }}>
+            <div class="timeline-block" data-word={each().word} data-changed={each().changed || undefined} style={{ ...place(box()), "--line": props.lines?.[at], "--lines": count() }}>
               <Block local kind="bar" label={each().name} colour={each().colour ?? "plain"} standing={props.selected === each().key ? "picked" : "plain"} onPress={() => props.select(each().key)} />
             </div>
           )}
@@ -93,7 +96,7 @@ function factsOf(item: Placed, grid: BeatGrid | undefined): [string, string][] {
 }
 
 /** The view with one open song. It owns the span that shows and the selection. */
-function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; mode: Signal<Mode | undefined>; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean> }) {
+function SongLine(props: { engine: Engine; transport: Transport; arranging: boolean; mode: Signal<Mode | undefined>; song: Song; drawing: ReturnType<typeof drawingLoad>; detailed: Signal<boolean>; gridded: Signal<boolean> }) {
   const [width, setWidth] = createSignal(0);
   const [selected, setSelected] = createSignal<string>();
   const [reason, setReason] = createSignal("");
@@ -110,6 +113,8 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const [wave] = createResource(reads, () => props.engine.waveform(props.song.hash).catch(() => undefined));
   const [detail] = createResource(reads, () => props.engine.detail(props.song.hash).catch(() => undefined));
   const [detailed, setDetailed] = props.detailed;
+  const [gridded, setGridded] = props.gridded;
+  const allGrids = createMemo(() => props.song.all_grids, undefined, BY_CONTENT);
   // each picture has the same object until Record live changes
   const live = createMemo(() => props.engine.picture()?.record_live);
   const runs = createMemo(() => props.engine.picture()?.open_song.runs ?? false);
@@ -269,7 +274,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
 
   /** Whether the keys of the tool line are for the Timeline. */
   const keys = () => !props.arranging && width() > 0;
-  const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on), r: () => void recordLive(), l: () => setListed((on) => !on) };
+  const toggles: Record<string, () => void> = { f: toggleWhole, e: () => setDetailed((on) => !on), g: () => setGridded((on) => !on), r: () => void recordLive(), l: () => setListed((on) => !on) };
   const key = (event: KeyboardEvent) => {
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     // A view that does not show has no width, and takes no key.
@@ -282,9 +287,12 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   onCleanup(() => window.removeEventListener("keydown", key));
 
   const hint = createUniqueId();
+  const saveHint = createUniqueId();
+  const draft = createMemo(() => notSaved(props.engine.picture()?.song_phases, props.song));
   /** What the desk says about the selected thing, the border that the operator holds and the load of the drawings. Why a button is off comes first, because only the start of this text shows at 1280 px. */
   const Facts = () => (
     <>
+      <Show when={cannotSave(data())}>{(why) => <span id={saveHint}>{why()}</span>}</Show>
       <Show when={adding()}><span role="status">Press cue stacks in Execute, then Add a cue.</span></Show>
       <Show when={picksActions()} fallback={<span id={hint}>{phaseSays({ none: noPhases(props.song.data), phase: pickedPhase(), cue: pickedCue() !== undefined, bars: bars(), playhead: playhead() })}</span>}>
         <TakeFacts hand={hand} actions={pickedActions()} grid={grid()} names={names} />
@@ -365,7 +373,9 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
               onPress={toggles.r}
             />
             <Button local kind="toggle" label="Actions" sub="Key L" state={listed() ? "on" : "off"} onPress={toggles.l} />
+            <SaveTools engine={props.engine} draft={draft()} none={cannotSave(data())} hint={saveHint} say={setReason} />
             <Button local kind="toggle" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
+            <Button local kind="toggle" label="All grids" sub="Key G" state={gridded() ? "on" : "off"} onPress={toggles.g} />
             <Button local kind="toggle" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />
           </Row>
         </div>
@@ -409,6 +419,9 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
         <TimelineRow tall name="Cues" onPress={(x) => void jump(x)} grip={(at) => cuesInHand.grip(cues(), cueLines(), scale(), at)}>
           <Blocks places={cues()} lines={cueLines()} scale={scale()} selected={selected()} select={setSelected} />
         </TimelineRow>
+        <Show when={gridded()}>
+          <AllGrids engine={props.engine} grids={allGrids()} scale={scale()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} say={setReason} />
+        </Show>
         <Show when={detailed()}>
           <DetailRows detail={detail} wave={wave} scale={scale()} bars={bars()} length={length()} onPress={(x) => void jump(x)} onDrawn={props.drawing.count} />
         </Show>

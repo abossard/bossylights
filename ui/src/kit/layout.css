@@ -84,6 +84,9 @@
 :is(.k-row, .k-stack) > .k-btn, .k-view [data-asks] > .k-btn { white-space: normal; overflow-wrap: anywhere; }
 /* a fader is as high as its line, and at least as wide as its track with its value, so no fader lies over the next one. A line that has no room for all faders scrolls to the side */
 .k-row[data-kind="fill"] { flex-wrap: nowrap; align-items: stretch; min-height: 0; max-height: 100%; overflow: auto; }
+/* beside a field in the narrowest side, so it adds no line there. Its words are as high as the field with its name at most */
+.k-row[data-kind="slot"] { flex: 1 1 calc(1.4 * var(--col)); flex-wrap: nowrap; min-height: var(--target); }
+.k-row[data-kind="slot"] > .k-note { flex: 1; min-width: 0; font-stretch: var(--tight); line-height: 1.1; }
 /* the words of a choice go on a second line before the choices do */
 .k-view .k-pick[data-kind="segments"] { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .k-view .k-pick[data-kind="segments"] .k-pick-opt { flex: 1 1 min-content; max-width: max-content; padding: 0 var(--sp-2); overflow-wrap: break-word; }

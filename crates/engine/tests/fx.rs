@@ -16,11 +16,11 @@ use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueColour, Definition,
     FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, Member,
     MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
-    Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SongCueEdit, SongScope, StackTiming,
-    TakeEdit, Target, Text, Universes, Value, Wheel, When,
+    Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SelectedGrid, SongCueEdit, SongScope,
+    StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
-use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongShow};
+use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver};
@@ -254,8 +254,10 @@ fn play_drop(sender: &mut Sender, by: By, look: u16) {
         ],
         bars: [0, 2, 6, 10, 14].map(|beat| beat * BEAT).into(),
         beat: BEAT,
+        saved: Vec::new(),
     };
-    sender.open_song(SONG, Some(phases)).unwrap();
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, phases)]);
+    sender.open_song(SONG, maps).unwrap();
     if let By::TakeFrom(beat) = by {
         let at_once = true;
         let (full, holds) = (None, None);
@@ -675,7 +677,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     draw_tells(&mut engine, None);
     sender.open(Vec::new(), (*patch).clone(), looks).unwrap();
     let mut run = |song| {
-        sender.open_song(song, None).unwrap();
+        sender.open_song(song, SongMaps::default()).unwrap();
         sender.play_song().unwrap();
         changes_in(&wakes, 5 * BEAT + BEAT / 2, || {
             engine.latest();
@@ -695,7 +697,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     // Cue 1 goes after the cue that plays, or it goes away, and Undo brings it back. Then the cue
     // that plays gets an earlier start. The script goes on
     for (song, _) in [songs[1], refers] {
-        sender.open_song(song, None).unwrap();
+        sender.open_song(song, SongMaps::default()).unwrap();
         sender.play_song().unwrap();
         let at = wakes.now() + 4 * BEAT;
         let mut before = told_at(&mut engine, &wakes, at);
@@ -843,12 +845,14 @@ struct Busk<'a> {
 const SONG: [u8; 32] = [7; 32];
 
 /// A song with no phases, and with the tempo of the desk.
-fn no_phases() -> PhaseMap {
-    PhaseMap {
+fn no_phases() -> SongMaps {
+    let map = PhaseMap {
         phases: Vec::new(),
         bars: (0..10).map(|bar| bar * 4 * BEAT).collect(),
         beat: BEAT,
-    }
+        saved: Vec::new(),
+    };
+    SongMaps(vec![(SelectedGrid::Analysis, map)])
 }
 
 /// The cue stack of the busk.
@@ -1220,7 +1224,7 @@ fn a_take_gives_the_frames_of_the_busk() {
     {
         let (mut engine, mut sender, wakes) = movers();
         record_3_cues(&mut engine, &mut sender);
-        sender.open_song(SONG, Some(no_phases())).unwrap();
+        sender.open_song(SONG, no_phases()).unwrap();
         for command in held {
             sender.send(*command).unwrap();
         }
@@ -1388,7 +1392,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 .send(Command::SetButtonPress { look, press })
                 .unwrap();
         }
-        sender.open_song(SONG, Some(no_phases())).unwrap();
+        sender.open_song(SONG, no_phases()).unwrap();
         let begun = wakes.wake().unwrap();
         // the light of each pass, and the take that comes from it
         let passes = [
@@ -1438,7 +1442,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
 fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     let (mut engine, mut sender, wakes) = movers();
     record_3_cues(&mut engine, &mut sender);
-    sender.open_song(SONG, Some(no_phases())).unwrap();
+    sender.open_song(SONG, no_phases()).unwrap();
     let [strip, first, second] = [1, 2, 3].map(|fixture| Target::Fixture { fixture });
     let set = |target, value| Command::SetProperty { target, value };
     let colour = |red, green| {
@@ -1532,7 +1536,7 @@ fn an_edit_of_a_take_with_no_room_for_its_fx_changes_nothing() {
             send_all(&mut sender, put_at((look, 1, at), FxShape::Circle));
         }
     }
-    sender.open_song(SONG, Some(no_phases())).unwrap();
+    sender.open_song(SONG, no_phases()).unwrap();
     let ms = Duration::from_millis;
     let on = |look| Deed::On {
         look,
@@ -1782,7 +1786,7 @@ fn each_cue_of_40_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of
     let (full, holds) = (None, None);
     let on = (BEAT, Deed::On { look, full, holds });
     let goes = (1..CUES).map(|cue| (BEAT + HOLD * u32::from(cue), Deed::Go { look, row: 0 }));
-    sender.open_song(SONG, Some(no_phases())).unwrap();
+    sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
     let take = sender.base().prepare_take(SONG, 1, &pass, true);
     sender.admit(take).unwrap();
@@ -1878,7 +1882,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
     let (full, holds) = (None, None);
     let on = (HOLD, Deed::On { look, full, holds });
     let goes = (1..CUES).map(|cue| (BEAT * u32::from(cue), Deed::Go { look, row: 0 }));
-    sender.open_song(SONG, Some(no_phases())).unwrap();
+    sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
     let take = sender.base().prepare_take(SONG, 1, &pass, true);
     sender.admit(take).unwrap();

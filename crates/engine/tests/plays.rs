@@ -11,11 +11,11 @@ use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, Kind, LONG_PRESS, Member,
     MemberList, Members, OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId,
-    Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SongScope, StackTiming, Swatches,
-    Target, Text, Universes, Use, Value, WaveTarget, When,
+    Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SelectedGrid, SongScope, StackTiming,
+    Swatches, Target, Text, Universes, Use, Value, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
-use looks::{Deed, PhaseMap};
+use looks::{Deed, PhaseMap, SongMaps};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -467,8 +467,10 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
         ],
         bars: [0, 500, 1000].map(Duration::from_millis).into(),
         beat: Duration::from_millis(500),
+        saved: Vec::new(),
     };
-    sender.open_song([7; 32], Some(open)).unwrap();
+    let maps = |map| SongMaps(vec![(SelectedGrid::Analysis, map)]);
+    sender.open_song([7; 32], maps(open.clone())).unwrap();
     let label = PhaseLabel::Drop;
     let hit = |cell, look| Command::PutPhaseStack {
         cell,
@@ -509,12 +511,12 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     // of its own, so its show is over the room too: the first song stays open and keeps its light.
     sender.perform_song(true).unwrap();
     let (phases, tail) = (sender.phases().cloned(), sender.sent());
-    let next = PhaseMap {
+    let next = maps(PhaseMap {
         beat: Duration::from_millis(400),
-        ..phases.clone().unwrap()
-    };
+        ..open
+    });
     assert_eq!(
-        sender.open_song([8; 32], Some(next.clone())),
+        sender.open_song([8; 32], next.clone()),
         Err(Refusal::WorkLimit)
     );
     assert_eq!(frame(&mut engine), before);
@@ -524,11 +526,11 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     let fits = (small + 1..small + 9).any(|look| {
         sender.send(Command::RemoveLook { look }).unwrap();
         frame(&mut engine);
-        sender.open_song([8; 32], Some(next.clone())).is_ok()
+        sender.open_song([8; 32], next.clone()).is_ok()
     });
     assert!(fits, "the show of the song fits with fewer cue stacks");
     frame(&mut engine);
-    sender.open_song([9; 32], Some(next)).unwrap();
+    sender.open_song([9; 32], next).unwrap();
     wakes.run();
 }
 
@@ -1047,7 +1049,7 @@ fn the_front_says_what_each_accepted_press_did() {
         ] {
             sender.send(command).unwrap();
         }
-        sender.open_song([7; 32], None).unwrap();
+        sender.open_song([7; 32], SongMaps::default()).unwrap();
         let begun_at = wakes.wake().unwrap();
         sender.take_done();
         let hand = sender.hand();

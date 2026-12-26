@@ -14,7 +14,7 @@ use engine_core::{
     PhaseChange, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport,
     rows_after_back, rows_after_go,
 };
-use looks::{CueMove, Deed, Pass, PhaseMap, Plan};
+use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
@@ -1171,9 +1171,15 @@ impl Base {
         &self,
         change: impl FnOnce(&PhaseMap) -> PhaseChange,
     ) -> Result<Looks, Refusal> {
+        let (song, data) = self.open_phases()?;
+        (self.looks).with_phase_change(song, data, change(data))
+    }
+
+    /// The audio hash of the open song, and its phases as its data gives them.
+    fn open_phases(&self) -> Result<(&[u8; 32], &PhaseMap), Refusal> {
         let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-        let data = song.phases.as_ref().ok_or(Refusal::NotACommand)?;
-        (self.looks).with_phase_change(&song.hash, data, change(data))
+        let data = song.phases(&self.looks).ok_or(Refusal::NotACommand)?;
+        Ok((&song.hash, data))
     }
 
     fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
@@ -1352,6 +1358,10 @@ impl Base {
                 .with_phase_edit(self.song.as_ref().map(|song| &song.hash), edit, &self.patch)?
                 .into(),
             LookCommand::CorrectPhase(change) => self.with_phase_change(|_| change)?.into(),
+            LookCommand::DiscardCorrections => {
+                let (song, data) = self.open_phases()?;
+                self.looks.with_no_draft(song, data).into()
+            }
             LookCommand::LabelPlayhead(label) => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
                 let put = |data: &PhaseMap| PhaseChange::Put {
@@ -1360,9 +1370,15 @@ impl Base {
                 };
                 self.with_phase_change(put)?.into()
             }
+            LookCommand::SelectGrid(grid) => {
+                let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+                (self.looks)
+                    .with_selected_grid(&song.hash, &song.maps, grid)?
+                    .into()
+            }
             LookCommand::EditSongCues(edit) => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                let data = song.phases.as_ref();
+                let data = song.phases(&self.looks);
                 (self.looks)
                     .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
                     .into()
@@ -1538,10 +1554,17 @@ impl Version {
     }
 }
 
-/// The open song (SONG-SHOW): its audio hash, and its phases while its data gives them.
+/// The open song (SONG-SHOW): its audio hash, and its phases on each grid that its data gives.
 struct OpenSong {
     hash: [u8; 32],
-    phases: Option<PhaseMap>,
+    maps: SongMaps,
+}
+
+impl OpenSong {
+    /// Its phases on the grid that counts in `looks`: `None` while its data gives no grid.
+    fn phases(&self, looks: &Looks) -> Option<&PhaseMap> {
+        self.maps.counts(looks.selected_grid(&self.hash))
+    }
 }
 
 /// What a play plays: a saved look, or the show of the open song (SONG-PLAY-RUN, A 168).
@@ -1565,7 +1588,7 @@ impl Source {
         match self {
             Self::Look(look) => looks.plan(look),
             Self::Song => song
-                .map(|song| looks.song_show(&song.hash, song.phases.as_ref()))
+                .map(|song| looks.song_show(&song.hash, song.phases(looks)))
                 .ok_or(Refusal::NotACommand),
         }
     }
@@ -3184,14 +3207,14 @@ impl Sender {
         }
     }
 
-    /// The song with the audio hash `hash` and the phases `phases` opens (SONG-OPEN,
+    /// The song with the audio hash `hash` and the phases `maps` opens (SONG-OPEN,
     /// SONG-PLAY-RUN): the show of the song that was open ends at once, and the Playhead is at the
     /// start of the song and holds, in one chunk. While PERFORM is on, the show of the song starts
     /// then, and it follows the deck that has the song (SONG-FOLLOW). Refused, nothing changes.
-    pub fn open_song(&mut self, hash: [u8; 32], phases: Option<PhaseMap>) -> Result<(), Refusal> {
+    pub fn open_song(&mut self, hash: [u8; 32], maps: SongMaps) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
-        let song = OpenSong { hash, phases };
+        let song = OpenSong { hash, maps };
         // All the checks of the start come first, so the start after them is not refused.
         let starts = (self.perform)
             .then(|| self.next_song_show(&song))
@@ -3241,28 +3264,57 @@ impl Sender {
         Ok(plan)
     }
 
-    /// The phases of the open song: `None` while no data gives them, and while no song is open.
-    pub fn phases(&self) -> Option<&PhaseMap> {
-        self.song.as_ref()?.phases.as_ref()
+    /// The phases of the open song as its data gives them on each grid: `None` while no song is open.
+    pub fn phases(&self) -> Option<&SongMaps> {
+        Some(&self.song.as_ref()?.maps)
     }
 
-    /// The data of the open song gives it the phases `phases` now (SONG-SHOW): its show follows
+    /// The data of the open song gives it the phases `maps` now (SONG-SHOW): its show follows
     /// them from the next frame, and the Playhead does not move. Refused, nothing changes. Nothing
     /// happens while no song is open.
-    pub fn set_phases(&mut self, phases: Option<PhaseMap>) -> Result<(), Refusal> {
+    pub fn set_phases(&mut self, maps: SongMaps) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
         let Some(before) = self.song.clone() else {
             return Ok(());
         };
         let hash = before.hash;
-        self.song = Some(Arc::new(OpenSong { hash, phases }));
+        self.song = Some(Arc::new(OpenSong { hash, maps }));
         let looks = self.looks();
         let published = self.publish(Vec::new(), Some(&looks), None, &[], None);
         if published.is_err() {
             self.song = Some(before);
         }
         published.map(drop)
+    }
+
+    /// The corrected phases of the open song for Save: `None` when they are no draft (PHASE-SAVE).
+    /// Each step of Undo gets the corrections that were saved before, where it left them to the
+    /// data: so Undo gives the old phases also after the Save.
+    pub fn save_corrections(&mut self) -> Option<Vec<CorrectedPhase>> {
+        let song = self.song.clone()?;
+        let looks = self.looks();
+        let data = song.phases(&looks)?;
+        let draft = looks.draft_of(&song.hash, data)?;
+        (self.steps).change_looks(|looks| looks.with_saved_kept(&song.hash, &data.saved));
+        Some(draft)
+    }
+
+    /// Each draft that Save wrote ends in the show ([`Looks::without_saved_drafts`]). No phase changes,
+    /// and it is no step of Undo.
+    pub fn end_saved_drafts<'a>(&mut self, maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>) {
+        if let Some(looks) = self.looks().without_saved_drafts(maps) {
+            self.looks.set(Arc::new(looks));
+        }
+    }
+
+    /// As [`Self::end_saved_drafts`], in each step of Undo: so no Undo gives such a draft back. The
+    /// show does not change.
+    pub fn end_saved_drafts_of_steps<'a>(
+        &mut self,
+        maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
+    ) {
+        (self.steps).change_looks(|looks| looks.without_saved_drafts(&maps));
     }
 
     /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).
@@ -3388,8 +3440,9 @@ impl Sender {
     fn record_song_cue(&mut self, playhead: Duration) -> Result<Begun, Refusal> {
         let song = self.song.clone().ok_or(Refusal::NotACommand)?;
         let (cue, released) = self.programmer_cue()?;
-        let data = song.phases.as_ref();
-        let looks = (self.looks).with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
+        let before = self.looks();
+        let data = song.phases(&before);
+        let looks = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
         if self.has_song_show() {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
             return self.store(looks, &released, None, vec![light]);

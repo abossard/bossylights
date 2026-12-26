@@ -1,6 +1,6 @@
 [package]
 name = "song-data"
-description = "The data of a song that another program made: the analysis and the corrections of Musicky and of Bossylights. It reads the files and never writes one."
+description = "The data of a song that another program made: the analysis and the corrections of Musicky and of Bossylights. It writes only the file of the corrections of Bossylights."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

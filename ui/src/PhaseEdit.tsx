@@ -12,6 +12,10 @@ import { type Transport, transportError } from "./transport";
 const MOST = 44;
 const LEAST = 8;
 
+/** What the desk says about a song whose corrections are only in the show file. */
+export const NOT_SAVED = "Not saved";
+const NO_CHANGES = "No changes";
+
 /** The border that the operator holds, by the bar where it is, and the bar where it goes. Both count from 0. */
 export interface Held {
   from: number;
@@ -85,6 +89,25 @@ function Edge(props: Props & { session: Accessor<symbol | undefined>; before: Ph
         />
       </div>
     </Show>
+  );
+}
+
+/**
+ * Save and Discard in the foot of the Timeline (PHASE-SAVE). Save writes the corrections of the open song into the file that Musicky reads too, and Discard goes back to the last Save. `none` is
+ * why the desk cannot save, and `hint` is the id of the line that says it. Both have no key, because S is Snap in other programs.
+ */
+export function SaveTools(props: { engine: Engine; draft: boolean; none: string | undefined; hint: string; say: (reason: string) => void }) {
+  async function save() {
+    const reply = await props.engine.saveCorrections();
+    props.say(reply === "Failed" ? "The desk did not save the corrections. Try again." : (commandError(reply) ?? ""));
+  }
+  const discard = async () => props.say(commandError(await props.engine.command("DiscardCorrections"), "song") ?? "");
+  const unchanged = () => (props.draft ? undefined : NO_CHANGES);
+  return (
+    <>
+      <Button label="Save" sub={NOT_SAVED} holds={[NOT_SAVED, NO_CHANGES]} {...offWith(unchanged() ?? (props.none === undefined ? undefined : { by: props.hint }))} onPress={() => void save()} />
+      <Button label="Discard" holds={[NO_CHANGES]} {...offWith(unchanged())} onPress={() => void discard()} />
+    </>
   );
 }
 

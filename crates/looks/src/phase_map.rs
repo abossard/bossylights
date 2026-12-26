@@ -5,21 +5,29 @@
 //! the corrected phases + one change --> the next corrections
 //! ```
 //!
+//! The corrections that count are the draft of the show, else those that Save wrote, which the data
+//! has. A draft that says nothing more than the saved ones is none.
+//!
+//! A correction has the mark `changed` when the analysis under it is another one than at its Save
+//! (PHASE-PROJECT). A part that no edit touched keeps its mark, also as a piece, and a part that an
+//! edit lays has none.
+//!
 //! A border is always on a bar of the song. The corrections are in ms, so each keeps its time when
 //! the data gives the song other bars, and it goes to the nearest one.
 
-use crate::Looks;
+use crate::{Looks, SongShow};
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
-use engine_core::{BEATS_PER_BAR, PhaseChange, PhaseLabel, Refusal, When};
+use engine_core::{BEATS_PER_BAR, PhaseChange, PhaseLabel, Refusal, SelectedGrid, When};
 
-/// The bars of a song on its beat grid, and its phases as its data gives them, in the order of the
-/// song. A song with a grid and no such data has no phases.
+/// The bars of a song on its beat grid, its phases as its data gives them, in the order of the
+/// song, and the saved corrections. A song with a grid and no such data has no phases.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhaseMap {
-    /// The label and the time of each phase. Bars between 2 phases can have no phase: there no cue
+    /// The label and the time of each phase, without the corrections of Bossylights. Bars between 2 phases can have no phase: there no cue
     /// stack runs through a phase.
     pub phases: Vec<(PhaseLabel, Range<Duration>)>,
     /// The start of each bar in the order of the song: the first is 0, and the last is the length
@@ -27,6 +35,20 @@ pub struct PhaseMap {
     pub bars: Vec<Duration>,
     /// How long a beat of the song lasts.
     pub beat: Duration,
+    /// The corrections of Bossylights that Save wrote for the song.
+    pub saved: Vec<Correction>,
+}
+
+/// The phases of a song on the beat grid of each source that has one, in the order in which the
+/// sources count (PHASE-GRID). A song with no grid has none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SongMaps(pub Vec<(SelectedGrid, PhaseMap)>);
+
+impl SongMaps {
+    /// The phases on the grid that counts, while the operator selected `selected`.
+    pub fn counts(&self, selected: Option<SelectedGrid>) -> Option<&PhaseMap> {
+        SelectedGrid::counts(selected, &self.0)
+    }
 }
 
 /// What the operator says for a part of a song, in ms from the start of the song.
@@ -35,6 +57,7 @@ pub struct Correction {
     pub start: u32,
     pub end: u32,
     pub label: PhaseLabel,
+    pub changed: bool,
 }
 
 /// A phase of a song with the corrections of the operator.
@@ -44,6 +67,8 @@ pub struct CorrectedPhase {
     pub time: Range<Duration>,
     /// The place in the data of the phase that this is, or is a piece of. `None` for a correction.
     pub of: Option<usize>,
+    /// A correction with the mark [`Correction::changed`].
+    pub changed: bool,
 }
 
 impl CorrectedPhase {
@@ -52,6 +77,7 @@ impl CorrectedPhase {
             label,
             time,
             of: None,
+            changed: false,
         }
     }
 }
@@ -59,19 +85,40 @@ impl CorrectedPhase {
 impl From<&Correction> for CorrectedPhase {
     fn from(correction: &Correction) -> Self {
         let at = |ms| Duration::from_millis(u64::from(ms));
-        Self::correction(correction.label, at(correction.start)..at(correction.end))
+        Self {
+            changed: correction.changed,
+            ..Self::correction(correction.label, at(correction.start)..at(correction.end))
+        }
     }
 }
 
 impl From<CorrectedPhase> for Correction {
-    fn from(CorrectedPhase { label, time, .. }: CorrectedPhase) -> Self {
+    fn from(
+        CorrectedPhase {
+            label,
+            time,
+            changed,
+            ..
+        }: CorrectedPhase,
+    ) -> Self {
         let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
         Self {
             start: ms(time.start),
             end: ms(time.end),
             label,
+            changed,
         }
     }
+}
+
+/// Whether the phases `draft` say more than the phases `saved`: another phase, or the end of a mark.
+/// A mark that only `draft` has is old, because the data says which saved corrections have one.
+fn is_more(draft: &[CorrectedPhase], saved: &[CorrectedPhase]) -> bool {
+    draft.len() != saved.len()
+        || (draft.iter().zip(saved)).any(|(draft, saved)| {
+            (saved.changed && !draft.changed)
+                || (draft.label, &draft.time, draft.of) != (saved.label, &saved.time, saved.of)
+        })
 }
 
 /// The pieces of `phases` outside `gone`.
@@ -164,14 +211,21 @@ impl PhaseMap {
                 label: *label,
                 time: time.clone(),
                 of: Some(place),
+                changed: false,
             })
             .collect();
         let on_bar = |at| self.bars.get(self.bar_of(at)).copied().unwrap_or(at);
         (corrections.iter().map(CorrectedPhase::from))
-            .map(|CorrectedPhase { label, time, .. }| {
-                CorrectedPhase::correction(label, on_bar(time.start)..on_bar(time.end))
+            .map(|phase| CorrectedPhase {
+                time: on_bar(phase.time.start)..on_bar(phase.time.end),
+                ..phase
             })
             .fold(data, lay)
+    }
+
+    /// The phases with the saved corrections.
+    pub fn saved_phases(&self) -> Vec<CorrectedPhase> {
+        self.corrected(&self.saved)
     }
 
     /// The phases that lie on `phases` after they get the label `label` from the bar `at`.
@@ -263,14 +317,39 @@ impl PhaseMap {
 }
 
 impl Looks {
-    fn corrections_of(&self, song: &[u8; 32]) -> &[Correction] {
-        (self.song_shows.get(song)).map_or(&[], |show| show.corrections.as_slice())
+    /// The beat grid that the operator selected for the song with the audio hash `song`.
+    pub fn selected_grid(&self, song: &[u8; 32]) -> Option<SelectedGrid> {
+        self.song_shows.get(song)?.grid
+    }
+
+    /// These looks with the grid `grid` selected for the song, whose data gives `maps`. A cue of a
+    /// phase keeps its place in the phase, so it moves with it, and the corrections keep their times.
+    /// Refused with `NotACommand` when the song has no such grid.
+    pub fn with_selected_grid(
+        &self,
+        song: &[u8; 32],
+        maps: &SongMaps,
+        grid: SelectedGrid,
+    ) -> Result<Self, Refusal> {
+        if !maps.0.iter().any(|(from, _)| *from == grid) {
+            return Err(Refusal::NotACommand);
+        }
+        let mut next = self.clone();
+        next.change_song(*song, |show| show.grid = Some(grid));
+        Ok(next)
+    }
+
+    /// The corrections of the song that count: the draft of the show, else the saved ones.
+    fn corrections_of<'a>(&'a self, song: &[u8; 32], data: &'a PhaseMap) -> &'a [Correction] {
+        (self.song_shows.get(song))
+            .and_then(|show| show.corrections.as_deref())
+            .unwrap_or(&data.saved)
     }
 
     /// The phases of the song with the audio hash `song`: those of its data `data`, with the
     /// corrections of the operator.
     pub fn phases_of(&self, song: &[u8; 32], data: &PhaseMap) -> Vec<CorrectedPhase> {
-        data.corrected(self.corrections_of(song))
+        data.corrected(self.corrections_of(song, data))
     }
 
     /// These looks with the change `change` of the phases of the song with the audio hash `song`,
@@ -281,13 +360,67 @@ impl Looks {
         data: &PhaseMap,
         change: PhaseChange,
     ) -> Result<Self, Refusal> {
-        let corrections = data.edit(self.corrections_of(song), change)?;
-        let (before, after) = (self.phases_of(song, data), data.corrected(&corrections));
+        let corrections = data.edit(self.corrections_of(song, data), change)?;
+        let saved = !is_more(&data.corrected(&corrections), &data.saved_phases());
+        Ok(self.with_draft(song, data, (!saved).then_some(corrections)))
+    }
+
+    /// These looks with the saved corrections of the song in place of its draft: Discard. The cues
+    /// of the song follow their phases.
+    #[must_use]
+    pub fn with_no_draft(&self, song: &[u8; 32], data: &PhaseMap) -> Self {
+        self.with_draft(song, data, None)
+    }
+
+    fn with_draft(&self, song: &[u8; 32], data: &PhaseMap, draft: Option<Vec<Correction>>) -> Self {
+        let before = self.phases_of(song, data);
+        let after = data.corrected(draft.as_deref().unwrap_or(&data.saved));
         let mut next = self.clone();
         next.change_song(*song, |show| {
-            show.corrections = corrections;
+            show.corrections = draft;
             show.follow_phases(before, after);
         });
-        Ok(next)
+        next
+    }
+
+    /// The corrected phases of the song when they are a draft: Save did not write them. `None` when
+    /// they say nothing more than the saved corrections.
+    pub fn draft_of(&self, song: &[u8; 32], data: &PhaseMap) -> Option<Vec<CorrectedPhase>> {
+        let phases = self.phases_of(song, data);
+        is_more(&phases, &data.saved_phases()).then_some(phases)
+    }
+
+    /// These looks without each draft that Save wrote: the saved corrections in `maps`, the data of
+    /// the song, say all that it says, on each grid. `None` when there is no such draft. No phase
+    /// changes.
+    pub fn without_saved_drafts<'a>(
+        &self,
+        maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
+    ) -> Option<Self> {
+        let is_saved = |song: &[u8; 32]| {
+            maps(song).is_some_and(|maps| {
+                (maps.0.iter()).all(|(_, data)| self.draft_of(song, data).is_none())
+            })
+        };
+        let mut next = None;
+        for (song, show) in &self.song_shows {
+            if show.corrections.is_some() && is_saved(song) {
+                next.get_or_insert_with(|| self.clone())
+                    .change_song(*song, |show| show.corrections = None);
+            }
+        }
+        next
+    }
+
+    /// These looks with the corrections `saved` in the show of the song, so that another Save does
+    /// not change them. `None` when the show does not leave them to the data.
+    pub fn with_saved_kept(&self, song: &[u8; 32], saved: &[Correction]) -> Option<Self> {
+        let has_draft = |show: &Arc<SongShow>| show.corrections.is_some();
+        if self.song_shows.get(song).is_some_and(has_draft) {
+            return None;
+        }
+        let mut next = self.clone();
+        next.change_song(*song, |show| show.corrections = Some(saved.to_vec()));
+        Some(next)
     }
 }

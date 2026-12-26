@@ -7,7 +7,7 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--col) minmax(0, 1fr);
-  grid-template-rows: auto var(--line-of-text) repeat(2, minmax(var(--lane), 1fr)) minmax(max(var(--lane), var(--cue-lines) * var(--line-of-text)), 1fr) var(--source-rows,) var(--choice-row,) var(--take-rows,);
+  grid-template-rows: auto var(--line-of-text) repeat(2, minmax(var(--lane), 1fr)) minmax(max(var(--lane), var(--cue-lines) * var(--line-of-text)), 1fr) var(--grid-row,) var(--source-rows,) var(--choice-row,) var(--take-rows,);
   gap: var(--rule) 0;
   height: round(down, 100%, 1px);
   padding-inline: var(--sp-2);
@@ -112,6 +112,19 @@
   --shade: 18%;
 }
 
+/* A dot in the corner of the block: it takes no room. */
+.timeline-block[data-changed]::after {
+  content: "";
+  position: absolute;
+  top: var(--sp-1);
+  right: var(--sp-1);
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: 50%;
+  background: var(--warn);
+  pointer-events: none;
+}
+
 .timeline-block .k-block[data-kind="bar"] {
   width: 100%;
   height: 100%;
@@ -197,7 +210,7 @@
 }
 
 .timeline-foot > .k-row[data-kind="line"] {
-  flex: 1 1 calc(4 * var(--col));
+  flex: 1 1 calc(3.5 * var(--col));
 }
 
 /* What the desk says. Its 3 lines hold the facts of a phase. It is as high as a button in each state, so that a selection moves nothing. In a wide view it has the room that the tools do not need. */
@@ -220,6 +233,24 @@
   --source-rows: repeat(3, var(--line-of-text)) repeat(2, var(--target));
 }
 
+/* With All grids, the row Grids is under the cues, with a line for each source. */
+.timeline-rows:has(.timeline-grids) {
+  --grid-row: auto;
+}
+
+.timeline-grids > div {
+  position: relative;
+  height: var(--target);
+}
+
+/* A button of the row stands in the column of the names, so it hides no bar. */
+.timeline-grids .k-btn {
+  position: absolute;
+  inset-block: 0;
+  right: 100%;
+  width: var(--col);
+}
+
 /* The rows of a take, or its list, are below all others. */
 .timeline-rows[data-take-rows] {
   --take-rows: repeat(var(--takes), minmax(var(--head), auto));
@@ -230,7 +261,7 @@
 }
 
 /* With these rows, all rows scroll in the body. So the others have their places again when these go. */
-.timeline-rows:is([data-take-rows], :has(.timeline-source, .timeline-takes)) {
+.timeline-rows:is([data-take-rows], :has(.timeline-source, .timeline-grids, .timeline-takes)) {
   --lane: var(--head);
   overflow-y: auto;
 }

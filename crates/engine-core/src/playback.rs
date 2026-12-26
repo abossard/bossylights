@@ -224,6 +224,10 @@ pub enum LookCommand {
     Phase(crate::PhaseEdit),
     /// One correction of the phases of the open song (PHASE-EDIT).
     CorrectPhase(crate::PhaseChange),
+    /// The saved corrections of the open song count again (PHASE-SAVE).
+    DiscardCorrections,
+    /// The beat grid on which the open song counts (PHASE-GRID).
+    SelectGrid(crate::SelectedGrid),
     EditSongCues(crate::SongCueEdit),
     /// The values of the programmer as a cue of the open song at the Playhead.
     RecordSongCue,

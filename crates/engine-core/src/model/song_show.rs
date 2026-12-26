@@ -196,3 +196,14 @@ pub enum SelectedGrid {
     Analysis,
     Tag,
 }
+
+impl SelectedGrid {
+    /// What counts for a song that has `of` for the grid of each source, in the order of the sources:
+    /// the `selected` one, else the first. So a grid that the song has no more counts no more, and the
+    /// show keeps the selection.
+    pub fn counts<T>(selected: Option<Self>, of: &[(Self, T)]) -> Option<&T> {
+        (of.iter().find(|(from, _)| Some(*from) == selected))
+            .or_else(|| of.first())
+            .map(|(_, each)| each)
+    }
+}

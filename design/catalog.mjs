@@ -131,8 +131,8 @@ export default {
     {
       id: "song-grid",
       question: "On which beat grid do the bars of a song count?",
-      owner: "crates/engine-core/src/model/beat_grid.rs#counts",
-      instead: "Ask BeatGrids::counts. A window shows the `grid` of the song in the picture.",
+      owner: "crates/engine-core/src/model/song_show.rs#counts",
+      instead: "Ask SelectedGrid::counts. A window shows the `grid` of the song in the picture.",
       shapes: [{ language: "rust", files: ["crates/*/src/**"], any: ["$GRIDS.virtualdj.or($$$)", "$GRIDS.virtualdj.or_else($$$)", "$GRIDS.analysis.or($$$)", "$GRIDS.analysis.or_else($$$)"] }],
     },
     {

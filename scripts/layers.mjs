@@ -31,7 +31,7 @@ export const CRATES = {
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
   "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "fx-2d", "fx-script", "looks", "matrix-preview", "measure", "midi", "opentelemetry", "opentelemetry-proto", "opentelemetry_sdk", "outputs", "projection", "rig", "rt-thread", "show-file", "song-data", "song-fingerprint", "wire"] }, // reads the fixture folder, loads the FX scripts of the script folders, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
-  "song-data": { kind: "action", deps: ["serde", "serde_json"] }, // reads the analysis and the corrections of a song that another program made, and writes nothing
+  "song-data": { kind: "action", deps: ["serde", "serde_json"] }, // reads the analysis and the corrections of a song that another program made, and writes only the file of the corrections of Bossylights
   "beat-input": { kind: "action", deps: ["audio", "cpal", "engine-core", "measure", "os2l", "rtrb", "rubato"] }, // the samples of a sound, or of the input device that the operator chose, through the audio analysis, each kick event a beat of the source Audio for the clock; the OS2L bytes of VirtualDJ, beats of the source VirtualDJ, from a TCP port with a Bonjour announcement. In virtual time it reads no device and no socket, and its only clock times the decoder for its load
   midi: { kind: "action", deps: ["core-foundation", "coremidi", "engine-core", "measure", "serde", "serde_json"] }, // the MIDI controllers: a profile as data, the bytes of a port to presses, the states of the desk to LEDs. Opens a port of the system only with the flag of the engine
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
@@ -65,6 +65,7 @@ export const UI_FILES = {
   "SongList.tsx": "view",
   "Timeline.tsx": "view", // the open song on one time scale (TIMELINE-VIEW)
   "TimelineRow.tsx": "view", // one row of the Timeline: its name and its place on the time scale
+  "AllGrids.tsx": "view", // the row All grids of the Timeline
   "PhaseDetail.tsx": "view", // the rows of the Timeline with what each source says about the song (PHASE-EDIT)
   "PhaseEdit.tsx": "view", // the borders of the phases and their buttons in the tool line of the Timeline: they correct the phases (PHASE-EDIT)
   "SongCues.tsx": "view", // the cues of a song on the Timeline by hand: the drag, and the buttons of the tool line (SONG-CUES)

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import type { Engine } from "./engine";
+import { selectGrid } from "./AllGrids";
 import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
 import { Button, Field, Note, Reading, Row, Stack } from "./kit/index";
 import { NO_SONG, PhaseList } from "./Phases";
@@ -60,7 +61,8 @@ function Readout(props: { label: string; text: string | undefined }) {
  * (SONG-PLAYHEAD-LOAD, LOAD-SUMMARY). A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its
  * state (SONG-JUMP). The switch PERFORM turns the follow of VirtualDJ on or off (SONG-PERFORM). While it is on, the part shows Waiting for the song, Play shows
  * Automatic, and a press on Play, Pause or Jump moves nothing: the engine refuses it, and the reason shows. `say` shows the reason of a refusal.
- * While it is off, a press on Play that starts the Playhead also plays the sound of the song there, in the page that got the press (SONG-PLAY-AUDIO).
+ * While the deck that the Playhead follows has another beat grid than the song, the part says it, and Correct selects the grid of VirtualDJ (PHASE-GRID).
+ * While PERFORM is off, a press on Play that starts the Playhead also plays the sound of the song there, in the page that got the press (SONG-PLAY-AUDIO).
  */
 export function OpenSong(props: { engine: Engine; transport: Transport; song: Song | undefined; say: (reason: string) => void }) {
   const playhead = createMemo(() => props.engine.picture()?.open_song.playhead ?? 0);
@@ -121,6 +123,13 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
               <Show when={jumpField()} keyed>
                 {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} onText={(text) => void jump(text)} />}
               </Show>
+              {/* Beside Jump, because all below it can be outside of a low view. */}
+              <Row kind="slot">
+                <Show when={follows()?.other_grid}>
+                  <Note colour="danger" role="status">The deck has another beat grid</Note>
+                  <Button label="Correct" onPress={() => void selectGrid(props.engine, "VirtualDj").then(props.say)} />
+                </Show>
+              </Row>
             </Row>
             <Row>
               <Show when={perform()}>

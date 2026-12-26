@@ -71,8 +71,9 @@ pub struct SongShow {
     pub stacks: BTreeMap<SongScope, SongStacks>,
     /// The beat grid that the operator selected, `None` while the desk selects it.
     pub grid: Option<SelectedGrid>,
-    /// What the operator corrected in the phases of its data (PHASE-EDIT).
-    pub corrections: Vec<Correction>,
+    /// The draft of the corrections of its phases: what Save did not write (PHASE-SAVE). `None`: the
+    /// corrections in its data count. An empty list: the operator took all of them away.
+    pub corrections: Option<Vec<Correction>>,
     /// The takes of the song (RECORD-LIVE), by their numbers in the show.
     pub takes: Vec<u16>,
     /// The take of `takes` that plays.

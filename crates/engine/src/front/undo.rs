@@ -104,6 +104,18 @@ impl Steps {
         }
     }
 
+    /// Each step has the looks that `change` gives for its own, when it gives some.
+    pub(super) fn change_looks(&mut self, change: impl Fn(&Looks) -> Option<Looks>) {
+        for step in &mut self.0 {
+            if let Was::Show { looks, .. } = &step.was
+                && let Some(next) = change(looks)
+                && let Was::Show { looks, .. } = &mut Arc::make_mut(step).was
+            {
+                **looks = next;
+            }
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }

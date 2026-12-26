@@ -9,3 +9,6 @@ CONTROLLER-LOAD "The number is in the load report of the engine. The test reads 
 QUIT-KEEPS-TAKE "The test plays the take after a quit and compares the values at the output."
 THEATRE-RIG blackout "The tests run again on a second rig in the simulation. The desk does nothing new."
 BOTH-RIGS blackout "This tag selects the tests that run on both rigs. The desk does nothing new."
+PHASE-SAVE "The test compares the values at the output and the file of Bossylights before and after Save and Discard."
+PHASE-PROJECT "The test reads the mark Analysis changed in the window and compares the values at the output."
+PHASE-GRID "The test selects each beat grid and compares the values at the output at the same song times."

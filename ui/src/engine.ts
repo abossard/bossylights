@@ -77,6 +77,8 @@ export interface Engine {
   openSong: (song: number) => Promise<Reply | undefined>;
   /** New recording: a song with no file goes into the Song list and opens (SONG-CUES). */
   newRecording: () => Promise<Reply | undefined>;
+  /** Save: the engine writes the corrected phases of the open song into the file that Musicky reads too (PHASE-SAVE). */
+  saveCorrections: () => Promise<Reply | undefined>;
   /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
   playSong: () => Promise<Reply | undefined>;
   /** Pause: the Playhead of the open song holds. */
@@ -343,6 +345,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answered({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
+    saveCorrections: () => answered("SaveCorrections"),
     newRecording: () => answered({ NewRecording: { show_id } }),
     playSong: () => answered("PlaySong"),
     pauseSong: () => answered("PauseSong"),

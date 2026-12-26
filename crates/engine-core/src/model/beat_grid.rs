@@ -1,6 +1,7 @@
 //! The beat grids of a song: one for each source that has one. The Song list in `crates/wire`
 //! and the show file in `crates/show-file` hold them.
 
+use crate::SelectedGrid;
 use serde::{Deserialize, Serialize};
 
 /// A beat grid: where bar 1 is and how long a beat is, both in ms. The beat after bar 1 is
@@ -33,8 +34,15 @@ pub struct BeatGrids {
 }
 
 impl BeatGrids {
-    /// The grid that counts while no other program made data for the song.
-    pub fn counts(&self) -> Option<BeatGrid> {
-        self.virtualdj.or(self.analysis).or(self.tag)
+    /// The grid of each source that has one, in the order in which they count while no other program
+    /// made data for the song.
+    pub fn all(&self) -> impl Iterator<Item = (SelectedGrid, BeatGrid)> + use<> {
+        [
+            (SelectedGrid::VirtualDj, self.virtualdj),
+            (SelectedGrid::Analysis, self.analysis),
+            (SelectedGrid::Tag, self.tag),
+        ]
+        .into_iter()
+        .filter_map(|(from, grid)| Some((from, grid?)))
     }
 }

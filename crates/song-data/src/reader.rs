@@ -1,5 +1,6 @@
 //! The files of the two programs below the folder for application data.
 
+use crate::project::with_grid;
 use crate::waveform::waveform_of;
 use crate::{Analysis, Grid, LeftOut, START_ORDER, Song, Source, Track, Waveform, project};
 use serde::Deserialize;
@@ -15,7 +16,9 @@ use std::time::SystemTime;
 /// The form of `final/<id>.json` that the desk knows.
 const ANALYSIS_FORM: &str = "qlcplus-edm-final/3";
 /// The form of a file with corrections that the desk knows.
-const TRACK_FORM: &str = "song-corrections/1";
+pub(crate) const TRACK_FORM: &str = "song-corrections/1";
+/// The file with the corrections of Bossylights, in the folder of its song.
+pub(crate) const OWN_FILE: &str = "bossylights.json";
 /// The beats of the analysis are this late, in s. Musicky takes it off too (D3).
 pub(crate) const LATE: f64 = 0.012;
 /// How far the length in the index can be from the length of the song, in s.
@@ -23,6 +26,10 @@ const SAME_LENGTH: f64 = 1.0;
 
 /// What the reader has for a song.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a value lives only until the caller takes the song out of it"
+)]
 pub enum Found {
     /// No data of this song.
     None,
@@ -74,14 +81,10 @@ impl Reader {
         self.support.join("QLC+/edm-analysis")
     }
 
-    fn corrections_folder(&self) -> PathBuf {
-        self.support.join("Musicky/corrections")
-    }
-
     /// Another value after a write or a removal of a file that the reader reads.
     pub fn changed(&self) -> Changed {
         let analysis = self.analysis_folder();
-        let corrections = self.corrections_folder();
+        let corrections = corrections_folder(&self.support);
         let mut folders = vec![analysis.join("final"), analysis, corrections.clone()];
         folders.extend(in_folder(&corrections));
         folders.sort();
@@ -213,13 +216,19 @@ impl Reader {
         if let Some(grid) = virtualdj {
             let track = Track {
                 grid: Some(grid),
-                sections: Vec::new(),
+                ..Track::default()
             };
             tracks.push((Source::VirtualDj, track));
         }
+        let on = |source| Song {
+            id: id.to_owned(),
+            left_out: left_out.clone(),
+            ..project(&analysis, &tracks, &START_ORDER, source)
+        };
+        let others = with_grid(&tracks, &START_ORDER).skip(1);
         Some(Found::Read(Song {
-            left_out,
-            ..project(&analysis, &tracks, &START_ORDER)
+            others: others.map(|source| on(Some(source))).collect(),
+            ..on(None)
         }))
     }
 
@@ -247,11 +256,11 @@ impl Reader {
 
     fn corrections(&self) -> &BTreeMap<String, Vec<Corrections>> {
         self.corrections.get_or_init(|| {
-            in_folder(&self.corrections_folder())
+            in_folder(&corrections_folder(&self.support))
                 .filter_map(|folder| {
                     let id = folder.file_name()?.to_str()?.to_owned();
                     let files = [
-                        (Source::Bossylights, "bossylights.json"),
+                        (Source::Bossylights, OWN_FILE),
                         (Source::Musicky, "musicky.json"),
                     ]
                     .into_iter()
@@ -262,6 +271,11 @@ impl Reader {
                 .collect()
         })
     }
+}
+
+/// The folder below `support` with one folder of corrections for each song, by its id.
+pub(crate) fn corrections_folder(support: &Path) -> PathBuf {
+    support.join("Musicky/corrections")
 }
 
 /// What the folder `folder` holds: nothing when the desk cannot read it.

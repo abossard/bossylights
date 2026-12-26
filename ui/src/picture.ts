@@ -17,18 +17,20 @@ export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][numb
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
 /** The cues of the show of one song: the audio hash of the song, and the song time and the note of each cue. */
 export type SongCues = Extract<Reply, { Picture: unknown }>["Picture"]["song_cues"][number];
-/** The phases of one song with the corrections of the operator: the audio hash of the song, and its phases. */
+/** The phases of one song with the corrections that are not saved: the audio hash of the song, and its phases. */
 export type SongPhases = Extract<Reply, { Picture: unknown }>["Picture"]["song_phases"][number];
-/** `song` with the phases that the operator corrected, and the same object while it has no correction. */
+/** `song` with the corrections that are not saved, and the same object while it has none. */
 export function correctedSong(corrected: SongPhases[] | undefined, song: Song): Song {
   const phases = corrected?.find((each) => each.song === song.hash)?.phases;
   return phases && typeof song.data === "object" ? { ...song, data: { Read: { ...song.data.Read, phases } } } : song;
 }
-/** The open song as its data gives it, with no correction of the operator, or `undefined` while no song is open. */
+/** The open song as its data gives it, with no correction that is not saved, or `undefined` while no song is open. */
 export const openSongData = (picture: Picture | undefined): Song | undefined => {
   const place = picture?.open_song.song;
   return place === null || place === undefined ? undefined : picture?.songs[place];
 };
+/** Whether `song` has corrections that are not saved. */
+export const notSaved = (corrected: SongPhases[] | undefined, song: Song): boolean => corrected?.some((each) => each.song === song.hash) ?? false;
 /** The open song, or `undefined` while no song is open. */
 export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   const song = openSongData(picture);
@@ -157,7 +159,7 @@ export interface Picture {
   mappings: Mapping[];
   /** The cues of the show of each song that has one. */
   song_cues: SongCues[];
-  /** The phases of each song that has corrections of the operator. */
+  /** The corrected phases of each song that says Not saved. The phases in `songs` have the saved corrections. */
   song_phases: SongPhases[];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
@@ -397,7 +399,7 @@ const isLayouts = (layouts: unknown): boolean =>
 
 /** A deck of VirtualDJ that plays the open song has a number from 1, a pitch in millionths, and a link or a lost link. */
 const isFollows = (follows: unknown): boolean =>
-  follows === null || (isObject(follows) && between(follows.deck, 1, 255) && typeof follows.pitch === "number" && typeof follows.linked === "boolean");
+  follows === null || (isObject(follows) && between(follows.deck, 1, 255) && typeof follows.pitch === "number" && typeof follows.linked === "boolean" && typeof follows.other_grid === "boolean");
 
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
@@ -505,7 +507,7 @@ const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.
 const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
 
 /** The Song list shows the title, the length and the phases of each song. */
-const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff) && isSongData(song.data));
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff) && isSongData(song.data) && Array.isArray(song.all_grids));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.look) && positive(row.cue) && (row.next === null || positive(row.next));

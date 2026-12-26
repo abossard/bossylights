@@ -2,12 +2,14 @@
 
 use crate::AudioHash;
 use alloc::vec::Vec;
-use engine_core::{BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SongLevel, SongScope, Text};
+use engine_core::{
+    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SelectedGrid, SongLevel, SongScope, Text,
+};
 use looks::{Did, Take, TakeTime, Thing};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows, or a recording (SONG-CUES).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Song<'a> {
     /// The path of the audio file on the engine. `null` for a recording: it has no file.
@@ -27,9 +29,28 @@ pub struct Song<'a> {
     /// source gives one.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grid: Option<BeatGrid>,
+    /// Each grid that the operator can select for the song, in the order in which they count
+    /// (PHASE-GRID).
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub all_grids: Vec<SourceGrid>,
+    /// Whether the song counts on the grid of the analysis, the analysis is not sure of it, and the
+    /// operator did not select it.
+    pub check_grid: bool,
     /// The data that another program made for the song (SONG-DATA).
     #[cfg_attr(feature = "ts", ts(inline))]
     pub data: &'a SongData,
+}
+
+/// The beat grid that one source gives a song.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SourceGrid {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub from: SelectedGrid,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grid: BeatGrid,
+    /// Whether the song counts on this one.
+    pub counts: bool,
 }
 
 /// What the desk reads for a song from the files of another program.
@@ -96,6 +117,8 @@ pub struct Phase {
     pub confidence: Option<u8>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub from: SongSource,
+    /// A correction of Bossylights whose time the analysis changed since its Save (PHASE-PROJECT).
+    pub changed: bool,
 }
 
 /// The phases of a song with the corrections of the operator (PHASE-EDIT).
@@ -251,6 +274,9 @@ pub struct Follows {
     pub pitch: i32,
     /// Whether VirtualDJ is connected. After a lost link the Playhead runs on.
     pub linked: bool,
+    /// Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
+    /// counts (PHASE-GRID).
+    pub other_grid: bool,
 }
 
 /// The cue stacks of the phases (SONG-SHOW): what the show file has for each label, and what

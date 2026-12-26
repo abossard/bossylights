@@ -5,7 +5,8 @@ import type { Reply } from "./engine-api";
 import { Button, Field, Item, List, Note, Row, Stack, View } from "./kit/index";
 import { OpenSong } from "./OpenSong";
 import { PhaseStrip } from "./Phases";
-import { correctedSong, openSongOf } from "./picture";
+import { NOT_SAVED } from "./PhaseEdit";
+import { correctedSong, notSaved, openSongOf, type Song } from "./picture";
 import { songLength } from "./song-time";
 import type { Transport } from "./transport";
 
@@ -30,6 +31,7 @@ export function openError(reply: Reply | undefined): string | undefined {
  * A press on New recording adds a song with no file and opens it (SONG-CUES).
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
+ * A song with corrections that are not saved says Not saved after its title (PHASE-SAVE). Else a song with a low grid confidence says Check the beat grid (PHASE-GRID).
  * The decks of VirtualDJ are below the songs, in one scroll with them (VDJ-DECKS).
  */
 export function SongList(props: { engine: Engine; transport: Transport; shows: () => boolean }) {
@@ -39,6 +41,8 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
   const songs = () => props.engine.picture()?.songs ?? [];
   // A memo, so that a frame does not look for the corrections of each song.
   const corrected = createMemo(() => props.engine.picture()?.song_phases);
+  /** What the operator must still do with the song: only the first thing shows. */
+  const markOf = (song: Song) => (notSaved(corrected(), song) ? [NOT_SAVED] : song.check_grid ? ["Check the beat grid"] : []);
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -80,7 +84,12 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
         <Index each={songs()}>
           {(song, place) => (
             <li>
-              <Item kind="row" title={song().path === null ? song().title : `${song().title} ${songLength(song().length)}`} onPress={() => void open(place)} />
+              <Item
+                kind="row"
+                title={song().path === null ? song().title : `${song().title} ${songLength(song().length)}`}
+                marks={markOf(song()).map((label) => ({ kind: "pill", fill: "outline", label, folds: true }))}
+                onPress={() => void open(place)}
+              />
               <Stack tall>
                 <PhaseStrip data={correctedSong(corrected(), song()).data} />
               </Stack>

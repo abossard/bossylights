@@ -1061,6 +1061,15 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         change: PhaseChange,
     },
+    /// Take the draft of the corrections of the open song away (PHASE-SAVE): the saved ones count,
+    /// and its show follows at once. Refused with `NotACommand` while no song with phases is open.
+    DiscardCorrections,
+    /// Select the beat grid of the open song (PHASE-GRID): its bars, its phases and its show follow at
+    /// once. Refused with `NotACommand` while no song is open, and when the song has no such grid.
+    SelectGrid {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        grid: SelectedGrid,
+    },
     /// Edit the cues of the open song (SONG-CUES): its show follows at once. Refused with
     /// `NotACommand` while no song is open.
     EditSongCues {
@@ -1356,6 +1365,8 @@ impl Command {
             | Self::SetNoHit { .. }
             | Self::SetInstead { .. }
             | Self::CorrectPhase { .. }
+            | Self::DiscardCorrections
+            | Self::SelectGrid { .. }
             | Self::EditSongCues { .. }
             | Self::RecordSongCue
             | Self::LabelPlayhead { .. }

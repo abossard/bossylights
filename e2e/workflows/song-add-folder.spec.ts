@@ -2,7 +2,7 @@ import { expect, GARAGE, test, type Clock } from "../engine";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -1182,13 +1182,16 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await pressTransport(page, "Play");
     await pressTransport(page, "Pause");
     await checkPlaces(page, ninth, [[2000, "1.2", CUE_1.lit], [7000, "3.4", CUE_3.lit], [61000, "30.4", CUE_3.lit]], "of the grid of VirtualDJ, the first in the order");
+    // PHASE-GRID: a song with no song data takes the grid that is selected too.
+    expect(await send(ninth.engine, { SelectGrid: { grid: "Tag" } }), "the engine selects a grid of the open song").toBe("Accepted");
+    await checkPlaces(page, ninth, [[2000, "2.1", CUE_1.lit], [61000, "33.2", CUE_3.lit]], "of the BPM tag grid, which is selected");
   } finally {
     udp.close();
   }
 });
 
 // SONG-DATA (owner, 2026-12-23; harness/out/waves/PLAN.md): the desk makes no song analysis. It reads the analysis of the song and the corrections of Musicky and of
-// Bossylights from the folder of its flag `--song-data`, again after each change, and it writes nothing there. The test has its own folder.
+// Bossylights from the folder of its flag `--song-data`, again after each change. It writes one file there: Save writes the corrections of Bossylights (PHASE-SAVE). The test has its own folder.
 // Each item of the Song list has a strip (role "img") with one span for each phase, whose word is in `data-word`. Open song has the group "Phases" with one text for each phase.
 // The grid of the song data counts for Bar . Beat. The desk takes 12 ms off the beats of the analysis.
 
@@ -1208,17 +1211,17 @@ type Sections = [label: string, start_bar: number, confidence: number, end_bar?:
 /**
  * An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end.
  * `events` has each event with the bar at whose start it is, counted from 0. `energy` has the energy of the first bars: each other bar has 0.5.
- * With another `period` of a beat, in s, the grid has other bars from the same bar 1, and each time stays.
+ * With another `period` of a beat, in s, the grid has other bars from the same bar 1, and each time stays. `confidence` is the confidence in the grid.
  */
-function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]], events: [kind: string, bar: number][] = [], energy: number[] = [], period = 0.5) {
+function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]], events: [kind: string, bar: number][] = [], energy: number[] = [], period = 0.5, confidence = 93) {
   const bars = Math.floor((length - 1) / 2);
   /** How many bars of the grid a bar of 2 s has. */
   const bar = 0.5 / period;
-  const section = (label: string, start: number, end: number, confidence: number) => ({ label, start_bar: start * bar, end_bar: end * bar, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence });
+  const section = (label: string, start: number, end: number, sure: number) => ({ label, start_bar: start * bar, end_bar: end * bar, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence: sure });
   return JSON.stringify({
     schema,
-    grid: { bpm: 60 / period, period, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
-    sections: sections.map(([label, start_bar, confidence, end_bar], at) => section(label, start_bar, end_bar ?? sections[at + 1]?.[1] ?? bars, confidence)),
+    grid: { bpm: 60 / period, period, beats_per_bar: 4, first_downbeat: 1.012, confidence },
+    sections: sections.map(([label, start_bar, sure, end_bar], at) => section(label, start_bar, end_bar ?? sections[at + 1]?.[1] ?? bars, sure)),
     events: events.map(([kind, bar]) => ({ kind, bar, time: 1.012 + 2 * bar })),
     bars: { energy: Array.from({ length: bars }, (_, bar) => energy[bar] ?? 0.5) },
   });
@@ -1329,7 +1332,7 @@ async function soundHolds(page: Page, engine: string, where: string) {
 
 const timelineOf = (page: Page) => page.getByRole("region", { name: "Timeline", exact: true });
 /** A row of the Timeline: a group with the name of the row. */
-const rowOf = (page: Page, name: "Whole song" | "Time and Bar" | "Waveform" | "Phases" | "Cues" | "Analysis" | "Musicky" | "Events" | "Energy" | "Stems" | `Cue stack ${number}` | `${"Red" | "Blue" | "Side" | "Intensity" | "Colour" | "Group master"} of Heads` | "Red of Mover" | "Grand Master" | "Blackout" | "Release all") => timelineOf(page).getByRole("group", { name, exact: true });
+const rowOf = (page: Page, name: "Whole song" | "Time and Bar" | "Waveform" | "Phases" | "Cues" | "Analysis" | "Musicky" | "Events" | "Energy" | "Stems" | "Grids" | `Cue stack ${number}` | `${"Red" | "Blue" | "Side" | "Intensity" | "Colour" | "Group master"} of Heads` | "Red of Mover" | "Grand Master" | "Blackout" | "Release all") => timelineOf(page).getByRole("group", { name, exact: true });
 /** A phase or a cue on its row: a button that starts with its name. */
 const blockOf = (row: Locator, name: string) => row.getByRole("button", { name: new RegExp(`^${name}\\b`) });
 const boxOf = async (part: Locator) => (await part.boundingBox())!;
@@ -1487,9 +1490,13 @@ async function barIn(drawing: Locator, legend: [Stem, Rgb][], xOf: (ms: number) 
   return { stems, height: most };
 }
 
-/** The page draws the waveform in an animation frame: its time runs only when the test advances the clock. */
-async function drawn(page: Page, clock: Clock) {
-  await expect(waveformOf(page)).toBeVisible();
+/**
+ * The page draws `drawing` in an animation frame: its time runs only when the test advances the clock. The page asks for this frame when its observer of the size gives the size of the drawing.
+ * The browser calls the observers in the order in which they came, so the page has the size when the observer of the test is called.
+ */
+async function drawn(page: Page, clock: Clock, drawing = waveformOf(page)) {
+  await expect(drawing).toBeVisible();
+  await drawing.evaluate((canvas) => new Promise<void>((sized) => new ResizeObserver((_, observer) => (observer.disconnect(), sized())).observe(canvas)));
   await clock.advance(STEP);
 }
 
@@ -1679,8 +1686,8 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
 
   const analysisFolder = join(songData!, "QLC+", "edm-analysis");
   const analysed = [{ at: purple, name: PURPLE_HAT }, { at: cola, name: COLA }, { at: deep, name: DEEP_CONTROL }].map(({ at, name }, index) => ({ at, id: `000000000000000${index + 1}`, path: join(MUSIC, name) }));
-  /** A program writes the analysis of the song at `at` of the Song list with `sections`, and a beat of `period` s. */
-  const analyse = (at: number, sections: Sections, period?: number) => writeNew(join(analysisFolder, "final", `${analysed.find((each) => each.at === at)!.id}.json`), analysisOf(songs[at].length / 1000, undefined, sections, [], [], period));
+  /** A program writes the analysis of the song at `at` of the Song list with `sections`, a beat of `period` s, and `confidence` in the grid. */
+  const analyse = (at: number, sections: Sections, period?: number, confidence?: number) => writeNew(join(analysisFolder, "final", `${analysed.find((each) => each.at === at)!.id}.json`), analysisOf(songs[at].length / 1000, undefined, sections, [], [], period, confidence));
   for (const { at } of analysed) analyse(at, PHASES);
   writeNew(join(analysisFolder, "index.json"), JSON.stringify(Object.fromEntries(analysed.map(({ id, at, path }) => [id, { path, title: songs[at].title, duration: songs[at].length / 1000 }]))));
   await afterPicture(engine, (picture) => [purple, cola, deep].map((at) => phaseCountIn(picture, at))).toEqual([PHASES.length, PHASES.length, PHASES.length]);
@@ -1709,9 +1716,20 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
       reached = to;
     };
   };
+    /** A run from 0:03, where no cue of `TIMED_CUES` plays: the output at each place of `places`, in ms. The Playhead holds after it. */
+    const plays = async (places: [at: number, lit: Lit, where: string][]) => {
+      await jumpGives(3, REST, "before the first cue");
+      let from = 3000;
+      for (const [at, lit, where] of places) {
+        await (await playFrom(from))(at);
+        await outputIs(lit, `at ${at} ms, ${where}`);
+        await pressTransport(page, "Pause");
+        from = at;
+      }
+    };
   /** The Playhead runs: the engine goes on until the Playhead is at `ms`, to a frame. */
   const runTo = async (ms: number) => clock.advance(ms - (await playheadAt(engine)));
-  return { device, songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom, runTo };
+  return { device, songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom, plays, runTo };
 }
 
 /** The page gets no picture from `hold` to `free`, as on a slow connection. Then it gets one picture with all the changes. Each answer to a request of the page goes on. */
@@ -2516,6 +2534,393 @@ test.describe("the song data", () => {
       }
     });
 
+    // PHASE-SAVE, PHASE-PROJECT (owner, 2026-12-25): Save writes the corrections of the open song into the shared folder, in the form that Musicky reads, and never into the song file. The corrections then belong to the song:
+    // each show has them. Until Save the show file keeps them as a draft, and the song says Not saved. A Save and a Discard are in the last line of the foot of the Timeline.
+    // PHASE-PROJECT: each section of the file has in its own field `analysis` what the analysis said in its range. When the analysis says another thing there, the correction stays: its block on the Timeline has `data-changed`, and its facts say Analysis changed.
+    test("@PHASE-SAVE @PHASE-PROJECT @UNDO The operator corrects 2 phases and presses Save: the light stays, the file of Bossylights has the corrections, and a new show with the same song gives the same light. Undo and Discard work after a Save, a Save with no correction takes the file away, and the song file and the file of Musicky keep their bytes. A new analysis keeps the corrections: each one whose range it changed says Analysis changed, the other phases follow it, and Accept and Save end the mark of one correction only", async ({ engine, openShow, show, page, clock, network, songData, frames }, testInfo) => {
+      test.slow();
+      const newShow = testInfo.outputPath("phases-new.bossylights");
+      copyFileSync(show, newShow);
+      const { device, songs, cola, analyse, outputIs, jumpGives, openHeld } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const folder = testInfo.outputPath("songs");
+      const fileOf = (program: string) => join(songData!, "Musicky", "corrections", "0000000000000002", `${program}.json`);
+      const own = fileOf("bossylights");
+      const songFile = join(folder, COLA);
+      const songBytes = readFileSync(songFile);
+      const timeline = timelineOf(page);
+      const row = rowOf(page, "Phases");
+      const drops = blockOf(row, "Drop");
+      const [save, discard, backTo] = ["Save", "Discard", "Back to analysis"].map((name) => timeline.getByRole("button", { name: new RegExp(`^${name}\\b`) }));
+      const notSaved = songsOf(page).nth(cola).getByText("Not saved", { exact: true });
+      type Kept = { song_shows: { song: string; corrections?: object[] }[] };
+      const keptOf = () => (JSON.parse(readFileSync(show, "utf8")) as Kept).song_shows.find(({ song }) => song === songs[cola].hash)?.corrections;
+      const isOff = async (button: Locator, off: boolean, where: string) => {
+        if (off) await expect(button, `the button is off ${where}`).toHaveAttribute("aria-disabled", "true");
+        else await expect(button, `the button is on ${where}`).not.toHaveAttribute("aria-disabled", "true");
+      };
+      /** Whether the song has a draft, as the Song list, Save, Discard and the picture say it. */
+      const draftIs = async (draft: boolean, where: string) => {
+        await expect(notSaved, `the Song list ${where}`).toHaveCount(draft ? 1 : 0);
+        await expect(songListOf(page).getByText("Not saved", { exact: true }), `no other song is Not saved ${where}`).toHaveCount(draft ? 1 : 0);
+        await expect(save, `Save ${where}`).toContainText(draft ? "Not saved" : "No changes");
+        await isOff(save, !draft, where);
+        await isOff(discard, !draft, where);
+        expect((await query(engine)).song_phases.length, `the songs with a draft ${where}`).toBe(draft ? 1 : 0);
+      };
+      /** Zooms in until the first Drop is wide enough to have a border to drag. */
+      const zoomIn = async () => {
+        await expect(blockOf(row, "Outro")).toBeVisible();
+        const [left, time] = [(await boxOf(blockOf(row, "Intro").first())).x, await middleOf(rowOf(page, "Time and Bar"))];
+        while ((await boxOf(drops.first())).width < 120) await zoomAt(page, left + 1, time);
+      };
+      const border = row.getByRole("separator", { name: /^Border at the start of Drop 1\b/ });
+
+      await openHeld(cola);
+      await jumpGives(4, DROP_CUE_1, "in the first Drop");
+      await zoomIn();
+      await draftIs(false, "before the first correction");
+      const places = await pressPlacesOf(page);
+
+      // Between the write of Save and the next reading of the desk, the last press of the operator counts. A file that gives its text only when the test closes it holds the reader. The first open engine is the only one.
+      // The file is the analysis of another song. No other thread opens it, but the waveform of the page also reads each file of corrections, and on macOS only one of 2 readers of a pipe sees its end.
+      const uncorrected = ["Intro, bar 1, confidence 91 %", "Drop, bar 2, confidence 93 %", "Breakdown, bar 4, confidence 88 %", "Drop, bar 5, confidence unknown", "Outro, bar 7, confidence 90 %"];
+      const holdReader = async () => {
+        const gate = join(songData!, "QLC+", "edm-analysis", "final", "0000000000000003.json");
+        const text = readFileSync(gate, "utf8");
+        const pipe = testInfo.outputPath("held-reader");
+        execFileSync("mkfifo", [pipe]);
+        const held = await open(pipe, "r+"); // Before the reader can find it: macOS can lose the end of a pipe that both open at the same time.
+        linkSync(pipe, `${gate}.new`);
+        renameSync(`${gate}.new`, gate);
+        await held.writeFile(" ".repeat(1 << 20)); // More than a pipe holds, so this ends only when the reader reads. JSON can start with spaces.
+        const endAgain = () => open(pipe, constants.O_WRONLY | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENXIO") throw error; // No reader has the pipe.
+        });
+        /** The reader goes on: the corrections of Bossylights that it reads start at `starts`, in ms. */
+        return async (starts: number[]) => {
+          writeNew(gate, text);
+          await held.writeFile(text);
+          await held.close();
+          // A reader can miss the end, also when it is the only one. So the pipe ends again until the reader has closed it.
+          for (let end = await endAgain(); end; end = await endAgain()) await end.close();
+          rmSync(pipe);
+          await afterPicture(engine, (picture) => (dataIn(picture, cola) as { Read: { phases: { from: string; start: number }[] } }).Read.phases.filter(({ from }) => from === "Bossylights").map(({ start }) => start), { message: "the desk has read the file of Bossylights" }).toEqual(starts);
+        };
+      };
+      await border.press("ArrowRight");
+      await outputIs(REST, "with the first Drop from 0:05");
+      await draftIs(true, "before the Save that the desk has not read");
+      let readOn = await holdReader();
+      const heldAt = await clock.now();
+      await clock.advance(2 * STEP);
+      expect(await request(engine, "SaveCorrections")).toBe("Accepted");
+      expect(existsSync(own), "the file is there, and the reader has not read it").toBe(true);
+      expect(await send(engine, "DiscardCorrections")).toBe("Accepted");
+      await clock.advance(2 * STEP);
+      await outputIs(REST, "after Discard directly after Save: the saved corrections count");
+      await readOn([0, 5000]);
+      await draftIs(false, "after Save, Discard and the reading");
+      await clock.advance(2 * STEP);
+      await outputIs(REST, "after the reading");
+      await clock.now(); // Each frame is in the log.
+      expect(changesAfter(frames(), device.name, heldAt).map(({ lit }) => lit), "Save and Discard change no output").toEqual([REST]);
+
+      // The last edit takes the first Drop back to the state before the Save. It is another state than the file, so it is a draft.
+      await border.press("ArrowLeft");
+      await outputIs(DROP_CUE_1, "with the first Drop from 0:03 again");
+      await draftIs(true, "before the second Save that the desk has not read");
+      readOn = await holdReader();
+      expect(await request(engine, "SaveCorrections")).toBe("Accepted");
+      await border.press("ArrowRight");
+      await outputIs(REST, "after an edit directly after Save");
+      await readOn([0, 3000]);
+      await outputIs(REST, "after the reading: the last edit counts, and not the file");
+      await draftIs(true, "after Save, an edit and the reading");
+      rmSync(dirname(own), { recursive: true });
+      await discard.click();
+      await expect(phasesOf(page)).toHaveText(uncorrected);
+      await draftIs(false, "with no file");
+      await outputIs(DROP_CUE_1, "with no file");
+
+      // The first Drop starts 1 bar later, and the second Drop is a Breakdown. Both are a draft: no file has them but the show file.
+      const { x, y, width, height } = await boxOf(border);
+      const [from, middle, bar] = [x + width / 2, y + height / 2, (await boxOf(drops.first())).width / 2];
+      await page.mouse.move(from, middle);
+      await page.mouse.down();
+      await page.mouse.move(from + bar, middle, { steps: 4 });
+      await page.mouse.up();
+      await outputIs(REST, "after the drag");
+      await drops.nth(1).click();
+      await page.keyboard.press("4");
+      const corrected = ["Intro, bar 1, corrected in Bossylights", "Drop, bar 3, corrected in Bossylights", "Breakdown, bar 4, confidence 88 %", "Breakdown, bar 5, corrected in Bossylights", "Outro, bar 7, confidence 90 %"];
+      await expect(phasesOf(page), "Open song has both corrections").toHaveText(corrected);
+      await draftIs(true, "after 2 corrections");
+      expect(await pressPlacesOf(page), "Not saved comes, and nothing that the operator presses moves").toEqual(places);
+      await checkLayout(page, "the Timeline with Save and Discard");
+      expect(existsSync(dirname(own)), "without Save the desk writes nothing").toBe(false);
+      await afterFile(show, keptOf).toEqual([{ start: 0, end: 5000, label: "Intro" }, { start: 5000, end: 7000, label: "Drop" }, { start: 9000, end: 13_000, label: "Breakdown" }]);
+
+      // Save changes no light, and the strip of the song never shows other phases while the desk reads its own file.
+      const strip = stripOf(page, cola);
+      await strip.evaluate((element) => {
+        const seen = [element.getAttribute("aria-label")];
+        Object.assign(window, { seenPhases: seen });
+        new MutationObserver(() => seen.push(element.getAttribute("aria-label"))).observe(element, { attributes: true });
+      });
+      const holds = await clock.now();
+      await clock.advance(2 * STEP);
+      await save.click();
+      await draftIs(false, "after Save");
+      await clock.advance(2 * STEP);
+      await outputIs(REST, "after Save");
+      await clock.now(); // Each frame is in the log.
+      expect(changesAfter(frames(), device.name, holds).map(({ lit }) => lit), "Save changes no output").toEqual([REST]);
+      await expect(phasesOf(page), "Open song has the same phases after Save").toHaveText(corrected);
+      const seen = await page.evaluate(() => (window as unknown as { seenPhases: string[] }).seenPhases);
+      expect([...new Set(seen)], "each picture during Save has the corrected phases").toEqual(["Phases: Intro, Drop, Breakdown, Breakdown, Outro"]);
+      const written = JSON.parse(readFileSync(own, "utf8"));
+      expect(written).toMatchObject({
+        schema: "song-corrections/1",
+        program: "bossylights",
+        song: { id: "0000000000000002", audio: songs[cola].hash, path: songFile, seconds: songs[cola].length / 1000 },
+        sections: [{ start: 0, end: 5, label: "intro" }, { start: 5, end: 7, label: "drop" }, { start: 9, end: 13, label: "breakdown" }],
+      });
+      expect(written.saved).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      await afterFile(show, keptOf, { message: "the show file has no draft after Save" }).toBeUndefined();
+      const savedBytes = readFileSync(own);
+
+      // Musicky then corrects another part, 13 s to 15 s. Both corrections show, and each program keeps its own file.
+      writeNew(fileOf("musicky"), JSON.stringify({ ...JSON.parse(correctionsOf("musicky", "buildup")), song: { id: "0000000000000002", audio: songs[cola].hash }, sections: [{ start: 13, end: 15, label: "buildup" }] }));
+      const musickyBytes = readFileSync(fileOf("musicky"));
+      const withMusicky = [...corrected.slice(0, 4), "Buildup, bar 7, corrected in Musicky", "Outro, bar 8"];
+      await expect(phasesOf(page), "the corrections of both programs").toHaveText(withMusicky);
+      expect(readFileSync(own)).toEqual(savedBytes);
+      await draftIs(false, "after the file of Musicky");
+
+      // The corrections belong to the song: a second engine with a new show, which has the same song, gives the same light.
+      const again = await openShow(newShow);
+      const { address } = await network.plug("New show");
+      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      await openSongs(page, again);
+      await addFolder(again, folder);
+      await expect(songsOf(page)).toHaveCount(3);
+      const place = ((await query(again)).songs as unknown as { hash: string }[]).findIndex(({ hash }) => hash === songs[cola].hash);
+      await songsOf(page).nth(place).click();
+      await expect(phasesOf(page), "the new show has the phases of the song").toHaveText(withMusicky);
+      for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
+      for (const [seconds, lit] of [[4, REST], [5, dimmed(DROP_CUE_1, 102)], [6, DROP_CUE_1], [10, REST]] as const) {
+        await jumpTo(page, seconds * 1000);
+        await afterEngine(() => litAt(again), { message: `the second engine at 0:${String(seconds).padStart(2, "0")}` }).toEqual(lit);
+      }
+      await openSongs(page, engine);
+      await zoomIn();
+
+      // Undo after a Save gives the old phases back, also with the new file. The song has a draft again, and the file stays.
+      await pressUndo(page);
+      await outputIs(REST, "after one Undo: only the Breakdown is a Drop again");
+      await expect(phasesOf(page).nth(3)).toHaveText("Drop, bar 5, confidence unknown");
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after 2 Undo");
+      await draftIs(true, "after 2 Undo");
+      expect(readFileSync(own), "Undo writes no file").toEqual(savedBytes);
+      // The show file knows this draft with no correction from a song with no draft.
+      await afterFile(show, keptOf).toEqual([]);
+      const copy = testInfo.outputPath("phases-draft.bossylights");
+      copyFileSync(show, copy);
+      const kept = await openShow(copy);
+      await afterPicture(kept, (picture) => phaseCountIn(picture, cola)).toBe(withMusicky.length);
+      expect((await query(kept)).song_phases.length, "a second engine opens the draft").toBe(1);
+
+      // Discard takes the saved corrections again. It is one step of Undo.
+      await discard.click();
+      await outputIs(REST, "after Discard");
+      await draftIs(false, "after Discard");
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after Undo of Discard");
+      await draftIs(true, "after Undo of Discard");
+      await discard.click();
+      await outputIs(REST, "after the second Discard");
+      await expect(phasesOf(page)).toHaveText(withMusicky);
+      expect(readFileSync(own), "Discard writes no file").toEqual(savedBytes);
+
+      // Back to analysis on each correction, then Save. A folder that takes no file gives the reason, and the draft stays. The next Save takes the file of Bossylights away.
+      for (const block of [drops.first(), blockOf(row, "Breakdown").nth(1), blockOf(row, "Intro")]) {
+        await block.click();
+        await isOff(backTo, false, "for a correction");
+        await backTo.click();
+        await isOff(backTo, true, "after Back to analysis");
+      }
+      await outputIs(DROP_CUE_1, "after Back to analysis");
+      await draftIs(true, "after Back to analysis");
+      chmodSync(dirname(own), 0o555);
+      try {
+        await save.click();
+        await expect(timeline.getByText("The desk did not save the corrections. Try again.", { exact: true })).toBeVisible();
+        await draftIs(true, "after a Save that failed");
+        expect(readFileSync(own), "a Save that failed keeps the file").toEqual(savedBytes);
+      } finally {
+        chmodSync(dirname(own), 0o755);
+      }
+      await save.click();
+      await draftIs(false, "after a Save with no correction");
+      await outputIs(DROP_CUE_1, "after a Save with no correction");
+      expect(existsSync(own), "no correction is left, so the file is gone").toBe(false);
+
+      // Another program, or a newer desk, wrote the file of Bossylights in a form that this desk does not know: Save is off with the reason, and no request writes over the file.
+      await border.press("ArrowRight");
+      await outputIs(REST, "after the border moved again");
+      await draftIs(true, "after the border moved again");
+      writeNew(own, savedBytes.toString().replace("song-corrections/1", "song-corrections/2"));
+      const newerBytes = readFileSync(own);
+      expect(newerBytes).not.toEqual(savedBytes);
+      await expect(timeline, "why Save is off").toContainText("The corrections of Bossylights have a new form. Update Bossylights.");
+      await isOff(save, true, "for a new form");
+      await isOff(discard, false, "for a new form");
+      expect(await request(engine, "SaveCorrections")).toBe("Failed");
+      expect(readFileSync(own), "the file in the new form stays").toEqual(newerBytes);
+
+      expect(readFileSync(fileOf("musicky")).equals(musickyBytes), "the file of Musicky keeps its bytes").toBe(true);
+
+      // PHASE-PROJECT. The 2 files of the corrections go, and Discard takes the draft: the song has its analysis alone. The Outro gets Cue stack 2, which is red.
+      rmSync(own);
+      rmSync(fileOf("musicky"));
+      await discard.click();
+      await draftIs(false, "with no correction");
+      await expect(phasesOf(page)).toHaveText(uncorrected);
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Outro", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      const redOutro = { ...REST, ...RED };
+      await jumpGives(14, redOutro, "in the Outro");
+      await jumpGives(4, DROP_CUE_1, "in the first Drop");
+
+      // The operator accepts the first Drop, starts the second Drop 1 bar later and saves. Each section of the file keeps what the analysis says in its range.
+      type Said = { start: number; end: number; label: string; analysis?: Said[] };
+      /** The sections of the file of Bossylights, each as its times in ms, its label and what the analysis said there. */
+      const inFile = () => {
+        const inMs = (parts: Said[]): unknown[] => parts.map(({ start, end, label, analysis }) => [Math.round(1000 * start), Math.round(1000 * end), label, ...(analysis ? [inMs(analysis)] : [])]);
+        return inMs((JSON.parse(readFileSync(own, "utf8")) as { sections: Said[] }).sections);
+      };
+      const savedBreakdown = [7000, 11_000, "breakdown", [[7000, 9000, "breakdown"], [9000, 11_000, "drop"]]];
+      const savedDrop = [11_000, 13_000, "drop", [[11_000, 13_000, "drop"]]];
+      await drops.first().click();
+      await page.keyboard.press("y");
+      await draftIs(true, "after Accept");
+      await row.getByRole("separator", { name: /^Border at the start of Drop 2\b/ }).press("ArrowRight");
+      await expect(phasesOf(page)).toHaveText(["Intro, bar 1, confidence 91 %", "Drop, bar 2, corrected in Bossylights", "Breakdown, bar 4, corrected in Bossylights", "Drop, bar 6, corrected in Bossylights", "Outro, bar 7, confidence 90 %"]);
+      // An edit that is no correction comes before the Save. Its Undo after the Save brings no draft back, so the marks come with the next analysis.
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      await outputIs({ ...DROP_CUE_1, ...RED }, "with Cue stack 2 for each Drop");
+      await save.click();
+      await draftIs(false, "after the Save of 3 corrections");
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after Undo of Cue stack 2");
+      await draftIs(false, "after Undo of an edit that is no correction");
+      expect(inFile()).toEqual([[3000, 7000, "drop", [[3000, 7000, "drop"]]], savedBreakdown, savedDrop]);
+
+      // Before a new analysis, no correction has the mark.
+      const marked = row.locator("[data-changed]");
+      const fact = (text: string) => timeline.getByText(text, { exact: true });
+      await drops.first().click();
+      await expect(fact("Corrected in Bossylights")).toBeVisible();
+      await expect(fact("Analysis changed")).toHaveCount(0);
+      await expect(marked, "no mark before a new analysis").toHaveCount(0);
+      /** The place and the size of the block of the first Drop. The height of its row in the view does not count. */
+      const firstDropBox = async () => {
+        const { x, width, height } = await boxOf(drops.first());
+        return { x, width, height };
+      };
+      const unmarked = await firstDropBox();
+
+      // A new analysis comes, with each phase after the Intro 6 bars later: so each correction is in its Intro. The corrections keep their times and have the mark, and the phases with no correction follow the analysis.
+      analyse(cola, PHASES.map(([label, bar, confidence]): Sections[number] => [label, bar && bar + 6, confidence]));
+      await expect(phasesOf(page), "the phases of the new analysis around the corrections").toHaveText(["Intro, bar 1, confidence 91 %", "Drop, bar 2, corrected in Bossylights", "Breakdown, bar 4, corrected in Bossylights", "Drop, bar 6, corrected in Bossylights", "Intro, bar 7", "Drop, bar 8, confidence 93 %", "Breakdown, bar 10, confidence 88 %", "Drop, bar 11, confidence unknown", "Outro, bar 13, confidence 90 %"]);
+      await expect(marked, "each correction has the mark").toHaveText([/^Drop/, /^Breakdown/, /^Drop/]);
+      await draftIs(false, "after a new analysis with no edit");
+      await expect(fact("Analysis changed"), "the facts of the selected Drop").toBeVisible();
+      await expect(fact("Corrected in Bossylights")).toBeVisible();
+      await blockOf(row, "Intro").first().click();
+      await expect(fact("Confidence 91 %")).toBeVisible();
+      await expect(fact("Analysis changed"), "a phase with no correction").toHaveCount(0);
+      expect(await firstDropBox(), "the correction keeps its time, and the mark changes no size").toEqual(unmarked);
+      for (const [seconds, lit, where] of [
+        [12, DROP_CUE_1, "in the second Drop, at the bar of the correction"],
+        [14, REST, "at the old place of the Outro"],
+        [26, redOutro, "in the Outro at its new place"],
+        // The last one is at the start again, so the Timeline shows the first Drop.
+        [4, DROP_CUE_1, "in the accepted Drop, where the new analysis has its Intro"],
+      ] as const) await jumpGives(seconds, lit, where);
+
+      // Accept on the first Drop ends its mark, so it is a draft. The show file keeps the 2 other marks, and an engine that opens it has them.
+      await drops.first().click();
+      await page.keyboard.press("y");
+      await draftIs(true, "after Accept of a marked correction");
+      await expect(marked).toHaveText([/^Breakdown/, /^Drop/]);
+      await afterFile(show, keptOf).toEqual([{ start: 3000, end: 7000, label: "Drop" }, { start: 7000, end: 11_000, label: "Breakdown", changed: true }, { start: 11_000, end: 13_000, label: "Drop", changed: true }]);
+      const withMarks = testInfo.outputPath("phases-marks.bossylights");
+      copyFileSync(show, withMarks);
+      const third = await openShow(withMarks);
+      await afterPicture(third, (picture) => phaseCountIn(picture, cola)).toBe(9);
+      expect((await query(third)).song_phases[0].phases.filter(({ changed }) => changed).map(({ label }) => label), "the draft of the show file keeps the marks").toEqual(["Breakdown", "Drop"]);
+
+      // Save writes what the analysis says now for the accepted Drop, and keeps what it said for each part with the mark: so this Save ends no other mark.
+      await save.click();
+      await draftIs(false, "after the Save of the accepted Drop");
+      await expect(marked).toHaveText([/^Breakdown/, /^Drop/]);
+      expect(inFile()).toEqual([[3000, 7000, "drop", [[3000, 7000, "intro"]]], savedBreakdown, savedDrop]);
+
+      // The marks belong to the song: the engine with the new show has them too.
+      await openSongs(page, again);
+      await songsOf(page).nth(place).click();
+      await expect(marked, "the marks in the second engine").toHaveText([/^Breakdown/, /^Drop/]);
+      await openSongs(page, engine);
+      await zoomIn();
+
+      // The first analysis comes back while the song has a draft: the draft stays, and nothing asks.
+      await drops.first().click();
+      await page.keyboard.press("4");
+      await draftIs(true, "with a new label for the first Drop");
+      analyse(cola, PHASES);
+      await expect(phasesOf(page), "the first analysis around the draft").toHaveText(["Intro, bar 1, confidence 91 %", "Breakdown, bar 2, corrected in Bossylights", "Breakdown, bar 4, corrected in Bossylights", "Drop, bar 6, corrected in Bossylights", "Outro, bar 7, confidence 90 %"]);
+      await draftIs(true, "after a new analysis");
+      await jumpGives(4, REST, "in the Breakdown of the draft, where the analysis has a Drop");
+      await jumpGives(14, redOutro, "in the Outro of the first analysis");
+      await afterFile(show, keptOf).toMatchObject([{ start: 3000, end: 7000, label: "Breakdown" }, { start: 7000, end: 11_000, label: "Breakdown" }, { start: 11_000, end: 13_000, label: "Drop" }]);
+
+      // PHASE-GRID. Musicky gives the song a grid that is half a bar before the grid of the analysis: each bar starts at an even second. This grid counts, so each phase starts 1 s later. A correction that the operator saves there has no mark on the grid of the analysis.
+      rmSync(own);
+      await discard.click();
+      await expect(phasesOf(page)).toHaveText(uncorrected);
+      await draftIs(false, "before the grid of Musicky");
+      writeNew(fileOf("musicky"), JSON.stringify({ ...JSON.parse(correctionsOf("musicky", "drop", 0)), song: { id: "0000000000000002", audio: songs[cola].hash }, sections: [] }));
+      await expect(phasesOf(page), "the phases on the grid of Musicky").toHaveText([/^Intro, bar 1\b/, /^Drop, bar 3\b/, /^Breakdown, bar 5\b/, /^Drop, bar 6\b/, /^Outro, bar 8\b/]);
+      const gridOf = (name: "Musicky" | "Analysis") => rowOf(page, "Grids").getByRole("button", { name, exact: true });
+      await timeline.getByRole("button", { name: /^All grids\b/ }).click();
+      await border.press("ArrowRight");
+      await expect(phasesOf(page)).toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 4, corrected/, /^Breakdown, bar 5\b/, /^Drop, bar 6\b/, /^Outro, bar 8\b/]);
+      await save.click();
+      await draftIs(false, "after a Save on the grid of Musicky");
+      await expect(marked, "no mark on the grid of the Save").toHaveCount(0);
+      await gridOf("Analysis").click();
+      await expect(phasesOf(page), "the corrections on the grid of the analysis").toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 4, corrected/, /^Drop, bar 5\b/, /^Outro, bar 7\b/]);
+      await draftIs(false, "on another grid with no edit");
+      await expect(marked, "no analysis changed, so the other grid gives no mark").toHaveCount(0);
+
+      // A correction keeps its time when the operator edits another phase on another grid.
+      await border.press("ArrowLeft");
+      await expect(phasesOf(page)).toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 3, corrected/, /^Drop, bar 5\b/, /^Outro, bar 7\b/]);
+      await save.click();
+      await draftIs(false, "after a Save on the grid of the analysis");
+      await gridOf("Musicky").click();
+      await expect(phasesOf(page)).toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 4, corrected/, /^Drop, bar 6\b/, /^Outro, bar 8\b/]);
+      await drops.nth(1).click();
+      await page.keyboard.press("4");
+      await expect(phasesOf(page)).toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 4, corrected/, /^Breakdown, bar 6, corrected/, /^Outro, bar 8\b/]);
+      await gridOf("Analysis").click();
+      await expect(phasesOf(page), "the first Drop starts where the operator saved it").toHaveText([/^Intro, bar 1, corrected/, /^Drop, bar 3, corrected/, /^Drop, bar 5\b/, /^Breakdown, bar 6, corrected/, /^Outro, bar 8\b/]);
+      await jumpGives(6, DROP_CUE_1, "in the first Drop, which starts at 0:05");
+
+      expect(readFileSync(songFile).equals(songBytes), "the song file keeps its bytes").toBe(true);
+    });
+
     // DESIGN-DEBT: a label with no selected phase goes to the bar at the Playhead of the engine. The picture of the window is late: it shows the Playhead in the first Drop, and another hand moved it into the Breakdown.
     // The label Drop makes a Drop from its bar at 7 s. Cue stack 1 plays on from the first Drop, now in its Cue 2, and the hit starts again: at 7.75 s it is in its Cue 2.
     test("@DESIGN-DEBT While the picture is late, a label goes to the bar at the Playhead of the engine", async ({ engine, page, clock, network, songData }, testInfo) => {
@@ -2872,24 +3277,13 @@ test.describe("the song data", () => {
 
     test("@SONG-SHOW-CUES @TIMELINE Each cue of a song plays for its length, a cue with own values above a cue stack, and cues at one time are on 2 lines of the Timeline. When the analysis or a dragged border moves a phase, its cue moves with it, and a pinned cue and a cue with no phase keep their time. The saved show file has the cues", async ({ engine, page, clock, network, songData }, testInfo) => {
       test.slow();
-      const { purple, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const { purple, analyse, jumpGives, openHeld, playFrom, plays } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
       const timeline = timelineOf(page);
       const [phases, cues] = [rowOf(page, "Phases"), rowOf(page, "Cues")];
       const drop = blockOf(phases, "Drop").first();
       const breakdown = blockOf(phases, "Breakdown");
       const says = async (facts: string[]) => {
         for (const text of facts) await expect(timeline.getByText(text, { exact: true }), `the Timeline shows ${text}`).toBeVisible();
-      };
-      /** A run from 0:03, where no cue plays: the output at each place of `places`, in ms. The Playhead holds after it. */
-      const plays = async (places: [at: number, lit: Lit, where: string][]) => {
-        await jumpGives(3, REST, "before the first cue");
-        let from = 3000;
-        for (const [at, lit, where] of places) {
-          await (await playFrom(from))(at);
-          await outputIs(lit, `at ${at} ms, ${where}`);
-          await pressTransport(page, "Pause");
-          from = at;
-        }
       };
       /** `block` starts `after` ms after the start of `phase`, which is `long` ms long. */
       const startsAt = async (block: Locator, phase: Locator, after: number, long: number, where: string) => {
@@ -2997,6 +3391,156 @@ test.describe("the song data", () => {
       const kept = shows.find((each) => each.song === PURPLE_HASH)!.cues;
       expect(kept.map(({ cue, ...row }) => row), "the saved show file has the time, the length, the phase and Pin of each cue").toEqual(TIMED_CUES.map(({ cue, ...row }) => row));
       expect(kept.map(({ cue }) => cue.refers_to), "the saved show file has the cue stack of the cue that refers").toEqual([1, undefined, undefined, undefined]);
+    });
+
+    // PHASE-GRID (owner, 2026-12-19 and 2026-12-25): the operator only selects a grid, and the desk changes none. The grid of VirtualDJ is 1 beat after the grid of the analysis, so the Drop starts at 3 s or at 3.5 s.
+    // Its cue is at 3.5 s or at 4 s then, for 1 s. The row Grids has a button for each source with a grid, which is on for the grid that counts, and beside it the bar lines in a drawing.
+    test("@PHASE-GRID @SONG-SHOW-CUES @UNDO A song with a low grid confidence says Check the beat grid. The grid of a deck of VirtualDJ moves the phases and the cue of the Drop by 1 beat, and a pinned cue stays. With All grids the operator selects the grid of the analysis, and the light follows at once. With PERFORM the desk then says that the deck has another beat grid, Correct selects the grid of VirtualDJ, and Undo takes it back", async ({ engine, show, page, clock, network, songData }, testInfo) => {
+      test.slow();
+      const { purple, cola, deep, analyse, outputIs, openHeld, plays } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const timeline = timelineOf(page);
+      const phases = rowOf(page, "Phases");
+      const check = songListOf(page).getByText("Check the beat grid", { exact: true });
+      const checkOf = (at: number) => songsOf(page).nth(at).getByText("Check the beat grid", { exact: true });
+      const confidenceIn = (picture: unknown, at: number) => (dataIn(picture, at) as unknown as { Read: { grid_confidence: number | null } }).Read.grid_confidence;
+      type Kept = { song_shows: { song: string; grid?: string }[] };
+      const keptGrid = () => (JSON.parse(readFileSync(show, "utf8")) as Kept).song_shows.find(({ song }) => song === PURPLE_HASH)?.grid;
+      /** The output at 3 places: only one of the first 2 is in the cue of the Drop, and the last is in the pinned cue. */
+      const lightOn = (grid: "Analysis" | "VirtualDJ"): [number, Lit, string][] => [
+        [3600, grid === "Analysis" ? DROP_CUE_1 : REST, `in the first beat of the cue of the Drop on the grid of the analysis, while the grid of ${grid} counts`],
+        [4600, grid === "Analysis" ? REST : DROP_CUE_1, `in the last beat of the cue of the Drop on the grid of VirtualDJ, while the grid of ${grid} counts`],
+        [8200, { ...REST, ...RED }, `in the pinned cue, while the grid of ${grid} counts`],
+      ];
+
+      // A song with only bars and a song with no bars and no phases are no fault (owner, 2026-12-26).
+      analyse(deep, []);
+      await afterPicture(engine, (picture) => phaseCountIn(picture, deep)).toBe(0);
+      await songListOf(page).getByRole("button", { name: "New recording", exact: true }).click();
+      await expect(songsOf(page)).toHaveCount(4);
+      for (const at of [deep, 3]) {
+        await songsOf(page).nth(at).click();
+        await expect(stripOf(page, at)).toHaveAccessibleName("No phases");
+        await expect(openSongOf(page).getByText("No phases", { exact: true })).toBeVisible();
+        await expect(songsOf(page).nth(at).getByText(/^(Check the beat grid|Not saved)$/), "the song has no fault").toHaveCount(0);
+        await expect(openSongOf(page).getByText(/another beat grid|cannot read|new form/)).toHaveCount(0);
+      }
+
+      // Only a confidence below 80 % says it, and it moves nothing that the operator presses.
+      await openHeld(purple);
+      await expect(check, "with 93 % no song says it").toHaveCount(0);
+      const places = await pressPlacesOf(page);
+      analyse(cola, PHASES, undefined, 80);
+      analyse(purple, PHASES, undefined, 60);
+      await afterPicture(engine, (picture) => [confidenceIn(picture, purple), confidenceIn(picture, cola)]).toEqual([60, 80]);
+      await expect(checkOf(purple), "with 60 % the song says it").toBeVisible();
+      await expect(check, "with 80 % the other song does not say it").toHaveCount(1);
+      expect(await pressPlacesOf(page), "Check the beat grid comes, and nothing that the operator presses moves").toEqual(places);
+      await plays(lightOn("Analysis"));
+
+      // Not saved goes first: it takes the place of Check the beat grid.
+      const notSaved = songsOf(page).nth(purple).getByText("Not saved", { exact: true });
+      await blockOf(phases, "Drop").nth(1).click();
+      await page.keyboard.press("4");
+      await expect(notSaved).toBeVisible();
+      await expect(check).toHaveCount(0);
+      await pressUndo(page);
+      await expect(notSaved).toHaveCount(0);
+      await expect(checkOf(purple)).toBeVisible();
+
+      // Deck 1 gets the song. Its first beat is 2 bars after bar 1 of the grid, which is the same grid.
+      const report = deckReports(engine, clock);
+      await report({ "deck 1 get_filepath": testInfo.outputPath("songs", PURPLE_HAT), "deck 1 loaded": "on", "deck 1 get_firstbeat": 5500, "deck 1 get_bpm": 120, "deck 1 get_pitch_value": 100 });
+      await deckSays(page, 1, "Open song", "after the song loads");
+      await expect(check, "the grid of VirtualDJ counts, so there is nothing to check").toHaveCount(0);
+      await plays(lightOn("VirtualDJ"));
+
+      // All grids shows the 2 grids, and the grid of VirtualDJ is on.
+      const [allGrids, grids] = [timeline.getByRole("button", { name: /^All grids\b/ }), rowOf(page, "Grids")];
+      const gridOf = (name: "VirtualDJ" | "Analysis") => grids.getByRole("button", { name, exact: true });
+      const counts = async (name: "VirtualDJ" | "Analysis", where: string) => {
+        for (const each of ["VirtualDJ", "Analysis"] as const) await expect(gridOf(each), `the grid of ${each} ${where}`).toHaveAttribute("aria-pressed", String(each === name));
+      };
+      await expect(allGrids).toHaveAttribute("aria-pressed", "false");
+      await expect(allGrids).toContainText("Key G");
+      await expect(grids).toHaveCount(0);
+      await page.keyboard.press("g");
+      await expect(allGrids).toHaveAttribute("aria-pressed", "true");
+      await expect(grids.getByRole("button"), "a button for each source with a grid").toHaveCount(2);
+      await counts("VirtualDJ", "after the song loads");
+      await checkLayout(page, "the Timeline with All grids");
+
+      // The bar lines of each grid are at its own bars, and none is at the bars of the other one.
+      const drop = blockOf(phases, "Drop").first();
+      const time = await middleOf(rowOf(page, "Time and Bar"));
+      while ((await boxOf(drop)).width < 120) await zoomAt(page, (await boxOf(drop)).x + 1, time);
+      await drawn(page, clock, grids.getByRole("img", { name: "Bars of Analysis", exact: true }));
+      const { x, width } = await boxOf(drop);
+      // The Drop is on the grid of VirtualDJ, from 3.5 s to 7.5 s.
+      const xOf = (ms: number) => x + ((ms - 3500) / 4000) * width;
+      for (const [name, own, other] of [["VirtualDJ", [3500, 5500, 7500], [3000, 5000, 7000]], ["Analysis", [3000, 5000, 7000], [3500, 5500, 7500]]] as const) {
+        const lines = grids.getByRole("img", { name: `Bars of ${name}`, exact: true });
+        const left = (await boxOf(lines)).x;
+        const { height, at } = await pixelsOf(lines);
+        const row = Math.floor(height / 2);
+        /** Whether a line is at `ms`: a pixel there has another colour than the ground, which is a quarter of a beat before it. */
+        const lineAt = (ms: number) => [-2, -1, 0, 1, 2].some((off) => !sameColour(at(Math.round(xOf(ms) - left) + off, row), at(Math.round(xOf(ms - 125) - left) - 2, row)));
+        expect(own.map(lineAt), `the bar lines of ${name} at ${own.join(", ")} ms`).toEqual([true, true, true]);
+        expect(other.map(lineAt), `no bar line of ${name} at ${other.join(", ")} ms`).toEqual([false, false, false]);
+      }
+
+      // A press on the grid of the analysis: the cue of the Drop is 1 beat earlier again. The operator selected this grid, so the desk does not say Check the beat grid.
+      const warning = openSongOf(page).getByText("The deck has another beat grid", { exact: true });
+      const correct = openSongOf(page).getByRole("button", { name: "Correct", exact: true });
+      await gridOf("Analysis").click();
+      await counts("Analysis", "after a press on Analysis");
+      await afterFile(show, keptGrid, { message: "the show file keeps the selected grid" }).toBe("Analysis");
+      await plays(lightOn("Analysis"));
+      await expect(check, "after the operator selected the grid").toHaveCount(0);
+      await expect(warning, "PERFORM is off, so the grid of the deck does not count for the show").toHaveCount(0);
+      await expect(correct).toHaveCount(0);
+
+      // PERFORM follows deck 1, and its grid is another one. The deck reports each song time that the test looks at.
+      const controls = await transportPlaces(page);
+      await pressPerform(page, true);
+      const deckPlays = async (grid: "Analysis" | "VirtualDJ") => {
+        for (const [at, lit, where] of lightOn(grid)) {
+          await report({ "deck 1 play": "on", "deck 1 get_time elapsed absolute": at });
+          await outputIs(lit, `with deck 1 at ${at} ms, ${where}`);
+        }
+      };
+      await deckPlays("Analysis");
+      await followSays(page, "Follows deck 1, 100.0 %", "while deck 1 plays the song");
+      await expect(warning).toBeVisible();
+      await expect(correct).toBeVisible();
+      await checkLayout(page, "Open song with Correct");
+      const list = openSongOf(page).getByRole("group", { name: "Phases", exact: true });
+      const listAt = (await boxOf(list)).y;
+      /** The controls and the phases of Open song stay at their places when the warning comes or goes. */
+      const staysPut = async (where: string) => {
+        expect(await transportPlaces(page), `the controls of the open song ${where}`).toEqual(controls);
+        expect((await boxOf(list)).y, `the phases of the open song ${where}`).toBe(listAt);
+      };
+      await staysPut("with the warning");
+
+      await correct.click();
+      await expect(warning, "after Correct both have the same grid").toHaveCount(0);
+      await expect(correct).toHaveCount(0);
+      await counts("VirtualDJ", "after Correct");
+      await staysPut("after Correct");
+      await deckPlays("VirtualDJ");
+      await afterFile(show, keptGrid, { message: "the show file keeps the grid of Correct" }).toBe("VirtualDj");
+
+      // Each selection is one step of Undo. With no selection the grid of VirtualDJ counts again.
+      await pressUndo(page);
+      await expect(warning, "after Undo of Correct").toBeVisible();
+      await counts("Analysis", "after Undo of Correct");
+      await staysPut("after Undo of Correct");
+      await deckPlays("Analysis");
+      await pressUndo(page);
+      await expect(warning, "after Undo of the press on Analysis").toHaveCount(0);
+      await counts("VirtualDJ", "after Undo of the press on Analysis");
+      await deckPlays("VirtualDJ");
+      await afterFile(show, keptGrid, { message: "the show file has no selected grid" }).toBeUndefined();
     });
   });
 

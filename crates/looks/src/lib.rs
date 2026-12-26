@@ -52,7 +52,7 @@ pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};
 use pages::Pages;
-pub use phase_map::{CorrectedPhase, Correction, PhaseMap};
+pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
 pub use song_show::{Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};

@@ -47,11 +47,13 @@ const phasesWith = (phases: Phase[], label: Label): Phase[] => phases.filter((ea
 /** The key of a phase on the Timeline. It stays with another beat grid, which can give the phase another first bar. */
 export const phaseKey = (phase: Phase): string => `phase ${phase.label} ${phase.number}`;
 
-/** The phases of a song on the Timeline. */
+/** The phases of a song on the Timeline. A correction whose time the analysis changed has a mark, and says it. */
 export const phasePlaces = (data: Data): Placed[] =>
   phasesIn(data).map((phase) => {
     const source = phaseSource(phase);
-    return { key: phaseKey(phase), name: phase.label, start: phase.start, end: phase.end, word: phase.label, facts: source ? [source] : [] };
+    const facts: [string, string][] = source ? [source] : [];
+    if (phase.changed) facts.push(["Analysis", "changed"]);
+    return { key: phaseKey(phase), name: phase.label, start: phase.start, end: phase.end, word: phase.label, changed: phase.changed, facts };
   });
 
 /** The key that is selected after the phases changed from `before` to `now`: the same one while its phase has a part of its old time, else the phase at its old middle. The key of no phase stays. */
@@ -73,6 +75,12 @@ export function PhaseStrip(props: { data: Data }) {
       <For each={phases()}>{(phase, at) => <span data-word={phase.label} style={{ flex: `${phase.end - phase.start} 1 0`, "margin-inline-start": `${gapBefore(at())}%` }} />}</For>
     </div>
   );
+}
+
+/** Why the desk does not save the corrections: the file of Bossylights has some that it cannot read. `undefined` while it saves them. */
+export function cannotSave(data: Data): string | undefined {
+  const file = partsOf(data)?.left_out.find(({ of }) => of === "Bossylights");
+  return file && leftOutText(file);
 }
 
 /** Why the phases go without the corrections of a program. */

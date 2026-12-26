@@ -98,13 +98,13 @@ use engine_core::{
     Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
 };
 use library::Shelf;
-use looks::{Looks, Plan, Take, TakeTime};
+use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
 use measure::Summary;
 use programmer::{Change, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::Patch;
-use song_facts::SongFacts;
+use song_facts::{SelectedGrids, SongFacts};
 use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
@@ -384,8 +384,13 @@ where
     let session_log = watch::channel(Arc::default()).0;
     let shown_doctor = watch::channel(None).0;
     let (doctor_acts, acted) = mpsc::unbounded_channel();
-    let read_facts = song_facts::watch(song_data.clone(), songs.watch(), Arc::clone(&hashes));
     let (facts, shown_facts) = watch::channel(SongFacts::default());
+    let read_facts = song_facts::watch(
+        song_data.clone(),
+        songs.watch(),
+        Arc::clone(&hashes),
+        shown_facts.clone(),
+    );
     let found = found::start(
         Arc::clone(&hashes),
         found::Asked {
@@ -743,8 +748,10 @@ struct Picture {
     layouts: Arc<[StoredLayout]>,
     mappings: Arc<[Mapping]>,
     song_cues: Arc<[SongCues]>,
-    /// The phases of each song that has corrections of the operator.
+    /// The phases of each song whose corrections Save did not write.
     song_phases: Arc<[SongPhases]>,
+    /// The beat grid that the operator selected for each song.
+    selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
@@ -764,15 +771,23 @@ impl Picture {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
         let source = Arc::downgrade(&moment.looks);
-        let (song_cues, song_phases) = last
+        let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or_else(
                 || {
                     let cues = song_cues_of(&moment.looks, &finds.facts);
-                    (cues, finds.facts.corrected(&moment.looks))
+                    let selected = (moment.looks.song_shows())
+                        .filter_map(|(song, show)| Some((*song, show.grid?)))
+                        .collect();
+                    let phases = finds.facts.corrected(&moment.looks);
+                    (cues, phases, Arc::new(selected))
                 },
-                |last| (Arc::clone(&last.song_cues), Arc::clone(&last.song_phases)),
+                |last| {
+                    let phases = Arc::clone(&last.song_phases);
+                    let selected = Arc::clone(&last.selected_grids);
+                    (Arc::clone(&last.song_cues), phases, selected)
+                },
             );
         let song_plan = SongPlan::of(&moment.looks, &finds, last);
         let song_stacks = SongShow::of(&snapshot, song_plan.as_ref())
@@ -883,6 +898,7 @@ impl Picture {
             ),
             song_cues,
             song_phases,
+            selected_grids,
             source,
             held: Arc::clone(&moment.held),
         }
@@ -973,6 +989,13 @@ impl Picture {
     fn holds_value(&self) -> bool {
         let mut held = self.snapshot.holds().iter();
         !self.held.is_empty() || held.any(|set| set.addresses().next().is_some())
+    }
+
+    /// The bars and the phases of the song with the audio hash `song` on the grid that counts: `None`
+    /// when it has no grid.
+    fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
+        let selected = self.selected_grids.get(song).copied();
+        self.finds.facts.phases_of(song, selected)
     }
 
     /// What Play again starts, while the desk shows it.
@@ -1927,6 +1950,7 @@ enum Job {
     EngineRules(Option<String>),
     SessionLog(LogSetting),
     Doctor(DoctorAct),
+    SaveCorrections,
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
     /// The song at this place of the Song list opens.
@@ -1964,6 +1988,7 @@ impl Job {
             | Self::EngineRules(_)
             | Self::SessionLog(_)
             | Self::Doctor(_)
+            | Self::SaveCorrections
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::NewRecording
@@ -2151,6 +2176,7 @@ async fn take(
         Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Doctor(act) => enqueue(Job::Doctor(act), None),
+        Request::SaveCorrections => enqueue(Job::SaveCorrections, None),
         Request::Drew { at } => {
             engine_view::drew(api, Duration::from_nanos(at), arrived.at);
             Slot::ready(json(&Reply::Accepted))
@@ -2285,6 +2311,9 @@ fn worker(
                                     .await
                                     .map_or_else(|reason| Reply::Refused { reason }, did)
                             }),
+                            Job::SaveCorrections => {
+                                said(move || async move { did(song_facts::save(&api).await) })
+                            }
                             Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
                                 said(move || open_song(api, song, show_id, arrived))
@@ -2434,7 +2463,7 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
     let opened = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
-            sender.open_song(hash, api.facts.borrow().phases_of(&hash).cloned())?;
+            sender.open_song(hash, api.facts.borrow().maps_of(&hash))?;
             api.songs.open_at(song);
             api.song_begun(sender);
             Ok(Reply::Accepted)
@@ -2541,19 +2570,21 @@ fn song_cues_of(looks: &Looks, facts: &SongFacts) -> Arc<[SongCues]> {
     looks
         .song_shows()
         .filter(|(_, show)| !show.cues.is_empty())
-        .map(|(song, _)| SongCues {
+        .map(|(song, show)| SongCues {
             song: AudioHash(*song),
-            cues: (looks.song_cues(song, facts.phases_of(song)).into_iter())
-                .map(|(cue, each)| CueTime {
-                    cue,
-                    time: each.time,
-                    length: each.length,
-                    look: each.cue.refers_to(),
-                    note: each.cue.note(),
-                    phase: each.phase,
-                    pinned: each.pinned,
-                })
-                .collect(),
+            cues: (looks
+                .song_cues(song, facts.phases_of(song, show.grid))
+                .into_iter())
+            .map(|(cue, each)| CueTime {
+                cue,
+                time: each.time,
+                length: each.length,
+                look: each.cue.refers_to(),
+                note: each.cue.note(),
+                phase: each.phase,
+                pinned: each.pinned,
+            })
+            .collect(),
         })
         .collect()
 }
@@ -2563,10 +2594,17 @@ fn playhead_of(state: &engine_core::State) -> Duration {
     state.playhead().at(state.now)
 }
 
-/// The open song as the picture shows it: its place, and its Playhead from the engine state
-/// `state` (SONG-PLAY-RUN), with the deck that it follows while the deck plays (SONG-FOLLOW).
-fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
+/// The open song as `picture` shows it: its place `song`, and its Playhead from the engine state
+/// (SONG-PLAY-RUN), with the deck that it follows while the deck plays (SONG-FOLLOW).
+fn open_song_of(song: Option<u32>, picture: &Picture) -> OpenSong {
+    let state = &picture.snapshot.performance();
     let playhead = state.playhead();
+    let other_grid = || {
+        (picture.finds.open_song()).is_some_and(|song| {
+            let selected = picture.selected_grids.get(song).copied();
+            picture.finds.facts.has_other_grid(song, selected)
+        })
+    };
     OpenSong {
         song,
         playhead: u32::try_from(playhead_of(state).as_millis()).unwrap_or(u32::MAX),
@@ -2576,6 +2614,7 @@ fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
             deck: deck.number,
             pitch: deck.pitch,
             linked: playhead.linked(),
+            other_grid: other_grid(),
         }),
     }
 }
@@ -3877,8 +3916,8 @@ fn picture(
         mappings: &now.mappings,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
-        songs: &songs::views(songs, &now.finds.facts.songs),
-        open_song: open_song_of(open, &now.snapshot.performance()),
+        songs: &songs::views(songs, &now.finds.facts.songs, &now.selected_grids),
+        open_song: open_song_of(open, now),
         record_live: record_live_of(now, None),
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
@@ -4001,12 +4040,21 @@ fn changed(
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
+    let same_grids = Arc::ptr_eq(&last.selected_grids, &now.selected_grids)
+        || last.selected_grids == now.selected_grids;
     let songs = (last.finds.songs != now.finds.songs
-        || !last.finds.facts.same_songs(&now.finds.facts))
-    .then(|| songs::views(&now.finds.songs.0, &now.finds.facts.songs));
+        || !last.finds.facts.same_songs(&now.finds.facts)
+        || !same_grids)
+        .then(|| {
+            songs::views(
+                &now.finds.songs.0,
+                &now.finds.facts.songs,
+                &now.selected_grids,
+            )
+        });
     let record_live = (!same_record_live(last, now)).then(|| record_live_of(now, Some(last)));
-    let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
-        .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
+    let open_song = Some(open_song_of(now.finds.open, now))
+        .filter(|open| *open != open_song_of(last.finds.open, last));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),

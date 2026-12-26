@@ -14,9 +14,9 @@ use engine::{Arrived, Begun, Records, Sender};
 use engine_core::record::{Act, Part, PartKind, Record, Sound, What, nanos};
 use engine_core::{
     ChannelNumbers, Color, Command, EngineCommand, Follow, Heard, PhaseCell, PhaseChange,
-    PhaseLabel, PlayId, Report, SourceTag, Target, Text, Universes,
+    PhaseLabel, PlayId, Report, SelectedGrid, SourceTag, Target, Text, Universes,
 };
-use looks::PhaseMap;
+use looks::{PhaseMap, SongMaps};
 use std::time::Duration;
 
 /// More wakes than the ring has room for: each wake writes `Sent` and `Frame`.
@@ -150,8 +150,10 @@ fn play_song(sender: &mut Sender) {
         phases: vec![(label, Duration::ZERO..8 * beat)],
         bars: vec![Duration::ZERO, 4 * beat, 8 * beat],
         beat,
+        saved: Vec::new(),
     };
-    sender.open_song([7; 32], Some(phases)).unwrap();
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, phases)]);
+    sender.open_song([7; 32], maps).unwrap();
     sender.play_song().unwrap();
 }
 

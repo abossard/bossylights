@@ -27,6 +27,8 @@ export interface Placed {
   colour?: "paper";
   /** The label of a phase: it gives the shade. */
   word?: string;
+  /** The block has a mark: its facts say why. */
+  changed?: boolean;
   facts: [string, string][];
 }
 

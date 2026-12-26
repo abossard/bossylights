@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, type Resource, Show } from 
 import type { Waveform as Wave } from "./engine-api";
 import { type Load, loadPart } from "./picture";
 import { barsOfGrid, type BeatGrid } from "./song-time";
-import { barsOf, type Scale, timeAt, xOf } from "./time-scale";
+import { type Bars, barsOf, type Scale, timeAt, xOf } from "./time-scale";
 
 /** The stems of a song, in the order of the levels of a bar: from the middle of the waveform to its edge. */
 export const STEMS = ["Kick", "Bass", "Instruments", "Vocal", "Hihat"] as const;
@@ -51,18 +51,21 @@ export interface Sheet {
   paint: (token: string) => void;
 }
 
+/** A line at the start of each bar of `bars`, or at some of them, so that 2 lines have `room` px between them. */
+export function barLines({ context, scale, height, ratio, x, paint }: Sheet, bars: Bars, room = BAR_ROOM, colour = "--paper") {
+  paint(colour);
+  for (const { ms } of barsOf(scale, bars, room)) context.fillRect(x(ms), 0, Math.max(1, Math.round(ratio)), height);
+}
+
 /**
  * One column for each pixel of the screen. The bar lines and the beat lines are under the waveform. A column goes up and down from the
  * middle. It has one band for each stem, the kick inside, each as thick as its part of the sum of the levels. A column with no level has the grey of the desk.
  */
-const waveDrawing = (wave: Wave, grid: BeatGrid | undefined) => ({ context, scale, width, height, ratio, x: at, paint }: Sheet) => {
+const waveDrawing = (wave: Wave, grid: BeatGrid | undefined) => (sheet: Sheet) => {
+  const { context, scale, width, height, paint } = sheet;
   if (grid) {
-    const lines = (every: { first: number; every: number }, room: number, colour: string) => {
-      paint(colour);
-      for (const { ms } of barsOf(scale, every, room)) context.fillRect(at(ms), 0, Math.max(1, Math.round(ratio)), height);
-    };
-    if (xOf(scale, scale.from + grid.period_ms) >= BEAT_ROOM) lines({ first: grid.bar_1_ms, every: grid.period_ms }, BEAT_ROOM, "--edge");
-    lines(barsOfGrid(grid), BAR_ROOM, "--paper");
+    if (xOf(scale, scale.from + grid.period_ms) >= BEAT_ROOM) barLines(sheet, { first: grid.bar_1_ms, every: grid.period_ms }, BEAT_ROOM, "--edge");
+    barLines(sheet, barsOfGrid(grid));
   }
   const middle = Math.floor(height / 2);
   const bands = STEMS.map(() => new Path2D());

@@ -1,16 +1,20 @@
-//! SONG-DATA: the public API of the crate. The crate reads the analysis of a song and the corrections of Musicky and of Bossylights, and it writes nothing.
+//! SONG-DATA: the public API of the crate. The crate reads the analysis of a song and the corrections of Musicky and of Bossylights, and it writes only the file of Bossylights.
 //! The shared examples are a copy of `docs/song-corrections-examples.json` of Musicky: each program calculates the same results.
 //!
+//! - `save(support, id, &SongId { audio, path, seconds }, &[Part], analysis: &[Part], now) -> io::Result<()>` writes `Musicky/corrections/<id>/bossylights.json`. The song has it back in `Song::saved`, and `Song::below` has the phases without it.
+//! - Each section of that file has in `analysis` what the parts `analysis` of `save` say in its range. A part with `Part::changed` keeps the field of the file instead. `Phase::changed` and `Part::changed` of `Song::saved` say that the field and the analysis now differ.
 //! - `project(&Analysis, &[(Source, Track)], &[Source]) -> Song`. `Analysis`, `Track`, `Source` and `Label` deserialize from the form of the files.
 //! - `Reader::new(support).song(path, audio hash, length in s, grid of VirtualDJ, hash of a file) -> Found` and `changed()`.
 //! - `Reader::waveform(path, audio hash, length in s, hash of a file) -> Option<Waveform>`, from the raw analysis `QLC+/edm-analysis/<id>.json`.
 
 use serde_json::{Value, json};
 use song_data::{
-    Analysis, Found, Grid, Label, Reader, START_ORDER, Song, Source, Track, Waveform, project,
+    Analysis, Found, Grid, Label, Part, Phase, Reader, START_ORDER, Song, SongId, Source, Track,
+    Waveform, project, save,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 fn from<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_value(value.clone()).unwrap_or_else(|error| panic!("{error}: {value}"))
@@ -18,7 +22,11 @@ fn from<T: serde::de::DeserializeOwned>(value: &Value) -> T {
 
 /// The phases as the examples write them.
 fn sections(song: &Song) -> Vec<(u64, u64, Label, Source)> {
-    song.phases
+    places(&song.phases)
+}
+
+fn places(phases: &[Phase]) -> Vec<(u64, u64, Label, Source)> {
+    phases
         .iter()
         .map(|phase| {
             (
@@ -84,7 +92,12 @@ fn projected(case: &Value) -> Song {
         .iter()
         .map(|(source, track)| (from(&json!(source)), from(track)))
         .collect();
-    project(&from::<Analysis>(&analysis_of_examples()), &tracks, &order)
+    project(
+        &from::<Analysis>(&analysis_of_examples()),
+        &tracks,
+        &order,
+        None,
+    )
 }
 
 #[test]
@@ -152,6 +165,72 @@ fn confidence_energy_and_events_follow_the_analysis_and_the_grid() {
             .collect::<Vec<_>>(),
         [4]
     );
+}
+
+#[test]
+fn a_selected_grid_counts_before_the_order_and_the_corrections_stay() {
+    let mut analysis = analysis_of_examples();
+    analysis["grid"]["confidence"] = json!(60);
+    let drop = json!([{ "start": 4.5, "end": 8.5, "label": "drop" }]);
+    let tracks: [(Source, Track); 2] = [
+        (
+            Source::Musicky,
+            json!({ "grid": { "period": 1.0, "first_downbeat": 0.5 }, "sections": drop }),
+        ),
+        (
+            Source::VirtualDj,
+            json!({ "grid": { "period": 0.5, "first_downbeat": 1.0 }, "sections": [] }),
+        ),
+    ]
+    .map(|(source, track)| (source, from(&track)));
+    // (the selected source, the source whose grid counts, bar 1, the confidence, the bars of the correction)
+    for (selected, counts, bar_1, confidence, bars) in [
+        (None, Source::Musicky, 0.5, None, (1, 2)),
+        (Some(Source::Musicky), Source::Musicky, 0.5, None, (1, 2)),
+        (
+            Some(Source::VirtualDj),
+            Source::VirtualDj,
+            1.0,
+            None,
+            (2, 4),
+        ),
+        (
+            Some(Source::Analysis),
+            Source::Analysis,
+            0.5,
+            Some(60),
+            (2, 4),
+        ),
+        // It has no grid, so the order counts.
+        (
+            Some(Source::Bossylights),
+            Source::Musicky,
+            0.5,
+            None,
+            (1, 2),
+        ),
+    ] {
+        let song = project(
+            &from::<Analysis>(&analysis),
+            &tracks,
+            &START_ORDER,
+            selected,
+        );
+        let corrected: Vec<_> = (song.phases.iter())
+            .filter(|phase| phase.from == Source::Musicky)
+            .map(|phase| (phase.start_bar, phase.end_bar))
+            .collect();
+        assert_eq!(
+            (
+                song.grid_from,
+                song.grid.first_downbeat,
+                song.grid_confidence
+            ),
+            (counts, bar_1, confidence),
+            "{selected:?}"
+        );
+        assert_eq!(corrected, [bars], "{selected:?}");
+    }
 }
 
 #[test]
@@ -449,6 +528,329 @@ fn a_broken_correction_and_an_unknown_part_are_ignored() {
             "{what}"
         );
     }
+}
+
+/// 2026-12-23T07:31:00.000Z, as [`track`] has it.
+const SAVED: Duration = Duration::from_secs(1_798_011_060);
+
+/// The parts of [`late_analysis`] as the desk reads them, for the analysis of a Save.
+fn said() -> Vec<Part> {
+    from(&json!([
+        { "start": 0.5, "end": 16.5, "label": "intro" },
+        { "start": 16.5, "end": 48.5, "label": "drop" },
+        { "start": 48.5, "end": 64.5, "label": "outro" }
+    ]))
+}
+
+fn saves(support: &Path, parts: &[Part], analysis: &[Part], now: Duration) -> bool {
+    let song = SongId {
+        audio: AUDIO,
+        path: Path::new(SONG),
+        seconds: LENGTH,
+    };
+    save(
+        support,
+        ID,
+        &song,
+        parts,
+        analysis,
+        SystemTime::UNIX_EPOCH + now,
+    )
+    .is_ok()
+}
+
+fn json_in(support: &Path, program: &str) -> Value {
+    serde_json::from_slice(&fs::read(support.join(corrections(program))).unwrap()).unwrap()
+}
+
+#[test]
+fn each_shared_example_with_bossylights_gives_its_result_after_a_save() {
+    let mut saved = 0;
+    for case in examples()["cases"].as_array().unwrap() {
+        let Some(own) = case["tracks"].get("bossylights") else {
+            continue;
+        };
+        saved += 1;
+        let folder = support("examples");
+        // Save writes the sections. A grid of the file stays.
+        if own.get("grid").is_some() {
+            let grid = json!({ "grid": own["grid"] });
+            write(
+                &folder,
+                &corrections("bossylights"),
+                &track("bossylights", grid),
+            );
+        }
+        let parts = from::<Track>(own).sections;
+        assert!(saves(&folder, &parts, &[], SAVED), "{}", case["name"]);
+        let mut again = case.clone();
+        again["tracks"]["bossylights"] = json_in(&folder, "bossylights");
+        assert_eq!(
+            sections(&projected(&again)),
+            expected(&case["result"]),
+            "{}",
+            case["name"]
+        );
+    }
+    assert_eq!(saved, 6);
+}
+
+#[test]
+fn a_save_changes_only_the_sections_of_its_own_file() {
+    let breakdown = json!({ "start": 8.5, "end": 32.5, "label": "breakdown" });
+    let part = [from::<Part>(&breakdown)];
+    // The section as the file has it: with what the analysis says in its range, and nothing outside it.
+    let mut drop = breakdown;
+    drop["analysis"] = json!([
+        { "start": 8.5, "end": 16.5, "label": "intro" },
+        { "start": 16.5, "end": 32.5, "label": "drop" }
+    ]);
+    let own = |more: Value| Some(track("bossylights", more));
+    let grid = json!({ "bpm": 120, "period": 0.5, "first_downbeat": 0.5 });
+    let old = json!([{ "start": 0, "end": 8.5, "label": "drop" }]);
+    let mut newer: Value =
+        serde_json::from_str(&track("bossylights", json!({ "sections": old }))).unwrap();
+    newer["schema"] = json!("song-corrections/2");
+    // The fields that the file has after the Save. `None`: there is no file.
+    let written =
+        |more: Value| Some(serde_json::from_str::<Value>(&track("bossylights", more)).unwrap());
+    // The file before, the parts that Save writes, and the file after: an error when the Save fails and the file stays.
+    for (name, before, parts, after) in [
+        (
+            "no folder",
+            None,
+            &part[..],
+            Ok(written(json!({ "sections": [drop] }))),
+        ),
+        (
+            "an unknown field stays, and the old section goes",
+            own(json!({ "sections": old, "note": { "by": "hand" } })),
+            &part[..],
+            Ok(written(
+                json!({ "sections": [drop], "note": { "by": "hand" } }),
+            )),
+        ),
+        (
+            "a grid stays",
+            own(json!({ "sections": old, "grid": grid })),
+            &part[..],
+            Ok(written(json!({ "sections": [drop], "grid": grid }))),
+        ),
+        ("a new form", Some(newer.to_string()), &part[..], Err(())),
+        (
+            "a new form and no part",
+            Some(newer.to_string()),
+            &[][..],
+            Err(()),
+        ),
+        ("not JSON", Some("{".to_string()), &part[..], Err(())),
+        (
+            "the last part goes",
+            own(json!({ "sections": old })),
+            &[][..],
+            Ok(None),
+        ),
+        (
+            "the last part goes, and a grid stays",
+            own(json!({ "sections": old, "grid": grid })),
+            &[][..],
+            Ok(written(json!({ "sections": [], "grid": grid }))),
+        ),
+        ("no part and no file", None, &[][..], Ok(None)),
+    ] {
+        let folder = analyzed("save");
+        let file = folder.join(corrections("bossylights"));
+        let musicky = track(
+            "musicky",
+            json!({ "sections": [{ "start": 48.5, "end": 64.5, "label": "buildup" }] }),
+        );
+        if let Some(before) = &before {
+            write(&folder, &corrections("musicky"), &musicky);
+            write(&folder, &corrections("bossylights"), before);
+        }
+        assert_eq!(
+            saves(&folder, parts, &said(), SAVED),
+            after.is_ok(),
+            "{name}"
+        );
+        let Ok(after) = after else {
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                before.unwrap(),
+                "{name}"
+            );
+            continue;
+        };
+        if before.is_some() {
+            assert_eq!(
+                fs::read_to_string(folder.join(corrections("musicky"))).unwrap(),
+                musicky,
+                "{name}: the file of Musicky"
+            );
+        }
+        assert!(
+            !file.with_extension("new").exists(),
+            "{name}: the new file has its name"
+        );
+        assert_eq!(file.exists(), after.is_some(), "{name}");
+        if let Some(mut after) = after {
+            after["song"]["path"] = json!(SONG);
+            after["song"]["seconds"] = json!(LENGTH);
+            assert_eq!(json_in(&folder, "bossylights"), after, "{name}");
+        }
+        let song = song(&folder, None);
+        assert_eq!(song.id, ID, "{name}");
+        let times = |parts: &[Part]| -> Vec<(f64, f64, Label)> {
+            parts
+                .iter()
+                .map(|part| (part.start, part.end, part.label))
+                .collect()
+        };
+        assert_eq!(times(&song.saved), times(parts), "{name}: the saved parts");
+        let last = if before.is_some() {
+            (24, 32, Label::Buildup, Source::Musicky)
+        } else {
+            (24, 32, Label::Outro, Source::Analysis)
+        };
+        assert_eq!(
+            places(&song.below),
+            [
+                (0, 8, Label::Intro, Source::Analysis),
+                (8, 24, Label::Drop, Source::Analysis),
+                last
+            ],
+            "{name}: the phases without Bossylights"
+        );
+    }
+
+    // The time of the Save, also on the last day of February in a leap year.
+    for (now, saved) in [
+        (SAVED, "2026-12-23T07:31:00.000Z"),
+        (
+            Duration::from_millis(1_835_481_599_999),
+            "2028-02-29T23:59:59.999Z",
+        ),
+    ] {
+        let folder = support("time");
+        assert!(saves(&folder, &part, &said(), now));
+        assert_eq!(json_in(&folder, "bossylights")["saved"], json!(saved));
+    }
+}
+
+#[test]
+fn a_correction_is_marked_when_the_analysis_in_its_range_is_another_one() {
+    let part =
+        |start: f64, end: f64, label: &str| json!({ "start": start, "end": end, "label": label });
+    // Bossylights has a breakdown from 16.5 s to 32.5 s. At its Save the analysis said Drop there. The bars of the analysis have 2 s from 0.5 s.
+    let then = Some(json!([part(16.5, 32.5, "drop")]));
+    let off_bar = Some(json!([part(16.2, 32.9, "drop")]));
+    let later = Some(Grid {
+        period: 0.5,
+        first_downbeat: 1.25,
+    });
+    let same = [(0, 8, "intro"), (8, 24, "drop"), (24, 32, "outro")];
+    let moved = [(0, 10, "intro"), (10, 24, "drop"), (24, 32, "outro")];
+    let relabeled = [(0, 8, "intro"), (8, 24, "buildup"), (24, 32, "outro")];
+    let outside = [(0, 8, "intro"), (8, 20, "drop"), (20, 32, "outro")];
+    // The sections of the analysis now, in bars, the field of the file, the grid of VirtualDJ and the mark.
+    for (name, now, field, virtualdj, changed) in [
+        ("equal", same, then.clone(), None, false),
+        ("equal on the nearest bar", same, off_bar, None, false),
+        ("a border moved inside", moved, then.clone(), None, true),
+        ("a label changed", relabeled, then.clone(), None, true),
+        ("a change outside", outside, then.clone(), None, false),
+        ("no field", moved, None, None, false),
+        ("another grid", same, then.clone(), later, false),
+        ("another grid, a border", moved, then.clone(), later, true),
+    ] {
+        let folder = analyzed("mark");
+        let mut analysis = late_analysis();
+        analysis["sections"] = now
+            .iter()
+            .map(|(start_bar, end_bar, label)| {
+                json!({ "start_bar": start_bar, "end_bar": end_bar, "label": label })
+            })
+            .collect();
+        write(&folder, &final_file(), &analysis.to_string());
+        let mut breakdown = part(16.5, 32.5, "breakdown");
+        if let Some(field) = field {
+            breakdown["analysis"] = field;
+        }
+        write(
+            &folder,
+            &corrections("bossylights"),
+            &track("bossylights", json!({ "sections": [breakdown] })),
+        );
+        let song = song(&folder, virtualdj);
+        let marks: Vec<bool> = song.phases.iter().map(|phase| phase.changed).collect();
+        assert_eq!(marks, [false, changed, false, false], "{name}: the phases");
+        assert_eq!(song.saved[0].changed, changed, "{name}: the saved part");
+    }
+}
+
+#[test]
+fn a_save_keeps_what_the_analysis_said_for_each_correction_with_the_mark() {
+    let part =
+        |start: f64, end: f64, label: &str| json!({ "start": start, "end": end, "label": label });
+    let section = |mut part: Value, analysis: Value| {
+        part["analysis"] = analysis;
+        part
+    };
+    let folder = analyzed("kept");
+    // The analysis says Intro and Drop where the first 2 fields say Outro and Buildup. The third field is as the analysis says.
+    let third = json!([part(32.5, 48.5, "drop"), part(48.5, 64.5, "outro")]);
+    let sections = [
+        section(
+            part(8.5, 16.5, "breakdown"),
+            json!([part(8.5, 16.5, "outro")]),
+        ),
+        section(
+            part(16.5, 32.5, "breakdown"),
+            json!([part(16.5, 32.5, "buildup")]),
+        ),
+        section(part(32.5, 64.5, "buildup"), third.clone()),
+    ];
+    write(
+        &folder,
+        &corrections("bossylights"),
+        &track("bossylights", json!({ "sections": sections })),
+    );
+    let marks = |parts: &[Part]| -> Vec<(f64, bool)> {
+        parts
+            .iter()
+            .map(|part| (part.start, part.changed))
+            .collect()
+    };
+    let mut parts = song(&folder, None).saved;
+    assert_eq!(marks(&parts), [(8.5, true), (16.5, true), (32.5, false)]);
+    // The operator makes a Drop over the start of the second part: the rest of that part keeps its mark.
+    parts[1].start = 20.5;
+    parts.insert(1, from(&part(16.5, 20.5, "drop")));
+    assert!(saves(&folder, &parts, &said(), SAVED));
+    let file = json_in(&folder, "bossylights");
+    let field = |start: f64| {
+        let sections = file["sections"].as_array().unwrap();
+        let section = sections.iter().find(|each| each["start"] == json!(start));
+        section.unwrap()["analysis"].clone()
+    };
+    let labels = |start| -> Vec<Value> {
+        let field = field(start);
+        let parts = field.as_array().unwrap().iter();
+        parts.map(|part| part["label"].clone()).collect()
+    };
+    assert_eq!(labels(8.5), [json!("outro")], "kept");
+    assert_eq!(
+        labels(20.5),
+        [json!("buildup")],
+        "kept: the part with the same label and the largest overlap"
+    );
+    assert_eq!(field(16.5), json!([part(16.5, 20.5, "drop")]), "new");
+    assert_eq!(field(32.5), third, "not changed");
+    assert_eq!(
+        marks(&song(&folder, None).saved),
+        [(8.5, true), (16.5, false), (20.5, true), (32.5, false)],
+        "a Save of one correction ends no other mark"
+    );
 }
 
 #[test]

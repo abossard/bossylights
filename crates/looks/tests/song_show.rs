@@ -63,6 +63,7 @@ fn song_of(bar_1: u64, bar: u64, phases: &[(PhaseLabel, Range<usize>)]) -> Phase
             .collect(),
         beat: Duration::from_millis(bar / 4),
         bars,
+        saved: Vec::new(),
     }
 }
 
@@ -498,16 +499,44 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
 }
 
 /// The phases of the song with the corrections of the operator, each with its time in seconds. A
-/// phase of the data has its place in the data too, and a correction has none.
+/// phase of the data has its place in the data too, and a correction has none. A correction with the
+/// mark Analysis changed says so.
 fn corrected(looks: &Looks, data: &PhaseMap) -> String {
     let phases: Vec<String> = (looks.phases_of(&SONG, data).iter())
-        .map(|CorrectedPhase { label, time, of }| {
+        .map(|phase| {
+            let CorrectedPhase {
+                label,
+                time,
+                of,
+                changed,
+            } = phase;
             let of = of.map_or(String::new(), |place| format!(" of {place}"));
+            let changed = if *changed { " changed" } else { "" };
             let [start, end] = [time.start, time.end].map(|at| at.as_secs_f64());
-            format!("{label:?} {start}-{end}{of}")
+            format!("{label:?} {start}-{end}{of}{changed}")
         })
         .collect();
     phases.join(", ")
+}
+
+#[test]
+fn the_selected_grid_of_a_song_counts_else_the_first_one() {
+    let [virtualdj, analysis] = [500, 0].map(|bar_1| song_of(bar_1, 2000, &PHASES));
+    let maps = SongMaps(vec![
+        (SelectedGrid::VirtualDj, virtualdj.clone()),
+        (SelectedGrid::Analysis, analysis.clone()),
+    ]);
+    for (selected, counts) in [
+        (None, &virtualdj),
+        (Some(SelectedGrid::VirtualDj), &virtualdj),
+        (Some(SelectedGrid::Analysis), &analysis),
+        // The song has no such grid any more.
+        (Some(SelectedGrid::Musicky), &virtualdj),
+    ] {
+        assert_eq!(maps.counts(selected), Some(counts), "{selected:?}");
+    }
+    let none = SongMaps::default();
+    assert_eq!(none.counts(Some(SelectedGrid::Analysis)), None);
 }
 
 /// The changes that the operator makes with the song `on`, and the phases that the song has then
@@ -777,6 +806,150 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             "{}",
             case.name
         );
+    }
+
+    // Save wrote LATER, so the data of the song has it. The phases of the data stay without it: Back
+    // to analysis never goes to an older Save. A draft is there only while it gives other phases.
+    let correction = |start, end, label| Correction {
+        start,
+        end,
+        label,
+        changed: false,
+    };
+    let after_save = &PhaseMap {
+        saved: vec![
+            correction(0, 12_000, Intro),
+            correction(12_000, 20_000, Drop),
+        ],
+        ..song.clone()
+    };
+    const LATEST: &str =
+        "Intro 0-14, Drop 14-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
+    const INTRO: &str =
+        "Intro 0-10, Drop 10-20 of 1, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
+    // The analysis in the range of each saved correction is another one now (PHASE-PROJECT).
+    let marked = &PhaseMap {
+        saved: (after_save.saved.iter())
+            .map(|&saved| Correction {
+                changed: true,
+                ..saved
+            })
+            .collect(),
+        ..song.clone()
+    };
+    // A part that no edit touched keeps its mark, also as a piece. A part that an edit lays has none,
+    // Accept too: then only the mark differs, and that is a draft.
+    const MARKED: &str = "Intro 0-12 changed, Drop 12-20 changed, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
+    const ACCEPTED: &str =
+        "Intro 0-12 changed, Drop 12-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
+    const CUT: &str = "Intro 0-10 changed, Drop 10-20 of 1, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
+    let cue = in_drop(1, 1_000, timed(13_000, Some(500), red(seconds(1))));
+    let with_cue = looks
+        .with_song_shows(
+            [(
+                SONG,
+                SongShow {
+                    cues: vec![cue],
+                    ..SongShow::default()
+                },
+            )],
+            &patch,
+        )
+        .unwrap();
+    for (name, on, changes, phases, draft, starts) in [
+        ("the saved list", after_save, &[][..], LATER, false, 13_000),
+        (
+            "an edit after a Save",
+            after_save,
+            &[Move { from: 6, to: 7 }][..],
+            LATEST,
+            true,
+            15_000,
+        ),
+        (
+            "an edit back to the saved list",
+            after_save,
+            &[Move { from: 6, to: 7 }, Move { from: 7, to: 6 }][..],
+            LATER,
+            false,
+            13_000,
+        ),
+        (
+            "Back on the Drop",
+            after_save,
+            &[Back { at: 6 }][..],
+            INTRO,
+            true,
+            11_000,
+        ),
+        (
+            "Back on each saved correction",
+            after_save,
+            &[Back { at: 6 }, Back { at: 0 }][..],
+            DATA,
+            true,
+            11_000,
+        ),
+        (
+            "a new Drop before the Drop of the cue",
+            after_save,
+            &[
+                Put {
+                    at: 4,
+                    label: Buildup,
+                },
+                Put { at: 2, label: Drop },
+            ][..],
+            "Intro 0-4, Drop 4-8, Buildup 8-12, Drop 12-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4",
+            true,
+            13_000,
+        ),
+        ("the saved marks", marked, &[][..], MARKED, false, 13_000),
+        (
+            "Accept of a marked Drop",
+            marked,
+            &[Put { at: 6, label: Drop }][..],
+            ACCEPTED,
+            true,
+            13_000,
+        ),
+        (
+            "Back on a marked Drop cuts the marked Intro",
+            marked,
+            &[Back { at: 6 }][..],
+            CUT,
+            true,
+            11_000,
+        ),
+    ] {
+        let edited = changes.iter().fold(with_cue.clone(), |looks, change| {
+            looks.with_phase_change(&SONG, on, *change).unwrap()
+        });
+        let discarded = edited.with_no_draft(&SONG, on);
+        let saved = corrected(&with_cue, on);
+        for (what, looks, phases, draft, starts) in [
+            (name, &edited, phases, draft, starts),
+            ("Discard", &discarded, saved.as_str(), false, 13_000),
+        ] {
+            assert_eq!(corrected(looks, on), phases, "{name}: {what}");
+            assert_eq!(
+                looks.draft_of(&SONG, on).is_some(),
+                draft,
+                "{name}: {what}, the draft"
+            );
+            let times: Vec<u32> = (looks.song_cues(&SONG, Some(on)).into_iter())
+                .map(|(_, cue)| cue.time)
+                .collect();
+            assert_eq!(times, [starts], "{name}: {what}, the cue of the Drop");
+        }
+    }
+    // An edit before the first Save is a draft until the data has the same corrections.
+    let edited = looks
+        .with_phase_change(&SONG, song, Move { from: 5, to: 6 })
+        .unwrap();
+    for (data, draft) in [(song, true), (after_save, false)] {
+        assert_eq!(corrected(&edited, data), LATER);
+        assert_eq!(edited.draft_of(&SONG, data).is_some(), draft);
     }
 
     // The show of the song plays the corrected phases: each cue stack starts with its phase, and

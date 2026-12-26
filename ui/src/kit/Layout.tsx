@@ -49,8 +49,9 @@ export function View(props: { name: string; reading?: string | undefined; tools?
  * | end  | as wrap, at the right edge                                    |
  * | line | one line that scrolls to the side, so each line under it keeps its place |
  * | fill | one line that is as high as the view at most, for faders  |
+ * | slot | in another row: a warning with its button. It keeps its room while it is empty, so a warning that comes moves nothing |
  */
-export function Row(props: { kind?: "wrap" | "end" | "line" | "fill"; label?: string; children: JSX.Element }) {
+export function Row(props: { kind?: "wrap" | "end" | "line" | "fill" | "slot"; label?: string; children: JSX.Element }) {
   return (
     <div class="k-row" data-kind={props.kind ?? "wrap"} role={props.label === undefined ? undefined : "group"} aria-label={props.label}>
       {props.children}

@@ -37,7 +37,7 @@ export function TimelineRow(props: RowProps) {
   // A press is for the row only when it begins and ends beside the blocks and the borders. The click alone does not tell: after a slip from one block to the next it comes to the row.
   let beside = false;
   const press = (event: MouseEvent & { currentTarget: HTMLDivElement }) => {
-    beside = (beside || event.type === "pointerdown") && !(event.target as Element).closest(".k-block, .k-handle");
+    beside = (beside || event.type === "pointerdown") && !(event.target as Element).closest(".k-block, .k-handle, .k-btn");
     if (beside && event.type === "click") props.onPress(spotOf(event).x);
   };
 

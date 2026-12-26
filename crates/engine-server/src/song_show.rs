@@ -31,7 +31,10 @@ impl SongPlan {
         if let Some(last) = same {
             return Some(last.clone());
         }
-        let plan = looks.song_show(&song, finds.facts.phases_of(&song));
+        let plan = looks.song_show(
+            &song,
+            finds.facts.phases_of(&song, looks.selected_grid(&song)),
+        );
         let take_times = (looks.take(&song)).map_or_else(Vec::new, |take| plan.take_times(take));
         Some(Self {
             song,

@@ -781,6 +781,12 @@ impl Project {
                     Command::CorrectPhase { change } => {
                         ProjectEffect::Look(LookCommand::CorrectPhase(change))
                     }
+                    Command::DiscardCorrections => {
+                        ProjectEffect::Look(LookCommand::DiscardCorrections)
+                    }
+                    Command::SelectGrid { grid } => {
+                        ProjectEffect::Look(LookCommand::SelectGrid(grid))
+                    }
                     Command::EditSongCues { edit } => {
                         ProjectEffect::Look(LookCommand::EditSongCues(edit))
                     }

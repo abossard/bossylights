@@ -28,12 +28,14 @@ export interface StatusProps {
   name?: string;
   colour?: Signal;
   fill?: StatusFill;
+  /** A pill with more words than a full line has room for: they are on 2 lines, and it is as high as a row at most. */
+  folds?: boolean;
 }
 
 /** Says what is so. Read only: it is never pressed. What is pressed around it is a Button or an Item. */
 export function Status(props: StatusProps) {
   return (
-    <span class="k-status" data-kind={props.kind} data-colour={props.colour ?? "plain"} data-fill={props.fill ?? "solid"}>
+    <span class="k-status" data-kind={props.kind} data-colour={props.colour ?? "plain"} data-fill={props.fill ?? "solid"} data-folds={props.folds ? "" : undefined}>
       <Show when={props.name}>{(name) => <span class="k-status-name">{name()}</span>}</Show>
       <Show when={props.kind === "lamp"}>
         <i class="k-lamp" data-fill={props.fill ?? "solid"} aria-hidden="true" />
