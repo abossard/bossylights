@@ -8,6 +8,7 @@ Change nothing and build nothing. Trust no report: read `git diff BASE..HEAD` in
 
 Look in this order:
 1. A clause of the item or a decision of the owner that is missing or built in another way.
+1a. A difference between the code and the part "States" of the brief: a state or a transition that the table does not have, a stored value that repeats a state, a derived answer with a second owner.
 2. A decision in a second place that no tool sees (the last list in `design/RULES.md`).
 3. A test that would pass with the part broken, or that depends on the order of 2 threads.
 4. What the operator meets in a real night: a wrong DMX value, a press that does the wrong thing, a control that moves under the finger, state that is lost after Save and Open.

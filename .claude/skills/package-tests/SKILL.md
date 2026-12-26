@@ -6,6 +6,7 @@ description: Write or change the tests of a step before its code exists. For the
 
 You write tests, helpers and the locks, and no product code. The build agent changes no test.
 
+0. Read the part "States" of the brief. Each row of a new or changed transition table gets a check, and also each event that must change nothing in a state. Put them through the public API of the owner of the machine, and the main way through the real UI.
 1. Extend a workflow in `e2e/workflows/` or an existing Rust test before you add one.
 2. A test goes the way of the operator: a press in the real UI, then the DMX values or the words on the screen, before and after. When no UI path reaches the behavior, use the public API of the crate.
 3. Run each new test one time. It must fail because the part is missing, and not for another reason.

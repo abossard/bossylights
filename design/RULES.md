@@ -6,6 +6,15 @@ The owner of each decision: `node design/check.mjs design/catalog.mjs --table`.
 A **decision** is a rule about the show, the lights, the plays, names, limits, permission or what a press means. Two places that answer it can give different answers.
 No decision: how a value looks, and the state of a hand that is still on a control.
 
+## Each work starts with the state machine
+
+"Any work should start with verifying the FSM and figuring out how to design it, then implement it end to end and expand and extend in adherence to the design" (owner, 2026-12-26).
+
+1. **Verify.** List each state machine that the work touches, as the code has it today, also a hidden one: several fields that change together. For each: the states, the events, the table of the transitions, the owner, and each derived answer with who gives it. Prove the table with a run. A difference between the table and the code is a fault, and it comes first.
+2. **Design.** Draw the machine as it must be: closed states, 1 table of transitions, no combination that must not exist, and each derived answer as a calculation with 1 owner. Say what goes away. Work with no state says so in 1 line, and names its calculations.
+3. **Build the thinnest way end to end.** From a press in the real UI, through the machine, to the DMX output, with its test. No part is built wide before this way works.
+4. **Expand on the same design.** Each further case is a row of the table or a calculation from a state. When a case does not fit, change the design first, in the brief and in the table. Never add an exception beside it.
+
 ## The rules
 
 1. **One decision has one owner, and all others ask it.** "Does this cue stack run?" was in 5 places. Now it is in 1: `PlayState::runs` in `engine-core/src/playback.rs`.

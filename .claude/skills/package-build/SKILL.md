@@ -7,6 +7,7 @@ description: Write the product code of a step whose tests exist. For the build a
 You write product code, and change no test, no helper and no lock. When a test is wrong, name the line and the evidence.
 
 1. Read the brief, then `design/RULES.md`. `node design/check.mjs design/catalog.mjs --table` shows who owns which decision. Ask the owner in place of a second place.
+1a. Build the state machine of the brief first, then the thinnest way end to end, and then the other cases. A case that does not fit the table is a fault of the design: say it in your answer and change the table in the brief first. Add no exception beside it, and no flag that repeats a state.
 2. Extend the module that owns the matter before you add one. Remove the code that your change makes useless.
 3. Keep data, calculations and actions apart. Put each rule into a pure function, and keep the actions thin.
 4. Prove each part with its smallest test, and commit it.
