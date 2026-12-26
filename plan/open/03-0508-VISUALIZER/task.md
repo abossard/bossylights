@@ -15,3 +15,5 @@ Store the room, placements, strip geometry and simulated haze with the show. Tes
 The owner asked for an offline laser and ILDA study (2026-12-21). Keep laser hardware output outside the desk. The study tests local files, the ten existing examples, point order, blanking, projector palettes and the three empty frames inside the long LaserShowGen export. The study makes no change to the production output decision.
 
 The local preview and the results of the fixture and laser studies are in `harness/out/visualizer-study/`. Check the assumptions in `RESEARCH.md` before use. The model in this study is a reference for interaction. Use the real rig and the existing UI for the desk.
+
+From the search for rig assumptions (RIG-VARIETY, 2026-12-26): hanging fixtures, the places of fixtures, zigzag wires, and a grid with missing heads.
