@@ -37,7 +37,6 @@ These decisions are for features that open items build or name. The standing rul
 - Each Record option stores the channels that the programmer holds. Touched fixtures and Full output also store the channel values of the cues that play, because the cue must give the same output. (D3, PROGRAMMER-CHANNELS)
 - A pan or tilt limit holds for a channel value of a cue, as for its position. A channel that the programmer holds has no limit, as a hold on a DMX screen. (D3, PROGRAMMER-CHANNELS)
 - A Move takes the channel values with the fixture. Remove fixture and another type or mode remove them from the programmer and from each cue. (D3, PROGRAMMER-CHANNELS)
-- A Wave that plays a recorded cue does not play its channel values, because a Wave plays a colour. (D3, PROGRAMMER-CHANNELS)
 - Release is off only while no fixture is selected and the programmer holds no value: "The programmer holds no value". It is filled in pink while the programmer holds a value, also a channel value. This replaces A 68 for Release with no selection. (owner, 2026-12-22; RELEASE-NOTHING)
 - The line of the new cue stack stays when the operator shows another layout or selects a fixture, and it goes when the programmer holds a value again. (D3, RECORD-RESULT)
 - The count of a Replace button is the count of the Used by list. A name that no cue uses gives "in no cue". A palette name counts only for its own kind of palette. (D3, STORE-REPLACES)

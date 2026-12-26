@@ -1028,14 +1028,6 @@ pub fn to_native(value: u16, travel: Travel, width: Width) -> u16 {
     u16::try_from(native).unwrap_or(u16::MAX)
 }
 
-/// Red, green and blue as red, green and blue less the part they share, and that part as
-/// white.
-#[must_use]
-pub fn rgb_to_rgbw([red, green, blue]: [u16; 3]) -> [u16; 4] {
-    let white = red.min(green).min(blue);
-    [red - white, green - white, blue - white, white]
-}
-
 /// Red, green, blue and white as red, green and blue, white added to each, at most full.
 #[must_use]
 pub const fn rgbw_to_rgb([red, green, blue, white]: [u16; 4]) -> [u16; 3] {

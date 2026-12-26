@@ -71,8 +71,6 @@ pub enum DoctorAnswer {
     Lights(Vec<String>),
     /// How bright the lights are, in percent.
     Percent(u8),
-    /// The time of each tap, in ms since 1970.
-    Taps(#[cfg_attr(feature = "ts", ts(type = "Array<number>"))] Vec<u64>),
 }
 
 /// Doctor, as each desk window shows it.
@@ -213,7 +211,7 @@ pub struct DoctorStuck {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DoctorQuestion {
     pub text: String,
-    /// The answer of an operator who saw or heard nothing.
+    /// The answer of an operator who saw nothing.
     pub unseen: String,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub form: DoctorForm,
@@ -234,8 +232,6 @@ pub enum DoctorForm {
     },
     /// The light of a square, in percent.
     Slider,
-    /// So many taps. `again`: why the operator taps again.
-    Tap { times: usize, again: Option<String> },
 }
 
 /// The show of tonight.

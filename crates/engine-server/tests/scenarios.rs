@@ -54,8 +54,6 @@ mod test_text;
 mod test_waits;
 #[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
 mod two_outputs_open_side_by_side;
-#[path = "scenarios/wire/waves_on_the_wire.rs"]
-mod waves_on_the_wire;
 #[path = "scenarios/wire/who_wins_on_the_wire.rs"]
 mod who_wins_on_the_wire;
 #[path = "scenarios/performance/whole_performance.rs"]

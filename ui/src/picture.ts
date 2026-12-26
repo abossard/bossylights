@@ -237,11 +237,6 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isPlayId = (id: unknown): boolean =>
   isObject(id) && Number.isSafeInteger(id.slot) && Number.isSafeInteger(id.generation);
 
-const isColour = (value: unknown): boolean =>
-  isObject(value) && Number.isInteger(value.red) && Number.isInteger(value.green) && Number.isInteger(value.blue);
-
-const isSwatches = (value: unknown): boolean => Array.isArray(value) && value.every(isColour);
-
 /** A cue entry: the desk reads its values, the numbers of its palettes. */
 const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.values);
 
@@ -267,12 +262,6 @@ const isCue = (cue: unknown): boolean =>
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isLook(look: unknown): boolean {
   if (!isObject(look) || !Number.isSafeInteger(look.look) || typeof look.name !== "string") return false;
-  if ("pattern" in look) {
-    const pattern = look.pattern;
-    if (!isObject(pattern) || !isObject(pattern.Wave) || !isObject(pattern.Wave.palette)) return false;
-    const palette = pattern.Wave.palette;
-    return "Inline" in palette ? isSwatches(palette.Inline) : isObject(palette.Cue);
-  }
   return "cue" in look && isCue(look.cue);
 }
 

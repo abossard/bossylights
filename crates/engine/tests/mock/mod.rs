@@ -7,7 +7,10 @@
 
 use engine::{Engine, Sender, Snapshot, Wakes};
 use engine_core::health::HealthSample;
-use engine_core::{ADDRESSES, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes};
+use engine_core::{
+    ADDRESSES, Command, Outcome, OutputNumber, Rate, RunNumbers, StackTiming, Status, Target,
+    Universes,
+};
 use outputs::Device;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -228,4 +231,53 @@ pub fn attach(
     sender.attach(output, mock, run, rate).unwrap();
     heard.attached.store(sender.sent(), Ordering::Release);
     heard
+}
+
+/// The cues of [`full_stack`].
+const CUES: usize = 7;
+
+/// Records the next cue stack, `look`, with cue timing. Each of its [`CUES`] cues has red on
+/// each light of `fixture`, and a sample books the lights of all of them. So a strip of fewer
+/// pixels than a panel of 24 universes takes the whole room of the cue stacks
+/// (WORK-RESERVE). The cue stack does not play.
+pub fn full_stack(sender: &mut Sender, wakes: &Wakes, look: u16, fixture: u16) {
+    for cue in 0..CUES {
+        let red = Command::SetColour {
+            target: Target::Fixture { fixture },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        sender.send(red).unwrap();
+        if cue > 0 {
+            sender.send(Command::RecordCue { look }).unwrap();
+        } else {
+            let engine::Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap()
+            else {
+                panic!("Record starts the cue stack {look}")
+            };
+            sender.send(Command::ReleaseHold { play }).unwrap();
+        }
+        wakes.wake().unwrap();
+        wakes.written().unwrap();
+    }
+    let timing = StackTiming::Cue;
+    sender.send(Command::SetTiming { look, timing }).unwrap();
+}
+
+/// The most pixels, fewer than `panel`, with which `starts` says that a cue stack starts: the
+/// room of the cue stacks that play. It asks until the engine refuses (WORK-RESERVE).
+pub fn room_of_one_stack(panel: u16, starts: impl Fn(u16) -> bool) -> u16 {
+    assert!(starts(1), "a cue stack on 1 pixel starts");
+    let (mut most, mut refused) = (1, panel + 1);
+    while refused - most > 1 {
+        let middle = (most + refused) / 2;
+        if starts(middle) {
+            most = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    assert!(most < panel, "a cue stack on {most} pixels starts");
+    most
 }

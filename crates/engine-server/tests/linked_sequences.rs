@@ -1,9 +1,9 @@
-//! Cues and Waves through /api, sampled on the stepped clock and read on a DMX USB Pro.
+//! Cue stacks through /api, sampled on the stepped clock and read on a DMX USB Pro.
 
 mod common;
 mod test_waits;
 
-use common::{Heard, Socket, answer, command, connect, open, saved_cue, send, serve, taken};
+use common::{Heard, Socket, answer, command, connect, open, saved_cue, send, serve};
 use engine::{Engine, Wakes};
 use engine_core::Universes;
 use serde_json::{Value, json};
@@ -17,20 +17,6 @@ static PORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
-
-/// A Wave of one beat on the strip in the colours of the cue stack `cue`.
-fn wave(look: u16, cue: u16) -> Value {
-    json!({"PutPattern": {"look": look, "name": format!("Wave {look}"), "pattern": {"Wave": {
-        "target": {"Matrix": {"fixture": 1}}, "period": 1, "palette": {"Cue": {"look": cue}}
-    }}}})
-}
-
-/// The programmer holds the strip at full: a Wave gives only the colour.
-async fn full(socket: &mut Socket) {
-    let full = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 65535}});
-    let reply = command(socket, full).await;
-    assert!(taken(&reply), "{reply}");
-}
 
 async fn accepted(socket: &mut Socket, sent: Value) {
     assert_eq!(
@@ -120,14 +106,8 @@ async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
     assert_eq!(before["state"]["plays"].as_array().unwrap().len(), 1);
 
     let cases = [
-        (
-            "InvalidTiming",
-            json!({"StartLook":{"look":1,"use":{"repeat":"Once"}}}),
-        ),
-        (
-            "NotACommand",
-            json!({"StartLook":{"look":1,"use":{"spread":101}}}),
-        ),
+        ("NoSuchLook", json!({"StartLook":{"look":2}})),
+        ("NotACommand", json!({"StartLook":{"look":1,"level":256}})),
     ];
     for (i, (reason, edit)) in cases.into_iter().enumerate() {
         let reply = command(&mut socket, edit).await;
@@ -147,32 +127,28 @@ async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
+async fn a_rule_change_reclaims_a_play_kept_earlier_in_the_same_wake() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, GREEN).await;
-    full(&mut socket).await;
     let rules = |other| json!({"SetOtherEnd": {"other_end":other}});
-    // Under Stay a once-use at each priority level is kept (#416).
+    // Under Stay a stopped play at each priority level is kept (#416).
     for (index, priority) in [(0, "Low"), (1, "Normal")] {
         let from = zero + Duration::from_secs(2 * index);
         accepted(&mut socket, rules("Stay")).await;
-        accepted(&mut socket, wave(3, 1)).await;
-        let level = json!({"SetPriorityLevel": {"look":3, "priority":priority}});
+        let level = json!({"SetPriorityLevel": {"look":1, "priority":priority}});
         accepted(&mut socket, level).await;
-        let start_once = json!({"StartLook": {"look":3, "use":{"repeat":"Once"}}});
-        let old = command(&mut socket, start_once).await["Started"]["play"].clone();
-        assert!(old.is_object());
+        let old = start(&mut socket, 1).await;
         shows(&wakes, &heard, from, RED).await;
 
-        // The last wake saw Playing. At the next event the Wave has finished,
+        // The last wake saw Playing. At the next event the cue stack stops,
         // and the old rules keep it. The edit in this wake releases that sample.
         let end = from + Duration::from_secs(1);
         wakes.set_time(end);
+        accepted(&mut socket, json!({"StopLook": {"play":old}})).await;
         accepted(&mut socket, rules("Reveal")).await;
         shows(&wakes, &heard, end, [0, 0, 0]).await;
-        accepted(&mut socket, json!({"RemoveLook": {"look":3}})).await;
 
         let next = start(&mut socket, 2).await;
         assert_eq!(next["slot"], old["slot"], "{priority}");
@@ -190,13 +166,13 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, BLUE).await;
-    full(&mut socket).await;
-    accepted(&mut socket, wave(3, 1)).await;
+    // Cue stack 1 gets the cue of cue stack 2 as its Cue 2. The edit makes it Cue 1.
+    accepted(&mut socket, json!({"ReferCue": {"look":1, "to":2}})).await;
 
     wakes.set_time(zero);
-    let old = start(&mut socket, 3).await;
-    accepted(&mut socket, wave(3, 2)).await;
-    let next = start(&mut socket, 3).await;
+    let old = start(&mut socket, 1).await;
+    accepted(&mut socket, json!({"MoveCue": {"look":1, "cue":2, "to":1}})).await;
+    let next = start(&mut socket, 1).await;
     assert_eq!(old["slot"], next["slot"]);
     assert_ne!(old["generation"], next["generation"]);
     accepted(&mut socket, json!({"ReleaseHold": {"play":old}})).await;
@@ -218,8 +194,8 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
-    let linked = wave(2, 1);
-    accepted(&mut socket, linked.clone()).await;
+    saved_cue(&mut socket, BLUE).await;
+    let rename = |name: &str| json!({"SetName": {"look":2, "name":name}});
     let playing = start(&mut socket, 1).await;
     shows(&wakes, &heard, zero, RED).await;
     picture_at(&mut socket, &wakes, zero).await;
@@ -227,9 +203,7 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     // Renaming shares the compiled plan and queues no work on the tick.
     let mut refused = false;
     for n in 0..=engine::QUEUE {
-        let mut rename = linked.clone();
-        rename["PutPattern"]["name"] = json!(n.to_string());
-        let reply = command(&mut socket, rename).await;
+        let reply = command(&mut socket, rename(&n.to_string())).await;
         if reply == json!({"Refused":{"reason":"WorkLimit"}})
             || reply == json!({"Refused":{"reason":"QueueFull"}})
         {
@@ -242,7 +216,7 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let now = zero + Duration::from_secs(1);
     shows(&wakes, &heard, now, [0, 0, 0]).await;
     picture_at(&mut socket, &wakes, now).await;
-    accepted(&mut socket, linked).await;
+    accepted(&mut socket, rename("last")).await;
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
     assert!(refused, "tiny edits also need a finite revision count");

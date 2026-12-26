@@ -2,7 +2,6 @@
 
 These decisions are for features that open items build or name. The standing rules are in `DECISIONS.md`.
 
-- A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch. A Wave has at most 4 swatches, so the desk refuses a cue with more colours. (A 21)
 - The first FX are 2D FX: the HUE Matrix scripts of the owner's QLC+ fork, ported 1 to 1, audio reactive. They run on all heads whose hue converts to RGB or RGBW. 2D includes 1D. (Q18)
 - 2D colour FX write their own values. Movement FX and intensity FX change the values below them, the base values. (M11)
 - A JavaScript engine in the Rust engine runs the scripts and their library with no change. The folder has 70 FX scripts and 1 shared library. (M24)

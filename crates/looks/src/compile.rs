@@ -2,8 +2,7 @@
 //! and holds words per field of each light: the field table (`rig::Targets`) gives each
 //! light's fields on the tick, so a Move swaps the table and the plan follows. A cue
 //! stack offers the words of the cue that shows, with the words of the cue before it to
-//! fade from; a wave is sampled per light into the table's scratch, and each
-//! word goes to the Mixer.
+//! fade from, and each word goes to the Mixer.
 
 use crate::fx::{LeafFx, place_after};
 use crate::song_show::{Show, Sounding};
@@ -16,13 +15,12 @@ use core::iter::{from_fn, once, successors};
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, Binding, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue, CueChannels,
-    CueEntry, CueFx, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, Light, LightNumber, Lights, MODIFIERS, Node,
-    Pair, Program, Progress, Refusal, Sampled, Since, Speed, StackTiming, StepRow, Swatches, Text,
-    TimeUnit, Use, next_cue, rows_after_back, rows_after_go,
+    ADDRESSES, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue, CueChannels, CueEntry,
+    CueFx, CueGroupEntry, CueSteps, CueWord, Fade, FadeStart, Field, FxFade, FxItem, FxNow,
+    FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since, Speed,
+    StackTiming, StepRow, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
-use rig::{LightFields, Patch, Targets, WaveBinding, Words};
+use rig::{Patch, Targets, Words};
 
 /// Maximum visits booked for one wake. The engine keeps a reserve of it for the
 /// programmer, a palette store and Record, and the plays get the rest.
@@ -98,7 +96,7 @@ impl Times {
 }
 
 /// The entries of a cue, its times and its words on the checked lights of its entries, shared
-/// by static playback and timed compilation, for validating changes against held samples.
+/// by each play of the cue stack, for validating changes against held samples.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Leaf {
     entries: Box<[CueEntry]>,
@@ -169,7 +167,7 @@ impl Leaf {
             return Some(CueWord::Channel { word });
         }
         let (field, light, place) = targets.owner(at)?;
-        let (fields, _) = targets.of(light);
+        let fields = targets.of(light);
         let intensity = (fields.first())
             .filter(|field| field.is_intensity())
             .and_then(|_| self.words.word(light, 0));
@@ -229,97 +227,6 @@ impl Leaf {
                 && (patch.bind_channels(&cue))
                     .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
                 && LeafFx::match_all(&self.fx, &cue, patch)
-        })
-    }
-}
-
-/// What a node shows: the words of each light bound to it come from it.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Shows {
-    /// Each light of a cue and its values, sorted by light.
-    Cue(Box<[(u16, Light)]>),
-    Wave(Swatches),
-}
-
-impl Shows {
-    /// The words that light `light` of `fields` takes from this node, after `into`: the
-    /// value of a cue on each field, a wave's swatches one set after the other.
-    pub fn words(&self, light: u16, fields: &LightFields, into: &mut Vec<Option<u16>>) {
-        match self {
-            Shows::Cue(lights) => {
-                if let Some((_, values)) = lights
-                    .binary_search_by_key(&light, |(at, _)| *at)
-                    .ok()
-                    .and_then(|at| lights.get(at))
-                {
-                    into.extend(fields.words(values));
-                }
-            }
-            Shows::Wave(swatches) => {
-                for colour in swatches.as_slice() {
-                    let swatch = Light {
-                        colour: Some(*colour),
-                        ..Light::DARK
-                    };
-                    into.extend(fields.words(&swatch));
-                }
-            }
-        }
-    }
-}
-
-/// One light of a timed plan, by index, and its bindings sorted by node.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Target {
-    pub light: u16,
-    pub bindings: Box<[Binding]>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Timed {
-    pub root: usize,
-    /// Stable authored IDs, sorted for checking a retained generation under the sender lock.
-    pub saved: Box<[u16]>,
-    pub palettes: Box<[u16]>,
-    pub nodes: Box<[Node]>,
-    /// What each node shows, to check a retained plan against a changed patch.
-    pub shows: Box<[Shows]>,
-    /// Sorted by light.
-    pub targets: Box<[Target]>,
-    /// The words of every binding. Equal words are kept once.
-    pub words: Box<[Option<u16>]>,
-    pub leaves: Box<[Leaf]>,
-    pub waves: Box<[WaveBinding]>,
-}
-
-impl Timed {
-    fn program(&self) -> Program<'_> {
-        Program {
-            root: self.root,
-            nodes: &self.nodes,
-            words: &self.words,
-        }
-    }
-
-    /// Each light still has the words of each of its bindings: a light whose fields
-    /// changed (another mode, unpatched) does not.
-    fn fits(&self, patch: &Patch) -> bool {
-        let mut words = Vec::new();
-        self.targets.iter().all(|target| {
-            let Some(fields) =
-                LightNumber::new(target.light, Lights::MOST).and_then(|light| patch.fields(light))
-            else {
-                return false;
-            };
-            target.bindings.iter().all(|binding| {
-                words.clear();
-                let Some(show) = self.shows.get(binding.node as usize) else {
-                    return false;
-                };
-                show.words(target.light, fields, &mut words);
-                let at = binding.words as usize;
-                self.words.get(at..at + words.len()) == Some(words.as_slice())
-            })
         })
     }
 }
@@ -1634,7 +1541,6 @@ impl Random {
 #[derive(Debug, PartialEq, Eq)]
 enum PlanKind {
     Cues(Cues),
-    Timed(Timed),
     /// The show of a song, which plays through its parts only ([`Plan::sounding`]).
     Show(Show),
 }
@@ -1644,22 +1550,6 @@ impl PlanKind {
         match self {
             PlanKind::Cues(cues) => cues.storage(),
             PlanKind::Show(show) => show.storage(),
-            PlanKind::Timed(timed) => {
-                size_of_val(timed.saved.as_ref())
-                    + size_of_val(timed.palettes.as_ref())
-                    + size_of_val(timed.nodes.as_ref())
-                    + size_of_val(timed.shows.as_ref())
-                    + size_of_val(timed.targets.as_ref())
-                    + size_of_val(timed.words.as_ref())
-                    + timed.waves.iter().map(WaveBinding::bytes).sum::<usize>()
-                    + size_of_val(timed.leaves.as_ref())
-                    + timed
-                        .targets
-                        .iter()
-                        .map(|target| size_of_val(target.bindings.as_ref()))
-                        .sum::<usize>()
-                    + timed.leaves.iter().map(Leaf::bytes).sum::<usize>()
-            }
         }
     }
 }
@@ -1774,20 +1664,6 @@ impl Plan {
         Ok(Self::new(look, kind, sample_work(visits, 1)?))
     }
 
-    /// A timed plan whose storage fits `room`: the words are known only once built.
-    pub(crate) fn timed(
-        look: u16,
-        timed: Timed,
-        work: usize,
-        room: usize,
-    ) -> Result<Self, Refusal> {
-        let kind = PlanKind::Timed(timed);
-        if kind.storage() > room {
-            return Err(Refusal::WorkLimit);
-        }
-        Ok(Self::new(Some(look), kind, work))
-    }
-
     /// The plan of the show of a song.
     pub(crate) fn show(show: Show) -> Self {
         let work = show.work();
@@ -1814,7 +1690,6 @@ impl Plan {
         let bytes = size_of::<Self>() + kind.storage();
         let direct = match &kind {
             PlanKind::Cues(cues) => cues.leaves().any(|leaf| !leaf.direct.is_empty()),
-            PlanKind::Timed(_) => false,
             PlanKind::Show(show) => show.plans().any(Self::has_channels),
         };
         let fx =
@@ -1844,7 +1719,7 @@ impl Plan {
     ) -> impl Iterator<Item = Sounding<'a>> {
         let (itself, show) = match &self.kind {
             PlanKind::Show(show) => (None, Some(show)),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => {
+            PlanKind::Cues(_) => {
                 let itself = Sounding {
                     part: None,
                     fx_of: None,
@@ -1872,7 +1747,7 @@ impl Plan {
     pub fn until_beat(&self, since: Since, hands: &Hands) -> Option<Duration> {
         match &self.kind {
             PlanKind::Show(show) => show.until_beat(since.of(TimeUnit::Seconds), hands),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+            PlanKind::Cues(_) => None,
         }
     }
 
@@ -1887,7 +1762,7 @@ impl Plan {
     ) -> [Option<u8>; MODIFIERS] {
         match &self.kind {
             PlanKind::Show(show) => show.master_levels(since.of(TimeUnit::Seconds), hands, slot),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => [None; MODIFIERS],
+            PlanKind::Cues(_) => [None; MODIFIERS],
         }
     }
 
@@ -1895,7 +1770,7 @@ impl Plan {
     pub fn take_times(&self, take: &Take) -> Vec<TakeTime> {
         match &self.kind {
             PlanKind::Show(show) => show.take_times(take),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => Vec::new(),
+            PlanKind::Cues(_) => Vec::new(),
         }
     }
 
@@ -1935,36 +1810,16 @@ impl Plan {
     /// A frozen play retains its original linked IDs even when the saved graph changes.
     pub fn uses(&self, look: u16) -> bool {
         self.look == Some(look)
-            || self.uses_palette(look)
             || match &self.kind {
                 PlanKind::Cues(cues) => cues.refers_to(look),
-                PlanKind::Timed(timed) => timed.saved.binary_search(&look).is_ok(),
                 PlanKind::Show(show) => show.plans().any(|plan| plan.uses(look)),
             }
     }
 
-    /// A retained Wave still needs its palette even if the currently saved Wave
-    /// has switched to inline swatches.
-    pub fn uses_palette(&self, look: u16) -> bool {
-        matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
-    }
-
-    /// A cue stack with one cue that holds its own values and no movement: its values stay the same
-    /// in time.
-    pub fn is_static(&self) -> bool {
-        match &self.kind {
-            PlanKind::Cues(cues) => match &*cues.top.cues {
-                [Item::Own(leaf)] => !leaf.fx.iter().any(|fx| fx.fx.moves()),
-                _ => false,
-            },
-            PlanKind::Timed(_) | PlanKind::Show(_) => false,
-        }
-    }
-
     /// The number of cues that Go and Back step through in the row of the cue stack `look`
     /// (A 55, A 147): the cue stack of the plan, or a cue stack that a cue of the plan refers
-    /// to, with cue timing. `None` for a cue stack with chase timing, for a cue stack that the
-    /// plan does not hold and for a timed plan.
+    /// to, with cue timing. `None` for a cue stack with chase timing, and for a cue stack
+    /// that the plan does not hold.
     pub fn cue_steps(&self, look: u16) -> Option<u16> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
@@ -1985,11 +1840,11 @@ impl Plan {
 
     /// The rows of Go and Back of a play of the plan with `steps` (A 147, [`Cues::rows`]):
     /// each with its cue stack, its cue and the cue that Go starts next in it, after the last
-    /// cue Cue 1 (A 56, A 146). A cue stack with chase timing and a timed plan have none.
+    /// cue Cue 1 (A 56, A 146). A cue stack with chase timing has none.
     pub fn rows(&self, steps: CueSteps) -> impl Iterator<Item = StepRow> + '_ {
         let cues = match &self.kind {
             PlanKind::Cues(cues) => Some(cues),
-            PlanKind::Timed(_) | PlanKind::Show(_) => None,
+            PlanKind::Show(_) => None,
         };
         cues.into_iter()
             .flat_map(move |cues| cues.rows(self.look, steps.cues))
@@ -2008,8 +1863,7 @@ impl Plan {
     /// and Back (A 55, A 147). When that cue refers to a cue stack, the cue that this cue
     /// stack shows ([`Cues::runs`]). `since` is `None` when the time is not known: then a cue
     /// stack with chase timing has no cue, and a cue stack with cue timing gives the cue of
-    /// its deepest row, because the time of the cue stack that it refers to is not known. A
-    /// timed plan has no cue.
+    /// its deepest row, because the time of the cue stack that it refers to is not known.
     pub fn shown_cue(&self, steps: CueSteps, since: Option<Since>) -> Option<(u16, usize)> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
@@ -2027,7 +1881,7 @@ impl Plan {
     pub fn cue_starts(&self, steps: CueSteps, since: Since) -> Option<[Since; CUE_STARTS]> {
         match &self.kind {
             PlanKind::Cues(cues) if cues.mixed => cues.starts(self.look, &steps, since),
-            PlanKind::Cues(_) | PlanKind::Timed(_) | PlanKind::Show(_) => None,
+            PlanKind::Cues(_) | PlanKind::Show(_) => None,
         }
     }
 
@@ -2191,7 +2045,6 @@ impl Plan {
     pub fn fx_places(&self, rows: [u16; LEVELS]) -> usize {
         match &self.kind {
             PlanKind::Cues(cues) => cues.fx_at(&cues.top, &rows).0,
-            PlanKind::Timed(timed) => timed.leaves.iter().map(|leaf| leaf.fx.len()).sum(),
             PlanKind::Show(show) => show.fx_places(),
         }
     }
@@ -2220,33 +2073,19 @@ impl Plan {
     }
 
     /// Whether the plan still means the same on `patch`: each cue names the same lights
-    /// with the same words, each wave the same lights, each light of a timed plan the
-    /// same words. A Move keeps every word: only the table's fields move.
+    /// with the same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
             PlanKind::Cues(cues) => cues.leaves().all(|leaf| leaf.matches(patch)),
-            PlanKind::Timed(timed) => {
-                timed.leaves.iter().all(|leaf| leaf.matches(patch))
-                    && timed.waves.iter().all(|wave| wave.matches(patch))
-                    && timed.fits(patch)
-            }
             PlanKind::Show(show) => show.plans().all(|plan| plan.bindings_match(patch)),
         }
     }
 
-    pub fn finished(&self, elapsed: impl Into<Elapsed>, usage: Use) -> bool {
-        match &self.kind {
-            PlanKind::Cues(_) | PlanKind::Show(_) => false,
-            PlanKind::Timed(timed) => timed.program().finished(elapsed, usage),
-        }
-    }
-
-    /// Each word the plan offers at `elapsed` and `since` its start on its field, through
+    /// Each word the plan offers `since` its start on its field, through
     /// `targets`: `emit` takes it and how far its fade is, with no Fade out. A cue stack
     /// with chase timing offers the cue that shows `since` its start ([`Stack::chase`]), and
     /// one with cue timing the cue of the deepest row of `steps` ([`Cues::now`]); with
-    /// `at_once` a cue has no Fade in from the value below. A timed plan samples each light into `scratch` (the
-    /// table's, room for the light with the most fields at every depth) and has no Fade in.
+    /// `at_once` a cue has no Fade in from the value below.
     /// Whether it offered anything: a sample with nothing has nothing to keep. Allocates
     /// nothing.
     ///
@@ -2270,14 +2109,13 @@ impl Plan {
     /// The show of a song offers nothing itself: each of its parts offers ([`Self::sounding`]).
     pub fn offer<'a>(
         &self,
-        (elapsed, usage): (Elapsed, Use),
         (since, at_once): (impl Into<Since>, bool),
         (steps, pressed, unclaimed): (
             impl Into<CueSteps>,
             impl Into<Pressed<'a>>,
             &mut [ChannelSet],
         ),
-        (targets, scratch): (Targets<'_>, &mut [Option<u16>]),
+        targets: Targets<'_>,
         mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
         let since = since.into();
@@ -2341,34 +2179,6 @@ impl Plan {
                 }
                 offered |= !leaf.direct.is_empty();
             }
-            PlanKind::Timed(timed) => {
-                let fade = Fade {
-                    from: FadeStart::Below,
-                    to_below: false,
-                    fade_in: Progress {
-                        elapsed: since.of(TimeUnit::Seconds),
-                        time: Duration::ZERO,
-                    },
-                    fade_out: None,
-                };
-                let program = timed.program();
-                for target in &timed.targets {
-                    let (fields, fades) = targets.of(target.light);
-                    let Some(out) = scratch.get_mut(..fields.len()) else {
-                        continue;
-                    };
-                    let sampled = Sampled {
-                        bindings: &target.bindings,
-                        fades,
-                    };
-                    program.sample(sampled, elapsed, usage, out);
-                    for (field, word) in fields.iter().zip(out.iter()) {
-                        if let Some(word) = word {
-                            each(*field, *word, fade);
-                        }
-                    }
-                }
-            }
             PlanKind::Show(_) => {}
         }
         offered
@@ -2377,7 +2187,7 @@ impl Plan {
     /// Each channel value that the plan offers at the moment that [`Self::offer`] says: `emit`
     /// takes its channel, counted from 0 over the space, the value, and how far its fade is, as
     /// `offer` gives it. A channel has one of the two: `offer` gives no word on a channel with a
-    /// channel value of the same cue (PROGRAMMER-CHANNELS). A timed plan has none.
+    /// channel value of the same cue (PROGRAMMER-CHANNELS).
     pub fn offer_channels<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
@@ -2508,7 +2318,7 @@ impl Plan {
             .map(|sounding| (0, sounding, false));
         let show = match &self.kind {
             PlanKind::Show(show) => Some(show),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+            PlanKind::Cues(_) => None,
         };
         let later = (show.into_iter())
             .flat_map(move |show| show.coming(since.of(TimeUnit::Seconds), hands))
@@ -2530,7 +2340,7 @@ impl Plan {
     fn with_fx(&self) -> Option<&Cues> {
         match &self.kind {
             PlanKind::Cues(cues) if self.has_fx() => Some(cues),
-            PlanKind::Cues(_) | PlanKind::Timed(_) | PlanKind::Show(_) => None,
+            PlanKind::Cues(_) | PlanKind::Show(_) => None,
         }
     }
 

@@ -11,10 +11,8 @@ mod test_waits;
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::{
-    ChannelNumbers, Color, Command, Palette, Pattern, PlayId, Refusal, Rgb, Swatches, Text,
-    Universes, WaveTarget, When,
+    ChannelNumbers, Color, Command, Pixels, PlayId, Real, Refusal, Target, Text, Universes, When,
 };
-use engine_core::{Period, Pixels};
 use looks::PLAN_BYTES;
 use std::sync::Arc;
 
@@ -22,12 +20,11 @@ fn start(sender: &mut Sender, look: u16) -> PlayId {
     let command = Command::StartLook {
         look,
         when: When::Now,
-        usage: Default::default(),
         at_once: false,
         level: u8::MAX,
     };
     let Begun::Started { play } = sender.begin(command, &[]).unwrap() else {
-        panic!("the Wave starts")
+        panic!("the cue stack starts")
     };
     play
 }
@@ -57,28 +54,28 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
             })
             .unwrap();
         // A marker as colour, low byte on red and high byte on green: the strip has no
-        // dimmer, so a brightness alone offers nothing. A cue does not change: look 1 is a Wave
-        // of one swatch, which an edit replaces.
-        let wave = |marker: u16| Command::PutPattern {
-            look: 1,
+        // dimmer, so a brightness alone offers nothing. The cue of look 1 refers to the
+        // palette, so an edit of the palette replaces the plan of the look.
+        let palette = |marker: u16| Command::SetColourPalette {
             name,
-            pattern: Pattern::Wave {
-                target: WaveTarget::Matrix { fixture: 1 },
-                period: Period::new(1).unwrap(),
-                palette: Palette::Inline(
-                    Swatches::new(&[Rgb {
-                        red: marker << 8,
-                        green: marker & 0xFF00,
-                        blue: 0,
-                    }])
-                    .unwrap(),
-                ),
-            },
+            red: marker << 8,
+            green: marker & 0xFF00,
+            blue: 0,
         };
         let shown = |snapshot: &engine::Snapshot| {
             u16::from_be_bytes([snapshot.sent(1, 2), snapshot.sent(1, 1)])
         };
-        sender.send(wave(0)).unwrap();
+        sender.send(palette(0)).unwrap();
+        let apply = Command::ApplyPalette {
+            target: Target::Light { light: 1 },
+            palette: name,
+            fade: Real::default(),
+        };
+        sender.send(apply).unwrap();
+        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+            panic!("Record starts the cue stack")
+        };
+        sender.send(Command::ReleaseHold { play }).unwrap();
         let play = start(&mut sender, 1);
         let at = wakes.wake().unwrap();
 
@@ -91,7 +88,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         assert!(sender.looks().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
         let mut swaps: u16 = 0;
         loop {
-            match sender.send(wave(swaps + 1)) {
+            match sender.send(palette(swaps + 1)) {
                 Ok(()) => swaps += 1,
                 Err(Unsent::Refused(Refusal::QueueFull)) => break,
                 Err(other) => panic!("swap {}: {other:?}", swaps + 1),
@@ -110,11 +107,10 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         let restart = Command::StartLook {
             look: 1,
             when: When::Now,
-            usage: Default::default(),
             at_once: false,
             level: u8::MAX,
         };
-        for refused in [wave(u16::MAX), restart] {
+        for refused in [palette(u16::MAX), restart] {
             assert_eq!(
                 sender.send(refused),
                 Err(Unsent::Refused(Refusal::QueueFull))

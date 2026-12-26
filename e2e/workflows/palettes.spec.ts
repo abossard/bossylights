@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, litOf, type Lit } from "../delta";
-import { playing } from "../cue-stacks";
+import { addFxOf, playing, stack } from "../cue-stacks";
 import { againOf, barControls, cellControlsOf, expectPinkFill, inLayout, LAYOUTS, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { RIGS, showUniverse, test, type Rig } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
@@ -767,8 +767,6 @@ test("store the positions of the Mover and the Ball as the position palette Drum
 
 const FRONT = "Front";
 const SIDE = "Side";
-/** The number of the FX on the group Side. */
-const FX_LOOK = 21;
 const NAMED = { orange: PALETTE, blue: "Blue", green: "Green" };
 
 /** The 10 LEDs of the Ball at 1/38 to 1/77: red at 1/(38 + 4 n), green at 1/(39 + 4 n), blue at 1/(40 + 4 n). `colour` is 0 for red, 1 for green and 2 for blue. */
@@ -1048,15 +1046,10 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
   await expect(playing(page)).toContainText("Cue stack 1");
   await expectShownOutput(opened, FRONT_ORANGE);
 
-  // GROUP-REMOVE: an FX gives the group Side red. The group gets the name Floor: the FX plays on, also after a new start. The palette cell shows Floor, and a press on Blue in it gives the Strobe blue.
+  // GROUP-REMOVE: an FX in the cue of Cue stack 1 gives the group Side red. The group gets the name Floor: the FX plays on, also after a new start. The palette cell shows Floor, and a press on Blue in it gives the Strobe blue.
   const SIDE_RED: Lit = { ...FRONT_ORANGE, "1/81": 255 };
-  expect(await send(opened.engine, { PutPattern: { look: FX_LOOK, name: "Side FX", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: [{ red: 65535, green: 0, blue: 0 }] } } } } })).toBe("Accepted");
-  const startFx = async () => {
-    const started = await send(opened.engine, { StartLook: { look: FX_LOOK } });
-    await expectOutput(opened, SIDE_RED, "the FX gives the Strobe red");
-    return (started as Extract<typeof started, { Started: unknown }>).Started.play;
-  };
-  const play = await startFx();
+  await addFxOf(opened.engine, SIDE, { look: 1, cue: 1, at: 1 }, { Colour: { red: 100, green: 0, blue: 0 } });
+  await expectOutput(opened, SIDE_RED, "the FX gives the Strobe red");
   await useLayout(page, "Programmer");
   await fade.fill("0");
   await fade.press("Enter");
@@ -1064,8 +1057,11 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
   await renameTo(programmer, "Rename group", { taken: FRONT, to: "Floor" });
   await expectOutput(opened, SIDE_RED, "a new name of the group does not change the output");
   await expectPalettes(page, [NAMED.orange, NAMED.blue, NAMED.green], [[FRONT, 1], ["Floor", 2]]);
-  expect(await send(opened.engine, { StopLook: { play } })).toBe("Accepted");
-  await expectOutput(opened, FRONT_ORANGE, "the FX stops");
-  await startFx();
+  await useLayout(page, "Show");
+  await operate(opened, () => stack(page, 1).click());
+  await expect(playing(page)).toHaveCount(0);
+  await operate(opened, () => stack(page, 1).click());
+  await expect(playing(page)).toHaveCount(1);
+  await expectOutput(opened, SIDE_RED, "the FX plays again after a new start");
   await pressPalette(opened, { group: "Floor", palette: NAMED.blue, lit: { ...FRONT_ORANGE, ...SIDE_BLUE }, why: "Blue in the cell of Floor, over the FX." });
 });

@@ -145,7 +145,6 @@ impl Front {
         let Ok(Begun::Started { play }) = front.begin(Command::StartLook {
             look: 1,
             when: engine_core::When::Now,
-            usage: Default::default(),
             at_once: false,
             level: u8::MAX,
         }) else {
@@ -271,7 +270,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             |_| Command::StartLook {
                 look: 2,
                 when: engine_core::When::Now,
-                usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
             },
@@ -308,7 +306,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             |_| Command::StartLook {
                 look: 2,
                 when: engine_core::When::Now,
-                usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
             },
@@ -333,7 +330,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             |_| Command::StartLook {
                 look: 2,
                 when: engine_core::When::Now,
-                usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
             },
@@ -447,7 +443,6 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                 let started = front.begin(Command::StartLook {
                     look: 2,
                     when: engine_core::When::Now,
-                    usage: Default::default(),
                     at_once: false,
                     level: u8::MAX,
                 });
@@ -461,7 +456,6 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                 let started = front.begin(Command::StartLook {
                     look: 1,
                     when: engine_core::When::Now,
-                    usage: Default::default(),
                     at_once: false,
                     level: u8::MAX,
                 });
@@ -544,7 +538,6 @@ impl Served {
         let start = |look| Command::StartLook {
             look,
             when: engine_core::When::Now,
-            usage: Default::default(),
             at_once: false,
             level: u8::MAX,
         };
@@ -859,18 +852,11 @@ fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_i
 
 #[test]
 fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_saved() {
-    // (what, the target of the Wave): a Wave the patch takes, and one it refuses. The
-    // edit is a Wave because the test waits for the name of the look, and Record gives
-    // no name
-    let cases = [
-        ("a red Wave", json!({"Group": {"group": "PARs"}})),
-        (
-            "a Wave of nothing patched",
-            json!({"Matrix": {"fixture": 9}}),
-        ),
-    ];
+    // (the name of the group, its fixture): a group that the patch takes, and one of a fixture
+    // that is not patched. The test waits for the name of the group.
+    let cases = [("a group", 1), ("a group of nothing patched", 9)];
     let runtime = one_blocking_thread();
-    for (case, (name, target)) in cases.into_iter().enumerate() {
+    for (case, (name, fixture)) in cases.into_iter().enumerate() {
         runtime.block_on(async {
             let file = std::env::temp_dir().join(format!(
                 "bossylights-admit-{}-stop-{case}.json",
@@ -906,16 +892,13 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
             assert_eq!(command(&mut a, group).await, json!("Accepted"));
             common::wait_for_saves(&mut a).await;
             common::saved_text(&file, "\"PARs\"");
-            // A's Wave is prepared on the blocking pool, which is busy: it waits there
+            // A's group is prepared on the blocking pool, which is busy: it waits there until
+            // the release
             let release = busy().await;
-            // a name of its own: the test waits until this edit reached the pool
-            let look = format!("red, {name}");
-            let red = json!({"PutPattern": {"look": 1, "name": look, "pattern": {"Wave": {
-                "target": target, "period": 2,
-                "palette": {"Inline": [{"red": 65535, "green": 0, "blue": 0}]},
-            }}}});
-            send(&mut a, &json!({"Send": {"command": red}})).await;
-            while !engine_server::handed_to_the_pool(&look) {
+            let group =
+                json!({"SetGroup": {"name": name, "members": [{"Fixture": {"fixture": fixture}}]}});
+            send(&mut a, &json!({"Send": {"command": group}})).await;
+            while !engine_server::handed_to_the_pool(name) {
                 tokio::task::yield_now().await;
             }
             // B stops the engine: the last save is taken now
@@ -926,9 +909,10 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
             drop(served.await.unwrap().unwrap());
             let saved: Value =
                 serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            let groups = saved["groups"].as_array().unwrap();
             assert_eq!(
-                (replied, saved["looks"].clone()),
-                (json!("Stopping"), json!([])),
+                (replied, groups.len(), &groups[0]["name"]),
+                (json!("Stopping"), 1, &json!("PARs")),
                 "{name}: an edit answered after the last save is answered Stopping"
             );
             let _ = std::fs::remove_file(&file);

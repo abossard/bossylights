@@ -101,7 +101,7 @@
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
-//! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
+//! | `looks` | each saved look by number: its name and a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
 //! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
@@ -125,7 +125,7 @@
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by the number of its look, a later one above an earlier one. A look that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. [`LIMIT`] reserves no room for them |
-//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack or a Wave, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -204,8 +204,7 @@ pub const LIMIT: Limit = Limit {
 /// The longest line of the note of a cue, fully escaped (A 57).
 const NOTE_MOST: usize = r#","note":""#.len() + 6 * Text::MOST;
 
-/// The allowance per look row, including its escaped name and the note of its cue: a Wave
-/// row fits it.
+/// The allowance per look row, including its escaped name and the note of its cue.
 const ROW_MOST: usize = 2048 + NOTE_MOST;
 
 /// The 64 full entries of a cue: each takes under 264 bytes even with the longest valid
@@ -398,21 +397,22 @@ pub const OUTPUT_MOST: usize = 128;
 pub const OUTPUTS_ROOM: usize = MAX_OUTPUTS * (OUTPUT_MOST + 6) + 10;
 
 fn fits(patch: &Patch, looks: &mut dyn Iterator<Item = &SavedLook>) -> bool {
-    let Some(room) = parts(patch, &[u8::MAX; GROUP_MASTERS])
-        .and_then(|parts| LIMIT.most.checked_sub(parts.len()))
-    else {
+    let Some(room) = parts(patch, &[u8::MAX; GROUP_MASTERS]).and_then(|mut parts| {
+        // the keys that each file has beside those of its patch, with the least in each
+        parts.always("looks", core::iter::empty::<&SavedLook>())?;
+        parts.value("rules", &MixRules::default())?;
+        parts.always("outputs", core::iter::empty::<OutputRow>())?;
+        LIMIT.most.checked_sub(parts.len())
+    }) else {
         return false;
     };
     // Most patches have room for all the longest cues without measuring a row.
     if room >= LOOKS * (LOOK_MOST - ROW_MOST) {
         return true;
     }
-    // Even four swatches and two fully escaped names fit the guaranteed room of a Wave row.
     looks
-        .filter(|look| matches!(look.definition, engine_core::Definition::Cue(_)))
-        .try_fold(room, |left, look| {
-            left.checked_sub(line(look)?.len().saturating_sub(ROW_MOST))
-        })
+        .map(|look| Some(line(look)?.len().saturating_sub(ROW_MOST)))
+        .try_fold(room, |left, beside| left.checked_sub(beside?))
         .is_some()
 }
 
@@ -423,88 +423,15 @@ fn encode(maker: &str, model: &str, mode: &Mode) -> Option<Arc<str>> {
     Some(Arc::from(text.replace('\n', "\n    ")))
 }
 
-/// The parts of a file: its lines and its modes' texts, before they are joined.
+/// The parts of a file: each key with its value, and its modes' texts, before they are joined.
 struct Parts {
-    rows: Vec<String>,
-    groups: Vec<String>,
-    /// The group masters of Playback: the file has no `group_masters` key when there are
-    /// none.
-    group_masters: Vec<String>,
-    /// The colour palettes and the position palettes: the file has no key for a kind
-    /// with none.
-    colour_palettes: Vec<String>,
-    position_palettes: Vec<String>,
-    looks: Vec<String>,
-    /// The buttons of Execute: the file has no `execute` key when there are none.
-    execute: Vec<String>,
-    /// The controls of Execute that are not a cue stack: the file has no `controls` key
-    /// when there are none.
-    controls: Vec<String>,
-    /// The priority level of each look that is not Normal: the file has no `priorities`
-    /// key when there are none.
-    priorities: Vec<String>,
-    /// The Fade out of each look that is not 0: the file has no `fade_outs` key when there
-    /// are none.
-    fade_outs: Vec<String>,
-    /// The solo group of each look in a solo group: the file has no `solo_groups` key when
-    /// there are none.
-    solo_groups: Vec<String>,
-    /// The order of each cue stack that is not Loop: the file has no `chase_orders` key
-    /// when there are none.
-    chase_orders: Vec<String>,
-    /// The timing of each cue stack that is not Chase timing: the file has no `timings`
-    /// key when there are none.
-    timings: Vec<String>,
-    /// The Speed of each cue stack that is not Normal: the file has no `speeds` key when
-    /// there are none.
-    speeds: Vec<String>,
-    /// The Time unit of each cue stack that is not Seconds: the file has no `time_units` key
-    /// when there are none.
-    time_units: Vec<String>,
-    /// The colour of each cue stack for which the operator chose one: the file has no
-    /// `colours` key when there are none.
-    colours: Vec<String>,
-    /// The pages of Execute as a line of the file: empty when Execute has only Page 1 with 8 by
-    /// 8 cells.
-    pages: String,
-    /// The Default Fade out as a line of the file: empty when it is 0 s.
-    default_fade_out: String,
-    /// The tempo as a line of the file: empty when it is 124 beats a minute.
-    tempo: String,
-    /// The source of the tempo as a line of the file: empty when it is Number.
-    tempo_source: String,
-    /// The Beat offset as a line of the file: empty when it is 0 ms.
-    beat_offset: String,
-    /// The switch Start on audio beats as a line of the file: empty when it is off.
-    start_on_audio: String,
-    /// The BPM range as a line of the file: empty when it is 72 to 144.
-    bpm_range: String,
-    /// The audio input as a line of the file: empty when the operator selected no input.
-    audio_input: String,
-    /// The report period of VirtualDJ as a line of the file: empty when it is 10 ms.
-    vdj_report_period: String,
-    /// The layouts that the operator stored: the file has no `layouts` key when there are
-    /// none.
-    layouts: Vec<String>,
-    /// The mappings of the MIDI controllers: the file has no `mappings` key when there are none.
-    mappings: Vec<String>,
-    /// The Song list: the file has no `songs` key when there is no song.
-    songs: Vec<String>,
-    /// The takes: the file has no `takes` key when there is none.
-    takes: Vec<String>,
-    /// The show of each song: the file has no `song_shows` key when no song has a show.
-    song_shows: Vec<String>,
-    /// The cue stacks and the hit of each phase label: the file has no `phases` key when no label
-    /// has one.
-    phases: Vec<String>,
-    /// The Mixer's settings, one line: the defaults while only the patch is measured.
-    rules: String,
-    /// Each different mode, sorted by key.
+    /// Each key and its value, in the order of the file. `modes` is not in it: it goes before
+    /// `outputs`.
+    keys: Vec<(&'static str, String)>,
+    /// The text of a mode is shared with the patch: [`Self::len`] does not copy it.
     modes: Vec<Mode3>,
-    outputs: Vec<String>,
 }
 
-/// A mode's key, the key as a line of JSON, and its text.
 type Mode3 = (String, String, Arc<str>);
 
 impl Parts {
@@ -516,135 +443,83 @@ impl Parts {
         }
     }
 
-    /// The length of `Self::optional(key, lines)`, without making it.
+    /// The bytes that the key `key` takes with a value of `value` bytes.
+    const fn key_len(key: &str, value: usize) -> usize {
+        key.len() + 8 + value
+    }
+
+    /// The length of the key `key` with `count` lines of `sum` bytes in all: 0 with no lines.
     const fn optional_len(key: &str, count: usize, sum: usize) -> usize {
         if count == 0 {
             0
         } else {
-            key.len() + 8 + Self::join_len(count, sum)
+            Self::key_len(key, Self::join_len(count, sum))
         }
     }
 
-    /// The key `key` with its list `lines` as a line of the file, empty when there are no
-    /// lines.
-    fn optional(key: &str, lines: &[String]) -> String {
-        if lines.is_empty() {
-            String::new()
-        } else {
-            format!("\n  \"{key}\": {},", list(lines, '[', ']'))
+    /// The key `key` with a line for each of `rows`, also with none.
+    fn always<T: Serialize>(
+        &mut self,
+        key: &'static str,
+        rows: impl IntoIterator<Item = T>,
+    ) -> Option<()> {
+        let lines = (rows.into_iter())
+            .map(|row| line(&row))
+            .collect::<Option<Vec<_>>>()?;
+        self.keys.push((key, list(&lines, '[', ']')));
+        Some(())
+    }
+
+    /// The key `key` with a line for each of `rows`: no key when there are none.
+    fn rows<T: Serialize>(
+        &mut self,
+        key: &'static str,
+        rows: impl IntoIterator<Item = T>,
+    ) -> Option<()> {
+        let mut rows = rows.into_iter().peekable();
+        if rows.peek().is_some() {
+            self.always(key, rows)?;
         }
+        Some(())
+    }
+
+    /// The key `key` with `value` on its line.
+    fn value<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Option<()> {
+        self.keys.push((key, line(value)?));
+        Some(())
+    }
+
+    /// The key `key` with `value` on its line: no key when it is the default.
+    fn changed<T: Serialize + Default + PartialEq>(
+        &mut self,
+        key: &'static str,
+        value: &T,
+    ) -> Option<()> {
+        if !is_default(value) {
+            self.value(key, value)?;
+        }
+        Some(())
+    }
+
+    /// The text of a file with `keys` after its version, each as `,\n  "key": value`.
+    fn frame(keys: &str) -> String {
+        format!("{{\n  \"version\": {VERSION}{keys}\n}}\n")
     }
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame(
-            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "", "", "", "", "", "", "", "", "",
-        )
-        .len();
-        let optional = |key: &str, lines: &[String]| {
-            Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
-        };
-        base + self.rules.len()
-            + Self::join_len(
-                self.rows.len(),
-                self.rows.iter().map(String::len).sum::<usize>(),
-            )
-            + Self::join_len(
-                self.groups.len(),
-                self.groups.iter().map(String::len).sum::<usize>(),
-            )
-            + Self::join_len(
-                self.looks.len(),
-                self.looks.iter().map(String::len).sum::<usize>(),
-            )
-            + optional("group_masters", &self.group_masters)
-            + optional("colour_palettes", &self.colour_palettes)
-            + optional("position_palettes", &self.position_palettes)
-            + optional("execute", &self.execute)
-            + optional("controls", &self.controls)
-            + optional("priorities", &self.priorities)
-            + optional("fade_outs", &self.fade_outs)
-            + optional("solo_groups", &self.solo_groups)
-            + optional("chase_orders", &self.chase_orders)
-            + optional("timings", &self.timings)
-            + optional("speeds", &self.speeds)
-            + optional("time_units", &self.time_units)
-            + optional("colours", &self.colours)
-            + self.pages.len()
-            + self.default_fade_out.len()
-            + self.tempo.len()
-            + self.tempo_source.len()
-            + self.beat_offset.len()
-            + self.start_on_audio.len()
-            + self.bpm_range.len()
-            + self.audio_input.len()
-            + self.vdj_report_period.len()
-            + optional("layouts", &self.layouts)
-            + optional("mappings", &self.mappings)
-            + optional("songs", &self.songs)
-            + optional("takes", &self.takes)
-            + optional("song_shows", &self.song_shows)
-            + optional("phases", &self.phases)
-            + Self::join_len(
-                self.modes.len(),
-                self.modes
-                    .iter()
-                    .map(|(_, k, t)| k.len() + 2 + t.len())
-                    .sum::<usize>(),
-            )
-            + Self::join_len(
-                self.outputs.len(),
-                self.outputs.iter().map(String::len).sum::<usize>(),
-            )
-    }
-
-    /// The text of the file. `masters`, `palettes`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs`, `takes`, `song_shows` and `phases` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio`, `bpm_range`, `audio_input` and `vdj_report_period` are
-    /// each empty or a line.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one argument for each key of the file"
-    )]
-    fn frame(
-        patch: &str,
-        groups: &str,
-        masters: &str,
-        palettes: &str,
-        positions: &str,
-        looks: &str,
-        execute: &str,
-        controls: &str,
-        priorities: &str,
-        fade_outs: &str,
-        solo_groups: &str,
-        chase_orders: &str,
-        timings: &str,
-        speeds: &str,
-        time_units: &str,
-        colours: &str,
-        pages: &str,
-        default_fade_out: &str,
-        tempo: &str,
-        tempo_source: &str,
-        beat_offset: &str,
-        start_on_audio: &str,
-        bpm_range: &str,
-        audio_input: &str,
-        vdj_report_period: &str,
-        layouts: &str,
-        mappings: &str,
-        songs: &str,
-        takes: &str,
-        song_shows: &str,
-        phases: &str,
-        rules: &str,
-        modes: &str,
-        outputs: &str,
-    ) -> String {
-        format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{audio_input}{vdj_report_period}{layouts}{mappings}{songs}{takes}{song_shows}{phases}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
-        )
+        let modes = Self::join_len(
+            self.modes.len(),
+            self.modes
+                .iter()
+                .map(|(_, k, t)| k.len() + 2 + t.len())
+                .sum(),
+        );
+        (self.keys.iter())
+            .map(|(key, value)| Self::key_len(key, value.len()))
+            .sum::<usize>()
+            + Self::key_len("modes", modes)
+            + Self::frame("").len()
     }
 
     fn text(&self) -> String {
@@ -653,42 +528,15 @@ impl Parts {
             .iter()
             .map(|(_, k, t)| format!("{k}: {t}"))
             .collect();
-        Self::frame(
-            &list(&self.rows, '[', ']'),
-            &list(&self.groups, '[', ']'),
-            &Self::optional("group_masters", &self.group_masters),
-            &Self::optional("colour_palettes", &self.colour_palettes),
-            &Self::optional("position_palettes", &self.position_palettes),
-            &list(&self.looks, '[', ']'),
-            &Self::optional("execute", &self.execute),
-            &Self::optional("controls", &self.controls),
-            &Self::optional("priorities", &self.priorities),
-            &Self::optional("fade_outs", &self.fade_outs),
-            &Self::optional("solo_groups", &self.solo_groups),
-            &Self::optional("chase_orders", &self.chase_orders),
-            &Self::optional("timings", &self.timings),
-            &Self::optional("speeds", &self.speeds),
-            &Self::optional("time_units", &self.time_units),
-            &Self::optional("colours", &self.colours),
-            &self.pages,
-            &self.default_fade_out,
-            &self.tempo,
-            &self.tempo_source,
-            &self.beat_offset,
-            &self.start_on_audio,
-            &self.bpm_range,
-            &self.audio_input,
-            &self.vdj_report_period,
-            &Self::optional("layouts", &self.layouts),
-            &Self::optional("mappings", &self.mappings),
-            &Self::optional("songs", &self.songs),
-            &Self::optional("takes", &self.takes),
-            &Self::optional("song_shows", &self.song_shows),
-            &Self::optional("phases", &self.phases),
-            &self.rules,
-            &list(&modes, '{', '}'),
-            &list(&self.outputs, '[', ']'),
-        )
+        let modes = list(&modes, '{', '}');
+        let keys: String = (self.keys.iter())
+            .flat_map(|(key, value)| {
+                let before = (*key == "outputs").then_some(("modes", &modes));
+                before.into_iter().chain([(*key, value)])
+            })
+            .map(|(key, value)| format!(",\n  \"{key}\": {value}"))
+            .collect();
+        Self::frame(&keys)
     }
 }
 
@@ -710,120 +558,73 @@ pub fn write_with_masters(
     songs: &[Song],
 ) -> Option<String> {
     let mut parts = parts(patch, levels)?;
-    parts.looks = looks.rows().map(line).collect::<Option<Vec<_>>>()?;
-    parts.execute = looks
-        .buttons()
-        .map(|button| line(&button))
-        .collect::<Option<Vec<_>>>()?;
-    parts.controls = looks
-        .controls()
-        .map(|control| line(&control))
-        .collect::<Option<Vec<_>>>()?;
-    parts.priorities = looks
-        .priorities()
-        .filter(|row| row.priority != PriorityLevel::Normal)
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.fade_outs = looks
-        .fade_outs()
-        .filter(|row| row.seconds != Real::default())
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.solo_groups = looks
-        .solo_groups()
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.chase_orders = looks
-        .chase_orders()
-        .filter(|row| row.order != ChaseOrder::Loop)
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.timings = looks
-        .timings()
-        .filter(|row| row.timing != StackTiming::Chase)
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.speeds = looks
-        .speeds()
-        .filter(|row| row.speed != Speed::Normal)
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.time_units = looks
-        .time_units()
-        .filter(|row| row.unit != TimeUnit::Seconds)
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.colours = looks
-        .colours(patch)
-        .filter(|row| row.set)
-        .map(|LookColour { look, colour, .. }| line(&ColourRow { look, colour }))
-        .collect::<Option<Vec<_>>>()?;
+    parts.always("looks", looks.rows())?;
+    parts.rows("execute", looks.buttons())?;
+    parts.rows("controls", looks.controls())?;
+    let priorities = looks.priorities();
+    parts.rows(
+        "priorities",
+        priorities.filter(|row| row.priority != PriorityLevel::Normal),
+    )?;
+    let fade_outs = looks.fade_outs();
+    parts.rows(
+        "fade_outs",
+        fade_outs.filter(|row| row.seconds != Real::default()),
+    )?;
+    parts.rows("solo_groups", looks.solo_groups())?;
+    let orders = looks.chase_orders();
+    parts.rows(
+        "chase_orders",
+        orders.filter(|row| row.order != ChaseOrder::Loop),
+    )?;
+    let timings = looks.timings();
+    parts.rows(
+        "timings",
+        timings.filter(|row| row.timing != StackTiming::Chase),
+    )?;
+    let speeds = looks.speeds();
+    parts.rows("speeds", speeds.filter(|row| row.speed != Speed::Normal))?;
+    let units = looks.time_units();
+    parts.rows(
+        "time_units",
+        units.filter(|row| row.unit != TimeUnit::Seconds),
+    )?;
+    let colours = looks.colours(patch).filter(|row| row.set);
+    parts.rows(
+        "colours",
+        colours.map(|LookColour { look, colour, .. }| ColourRow { look, colour }),
+    )?;
+    // each page, or only how many there are when none has its own size or name
     let pages: Vec<ExecutePage> = looks.execute_pages().collect();
-    if pages.iter().any(|page| *page != ExecutePage::default()) {
-        parts.pages = format!("\n  \"pages\": {},", line(&pages)?);
+    if pages.iter().any(|page| !is_default(page)) {
+        parts.value("pages", &pages)?;
     } else if pages.len() > 1 {
-        parts.pages = format!("\n  \"pages\": {},", pages.len());
+        parts.value("pages", &pages.len())?;
     }
-    let default_fade_out = looks.default_fade_out();
-    if default_fade_out != Real::default() {
-        parts.default_fade_out = format!("\n  \"default_fade_out\": {},", line(&default_fade_out)?);
-    }
-    let tempo = looks.tempo();
-    if tempo != Bpm::default() {
-        parts.tempo = format!("\n  \"tempo\": {},", line(&tempo)?);
-    }
-    let tempo_source = looks.tempo_source();
-    if tempo_source != TempoSource::default() {
-        parts.tempo_source = format!("\n  \"tempo_source\": {},", line(&tempo_source)?);
-    }
-    let beat_offset = looks.beat_offset();
-    if beat_offset != BeatOffset::default() {
-        parts.beat_offset = format!("\n  \"beat_offset\": {},", line(&beat_offset)?);
-    }
-    if looks.start_on_audio() {
-        parts.start_on_audio = String::from("\n  \"start_on_audio\": true,");
-    }
-    let bpm_range = looks.bpm_range();
-    if bpm_range != BpmRange::default() {
-        parts.bpm_range = format!("\n  \"bpm_range\": {},", line(&bpm_range)?);
-    }
-    if let Some(audio_input) = looks.audio_input() {
-        parts.audio_input = format!("\n  \"audio_input\": {},", line(&audio_input)?);
-    }
-    let vdj_report_period = looks.vdj_report_period();
-    if vdj_report_period != ReportPeriod::default() {
-        parts.vdj_report_period =
-            format!("\n  \"vdj_report_period\": {},", line(&vdj_report_period)?);
-    }
-    parts.layouts = looks
-        .layouts()
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.mappings = looks
-        .mappings()
-        .map(|row| line(&row))
-        .collect::<Option<Vec<_>>>()?;
-    parts.songs = songs
-        .iter()
-        .map(|song| line(&SongRow::of(song)))
-        .collect::<Option<Vec<_>>>()?;
-    parts.takes = looks
-        .takes()
-        .map(|(number, take)| line(&TakeRow::of(number, take)))
-        .collect::<Option<Vec<_>>>()?;
-    parts.song_shows = looks
-        .song_shows()
-        .map(|(song, show)| line(&SongShowRow::of(song, show)))
-        .collect::<Option<Vec<_>>>()?;
-    parts.phases = looks
-        .phases()
-        .map(|row| line(&PhaseRow::from(row)))
-        .collect::<Option<Vec<_>>>()?;
-    parts.outputs = outputs
-        .iter()
-        .map(|output| line(&OutputRow::of(output)))
-        .collect::<Option<Vec<_>>>()?;
-    parts.rules = line(&looks.rules())?;
+    parts.changed("default_fade_out", &looks.default_fade_out())?;
+    parts.changed("tempo", &looks.tempo())?;
+    parts.changed("tempo_source", &looks.tempo_source())?;
+    parts.changed("beat_offset", &looks.beat_offset())?;
+    parts.changed("start_on_audio", &looks.start_on_audio())?;
+    parts.changed("bpm_range", &looks.bpm_range())?;
+    parts.changed("audio_input", &looks.audio_input())?;
+    parts.changed("vdj_report_period", &looks.vdj_report_period())?;
+    parts.rows("layouts", looks.layouts())?;
+    parts.rows("mappings", looks.mappings())?;
+    parts.rows("songs", songs.iter().map(SongRow::of))?;
+    let takes = looks.takes();
+    parts.rows(
+        "takes",
+        takes.map(|(number, take)| TakeRow::of(number, take)),
+    )?;
+    let shows = looks.song_shows();
+    parts.rows(
+        "song_shows",
+        shows.map(|(song, show)| SongShowRow::of(song, show)),
+    )?;
+    parts.rows("phases", looks.phases().map(PhaseRow::from))?;
+    parts.value("rules", &looks.rules())?;
+    parts.always("outputs", outputs.iter().map(OutputRow::of))?;
     (parts.len() <= MOST_BYTES).then(|| parts.text())
 }
 
@@ -860,84 +661,43 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
             options: fixture.options,
         })?);
     }
-    let groups = patch
-        .groups()
-        .iter()
-        .map(|g| {
-            line(&Group {
-                name: g.name,
-                members: g.members,
-                grid: (!g.grid.is_list()).then_some(g.grid),
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let group_masters = (patch.group_masters(levels).iter())
-        .map(line)
-        .collect::<Option<Vec<_>>>()?;
-    let colour_palettes = patch
-        .palettes()
-        .iter()
-        .map(|p| {
-            line(&ColourPalette {
-                name: p.name,
-                colour: p.colour,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let position_palettes = patch
-        .position_heads()
-        .into_iter()
-        .map(|(name, heads)| {
-            line(&PositionPalette {
-                name,
-                heads: heads
-                    .into_iter()
-                    .map(|(light, at)| Head {
-                        light,
-                        pan: at.pan,
-                        tilt: at.tilt,
-                    })
-                    .collect(),
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
     modes.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
-    Some(Parts {
-        rows,
-        groups,
-        group_masters,
-        colour_palettes,
-        position_palettes,
-        looks: Vec::new(),
-        execute: Vec::new(),
-        controls: Vec::new(),
-        priorities: Vec::new(),
-        fade_outs: Vec::new(),
-        solo_groups: Vec::new(),
-        chase_orders: Vec::new(),
-        timings: Vec::new(),
-        speeds: Vec::new(),
-        time_units: Vec::new(),
-        colours: Vec::new(),
-        pages: String::new(),
-        default_fade_out: String::new(),
-        tempo: String::new(),
-        tempo_source: String::new(),
-        beat_offset: String::new(),
-        start_on_audio: String::new(),
-        bpm_range: String::new(),
-        audio_input: String::new(),
-        vdj_report_period: String::new(),
-        layouts: Vec::new(),
-        mappings: Vec::new(),
-        songs: Vec::new(),
-        takes: Vec::new(),
-        song_shows: Vec::new(),
-        phases: Vec::new(),
-        rules: line(&MixRules::default())?,
+    let mut parts = Parts {
+        keys: alloc::vec![("patch", list(&rows, '[', ']'))],
         modes,
-        outputs: Vec::new(),
-    })
+    };
+    parts.always(
+        "groups",
+        patch.groups().iter().map(|g| Group {
+            name: g.name,
+            members: g.members,
+            grid: (!g.grid.is_list()).then_some(g.grid),
+        }),
+    )?;
+    parts.rows("group_masters", patch.group_masters(levels).iter())?;
+    parts.rows(
+        "colour_palettes",
+        patch.palettes().iter().map(|p| ColourPalette {
+            name: p.name,
+            colour: p.colour,
+        }),
+    )?;
+    let positions = patch.position_heads().into_iter();
+    parts.rows(
+        "position_palettes",
+        positions.map(|(name, heads)| PositionPalette {
+            name,
+            heads: heads
+                .into_iter()
+                .map(|(light, at)| Head {
+                    light,
+                    pan: at.pan,
+                    tilt: at.tilt,
+                })
+                .collect(),
+        }),
+    )?;
+    Some(parts)
 }
 
 /// The patch, the looks and the outputs of `text`: `empty` with the file's fixtures and

@@ -112,38 +112,33 @@ impl Desk {
         );
         self.accepted(json!({"SetGroup":{"name":"row","members":[fixture()]}}))
             .await;
-        // Record names each cue stack by its look number. The entries of cue 1 give the
-        // swatches red and blue, in their order.
-        let light = |light: u16, rgb: Rgb| {
-            json!({"SetProperty":{
-                "target":{"Light":{"light":light}}, "value":{"Colour":wide(rgb)}
-            }})
-        };
-        self.cue(&[light(1, RED), light(2, BLUE)]).await;
-        self.accepted(
-            json!({"PutPattern":{"look":2,"name":"four beats","pattern":{"Wave":{
-                "target":{"Group":{"group":"row"}},"period":4,"palette":{"Cue":{"look":1}}
-            }}}}),
-        )
-        .await;
-        // 3 green, then its Cue 2 amber: each holds half a second, one time
+        // Record names each cue stack by its look number: 1 blue, then its Cue 2 red, each with
+        // a Fade in of 2 beats and no Hold. 2 green, then its Cue 2 amber: each holds half a
+        // second, one time
         let set =
             |colour| json!({"SetProperty":{"target":fixture(),"value":{"Colour":wide(colour)}}});
-        self.cue(&[set(GREEN)]).await;
-        let reply = command(&mut self.client, set(AMBER)).await;
-        assert!(reply["Grabbed"]["grab"].is_object(), "{reply}");
-        self.accepted(json!({"RecordCue":{"look":3}})).await;
-        for cue in [1, 2] {
-            self.accepted(json!({"SetHold":{"look":3,"cue":cue,"seconds":0.5}}))
-                .await;
+        for (look, first, second, fade, hold) in
+            [(1, BLUE, RED, 2.0, 0.0), (2, GREEN, AMBER, 0.0, 0.5)]
+        {
+            self.cue(&[set(first)]).await;
+            let reply = command(&mut self.client, set(second)).await;
+            assert!(reply["Grabbed"]["grab"].is_object(), "{reply}");
+            self.accepted(json!({"RecordCue":{"look":look}})).await;
+            for cue in [1, 2] {
+                self.accepted(json!({"SetFadeIn":{"look":look,"cue":cue,"seconds":fade}}))
+                    .await;
+                self.accepted(json!({"SetHold":{"look":look,"cue":cue,"seconds":hold}}))
+                    .await;
+            }
         }
-        self.accepted(json!({"SetChaseOrder":{"look":3,"order":"OneTime"}}))
+        self.accepted(json!({"SetTimeUnit":{"look":1,"unit":"Beats"}}))
+            .await;
+        self.accepted(json!({"SetChaseOrder":{"look":2,"order":"OneTime"}}))
             .await;
         self.accepted(json!({"SetOtherEnd":rules()})).await;
     }
 
-    // The new client follows links from its own Query, including the colours of the
-    // palette's cue.
+    // The new client finds the cue stacks and their colours in its own Query.
     async fn discover(&mut self) -> (Value, Value) {
         let picture = self.picture().await;
         assert_eq!(picture["show"], "Kept");
@@ -153,7 +148,9 @@ impl Desk {
         assert_eq!(picture["universes"], json!([vec![0; 512]]));
         assert_eq!(picture["state"]["rules"], rules());
         let looks = picture["looks"].as_array().unwrap();
-        let named = |name: &str| looks.iter().find(|row| row["name"] == name).unwrap();
+        let named = |name: &str| -> Vec<&Value> {
+            looks.iter().filter(|row| row["name"] == name).collect()
+        };
         // The colour of each entry of a cue, in percent (M5).
         let colours = |cue: &Value| -> Vec<Value> {
             let entries = cue["cue"]["entries"].as_array().unwrap();
@@ -164,28 +161,26 @@ impl Desk {
         };
         let red = json!({"red":100, "green":0, "blue":0});
         let blue = json!({"red":0, "green":0, "blue":100});
-        let palette = named("Cue stack 1");
-        assert_eq!(colours(palette), [red, blue]);
-        let wave = named("four beats");
-        assert_eq!(
-            wave["pattern"]["Wave"],
-            json!({
-                "target":{"Group":{"group":"row"}}, "period":4, "palette":{"Cue":{"look":palette["look"]}}
-            })
-        );
-        let chase: Vec<&Value> = looks
-            .iter()
-            .filter(|row| row["name"] == "Cue stack 3")
-            .collect();
         let green = json!({"red":0, "green":100, "blue":0});
         let amber = json!({"red":100, "green":50.196, "blue":0});
-        assert_eq!(chase.len(), 2);
-        for (cue, colour) in chase.iter().zip([green, amber]) {
-            assert_eq!(cue["look"], chase[0]["look"]);
-            assert_eq!(cue["cue"]["hold"], 0.5);
-            assert_eq!(colours(cue), [colour]);
-        }
-        (wave["look"].clone(), chase[0]["look"].clone())
+        let units = json!([{"look":1,"unit":"Beats"}, {"look":2,"unit":"Seconds"}]);
+        assert_eq!(picture["time_units"], units);
+        let [beats, chase] = [
+            ("Cue stack 1", [blue, red], 2.0, 0.0),
+            ("Cue stack 2", [green, amber], 0.0, 0.5),
+        ]
+        .map(|(name, shown, fade, hold)| {
+            let cues = named(name);
+            assert_eq!(cues.len(), 2, "{name}");
+            for (cue, colour) in cues.iter().zip(shown) {
+                assert_eq!(cue["look"], cues[0]["look"]);
+                assert_eq!(cue["cue"]["fade_in"], fade);
+                assert_eq!(cue["cue"]["hold"], hold);
+                assert_eq!(colours(cue), [colour]);
+            }
+            cues[0]["look"].clone()
+        });
+        (beats, chase)
     }
 
     // The show file brought both outputs back (#507). They run from the open, so their
@@ -226,8 +221,8 @@ impl Desk {
         drop(self.wakes.events());
     }
 
-    // DMX is due exactly on the end of the chase. DDP is due 8 ms later, once the Wave has
-    // moved again. Set both phases by attaching at their preceding deadlines.
+    // DMX is due exactly on the end of the chase. DDP is due 8 ms later, once the chase in
+    // beats has moved again. Set both phases by attaching at their preceding deadlines.
     async fn attach(&mut self) {
         let kinds = [
             (
@@ -315,12 +310,12 @@ impl Desk {
         }
     }
 
-    async fn perform(&mut self, wave: Value, chase: Value) {
+    async fn perform(&mut self, beats: Value, chase: Value) {
         self.attach().await;
         let full = json!({"SetIntensity":{"target":fixture(),"intensity":65535}});
         assert!(command(&mut self.client, full).await["Grabbed"]["grab"].is_object());
         self.wakes.set_time(self.launch);
-        for look in [wave, chase] {
+        for look in [beats, chase] {
             let start = json!({"StartLook":{"look":look}});
             assert!(command(&mut self.client, start).await["Started"]["play"].is_object());
         }
@@ -378,7 +373,7 @@ impl Desk {
                 let plays = picture["state"]["plays"].as_array().unwrap();
                 assert_eq!(plays.len(), 1);
                 assert_eq!(plays[0]["priority"], "Normal");
-                assert_eq!(plays[0]["look"], 2);
+                assert_eq!(plays[0]["look"], 1);
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
             }
@@ -406,17 +401,17 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
         desk.accepted(json!("TapTempo")).await;
         block_in_place(|| desk.wakes.wake_at(at)).unwrap();
     }
-    desk.perform(json!(2), json!(3)).await;
+    desk.perform(json!(1), json!(2)).await;
     desk.leave_live().await;
     desk.close().await;
 
     let mut reopened = Desk::new(&file).await;
-    let (wave, chase) = reopened.discover().await;
+    let (beats, chase) = reopened.discover().await;
     reopened.remove_the_shown_outputs().await;
     reopened
         .accepted(json!({"SetInternalTempo":{"bpm":120}}))
         .await;
-    reopened.perform(wave, chase).await;
+    reopened.perform(beats, chase).await;
     reopened.close().await;
     std::fs::remove_file(file).unwrap();
 }

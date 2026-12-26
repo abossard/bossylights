@@ -31,7 +31,7 @@
 //! positions (Q21). A show file keeps them with [`Patch::position_heads`] and brings them
 //! back with [`Patch::restored_position_palette`].
 //!
-//! A cue, a Wave, a value of the programmer, a cell of Execute and a mapping keep the name of a
+//! A cue, a value of the programmer, a cell of Execute and a mapping keep the name of a
 //! group or the number of a palette. [`Patch::name_change`] says what a command does to them,
 //! and [`Patch::cue_after`] gives the cue that keeps its values.
 //!
@@ -67,7 +67,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::mem::{size_of, size_of_val};
+use core::mem::size_of_val;
 use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
@@ -77,7 +77,7 @@ use engine_core::{
     FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
     Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange,
     OutputKind, Pair, PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project,
-    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
+    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -499,14 +499,6 @@ pub struct LitFixture<'a> {
     /// Its channels that Blackout takes to their dark as its file says, each with this dark. They
     /// are the same when the fixture is excluded from Blackout. Counted from 0 over the full space.
     pub channels: Vec<(u32, u8)>,
-}
-
-/// The checked lights and matrix shape of a Wave target.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WaveBinding {
-    target: WaveTarget,
-    runs: Box<[LightRun]>,
-    columns: Option<u16>,
 }
 
 /// A fixture as a show file keeps it: its number and its lights as they were.
@@ -1787,69 +1779,6 @@ impl Patch {
         )))
     }
 
-    /// Check a Wave target and bind its topology and colour capability.
-    pub fn bind_wave(&self, target: WaveTarget) -> Result<WaveBinding, Refusal> {
-        let (runs, columns) = match target {
-            WaveTarget::Group { group } => (self.runs(Target::Group { group })?, None),
-            WaveTarget::Matrix { fixture } => {
-                let mode = self.mode(fixture).ok_or(Refusal::NotPatched)?;
-                let layout = mode.layout.ok_or(Refusal::NoMatrix)?;
-                // The heads go in row by row, spare places last (QLC+ fixturegroup.cpp).
-                let places = u32::from(layout.width) * u32::from(layout.height);
-                let cells = u16::try_from(mode.pixels.len())
-                    .ok()
-                    .filter(|&n| n != 0 && u32::from(n) <= places)
-                    .ok_or(Refusal::NoMatrix)?;
-                let run = self
-                    .runs(Target::Fixture { fixture })?
-                    .into_iter()
-                    .next()
-                    .ok_or(Refusal::NotPatched)?;
-                let first = run.first().index()
-                    + run.count().checked_sub(cells).ok_or(Refusal::NoMatrix)?;
-                let heads = LightNumber::new(first, Lights::MOST)
-                    .and_then(|first| LightRun::new(first, cells, Lights::MOST))
-                    .ok_or(Refusal::NoMatrix)?;
-                (vec![heads], Some(layout.width))
-            }
-        };
-        if runs.is_empty() {
-            return Err(Refusal::EmptyGroup);
-        }
-        let continuous: BTreeSet<_> = self
-            .writers
-            .iter()
-            .filter_map(|writer| match writer {
-                Writer::Takes { light, take, .. }
-                    if matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared) =>
-                {
-                    Some(light.index())
-                }
-                Writer::Takes { .. }
-                | Writer::Fixed { .. }
-                | Writer::Picks { .. }
-                | Writer::ColourSlot { .. }
-                | Writer::GoboSlot { .. } => None,
-            })
-            .collect();
-        if let Some(light) = runs
-            .iter()
-            .copied()
-            .flat_map(|run| run.first().index()..run.first().index() + run.count())
-            .find(|light| !continuous.contains(light))
-        {
-            return Err(Refusal::Unsupported {
-                light: light + 1,
-                property: Property::Colour,
-            });
-        }
-        Ok(WaveBinding {
-            target,
-            runs: runs.into_boxed_slice(),
-            columns,
-        })
-    }
-
     /// Bind the lights of `group` for a movement (FX-MOVE): how many heads they are, in the order
     /// of the cells of the group, row by row, and each field that moves one, head by head. A light
     /// with no pan and no tilt is a head too. A field that lights share follows the first of them.
@@ -1985,11 +1914,6 @@ impl Patch {
             (run.first().index()..run.first().index() + run.count()).zip(first..)
         });
         Ok((columns, cells.collect()))
-    }
-
-    /// A group's lights in saved member order, with repeated lights once.
-    pub fn ordered_group(&self, name: Text) -> Result<Vec<u16>, Refusal> {
-        self.ordered(self.group(name.as_str())?.members.iter().copied())
     }
 
     /// The lights of `members` in their order, with repeated lights once.
@@ -3219,36 +3143,6 @@ impl<'a> Parts<'a> {
                 Some((light, value.or(first.filter(|_| !same.is_some_and(shown)))?))
             })
             .collect()
-    }
-}
-
-impl WaveBinding {
-    /// Lights in authored target order, without repeated group members.
-    pub fn ordered(&self, patch: &Patch) -> Result<Vec<u16>, Refusal> {
-        match self.target {
-            WaveTarget::Group { group } => patch.ordered_group(group),
-            WaveTarget::Matrix { .. } => Ok(self
-                .runs
-                .iter()
-                .copied()
-                .flat_map(|run| run.first().index()..run.first().index() + run.count())
-                .collect()),
-        }
-    }
-
-    /// The number of columns used to index one target of `count` lights.
-    pub fn stride(&self, count: u16) -> u16 {
-        self.columns.unwrap_or(count)
-    }
-
-    /// Whether `patch` still has the same checked target topology and capability.
-    pub fn matches(&self, patch: &Patch) -> bool {
-        patch.bind_wave(self.target).is_ok_and(|now| now == *self)
-    }
-
-    /// Bytes occupied by the stored binding, including its boxed runs.
-    pub fn bytes(&self) -> usize {
-        size_of::<Self>() + size_of::<LightRun>() * self.runs.len()
     }
 }
 

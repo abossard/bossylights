@@ -55,6 +55,9 @@
 //! The device of a frame is the one of its output in the snapshot of its engine frame. The
 //! frames of commands are in the next reply.
 //!
+//! An advance starts after Doctor saw the picture before it, and its reply comes after Doctor saw
+//! the picture at its end. So Doctor misses nothing that a person holds for some frames.
+//!
 //! One engine frame costs about 0.12 ms with a DDP output and a DMX USB Pro, measured by
 //! `tests/virtual_clock.rs` on 2026-12-11.
 //!
@@ -509,7 +512,11 @@ mod on {
             )
                 .into_response();
         };
-        match asks.advance(Duration::from_millis(span)).await {
+        // Doctor sees what the person did before the span, and what the span gave.
+        crate::doctor::looked(&api).await;
+        let advanced = asks.advance(Duration::from_millis(span)).await;
+        crate::doctor::looked(&api).await;
+        match advanced {
             Ok(Advanced { frames, now, got }) => {
                 let outputs: Vec<serde_json::Value> = got
                     .into_iter()

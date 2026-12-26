@@ -13,8 +13,8 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueColour, Definition,
-    FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, Member,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Cue, CueColour, FxChange,
+    FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Member,
     MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
     Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SelectedGrid, SongCueEdit, SongScope,
     StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
@@ -187,9 +187,9 @@ fn heads(engine: &mut Engine) -> [u16; 4] {
 }
 
 /// Checks that `found` is the nearest value to the path of `shape` at `run`, the time since the
-/// start of the FX. A cycle is 4 beats at the speed 100%. The heads of the group are the 2 pixels,
-/// then the 2 Mistrals. A byte has 1/256 of the step of a word.
-fn assert_on_path(found: [u16; 4], shape: Shape, run: Duration) {
+/// start of the FX. A cycle is 4 beats at the speed 100%. The 2 Mistrals are the heads `heads` of
+/// the 4 in the group, counted from 0. A byte has 1/256 of the step of a word.
+fn assert_on_path(found: [u16; 4], shape: Shape, run: Duration, heads: [u16; 2]) {
     let path = Move {
         shape,
         width: 90.0,
@@ -203,7 +203,7 @@ fn assert_on_path(found: [u16; 4], shape: Shape, run: Duration) {
         [(by.pan, PAN), (by.tilt, TILT)]
             .map(|(by, travel)| (32_768.0 + f64::from(by) / travel * 65_535.0 * 0.8) / step)
     };
-    let ([pan, tilt], [coarse_pan, coarse_tilt]) = (of(2, 1.0), of(3, 256.0));
+    let ([pan, tilt], [coarse_pan, coarse_tilt]) = (of(heads[0], 1.0), of(heads[1], 256.0));
     let path = [pan, tilt, coarse_pan, coarse_tilt];
     // half a step, and the rounding of the crate to an `f32`
     let near = (found.iter().zip(path)).all(|(found, at)| (f64::from(*found) - at).abs() < 0.51);
@@ -228,8 +228,43 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
         for _ in 0..10 {
             run += step;
             let found = frame_at(&mut engine, &wakes, start + run);
-            assert_on_path(found, path, run);
+            assert_on_path(found, path, run, [2, 3]);
         }
+    }
+    wakes.run();
+}
+
+/// The FX that plays goes over the heads in the order of the cells of the group: a new order
+/// reaches it at the next frame, with no new start.
+#[test]
+fn a_new_order_of_the_group_reaches_an_fx_that_plays() {
+    let (mut engine, mut sender, wakes) = movers();
+    let bpm = Bpm::new(120).unwrap();
+    sender.send(Command::SetInternalTempo { bpm }).unwrap();
+    send_all(&mut sender, put(FxShape::Circle));
+    let start = wakes.wake().unwrap();
+    let step = 4 * BEAT * 11 / 150;
+    let name = text("all");
+    let grid = Command::SetGroupGrid {
+        name,
+        columns: Some(5),
+        rows: None,
+    };
+    sender.send(grid).unwrap();
+    // the first Mistral goes behind the second one, then the strip behind both: the column that
+    // the fixture goes to, and the heads of the 2 Mistrals after it
+    for ((fixture, column, heads), run) in [(2, 4, [3, 2]), (1, 5, [1, 0])]
+        .into_iter()
+        .zip([step, 2 * step])
+    {
+        let place = Command::MoveInGroup {
+            name,
+            member: Member::Fixture { fixture },
+            cell: GridCell(column, 1),
+        };
+        sender.send(place).unwrap();
+        let found = frame_at(&mut engine, &wakes, start + run);
+        assert_on_path(found, Shape::Circle, run, heads);
     }
     wakes.run();
 }
@@ -297,7 +332,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
         let places = [1_100, 1_700, 2_900, 4_600].map(Duration::from_millis);
         let runs = places.map(|place| {
             let found = frame_at(&mut engine, &wakes, begun + place);
-            assert_on_path(found, path, place - 2 * BEAT);
+            assert_on_path(found, path, place - 2 * BEAT, [2, 3]);
             found
         });
         let mut now = begun + places[3];
@@ -327,7 +362,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
             "{by:?}: before the new Drop"
         );
         let found = jump(&mut sender, places[3]);
-        assert_on_path(found, path, places[3] - start);
+        assert_on_path(found, path, places[3] - start, [2, 3]);
         wakes.run();
     }
 }
@@ -639,7 +674,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         let white = set((1, 1, 1), FxChange::White(white));
         sender.send(white).unwrap();
         let looks = sender.looks();
-        let Some(Definition::Cue(cue)) = looks.rows().next().map(|row| row.definition) else {
+        let Some(cue) = looks.rows().next().map(|row| row.cue) else {
             panic!("Cue stack 1 has a cue");
         };
         cue
@@ -1702,7 +1737,6 @@ fn load(engine: &mut Engine, wakes: &Wakes) {
 fn start(sender: &mut Sender, look: u16) -> PlayId {
     let start = Command::StartLook {
         look,
-        usage: Default::default(),
         when: When::Now,
         at_once: false,
         level: u8::MAX,

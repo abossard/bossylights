@@ -13,14 +13,14 @@
 //! The rules of a check and its result are calculations (`projection::check`). The task has no
 //! timer: a picture or an act of the operator wakes it.
 
-use crate::doctor_watch::{Named, Watch, follows_beat, kind_name, output_of, outputs, rig};
+use crate::doctor_watch::{Named, Watch, kind_name, output_of, outputs, rig};
 use crate::doctor_work::{Listener, MISSES, listeners, outcome};
 use crate::record_live::name_of;
 use crate::rules_file::replace;
 use crate::{Api, DoctorFolders, Picture, engine_view};
 use engine::{DoctorWaits, Hand, Sender};
 use engine_core::record::{Condition, Need, Part, PartKind};
-use engine_core::{Definition, Light, Playback, Refusal, SavedLook};
+use engine_core::{Light, Playback, Refusal, SavedLook};
 use projection::Question;
 use projection::check::{
     Ask, Check, Checks, ENGINE, Entry, Event, Fact, Form, Judged, JudgedPart, Kept, Mark, Memory,
@@ -46,21 +46,30 @@ const WRONGS: [&str; 4] = ["Too dark", "Late", "Wrong light", "My mistake"];
 
 /// What the operator did, and where the outcome goes: `false` when the engine could not write.
 pub(crate) struct Act {
-    act: DoctorAct,
-    /// Who did it.
-    hand: Hand,
+    /// Who did it, and what. `None`: Doctor only looks at the picture of now.
+    did: Option<(Hand, DoctorAct)>,
     done: oneshot::Sender<Result<bool, Refusal>>,
 }
 
 /// Gives `act` to Doctor. The answer comes when the file has what the engine stores of it.
 pub(crate) async fn act(api: &Api, hand: Hand, act: DoctorAct) -> Result<bool, Refusal> {
-    let (done, did) = oneshot::channel();
-    let act = Act { act, hand, done };
+    give(api, Some((hand, act))).await
+}
+
+/// Returns when Doctor saw the picture of now, and at once with no Doctor. Virtual time can go on
+/// before Doctor looks, and then Doctor misses what a person did.
+#[cfg(debug_assertions)]
+pub(crate) async fn looked(api: &Api) {
+    let _ = give(api, None).await;
+}
+
+async fn give(api: &Api, did: Option<(Hand, DoctorAct)>) -> Result<bool, Refusal> {
+    let (done, answer) = oneshot::channel();
     // With no Doctor nobody hears it.
     api.doctor_acts
-        .send(act)
+        .send(Act { did, done })
         .map_err(|_| Refusal::NotACommand)?;
-    did.await.unwrap_or(Ok(false))
+    answer.await.unwrap_or(Ok(false))
 }
 
 /// Runs until the engine stops. With no folders the desk has no Doctor.
@@ -88,16 +97,24 @@ pub(crate) async fn run(
         }
         let picture = Arc::clone(&pictures.borrow_and_update());
         let news = doctor.look(&api, &picture).await | doctor.light(&api).await;
-        let Some(Act { act, hand, done }) = said else {
-            if news {
+        let (did, done) = said.map_or((None, None), |said| (said.did, Some(said.done)));
+        let answer = match did {
+            Some((hand, act)) => {
+                let answer = doctor.take(&api, &picture, hand, act).await;
+                doctor.light(&api).await;
                 doctor.show(&api, &picture).await;
+                answer
             }
-            continue;
+            None => {
+                if news {
+                    doctor.show(&api, &picture).await;
+                }
+                Ok(true)
+            }
         };
-        let did = doctor.take(&api, &picture, hand, act).await;
-        doctor.light(&api).await;
-        doctor.show(&api, &picture).await;
-        let _ = done.send(did);
+        if let Some(done) = done {
+            let _ = done.send(answer);
+        }
     }
 }
 
@@ -609,10 +626,6 @@ impl Doctor {
                         DoctorAnswer::Choice(word) => active.run.choose(&word),
                         DoctorAnswer::Lights(lights) => active.run.press(&lights),
                         DoctorAnswer::Percent(percent) => active.run.slide(percent),
-                        DoctorAnswer::Taps(times) => {
-                            let bpm = picture.snapshot.performance().clock().reading().bpm;
-                            active.run.tap(&times, 60_000.0 / bpm);
-                        }
                     }
                 }
             }
@@ -707,14 +720,10 @@ impl Doctor {
         if wanted.is_empty() {
             wanted = expects.lights.iter().map(String::as_str).collect();
         }
-        let on_beat = check
-            .steps
-            .iter()
-            .any(|step| step.until == Some(Seen::Beat));
-        let stack = stack_for(picture, &wanted, on_beat);
+        let stack = stack_for(picture, &wanted);
         self.open.retain(|(open, _)| open != id);
         self.active = Some(Active {
-            run: Run::start(check, &watch.has(), expects, now_ms()),
+            run: Run::start(check, watch.has().as_slice(), expects, now_ms()),
             check: id.to_owned(),
             watch: Some(watch),
             it,
@@ -974,7 +983,7 @@ impl Doctor {
                     part: part.name.clone(),
                     question: DoctorQuestion {
                         text: ask.text.replace("{part}", &part.name),
-                        unseen: unseen(ask),
+                        unseen: UNSEEN.to_owned(),
                         form: DoctorForm::Choice(ask.choices().to_vec()),
                     },
                 };
@@ -1138,7 +1147,7 @@ impl Doctor {
                 }),
                 question: ask.map(|ask| DoctorQuestion {
                     text: named(&ask.text),
-                    unseen: unseen(ask),
+                    unseen: UNSEEN.to_owned(),
                     form: form(ask, run),
                 }),
                 ..step
@@ -1217,7 +1226,7 @@ fn now_ms() -> u64 {
 fn holds(seen: Seen, it: Option<Named>, picture: &Picture) -> bool {
     match seen {
         // Only the watch of a run knows it, and no check has to leave it.
-        Seen::Light | Seen::Beat => true,
+        Seen::Light => true,
         Seen::Blackout(on) => picture.snapshot.blackout() == on,
         // An output that the operator removed is not open.
         Seen::Connected(there) => it.is_none_or(|it| {
@@ -1309,23 +1318,18 @@ fn it_name(check: &Check, output: Option<Named>) -> String {
     )
 }
 
-/// The cue stack with a button whose first cue lights the most of `lights`. `on_beat`: it follows
-/// the beat.
-fn stack_for(picture: &Picture, lights: &[&str], on_beat: bool) -> String {
+/// The cue stack with a button whose first cue lights the most of `lights`.
+fn stack_for(picture: &Picture, lights: &[&str]) -> String {
     let buttons = picture.buttons.iter();
     let lit = |look: u16| {
         let mut rows = picture.looks.iter().filter(|saved| saved.look == look);
-        match rows.next().map(|saved| &saved.definition) {
-            Some(Definition::Cue(cue)) => {
-                let by = picture.patch.lit_by(cue);
-                lights.iter().filter(|light| by.contains(**light)).count()
-            }
-            Some(Definition::Pattern(_)) | None => 0,
-        }
+        rows.next().map_or(0, |saved| {
+            let by = picture.patch.lit_by(&saved.cue);
+            lights.iter().filter(|light| by.contains(**light)).count()
+        })
     };
     let stacks = buttons
         .filter(|button| button.playback == Playback::Button)
-        .filter(|button| !on_beat || follows_beat(picture, button.look))
         .map(|button| (lit(button.look), button.look));
     // Of 2 with the same number of lights, the first one.
     let most = stacks
@@ -1396,9 +1400,7 @@ fn shown_permit(
 }
 
 /// The answer of an operator who cannot answer.
-fn unseen(ask: &Ask) -> String {
-    format!("I did not {} this", ask.sense)
-}
+const UNSEEN: &str = "I did not see this";
 
 /// The answers of a question of `run`.
 fn form(ask: &Ask, run: &Run) -> DoctorForm {
@@ -1420,12 +1422,6 @@ fn form(ask: &Ask, run: &Run) -> DoctorForm {
             none: none.clone(),
         },
         Form::Slider => DoctorForm::Slider,
-        Form::Tap { times, .. } => DoctorForm::Tap {
-            times: *times,
-            again: run.again().then(|| {
-                format!("Your taps are too far from each other. Tap again, {times} times.")
-            }),
-        },
     }
 }
 

@@ -880,8 +880,6 @@ const lineAt = (channels: readonly number[], value: number): Lit => Object.fromE
 const PIXEL = [1, 2, 3, 4];
 /** The Fade of Release channels and Release, in seconds. */
 const FADE = 2;
-/** The look number of a Wave. No cue stack of the test has it. */
-const WAVE_LOOK = 21;
 /** A cue stack and its button as the show file has them from a build with no channel values (c651974a): the Mover at full with Red 100%, which is the red of its Wash and Red on its colour wheel. The operator stored the layout Programmer, which had one view. */
 const OLD_SHOW = '{"version":1,"looks":[{"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":3,"values":{"intensity":100,"colour":{"red":100,"green":0,"blue":0},"colour_palette":null,"position":null,"position_palette":null,"zoom":null,"gobos":[null,null,null]}}],"fade_in":0,"hold":1,"note":""}}],"execute":[{"look":1,"page":1,"cell":[1,1],"columns":1,"rows":1,"press":"Hybrid","held":"AtOnce","playback":"Button","start":"Now"}],"layouts":[{"name":"Programmer","columns":12,"rows":8,"regions":[{"view":"Programmer","at":[1,1,12,8]}]}]}';
 const OLD: Lit = { "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 };
@@ -896,7 +894,7 @@ const OLD: Lit = { "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 };
 // The intensity in the cue does not. More than 64 different values do not fit in a cue: Record says so, and the programmer keeps them.
 // Touched fixtures and Full output also store the channels that another cue plays. The Fade in, Go, Back and the Fade out fade the channels of a cue, and a wheel jumps.
 // With two modes of one fixture type, a value goes only to the mode of the first selected fixture. The pan and tilt limits hold for the channels of a cue, and not for the channels that the programmer holds.
-// A Wave that takes its colour from a cue does not give the channels of the cue. A show file from a build with no channel values opens, and its cue stack plays beside a new one with channels.
+// A show file from a build with no channel values opens, and its cue stack plays beside a new one with channels.
 // The arrow keys go through each value of a speed. A longer name of a capability or a higher percent moves no control under the finger. Another fixture type shows its first channels, and none is selected.
 // A layout that the operator stored before the views Attribute and Fixture selection keeps its regions, and the Programmer names the two views. Release is in the bar and beside Record (owner: "a small 2D preview beside Record and Release").
 // The test cue-record.spec.ts does this with the 1,280 channels of the 4 lines of the LED Matrix, Blackout, and a start with the show file.
@@ -1334,7 +1332,7 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await toggle(stack(8), false);
   await expectOutput({ "1/1": 0, "1/2": 0, "1/3": 0 }, "Cue stack 8 stops");
 
-  // Cue stack 9 has Red 100% and channel 8 of the New PAR. A Wave that takes its colour from this cue gives the New PAR only the colour. The desk has no control that makes a Wave, so the test makes it through the engine.
+  // Cue stack 9 has Red 100% and channel 8 of the New PAR.
   await useLayout(page, "Programmer");
   await press(large);
   await showAttribute(page, "Colour");
@@ -1344,14 +1342,6 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await record(9);
   await toggle(stack(9), false);
   await expectOutput({ "1/201": 0, "1/207": 0 }, "Cue stack 9 stops");
-  expect(await send(ENGINE, { SetGroup: { name: "Side", members: [{ Fixture: { fixture: await numberOf("New PAR") } }] } })).toBe("Accepted");
-  const { look: ninth } = (await query(ENGINE)).looks.find(({ name }) => name === "Cue stack 9")!;
-  expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: "Side" } }, period: 1, palette: { Cue: { look: ninth } } } } } })).toBe("Accepted");
-  const wave = await send(ENGINE, { StartLook: { look: WAVE_LOOK } });
-  expect(wave).toHaveProperty("Started");
-  await expectOutput({ "1/201": 255 }, "the Wave gives the colour of Cue stack 9 and not its channel 8");
-  expect(await send(ENGINE, { StopLook: { play: (wave as Extract<typeof wave, { Started: unknown }>).Started.play } })).toBe("Accepted");
-  await expectOutput({ "1/201": 0 }, "the Wave stops");
 
   // The Mover gets a fixture type with 8 channels while Channels shows its channel 20, which is selected. Channels then shows the first page, and no channel is selected: a number is another channel in another type.
   await useLayout(page, "Programmer");

@@ -9,7 +9,6 @@
 //! before the change. So an event waits for them, and it has no timer.
 
 use crate::Picture;
-use crate::engine_history::in_beats;
 use engine::Sends;
 use engine_core::{ADDRESSES, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput};
 use projection::check::{Event, Expects, Fact, Seen};
@@ -61,17 +60,6 @@ impl Named {
         let output = picture.snapshot.output(self.number);
         output.map_or(0, |output| output.counters.accepted)
     }
-}
-
-/// Whether the cue stack `look` follows the beat.
-pub(crate) fn follows_beat(picture: &Picture, look: u16) -> bool {
-    in_beats(&picture.time_units, &picture.looks, look)
-}
-
-/// Whether a cue stack that follows the beat plays.
-fn beat_plays(picture: &Picture) -> bool {
-    let mut plays = picture.snapshot.active_plays();
-    plays.any(|play| play.state.runs() && follows_beat(picture, play.look))
 }
 
 /// The kinds of outputs that a check can name after `on output`.
@@ -214,7 +202,6 @@ pub(crate) struct Watch {
     lights: Vec<Light>,
     device: Option<Device>,
     lit: bool,
-    beat: bool,
     blackout: bool,
     /// Blackout changed: the frames that each output must have before its bytes count.
     waits: Option<Vec<(Named, u64)>>,
@@ -254,7 +241,6 @@ impl Watch {
                 back: None,
             }),
             lit: false,
-            beat: beat_plays(picture),
             blackout: picture.snapshot.blackout(),
             waits: None,
         };
@@ -278,12 +264,8 @@ impl Watch {
     }
 
     /// What the cue stacks that play give.
-    pub(crate) fn has(&self) -> Vec<Seen> {
-        let light = self.lit && !self.blackout;
-        let has = [(light, Seen::Light), (self.beat, Seen::Beat)];
-        has.into_iter()
-            .filter_map(|(is, seen)| is.then_some(seen))
-            .collect()
+    pub(crate) fn has(&self) -> Option<Seen> {
+        (self.lit && !self.blackout).then_some(Seen::Light)
     }
 
     /// The parts that the check must have facts of.
@@ -327,11 +309,6 @@ impl Watch {
             .iter_mut()
             .filter_map(|it| it.see(picture))
             .collect();
-        let beat = beat_plays(picture);
-        if beat && !self.beat {
-            events.push(event(Seen::Beat, Vec::new(), BTreeMap::new()));
-        }
-        self.beat = beat;
         let blackout = picture.snapshot.blackout();
         if blackout == self.blackout {
             self.waits = None;

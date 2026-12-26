@@ -3,7 +3,9 @@
 //! waits for nothing.
 
 use engine_core::record::{Part, Record, What};
-use engine_core::{ADDRESSES, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit};
+use engine_core::{
+    ADDRESSES, CueFx, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit,
+};
 use looks::Looks;
 use projection::{
     Answer, CueStack, Fixture, Graph, Output, Projection, Question, Rules, Show, Worked,
@@ -22,11 +24,11 @@ const VALUES: u64 = 120_000;
 
 /// Whether the cue stack `look` follows the beat: its times are in beats, or a cue of it has an FX
 /// that counts them.
-pub(crate) fn in_beats(units: &[LookTimeUnit], looks: &[SavedLook], look: u16) -> bool {
+fn in_beats(units: &[LookTimeUnit], looks: &[SavedLook], look: u16) -> bool {
     let mut units = units.iter().filter(|unit| unit.look == look);
     let mut rows = looks.iter().filter(|saved| saved.look == look);
     units.any(|unit| unit.unit == TimeUnit::Beats)
-        || rows.any(|saved| saved.definition.follows_beats())
+        || rows.any(|saved| saved.cue.fx().iter().any(CueFx::moves))
 }
 
 /// What of a show has parts.

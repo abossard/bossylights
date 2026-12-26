@@ -38,13 +38,13 @@ const got = (frames: Frame[]) => ({
 });
 export type Got = ReturnType<typeof got>;
 
-/** The Red of the Strobe, which the Wave takes from 240 to 0 and back in 1 beat. */
+/** The Red of the Strobe, which the chase of the test takes from 255 to 0 and back in 1 beat. */
 const STROBE_RED = 81;
-export const WAVE_RED = 240;
+const RED_HALF = 128;
 /** The engine time of each frame in which Red goes up through its half. */
-const passesIn = (frames: Frame[]) => frames.slice(1).flatMap(({ channels, t }, at) => (frames[at].channels[STROBE_RED - 1] < WAVE_RED / 2 && channels[STROBE_RED - 1] >= WAVE_RED / 2 ? [t!] : []));
-/** What both devices got. `wave` is the engine time of each frame of the DMX USB Pro in which a new pass of the Wave on the Strobe begins. */
-export type Span = { usb: Got; strips: Got; wave: number[] };
+const passesIn = (frames: Frame[]) => frames.slice(1).flatMap(({ channels, t }, at) => (frames[at].channels[STROBE_RED - 1] < RED_HALF && channels[STROBE_RED - 1] >= RED_HALF ? [t!] : []));
+/** What both devices got. `passes` is the engine time of each frame of the DMX USB Pro in which a new pass of the chase on the Strobe begins. */
+export type Span = { usb: Got; strips: Got; passes: number[] };
 
 /** The pages whose messages to the engine wait in the test (`slowWindow`). */
 export const slow = new Set<Page>();
@@ -90,7 +90,7 @@ export const test = base.extend<{ extra: object; devices: { strips: DdpDevice; u
       const [usbBefore, stripsBefore] = [of(usb.name).length, of(strips.name).length];
       await act();
       const now = of(usb.name).slice(usbBefore);
-      return { usb: got(now), strips: got(of(strips.name).slice(stripsBefore)), wave: passesIn(now) };
+      return { usb: got(now), strips: got(of(strips.name).slice(stripsBefore)), passes: passesIn(now) };
     });
   },
 });

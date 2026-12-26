@@ -114,8 +114,6 @@ pub enum Seen {
     Blackout(bool),
     /// The output of the check has its device.
     Connected(bool),
-    /// A cue stack that follows the beat plays.
-    Beat,
 }
 
 impl Seen {
@@ -126,13 +124,12 @@ impl Seen {
 
     /// Whether a cue stack that plays gives it. The operator does not start one when it is there.
     pub fn is_of_cue_stack(self) -> bool {
-        matches!(self, Self::Light | Self::Beat)
+        matches!(self, Self::Light)
     }
 
     /// In words, for a check on the output `it`.
     pub fn in_words(self, it: &str) -> String {
         match self {
-            Self::Beat => "Cue stack on the beat: on".to_owned(),
             Self::Light => "Light: on".to_owned(),
             Self::Blackout(true) => "Blackout: on".to_owned(),
             Self::Blackout(false) => "Blackout: off".to_owned(),
@@ -187,8 +184,6 @@ const fn colour(red: u16, green: u16, blue: u16) -> Rgb {
 pub struct Ask {
     pub name: String,
     pub text: String,
-    /// How the operator knows it: `see` or `hear`.
-    pub sense: &'static str,
     pub form: Form,
 }
 
@@ -197,7 +192,7 @@ impl Ask {
     pub fn choices(&self) -> &[(String, String)] {
         match &self.form {
             Form::Choice(answers) => answers,
-            Form::Picture { .. } | Form::Compare { .. } | Form::Slider | Form::Tap { .. } => &[],
+            Form::Picture { .. } | Form::Compare { .. } | Form::Slider => &[],
         }
     }
 }
@@ -213,8 +208,6 @@ pub enum Form {
     Compare { pictures: [String; 2], none: String },
     /// The operator says how bright the lights are, in percent.
     Slider,
-    /// He taps so many times. `after`: the question whose taps these are compared with.
-    Tap { times: usize, after: Option<String> },
 }
 
 /// Which lights a picture has, and how many of them are the answer.
@@ -362,7 +355,6 @@ fn seen(text: &str) -> Option<Seen> {
         "Blackout is off" => Some(Seen::Blackout(false)),
         "it is ok" => Some(Seen::Connected(true)),
         "it is lost" => Some(Seen::Connected(false)),
-        "Beat runs" => Some(Seen::Beat),
         _ => None,
     }
 }
@@ -387,13 +379,12 @@ fn shine(text: &str) -> Option<Shine> {
 /// choice WORD "TEXT" WORD "TEXT"
 /// compare "TEXT" "TEXT" "TEXT"   2 pictures, and none of them
 /// slider
-/// tap 8, tap 8 after NAME
 /// ```
 ///
-/// The reason is for the reader. With `room-sound` the operator hears it.
+/// The reason is for the reader.
 fn ask(text: &str) -> Option<Ask> {
     let (how, because) = text.split_once(" because ")?;
-    let (reason, text) = word_and_text(because)?;
+    let (_, text) = word_and_text(because)?;
     let (name, how) = how.split_once(' ')?;
     let (kind, mut how) = how.split_once(' ').unwrap_or((how, ""));
     let form = match kind {
@@ -414,14 +405,6 @@ fn ask(text: &str) -> Option<Ask> {
             Form::Compare { pictures, none }
         }
         "slider" if how.is_empty() => Form::Slider,
-        "tap" => {
-            let (times, after) = match how.split_once(" after ") {
-                Some((times, name)) => (times, Some(name.to_owned())),
-                None => (how, None),
-            };
-            let times = times.parse().ok()?;
-            Form::Tap { times, after }
-        }
         "choice" => {
             let mut answers = Vec::new();
             while let Some((word, rest)) = how.split_once(" \"") {
@@ -436,11 +419,6 @@ fn ask(text: &str) -> Option<Ask> {
     Some(Ask {
         name: name.to_owned(),
         text,
-        sense: if reason == "room-sound" {
-            "hear"
-        } else {
-            "see"
-        },
         form,
     })
 }
@@ -970,37 +948,6 @@ impl Memory {
     }
 }
 
-/// How far taps can be from each other, in ms: taps with more decide nothing.
-const HAND: f64 = 40.0;
-
-/// `value` in a circle of `period`, from minus a half to a half.
-fn around(value: f64, period: f64) -> f64 {
-    let half = period / 2.0;
-    let turns = (value + half) / period;
-    let whole = turns as i64 - i64::from(turns < 0.0);
-    value - whole as f64 * period
-}
-
-/// The time of the beat that the taps at `times` hit in the middle, near the first tap. `None` when
-/// the taps are too far from each other.
-fn beat_of(times: &[u64], period: f64) -> Option<f64> {
-    let first = *times.first()? as f64;
-    let far: Vec<f64> = (times.iter())
-        .map(|time| around(*time as f64 - first, period))
-        .collect();
-    // Half of the taps can be late: the middle is between the 2 in the middle.
-    let centre = |values: &[f64]| {
-        let turned: Vec<f64> = values.iter().map(|value| -value).collect();
-        (middle(values) - middle(&turned)) / 2.0
-    };
-    let mid = centre(&far);
-    let apart: Vec<f64> = far
-        .iter()
-        .map(|each| f64::max(each - mid, mid - each))
-        .collect();
-    (centre(&apart) * 1.5 <= HAND).then_some(first + mid)
-}
-
 /// One run of a check.
 pub struct Run {
     steps: Vec<Step>,
@@ -1015,8 +962,6 @@ pub struct Run {
     each_light: bool,
     /// Which of 2 pictures is the right one.
     right: usize,
-    /// The last taps were too far from each other.
-    again: bool,
 }
 
 /// `lights` in an order that comes from `chance`: each light changes its place with one of those
@@ -1085,7 +1030,6 @@ impl Run {
             },
             each_light: check.each_light,
             right: usize::from(chance % 2 == 1),
-            again: false,
         };
         if check.permit.is_none() {
             run.phase = run.first();
@@ -1164,7 +1108,7 @@ impl Run {
             expects,
             events,
         } = memory;
-        let mut run = Self::start(check, &[Seen::Light, Seen::Beat], expects, 0);
+        let mut run = Self::start(check, &[Seen::Light], expects, 0);
         run.steps.truncate(events.len());
         run.outcome.memory = Some(at);
         for (place, event) in events.into_iter().enumerate() {
@@ -1184,11 +1128,6 @@ impl Run {
     pub fn place(&self) -> String {
         let word = if self.each_light { "Light" } else { "Step" };
         format!("{word} {} of {}", self.at + 1, self.steps.len())
-    }
-
-    /// Whether the last taps were too far from each other, so the operator taps again.
-    pub fn again(&self) -> bool {
-        self.again
     }
 
     /// `None` at the end.
@@ -1263,7 +1202,6 @@ impl Run {
     fn forward(&mut self) {
         self.at += 1;
         self.heard.clear();
-        self.again = false;
         self.phase = self.first();
         self.replay();
     }
@@ -1293,7 +1231,7 @@ impl Run {
                     (none == word || pictures.iter().any(|name| name == word)).then_some(word)
                 }
             }
-            Form::Picture { .. } | Form::Slider | Form::Tap { .. } => None,
+            Form::Picture { .. } | Form::Slider => None,
         };
         if let Some(word) = answer {
             let it = self.outcome.expects.it.as_deref().unwrap_or_default();
@@ -1360,47 +1298,10 @@ impl Run {
         self.forward();
     }
 
-    /// The operator tapped at `times`, in ms, to a beat of `period` ms. The fact is the time of the
-    /// taps, and after another question how far they are from its taps, inside a beat.
-    pub fn tap(&mut self, times: &[u64], period: f64) {
-        let Some(Now::Ask { ask, .. }) = self.now() else {
-            return;
-        };
-        let Form::Tap {
-            times: count,
-            after,
-        } = &ask.form
-        else {
-            return;
-        };
-        if times.len() != *count || period <= 0.0 {
-            return;
-        }
-        let Some(time) = beat_of(times, period) else {
-            self.again = true;
-            return;
-        };
-        let before = after.as_ref().and_then(|name| {
-            let mut facts = self.outcome.facts.iter().rev();
-            facts.find_map(|fact| match fact.value {
-                Value::Number(number) if fact.name == *name => Some(number),
-                Value::Number(_) | Value::Word(_) => None,
-            })
-        });
-        let value = before.map_or(time, |before| around(time - before, period).abs());
-        // With no taps of the other question there is nothing to compare.
-        if after.is_none() || before.is_some() {
-            let fact = Fact::said(&ask.name, ENGINE, Value::Number(value));
-            self.outcome.facts.push(fact);
-        }
-        self.forward();
-    }
-
     /// The operator did not see what the question asks.
     pub fn unseen(&mut self) {
-        if let Some(Now::Ask { ask, .. }) = self.now() {
-            let why = format!("You did not {} it.", ask.sense);
-            self.outcome.missing.push(why);
+        if let Some(Now::Ask { .. }) = self.now() {
+            self.outcome.missing.push("You did not see it.".to_owned());
             self.forward();
         }
     }

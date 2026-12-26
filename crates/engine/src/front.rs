@@ -11,8 +11,8 @@ use engine_core::record::{Act, PartKind};
 use engine_core::{
     BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
     HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind, PatchCommand,
-    PhaseChange, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target, Transport,
-    rows_after_back, rows_after_go,
+    PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target,
+    Transport, rows_after_back, rows_after_go,
 };
 use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -598,7 +598,6 @@ enum Change {
         priority: PriorityLevel,
         when: When,
         plan: Arc<Plan>,
-        usage: Use,
         at_once: bool,
         level: u8,
     },
@@ -623,9 +622,6 @@ enum Change {
         priority: PriorityLevel,
         plan: Arc<Plan>,
         level: u8,
-    },
-    EndFadeIn {
-        play: PlayId,
     },
     PlayLevel {
         play: PlayId,
@@ -1185,42 +1181,49 @@ impl Base {
         Ok((&song.hash, data))
     }
 
-    fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
+    /// One change of the cue stacks of the phases (SONG-SHOW).
+    fn phase_edit(&self, edit: PhaseEdit) -> Result<Change, Refusal> {
+        let song = self.song.as_ref().map(|song| &song.hash);
+        Ok((self.looks)
+            .with_phase_edit(song, edit, &self.patch)?
+            .into())
+    }
+
+    /// The button of the cue stack `look` goes down, with `press` in place of its setting "Press".
+    fn press_button(&self, look: u16, press: Option<Press>) -> Result<Change, Refusal> {
+        let button = self.looks.button(look).ok_or(Refusal::NoSuchLook)?;
+        Ok(Change::PressButton {
+            look,
+            priority: self.looks.priority(look),
+            plan: self.looks.plan(look)?,
+            press: press.unwrap_or(button.press),
+            held: button.held,
+            start: button.start,
+        })
+    }
+
+    fn look(&self, command: Command) -> Result<Change, Refusal> {
         Ok(match command {
-            LookCommand::PutPattern {
-                look,
-                name,
-                pattern,
-            } => {
-                let saved = SavedLook {
-                    look,
-                    name,
-                    definition: engine_core::Definition::Pattern(pattern),
-                };
-                let looks = self.looks.put(saved, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
-            }
-            LookCommand::RemoveLook { look } => self.protected(|looks| {
+            Command::RemoveLook { look } => self.protected(|looks| {
                 Ok(Edit {
                     gone: vec![look],
                     ..looks.remove(look)?.into()
                 })
             })?,
-            LookCommand::Record => Change::Record,
-            LookCommand::RecordCue { look } => Change::RecordCue { look },
-            LookCommand::RecordSongCue => Change::RecordSongCue {
+            Command::Record => Change::Record,
+            Command::RecordCue { look } => Change::RecordCue { look },
+            Command::RecordSongCue => Change::RecordSongCue {
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
             },
-            LookCommand::RemoveCue { look, cue } => self.protected(|looks| {
+            Command::RemoveCue { look, cue } => self.protected(|looks| {
                 let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
                 Ok(Edit::moving(looks, moved))
             })?,
-            LookCommand::MoveCue { look, cue, to } => {
+            Command::MoveCue { look, cue, to } => {
                 let (looks, moved) = self.looks.move_cue((look, cue), Some(to), &self.patch)?;
                 Edit::moving(looks, moved).into()
             }
-            LookCommand::UpdateCue {
+            Command::UpdateCue {
                 look,
                 cue,
                 target,
@@ -1231,7 +1234,7 @@ impl Base {
                 property,
                 runs: self.patch.runs(target)?,
             },
-            LookCommand::UpdateCueChannels {
+            Command::UpdateCueChannels {
                 look,
                 cue,
                 fixture,
@@ -1241,82 +1244,85 @@ impl Base {
                 cue,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             },
-            LookCommand::ReferCue { look, to } => {
+            Command::ReferCue { look, to } => {
                 let looks = self.looks.refer(look, to, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 Edit::moving(looks, CueMove::in_place(look)).into()
             }
-            LookCommand::SetPositionPalette { name, members } => Change::PositionPalette {
-                name,
-                runs: members
-                    .as_slice()
-                    .iter()
-                    .map(|member| self.patch.member(*member))
-                    .collect::<Result<Vec<_>, _>>()?,
-            },
-            LookCommand::MoveButton { look, page, cell } => {
+            Command::SetPositionPalette { name, members } => {
+                let members = members.fitting()?;
+                Change::PositionPalette {
+                    name: name.given(Refusal::InvalidName)?,
+                    runs: members
+                        .as_slice()
+                        .iter()
+                        .map(|member| self.patch.member(*member))
+                        .collect::<Result<Vec<_>, _>>()?,
+                }
+            }
+            Command::MoveButton { look, page, cell } => {
                 self.protected(|looks| looks.move_button(look, page, cell))?
             }
-            LookCommand::SetButtonSize {
+            Command::SetButtonSize {
                 look,
                 columns,
                 rows,
             } => self.protected(|looks| looks.size_button(look, columns, rows))?,
-            LookCommand::SetPageSize {
+            Command::SetPageSize {
                 page,
                 columns,
                 rows,
             } => self.protected(|looks| looks.size_page(page, PageSize(columns, rows)))?,
-            LookCommand::AddPage => self.protected(|looks| looks.add_page())?,
-            LookCommand::SetPageName { page, name } => self.looks.name_page(page, name)?.into(),
-            LookCommand::RemovePage { page } => self.protected(|looks| {
+            Command::AddPage => self.protected(|looks| looks.add_page())?,
+            Command::SetPageName { page, name } => self.looks.name_page(page, name)?.into(),
+            Command::RemovePage { page } => self.protected(|looks| {
                 let (looks, gone) = looks.remove_page(page)?;
                 Ok(Edit {
                     gone,
                     ..Edit::from(looks)
                 })
             })?,
-            LookCommand::PutControl {
+            Command::PutControl {
                 page,
                 cell,
                 control,
             } => self.protected(|looks| looks.put_control(page, cell, control, &self.patch))?,
-            LookCommand::RemoveControl { page, cell } => {
+            Command::RemoveControl { page, cell } => {
                 self.protected(|looks| Ok(looks.without_control(page, cell)))?
             }
-            LookCommand::SetButtonPress { look, press } => {
+            Command::SetButtonPress { look, press } => {
                 self.protected(|looks| looks.set_press(look, press))?
             }
-            LookCommand::SetHeldPress { look, held } => {
+            Command::SetHeldPress { look, held } => {
                 self.protected(|looks| looks.set_held(look, held))?
             }
-            LookCommand::SetPlayback { look, playback } => {
+            Command::SetPlayback { look, playback } => {
                 self.protected(|looks| looks.set_playback(look, playback))?
             }
-            LookCommand::SetButtonStart { look, start } => {
+            Command::SetButtonStart { look, start } => {
                 self.protected(|looks| looks.set_start(look, start))?
             }
-            LookCommand::SetPriorityLevel { look, priority } => Edit::setting(
+            Command::SetPriorityLevel { look, priority } => Edit::setting(
                 self.looks.prioritise(look, priority)?,
                 EngineCommand::Priority { look, priority },
             )
             .into(),
-            LookCommand::SetFadeIn { look, cue, seconds } => {
+            Command::SetFadeIn { look, cue, seconds } => {
                 let looks = self.looks.fade_in((look, cue), seconds, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::SetHold { look, cue, seconds } => {
+            Command::SetHold { look, cue, seconds } => {
                 let looks = self.looks.hold((look, cue), seconds, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::AddFx { look, cue, group } => {
+            Command::AddFx { look, cue, group } => {
                 let looks = self.looks.add_fx((look, cue), group, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::SetFx {
+            Command::SetFx {
                 look,
                 cue,
                 at,
@@ -1326,46 +1332,50 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::RemoveFx { look, cue, at } => {
+            Command::RemoveFx { look, cue, at } => {
                 let looks = self.looks.remove_fx((look, cue), at, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::MoveFx { look, cue, at, to } => {
+            Command::MoveFx { look, cue, at, to } => {
                 let looks = (self.looks).move_fx((look, cue), (at, to), &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::SetNote { look, cue, note } => {
+            Command::SetNote { look, cue, note } => {
                 let looks = self.looks.note((look, cue), note)?;
                 self.patch.fits_looks(looks.rows())?;
                 looks.into()
             }
-            LookCommand::SetFadeOut { look, seconds } => {
+            Command::SetFadeOut { look, seconds } => {
                 self.looks.with_fade_out(look, seconds, &self.patch)?.into()
             }
-            LookCommand::SetTiming { look, timing } => {
+            Command::SetTiming { look, timing } => {
                 self.looks.with_timing(look, timing, &self.patch)?.into()
             }
-            LookCommand::SetChaseOrder { look, order } => self
+            Command::SetChaseOrder { look, order } => self
                 .looks
                 .with_chase_order(look, order, &self.patch)?
                 .into(),
-            LookCommand::SetSpeed { look, speed } => Edit::moving(
+            Command::SetSpeed { look, speed } => Edit::moving(
                 self.looks.with_speed(look, speed, &self.patch)?,
                 CueMove::in_place(look),
             )
             .into(),
-            LookCommand::Phase(edit) => self
-                .looks
-                .with_phase_edit(self.song.as_ref().map(|song| &song.hash), edit, &self.patch)?
-                .into(),
-            LookCommand::CorrectPhase(change) => self.with_phase_change(|_| change)?.into(),
-            LookCommand::DiscardCorrections => {
+            Command::PutPhaseStack { cell, look, alone } => {
+                self.phase_edit(PhaseEdit::Put { cell, look, alone })?
+            }
+            Command::RemovePhaseStack { cell, look } => {
+                self.phase_edit(PhaseEdit::Remove { cell, look })?
+            }
+            Command::SetNoHit { of, on } => self.phase_edit(PhaseEdit::NoHit { of, on })?,
+            Command::SetInstead { of, on } => self.phase_edit(PhaseEdit::Instead { of, on })?,
+            Command::CorrectPhase { change } => self.with_phase_change(|_| change)?.into(),
+            Command::DiscardCorrections => {
                 let (song, data) = self.open_phases()?;
                 self.looks.with_no_draft(song, data).into()
             }
-            LookCommand::LabelPlayhead(label) => {
+            Command::LabelPlayhead { label } => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
                 let put = |data: &PhaseMap| PhaseChange::Put {
                     at: u32::try_from(data.bar_of(playhead)).unwrap_or(u32::MAX),
@@ -1373,169 +1383,200 @@ impl Base {
                 };
                 self.with_phase_change(put)?.into()
             }
-            LookCommand::SelectGrid(grid) => {
+            Command::SelectGrid { grid } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
                 (self.looks)
                     .with_selected_grid(&song.hash, &song.maps, grid)?
                     .into()
             }
-            LookCommand::EditSongCues(edit) => {
+            Command::EditSongCues { edit } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
                 let data = song.phases(&self.looks);
                 (self.looks)
                     .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
                     .into()
             }
-            LookCommand::EditTake { take, edit } => {
+            Command::EditTake { take, edit } => {
                 (self.looks).with_take_edit(take, edit, &self.patch)?.into()
             }
-            LookCommand::ChooseTake { take } => {
+            Command::ChooseTake { take } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
                 (self.looks)
                     .with_chosen_take(song.hash, take, &self.patch)?
                     .into()
             }
-            LookCommand::SetTimeUnit { look, unit } => {
+            Command::SetTimeUnit { look, unit } => {
                 self.looks.with_time_unit(look, unit, &self.patch)?.into()
             }
-            LookCommand::SetSoloGroup { look, group } => {
+            Command::SetSoloGroup { look, group } => {
                 self.looks.with_solo_group(look, group)?.into()
             }
-            LookCommand::SetName { look, name } => self.looks.with_name(look, name)?.into(),
-            LookCommand::SetStackColour { look, colour } => {
+            Command::SetName { look, name } => self.looks.with_name(look, name)?.into(),
+            Command::SetStackColour { look, colour } => {
                 self.looks.with_colour(look, colour)?.into()
             }
-            LookCommand::SetDefaultFadeOut { seconds } => {
+            Command::SetDefaultFadeOut { seconds } => {
                 self.looks.with_default_fade_out(seconds).into()
             }
-            LookCommand::SetAudioInput { input } => self.looks.with_audio_input(input).into(),
-            LookCommand::SetReportPeriod { period } => {
-                self.looks.with_vdj_report_period(period).into()
-            }
-            LookCommand::StoreLayout(layout) => {
-                self.protected(|looks| looks.with_layout(layout))?
-            }
-            LookCommand::AddLayout(layout) => self.protected(|looks| {
+            Command::SetAudioInput { input } => self.looks.with_audio_input(input).into(),
+            Command::SetReportPeriod { period } => self.looks.with_vdj_report_period(period).into(),
+            Command::StoreLayout(layout) => self.protected(|looks| looks.with_layout(layout))?,
+            Command::AddLayout(layout) => self.protected(|looks| {
                 let (looks, added) = looks.with_added_layout(layout)?;
                 Ok(Edit {
                     added: Some(added),
                     ..looks.into()
                 })
             })?,
-            LookCommand::RenameLayout { from, to } => Change::NameLayout {
+            Command::RenameLayout { from, to } => Change::NameLayout {
                 looks: Arc::new(self.unlocked()?.with_layout_renamed(&from, to)?),
                 from,
                 to: Some(to),
             },
             // it has its default regions again, and its changes in Undo stay
-            LookCommand::RemoveLayout { name } if Looks::is_built_in(&name) => {
+            Command::RemoveLayout { name } if Looks::is_built_in(&name) => {
                 self.protected(|looks| Ok(looks.without_layout(&name)))?
             }
-            LookCommand::RemoveLayout { name } => Change::NameLayout {
+            Command::RemoveLayout { name } => Change::NameLayout {
                 looks: Arc::new(self.unlocked()?.without_layout(&name)),
                 from: name,
                 to: None,
             },
-            LookCommand::KeepLayout(layout) => Change::KeepLayout(layout),
-            LookCommand::MapControl(mapping) => {
+            Command::KeepLayout(layout) => Change::KeepLayout(layout),
+            Command::MapControl(mapping) => {
                 self.protected(|looks| looks.with_mapping(mapping, &self.patch))?
             }
-            LookCommand::SetMapping {
+            Command::SetMapping {
                 profile,
                 control,
                 shift,
                 change,
             } => self.protected(|looks| looks.change_mapping(&profile, &control, shift, change))?,
-            LookCommand::UnmapControl {
+            Command::UnmapControl {
                 profile,
                 control,
                 shift,
             } => self.protected(|looks| Ok(looks.without_mapping(&profile, &control, shift)))?,
-            LookCommand::StartLook {
+            Command::StartLook {
                 look,
                 when,
-                usage,
                 at_once,
                 level,
             } => {
                 let plan = self.looks.plan(look)?;
-                if plan.is_static() && usage.repeat == Repeat::Once {
-                    return Err(Refusal::InvalidTiming);
-                }
                 Change::StartLook {
                     look,
                     priority: self.looks.priority(look),
                     when,
-                    usage,
                     plan,
                     at_once,
                     level,
                 }
             }
-            LookCommand::PressButton { look, press } => {
-                let button = self.looks.button(look).ok_or(Refusal::NoSuchLook)?;
-                Change::PressButton {
-                    look,
-                    priority: self.looks.priority(look),
-                    plan: self.looks.plan(look)?,
-                    press: press.unwrap_or(button.press),
-                    held: button.held,
-                    start: button.start,
-                }
-            }
-            LookCommand::ReleaseButton { look } => Change::ReleaseButton { look },
-            LookCommand::SetFader { look, level } => Change::SetFader {
+            Command::PressButton { look } => self.press_button(look, None)?,
+            Command::PressMapping { look, press } => self.press_button(look, Some(press))?,
+            Command::ReleaseButton { look } => Change::ReleaseButton { look },
+            Command::SetFader { look, level } => Change::SetFader {
                 look,
                 priority: self.looks.priority(look),
                 plan: self.looks.plan(look)?,
                 level,
             },
-            LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
-            LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
-            LookCommand::Go { look } => Change::Go {
+            Command::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
+            Command::Go { look } => Change::Go {
                 look,
                 priority: self.looks.priority(look),
                 plan: self.looks.plan(look)?,
             },
-            LookCommand::Back { play } => Change::Back { play, row: None },
-            LookCommand::GoRow { play, row } => Change::GoRow { play, row },
-            LookCommand::BackRow { play, row } => Change::Back {
+            Command::Back { play } => Change::Back { play, row: None },
+            Command::GoRow { play, level, look } => Change::GoRow {
                 play,
-                row: Some(row),
+                row: CueRow { level, look },
             },
-            LookCommand::StopLook { play } => Change::StopLook { play },
-            LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
-            LookCommand::ReleaseAll => Change::ReleaseAll,
-            LookCommand::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
-            LookCommand::EndGrab { grab } => Change::EndGrab { grab },
-            LookCommand::SetOtherEnd { other_end } => {
+            Command::BackRow { play, level, look } => Change::Back {
+                play,
+                row: Some(CueRow { level, look }),
+            },
+            Command::StopLook { play } => Change::StopLook { play },
+            Command::ReleaseHold { play } => Change::ReleaseHold { play },
+            Command::ReleaseAll => Change::ReleaseAll,
+            Command::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
+            Command::EndGrab { grab } => Change::EndGrab { grab },
+            Command::SetOtherEnd { other_end } => {
                 self.patch.fits_looks(self.looks.rows())?;
                 let rules = MixRules { other_end };
                 Edit::setting(self.looks.with_rules(rules), EngineCommand::Rules { rules }).into()
             }
-            LookCommand::SetTempo { bpm } => {
+            Command::SetInternalTempo { bpm } => {
                 Edit::setting(self.looks.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
             }
-            LookCommand::SetTempoSource { source } => Edit::setting(
+            Command::SetTempoSource { source } => Edit::setting(
                 self.looks.with_tempo_source(source),
                 EngineCommand::Select { source },
             )
             .into(),
-            LookCommand::SetBeatOffset { offset } => Edit::setting(
+            Command::SetBeatOffset { offset } => Edit::setting(
                 self.looks.with_beat_offset(offset),
                 EngineCommand::Offset { offset },
             )
             .into(),
-            LookCommand::SetStartOnAudio { on } => Edit::setting(
+            Command::SetStartOnAudio { on } => Edit::setting(
                 self.looks.with_start_on_audio(on),
                 EngineCommand::StartOnAudio { on },
             )
             .into(),
-            LookCommand::SetBpmRange { range } => Edit::setting(
+            Command::SetBpmRange { range } => Edit::setting(
                 self.looks.with_bpm_range(range),
                 EngineCommand::BpmRange { range },
             )
             .into(),
+            Command::SetChannel { .. }
+            | Command::ReleaseChannel { .. }
+            | Command::ReleaseChannels
+            | Command::SetChannels { .. }
+            | Command::ReleaseFixtureChannels { .. }
+            | Command::Blackout { .. }
+            | Command::BlackoutLost
+            | Command::SetMaster { .. }
+            | Command::AddGroupMaster { .. }
+            | Command::RemoveGroupMaster { .. }
+            | Command::SetGroupMaster { .. }
+            | Command::SetOutput { .. }
+            | Command::AddOutput { .. }
+            | Command::RemoveOutput { .. }
+            | Command::SetAcceptableDelay { .. }
+            | Command::Patch { .. }
+            | Command::PatchMany { .. }
+            | Command::PatchStrip { .. }
+            | Command::PatchPanel { .. }
+            | Command::Move { .. }
+            | Command::ChangeType { .. }
+            | Command::Unpatch { .. }
+            | Command::Rename { .. }
+            | Command::SetOption { .. }
+            | Command::SetIntensity { .. }
+            | Command::SetColour { .. }
+            | Command::ReleaseIntensity { .. }
+            | Command::ReleaseColour { .. }
+            | Command::SetProperty { .. }
+            | Command::ReleaseProperty { .. }
+            | Command::Release { .. }
+            | Command::SetGroup { .. }
+            | Command::SetColourPalette { .. }
+            | Command::ApplyPalette { .. }
+            | Command::ApplyPositionPalette { .. }
+            | Command::RenameGroup { .. }
+            | Command::RemoveGroup { .. }
+            | Command::RenamePalette { .. }
+            | Command::RemovePalette { .. }
+            | Command::SetGroupGrid { .. }
+            | Command::MoveInGroup { .. }
+            | Command::SetRecordOption { .. }
+            | Command::Undo
+            | Command::LockExecute { .. }
+            | Command::TapTempo => {
+                return Err(Refusal::NotACommand);
+            }
         })
     }
 }
@@ -1546,15 +1587,6 @@ pub(crate) struct Version {
     pub(crate) play: PlayId,
     pub(crate) sent: u64,
     pub(crate) plan: Arc<Plan>,
-    pub(crate) usage: Use,
-}
-
-impl Version {
-    /// Whether the play can end by itself: a once-use, or a cue stack with the order One
-    /// time (A 52).
-    fn ends(&self) -> bool {
-        self.usage.repeat == Repeat::Once || self.plan.ends()
-    }
 }
 
 /// The open song (SONG-SHOW): its audio hash, and its phases on each grid that its data gives.
@@ -1687,7 +1719,7 @@ impl Live {
         song: Option<&OpenSong>,
         keeps: bool,
     ) -> impl Iterator<Item = &Version> {
-        let replaced = !(keeps && self.current.ends())
+        let replaced = !(keeps && self.current.plan.ends())
             && looks.is_some_and(|looks| self.new_plan(looks, song, None).is_some());
         self.versions().skip(usize::from(replaced))
     }
@@ -1717,7 +1749,7 @@ impl Live {
 
     /// A once-use may finish at a FIFO event before the frame installs its replacement.
     fn work_after_edit(&self, plan: &Plan) -> usize {
-        if self.current.ends() {
+        if self.current.plan.ends() {
             self.work().max(plan.work())
         } else {
             plan.work()
@@ -1727,7 +1759,7 @@ impl Live {
     /// Once released, only a possible natural end before the release can still sample.
     /// An explicit stop books its terminal sample when the Keep command is queued.
     fn work_before_release(&self) -> usize {
-        if !self.state.holds_sample() && self.current.ends() {
+        if !self.state.holds_sample() && self.current.plan.ends() {
             self.work()
         } else {
             0
@@ -2482,14 +2514,12 @@ impl Sender {
                 priority,
                 when,
                 plan,
-                usage,
                 at_once,
                 level,
             } => {
                 let play = self.start(
                     (Source::Look(look), priority),
                     (when, at_once, level),
-                    usage,
                     plan,
                     None,
                     None,
@@ -2516,12 +2546,6 @@ impl Sender {
                 plan,
                 level,
             } => self.set_fader((look, priority), plan, level)?,
-            Change::EndFadeIn { play } => {
-                if self.live(play).is_some() {
-                    self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
-                }
-                Begun::Queued
-            }
             Change::PlayLevel { play, level } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
@@ -2687,7 +2711,6 @@ impl Sender {
         &mut self,
         (source, priority): (Source, PriorityLevel),
         timing: (When, bool, u8),
-        usage: Use,
         plan: Arc<Plan>,
         long_press: Option<Duration>,
         record: Option<&Released>,
@@ -2695,7 +2718,6 @@ impl Sender {
         self.start_at(
             (source, priority, [0; LEVELS]),
             timing,
-            usage,
             plan,
             long_press,
             record,
@@ -2715,7 +2737,6 @@ impl Sender {
         &mut self,
         (source, priority, cues): (Source, PriorityLevel, [u16; LEVELS]),
         (when, at_once, level): (When, bool, u8),
-        usage: Use,
         plan: Arc<Plan>,
         long_press: Option<Duration>,
         record: Option<&Released>,
@@ -2746,7 +2767,6 @@ impl Sender {
             play,
             sent: self.sent + 1,
             plan,
-            usage,
         };
         // the show of a song is no saved look: its play has the look 0 ([`Play::song`])
         let start = EngineCommand::Start {
@@ -2875,7 +2895,6 @@ impl Sender {
                 .start(
                     (Source::Look(look), priority),
                     (when, at_once, u8::MAX),
-                    Use::default(),
                     plan,
                     ends.then_some(long),
                     None,
@@ -3007,7 +3026,6 @@ impl Sender {
                 let play = self.start(
                     (Source::Look(look), priority),
                     (When::Now, false, level),
-                    Use::default(),
                     plan,
                     None,
                     None,
@@ -3052,7 +3070,6 @@ impl Sender {
                 let play = self.start(
                     (Source::Look(look), priority),
                     (When::Now, false, u8::MAX),
-                    Use::default(),
                     plan,
                     None,
                     None,
@@ -3099,7 +3116,6 @@ impl Sender {
         self.start(
             (Source::Song, PriorityLevel::Normal),
             (When::Now, false, u8::MAX),
-            Use::default(),
             plan,
             None,
             record,
@@ -3149,7 +3165,6 @@ impl Sender {
             self.start_at(
                 (Source::Look(look), self.looks.priority(look), cues),
                 (When::Now, false, level),
-                Use::default(),
                 plan,
                 None,
                 record.then_some(&Released::default()),
@@ -3401,14 +3416,7 @@ impl Sender {
         let name = self.looks.new_name(look)?;
         let looks = self
             .looks
-            .put(
-                SavedLook {
-                    look,
-                    name,
-                    definition: engine_core::Definition::Cue(cue),
-                },
-                &self.patch,
-            )?
+            .put(SavedLook { look, name, cue }, &self.patch)?
             .place(Button {
                 look,
                 page,
@@ -3426,7 +3434,6 @@ impl Sender {
         let play = self.start(
             (Source::Look(look), looks.priority(look)),
             (When::Now, false, u8::MAX),
-            Use::default(),
             plan,
             None,
             Some(&released),
@@ -3959,7 +3966,7 @@ impl Sender {
                             .0
                             .cues
                     });
-                    let ends = (live.current.ends()).then(|| live.fx_places());
+                    let ends = (live.current.plan.ends()).then(|| live.fx_places());
                     let places = plan.fx_places(rows) + live.leaving.1;
                     fx = fx - live.fx_places() + places.max(ends.unwrap_or(0));
                     moved_rows.push((live.play, rows));
@@ -3969,7 +3976,6 @@ impl Sender {
                         play: live.play,
                         sent: self.sent + places as u64 + changed.len() as u64 + 1,
                         plan,
-                        usage: live.current.usage,
                     });
                 }
             }
@@ -4088,7 +4094,7 @@ impl Sender {
         }
         for version in changed {
             if let Some(Some(live)) = self.plays.get_mut(version.play.slot()) {
-                if live.current.ends() {
+                if live.current.plan.ends() {
                     Arc::make_mut(live.earlier.get_or_insert_with(Default::default))
                         .push(live.current.clone());
                 }
@@ -4710,7 +4716,6 @@ impl Sender {
             | EngineCommand::Grabs
             | EngineCommand::Start { .. }
             | EngineCommand::Priority { .. }
-            | EngineCommand::EndFadeIn { .. }
             | EngineCommand::LongPress { .. }
             | EngineCommand::Level { .. }
             | EngineCommand::Go(_)

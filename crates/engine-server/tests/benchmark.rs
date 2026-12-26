@@ -13,7 +13,7 @@ use engine_core::{
     Command, Outcome, OutputNumber, Press, Rate, Refusal, RunNumbers, Target, Universes,
 };
 use outputs::Device;
-use rig::{RED, Workload, colour, prepare, send, wave_group};
+use rig::{RED, Workload, colour, prepare, pulse, send};
 use std::time::Duration;
 use test_text::{test_names, text_of, words};
 
@@ -69,7 +69,7 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
     engine.latest();
     wakes.wake().unwrap();
     let bursts = burst_schedule(Duration::from_secs(5), room);
-    let waves = Workload::Burst.waves();
+    let beats = Workload::Burst.beats();
     // The levels of the first 4 channels: the last press that wrote each one.
     let mut levels = [0; 4];
     for burst in &bursts[..2] {
@@ -84,13 +84,13 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
         assert_eq!(performance.events, presses.len() + 1);
         let next = sender.looks();
         assert_eq!(
-            (3..3 + waves as u16)
+            (3..3 + beats as u16)
                 .filter(|&look| !std::sync::Arc::ptr_eq(
                     &previous.plan(look).unwrap(),
                     &next.plan(look).unwrap()
                 ))
                 .count(),
-            waves
+            beats
         );
         assert_eq!(sender.sent() - before, room as u64);
         assert_eq!(
@@ -146,7 +146,7 @@ fn measured_rigs_patch_all_the_pixels_and_run_the_expected_roots() {
         assert_eq!([1, 2, 3].map(|at| shown.sent(1, at)), [255, 0, 0], "{case}");
         send(&mut sender, Command::ReleaseColour { target }).unwrap();
         // Exercise both clients' command paths at the admitted edge.
-        send(&mut sender, wave_group(true)).unwrap();
+        send(&mut sender, pulse(true)).unwrap();
         assert_eq!(
             engine.fresh().unwrap().active_plays().count(),
             roots,

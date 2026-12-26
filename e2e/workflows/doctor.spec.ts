@@ -5,7 +5,7 @@ import { query, request, send } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
 import { expect } from "../engine";
-import { FAULTS, playSong, pressesWith, pressWash, SOUND } from "../faults";
+import { FAULTS, pressesWith, pressWash } from "../faults";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, checkLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
@@ -20,7 +20,7 @@ const SPAN_MS = 2000;
 const RETRY_MS = 1000;
 /** The channel of the UV wash that gives its light. */
 const WASH = 27;
-const NAMES = { tonight: "The show of tonight", blackout: "Blackout on each light", "adapter-cable": "Cable of the DMX adapter", "press-to-output": "From the press to the outputs", evening: "The full evening", "rig-lights": "Each light is the light in Patch", "strips-order": "Order and light of the strips", "real-sound": "The light on the beat of the music" };
+const NAMES = { tonight: "The show of tonight", blackout: "Blackout on each light", "adapter-cable": "Cable of the DMX adapter", "press-to-output": "From the press to the outputs", evening: "The full evening", "rig-lights": "Each light is the light in Patch", "strips-order": "Order and light of the strips" };
 const TAGS = ["@DOCTOR", "@DOCTOR-DESK"];
 const ALONE = ["@DOCTOR", "@DOCTOR-ALONE"];
 const LIGHT = ["@DOCTOR", "@DOCTOR-LIGHT"];
@@ -717,29 +717,42 @@ test("Doctor gives each LED strip its colour, and the operator selects the pictu
 });
 
 test.describe(() => {
-  test.use({ extra: SOUND });
-  test("The operator taps with the music and then with the light: Doctor asks again when his taps are too far from each other, and the light on the beat gives Right", { tag: LIGHT }, async ({ rig, spanOf }) => {
+  test.use({ extra: { looks: WASH_ONLY, execute: placesOf(1) } });
+  test("Doctor offers no check that asks for taps, and Space is Blackout also during a question of Doctor: both outputs go dark while the key is down, and the light comes back after it", { tag: TAGS }, async ({ rig, spanOf }) => {
     const { page, clock } = rig;
     await openDesk(rig);
-    await playSong(rig);
-    const before = await spanOf(() => clock.advance(SPAN_MS));
-    expect(valuesIn(before)).toEqual(DARK);
     const person = personAt(rig);
-    const { view, does, question, expectResult } = person.doctor;
+    const { view, does, question } = person.doctor;
     await person.doctor.open();
-    await person.begin(NAMES["real-sound"]);
+    await press(view, "All checks");
+    await expect(view.getByRole("listitem").getByRole("button")).toHaveCount(Object.keys(NAMES).length);
+    for (const name of Object.values(NAMES)) await expect(view.getByRole("listitem").getByRole("button", { name: new RegExp(`^${name}`) })).toHaveCount(1);
+    await press(view, "Close");
+
+    await person.begin(NAMES.blackout);
     await person.act();
-    await expect(does).toHaveText(/^Listen to the music\.$/);
-    await person.tapBadly();
-    await expect(view.getByText("Your taps are too far from each other. Tap again, 8 times.")).toHaveCount(1);
-    await expect(question, "the question stays").toHaveCount(1);
-    expect(await person.follow()).toEqual([]);
-    await expectResult("Right");
-    const beating = await spanOf(() => clock.advance(SPAN_MS));
-    expect(valuesIn(beating), "the light still flashes on the beat").toEqual({ usb: [UV_WASH, AT_REST], strips: [[]] });
-    await toggle(page, 2, false);
+    const lit = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(lit)).toEqual({ usb: [UV_WASH], strips: [[]] });
+    await expect(does).toHaveText("Press Blackout.");
+    await page.keyboard.down("Space");
     await person.frames();
-    const after = await spanOf(() => clock.advance(SPAN_MS));
-    expect(valuesIn(after)).toEqual(DARK);
+    await expect(question, "Doctor sees the Blackout of the key").toHaveAccessibleName("Press each light that still glows.");
+    const dark = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(dark), "Space holds Blackout").toEqual(DARK);
+    await page.keyboard.up("Space");
+    await person.frames();
+    await expect(question, "the question stays").toHaveCount(1);
+    const back = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(back), "Space lets go").toEqual(valuesIn(lit));
+
+    // The question is open before the key goes down.
+    await page.keyboard.down("Space");
+    await person.frames();
+    const again = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(again), "Space holds Blackout during the question").toEqual(DARK);
+    await page.keyboard.up("Space");
+    await person.frames();
+    const last = await spanOf(() => clock.advance(SPAN_MS));
+    expect(valuesIn(last)).toEqual(valuesIn(lit));
   });
 });

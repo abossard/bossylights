@@ -199,7 +199,7 @@ impl LeafFx {
                         Axis::Pan => by.pan,
                         Axis::Tilt => by.tilt,
                     };
-                    if let Some(field) = targets.of(swing.light).0.get(swing.field) {
+                    if let Some(field) = targets.of(swing.light).get(swing.field) {
                         let of_travel = f64::from(degrees) / f64::from(swing.degrees);
                         offers.shift(entry, *field, swing.ends, of_travel * size);
                     }

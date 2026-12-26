@@ -16,7 +16,7 @@ const SHOW_LIB = "crates/show-file/src/lib.rs";
 const ROWS_TESTS = "crates/show-file/tests/rows.rs";
 const SERVER_SRC = "crates/engine-server/src";
 const SERVER_MANIFEST = "crates/engine-server/Cargo.toml";
-const WAVE = "a_wave_with_four_swatches_fits_the_room_of_a_row";
+const ROW_TEST = "a_cue_with_each_value_and_a_note_fits_the_room_of_a_row";
 
 /** The names of the test functions in a Rust source: each `fn` after a `#[test]` or `#[tokio::test]` attribute and the attributes below it. */
 const testNames = (source: string): string[] =>
@@ -110,15 +110,15 @@ test("the burst example gives no count of queue places: from its workload module
   expect.soft(source.match(/\b(?:226|227|256)\b/)?.[0], "the burst test gives 226, 227 and 256 as numbers").toBeUndefined();
 });
 
-test("the room of a row is `LOOKS_ROOM` less one sum: `LOOKS_ROOM` adds one public constant, and the test of the wave names it and no other room", { tag: ["@SHOW-FILE-DELTA"] }, () => {
+test("the room of a row is `LOOKS_ROOM` less one sum: `LOOKS_ROOM` adds one public constant, and the test of a cue row names it and no other room", { tag: ["@SHOW-FILE-DELTA"] }, () => {
   // A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new: the Default Fade out and the layouts were not in the list.
   const lib = readFileSync(SHOW_LIB, "utf8");
-  const wave = textOf(readFileSync(ROWS_TESTS, "utf8"), WAVE);
-  expect(wave, `${ROWS_TESTS} has the test ${WAVE}`).not.toBe("");
+  const row = textOf(readFileSync(ROWS_TESTS, "utf8"), ROW_TEST);
+  expect(row, `${ROWS_TESTS} has the test ${ROW_TEST}`).not.toBe("");
   const terms = roomTerms(lib);
   expect.soft(terms.length, `${SHOW_LIB}: LOOKS_ROOM adds ${terms.join(", ")}. It must add one constant, the sum of the rooms that are not rows of looks`).toBe(1);
-  const named = publicConstantsIn(lib, wave).filter((name) => name !== "LOOKS_ROOM");
-  expect.soft(named, `${WAVE} names ${named.join(", ")}. It must name the one sum of the rooms: ${terms.join(", ")}`).toEqual(terms);
+  const named = publicConstantsIn(lib, row).filter((name) => name !== "LOOKS_ROOM");
+  expect.soft(named, `${ROW_TEST} names ${named.join(", ")}. It must name the one sum of the rooms: ${terms.join(", ")}`).toEqual(terms);
   expect.soft(lib, `${SHOW_LIB} makes the sum public: \`pub const ${terms[0] ?? ""}\``).toMatch(new RegExp(`pub const ${terms[0] ?? "NO_SUM"}\\b`));
 });
 

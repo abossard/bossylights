@@ -3,9 +3,9 @@
 
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueChannels, CueColour, CueEntry,
-    CueGroupEntry, CuePosition, CueValues, Definition, Light, Lights, Member, Members, MixRules,
-    OtherEnd, PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, StoredLayout,
-    TempoSource, Text, Universes, Unopened, Wheel,
+    CueGroupEntry, CuePosition, CueValues, Light, Lights, Member, Members, MixRules, OtherEnd,
+    PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, StoredLayout, TempoSource, Text,
+    Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -92,7 +92,7 @@ fn empty() -> Patch {
 }
 
 #[test]
-fn a_show_with_many_waves_opens() {
+fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
     let empty = Patch::new(
         Universes::new(18).unwrap(),
         Lights::MOST,
@@ -121,10 +121,7 @@ fn a_show_with_many_waves_opens() {
     })];
     rows.extend((2..=403).map(|look| {
         serde_json::json!({
-            "look": look, "name": format!("wave {look}"),
-            "pattern": {"Wave": {
-                "target": {"Matrix": {"fixture": 1}}, "period": 1, "palette": {"Cue": {"look": 1}}
-            }}
+            "look": look, "name": format!("refers {look}"), "cue": {"entries": [], "refers_to": 1}
         })
     }));
     project["looks"] = serde_json::Value::Array(rows);
@@ -205,19 +202,6 @@ fn a_show_with_inconsistent_beam_membership_is_broken() {
     ));
 }
 
-#[test]
-fn named_beams_with_a_layout_have_no_matrix_pixels() {
-    let (mut with_layout, key) = hero_and_par();
-    // A fixture-level Layout can also exist without QXF heads. Its two cells
-    // must not turn independently aimed Spot and Wash beams into matrix pixels.
-    with_layout["modes"][&key]["mode"]["layout"] = serde_json::json!({"width":2, "height":1});
-    let with_layout = read(&with_layout.to_string(), &empty()).unwrap();
-    assert!(matches!(
-        with_layout.bind_wave(engine_core::WaveTarget::Matrix { fixture: 1 }),
-        Err(Refusal::NoMatrix)
-    ));
-}
-
 /// A saved mode gets the check a read one does (`Mode::check`): one that fails is refused
 /// on open, never loaded and flagged. A grid with spare places opens.
 // name, the change to the X-240Bar's saved "26 Channel" (8 heads of R, G, B from channel
@@ -293,7 +277,7 @@ fn named_beams_keep_their_targets_when_moved_or_reopened() {
     let saved = read(&show.to_string(), &empty()).unwrap();
     let expected = [(1, 3), (4, 1)];
     assert_eq!(targets(&saved), expected);
-    assert_eq!(saved.ordered_group(text("other")).unwrap(), [3]);
+    assert_eq!(saved.groups()[0].members, [l(4)]);
     let moved = saved
         .update(
             PatchCommand::Move {
@@ -308,7 +292,7 @@ fn named_beams_keep_their_targets_when_moved_or_reopened() {
     let again = read(&write(&moved).unwrap(), &empty()).unwrap();
     assert_eq!(targets(&again), expected);
     assert_eq!(again.fixtures()[0].universe, 2);
-    assert_eq!(again.ordered_group(text("other")).unwrap(), [3]);
+    assert_eq!(again.groups()[0].members, [l(4)]);
     // A mode with beam sections and no saved beams is broken: no fallback to one light.
     let beams = show["modes"][&key]["mode"]
         .as_object_mut()
@@ -774,7 +758,7 @@ fn saved(look: u16, values: Light) -> SavedLook {
     SavedLook {
         look,
         name: text("red"),
-        definition: Definition::Cue(Cue::new(&[entry]).unwrap()),
+        cue: Cue::new(&[entry]).unwrap(),
     }
 }
 
@@ -1099,7 +1083,7 @@ fn the_longest_look_fits_its_room() {
     let longest = SavedLook {
         look: u16::MAX,
         name: text(&escaped),
-        definition: Definition::Cue(cue),
+        cue,
     };
     let line = serde_json::to_string(&longest).unwrap();
     assert!(line.len() <= show_file::LOOK_MOST, "{}", line.len());

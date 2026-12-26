@@ -4,7 +4,6 @@ import type { Locator, Page } from "@playwright/test";
 import { stack } from "./cue-stacks";
 import { DMX_LIGHTS, LIGHTS, plugAgain, USB_GONE } from "./devices";
 import type { DdpDevice } from "./ddp";
-import { CLICK_GAP_MS } from "./click-track";
 import { type Clock, expect, type Frames } from "./engine";
 import { barOf, useLayout } from "./layout";
 import type { Widget } from "./widget";
@@ -77,7 +76,7 @@ export function doctorIn(page: Page) {
     /** The text beside Do. Playwright gives a definition no name, so it is the one after its term. */
     does: view.locator("dt").filter({ hasText: /^Do$/ }).locator("xpath=following-sibling::dd[1]"),
     /** The question of a step or of the show of tonight: a group with its answers, and its name is the text of the question. */
-    question: view.getByRole("group", { name: /^(?:Press each light|Press the light that is on|What did the lights do|Do you need|Which picture is like your strips|Move the slider|Tap 8 times) ?.*[.?]$/ }),
+    question: view.getByRole("group", { name: /^(?:Press each light|Press the light that is on|What did the lights do|Do you need|Which picture is like your strips|Move the slider) ?.*[.?]$/ }),
     /** Which step or which light of a check this is. */
     place: view.getByText(/^(?:Step|Light) \d+ of \d+$/),
     /** The faults that the desk found alone in the normal work, a button for each check. */
@@ -115,15 +114,6 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
   let gone: string | undefined;
   let cut = false;
   let remembered: Record<string, boolean> = {};
-  /** How long the time went on for the person, and the engine time less this time at the first tap. */
-  let passed = 0;
-  let apart: number | undefined;
-  /** The time goes on by `ms`, in the engine and in the page. */
-  const wait = (ms: number) => {
-    passed += ms;
-    return clock.advance(ms, gone);
-  };
-
   /** The last frame of the device `name`. */
   const lastOf = (name: string) => frames().filter(({ device }) => device === name).at(-1)?.channels ?? [];
 
@@ -147,36 +137,6 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
     [gone, cut] = [USB_GONE, true];
   };
 
-  /** The page and the engine have 1 time, as in the room: a command runs an engine frame, and the clock of the page does not go on with it. It gives the engine time. */
-  const sameTime = async () => {
-    const now = await clock.now();
-    apart ??= now - passed;
-    const behind = Math.round(now - passed - apart);
-    if (behind > 0) await page.clock.runFor(behind);
-    passed += Math.max(0, behind);
-    return now;
-  };
-
-  /** The engine time of the beat that the person taps next. The music has a beat at each whole count of beats (`playSong`), and a light where its light comes up most. */
-  const nextBeat = async (inTheLight: boolean) => {
-    const now = await sameTime();
-    const seen = frames().filter(({ device, t }) => device === usb.name && t !== undefined && t > now - 2 * CLICK_GAP_MS);
-    const light = ({ channels }: { channels: number[] }) => channels.reduce((sum, value) => sum + value, 0);
-    const rises = seen.slice(1).map((frame, at) => ({ t: frame.t!, by: light(frame) - light(seen[at]) }));
-    const beat = inTheLight ? rises.reduce((most, rise) => (rise.by > most.by ? rise : most)).t : 0;
-    return beat + Math.ceil((now + 1 - beat) / CLICK_GAP_MS) * CLICK_GAP_MS;
-  };
-
-  /** The person taps 8 times, 1 time for each beat. `off` is how late the tap `n` comes. */
-  const tap = async (inTheLight: boolean, hand: () => Promise<unknown>, off: (n: number) => number = () => 0) => {
-    const first = await nextBeat(inTheLight);
-    for (let n = 0; n < 8; n++) {
-      await wait(Math.max(0, Math.round(first + n * CLICK_GAP_MS + off(n) - (await clock.now()))));
-      await sameTime();
-      await hand();
-    }
-  };
-
   /** What a person does for each Do text. */
   const HANDS: Array<[RegExp, (control: string) => Promise<unknown>]> = [
     // This press permits the light of Doctor 1 time. The button names the lights.
@@ -186,8 +146,6 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       const button = stack(page, Number(control));
       await expect(button, "Doctor asks for light only when there is none").toHaveAttribute("aria-pressed", "false");
       await button.click();
-      // A cue stack can start on the next beat.
-      await wait(2 * CLICK_GAP_MS);
     }],
     [/^Press Blackout\.$/, () => pressBlackout(page, true)],
     [/^Press Blackout again\.$/, () => pressBlackout(page, false)],
@@ -224,11 +182,6 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       await expect(slider).toHaveAttribute("aria-valuenow", String(trouble.bright?.(percent) ?? percent));
       return press(question, "It is as bright now");
     }
-    if (text.startsWith("Tap 8 times")) {
-      // Music with the button, and the light with the Space key.
-      const inTheLight = /with the light\b/.test(text);
-      return tap(inTheLight, () => (inTheLight ? page.keyboard.press("Space") : press(question, "Tap")));
-    }
     const isOn = text.startsWith("Press the light that is on");
     const wrong = LIGHTS.filter((light) => (isOn || /glows/.test(text) ? now[light] : now[light] !== remembered[light]));
     for (const light of wrong) {
@@ -248,8 +201,8 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
   const person = {
     doctor,
     looks,
-    /** The time goes on by some frames. */
-    frames: (ms = FRAMES_MS) => wait(ms),
+    /** The time goes on by some frames, in the engine and in the page. */
+    frames: () => clock.advance(FRAMES_MS, gone),
     /** The text beside Do. */
     asked: async () => (await doctor.does.innerText()).trim(),
     /** The person does what the step says and looks. It ends when the step has its event, or at once for a silent adapter. */
@@ -272,8 +225,6 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       await answerTo(doctor.question, text, seen);
       await expect(answered, `the desk has the answer: ${text}`).toHaveCount(0);
     },
-    /** The person taps with the music, and his taps are too far from each other. */
-    tapBadly: () => tap(false, () => press(doctor.question, "Tap"), (n) => (n % 2) * 200),
     /** Starts the check `name` in a rehearsal. */
     begin: async (name: string) => {
       await doctor.start(name);
@@ -287,8 +238,8 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
         await expect(doctor.does.or(doctor.question).or(doctor.result)).not.toHaveCount(0);
         if ((await doctor.result.count()) > 0 || gone === usb.name) return steps;
         if ((await doctor.question.count()) > 0) {
-          // A step with no event has its question at once: the person looks at the lights first, for 2 beats.
-          if ((await doctor.does.count()) > 0) await person.frames(2 * CLICK_GAP_MS);
+          // A step with no event has its question at once: the person looks at the lights first.
+          if ((await doctor.does.count()) > 0) await person.frames();
           await person.answer();
         } else {
           steps.push(await person.asked());

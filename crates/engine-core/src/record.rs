@@ -166,7 +166,7 @@ impl Act {
             EngineCommand::Stop(_)
             | EngineCommand::Release { .. }
             | EngineCommand::StopOnLaunch { .. } => Self::Stop,
-            EngineCommand::EndFadeIn { .. } | EngineCommand::LongPress { .. } => Self::HeldPress,
+            EngineCommand::LongPress { .. } => Self::HeldPress,
             EngineCommand::Go(_) => Self::Go,
             EngineCommand::Back(_) => Self::Back,
             EngineCommand::Level { .. } => Self::Fader,

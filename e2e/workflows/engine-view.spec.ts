@@ -7,7 +7,7 @@ import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
 import { addFxOf, execute, faderTo, inOptions, playAgain, stack, toggle } from "../cue-stacks";
-import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, openDesk, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH, WAVE_RED } from "../devices";
+import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, openDesk, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH } from "../devices";
 import { type Clock, expect } from "../engine";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
@@ -390,36 +390,40 @@ const MOVER = {
 };
 const CONFLICT: Incident = { cause: ["cuestack 2", "cuestack 3"], says: "changes hands", reaches: "light", parts: partsOf([], ["Mover"]) };
 
-/** Cue stack 2 is a Wave of 1 beat on the Strobe. The desk has the tempo 90 until beats come. The desk has no control that starts a Wave (FX-2D replaces it), so the test starts it through the engine API. */
-const waveAt = (tempo_source: "Audio" | "VirtualDJ") => ({
+/** The light of the Strobe, after the 16 of the Mover, the Haze, the UV wash and the Ball. */
+const STROBE_LIGHT = 17;
+/** Cue stack 2 is a chase of 1 beat on the Strobe: Red comes in half a beat and goes in half a beat. The desk has the tempo 90 until beats come. */
+const chaseAt = (tempo_source: "Audio" | "VirtualDJ") => ({
   tempo: 90,
   tempo_source,
-  groups: [{ name: "Side", members: [{ Fixture: { fixture: 5 } }] }],
-  looks: [{ look: 2, name: "Side wave", pattern: { Wave: { target: { Group: { group: "Side" } }, period: 1, palette: { Inline: [{ red: WAVE_RED * 257, green: 0, blue: 0 }, { red: 0, green: 0, blue: 0 }] } } } }],
+  looks: stackOf(2, ...[100, 0].map((red) => ({ ...cue(STROBE_LIGHT, 1, 100, 0, { colour: { red, green: 0, blue: 0 } }), fade_in: 0.5 }))),
+  time_units: [{ look: 2, unit: "Beats" }],
 });
-const startWave = async ({ engine }: Desk) => expect(await send(engine, { StartLook: { look: 2 } })).toMatchObject({ Started: { play: {} } });
-/** The Wave makes one pass on each beat of the source, to one frame of the DMX USB Pro and to `off` ms, and LED Matrix line 2 stays red. */
-const expectWave = ({ wave, strips }: Span, off = 0) => {
-  const gaps = wave.slice(1).map((t, at) => t - wave[at]);
-  expect(gaps.length, "the passes of the Wave").toBeGreaterThan(1);
-  for (const gap of gaps) expect(Math.abs(gap - CLICK_GAP_MS), `the time between 2 passes of the Wave: ${gap} ms`).toBeLessThanOrEqual(1000 / 44 + off);
+const startChase = async ({ engine }: Desk) => expect(await send(engine, { StartLook: { look: 2 } })).toMatchObject({ Started: { play: {} } });
+/** One frame of the DMX USB Pro at 44 frames a second, rounded up to 0.001 ms: the engine counts its frames in whole ns, so 22 of them are 16 ns less than a beat. */
+const USB_FRAME_MS = Math.ceil(1_000_000 / 44) / 1000;
+/** The chase makes one pass on each beat of the source, to one frame of the DMX USB Pro and to `off` ms, and LED Matrix line 2 stays red. */
+const expectChase = ({ passes, strips }: Span, off = 0) => {
+  const gaps = passes.slice(1).map((t, at) => t - passes[at]);
+  expect(gaps.length, "the passes of the chase").toBeGreaterThan(1);
+  for (const gap of gaps) expect(Math.abs(gap - CLICK_GAP_MS), `the time between 2 passes of the chase: ${gap} ms`).toBeLessThanOrEqual(USB_FRAME_MS + off);
   expect(strips.values).toEqual([RED_LINE]);
 };
 
 const BLACKHOLE = "BlackHole";
-const AUDIO = { ...waveAt("Audio"), audio_input: BLACKHOLE };
+const AUDIO = { ...chaseAt("Audio"), audio_input: BLACKHOLE };
 const AUDIO_NEEDS = needsOf(true, false, ["Audio input", "optional", true]);
 const SAMPLE_BYTES = 4 * 30_000;
-/** The time after the start of the sound until the Wave has the tempo of the sound. */
+/** The time after the start of the sound until the chase has the tempo of the sound. */
 const LISTEN_MS = 8000;
 /** The sound that stops goes on for this time after the frames that the test compares before the fault: the presses of the test also take engine frames. */
 const STOP_MS = 200;
 /** The next engine time at which the sound or the beats of VirtualDJ can go on with the same grid: a whole count of beats after they started. */
 const nextBeat = async ({ clock, sound }: Desk) => sound! + Math.ceil(((await clock.now()) - sound!) / CLICK_GAP_MS) * CLICK_GAP_MS;
-/** The desk hears `sound` for LISTEN_MS, and the Wave runs. */
+/** The desk hears `sound` for LISTEN_MS, and the chase runs. */
 async function listen(desk: Desk, sound: Uint8Array<ArrayBuffer>) {
   await listInputs(desk.engine, desk.clock, [BLACKHOLE]);
-  await startWave(desk);
+  await startChase(desk);
   desk.sound = await desk.clock.now();
   await giveSamples(desk.engine, sound, desk.sound, 1);
   await desk.clock.advance(LISTEN_MS);
@@ -616,31 +620,31 @@ const FAULTS: Fault[] = [
   {
     // The sound click_120 has a bass note between 2 clicks, and the desk hears a beat there too. The clock does not follow it (AUDIO-LOCK), so before the fault nothing is "not steady".
     tags: CONTROL,
-    name: "The sound of the Audio input stops: the view Engine says that nothing new comes, no light has a finding, and a Wave of 1 beat goes on at the tempo of the sound",
+    name: "The sound of the Audio input stops: the view Engine says that nothing new comes, no light has a finding, and a chase of 1 beat goes on at the tempo of the sound",
     extra: AUDIO,
     ready: (desk) => listen(desk, clickTrack().subarray(0, ((LISTEN_MS + 2 * SPAN_MS + STOP_MS) / 1000) * SAMPLE_BYTES)),
-    before: expectWave,
+    before: expectChase,
     title: "Audio input: nothing new comes",
     reach: "It reaches no light.",
     incident: { cause: ["audio"], says: "nothing new comes", reaches: "desk", parts: ["audio"] },
     chain: [new RegExp(`^\\+0\\.0 s\\s*Audio input\\s*nothing new comes: ${TIME}, usual ${TIME}$`)],
     needs: AUDIO_NEEDS,
     needsNow: AUDIO_NEEDS,
-    dmx: (now) => expectWave(now),
+    dmx: (now) => expectChase(now),
     end: async (desk) => giveSamples(desk.engine, clickTrack(), await nextBeat(desk), 1),
-    after: (span) => expectWave(span),
+    after: (span) => expectChase(span),
   },
   {
     tags: CONTROL,
-    name: "VirtualDJ sends no more beats: the view Engine says that nothing new comes, no light has a finding, and a Wave of 1 beat goes on at the last tempo",
-    extra: waveAt("VirtualDJ"),
+    name: "VirtualDJ sends no more beats: the view Engine says that nothing new comes, no light has a finding, and a chase of 1 beat goes on at the last tempo",
+    extra: chaseAt("VirtualDJ"),
     ready: async (desk) => {
-      await startWave(desk);
+      await startChase(desk);
       desk.sound = await desk.clock.now();
       await giveBeats(desk, desk.sound, 10);
       await desk.clock.advance(BEAT_FROM);
     },
-    before: expectWave,
+    before: expectChase,
     title: "VirtualDJ: nothing new comes",
     reach: "It reaches no light.",
     incident: { cause: ["virtualdj"], says: "nothing new comes", reaches: "desk", parts: ["virtualdj"] },
@@ -648,9 +652,9 @@ const FAULTS: Fault[] = [
     needs: BEAT_NEEDS,
     // The link is there, as with a deck that holds.
     needsNow: BEAT_NEEDS,
-    dmx: (now) => expectWave(now),
+    dmx: (now) => expectChase(now),
     end: async (desk) => giveBeats(desk, await nextBeat(desk), 10),
-    after: (span) => expectWave(span),
+    after: (span) => expectChase(span),
   },
   {
     tags: CONTROL,
@@ -690,12 +694,12 @@ const FAULTS: Fault[] = [
     },
   },
   {
-    // Before the fault, 24 clicks come in time. The clicks that follow are 60 ms early or late, one after the other, so the clock moves the beats of the Wave too.
+    // Before the fault, 24 clicks come in time. The clicks that follow are 60 ms early or late, one after the other, so the clock moves the beats of the chase too.
     tags: CONTROL,
-    name: "The beats of the sound come at uneven times: the view Engine says that the tempo is not steady, and the Wave of 1 beat makes the same number of passes",
+    name: "The beats of the sound come at uneven times: the view Engine says that the tempo is not steady, and the chase of 1 beat makes the same number of passes",
     extra: AUDIO,
     ready: (desk) => listen(desk, unevenClicks()),
-    before: expectWave,
+    before: expectChase,
     begin: ({ clock }) => clock.advance(SPAN_MS),
     title: "Tempo: not steady",
     reach: "It reaches no light.",
@@ -703,9 +707,9 @@ const FAULTS: Fault[] = [
     chain: [new RegExp(`^\\+0\\.0 s\\s*Tempo\\s*not steady: ${TIME}, usual ${TIME}$`)],
     needs: AUDIO_NEEDS,
     needsNow: AUDIO_NEEDS,
-    dmx: (now) => expectWave(now, 2 * UNEVEN.by),
+    dmx: (now) => expectChase(now, 2 * UNEVEN.by),
     end: ({ clock }) => clock.advance(3 * SPAN_MS),
-    after: (span) => expectWave(span, UNEVEN.by),
+    after: (span) => expectChase(span, UNEVEN.by),
   },
 ];
 

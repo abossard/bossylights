@@ -91,11 +91,11 @@ use engine::{
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, Definition,
-    ExecuteControl, ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real,
-    Refusal, ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, ExecuteControl,
+    ExecutePage, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
+    ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
@@ -2865,12 +2865,8 @@ fn cue_of<'a>(
         .looks
         .iter()
         .filter(|saved| saved.look == stack)
-        .filter_map(|saved| match &saved.definition {
-            Definition::Cue(cue) => Some(cue),
-            Definition::Pattern(_) => None,
-        })
         .nth(at)
-        .map(|cue| (stack, number, cue))
+        .map(|saved| (stack, number, &saved.cue))
 }
 
 /// The answer to `Load` and `GET /load`: the load of each running part (A 185). The row of an
@@ -3010,21 +3006,21 @@ const PREPARES: usize = 3;
 /// keep using the front, including a performer sending a press to either run.
 const CUTOVER_WAIT: Duration = Duration::from_secs(10);
 
-/// Under `test-support`, the names of the looks whose edits were handed to the blocking
+/// Under `test-support`, the names of the groups whose edits were handed to the blocking
 /// pool, in this process.
 #[cfg(feature = "test-support")]
 static HANDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(feature = "test-support")]
 fn handed(command: &Command) {
-    if let Command::PutPattern { name, .. } = command
+    if let Command::SetGroup { name, .. } = command
         && let Ok(mut names) = HANDED.lock()
     {
         names.push(name.as_str().to_owned());
     }
 }
 
-/// Under `test-support`: whether an edit of the look named `name` was handed to the
+/// Under `test-support`: whether an edit of the group named `name` was handed to the
 /// blocking pool. A test waits on it instead of on time.
 #[cfg(feature = "test-support")]
 pub fn handed_to_the_pool(name: &str) -> bool {

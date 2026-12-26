@@ -13,10 +13,10 @@ use engine_core::record::{
     Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
 };
 use engine_core::{
-    AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Elapsed, Fade, FadeStart, Field, FxNow, FxPlaces,
-    GRABS, GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS,
-    Offers, Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag,
-    StopWay, TempoSource, Text, TimeUnit,
+    AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Fade, FadeStart, Field, FxNow, FxPlaces, GRABS,
+    GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
+    Play, Progress, ROWS, RawChange, Reading, RowPress, Since, SongPart, SourceTag, StopWay,
+    TempoSource, Text, TimeUnit,
 };
 use looks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
 use measure::Times;
@@ -139,7 +139,6 @@ fn song_of<'a>(state: &State, plans: &'a [Option<Version>]) -> Option<(Play, &'a
 /// The moment at which a play samples in a frame: the time and the beats since its start, which
 /// stay at its stop in the Fade out, the same as they go on (`moving`), and its Fade out.
 struct Moment {
-    at: Elapsed,
     since: Since,
     moving: Since,
     fade_out: Option<Progress>,
@@ -148,12 +147,10 @@ struct Moment {
 impl Moment {
     /// The moment of `play`, and for a kept play the one at which it froze, `frozen`. `None` for a
     /// play that waits.
-    fn of(state: &State, play: &Play, frozen: Option<(Elapsed, Since)>) -> Option<Self> {
-        let at = state.elapsed_since(play.start);
+    fn of(state: &State, play: &Play, frozen: Option<Since>) -> Option<Self> {
         let now = state.sample_since(play);
         if play.state.holds_sample() {
-            return frozen.map(|(at, since)| Self {
-                at,
+            return frozen.map(|since| Self {
                 since,
                 moving: since,
                 fade_out: None,
@@ -161,7 +158,6 @@ impl Moment {
         }
         let (since, moving) = play.state.samples_at(now)?;
         Some(Self {
-            at,
             since,
             moving,
             fade_out: play.state.fade().map(|fade| Progress {
@@ -363,7 +359,6 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         EngineCommand::Stop(stop) => of(stop.play()),
         EngineCommand::Go(press) | EngineCommand::Back(press) => of(press.play()),
         EngineCommand::Plan { play }
-        | EngineCommand::EndFadeIn { play }
         | EngineCommand::LongPress { play, .. }
         | EngineCommand::Level { play, .. }
         | EngineCommand::Release { play }
@@ -414,9 +409,9 @@ pub(crate) struct Ticker {
     table: FieldPlan,
     /// Each play's plan, by slot, beside `State::plays`.
     plans: [Option<Version>; PLAYS],
-    /// The moment each kept play froze at, by slot, and the time and the beats since its start:
-    /// sampled there every frame.
-    frozen: [Option<(Elapsed, Since)>; PLAYS],
+    /// The time and the beats since the start of each kept play when it froze, by slot: sampled
+    /// there every frame.
+    frozen: [Option<Since>; PLAYS],
     /// The stop that waits for the launch of a play, by the slot of the play that stops: the
     /// play that launches, and how the other play stops (A 134).
     stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
@@ -1228,9 +1223,8 @@ impl Ticker {
         in_song.unwrap_or_else(|| state.clock().settle(now).until_beat(now))
     }
 
-    /// Cross waiting launches, once ends, the ends of One time, the ends of Fade outs and the
-    /// starts of cues before the next FIFO event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
-    /// once-use (under `Stay`) holds is its left limit, regardless of how late this wake is.
+    /// Cross waiting launches, the ends of One time, the ends of Fade outs and the
+    /// starts of cues before the next FIFO event.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         self.stop_launched();
@@ -1242,15 +1236,6 @@ impl Ticker {
                 && self.state.since(fade.since) >= fade.time
             {
                 self.ended(play.play);
-            } else if play.state.plays()
-                && let Some(Some(version)) = self.plans.get(slot)
-                && version.usage.repeat == Repeat::Once
-                && version
-                    .plan
-                    .finished(self.state.elapsed_since(play.start), version.usage)
-                && let Some(stop) = (play.state).stop(play.play, self.state.rules, Duration::ZERO)
-            {
-                self.stop(stop);
             } else if play.state.plays()
                 && let Some(Some(version)) = self.plans.get(slot)
                 && version.plan.ends()
@@ -1402,16 +1387,14 @@ impl Ticker {
     /// it had one.
     fn freeze(&mut self, play: &Play) -> bool {
         let slot = play.play.slot();
-        let at = self.state.elapsed_since(play.start);
         let since = self.state.sample_since(play);
-        let (targets, scratch) = self.table.split();
+        let (_, targets) = self.table.parts();
         if let Some(Some(version)) = self.plans.get(slot)
             && let Some(pressed) = self.pressed.get(slot)
             && version.plan.offer(
-                (at, version.usage),
                 (since, play.at_once),
                 (play.steps, pressed, &mut self.unclaimed[..]),
-                (targets, scratch),
+                targets,
                 |_, _, _| {},
             )
         {
@@ -1419,7 +1402,7 @@ impl Ticker {
                 kept.store(version.sent, Ordering::Release);
             }
             if let Some(frozen) = self.frozen.get_mut(slot) {
-                *frozen = Some((at, since));
+                *frozen = Some(since);
             }
             true
         } else {
@@ -1578,7 +1561,7 @@ impl Ticker {
                     if let (GrabChange::Leave { time }, Some(words), Some(by)) =
                         (set.change, &set.words, SourceTag::of_grab(set.entry))
                     {
-                        let (targets, _) = self.table.split();
+                        let targets = self.table.targets();
                         self.leaves.release(
                             by,
                             (self.state.now, time),
@@ -1600,7 +1583,7 @@ impl Ticker {
                     }
                     // a new value on a field stops its fade out (A 65)
                     if let Some(words) = &set.words {
-                        let (targets, _) = self.table.split();
+                        let targets = self.table.targets();
                         words.offer(targets, |field, _| {
                             targets.faded(field, |faded| {
                                 self.leaves.cancel(faded);
@@ -1612,7 +1595,7 @@ impl Ticker {
                     if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
                         && !fade.is_zero()
                     {
-                        let (targets, _) = self.table.split();
+                        let targets = self.table.targets();
                         words.offer(targets, |field, _| {
                             self.starts.take(set.entry, field, &self.mixed[..]);
                         });
@@ -1987,7 +1970,7 @@ impl Ticker {
         });
         state.set_take_levels(masters.unwrap_or_default());
         let state = &*state;
-        let (patch, targets, scratch) = table.parts();
+        let (patch, targets) = table.parts();
         let raw = doctor.over((
             held.get(..count).unwrap_or_default(),
             holds.get(..count).unwrap_or_default(),
@@ -2086,10 +2069,9 @@ impl Ticker {
                                 },
                             );
                             sounding.plan.offer(
-                                (moment.at, version.usage),
                                 (since, at_once),
                                 (own.steps, own.pressed, &mut unclaimed[..]),
-                                (targets, &mut *scratch),
+                                targets,
                                 |field, word, fade| {
                                     if intensities.is_none_or(|only| only == field.is_intensity()) {
                                         let fade = Fade { fade_out, ..fade };

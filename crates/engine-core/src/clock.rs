@@ -655,10 +655,6 @@ impl BeatTime {
             u128::from(other.count.part) * u128::from(self.span),
         )
     }
-
-    pub(crate) fn parts(self) -> (u64, u64, u64) {
-        (self.count.whole, self.count.part, self.span)
-    }
 }
 
 /// The time and the beats from one moment to now, and how long a beat lasts now (CHASE-BEATS),

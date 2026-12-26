@@ -69,13 +69,8 @@ const ORANGE: Lit = { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 1
 /** The output at rest after the home values of CUE-MANY-FIXTURES: Red of the Mover at 40 at 1/16, the colour macro at 5 at 1/21 and Pan of the Ball at 64 at 1/31. */
 const HOMED: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
 
-/** The group of the Wave in STEP-REMOVE: only the Strobe at 1/81 to 1/87, with Red at 1/81, Green at 1/82 and Blue at 1/83. */
-const SIDE = "Side";
-/** Two free look numbers for the old sequence and the Wave of STEP-REMOVE and SEQUENCE-REMOVE. */
+/** A free look number for the old sequence of SEQUENCE-REMOVE. */
 const SEQUENCE_LOOK = 20;
-const WAVE_LOOK = 21;
-/** The Wave on the group Side takes the colour of the cue of Cue stack 4, Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82, over the home values. */
-const WAVE: Lit = { ...HOMED, "1/81": 255, "1/82": 153 };
 
 /** RECORD-MODE: the second output sends the universes 2 to 5 of the 4 lines of the LED Matrix. Each line has 80 pixels with 4 channels: red, green, blue and white. */
 const MATRIX_OUTPUT = 13;
@@ -178,13 +173,6 @@ async function masterTo(fader: Locator, percent: number) {
   await fader.press("End");
   for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Sends `command` and gives the play that the engine started. */
-async function started(engine: string, command: Command) {
-  const reply = await send(engine, command);
-  expect(reply, JSON.stringify(command)).toHaveProperty("Started");
-  return (reply as Extract<typeof reply, { Started: unknown }>).Started.play;
 }
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
@@ -302,36 +290,6 @@ async function expectGroupEntry(page: Page, name: string, heads: string[]) {
 // The programmer holds no value after Record: the Intensity fader of Stage shows 0, the value that the programmer holds (A 9).
 // A Release in the programmer leaves the values of the cue at the output. The programmer has priority over all cue stacks: Stage at 50% gives 128,
 // and a Release gives the 255 of the cue again, because the cue stack below gets control again.
-// The decision for a missing decision, which the build agent adds to DECISIONS.md:
-// (A 17) After Record the programmer also clears the selection, as CLEAR in MagicQ deselects the heads. Each fixture button and group button is then not pressed.
-// CUE-PLAY-BUTTON (Q14, M12, A 18): each new cue stack gets a button with its name in Execute, "Cue stack 1", then "Cue stack 2". The button is pressed
-// while its cue stack runs. A press stops the cue stack, and its channels go back to the value below: here the home value, 0 at 1/6, 1/14 and 1/27.
-// A second press starts the cue stack again, and the output sends the values of the cue. The test stops Cue stack 1 before it records Cue stack 2,
-// so that only one cue stack runs at a time: the priority of two cue stacks is in CUE-FADE.
-// CUE-MANY-FIXTURES (Q14, Q15, Q16, M5, M12, M7): one cue holds many fixtures and groups, each with the attributes that the operator changed (Q16).
-// The operator stores the group Front with the Ball and the Strobe. Stage goes to full and Front to 50% intensity. Then a tap on a fixture starts a new
-// selection (A 7): the Ball gets Red 100% and Green 50%, the Strobe gets Blue 100%, and the Mover gets pan 300° and tilt 100° (M5). Record stores the cue
-// in "Cue stack 3". The output does not change (M12), and the button of Cue stack 3 stops and plays each attribute at the output (values in MANY).
-// Record stores only the changed attributes (M7): the cue holds no position of the Ball and no colour of the Mover. So, while Cue stack 3 plays,
-// a new home value of Pan of the Ball (64 at 1/31) and of Red of the Mover (40 at 1/16) goes to the output.
-// The decision for a missing decision, which the build agent adds to DECISIONS.md:
-// (A 19) On a fixture with colour mixing and no dimmer channel, the intensity scales the colour, as the virtual dimmer of MagicQ. For example, intensity 50%
-// and Blue 100% give 128. The programmer and a cue give the same value, so the output does not change at Record (M12). With no intensity, the colour goes
-// to the output unchanged.
-// CUE-WHEEL-COLOUR (Q13, Q14, M5, M12): the operator sets a colour on the Mover with the Red, Green and Blue faders. The Wash mixes the colour,
-// and the colour wheel of the Spot goes to the slot of the nearest colour of the wheel (Q13), also for a colour that the wheel does not have.
-// The desk does not refuse the colour. Record stores the colour in "Cue stack 4" (M5), and the output does not change (M12).
-// The button of Cue stack 4 stops it, and a second press plays the cue: the output sends the same slot of the wheel again.
-// The decision for a missing decision, in DECISIONS.md:
-// (A 20) The nearest colour of a wheel is the slot with one colour that has the smallest distance in red, green and blue.
-// STEP-REMOVE (Q14, Q16, M5, M12): the desk has no step. The engine refuses the old command PutStep, and the output does not change.
-// A Wave refers to a cue in place of a step. The desk has no control that makes or plays a Wave (FX-2D replaces it),
-// so the test makes and plays it through the engine API, with the cues that it recorded in the UI. The Wave on the group Side takes the colour of the cue of Cue stack 4.
-// The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the Wave.
-// SEQUENCE-REMOVE (Q19, M3): the desk has no sequence. A cue stack with chase timing replaces it (CHASE). The engine refuses the old command PutSequence,
-// the output does not change, the engine has no look for it, and the Wave stays until FX-2D.
-// The decision for a missing decision, which the build agent adds to DECISIONS.md:
-// (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
 // PROGRAMMER-PINK (owner, 2026-12-14; desk layout round 3, A 109): pink shows the programmer. A fader of a value that the programmer holds has a pink thumb, also at 0%, and Record and Release are pink.
 // The picture holds the colour as one value and the position as one value: Red, Green and Blue have a pink thumb together, and so have Pan and Tilt. A Release or a Record gives the thumbs their normal colour,
 // and a Release gives the same DMX output as before the programmer held the values. The test reads the thumbs from the pixels of the screen, and the DMX values at the output.
@@ -354,7 +312,7 @@ async function expectGroupEntry(page: Page, name: string, heads: string[]) {
 // Cue stack 7 plays alone. The operator selects the Mover, the UV wash and the Ball, types the name Stage and presses Store group: the Ball joins Stage. The playing cue gives 255 at 1/36 to the Ball, with no other change:
 // the UV wash keeps 102 at 1/27 from its head entry, and Cue stack 7 stays on. The cue stacks keep one group entry for Stage and no head entry for the Ball. Cue stack 7 stops, and Cue stack 1, which did not play, starts:
 // it also gives 255 to the Ball. The operator saves the show with "Save as…", and the desk opens it again: Cue stack 7 and then Cue stack 1 give the same output as before the save.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS", "@PROGRAMMER-FLOW", "@RECORD-RESULT", "@STORE-REPLACES", "@UNDO", "@SMALL-REST", "@RECORD-RESULT-ALL"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS", "@PROGRAMMER-FLOW", "@RECORD-RESULT", "@STORE-REPLACES", "@UNDO", "@SMALL-REST", "@RECORD-RESULT-ALL"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const to = device.address;
@@ -767,15 +725,6 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
-  // Store the group Side with the Strobe. Then clear the selection.
-  await useLayout(page, "Programmer");
-  await toggle(strobe, true);
-  await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);
-  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
-  const side = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: SIDE, exact: true });
-  await expect(side).toHaveCount(1);
-  await toggle(strobe, false);
-
   // SEQUENCE-REMOVE: the engine has no sequence. It refuses the old command PutSequence, which the type Command no longer has, and the output does not change.
   const { looks } = await query(ENGINE);
   const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
@@ -790,27 +739,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
-  // The Wave stays until FX-2D. It refers to a cue (no control in the desk makes it): the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
-  expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
-
-  // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
+  // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence.
   await useLayout(page, "Show");
   await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
-  await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
-  await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stage sequence" })).toHaveCount(0);
+  await expect(page.getByText("Stage sequence")).toHaveCount(0);
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-
-  // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
-  const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
-  await expectLit(debug, WAVE);
-  await useLayout(page, "Show");
-  for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
-  expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-  await expectLit(debug, HOMED);
-  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(HOMED);
 
   // RECORD-MODE: the second output sends the universes 2 to 5 of the LED Matrix to a second DDP device, in debug mode. The LED Matrix is dark, and universe 1 has only the home values.
   const matrix = await network.plug("Matrix");

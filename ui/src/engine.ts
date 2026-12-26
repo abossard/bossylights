@@ -36,8 +36,6 @@ export interface Engine {
   newStep: () => number;
   /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
   keepPress: () => () => void;
-  /** The time of the press that the page works on now, in ms since 1970. */
-  pressedAt: () => number;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
   /** The engine tries to save the show, makes all outputs dark and ends. A save that fails does not stop it. */
   quit: () => Promise<Reply | undefined>;
@@ -321,7 +319,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     command: (command, step) => answered({ Send: { command, show_id, step } }),
     newStep: () => ++steps,
     keepPress: presses.keep,
-    pressedAt: presses.at,
     save: (request) => {
       if (request === "RetrySave") return answered(request);
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });

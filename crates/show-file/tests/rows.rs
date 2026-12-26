@@ -1,9 +1,9 @@
-//! Show file rows: the count limit of looks, one definition per row, and a round trip of
-//! waves and swatches that refer to later rows.
+//! Show file rows: the count limit of looks, a row with a Wave of an old build, and a round trip of
+//! a cue that refers to a later row.
 
 use engine_core::{
-    ChannelNumbers, Color, Definition, LOOKS, Lights, PatchCommand, Pixels, Refusal, SavedLook,
-    Text, Universes, Unopened,
+    ChannelNumbers, Color, LOOKS, Lights, PatchCommand, Pixels, Refusal, SavedLook, Text,
+    Universes, Unopened, Wheel,
 };
 use looks::Looks;
 use rig::{Patch, Whole};
@@ -47,7 +47,7 @@ fn the_reader_stops_decoding_looks_at_the_count_limit() {
 }
 
 #[test]
-fn a_saved_row_with_two_definition_keys_is_broken_even_if_one_is_null() {
+fn a_saved_row_with_a_wave_is_broken_also_beside_a_cue_and_if_one_is_null() {
     let empty = Patch::new(
         Universes::new(1).unwrap(),
         Lights::new(8).unwrap(),
@@ -57,11 +57,12 @@ fn a_saved_row_with_two_definition_keys_is_broken_even_if_one_is_null() {
     for fields in [
         r#""cue":{"entries":[{"light":1,"count":1,"values":{}}]},"pattern":null"#,
         r#""cue":null,"pattern":{"Wave":{"target":{"Group":{"group":"front"}},"period":1,"palette":{"Cue":{"look":3}}}}"#,
+        r#""pattern":{"Wave":{"target":{"Matrix":{"fixture":1}},"period":1,"palette":{"Inline":[{"red":65535,"green":0,"blue":0}]}}}"#,
     ] {
-        let row = format!(r#""looks": [{{"look":1,"name":"two",{fields}}}]"#);
-        let both = file.replace(r#""looks": []"#, &row);
+        let row = format!(r#""looks": [{{"look":1,"name":"wave",{fields}}}]"#);
+        let old = file.replace(r#""looks": []"#, &row);
         assert!(
-            matches!(read(&both, &empty), Err(Unopened::Broken { .. })),
+            matches!(read(&old, &empty), Err(Unopened::Broken { .. })),
             "{fields}"
         );
     }
@@ -72,13 +73,13 @@ fn a_saved_row_with_two_definition_keys_is_broken_even_if_one_is_null() {
     clippy::indexing_slicing,
     reason = "the JSON fixture uses named fields"
 )]
-fn waves_and_swatches_open_and_round_trip_together() {
+fn a_cue_that_refers_to_a_later_row_opens_and_round_trips() {
     let empty = Patch::new(
         Universes::new(1).unwrap(),
         Lights::new(8).unwrap(),
         Whole(|_| NonZeroU16::MIN),
     );
-    // A one-cell RGB strip. The wave row occurs before the cue of its palette.
+    // A one-cell RGB strip. The row that refers occurs before the cue stack that it plays.
     let patch = empty
         .update(
             PatchCommand::PatchStrip {
@@ -97,21 +98,11 @@ fn waves_and_swatches_open_and_round_trip_together() {
         .unwrap();
     let mut file: serde_json::Value =
         serde_json::from_str(&write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
-    file["groups"] = serde_json::json!([{"name":"front","members":[{"Fixture":{"fixture":1}}]}]);
     let cue = serde_json::json!({"look":3,"name":"red","cue":{"entries":[
         {"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}
     ]}});
-    let wave = serde_json::json!({"look":2,"name":"wave","pattern":{"Wave":{
-        "target":{"Group":{"group":"front"}},"period":2,"palette":{"Cue":{"look":3}}
-    }}});
-    let inline = serde_json::json!({"look":2,"name":"inline","pattern":{"Wave":{
-        "target":{"Group":{"group":"front"}},"period":1,"palette":{"Inline":[{"red":1,"green":2,"blue":3}]}
-    }}});
-    for looks in [
-        serde_json::json!([cue]),
-        serde_json::json!([inline]),
-        serde_json::json!([wave, cue]),
-    ] {
+    let refers = serde_json::json!({"look":2,"name":"refers","cue":{"entries":[],"refers_to":3}});
+    for looks in [serde_json::json!([cue]), serde_json::json!([refers, cue])] {
         file["looks"] = looks;
         let (rig, looks, outputs) = read(&file.to_string(), &empty).unwrap();
         let canonical = write(&rig, &looks, &outputs).unwrap();
@@ -120,27 +111,23 @@ fn waves_and_swatches_open_and_round_trip_together() {
 }
 
 #[test]
-fn a_wave_with_four_swatches_fits_the_room_of_a_row() {
-    use engine_core::{Palette, Pattern, Period, Rgb, Swatches, WaveTarget};
-    let name = Text::new(&"\u{1}".repeat(Text::MOST)).unwrap();
-    let white = Rgb {
-        red: u16::MAX,
-        green: u16::MAX,
-        blue: u16::MAX,
-    };
-    let swatches = Swatches::new(&[white; Swatches::MOST]).unwrap();
+fn a_cue_with_each_value_and_a_note_fits_the_room_of_a_row() {
+    let escaped = "\u{1}".repeat(Text::MOST);
     // LOOKS_ROOM keeps this room for every look row and its line separator, beside the other
     // parts of the looks. A longer cue row takes the rest from the room of the patch.
     let room = (show_file::LOOKS_ROOM - show_file::BESIDE_ROWS_ROOM) / LOOKS - 6;
-    let saved = SavedLook {
-        look: u16::MAX,
-        name,
-        definition: Definition::Pattern(Pattern::Wave {
-            target: WaveTarget::Group { group: name },
-            period: Period::new(32).unwrap(),
-            palette: Palette::Inline(swatches),
-        }),
-    };
+    let real = 99.999;
+    let row = serde_json::json!({"look": u16::MAX, "name": escaped, "cue": {
+        "entries": [{"light": 16_384, "count": 1, "values": {
+            "intensity": real,
+            "colour": {"red": real, "green": real, "blue": real},
+            "position": {"pan": real, "tilt": real},
+            "zoom": real,
+            "gobos": vec![u8::MAX; Wheel::COUNT]
+        }}],
+        "fade_in": real, "hold": real, "note": escaped
+    }});
+    let saved: SavedLook = serde_json::from_value(row).unwrap();
     let line = serde_json::to_string(&saved).unwrap();
     assert!(line.len() <= room, "{} bytes", line.len());
 }
@@ -196,15 +183,15 @@ fn asserts_the_length_within_the_room(text: &str) -> bool {
 /// and checks the length of the row against it. A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new.
 #[test]
 fn the_room_of_a_row_is_the_looks_room_less_the_one_sum_of_the_other_rooms() {
-    const NAME: &str = "a_wave_with_four_swatches_fits_the_room_of_a_row";
-    let wave = text_of(&source("tests/rows.rs"), NAME);
-    assert!(!wave.is_empty(), "tests/rows.rs has the test {NAME}");
+    const NAME: &str = "a_cue_with_each_value_and_a_note_fits_the_room_of_a_row";
+    let row = text_of(&source("tests/rows.rs"), NAME);
+    assert!(!row.is_empty(), "tests/rows.rs has the test {NAME}");
     assert!(
-        has_whole_name(&wave, "show_file::LOOKS_ROOM"),
+        has_whole_name(&row, "show_file::LOOKS_ROOM"),
         "{NAME} takes the room of a row from `show_file::LOOKS_ROOM`"
     );
     assert!(
-        asserts_the_length_within_the_room(&wave),
+        asserts_the_length_within_the_room(&row),
         "{NAME} still checks the length of the row against the room"
     );
 }

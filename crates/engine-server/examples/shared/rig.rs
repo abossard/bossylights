@@ -3,8 +3,8 @@
 
 use engine::{Begun, Sender};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern, PriorityLevel,
-    Rgb, Swatches, Target, Text, Use, WaveTarget, When,
+    ChannelNumbers, Color, Command, Member, MemberList, Members, PriorityLevel, Rgb, Target, Text,
+    TimeUnit, When,
 };
 use engine_core::{Pixels, Real};
 
@@ -38,11 +38,12 @@ impl Workload {
     pub(crate) fn strips(self) -> (u16, u16, u16) {
         match self {
             Self::Show | Self::Idle => (1024, 256, 10_000 - 1024 - 256),
-            Self::Biggest | Self::Burst => (42, 3574, 10_922 - 42 - 3574),
+            Self::Biggest | Self::Burst => (200, 7654, 10_922 - 200 - 7654),
         }
     }
 
-    pub(crate) fn waves(self) -> usize {
+    /// The chases in beats beside the background and the chase in seconds.
+    pub(crate) fn beats(self) -> usize {
         match self {
             Self::Show => 1,
             Self::Biggest | Self::Burst => engine_core::PLAYS - 2,
@@ -65,7 +66,9 @@ const BLUE: Rgb = Rgb {
     ..Rgb::BLACK
 };
 const ALL: &str = "All strips";
-const WAVE: &str = "Wave strips";
+const BEATS: &str = "Beat strips";
+/// The palette of the first cue of each chase in beats.
+const PULSE: &str = "Pulse";
 
 fn text(value: &str) -> Text {
     Text::new(value).expect("short benchmark names")
@@ -78,9 +81,16 @@ fn group(name: &str, members: &[Member]) -> Command {
     }
 }
 
-pub(crate) fn wave_group(reverse: bool) -> Command {
-    let order = if reverse { [2, 1] } else { [1, 2] };
-    group(WAVE, &order.map(|fixture| Member::Fixture { fixture }))
+/// Gives the palette of the chases in beats another colour. The first cue of each of them refers
+/// to it, so the one edit replaces the plan of each.
+pub(crate) fn pulse(blue: bool) -> Command {
+    let Rgb { red, green, blue } = if blue { BLUE } else { RED };
+    Command::SetColourPalette {
+        name: text(PULSE),
+        red,
+        green,
+        blue,
+    }
 }
 
 pub(crate) fn colour(target: Target, rgb: Rgb) -> Command {
@@ -120,11 +130,29 @@ fn cue(
     if let Some(intensity) = intensity {
         send(sender, Command::SetIntensity { target, intensity })?;
     }
-    send(sender, colour(target, rgb))?;
+    record(sender, colour(target, rgb))
+}
+
+/// Records what the programmer holds after `value` as a cue: the next free look. Ends the play
+/// that Record starts.
+fn record(sender: &mut Sender, value: Command) -> Result<(), String> {
+    send(sender, value)?;
     let Begun::Started { play } = begin(sender, Command::Record)? else {
         return Err("Record started no play".into());
     };
     send(sender, Command::ReleaseHold { play })
+}
+
+/// Gives the 2 cues of `look` a Fade in of `count` seconds or beats, and no Hold.
+fn fade_over(sender: &mut Sender, look: u16, count: u16) -> Result<(), String> {
+    let fade = Real::of(u16::MAX, count).ok_or("a Fade in")?;
+    for cue in [1, 2] {
+        let seconds = fade;
+        send(sender, Command::SetFadeIn { look, cue, seconds })?;
+        let seconds = Real::default();
+        send(sender, Command::SetHold { look, cue, seconds })?;
+    }
+    Ok(())
 }
 
 /// Attach the streaming outputs before calling this, so all spanning strips can be admitted.
@@ -135,10 +163,10 @@ pub(crate) fn prepare(sender: &mut Sender, workload: Workload) -> Result<(), Str
 pub(crate) fn prepare_strips(
     sender: &mut Sender,
     workload: Workload,
-    (wave, chase, background): (u16, u16, u16),
+    (beats, chase, background): (u16, u16, u16),
 ) -> Result<(), String> {
     let mut channels: u16 = 0;
-    for count in [wave / 2, wave - wave / 2, chase, background] {
+    for count in [beats / 2, beats - beats / 2, chase, background] {
         send(
             sender,
             Command::PatchStrip {
@@ -161,7 +189,9 @@ pub(crate) fn prepare_strips(
             &[1, 2, 3, 4].map(|fixture| Member::Fixture { fixture }),
         ),
     )?;
-    send(sender, wave_group(false))?;
+    let strips = [1, 2].map(|fixture| Member::Fixture { fixture });
+    send(sender, group(BEATS, &strips))?;
+    send(sender, pulse(false))?;
     // 1 the background, 2 green and then amber: each cue fades in for a second
     let target = Target::Fixture { fixture: 3 };
     cue(sender, all, BACKGROUND, Some(u16::MAX))?;
@@ -186,50 +216,30 @@ pub(crate) fn prepare_strips(
         ),
     )?;
     send(sender, Command::RecordCue { look: 2 })?;
-    let second = Real::of(u16::MAX, 1).ok_or("one second")?;
-    for cue in [1, 2] {
-        send(
-            sender,
-            Command::SetFadeIn {
-                look: 2,
-                cue,
-                seconds: second,
-            },
-        )?;
-        send(
-            sender,
-            Command::SetHold {
-                look: 2,
-                cue,
-                seconds: Real::default(),
-            },
-        )?;
-    }
-    let palette = Palette::Inline(Swatches::new(&[RED, BLUE]).ok_or("palette length")?);
-    let waves = workload.waves() as u16;
-    for n in 0..waves {
-        send(
-            sender,
-            Command::PutPattern {
-                look: 3 + n,
-                name: text("Wave"),
-                pattern: Pattern::Wave {
-                    target: WaveTarget::Group { group: text(WAVE) },
-                    period: engine_core::Period::new(if n == 0 { 4 } else { n as u8 + 1 })
-                        .ok_or("a period of 1 to 32 beats")?,
-                    palette,
-                },
-            },
-        )?;
+    fade_over(sender, 2, 1)?;
+    let strips = Target::Group { group: text(BEATS) };
+    let roots = 3..3 + workload.beats() as u16;
+    for look in roots.clone() {
+        let pulse = Command::ApplyPalette {
+            target: strips,
+            palette: text(PULSE),
+            fade: Real::default(),
+        };
+        record(sender, pulse)?;
+        send(sender, colour(strips, BACKGROUND))?;
+        begin(sender, Command::RecordCue { look })?;
+        let unit = TimeUnit::Beats;
+        send(sender, Command::SetTimeUnit { look, unit })?;
+        fade_over(sender, look, look - 1)?;
     }
     // Measure what the compiler actually reserved, including an event sample.
     // Start the background before the other Low roots, so their colour wins.
     let mut visits = 0;
-    let roots = [(1, PriorityLevel::Low, 0), (2, PriorityLevel::Normal, 0)]
+    let roots = [(1, PriorityLevel::Low), (2, PriorityLevel::Normal)]
         .into_iter()
-        .chain((3..3 + waves).map(|look| (look, PriorityLevel::Low, 100)))
+        .chain(roots.map(|look| (look, PriorityLevel::Low)))
         .filter(|_| workload.plays());
-    for (look, priority, spread) in roots {
+    for (look, priority) in roots {
         send(sender, Command::SetPriorityLevel { look, priority })?;
         visits += 2 * sender
             .looks()
@@ -241,10 +251,6 @@ pub(crate) fn prepare_strips(
             Command::StartLook {
                 look,
                 when: When::Now,
-                usage: Use {
-                    spread: engine_core::Percent::new(spread).ok_or("a spread of 0 to 100")?,
-                    ..Use::default()
-                },
                 at_once: false,
                 level: u8::MAX,
             },
@@ -253,12 +259,17 @@ pub(crate) fn prepare_strips(
     if matches!(workload, Workload::Biggest | Workload::Burst) {
         // Prove that the roots are at the admitted edge before measuring it: they fill the
         // room of the plays, and the reserve of the programmer stays free.
-        check_worst(visits, usize::from(wave + chase + background))?;
+        check_worst(visits, usize::from(beats + chase + background))?;
     }
     eprintln!(
-        "{} RGB pixels, {} roots ({waves} Waves on {wave} pixels, chase on {chase}, background), {visits} reserved visits",
+        "{} RGB pixels, {} roots ({} chases in beats on {beats} pixels, chase on {chase}, background), {visits} reserved visits",
         channels / 3,
-        if workload.plays() { waves + 2 } else { 0 }
+        if workload.plays() {
+            workload.beats() + 2
+        } else {
+            0
+        },
+        workload.beats()
     );
     Ok(())
 }

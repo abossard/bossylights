@@ -567,7 +567,7 @@ fn perform_bursts(
 
 mod workload {
     use crate::burst::{Performed, next_seed};
-    use crate::rig::{Workload, colour, send, wave_group};
+    use crate::rig::{Workload, colour, pulse, send};
     use engine::Sender;
     use engine_core::{Command, Rgb, Target};
     use std::sync::Mutex;
@@ -595,7 +595,7 @@ mod workload {
                 Self::Release { light } => Command::ReleaseColour {
                     target: Target::Light { light },
                 },
-                Self::Edit { reverse } => wave_group(reverse),
+                Self::Edit { reverse } => pulse(reverse),
             }
         }
     }

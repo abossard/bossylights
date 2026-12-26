@@ -1,4 +1,7 @@
-use engine_core::{ChannelNumbers, Color, Lights, PatchCommand, Pixels, Text, Universes};
+use engine_core::{
+    ChannelNumbers, Color, Cue, CueEntry, CueFx, CueValues, FxChange, LOOKS, Lights, PatchCommand,
+    Pixels, Refusal, Text, Universes, Unopened,
+};
 use looks::Looks;
 use rig::{Patch, Whole};
 use serde_json::{Value, json};
@@ -6,8 +9,6 @@ use std::num::NonZeroU16;
 
 #[test]
 fn a_show_near_its_compiled_plan_limit_opens() {
-    // With this strip width these wave plans fit in the 64 MiB limit, and one more does not.
-    const WAVES: u16 = 625;
     let empty = Patch::new(
         Universes::new(18).unwrap(),
         Lights::MOST,
@@ -29,14 +30,35 @@ fn a_show_near_its_compiled_plan_limit_opens() {
         .unwrap();
     let text = show_file::write(&patch.unwrap(), &Looks::new(), &[]).unwrap();
     let mut file: Value = serde_json::from_str(&text).unwrap();
-    let wave = |look| {
-        json!({"look": look, "name": "Wave", "pattern": {"Wave": {
-            "target": {"Matrix": {"fixture": 1}}, "period": 1,
-            "palette": {"Inline": [{"red": 65535, "green": 0, "blue": 0}]}
-        }}})
+    file["groups"] = json!([{"name": "Wall", "members": [{"Fixture": {"fixture": 1}}]}]);
+    // Each cue stack has one cue. Its plan keeps the place of each pixel for each of its FX.
+    let script = FxChange::Script(Text::new("fire.js").unwrap());
+    let fx = CueFx::added(Text::new("Wall").unwrap())
+        .with(script)
+        .unwrap();
+    let entry = CueEntry {
+        light: 1,
+        count: 1,
+        values: CueValues::default(),
     };
-    file["looks"] = json!((1..=WAVES).map(wave).collect::<Vec<_>>());
+    let cue = (Cue::new(&[entry]).unwrap())
+        .with_fx(&[fx; Cue::FX])
+        .unwrap();
+    let mut open = |stacks: usize| {
+        let row = |look| json!({"look": look, "name": "Wall", "cue": cue});
+        file["looks"] = json!((1..=stacks).map(row).collect::<Vec<_>>());
+        show_file::read(&file.to_string(), &empty)
+    };
+    let (_, one, _) = open(1).unwrap();
+    let most = looks::PLAN_BYTES / one.plan(1).unwrap().bytes();
+    assert!(most < LOOKS, "{most} cue stacks fill the room of the plans");
 
-    let (_, restored, _) = show_file::read(&file.to_string(), &empty).unwrap();
-    assert_eq!(restored.rows().count(), usize::from(WAVES));
+    let (_, restored, _) = open(most).unwrap();
+    assert_eq!(restored.rows().count(), most);
+    assert_eq!(
+        open(most + 1).err(),
+        Some(Unopened::Refused {
+            reason: Refusal::WorkLimit
+        })
+    );
 }

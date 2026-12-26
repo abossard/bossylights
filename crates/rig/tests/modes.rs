@@ -521,7 +521,7 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
             &[0, 255, 0, 0, 0, 0],
         ),
         (
-            "W5: red on every cell, as a Wave sends it",
+            "W5: red on every cell",
             beam_ball,
             &every_cell_red,
             &[6, 8, 12, 44],

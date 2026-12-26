@@ -71,30 +71,10 @@ bounded!(
     0,
     100
 );
-bounded!(
-    /// The period of a wave in beats, 1 to 32.
-    Period(u8, "u8"),
-    1,
-    32
-);
-
 impl Default for Percent {
     fn default() -> Self {
         Self::LEAST
     }
-}
-
-/// Local time and phase of a root or a reference. Spread is a percentage.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Use {
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub speed: Speed,
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub repeat: Repeat,
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub spread: Percent,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,14 +84,6 @@ pub enum Speed {
     #[default]
     Normal,
     Double,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Repeat {
-    #[default]
-    Loop,
-    Once,
 }
 
 /// The state of the audio input that the operator chose (AUDIO-INPUT-DEVICE).
@@ -1424,142 +1396,6 @@ impl<'de, T: Copy + Default + Deserialize<'de>, const MOST: usize> Deserialize<'
     }
 }
 
-/// Ordered RGB16 stops. The decoder rejects a fifth swatch before storing it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "Array<Rgb>"))]
-pub struct Swatches {
-    colours: [Rgb; Self::MOST],
-    len: u8,
-}
-
-impl Default for Swatches {
-    fn default() -> Self {
-        Self {
-            colours: [Rgb::BLACK; Self::MOST],
-            len: 0,
-        }
-    }
-}
-
-impl Swatches {
-    pub const MOST: usize = 4;
-
-    pub fn new(colours: &[Rgb]) -> Option<Self> {
-        let mut swatches = Self::default();
-        swatches
-            .colours
-            .get_mut(..colours.len())?
-            .copy_from_slice(colours);
-        swatches.len = u8::try_from(colours.len()).ok()?;
-        Some(swatches)
-    }
-
-    pub fn as_slice(&self) -> &[Rgb] {
-        self.colours
-            .get(..usize::from(self.len))
-            .unwrap_or_default()
-    }
-
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-}
-
-impl Serialize for Swatches {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.as_slice().serialize(s)
-    }
-}
-
-impl<'de> Deserialize<'de> for Swatches {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct List;
-        impl<'de> serde::de::Visitor<'de> for List {
-            type Value = Swatches;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("up to four RGB swatches")
-            }
-
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut list: A,
-            ) -> Result<Swatches, A::Error> {
-                let mut swatches = Swatches::default();
-                while let Some(colour) = list.next_element()? {
-                    let slot = swatches
-                        .colours
-                        .get_mut(usize::from(swatches.len))
-                        .ok_or_else(|| {
-                            serde::de::Error::invalid_length(Swatches::MOST + 1, &self)
-                        })?;
-                    *slot = colour;
-                    swatches.len += 1;
-                }
-                Ok(swatches)
-            }
-        }
-        d.deserialize_seq(List)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Pattern {
-    Wave {
-        target: WaveTarget,
-        period: Period,
-        palette: Palette,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum WaveTarget {
-    Group {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        group: Text,
-    },
-    Matrix {
-        fixture: u16,
-    },
-}
-
-/// The swatches of a Wave: its own, or the colour of each entry of a cue, in the order
-/// of the entries (A 21).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Palette {
-    Inline(Swatches),
-    Cue { look: u16 },
-}
-
-/// A definition has exactly one kind for its lifetime.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the wire definitions are bounded and travel inline with the command"
-)]
-pub enum Definition {
-    Pattern(Pattern),
-    /// One cue of a cue stack: a cue stack has one row for each cue.
-    Cue(Cue),
-}
-
-impl Definition {
-    /// Whether its values follow the beats, whatever the Time unit of its cue stack is: a Wave,
-    /// and a cue with an FX that moves.
-    pub fn follows_beats(&self) -> bool {
-        match self {
-            Self::Pattern(_) => true,
-            Self::Cue(cue) => cue.fx().iter().any(CueFx::moves),
-        }
-    }
-}
-
 /// What a press on a button of Execute does.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -2541,72 +2377,16 @@ pub struct LookColour {
     pub set: bool,
 }
 
-/// Each saved row contains exactly one definition, under `pattern` or `cue`. A
-/// cue stack has one row for each cue, one after the other in the order of its cues, Cue 1
-/// first: each row has the number and the name of the cue stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(
-        type = "{ look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
-    )
-)]
+/// One cue of a cue stack. A cue stack has one row for each cue, one after the other in the
+/// order of its cues, Cue 1 first: each row has the number and the name of the cue stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SavedLook {
     pub look: u16,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
-    pub definition: Definition,
-}
-
-impl Serialize for SavedLook {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let mut row = s.serialize_struct("SavedLook", 3)?;
-        row.serialize_field("look", &self.look)?;
-        row.serialize_field("name", &self.name)?;
-        match &self.definition {
-            Definition::Pattern(pattern) => row.serialize_field("pattern", pattern)?,
-            Definition::Cue(cue) => row.serialize_field("cue", cue)?,
-        }
-        row.end()
-    }
-}
-
-// A present key must contain a definition, even when another key is present too.
-fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
-    look: u16,
-    name: Text,
-    #[serde(default, deserialize_with = "present")]
-    pattern: Option<Pattern>,
-    #[serde(default, deserialize_with = "present")]
-    cue: Option<Cue>,
-}
-
-impl Row {
-    fn checked<E: serde::de::Error>(self) -> Result<SavedLook, E> {
-        let definition = match (self.pattern, self.cue) {
-            (Some(pattern), None) => Definition::Pattern(pattern),
-            (None, Some(cue)) => Definition::Cue(cue),
-            _ => return Err(E::custom("a look has exactly one definition")),
-        };
-        Ok(SavedLook {
-            look: self.look,
-            name: self.name,
-            definition,
-        })
-    }
-}
-
-impl<'de> Deserialize<'de> for SavedLook {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Row::deserialize(d)?.checked()
-    }
+    pub cue: Cue,
 }
 
 // Commands read a one-based output number. Replies write it with the same numbering.

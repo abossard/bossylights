@@ -221,14 +221,8 @@ pub enum Refusal {
     NoSuchLook,
     /// No output is set with that number.
     NoSuchOutput,
-    WrongLookKind,
     /// The look would refer to itself through its references: a loop (A 61).
     LookCycle,
-    InvalidTiming,
-    /// A Wave needs at least one swatch in its inline or referenced palette.
-    EmptyPalette,
-    /// The fixture has no matrix layout matching its heads.
-    NoMatrix,
     WorkLimit,
     /// Look `look` uses it: a saved look's target, or a play of the look.
     LookInUse {

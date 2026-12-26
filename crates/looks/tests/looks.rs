@@ -34,94 +34,6 @@ fn patch() -> Patch {
         .unwrap()
 }
 
-fn wave(
-    look: u16,
-    target: engine_core::WaveTarget,
-    period: u8,
-    palette: engine_core::Palette,
-) -> SavedLook {
-    SavedLook {
-        look,
-        name: Text::new("wave").unwrap(),
-        definition: Definition::Pattern(engine_core::Pattern::Wave {
-            target,
-            period: Period::new(period).unwrap(),
-            palette,
-        }),
-    }
-}
-
-#[test]
-fn wave_checks_every_target_even_with_a_single_swatch() {
-    use engine_core::{Member, Members, Palette, Property, Rgb, Swatches, WaveTarget};
-    let definition = br##"<FixtureDefinition><Manufacturer>Desk</Manufacturer><Model>Wash</Model><Type>Other</Type>
-        <Channel Name="Wheel"><Group Byte="0">Colour</Group><Capability Min="0" Max="255" Preset="ColorMacro" Res1="#ff0000">Red</Capability></Channel>
-        <Channel Name="Dimmer" Preset="IntensityDimmer"/>
-        <Mode Name="Wheel"><Channel Number="0">Wheel</Channel></Mode>
-        <Mode Name="Dimmer"><Channel Number="0">Dimmer</Channel></Mode>
-        </FixtureDefinition>"##;
-    let fixture = fixture_library::parse("desk.qxf", definition).unwrap();
-    let name = Text::new("wash").unwrap();
-    let palette = Palette::Inline(
-        Swatches::new(&[Rgb {
-            red: 65535,
-            green: 0,
-            blue: 0,
-        }])
-        .unwrap(),
-    );
-    for mode in ["Wheel", "Dimmer"] {
-        let with_wash = patch()
-            .update(
-                PatchCommand::Patch {
-                    name,
-                    maker: Text::new("Desk").unwrap(),
-                    model: Text::new("Wash").unwrap(),
-                    mode: Text::new(mode).unwrap(),
-                    at: ChannelNumbers {
-                        universe: 1,
-                        address: 44,
-                    },
-                },
-                core::slice::from_ref(&fixture),
-            )
-            .unwrap()
-            .0
-            .unwrap();
-        let combined = with_wash
-            .update(
-                PatchCommand::SetGroup {
-                    name,
-                    members: Members::new(&[
-                        Member::Light { light: 1 },
-                        Member::Fixture { fixture: 2 },
-                    ])
-                    .unwrap(),
-                },
-                &[],
-            )
-            .unwrap()
-            .0
-            .unwrap();
-        for (target, reason) in [
-            (WaveTarget::Matrix { fixture: 2 }, Refusal::NoMatrix),
-            (
-                WaveTarget::Group { group: name },
-                Refusal::Unsupported {
-                    light: 4,
-                    property: Property::Colour,
-                },
-            ),
-        ] {
-            assert_eq!(
-                Looks::new().put(wave(8, target, 4, palette), &combined),
-                Err(reason),
-                "{mode}"
-            );
-        }
-    }
-}
-
 /// Cue stack 1 with two cues, and cue stack 2 with its own Cue 1 and a Cue 2 that refers to
 /// cue stack 1, in the Order `order` and the timing `timing` of cue stack 1.
 fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
@@ -151,7 +63,7 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
     let saved = |look, cue| SavedLook {
         look,
         name: Text::new("stack").unwrap(),
-        definition: Definition::Cue(cue),
+        cue,
     };
     let patch = patch();
     Looks::new()
@@ -336,7 +248,7 @@ fn cue_stack(look: u16, entries: &[CueEntry]) -> SavedLook {
     SavedLook {
         look,
         name: Text::new("stack").unwrap(),
-        definition: Definition::Cue(Cue::new(entries).unwrap()),
+        cue: Cue::new(entries).unwrap(),
     }
 }
 
@@ -491,7 +403,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     let refers = |look, to| SavedLook {
         look,
         name: Text::new("refers").unwrap(),
-        definition: Definition::Cue(Cue::refers(to)),
+        cue: Cue::refers(to),
     };
     let (waiting, first, second) = (red(1, 1, 300), red(1, 1, 100), red(1, 1, 200));
     let mut looks = Looks::new()
@@ -530,14 +442,13 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         looks = looks.with_timing(look, StackTiming::Chase, &patch).unwrap();
     }
     let mut table = patch.prepare();
-    let (_, targets, scratch) = table.parts();
-    let mut shown = |plan: &Plan, steps: CueSteps, since: Duration| {
+    let (_, targets) = table.parts();
+    let shown = |plan: &Plan, steps: CueSteps, since: Duration| {
         let mut words = vec![];
         plan.offer(
-            (Elapsed::from(0), Use::default()),
             (since, true),
             (steps, &AtPress::NONE, &mut [ChannelSet::NONE; 1]),
-            (targets, &mut *scratch),
+            targets,
             |field, word, _| words.push((field, word)),
         );
         words
@@ -673,7 +584,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     }
     let plan = looks.plan(1).unwrap();
     let mut table = patch.prepare();
-    let (patched, targets, scratch) = table.parts();
+    let (patched, targets) = table.parts();
     // the words of each cue on its fields, and of light 4, which no cue holds
     let words = |entries: &[CueEntry]| {
         let mut words = vec![];
@@ -726,10 +637,9 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             at: None,
         };
         plan.offer(
-            (Elapsed::from(0), Use::default()),
             (Duration::ZERO, true),
             (showing, &AtPress::NONE, &mut unclaimed),
-            (targets, &mut *scratch),
+            targets,
             |field, word, fade| shown.push((field, word, fade)),
         );
         let none = shown[0].2;
@@ -761,10 +671,9 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         let mut offered = vec![];
         assert!(
             plan.offer(
-                (Elapsed::from(0), Use::default()),
                 (Duration::from_millis(500), false),
                 (step, &at, &mut unclaimed),
-                (targets, &mut *scratch),
+                targets,
                 |field, word, fade| offered.push((field, word, fade)),
             ),
             "{case}"

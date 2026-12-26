@@ -7,7 +7,7 @@
 //!                                                                    EngineCommand
 //! ```
 
-use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
+use crate::{ChannelNumbers, Color, Property, Refusal, Rgb, Text, Value};
 use core::fmt;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -127,6 +127,18 @@ impl<'de> Deserialize<'de> for Members {
 pub enum MemberList {
     Fits(Members),
     TooMany,
+}
+
+impl MemberList {
+    /// The members, or the refusal of a list of more than [`Members::MOST`].
+    pub fn fitting(self) -> Result<Members, Refusal> {
+        match self {
+            Self::Fits(members) => Ok(members),
+            Self::TooMany => Err(Refusal::TooManyMembers {
+                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+            }),
+        }
+    }
 }
 
 /// Reads a list of members, all of it, past [`Members::MOST`] too.
@@ -290,7 +302,7 @@ pub enum PaletteKind {
     Position,
 }
 
-/// What a command does to the names that other parts of the show keep: a Wave, a cell of Execute
+/// What a command does to the names that other parts of the show keep: a cell of Execute
 /// and a mapping keep a group by its name. Each of them follows the change with [`Self::group`]
 /// and [`Self::group_master`]. A cue and a value of the programmer also keep a palette by its
 /// number: they follow the patch.

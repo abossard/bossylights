@@ -41,8 +41,8 @@ use engine_core::{
     ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, Heard, HeldPress,
     Levels, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
     OutputNumber, PlayEvent, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
-    ProjectOutput, Property, Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span,
-    State, Status, Stop, TempoSource, Text, Universes, Use, Value, When, changes,
+    ProjectOutput, Property, Rate, Refusal, Run, RunNumbers, SavedLook, SourceBeat, Span, State,
+    Status, Stop, TempoSource, Text, Universes, Value, When, changes,
 };
 use fixture_library::Fixture;
 use looks::Looks;
@@ -81,7 +81,7 @@ pub use fx_lane::{Draw, FX_SCRIPTS, FxFrame, FxPicture, LoadDraw};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{
-    Channels, End, LightRun, Lights, LookCommand, PLAYS, ProjectEffect, ProjectEvent, stops, unkept,
+    Channels, End, LightRun, Lights, PLAYS, ProjectEffect, ProjectEvent, stops, unkept,
 };
 
 use outputs::Device;

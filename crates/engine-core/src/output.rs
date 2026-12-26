@@ -306,10 +306,6 @@ impl Output {
         matches!(self.status, Status::Running)
     }
 
-    pub const fn is_reconnecting(self) -> bool {
-        matches!(self.status, Status::Reconnecting { .. })
-    }
-
     /// The output's current connection state.
     pub const fn connection(self) -> Status {
         self.status

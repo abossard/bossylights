@@ -157,7 +157,7 @@ fn stacks(patch: &Patch) -> Looks {
                 SavedLook {
                     look,
                     name: Text::new("stack").unwrap(),
-                    definition: Definition::Cue(red(seconds(hold))),
+                    cue: red(seconds(hold)),
                 },
                 patch,
             )
@@ -1799,7 +1799,7 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     let new = SavedLook {
         look: LOOP,
         name: Text::new("new").unwrap(),
-        definition: Definition::Cue(red(seconds(1))),
+        cue: red(seconds(1)),
     };
     for looks in [kept.put(new, &patch).unwrap(), kept] {
         assert_eq!(

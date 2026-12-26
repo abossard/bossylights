@@ -1,7 +1,7 @@
 //! The bursts of the benchmark: each burst fills the room of one wake with presses and
-//! the swaps of one group edit, as `send_to_frame` sends them.
+//! the swaps of one palette edit, as `send_to_frame` sends them.
 
-use crate::rig::{Workload, wave_group};
+use crate::rig::{Workload, pulse};
 use engine::{Prepared, Sender, Unsent};
 use engine_core::{ChannelNumbers, Command, Refusal};
 use std::time::Duration;
@@ -22,7 +22,7 @@ pub(crate) struct Performed {
 pub(crate) struct Burst {
     pub(crate) at: Duration,
     seed: u64,
-    reverse: bool,
+    blue: bool,
     /// The places of the queue that one wake takes: the burst fills them.
     room: usize,
 }
@@ -54,7 +54,7 @@ pub(crate) fn burst_schedule(duration: Duration, room: usize) -> Vec<Burst> {
         bursts.push(Burst {
             at,
             seed,
-            reverse: bursts.len().is_multiple_of(2),
+            blue: bursts.len().is_multiple_of(2),
             room,
         });
     }
@@ -62,10 +62,10 @@ pub(crate) fn burst_schedule(duration: Duration, room: usize) -> Vec<Burst> {
 
 impl Burst {
     /// The channel writes of the burst in send order: a press for each place of the
-    /// room that the swaps of the waves leave.
+    /// room that the swaps of the chases in beats leave.
     pub(crate) fn presses(&self) -> Vec<(ChannelNumbers, u8)> {
         let mut seed = self.seed ^ 0x9e37_79b9_7f4a_7c15;
-        (0..self.room.saturating_sub(Workload::Burst.waves()))
+        (0..self.room.saturating_sub(Workload::Burst.beats()))
             .map(|_| {
                 seed = next_seed(seed);
                 let channel = ChannelNumbers {
@@ -77,7 +77,7 @@ impl Burst {
             .collect()
     }
 
-    /// Prepare every press and the group edit against the same revision.
+    /// Prepare every press and the palette edit against the same revision.
     /// Admitting the edit last keeps that revision valid for all presses.
     pub(crate) fn prepare(&self, sender: &Sender) -> Result<PreparedBurst, String> {
         let base = sender.base();
@@ -93,7 +93,7 @@ impl Burst {
         Ok(PreparedBurst {
             room: self.room,
             presses,
-            reorder: prepare(wave_group(self.reverse))?,
+            edit: prepare(pulse(self.blue))?,
         })
     }
 }
@@ -101,7 +101,7 @@ impl Burst {
 pub(crate) struct PreparedBurst {
     room: usize,
     presses: Vec<Prepared>,
-    reorder: Prepared,
+    edit: Prepared,
 }
 
 impl PreparedBurst {
@@ -114,11 +114,11 @@ impl PreparedBurst {
         }
         let last_press = sender.sent();
         sender
-            .admit(self.reorder)
-            .map_err(|r| format!("burst reorder: {r:?}"))?;
+            .admit(self.edit)
+            .map_err(|r| format!("burst edit: {r:?}"))?;
         let swaps = sender.sent() - last_press;
         let commands = sender.sent() - before;
-        if swaps != Workload::Burst.waves() as u64 || commands != self.room as u64 {
+        if swaps != Workload::Burst.beats() as u64 || commands != self.room as u64 {
             return Err(format!(
                 "burst admitted {commands} commands including {swaps} swaps"
             ));

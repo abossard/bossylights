@@ -78,12 +78,9 @@ export const WORDS = {
   AboveFull: null,
   CannotOpen: null,
   EmptyGroup: null,
-  EmptyPalette: null,
   GrabFull: null,
   GridSize: null,
-  InvalidTiming: null,
   NoLightsLeft: null,
-  NoMatrix: null,
   NoSuchAddress: null,
   NoSuchChannel: null,
   NoSuchFixture: null,
@@ -112,7 +109,6 @@ export const WORDS = {
   TooManyUniverses: null,
   TooManyWaiting: null,
   Unsupported: null,
-  WrongLookKind: null,
 } satisfies { [N in ReasonName]: Words<N> | null };
 
 /** A change that would give a cue more values than it holds. */

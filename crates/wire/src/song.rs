@@ -167,7 +167,7 @@ pub struct CueTime {
     pub time: u32,
     /// How long it plays, in ms: `null` for a cue of an old file.
     pub length: Option<u32>,
-    /// The cue stack or the Wave that it plays: `null` for a cue with its own values.
+    /// The cue stack that it plays: `null` for a cue with its own values.
     pub look: Option<u16>,
     /// The note of the cue, empty when it has none.
     #[cfg_attr(feature = "ts", ts(type = "string"))]

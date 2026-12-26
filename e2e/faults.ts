@@ -2,9 +2,8 @@
 // Each fault is a real one of the show file, the engine or a fake device, or a lamp that the person sees and the desk does not.
 import { readFileSync } from "node:fs";
 import { lateBy } from "./api";
-import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs } from "./click-track";
 import { stack, toggle } from "./cue-stacks";
-import { ALL, cue, placesOf, stackOf, USB_GONE, USB_SERIAL } from "./devices";
+import { ALL, placesOf, USB_GONE, USB_SERIAL } from "./devices";
 import { expect, GARAGE } from "./engine";
 import { useLayout } from "./layout";
 import type { Rig, Trouble } from "./person";
@@ -13,12 +12,12 @@ import { plugWidget } from "./widget";
 
 export type Fault = Trouble & {
   /** The file of the check without its ending, and its name in Doctor. */
-  check: "tonight" | "blackout" | "adapter-cable" | "press-to-output" | "evening" | "rig-lights" | "strips-order" | "real-sound";
+  check: "tonight" | "blackout" | "adapter-cable" | "press-to-output" | "evening" | "rig-lights" | "strips-order";
   /** The rules that find it, each with its text in the result. A step whose return never came has the name `never`. */
   finds: Record<string, RegExp>;
   /** What the show file has beside the garage rig. */
   extra?: object;
-  /** Doctor lights the lights in this check, or the operator starts a cue stack in it: before it no cue stack plays and the programmer is empty. */
+  /** Doctor lights the lights in this check: before it no cue stack plays and the programmer is empty. */
   dark?: true;
   /** What the operator does before the check. */
   ready?: (rig: Rig) => Promise<unknown>;
@@ -89,26 +88,6 @@ const swapped = (one: string, two: string) => {
   const at = (name: string) => garage.patch.find((fixture) => fixture.name === name)!.at;
   return { patch: garage.patch.map((fixture) => (fixture.name === one ? { ...fixture, at: at(two) } : fixture.name === two ? { ...fixture, at: at(one) } : fixture)) };
 };
-
-/** The audio input of the desk. */
-const BLACKHOLE = "BlackHole";
-/** The desk hears BlackHole, and Cue stack 2 follows its beat: the UV wash is on for the first half of each beat. The tempo is 90 until the desk hears the sound. */
-export const SOUND = {
-  tempo: 90,
-  tempo_source: "Audio",
-  audio_input: BLACKHOLE,
-  looks: stackOf(2, cue(5, 1, 100, 0.5), cue(5, 1, 0, 0.5)),
-  time_units: [{ look: 2, unit: "Beats" }],
-  execute: placesOf(2).map((place) => ({ ...place, start: "Beat" })),
-};
-/** The time until the desk has the tempo of the sound. */
-const LISTEN_MS = 8000;
-/** The song plays in the room, with a beat at each whole count of beats of the engine time. The desk hears it `late` ms after the room. */
-export async function playSong({ engine, clock }: Rig, late = 0) {
-  await listInputs(engine, clock, [BLACKHOLE]);
-  await giveSamples(engine, clickTrack(), Math.ceil(((await clock.now()) + 1) / CLICK_GAP_MS) * CLICK_GAP_MS + late, 1);
-  await clock.advance(LISTEN_MS);
-}
 
 export const FAULTS: Record<string, Fault> = {
   "controller-missing": {
@@ -212,14 +191,5 @@ export const FAULTS: Record<string, Fault> = {
     bright: (percent) => percent + 15,
     finds: { "Not as bright": /the strips are not as bright as the desk sends/ },
     then: { press: /^Allow \d/, result: "Right", limit: /^allow dim /m },
-  },
-  "sound-late": {
-    check: "real-sound",
-    dark: true,
-    extra: SOUND,
-    // Longer than the 60 ms of the limit `off-beat`, and shorter than the half of a beat.
-    ready: (rig) => playSong(rig, 150),
-    mend: ({ page }) => toggle(page, 2, false),
-    finds: { "Off the beat": /the light is not on the beat of the music/ },
   },
 };

@@ -1,7 +1,6 @@
-import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type JSX } from "solid-js";
 import type { DoctorAct, Engine } from "./engine";
 import type { Doctor } from "./picture";
-import { isTyping } from "./PlaybackControls";
 import { commandError } from "./refusals";
 import { engineGone } from "./kit/situations";
 import { Button, Facts, Fader, Field, List, Note, offWith, Preview, Row, Stack, View } from "./kit/index";
@@ -51,8 +50,6 @@ export function createDoctor({ engine }: { engine: Engine }) {
     act: (what: DoctorAct) => void act(what),
     /** Bossylights quit: all lights are dark, so no step and no result of Doctor is about them. */
     stopped: engine.stopped,
-    /** The time of the press that the page works on now. */
-    pressedAt: engine.pressedAt,
     /** Starts a check. Its result shows after its end. */
     start: (id: string) => {
       setPage({ id });
@@ -321,7 +318,7 @@ function StepPage(props: { step: Step; view: DoctorView }) {
       }>
         {(question) => (
           <>
-            <Ask question={question()} place={props.step.place} pressedAt={props.view.pressedAt} onAnswer={(value) => act({ Answer: { place: props.step.place, value } })} />
+            <Ask question={question()} place={props.step.place} onAnswer={(value) => act({ Answer: { place: props.step.place, value } })} />
             <Button label={question().unseen} onPress={() => act({ Unseen: { place: props.step.place } })} />
           </>
         )}
@@ -341,7 +338,7 @@ const SQUARE = 60;
  * A question with its answers. In a picture the operator presses lights: the names in the order of the rig, with no colour.
  * `place` is the step or the light that it is about: another one starts the answer again.
  */
-function Ask(props: { question: Question; place?: string; pressedAt?: () => number; onAnswer: (value: Answer) => void }) {
+function Ask(props: { question: Question; place?: string; onAnswer: (value: Answer) => void }) {
   const [pressed, setPressed] = createSignal<ReadonlyArray<string>>([]);
   const [square, setSquare] = createSignal(SQUARE);
   const about = createMemo(() => `${props.place} ${props.question.text}`);
@@ -350,7 +347,7 @@ function Ask(props: { question: Question; place?: string; pressedAt?: () => numb
     setSquare(SQUARE);
   }, { defer: true }));
   const form = () => props.question.form;
-  const of = <Kind extends "Picture" | "Choice" | "Compare" | "Tap">(kind: Kind) => {
+  const of = <Kind extends "Picture" | "Choice" | "Compare">(kind: Kind) => {
     const at = form();
     return typeof at === "object" && kind in at ? (at as Extract<typeof at, Record<Kind, unknown>>)[kind] : undefined;
   };
@@ -395,34 +392,7 @@ function Ask(props: { question: Question; place?: string; pressedAt?: () => numb
         </Row>
         <Button label="It is as bright now" onPress={() => props.onAnswer(square())} />
       </Show>
-      <Show when={of("Tap")}>{(tap) => <Tap times={tap().times} again={tap().again} at={() => props.pressedAt?.() ?? 0} onTaps={props.onAnswer} />}</Show>
     </Stack>
-  );
-}
-
-/** The operator taps with the button or the Space key. The answer goes with the last of `times` taps. */
-function Tap(props: { times: number; again: string | null; at: () => number; onTaps: (times: number[]) => void }) {
-  const [taps, setTaps] = createSignal<number[]>([]);
-  const tap = () => {
-    const all = [...taps(), props.at()];
-    setTaps(all.length < props.times ? all : []);
-    if (all.length === props.times) props.onTaps(all);
-  };
-  const key = (event: KeyboardEvent) => {
-    if (event.key !== " " || isTyping(event.target)) return;
-    // The key is a tap everywhere, also on a button that has the focus.
-    event.preventDefault();
-    event.stopPropagation();
-    if (!event.repeat) tap();
-  };
-  onMount(() => window.addEventListener("keydown", key, true));
-  onCleanup(() => window.removeEventListener("keydown", key, true));
-  return (
-    <>
-      <Button label="Tap" fires="down" onPress={tap} />
-      <Note>{taps().length} of {props.times} taps</Note>
-      <Show when={taps().length === 0 && props.again}>{(again) => <Note colour="danger" role="status">{again()}</Note>}</Show>
-    </>
   );
 }
 

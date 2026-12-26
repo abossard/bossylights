@@ -68,15 +68,15 @@ export async function faderTo(fader: Locator, percent: number) {
   }
 }
 
-/** Sets the intensity of `fixture` in the programmer. */
-async function program(page: Page, fixture: string, percent: number) {
+/** Sets the fader `name` of `fixture` in the programmer. */
+async function program(page: Page, fixture: string, percent: number, name = "Intensity") {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await showFader(page, "Intensity");
-  await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), percent);
+  await showFader(page, name);
+  await faderTo(programmer.getByRole("slider", { name, exact: true }), percent);
   return programmer;
 }
 
@@ -100,12 +100,46 @@ export async function inOptions(page: Page, id: number, change: (options: Locato
   await expect(tool).toHaveAttribute("aria-pressed", "false");
 }
 
+/** Records the values of the programmer as Cue `cue` of Cue stack `id`, in its options. */
+const recordNext = (page: Page, id: number, cue: number) =>
+  inOptions(page, id, async (options) => {
+    await options.getByRole("button", { name: `Record Cue ${cue}`, exact: true }).click();
+    await expect(options.getByRole("group", { name: `Cue ${cue}`, exact: true })).toHaveCount(1);
+  });
+
 /** Records the intensity of `fixture` as Cue 2 of Cue stack `id`, in its options. */
 export async function recordCue2(page: Page, fixture: string, percent: number, id: number) {
   await program(page, fixture, percent);
+  await recordNext(page, id, 2);
+}
+
+/** The colour of a cue of `recordBeatChase`: one fader at 100%, or "Dark" with Red at 0%. */
+export type ChaseColour = "Red" | "Green" | "Blue" | "Dark";
+
+/**
+ * Records the new Cue stack `id`, a chase of `fixture` with a cue for each of `colours`, which counts beats: the Fade in of the cues are equal and have no Hold between them, so all cues together take 1 beat.
+ * The light of the chase shows the tempo in each frame. The cue stack does not run after it.
+ */
+export async function recordBeatChase(page: Page, fixture: string, id: number, colours: ChaseColour[]) {
+  for (const [at, colour] of colours.entries()) {
+    const programmer = await program(page, fixture, colour === "Dark" ? 0 : 100, colour === "Dark" ? "Red" : colour);
+    if (at > 0) await recordNext(page, id, at + 1);
+    else {
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await toggle(page, id, false);
+    }
+  }
   await inOptions(page, id, async (options) => {
-    await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
-    await expect(options.getByRole("group", { name: "Cue 2", exact: true })).toHaveCount(1);
+    const beats = options.getByRole("radiogroup", { name: "Time unit", exact: true }).getByRole("radio", { name: "Beats", exact: true });
+    await beats.click();
+    await expect(beats).toHaveAttribute("aria-checked", "true");
+    for (const cue of colours.keys())
+      for (const [label, value] of [["Fade in", 1 / colours.length], ["Hold", 0]] as const) {
+        const field = options.getByRole("group", { name: `Cue ${cue + 1}`, exact: true }).getByLabel(label, { exact: true });
+        await field.fill(String(value));
+        await field.press("Enter");
+        await expect(field).toHaveValue(String(value));
+      }
   });
 }
 

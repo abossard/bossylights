@@ -38,8 +38,6 @@ interface Shared extends Pressable {
   says?: string;
   /** A picture before the label. */
   before?: JSX.Element;
-  /** What plays fires on the way down. Everything else fires on the way up, so sliding off cancels. */
-  fires?: "down" | "up";
   /**
    * A short press and a hold mean two things (Blackout, Learn): it reports down and up like a pad, and `onPress` is not called.
    * `onLost`: the system took the touch while it was down (a palm, a scroll): it never came up as a press.
@@ -115,7 +113,6 @@ export function Button(given: ButtonProps) {
   const down = (event: PointerEvent) => {
     if (props.off !== undefined) return;
     if (props.held) contact.onPointerDown(event);
-    else if (event.button === 0 && props.fires === "down") props.onPress();
   };
   // A click with no pointer behind it (detail 0) is Enter or Space: a short press.
   const click = (e: MouseEvent) => {
@@ -125,7 +122,7 @@ export function Button(given: ButtonProps) {
       contact.activate();
       return;
     }
-    if (props.fires !== "down" || e.detail === 0) props.onPress();
+    props.onPress();
   };
 
   return (

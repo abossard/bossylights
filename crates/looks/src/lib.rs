@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod colour;
 mod compile;
 mod fx;
 mod holds;
@@ -21,13 +22,11 @@ mod layers;
 mod line;
 mod over;
 mod pages;
-mod pattern;
 mod phase_map;
 mod replay;
 mod song_show;
 mod take;
 mod take_edit;
-mod timed;
 mod trail;
 
 use alloc::boxed::Box;
@@ -37,7 +36,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase, Definition,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase,
     ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
     LookTiming, Mapping, MappingAction, MappingChange, MixRules, NameChange, PageSize, PhaseLabel,
@@ -67,7 +66,7 @@ pub enum Unrestored {
 }
 
 /// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
-/// values or refers to a look: a cue stack or a Wave.
+/// values or refers to a cue stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SongCue {
     /// Its song time in ms from the start of the song. A cue of a phase plays at its place in the
@@ -82,21 +81,12 @@ pub struct SongCue {
     pub cue: Cue,
 }
 
-/// Edges of the authored graph: a cue that refers to a cue stack (M4), and a Wave that reads
-/// the colours of a cue.
-fn references(definition: &Definition, uses: impl FnMut(u16) -> bool) -> bool {
-    match definition {
-        Definition::Cue(cue) => cue.refers_to().is_some_and(uses),
-        Definition::Pattern(pattern) => pattern::reference(pattern).is_some_and(uses),
-    }
-}
-
 /// Definitions and plans belong to one revision. The sender can start any look by
 /// sharing its precompiled plan, even while another revision is being prepared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Looks {
-    /// The rows of each look: one for each cue of a cue stack, Cue 1 first, and one for a
-    /// Wave. The show holds at most [`LOOKS`] rows.
+    /// The rows of each look: one for each cue of a cue stack, Cue 1 first. The show
+    /// holds at most [`LOOKS`] rows.
     saved: BTreeMap<u16, Arc<[SavedLook]>>,
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
@@ -296,13 +286,9 @@ impl Looks {
     /// Put the button of the cue stack `button.look` on its page and cell, with its size.
     /// The cells that it fills are free.
     pub fn place(&self, button: Button) -> Result<Self, Refusal> {
-        let Some(SavedLook {
-            definition: Definition::Cue(_),
-            ..
-        }) = self.get(button.look)
-        else {
+        if self.get(button.look).is_none() {
             return Err(Refusal::NoSuchLook);
-        };
+        }
         if !button.on_page(self.pages.size(button.page)?) {
             return Err(Refusal::OutsideGrid);
         }
@@ -672,7 +658,7 @@ impl Looks {
     }
 
     /// The looks with the timing of the cue stack `look` set to `timing`, and its plan
-    /// compiled again (M3, A 54). Refused for a look that is not a cue stack.
+    /// compiled again (M3, A 54). Refused for a look that is not saved.
     pub fn with_timing(
         &self,
         look: u16,
@@ -697,7 +683,7 @@ impl Looks {
     }
 
     /// The looks with the order of the cue stack `look` set to `order`, and its plan
-    /// compiled again (Q19, A 52). Refused for a look that is not a cue stack.
+    /// compiled again (Q19, A 52). Refused for a look that is not saved.
     pub fn with_chase_order(
         &self,
         look: u16,
@@ -723,7 +709,7 @@ impl Looks {
 
     /// The looks with the Speed of the cue stack `look` set to `speed`, and its plan compiled
     /// again: the plan holds the Fade in and the Hold of each cue as the Speed gives them
-    /// (STACK-SPEED, Q30, A 132). Refused for a look that is not a cue stack.
+    /// (STACK-SPEED, Q30, A 132). Refused for a look that is not saved.
     pub fn with_speed(&self, look: u16, speed: Speed, patch: &Patch) -> Result<Self, Refusal> {
         self.cue_stack(look)?;
         self.change_options(look, |options| options.speed = speed, patch)
@@ -744,7 +730,7 @@ impl Looks {
 
     /// The looks with the Time unit of the cue stack `look` set to `unit`, and its plan compiled
     /// again: the plan reads the time or the beats of a play in this unit (CHASE-BEATS). Refused
-    /// for a look that is not a cue stack.
+    /// for a look that is not saved.
     pub fn with_time_unit(
         &self,
         look: u16,
@@ -757,14 +743,12 @@ impl Looks {
 
     /// The colour of the cue stack `look` for its controls (STACK-COLOUR, A 242): the one that
     /// the operator chose, else the first colour of Cue 1 that gives light, else the colour of
-    /// the cue stack that Cue 1 refers to. `None` when there is none, and for a Wave.
+    /// the cue stack that Cue 1 refers to. `None` when there is none.
     fn colour(&self, look: u16, patch: &Patch) -> Option<Rgb> {
         self.options(look).colour.or_else(|| {
-            let Definition::Cue(cue) = &self.get(look)?.definition else {
-                return None;
-            };
+            let cue = &self.get(look)?.cue;
             // the references make no loop (A 61)
-            pattern::lit_colour(cue, patch).or_else(|| self.colour(cue.refers_to()?, patch))
+            colour::lit_colour(cue, patch).or_else(|| self.colour(cue.refers_to()?, patch))
         })
     }
 
@@ -781,7 +765,7 @@ impl Looks {
 
     /// The looks with the colour of the cue stack `look` set to `colour`, or to the colour of
     /// its Cue 1 when `colour` is `None`. A plan keeps no colour of a control, so the plans
-    /// stay as they are. Refused for a look that is not a cue stack.
+    /// stay as they are. Refused for a look that is not saved.
     pub fn with_colour(&self, look: u16, colour: Option<Rgb>) -> Result<Self, Refusal> {
         self.cue_stack(look)?;
         self.set_options(look, |options| options.colour = colour)
@@ -1096,7 +1080,7 @@ impl Looks {
     }
 
     /// The looks with the Fade in of the cue `cue` of the cue stack `look` set to `seconds`
-    /// (M9): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
+    /// (M9): Cue 1 is `cue` 1. Refused for a look that is not saved.
     pub fn fade_in(
         &self,
         (look, cue): (u16, u16),
@@ -1107,7 +1091,7 @@ impl Looks {
     }
 
     /// The looks with the Hold of the cue `cue` of the cue stack `look` set to `seconds`
-    /// (Q19): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
+    /// (Q19): Cue 1 is `cue` 1. Refused for a look that is not saved.
     pub fn hold(
         &self,
         (look, cue): (u16, u16),
@@ -1118,7 +1102,7 @@ impl Looks {
     }
 
     /// The looks with the note of the cue `cue` of the cue stack `look` set to `note`
-    /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not a cue stack. A plan keeps no
+    /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not saved. A plan keeps no
     /// note, so the plans stay as they are.
     pub fn note(&self, (look, cue): (u16, u16), note: Text) -> Result<Self, Refusal> {
         let rows = self.changed_rows((look, cue), |each| Ok(each.with_note(note)))?;
@@ -1128,22 +1112,19 @@ impl Looks {
     }
 
     /// The looks with `cue` after the last cue of the cue stack `look` (A 49). Refused for a
-    /// look that is not a cue stack, and when the show holds [`LOOKS`] rows (A 51).
+    /// look that is not saved, and when the show holds [`LOOKS`] rows (A 51).
     pub fn record_cue(&self, look: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
         let rows = self.cue_stack(look)?;
         Self::room(self.rows().count())?;
         let first = rows.first().copied().ok_or(Refusal::NoSuchLook)?;
-        let more = SavedLook {
-            definition: Definition::Cue(cue),
-            ..first
-        };
+        let more = SavedLook { cue, ..first };
         let rows = rows.iter().copied().chain([more]).collect();
         self.replace(look, rows, patch)
     }
 
     /// The looks with the cue `cue` of the cue stack `look` at the place `to`, or without the cue
     /// when `to` is `None` (CUE-ORDER, CUE-REMOVE): Cue 1 is 1. Each cue keeps its times and its
-    /// note. It gives the change for the plays too. Refused for a look that is not a cue stack,
+    /// note. It gives the change for the plays too. Refused for a look that is not saved,
     /// with `NoSuchLook` for a cue or a place that is not there, and with `LastCue` for the
     /// removal of the only cue.
     pub fn move_cue(
@@ -1174,7 +1155,7 @@ impl Looks {
     }
 
     /// The looks with a new cue after the last cue of the cue stack `look` that refers to the
-    /// cue stack `to` (A 59). Refused as [`Self::record_cue`], when `to` is not a cue stack,
+    /// cue stack `to` (A 59). Refused as [`Self::record_cue`], when `to` is not saved,
     /// and with `LookCycle` when the cue makes a loop of references (A 61).
     pub fn refer(&self, look: u16, to: u16, patch: &Patch) -> Result<Self, Refusal> {
         self.cue_stack(to)?;
@@ -1182,7 +1163,7 @@ impl Looks {
     }
 
     /// The looks with the cue `cue` of the cue stack `look` taking the values of `held` on
-    /// top (UPDATE-CUE): Cue 1 is `cue` 1. Refused for a look that is not a cue stack, and
+    /// top (UPDATE-CUE): Cue 1 is `cue` 1. Refused for a look that is not saved, and
     /// with `TooManyEntries` when the cue then has more entries than a cue holds.
     pub fn update_cue(
         &self,
@@ -1289,37 +1270,21 @@ impl Looks {
             .checked_sub(1)
             .and_then(|at| rows.get_mut(at))
             .ok_or(Refusal::NoSuchLook)?;
-        if let Definition::Cue(each) = row.definition {
-            row.definition = Definition::Cue(change(each)?);
-        }
+        row.cue = change(row.cue)?;
         Ok(rows.into())
     }
 
     /// The rows of the cue stack `look`.
     fn cue_stack(&self, look: u16) -> Result<&[SavedLook], Refusal> {
         let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
-        if rows
-            .iter()
-            .all(|row| matches!(row.definition, Definition::Cue(_)))
-        {
-            Ok(rows)
-        } else {
-            Err(Refusal::WrongLookKind)
-        }
+        Ok(rows)
     }
 
     /// The cues of the cue stack `look`, Cue 1 first, its order (A 52), its Speed (A 132), its
     /// timing (A 54) and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, look: u16) -> Result<StackSource<'_>, Refusal> {
-        let cues = self
-            .cue_stack(look)?
-            .iter()
-            .filter_map(|row| match &row.definition {
-                Definition::Cue(cue) => Some(cue),
-                Definition::Pattern(_) => None,
-            })
-            .collect();
+        let cues = self.cue_stack(look)?.iter().map(|row| &row.cue).collect();
         Ok(StackSource {
             cues,
             order: self.chase_order(look),
@@ -1422,12 +1387,7 @@ impl Looks {
     pub fn put(&self, saved: impl Into<SavedLook>, patch: &Patch) -> Result<Self, Refusal> {
         let saved = saved.into();
         let look = saved.look;
-        if let Some(previous) = self.get(look) {
-            if core::mem::discriminant(&previous.definition)
-                != core::mem::discriminant(&saved.definition)
-            {
-                return Err(Refusal::WrongLookKind);
-            }
+        if self.get(look).is_some() {
             self.replace(look, Arc::from([saved]), patch)
         } else {
             Self::room(self.rows().count())?;
@@ -1487,7 +1447,7 @@ impl Looks {
             for (&id, rows) in &next.saved {
                 if rows
                     .iter()
-                    .any(|row| references(&row.definition, |id| parents.contains(&id)))
+                    .any(|row| row.cue.refers_to().is_some_and(|id| parents.contains(&id)))
                 {
                     parents.insert(id);
                 }
@@ -1553,9 +1513,10 @@ impl Looks {
             match stacks.get_mut(&saved.look) {
                 Some(rows)
                     if last == Some(saved.look)
-                        && rows.iter().chain([&saved]).all(|row| {
-                            row.name == saved.name && matches!(row.definition, Definition::Cue(_))
-                        }) =>
+                        && rows
+                            .iter()
+                            .chain([&saved])
+                            .all(|row| row.name == saved.name) =>
                 {
                     rows.push(saved);
                 }
@@ -1621,7 +1582,8 @@ impl Looks {
     /// actions, which do nothing (RECORD-LIVE).
     fn without(&self, gone: &[u16]) -> Result<Self, Refusal> {
         if let Some(parent) = self.rows().find(|saved| {
-            !gone.contains(&saved.look) && references(&saved.definition, |id| gone.contains(&id))
+            !gone.contains(&saved.look)
+                && saved.cue.refers_to().is_some_and(|id| gone.contains(&id))
         }) {
             return Err(Refusal::LookInUse { look: parent.look });
         }
@@ -1690,10 +1652,10 @@ impl Looks {
     }
 
     /// The whole graph after `change`, compiled against `patch`, the patch that the change made
-    /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each Wave, each cell
+    /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each cell
     /// of Execute and each mapping follows the name of its group. A cell and a mapping go with
     /// their group or their group master (A 38, A 143, A 145). `TooManyEntries` and a failed
-    /// rebind as [`Self::without_lights`]: a Wave of a group that goes would no longer play.
+    /// rebind as [`Self::without_lights`].
     pub fn after(
         &self,
         change: NameChange,
@@ -1701,15 +1663,6 @@ impl Looks {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut named = self.clone();
-        for rows in named.saved.values_mut() {
-            // a Wave has one row
-            if let [row] = **rows
-                && let Definition::Pattern(pattern) = row.definition
-            {
-                let definition = Definition::Pattern(pattern::after(pattern, change));
-                *rows = Arc::from([SavedLook { definition, ..row }]);
-            }
-        }
         named.controls = (self.controls.iter())
             .filter_map(|at| {
                 let control = at.control.after(change)?;
@@ -1735,13 +1688,7 @@ impl Looks {
         for rows in next.saved.values_mut() {
             let kept: Vec<SavedLook> = rows
                 .iter()
-                .map(|row| match row.definition {
-                    Definition::Cue(cue) => prune(&cue).map(|cue| SavedLook {
-                        definition: Definition::Cue(cue),
-                        ..*row
-                    }),
-                    Definition::Pattern(_) => Some(*row),
-                })
+                .map(|row| prune(&row.cue).map(|cue| SavedLook { cue, ..*row }))
                 .collect::<Option<_>>()
                 .ok_or(Refusal::TooManyEntries {
                     most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
@@ -1792,19 +1739,13 @@ impl Looks {
                     reason
                 }
             })?;
-            let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
-            let saved = rows.first().ok_or(Refusal::NoSuchLook)?;
-            let plan = match &saved.definition {
-                Definition::Cue(_) => Plan::cues(
-                    look,
-                    self.fade_out(look).duration(),
-                    &|look| self.cues_of(look),
-                    patch,
-                    room,
-                ),
-                Definition::Pattern(_) => timed::compile(&self.saved, look, patch, room)
-                    .and_then(|(timed, work)| Plan::timed(look, timed, work, room)),
-            }
+            let plan = Plan::cues(
+                look,
+                self.fade_out(look).duration(),
+                &|look| self.cues_of(look),
+                patch,
+                room,
+            )
             .map_err(|reason| {
                 if rebinding && reason != Refusal::WorkLimit {
                     Refusal::LookInUse { look }

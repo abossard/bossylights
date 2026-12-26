@@ -17,7 +17,6 @@
 mod api;
 mod channel;
 mod clock;
-mod evaluate;
 mod fx;
 mod hands;
 pub mod health;
@@ -45,7 +44,6 @@ pub use clock::{
     BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, ReportPeriod,
     Since, Source, SourceBeat, TempoSource, When, beats,
 };
-pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
@@ -63,14 +61,13 @@ mod show;
 
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
-    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Definition,
-    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin,
-    FxKind, FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
+    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Draws,
+    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
+    FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, MappingChange, OutOfRange, PageSize, Palette, Pattern, Percent, Period,
-    Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackRuns,
-    StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
+    MappingAction, MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real,
+    Regions, RunningLed, SavedLook, Speed, StackRuns, StackTiming, StoredLayout, TimeUnit, View,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -104,9 +101,9 @@ pub use patch::{
     PatchCommand, Patched, Pixels, PositionPalette, Target,
 };
 pub use playback::{
-    CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
-    LookCommand, PLAYS, Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress,
-    StepRow, Stop, StopWay, next_cue, rows_after_back, rows_after_go,
+    CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, PLAYS,
+    Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, StepRow, Stop, StopWay,
+    next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -325,12 +322,6 @@ impl State {
             .min()
     }
 
-    /// Whether the attached output is reconnecting.
-    pub fn output_reconnecting(&self, output: OutputNumber) -> bool {
-        self.attached_output(output)
-            .is_some_and(Output::is_reconnecting)
-    }
-
     /// Copies the attached output's status and counters into a health sample.
     pub fn record_output_health(
         &self,
@@ -384,11 +375,6 @@ impl State {
         &self.clock
     }
 
-    /// The settled beat count now.
-    pub fn beat_now(&self) -> BeatTime {
-        self.clock.beat_at(self.clock.at())
-    }
-
     /// The time from `begun` to the frame now.
     pub fn since(&self, begun: Duration) -> Duration {
         self.now.saturating_sub(begun)
@@ -418,11 +404,6 @@ impl State {
         } else {
             play.since(&self.clock, self.now)
         }
-    }
-
-    /// Elapsed beat time from `start` to the settled instant now.
-    pub fn elapsed_since(&self, start: BeatTime) -> Elapsed {
-        Elapsed::between(self.beat_now(), start)
     }
 }
 
@@ -809,12 +790,6 @@ pub enum Command {
         member: Member,
         cell: GridCell,
     },
-    PutPattern {
-        look: u16,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        pattern: Pattern,
-    },
     /// Remove a saved look that no play uses. Nothing happens if there is none.
     RemoveLook { look: u16 },
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
@@ -1172,9 +1147,6 @@ pub enum Command {
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
         look: u16,
-        #[serde(default, rename = "use")]
-        #[cfg_attr(feature = "ts", ts(optional = nullable))]
-        usage: Use,
         /// At once when not given, or on the next beat or bar of the grid: then the
         /// play waits, and plays from the frame of that crossing.
         #[serde(default)]
@@ -1191,10 +1163,6 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         level: u8,
     },
-    /// The rest of the Fade in of a play goes: from the next frame the output shows the
-    /// full values of its cue (A 42). A play that is not there, is kept or is in its Fade
-    /// out is a harmless no-op.
-    EndFadeIn { play: PlayId },
     /// How much of the intensity of the cue of a play shows from the next frame, 255 full:
     /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
     /// is not there is a harmless no-op.
@@ -1322,7 +1290,6 @@ impl Command {
             | Self::MoveInGroup { .. }
             | Self::SetColourPalette { .. }
             | Self::SetPositionPalette { .. }
-            | Self::PutPattern { .. }
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::RecordCue { .. }
@@ -1423,7 +1390,6 @@ impl Command {
             | Self::ReleaseButton { .. }
             | Self::SetFader { .. }
             | Self::StartLook { .. }
-            | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
             | Self::Back { .. }
@@ -1540,11 +1506,6 @@ pub enum EngineCommand {
     },
     /// The plan of `play` arrives with this command: the play keeps its start order.
     Plan {
-        play: PlayId,
-    },
-    /// The rest of the Fade in of `play` goes: from this frame it offers the full values of
-    /// its cue (A 42).
-    EndFadeIn {
         play: PlayId,
     },
     /// The press on a button that started `play` is down, and it becomes a long press at
@@ -1774,7 +1735,6 @@ impl State {
                 self.rules = rules;
                 self.plays.release_where(|play| unkept(play.state, rules));
             }
-            EngineCommand::EndFadeIn { play } => self.plays.end_fade_in(play),
             EngineCommand::LongPress { play, at } => self.plays.long_press(play, at),
             EngineCommand::Level { play, level } => self.plays.set_level(play, level),
             EngineCommand::Go(press) => {

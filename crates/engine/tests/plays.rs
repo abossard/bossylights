@@ -1,5 +1,5 @@
 //! From the unit tests of the front: what the front books for each play, through the
-//! engine: a release, `StopLook`, `SetOtherEnd`, `use.repeat` and #416.
+//! engine: a release, `StopLook`, `SetOtherEnd` and #416.
 
 #![deny(warnings)]
 
@@ -10,11 +10,11 @@ mod test_waits;
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, Kind, LONG_PRESS, Member,
-    MemberList, Members, OtherEnd, Palette, PaletteKind, Pattern, PhaseCell, PhaseLabel, PlayId,
-    Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, SelectedGrid, SongScope, StackTiming,
-    Swatches, Target, Text, Universes, Use, Value, WaveTarget, When,
+    MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel, PlayId, Press, Property,
+    Rate, Refusal, RunNumbers, SelectedGrid, SongScope, StackTiming, Target, Text, TimeUnit,
+    Universes, Value, When,
 };
-use engine_core::{PLAYS, Period, Pixels, Real};
+use engine_core::{PLAYS, Pixels, Real};
 use looks::{Deed, PhaseMap, SongMaps};
 use std::time::Duration;
 
@@ -55,14 +55,10 @@ fn rules(other_end: OtherEnd) -> Command {
     Command::SetOtherEnd { other_end }
 }
 
-fn start(look: u16, repeat: Repeat) -> Command {
+fn start(look: u16) -> Command {
     Command::StartLook {
         look,
         when: When::Now,
-        usage: Use {
-            repeat,
-            ..Default::default()
-        },
         at_once: false,
         level: u8::MAX,
     }
@@ -202,7 +198,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         assert_eq!(desk.step(&sender).dmx.first(), held, "{case}: before");
         desk.engine.stall_reclamation(true);
         // restarts send old plans back that are never freed, until no more may go
-        let restart = start(1, Repeat::Loop);
+        let restart = start(1);
         let refused = loop {
             assert!(sender.sent() < 10_000, "{case}: the returns never filled"); // guard
             match once_drained(&mut desk, &mut sender, restart) {
@@ -259,32 +255,14 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     }
 }
 
-/// The pixels of the panel of `wall`: it fills exactly 24 universes. A Wave over all of
-/// them needs the whole work limit.
+/// The pixels of the panel of `wall`: it fills exactly 24 universes. The cue
+/// stack of `full_stack` over all of them needs more than the room of the cue stacks.
 const PANEL: u16 = 4096;
-
-/// A Wave in red over `target`, saved as `look`.
-fn wall_wave(look: u16, target: WaveTarget) -> Command {
-    const RED: Rgb = Rgb {
-        red: u16::MAX,
-        green: 0,
-        blue: 0,
-    };
-    Command::PutPattern {
-        look,
-        name: Text::new("wall").unwrap(),
-        pattern: Pattern::Wave {
-            target,
-            period: Period::new(1).unwrap(),
-            palette: Palette::Inline(Swatches::new(&[RED]).unwrap()),
-        },
-    }
-}
 
 /// The same rig of 4097 lights for each `pixels`: the panel is a strip of `pixels` pixels
 /// at 1/1 and a strip of the other pixels after it. The extra pixel begins universe 25.
-/// The group "wall" holds each strip. Wave 1 is on the first strip, and Wave 2 on the
-/// extra pixel.
+/// The group "wall" holds each strip. Cue stack 1, a `full_stack`, is on the first strip, and
+/// cue stack 2 on the extra pixel.
 fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
     let universes = Universes::new(25).unwrap();
     let (engine, mut sender, wakes) =
@@ -322,22 +300,21 @@ fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
             members: MemberList::Fits(Members::new(&members).unwrap()),
         })
         .unwrap();
-    sender
-        .send(wall_wave(1, WaveTarget::Matrix { fixture: 1 }))
-        .unwrap();
-    sender
-        .send(wall_wave(2, WaveTarget::Matrix { fixture: 2 }))
-        .unwrap();
+    mock::full_stack(&mut sender, &wakes, 1, 1);
+    let play = red_cue(&mut sender, Target::Fixture { fixture: 2 }, Some(u16::MAX));
+    sender.send(Command::ReleaseHold { play }).unwrap();
     (engine, sender, wakes)
 }
 
-/// The most pixels of the first strip of `wall` whose Wave starts alone: the room of the
-/// cue stacks that play. The test measures it until the engine refuses (WORK-RESERVE).
-fn room_of_one_wave() -> u16 {
-    let starts = |pixels| {
+/// A cue stack plays alone at the room of the cue stacks (`WorkLimit`);
+/// a stop under `Stay` samples it at the stop. The reserve of the programmer, a palette
+/// store and Record comes out of the work limit (WORK-RESERVE), so a cue stack over the full
+/// panel does not start.
+#[test]
+fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
+    let edge = mock::room_of_one_stack(PANEL, |pixels| {
         let (_engine, mut sender, wakes) = wall(pixels);
-        wakes.wake().unwrap();
-        let started = match sender.send(start(1, Repeat::Loop)) {
+        let started = match sender.send(start(1)) {
             Ok(()) => true,
             Err(refused) => {
                 assert_eq!(refused, Unsent::Refused(Refusal::WorkLimit), "{pixels}");
@@ -346,40 +323,25 @@ fn room_of_one_wave() -> u16 {
         };
         wakes.run();
         started
-    };
-    assert!(starts(1), "a Wave of 1 pixel starts");
-    let (mut most, mut refused) = (1, PANEL + 1);
-    while refused - most > 1 {
-        let middle = (most + refused) / 2;
-        if starts(middle) {
-            most = middle;
-        } else {
-            refused = middle;
-        }
-    }
-    most
-}
-
-/// A saved Wave plays alone at the room of the cue stacks (`WorkLimit`);
-/// a stop under `Stay` samples it at the stop. The reserve of the programmer, a palette
-/// store and Record comes out of the work limit (WORK-RESERVE), so a Wave over the full
-/// panel does not start.
-#[test]
-fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
-    let edge = room_of_one_wave();
-    assert!(edge < PANEL, "a Wave of {edge} pixels starts");
+    });
     let (mut engine, mut sender, wakes) = wall(edge);
     let name = Text::new("wall").unwrap();
-    let wave = wall_wave;
-    let matrix = wave(1, WaveTarget::Matrix { fixture: 1 });
+    // One more cue in cue stack 1, with the red that the programmer holds on the wall.
+    let grown = Command::RecordCue { look: 1 };
     assert!(
-        matches!(matrix.kind(), Kind::Edit),
-        "Wave compilation belongs in off-lock edit preparation"
+        matches!(grown.kind(), Kind::Edit),
+        "the compilation of a cue stack belongs in off-lock edit preparation"
     );
-    let start = |look| start(look, Repeat::Loop);
     let clock = wakes.wake().unwrap();
     let play = begun(&mut sender, start(1));
-    // The red of the last pixel of Wave 1.
+    let hold = Command::SetColour {
+        target: Target::Group { group: name },
+        red: u16::MAX,
+        green: 0,
+        blue: 0,
+    };
+    sender.send(hold).unwrap();
+    // The red of the last pixel of cue stack 1.
     let last = 3 * (edge - 1);
     let applying_frame = |engine: &mut Engine| {
         engine.latest();
@@ -397,7 +359,7 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
     assert_eq!(before, (vec![play], 255));
     let saved = sender.looks().all();
     let tail = sender.sent();
-    for command in [start(2), wave(3, WaveTarget::Group { group: name })] {
+    for command in [start(2), grown] {
         assert_eq!(
             sender.send(command),
             Err(Unsent::Refused(Refusal::WorkLimit)),
@@ -407,12 +369,15 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
         assert_eq!(sender.looks().all(), saved, "{command:?}");
         assert_eq!(applying_frame(&mut engine), before, "{command:?}");
     }
+    let target = Target::Group { group: name };
+    sender.send(Command::ReleaseColour { target }).unwrap();
+    assert_eq!(applying_frame(&mut engine), before);
     sender.send(Command::ReleaseHold { play }).unwrap();
     // release frees the loop's frame reservation
     let next = begun(&mut sender, start(2));
     assert_eq!(applying_frame(&mut engine), (vec![next], 0));
 
-    // A stop that keeps the Wave (a play under Stay) must still sample it at the stop.
+    // A stop that keeps the cue stack (a play under Stay) must still sample it at the stop.
     // Releasing it in that prefix only frees the following frame sample.
     sender.send(Command::ReleaseHold { play: next }).unwrap();
     sender.send(rules(OtherEnd::Stay)).unwrap();
@@ -424,7 +389,7 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
     sender.send(intensity).unwrap();
     assert_eq!(applying_frame(&mut engine).0, [play]);
     sender.send(Command::StopLook { play }).unwrap();
-    // Moving a sample from the live Wave into the stop event preserves
+    // Moving a sample from the live cue stack into the stop event preserves
     // the headroom to write the same light property again.
     assert_eq!(sender.send(intensity), Ok(()));
     sender.send(Command::ReleaseHold { play }).unwrap();
@@ -535,38 +500,47 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
 }
 
 /// A kept play holds the place in its plan where it stopped: when the tempo doubles after
-/// the stop, its bytes stay, while a playing Wave moves with time.
+/// the stop, its bytes stay, while a playing chase in beats moves with time.
 #[test]
-fn a_kept_wave_keeps_its_bytes_when_the_tempo_doubles() {
+fn a_kept_chase_keeps_its_bytes_when_the_tempo_doubles() {
     let (mut engine, mut sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
-    let name = Text::new("kept wave").unwrap();
-    sender.send(strip("kept wave", 8)).unwrap();
+    sender.send(strip("kept chase", 8)).unwrap();
     let tempo = |bpm| Command::SetInternalTempo {
         bpm: Bpm::new(bpm).unwrap(),
     };
     sender.send(tempo(60)).unwrap();
     sender.send(rules(OtherEnd::Stay)).unwrap();
-    let red = Rgb {
+    // Two cues in beats, red on pixels 1 and 2, each with a Fade in of 4 beats and no Hold.
+    let play = red_cue(&mut sender, Target::Light { light: 1 }, Some(u16::MAX));
+    sender.send(Command::ReleaseHold { play }).unwrap();
+    (sender.send(Command::SetColour {
+        target: Target::Light { light: 2 },
         red: u16::MAX,
         green: 0,
         blue: 0,
-    };
-    sender
-        .send(Command::PutPattern {
-            look: 1,
-            name,
-            pattern: Pattern::Wave {
-                target: WaveTarget::Matrix { fixture: 1 },
-                period: Period::new(4).unwrap(),
-                palette: Palette::Inline(Swatches::new(&[red, Rgb::BLACK]).unwrap()),
+    }))
+    .unwrap();
+    sender.send(Command::RecordCue { look: 1 }).unwrap();
+    let unit = TimeUnit::Beats;
+    sender.send(Command::SetTimeUnit { look: 1, unit }).unwrap();
+    for cue in [1, 2] {
+        let (look, seconds) = (1, Real::of(u16::MAX, 4).unwrap());
+        for command in [
+            Command::SetFadeIn { look, cue, seconds },
+            Command::SetHold {
+                look,
+                cue,
+                seconds: Real::default(),
             },
-        })
-        .unwrap();
+        ] {
+            sender.send(command).unwrap();
+        }
+    }
     let at = wakes.wake().unwrap();
     wakes.set_time(at);
-    let play = begun(&mut sender, start(1, Repeat::Loop));
+    let play = begun(&mut sender, start(1));
     // The red bytes of the 8 pixels in the frame at `at`.
     let mut reds = |at| {
         engine.latest();
@@ -577,15 +551,15 @@ fn a_kept_wave_keeps_its_bytes_when_the_tempo_doubles() {
             .collect::<Vec<_>>()
     };
     let second = |tenths: u64| at + Duration::from_millis(100 * tenths);
-    let playing = reds(second(10));
-    let stopped = reds(second(15));
-    assert_ne!(playing, stopped, "a playing Wave moves");
-    wakes.set_time(second(15));
+    let playing = reds(second(50));
+    let stopped = reds(second(55));
+    assert_ne!(playing, stopped, "a playing chase moves");
+    wakes.set_time(second(55));
     sender.send(Command::StopLook { play }).unwrap();
-    assert_eq!(reds(second(15)), stopped, "kept where it stopped");
+    assert_eq!(reds(second(55)), stopped, "kept where it stopped");
     sender.send(tempo(120)).unwrap();
     assert_eq!(
-        reds(second(25)),
+        reds(second(65)),
         stopped,
         "the tempo doubled, the kept bytes stay"
     );
@@ -1059,7 +1033,7 @@ fn the_front_says_what_each_accepted_press_did() {
             let command = match *hands {
                 Down(look) => Command::PressButton { look },
                 Up(look) => Command::ReleaseButton { look },
-                Start(look) => start(look, Repeat::default()),
+                Start(look) => start(look),
                 Stop => Command::StopLook {
                     play: play.unwrap(),
                 },
@@ -1321,19 +1295,15 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                         (sender.send(Command::SetChaseOrder { look: 1, order })).unwrap();
                     }
                     Start(when) => {
-                        let Command::StartLook { usage, .. } = start(1, Repeat::Loop) else {
-                            unreachable!()
-                        };
                         let start = Command::StartLook {
                             look: 1,
                             when,
-                            usage,
                             at_once: false,
                             level: u8::MAX,
                         };
                         play = begun(&mut sender, start);
                     }
-                    Again => play = begun(&mut sender, start(1, Repeat::Loop)),
+                    Again => play = begun(&mut sender, start(1)),
                     Stop => sender.send(Command::StopLook { play }).unwrap(),
                     Later => at += Duration::from_millis(2_100),
                 }

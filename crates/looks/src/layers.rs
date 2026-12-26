@@ -128,7 +128,7 @@ impl Layers {
             (colours, levels)
         };
         for light in self.lights.iter() {
-            let (fields, _) = targets.of(light.light);
+            let fields = targets.of(light.light);
             let (colours, levels) = joined(&light);
             for LayerField { place, shows } in light.fields {
                 let Some(field) = fields.get(*place) else {

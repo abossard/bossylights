@@ -11,9 +11,9 @@
 //! in the `match` below, walked by a test.
 
 use crate::{
-    ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members,
-    OutputKind, OutputNumber, PatchCommand, PhaseEdit, Press, Property, Rate, Refusal, Rgb, Run,
-    RunNumbers, StoredLayout, Target, Text, Universes, Value,
+    ChannelRuns, Command, EngineCommand, MAX_OUTPUTS, OutputKind, OutputNumber, PatchCommand,
+    Press, Property, Rate, Refusal, Rgb, Run, RunNumbers, StoredLayout, Target, Text, Universes,
+    Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -176,10 +176,6 @@ pub enum ProjectEvent {
 
 /// What the front must do after an update, as data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "no heap in a client's command: the target and the runs of channels travel in place. Moved once per request, off the tick thread"
-)]
 pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
@@ -213,7 +209,7 @@ pub enum ProjectEffect {
     /// does not keep it (A 126).
     RecordOption { option: crate::RecordOption },
     /// The saved looks and the plays check this and say what follows (`crates/looks`).
-    Look(LookCommand),
+    Look(Command),
     /// The front gives the show back as it was before its last change (UNDO).
     Undo,
     /// The output keeps its lane and run. Its rate may change.
@@ -499,21 +495,89 @@ impl Project {
                         target,
                         fade: fade.duration(),
                     },
-                    Command::UpdateGrab { grab, value } => {
-                        ProjectEffect::Look(LookCommand::UpdateGrab { grab, value })
-                    }
-                    Command::EndGrab { grab } => ProjectEffect::Look(LookCommand::EndGrab { grab }),
-                    Command::SetGroup { name, members } => match members {
-                        MemberList::Fits(members) => ProjectEffect::Patch(PatchCommand::SetGroup {
+                    look @ (Command::UpdateGrab { .. }
+                    | Command::EndGrab { .. }
+                    | Command::SetPositionPalette { .. }
+                    | Command::RemoveLook { .. }
+                    | Command::Record
+                    | Command::RecordCue { .. }
+                    | Command::RemoveCue { .. }
+                    | Command::MoveCue { .. }
+                    | Command::UpdateCue { .. }
+                    | Command::UpdateCueChannels { .. }
+                    | Command::ReferCue { .. }
+                    | Command::MoveButton { .. }
+                    | Command::SetButtonSize { .. }
+                    | Command::SetPageSize { .. }
+                    | Command::AddPage
+                    | Command::RemovePage { .. }
+                    | Command::PutControl { .. }
+                    | Command::RemoveControl { .. }
+                    | Command::SetButtonPress { .. }
+                    | Command::SetHeldPress { .. }
+                    | Command::SetPlayback { .. }
+                    | Command::SetButtonStart { .. }
+                    | Command::SetPriorityLevel { .. }
+                    | Command::SetFadeIn { .. }
+                    | Command::AddFx { .. }
+                    | Command::SetFx { .. }
+                    | Command::RemoveFx { .. }
+                    | Command::MoveFx { .. }
+                    | Command::SetHold { .. }
+                    | Command::SetNote { .. }
+                    | Command::SetFadeOut { .. }
+                    | Command::SetTiming { .. }
+                    | Command::SetChaseOrder { .. }
+                    | Command::SetSpeed { .. }
+                    | Command::SetTimeUnit { .. }
+                    | Command::PutPhaseStack { .. }
+                    | Command::RemovePhaseStack { .. }
+                    | Command::SetNoHit { .. }
+                    | Command::SetInstead { .. }
+                    | Command::EditTake { .. }
+                    | Command::ChooseTake { .. }
+                    | Command::CorrectPhase { .. }
+                    | Command::DiscardCorrections
+                    | Command::SelectGrid { .. }
+                    | Command::EditSongCues { .. }
+                    | Command::RecordSongCue
+                    | Command::LabelPlayhead { .. }
+                    | Command::SetStackColour { .. }
+                    | Command::SetDefaultFadeOut { .. }
+                    | Command::AddLayout(_)
+                    | Command::RemoveLayout { .. }
+                    | Command::KeepLayout(_)
+                    | Command::MapControl(_)
+                    | Command::SetMapping { .. }
+                    | Command::UnmapControl { .. }
+                    | Command::PressButton { .. }
+                    | Command::PressMapping { .. }
+                    | Command::ReleaseButton { .. }
+                    | Command::SetFader { .. }
+                    | Command::StartLook { .. }
+                    | Command::SetPlayLevel { .. }
+                    | Command::Go { .. }
+                    | Command::Back { .. }
+                    | Command::GoRow { .. }
+                    | Command::BackRow { .. }
+                    | Command::SetInternalTempo { .. }
+                    | Command::SetTempoSource { .. }
+                    | Command::SetBeatOffset { .. }
+                    | Command::SetStartOnAudio { .. }
+                    | Command::SetBpmRange { .. }
+                    | Command::SetAudioInput { .. }
+                    | Command::SetReportPeriod { .. }
+                    | Command::StopLook { .. }
+                    | Command::ReleaseHold { .. }
+                    | Command::ReleaseAll
+                    | Command::SetOtherEnd { .. }) => ProjectEffect::Look(look),
+                    Command::SetGroup { name, members } => {
+                        let members = members.fitting()?;
+                        ProjectEffect::Patch(PatchCommand::SetGroup {
                             name: name.given(Refusal::InvalidName)?,
                             members,
-                        }),
-                        MemberList::TooMany => {
-                            return Err(Refusal::TooManyMembers {
-                                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
-                            });
-                        }
-                    },
+                        })
+                    }
                     Command::RenameGroup { from, to } => {
                         ProjectEffect::Patch(PatchCommand::RenameGroup {
                             from,
@@ -572,19 +636,6 @@ impl Project {
                         palette,
                         fade: fade.duration(),
                     }),
-                    Command::SetPositionPalette { name, members } => match members {
-                        MemberList::Fits(members) => {
-                            ProjectEffect::Look(LookCommand::SetPositionPalette {
-                                name: name.given(Refusal::InvalidName)?,
-                                members,
-                            })
-                        }
-                        MemberList::TooMany => {
-                            return Err(Refusal::TooManyMembers {
-                                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
-                            });
-                        }
-                    },
                     Command::ApplyPositionPalette {
                         target,
                         palette,
@@ -594,336 +645,38 @@ impl Project {
                         palette,
                         fade: fade.duration(),
                     }),
-                    Command::PutPattern {
-                        look,
-                        name,
-                        pattern,
-                    } => ProjectEffect::Look(LookCommand::PutPattern {
-                        look,
-                        name,
-                        pattern,
-                    }),
-                    Command::RemoveLook { look } => {
-                        ProjectEffect::Look(LookCommand::RemoveLook { look })
-                    }
-                    Command::Record => ProjectEffect::Look(LookCommand::Record),
-                    Command::RecordCue { look } => {
-                        ProjectEffect::Look(LookCommand::RecordCue { look })
-                    }
-                    Command::RemoveCue { look, cue } => {
-                        ProjectEffect::Look(LookCommand::RemoveCue { look, cue })
-                    }
-                    Command::MoveCue { look, cue, to } => {
-                        ProjectEffect::Look(LookCommand::MoveCue { look, cue, to })
-                    }
-                    Command::UpdateCue {
-                        look,
-                        cue,
-                        target,
-                        property,
-                    } => ProjectEffect::Look(LookCommand::UpdateCue {
-                        look,
-                        cue,
-                        target,
-                        property,
-                    }),
-                    Command::UpdateCueChannels {
-                        look,
-                        cue,
-                        fixture,
-                        channels,
-                    } => ProjectEffect::Look(LookCommand::UpdateCueChannels {
-                        look,
-                        cue,
-                        fixture,
-                        channels,
-                    }),
                     Command::Undo => ProjectEffect::Undo,
-                    Command::ReferCue { look, to } => {
-                        ProjectEffect::Look(LookCommand::ReferCue { look, to })
-                    }
-                    Command::MoveButton { look, page, cell } => {
-                        ProjectEffect::Look(LookCommand::MoveButton { look, page, cell })
-                    }
-                    Command::SetButtonSize {
-                        look,
-                        columns,
-                        rows,
-                    } => ProjectEffect::Look(LookCommand::SetButtonSize {
-                        look,
-                        columns,
-                        rows,
-                    }),
-                    Command::SetPageSize {
-                        page,
-                        columns,
-                        rows,
-                    } => ProjectEffect::Look(LookCommand::SetPageSize {
-                        page,
-                        columns,
-                        rows,
-                    }),
-                    Command::AddPage => ProjectEffect::Look(LookCommand::AddPage),
                     Command::SetPageName { page, name } => {
-                        ProjectEffect::Look(LookCommand::SetPageName {
+                        ProjectEffect::Look(Command::SetPageName {
                             page,
                             name: name.trimmed(),
                         })
                     }
-                    Command::RemovePage { page } => {
-                        ProjectEffect::Look(LookCommand::RemovePage { page })
-                    }
-                    Command::PutControl {
-                        page,
-                        cell,
-                        control,
-                    } => ProjectEffect::Look(LookCommand::PutControl {
-                        page,
-                        cell,
-                        control,
-                    }),
-                    Command::RemoveControl { page, cell } => {
-                        ProjectEffect::Look(LookCommand::RemoveControl { page, cell })
-                    }
-                    Command::SetButtonPress { look, press } => {
-                        ProjectEffect::Look(LookCommand::SetButtonPress { look, press })
-                    }
-                    Command::SetHeldPress { look, held } => {
-                        ProjectEffect::Look(LookCommand::SetHeldPress { look, held })
-                    }
-                    Command::SetPlayback { look, playback } => {
-                        ProjectEffect::Look(LookCommand::SetPlayback { look, playback })
-                    }
-                    Command::SetButtonStart { look, start } => {
-                        ProjectEffect::Look(LookCommand::SetButtonStart { look, start })
-                    }
                     Command::LockExecute { on } => ProjectEffect::Lock { on },
                     Command::SetRecordOption { option } => ProjectEffect::RecordOption { option },
-                    Command::SetPriorityLevel { look, priority } => {
-                        ProjectEffect::Look(LookCommand::SetPriorityLevel { look, priority })
-                    }
-                    Command::SetFadeIn { look, cue, seconds } => {
-                        ProjectEffect::Look(LookCommand::SetFadeIn { look, cue, seconds })
-                    }
-                    Command::AddFx { look, cue, group } => {
-                        ProjectEffect::Look(LookCommand::AddFx { look, cue, group })
-                    }
-                    Command::SetFx {
-                        look,
-                        cue,
-                        at,
-                        change,
-                    } => ProjectEffect::Look(LookCommand::SetFx {
-                        look,
-                        cue,
-                        at,
-                        change,
-                    }),
-                    Command::RemoveFx { look, cue, at } => {
-                        ProjectEffect::Look(LookCommand::RemoveFx { look, cue, at })
-                    }
-                    Command::MoveFx { look, cue, at, to } => {
-                        ProjectEffect::Look(LookCommand::MoveFx { look, cue, at, to })
-                    }
-                    Command::SetHold { look, cue, seconds } => {
-                        ProjectEffect::Look(LookCommand::SetHold { look, cue, seconds })
-                    }
-                    Command::SetNote { look, cue, note } => {
-                        ProjectEffect::Look(LookCommand::SetNote { look, cue, note })
-                    }
-                    Command::SetFadeOut { look, seconds } => {
-                        ProjectEffect::Look(LookCommand::SetFadeOut { look, seconds })
-                    }
                     Command::SetSoloGroup { look, group } => {
-                        ProjectEffect::Look(LookCommand::SetSoloGroup {
+                        ProjectEffect::Look(Command::SetSoloGroup {
                             look,
                             group: group.trimmed(),
                         })
                     }
-                    Command::SetName { look, name } => ProjectEffect::Look(LookCommand::SetName {
+                    Command::SetName { look, name } => ProjectEffect::Look(Command::SetName {
                         look,
                         name: name.given(Refusal::InvalidStackName)?,
                     }),
-                    Command::SetTiming { look, timing } => {
-                        ProjectEffect::Look(LookCommand::SetTiming { look, timing })
-                    }
-                    Command::SetChaseOrder { look, order } => {
-                        ProjectEffect::Look(LookCommand::SetChaseOrder { look, order })
-                    }
-                    Command::SetSpeed { look, speed } => {
-                        ProjectEffect::Look(LookCommand::SetSpeed { look, speed })
-                    }
-                    Command::SetTimeUnit { look, unit } => {
-                        ProjectEffect::Look(LookCommand::SetTimeUnit { look, unit })
-                    }
-                    Command::PutPhaseStack { cell, look, alone } => {
-                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Put {
-                            cell,
-                            look,
-                            alone,
-                        }))
-                    }
-                    Command::RemovePhaseStack { cell, look } => {
-                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Remove { cell, look }))
-                    }
-                    Command::SetNoHit { of, on } => {
-                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::NoHit { of, on }))
-                    }
-                    Command::SetInstead { of, on } => {
-                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Instead { of, on }))
-                    }
-                    Command::EditTake { take, edit } => {
-                        ProjectEffect::Look(LookCommand::EditTake { take, edit })
-                    }
-                    Command::ChooseTake { take } => {
-                        ProjectEffect::Look(LookCommand::ChooseTake { take })
-                    }
-                    Command::CorrectPhase { change } => {
-                        ProjectEffect::Look(LookCommand::CorrectPhase(change))
-                    }
-                    Command::DiscardCorrections => {
-                        ProjectEffect::Look(LookCommand::DiscardCorrections)
-                    }
-                    Command::SelectGrid { grid } => {
-                        ProjectEffect::Look(LookCommand::SelectGrid(grid))
-                    }
-                    Command::EditSongCues { edit } => {
-                        ProjectEffect::Look(LookCommand::EditSongCues(edit))
-                    }
-                    Command::RecordSongCue => ProjectEffect::Look(LookCommand::RecordSongCue),
-                    Command::LabelPlayhead { label } => {
-                        ProjectEffect::Look(LookCommand::LabelPlayhead(label))
-                    }
-                    Command::SetStackColour { look, colour } => {
-                        ProjectEffect::Look(LookCommand::SetStackColour { look, colour })
-                    }
-                    Command::SetDefaultFadeOut { seconds } => {
-                        ProjectEffect::Look(LookCommand::SetDefaultFadeOut { seconds })
-                    }
                     Command::StoreLayout(layout) => {
-                        ProjectEffect::Look(LookCommand::StoreLayout(StoredLayout {
+                        ProjectEffect::Look(Command::StoreLayout(StoredLayout {
                             name: layout.name.given(Refusal::InvalidLayoutName)?,
                             ..layout
                         }))
                     }
-                    Command::AddLayout(layout) => {
-                        ProjectEffect::Look(LookCommand::AddLayout(layout))
-                    }
                     Command::RenameLayout { from, to } => {
-                        ProjectEffect::Look(LookCommand::RenameLayout {
+                        ProjectEffect::Look(Command::RenameLayout {
                             from,
                             to: to.given(Refusal::InvalidLayoutName)?,
                         })
                     }
-                    Command::RemoveLayout { name } => {
-                        ProjectEffect::Look(LookCommand::RemoveLayout { name })
-                    }
-                    Command::KeepLayout(layout) => {
-                        ProjectEffect::Look(LookCommand::KeepLayout(layout))
-                    }
-                    Command::MapControl(mapping) => {
-                        ProjectEffect::Look(LookCommand::MapControl(mapping))
-                    }
-                    Command::SetMapping {
-                        profile,
-                        control,
-                        shift,
-                        change,
-                    } => ProjectEffect::Look(LookCommand::SetMapping {
-                        profile,
-                        control,
-                        shift,
-                        change,
-                    }),
-                    Command::UnmapControl {
-                        profile,
-                        control,
-                        shift,
-                    } => ProjectEffect::Look(LookCommand::UnmapControl {
-                        profile,
-                        control,
-                        shift,
-                    }),
-                    Command::PressButton { look } => {
-                        ProjectEffect::Look(LookCommand::PressButton { look, press: None })
-                    }
-                    Command::PressMapping { look, press } => {
-                        ProjectEffect::Look(LookCommand::PressButton {
-                            look,
-                            press: Some(press),
-                        })
-                    }
-                    Command::ReleaseButton { look } => {
-                        ProjectEffect::Look(LookCommand::ReleaseButton { look })
-                    }
-                    Command::SetFader { look, level } => {
-                        ProjectEffect::Look(LookCommand::SetFader { look, level })
-                    }
-                    Command::StartLook {
-                        look,
-                        when,
-                        usage,
-                        at_once,
-                        level,
-                    } => ProjectEffect::Look(LookCommand::StartLook {
-                        look,
-                        when,
-                        usage,
-                        at_once,
-                        level,
-                    }),
-                    Command::EndFadeIn { play } => {
-                        ProjectEffect::Look(LookCommand::EndFadeIn { play })
-                    }
-                    Command::SetPlayLevel { play, level } => {
-                        ProjectEffect::Look(LookCommand::SetPlayLevel { play, level })
-                    }
-                    Command::Go { look } => ProjectEffect::Look(LookCommand::Go { look }),
-                    Command::Back { play } => ProjectEffect::Look(LookCommand::Back { play }),
-                    Command::GoRow { play, level, look } => {
-                        ProjectEffect::Look(LookCommand::GoRow {
-                            play,
-                            row: CueRow { level, look },
-                        })
-                    }
-                    Command::BackRow { play, level, look } => {
-                        ProjectEffect::Look(LookCommand::BackRow {
-                            play,
-                            row: CueRow { level, look },
-                        })
-                    }
-                    Command::SetInternalTempo { bpm } => {
-                        ProjectEffect::Look(LookCommand::SetTempo { bpm })
-                    }
-                    Command::SetTempoSource { source } => {
-                        ProjectEffect::Look(LookCommand::SetTempoSource { source })
-                    }
-                    Command::SetBeatOffset { offset } => {
-                        ProjectEffect::Look(LookCommand::SetBeatOffset { offset })
-                    }
-                    Command::SetStartOnAudio { on } => {
-                        ProjectEffect::Look(LookCommand::SetStartOnAudio { on })
-                    }
-                    Command::SetBpmRange { range } => {
-                        ProjectEffect::Look(LookCommand::SetBpmRange { range })
-                    }
-                    Command::SetAudioInput { input } => {
-                        ProjectEffect::Look(LookCommand::SetAudioInput { input })
-                    }
-                    Command::SetReportPeriod { period } => {
-                        ProjectEffect::Look(LookCommand::SetReportPeriod { period })
-                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
-                    Command::StopLook { play } => {
-                        ProjectEffect::Look(LookCommand::StopLook { play })
-                    }
-                    Command::ReleaseHold { play } => {
-                        ProjectEffect::Look(LookCommand::ReleaseHold { play })
-                    }
-                    Command::ReleaseAll => ProjectEffect::Look(LookCommand::ReleaseAll),
-                    Command::SetOtherEnd { other_end } => {
-                        ProjectEffect::Look(LookCommand::SetOtherEnd { other_end })
-                    }
                     Command::RemoveOutput { output } => {
                         self.idle(output)?;
                         let project = self.with(output, |_| Slot::default());
