@@ -29,3 +29,7 @@ Decisions:
 The end-to-end test does each check with a robot in the real UI on the garage rig, with the fake devices. The good run finds no fault. Each fault of a check gives the result Not right with the name of its rule. The DMX values before a check and after it are equal.
 
 **The owner approved the simulation on 2026-12-25**: "Build it like this". It gives the words, the steps and the 6 types of question.
+
+Done, 2026-12-26, with simulated devices. The owner does the first run on the garage rig, which is RIG-CHECK. The open points are in SMALL-REST, `@DOCTOR-REST`.
+
+Proof: `e2e/workflows/doctor.spec.ts`.

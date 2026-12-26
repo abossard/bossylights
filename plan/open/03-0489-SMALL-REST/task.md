@@ -57,3 +57,10 @@ Use `@SMALL-REST` on each test. (D3, lead 24, 2026-12-23)
 - `crates/engine-server/tests/api.rs:446` drops old packets with a read that does not wait, so it can miss a fault. (STABLE-TESTS, 2026-12-25)
 - `minimatch` and `qs` again, and new `domutils`, `css-what` and `basic-ftp`: use the versions with the repair. `extract-zip` has none yet. All of them are only in the tools for tests. (GitHub, 2026-12-25)
 - `@FX-FADE-STEP` A second Go in the middle of a fade between a colour with Brightness layers and a channel value can make a small step in the light (`Offers::line` in `crates/engine-core/src/mix.rs`). It is read in the code and not tried. The repair: keep the output value of each leaving cue at the press. (FX-LAYERS, 2026-12-25)
+- `@DOCTOR-REST` Open points of DOCTOR (merge of DOCTOR, 2026-12-26):
+  - A group master below 100% makes the light of Doctor darker, and Doctor does not say so. It is read in the code and not tried.
+  - No test has a change of the show or of the patch while Doctor lights a light, and none has a patch with no light.
+  - 7 modes of the library have only UV or a similar light, for example Chauvet COREpar UV USB. The Visualizer shows their light, but Doctor leaves them out, also of the check of Blackout.
+  - Doctor says that a light glows when one of its Blackout channels is not at its dark value (`doctor_watch.rs`), and `stage.rs` says it from the dimmer, the colour and the shutter. So a lamp with an open dimmer and a closed shutter can glow only for Doctor. It is read in the code and not tried.
+  - `evening` in `crates/engine-server/src/doctor.rs` makes the rule "Not connected" and its verdict by hand, beside `judge` in `check.rs`. The repair is a fact "state" for `Check::tonight` and a rule in `doctor/tonight.check`, with a planted fault in `e2e/faults.ts` first.
+  - Why shows a channel that Doctor lights as the programmer.
