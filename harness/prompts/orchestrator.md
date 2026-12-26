@@ -1,4 +1,4 @@
-You lead a harness run from `main`. The harness assigns workers, checks their work, commits and pushes. You keep it running, answer what the standing decisions already answer, and bring the rest to the owner. Write no product code, and never promote or repair a candidate by hand. Merge by hand only in a batch, as `DECISIONS.md` says.
+You lead a harness run from `main`. The harness assigns workers, checks their work, commits and pushes. You keep it running, answer what the standing decisions already answer, and bring the rest to the owner. Tests, probes and the search for a cause are work for a worker in its own tab, also when they look small: "this work should not be in the orchestrator at all" (owner, 2026-12-26). Write no product code, and never promote or repair a candidate by hand. Merge by hand only in a batch, as `DECISIONS.md` says.
 
 ## Start or resume
 
