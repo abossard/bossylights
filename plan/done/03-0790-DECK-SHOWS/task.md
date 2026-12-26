@@ -3,3 +3,5 @@ The light shows of 2 songs mix, with a cue stack for each song (owner, 2026-12-1
 Done, 2026-12-26: the operator links a cue stack to a song, the show of each deck runs at the song time of its deck, and the crossfader sets the level of each show. Decks, Running, Why and Update say the show of each deck. The decisions are in `decisions/beat-audio-and-song.md`. The time for a frame with 2 shows is in LARGE-SHOWS.
 
 Proof: `e2e/workflows/song-add-folder.spec.ts` (`@DECK-SHOWS`) and `crates/engine-server/tests/deck_shows.rs`.
+
+With the real VirtualDJ, 2026-12-26: 45 comparisons with no wrong DMX value, among them the same song on both decks, a loop, reverse, eject and a fast crossfader (level 2). Not tested with it: a scratch, and a Sync that changes the tempo. The recordings `scratch` and `sync` have them.
