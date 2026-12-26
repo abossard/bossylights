@@ -1144,11 +1144,11 @@ impl Base {
         &self.looks
     }
 
-    /// The edit that puts `pass` into the take `take` of a song ([`Looks::with_pass`]). No command
+    /// The edit that puts `pass` into the take `take` of a song ([`Looks::with_recorded`]). No command
     /// says it: Record live makes it. The front refuses it when the plans have no room for the
     /// values of the programmer in it.
     pub fn prepare_take(&self, song: [u8; 32], take: u16, pass: &Pass, plays: bool) -> Prepared {
-        let looks = (self.looks.with_pass(song, take, pass, plays)).with_take_values(&self.patch);
+        let looks = (self.looks).with_recorded(song, take, pass, plays, &self.patch);
         Prepared {
             base: self.clone(),
             project: self.project,

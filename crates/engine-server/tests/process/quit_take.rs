@@ -1,0 +1,82 @@
+//! An engine that ends while Record live records puts the pass into the show file, for each way
+//! to end it.
+
+use super::{engine_command, exited, listening, spawn, stderr};
+use crate::common::{answer, command, connect, message, send};
+use serde_json::{Value, json};
+use std::process::Command;
+
+/// The last action goes to the engine in one turn with the end.
+// proves: SMALL-REST QUIT-KEEPS-TAKE
+#[tokio::test]
+async fn each_end_of_the_engine_keeps_the_pass_that_runs() {
+    let blackout = json!({"Send": {"command": {"Blackout": {"on": true}}}});
+    let pause = json!("PauseSong");
+    for (end, turn) in [
+        ("Stop", vec![&blackout]),
+        ("StopAndKeep", vec![&blackout]),
+        ("SIGTERM", vec![&blackout]),
+        // The pass ended, and its take is not in the show yet.
+        ("Stop", vec![&blackout, &pause]),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let show = folder.path().join("Show.bossylights");
+        std::fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../e2e/garage.bossylights"),
+            &show,
+        )
+        .unwrap();
+        let mut launch = engine_command("127.0.0.1:0", None);
+        launch.env("HOME", folder.path()).arg("--show").arg(&show);
+        let mut engine = spawn(launch);
+        let address = listening(&mut engine).parse().unwrap();
+        let mut desk = connect(address).await;
+        for each in [
+            json!({"NewRecording": {}}),
+            json!({"RecordLive": {"on": true}}),
+            json!("PlaySong"),
+        ] {
+            send(&mut desk, &each).await;
+            assert_eq!(answer(&mut desk).await, "Accepted");
+        }
+        let mut watch = connect(address).await;
+        send(&mut watch, &json!("Subscribe")).await;
+        // The first action is in a picture: the pass runs.
+        assert_eq!(
+            command(&mut desk, json!({"SetMaster": {"level": 200}})).await,
+            "Accepted"
+        );
+        while !message(&mut watch)
+            .await
+            .to_string()
+            .contains("\"tail\":[{")
+        {}
+
+        for request in &turn {
+            send(&mut desk, request).await;
+        }
+        if end == "SIGTERM" {
+            for _ in &turn {
+                answer(&mut desk).await;
+            }
+            let mut term = Command::new("kill");
+            term.args(["-TERM", &engine.0.id().to_string()]);
+            assert!(term.status().unwrap().success());
+        } else {
+            send(&mut desk, &json!(end)).await;
+        }
+        let status = exited(&mut engine);
+        assert_eq!(status.code(), Some(0), "{end}: {}", stderr(&mut engine));
+
+        let saved: Value = serde_json::from_slice(&std::fs::read(&show).unwrap()).unwrap();
+        let takes = saved["takes"].as_array().map_or(&[][..], Vec::as_slice);
+        let actions: Vec<usize> = (takes.iter())
+            .map(|take| take["actions"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(
+            actions,
+            [2],
+            "{end} after {turn:?}: 1 take with the Grand Master and Blackout: {takes:?}"
+        );
+    }
+}

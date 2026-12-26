@@ -178,6 +178,7 @@ async fn run(settings: Settings) {
         sources,
         files,
         midi::Ports::new(settings.midi, settings.midi_profiles),
+        cfg!(target_os = "macos"),
     ))
     .await
     .unwrap_or_else(|error| {

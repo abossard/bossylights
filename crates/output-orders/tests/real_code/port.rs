@@ -51,6 +51,8 @@ struct State {
     deaf: bool,
     /// The adapter is pulled out right after its first port got question 2.
     pulled: bool,
+    /// The devices that the engine opened for this adapter.
+    opened: usize,
 }
 
 impl State {
@@ -105,6 +107,21 @@ impl Cable {
         self.0.lock().unwrap().past
     }
 
+    pub fn opened(&self) -> usize {
+        self.0.lock().unwrap().opened
+    }
+
+    /// Whether the port thread has the answer of the widget on port `number`.
+    pub fn answered(&self, number: usize) -> bool {
+        let state = self.0.lock().unwrap();
+        let line = state.lines.get(number);
+        line.is_some_and(|line| line.asked > 0 && line.answers.is_empty())
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.lock().unwrap().seen.len()
+    }
+
     pub fn seen(&self) -> Vec<Event> {
         self.0.lock().unwrap().seen.clone()
     }
@@ -124,6 +141,7 @@ impl Cable {
     pub fn find(&self, again: bool) -> io::Result<TTYPort> {
         point();
         let mut state = self.0.lock().unwrap();
+        state.opened += usize::from(!again);
         if state.unplugged {
             return Err(io::ErrorKind::NotFound.into());
         }

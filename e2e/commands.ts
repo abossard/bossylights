@@ -1,5 +1,5 @@
 // The commands that the page of the desk sends to the engine, as a test reads them from the page.
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import type { Command, Request } from "../ui/src/engine-api.ts";
 
 /** What a page sends to the engine for one press: a command, or an act of the programmer (INTENT-ONLY). */
@@ -60,4 +60,36 @@ export async function latePictures(page: Page, engine: string) {
       for (const show of all) show();
     },
   };
+}
+
+/**
+ * Joins the page at `client` to the engine at `server`. `way` says what a request gets: the refusal QueueFull, nothing ("drop"), or the engine.
+ * The page takes a reply as the answer to its oldest request, so the refusal comes after the replies to the requests before it. The page hears nothing from the engine until the promise of `heard`.
+ */
+export function refuseInOrder(client: WebSocketRoute, server: WebSocketRoute, way: (request: unknown) => "refuse" | "drop" | undefined, heard: () => Promise<void> = async () => {}) {
+  /** Who gives each reply that the page waits for, the oldest first. */
+  const replies: Array<"engine" | "refusal"> = [];
+  const refuse = () => {
+    if (replies[0] !== "refusal") return;
+    replies.shift();
+    client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
+  };
+  server.onMessage(async (message) => {
+    await heard();
+    client.send(message);
+    const reply = Object(JSON.parse(String(message)));
+    if ("Picture" in reply || "Changed" in reply) return;
+    replies.shift();
+    refuse();
+  });
+  client.onMessage(async (message) => {
+    const request = JSON.parse(String(message));
+    const act = way(request);
+    if (act === "drop") return;
+    // The answer to Subscribe is the pictures.
+    if (request !== "Subscribe") replies.push(act === "refuse" ? "refusal" : "engine");
+    if (act !== "refuse") return server.send(message);
+    await heard();
+    refuse();
+  });
 }

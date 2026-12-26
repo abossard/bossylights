@@ -3153,6 +3153,12 @@ async function expectBlackout(engine: string, latched: boolean, holders: number,
   await expectHeld(engine, lit);
 }
 
+/** CONTROLLER-LOAD: how many reads of bytes from the controller the load report has for the midi thread (`GET /load`, field `controller`), or `null` before the first one. */
+async function controllerReads(engine: string) {
+  const { Load } = (await (await fetch(`http://${engine}/load`)).json()) as { Load: { controller: { count: number } | null } };
+  return Load.controller && Load.controller.count;
+}
+
 /** The show of the APC-MINI tests: Page 1 has Cue stack 1, the Mover at full with Red 100%, on 2 cells, and Tap. Page 2 has Cue stack 2, the UV wash at full, which has no colour. The output has `universes` universes from universe 1 on. It is at rest, and Page 1 shows. */
 async function openForController(page: Page, engine: string, network: Network, universes = 1) {
   const device = await network.plug("Strip");
@@ -3217,7 +3223,8 @@ async function openForController(page: Page, engine: string, network: Network, u
 // - The engine stops: each LED is off. It starts again while the controller has its cable, and with a folder that has a changed MIDI profile: the pad at the top left and the pad at the bottom right have changed places. The pads show Page 1.
 //   Then the desk connects again and still shows Page 2: the pads show Page 2, and a press on the pad at the bottom right gives the same output as the pad at the top left did.
 // The controller of the test refuses a message that sets an LED to what it shows, so the engine sends only the LEDs that changed.
-test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its cue stack at the DMX output and its LED shows the colour of the cue stack, off, waiting on the beat and running. The buttons at the right change the page on the screen, a button below is Blackout, and when the USB cable goes the engine lets go of each held button and sets each LED again after its return. The faders move a cue stack, a group master and the Grand Master after the pickup, with a guide on the pads. The trace follows a press and a move to the LED and to the first DMX frame, and a changed MIDI profile moves a pad", { tag: "@APC-MINI" }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
+// CONTROLLER-LOAD: the load report has the work of the midi thread. It is null before the first message of the controller, and its count grows with the presses.
+test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its cue stack at the DMX output and its LED shows the colour of the cue stack, off, waiting on the beat and running. The buttons at the right change the page on the screen, a button below is Blackout, and when the USB cable goes the engine lets go of each held button and sets each LED again after its return. The faders move a cue stack, a group master and the Grand Master after the pickup, with a guide on the pads. The trace follows a press and a move to the LED and to the first DMX frame, and a changed MIDI profile moves a pad", { tag: ["@APC-MINI", "@SMALL-REST", "@CONTROLLER-LOAD"] }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
   const { device, debug, execute, pages, mover, red, plain, accepted } = await openForController(page, engine, network);
   const output = () => frames().filter((frame) => frame.device === device.name);
 
@@ -3228,6 +3235,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   const controller = await midi.plug();
   await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
   await expectLeds(controller, page1(RED_OFF), "after the plug");
+  await afterEngine(() => controllerReads(engine), "the load report before the first message of the controller").toBeNull();
 
   // Pad: one write has a system message, a press on the drum channel and the press on the pad, and the release comes in two writes. The output goes from rest to the red of the cue. A tap on the other pad stops it.
   await expectHeld(engine, REST);
@@ -3243,6 +3251,9 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   controller.tap(second);
   await expectLeds(controller, page1(RED_RUNS), "Cue stack 1 runs again");
   await expectOutput(engine, debug, MOVER_RED);
+  // The midi thread counts a read after it told the engine each message of it. So a read is in the count for sure only when the engine has done a later press.
+  const reads = await controllerReads(engine);
+  expect(reads, "the count has the reads of the presses").toBeGreaterThan(0);
 
   // Page: the button 2 at the right shows Page 2 on the screen and on the pads, and the output stays. The same pad starts and stops Cue stack 2.
   controller.tap(rightKey(2));
@@ -3255,6 +3266,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   controller.tap(first);
   await expectLeds(controller, page2(WHITE_OFF), "Cue stack 2 is off");
   await expectOutput(engine, debug, MOVER_RED);
+  expect(await controllerReads(engine), "3 more presses give a higher count").toBeGreaterThan(reads!);
 
   // The operator shows Page 1 on the screen: the pads show it. A page of 9 columns has no pads: each pad is off, and a press on it does nothing before the next press on a button at the right.
   await showPage(pages, "Page 1");

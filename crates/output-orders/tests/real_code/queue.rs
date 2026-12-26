@@ -1,6 +1,6 @@
 //! `rtrb` for the product code: the real queue, with a point before each use.
 
-use super::computer::{point, saw};
+use super::computer::{point, saw, sends};
 use real_rtrb::PopError;
 pub use real_rtrb::{PushError, chunks};
 
@@ -32,6 +32,7 @@ impl<T> Producer<T> {
     #[track_caller]
     pub fn push(&mut self, item: T) -> Result<(), PushError<T>> {
         point();
+        sends();
         self.0.push(item)
     }
     #[track_caller]

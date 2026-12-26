@@ -47,7 +47,7 @@ export async function pictureOf(canvas: Locator) {
 export const redOf = (picture: Awaited<ReturnType<typeof pictureOf>>) => picture.filter(([red, green, blue]) => red > 60 && red > 2 * green && red > 2 * blue).length;
 
 /** The page time in which the window draws a new light in 3D, with room: it draws at most each 33 ms. */
-const DRAWN_MS = 100;
+export const DRAWN_MS = 100;
 
 /** Waits until the window has the light of the last frame, and moves the time of the page until the window has drawn it, then checks that the 3D picture on `canvas` is as `holds` says, and gives the picture. */
 export async function drawnAs(canvas: Locator, what: string, holds: (picture: Awaited<ReturnType<typeof pictureOf>>) => boolean) {

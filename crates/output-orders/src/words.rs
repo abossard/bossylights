@@ -13,6 +13,7 @@ pub enum Who {
     Port(u8),
     Opener,
     Free,
+    Recovery,
     Stopper,
     Second,
 }
@@ -91,6 +92,7 @@ pub enum Act {
     WakesUp,
     GivesBack,
     Ends,
+    SaysFilled,
     HasNoDevice,
     DeviceFails,
     DeviceDrops,
@@ -116,6 +118,8 @@ pub enum Act {
     WritesToNobody {
         presses: u8,
     },
+    /// A frame with the number of another port.
+    ThrowsAway,
     BeginsSwitch,
     OpensNothing,
     StartsLane {
@@ -155,6 +159,13 @@ pub enum Act {
     FreesLane {
         lane: u8,
     },
+    HearsRequest,
+    ForgetsLane,
+    SeesNoDevice {
+        lane: u8,
+    },
+    Reopens,
+    LooksAgain,
     StopsCutover,
     DropsEngine,
     FreesTick,
@@ -175,6 +186,8 @@ pub enum Seen {
     Found,
     /// The output thread offers a frame to its device.
     Offered(u8),
+    /// The device that has the frame ends by a panic.
+    DeviceEnds,
     Took {
         light: usize,
         presses: u8,

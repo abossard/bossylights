@@ -35,7 +35,6 @@ export const openSongOf = (picture: Picture | undefined): Song | undefined => {
   return song && correctedSong(picture?.song_phases, song);
 };
 /** Record live, the take that the open song plays and the actions that are in no take yet. */
-type LostAtQuit = NonNullable<Extract<Reply, { Picture: unknown }>["Picture"]["lost_at_quit"]>;
 type RecordLive = Extract<Reply, { Picture: unknown }>["Picture"]["record_live"];
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 /** The choice of the operator for the session log, its file and its collector (SESSION-LOG). */
@@ -104,8 +103,8 @@ export interface Picture {
   project: Pick<Project, "outputs">;
   /** Undefined while the first `Picture` has a bad `show`: the desk does not know the save state. */
   show: ShowFile | undefined;
-  /** What is lost when the engine stops now. Null when nothing is lost. */
-  lost_at_quit?: LostAtQuit | null;
+  /** Whether changes are lost when the engine stops now. */
+  lost_at_quit?: boolean;
   /** A change of show invalidates selections even if both shows use the same fixture numbers. */
   show_id?: number;
   /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
@@ -958,7 +957,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
-  const lost = body.lost_at_quit === null || (isText(body.lost_at_quit) && body.lost_at_quit in LOST_AT_QUIT) ? (body.lost_at_quit as LostAtQuit | null) : picture.lost_at_quit;
+  const lost = typeof body.lost_at_quit === "boolean" ? body.lost_at_quit : picture.lost_at_quit;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
@@ -1009,12 +1008,6 @@ export function showTrouble(show: ShowFile): string | undefined {
     case "NotSaved": return "Changes are unsaved.";
   }
 }
-
-/** What a quit loses, as the question of Quit Bossylights says it. */
-export const LOST_AT_QUIT: Record<LostAtQuit, string> = {
-  Changes: "Unsaved changes are lost",
-  RecordLive: "Record live is on: its last actions are lost",
-};
 
 const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 

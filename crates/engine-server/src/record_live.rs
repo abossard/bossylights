@@ -11,7 +11,8 @@
 //! The tick thread does nothing for it. A press has its song time from the Playhead of the first
 //! picture that has what the press did. A pass is one run of the Playhead forward: Pause, a jump, a
 //! loop, reverse and another song end it. All passes that one use of Record live gives a song go into 1 take, and they
-//! are 1 step of Undo.
+//! are 1 step of Undo. A quit ends the pass too: the take goes straight into the show that the last
+//! save writes (QUIT-KEEPS-TAKE).
 
 use crate::{Api, Edited, Picture, Turn, admit};
 use engine::{Arrived, Done, Hand, What};
@@ -149,14 +150,7 @@ impl Recorder {
             .rposition(|done| matches!(done.what, What::Moved));
         // what happened up to the last move has its place on the course before it
         let (before, after) = done.split_at(moved.map_or(0, |at| at + 1));
-        let mut ended = None;
-        for done in before {
-            let at = last.playhead.at(done.at);
-            match done.what {
-                What::Did(deed) => self.press(at, deed, picture),
-                What::Moved => ended = ended.or(self.end(at)),
-            }
-        }
+        let mut ended = self.on_course(last, before, picture);
         if !last.runs_on_to(seen) {
             ended = ended.or(self.end(last.place()));
         }
@@ -174,6 +168,28 @@ impl Recorder {
             self.tail = self.recorded();
         }
         ended
+    }
+
+    /// `done` has its place on the course of `last`. Gives the pass that a move ends.
+    fn on_course(&mut self, last: Seen, done: &[Done], picture: &Picture) -> Option<Run> {
+        let mut ended = None;
+        for done in done {
+            let at = last.playhead.at(done.at);
+            match done.what {
+                What::Did(deed) => self.press(at, deed, picture),
+                What::Moved => ended = ended.or(self.end(at)),
+            }
+        }
+        ended
+    }
+
+    /// The engine stops at the engine time `now`, and gives the pass that ends. What no picture has
+    /// yet has its place on the course of the last one: no picture comes for it.
+    fn stop(&mut self, now: Duration, picture: &Picture) -> Option<Run> {
+        let last = self.last?;
+        let waiting = std::mem::take(&mut self.waiting);
+        let ended = self.on_course(last, &Vec::from(waiting), picture);
+        ended.or(self.end(last.playhead.at(now)))
     }
 
     /// Record live turns `on` or off, and gives the pass that ends.
@@ -298,7 +314,8 @@ impl Takes {
     }
 }
 
-/// Records until the engine stops. A pass that runs then is lost.
+/// Records until the engine stops. A pass that runs then ends there, and is in its take when this
+/// returns.
 pub(crate) async fn keep(api: Arc<Api>, mut told: mpsc::UnboundedReceiver<Told>) {
     let mut life = api.life.subscribe();
     let mut pictures = api.pictures.clone();
@@ -310,19 +327,26 @@ pub(crate) async fn keep(api: Arc<Api>, mut told: mpsc::UnboundedReceiver<Told>)
         last: None,
         passes: 0,
     };
+    let mut stops = false;
     loop {
-        let told = tokio::select! {
-            biased;
-            () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
-            told = told.recv() => match told {
-                Some(told) => Some(told),
-                None => break,
-            },
-            changed = pictures.changed() => match changed {
-                Ok(()) => None,
-                Err(_) => break,
-            },
+        let told = if stops {
+            told.try_recv().ok()
+        } else {
+            tokio::select! {
+                biased;
+                _ = life.wait_for(|life| life.ending()) => {
+                    stops = true;
+                    continue;
+                }
+                told = told.recv() => told,
+                changed = pictures.changed() => {
+                    stops = changed.is_err();
+                    None
+                }
+            }
         };
+        // Each act before the stop is in the channel already.
+        let last = stops && told.is_none();
         let picture = Arc::clone(&pictures.borrow_and_update());
         if picture.show_id != show_id {
             show_id = picture.show_id;
@@ -331,10 +355,13 @@ pub(crate) async fn keep(api: Arc<Api>, mut told: mpsc::UnboundedReceiver<Told>)
             api.record_live.view.send_replace(View::default());
         }
         let was = recorder.on;
-        let ended = recorder.hear(told, &picture);
+        let mut ended = recorder.hear(told, &picture);
         if let Some(at) = recorder.begun.take() {
             let held = (api.turn(Turn::Press).await.publisher.sender).programmer();
             recorder.holds(at, held, &picture);
+        }
+        if last {
+            ended.extend(recorder.stop(api.waits.now(), &picture));
         }
         let (on, tail) = (recorder.on, Arc::clone(&recorder.tail));
         let begins = on && !was;
@@ -354,6 +381,9 @@ pub(crate) async fn keep(api: Arc<Api>, mut told: mpsc::UnboundedReceiver<Told>)
             let refused = refused.map(|reason| (takes.passes, reason));
             (api.record_live.view)
                 .send_if_modified(|view| std::mem::replace(&mut view.refused, refused) != refused);
+        }
+        if last {
+            return;
         }
     }
 }
@@ -377,7 +407,20 @@ async fn store(
     loop {
         let base = {
             let front = api.turn(Turn::Edit).await;
-            if !api.running() || front.publisher.show_id != show_id {
+            if front.publisher.show_id != show_id {
+                return refused;
+            }
+            if !api.running() {
+                // The front admits nothing more, so the pass goes straight to the last save.
+                api.patch.send_modify(|kept| {
+                    let take = kept.looks().take_for(&song, last);
+                    while let Err(reason) = kept.record(song, take, &run.pass, refused.is_none()) {
+                        if refused.replace(reason).is_some() {
+                            return;
+                        }
+                    }
+                    takes.last = Some((song, take));
+                });
                 return refused;
             }
             front.publisher.sender.base()
@@ -399,14 +442,14 @@ async fn store(
                 takes.last = Some((song, take));
                 return refused;
             }
-            Edited::Stopped | Edited::Failed => return refused,
-            // another edit came first
-            Edited::Refused(Refusal::Stale) => {}
+            Edited::Failed => return refused,
+            // the engine stops, or another edit came first
+            Edited::Stopped | Edited::Refused(Refusal::Stale) => {}
             Edited::Refused(reason) if plays => refused = Some(reason),
             // no room in this frame: a take is never lost
             Edited::Refused(_) => {
                 tokio::select! {
-                    _ = life.wait_for(|life| life.ending()) => return refused,
+                    _ = life.wait_for(|life| life.ending()) => {}
                     changed = pictures.changed() => if changed.is_err() { return refused },
                 }
             }

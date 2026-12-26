@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { query, send, sent } from "../api";
+import { refuseInOrder } from "../commands";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, DRAWING, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, putInRegion, putTapTempo, selectFixture, showAttribute, showLayout, showMasters, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
@@ -4003,32 +4004,11 @@ async function refusing(page: Page, engine: string): Promise<RefuseNext> {
   let next = false;
   let heard = Promise.resolve();
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
-    const server = client.connectToServer();
-    /** Who gives each reply that the page waits for, the oldest first. The page takes a reply as the answer to its oldest request, so the refusal comes after the replies to the requests before it. */
-    const replies: Array<"engine" | "refusal"> = [];
-    const refuse = () => {
-      if (replies[0] !== "refusal") return;
-      replies.shift();
-      client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
-    };
-    server.onMessage(async (message) => {
-      await heard;
-      client.send(message);
-      const reply = Object(JSON.parse(String(message)));
-      if ("Picture" in reply || "Changed" in reply) return;
-      replies.shift();
-      refuse();
-    });
-    client.onMessage(async (message) => {
-      const request = JSON.parse(String(message));
-      const refused = next && ["Send", "Program", "SessionLog"].some((each) => each in Object(request));
-      // The answer to Subscribe is the pictures.
-      if (request !== "Subscribe") replies.push(refused ? "refusal" : "engine");
-      if (!refused) return server.send(message);
+    refuseInOrder(client, client.connectToServer(), (request) => {
+      if (!next || !["Send", "Program", "SessionLog"].some((each) => each in Object(request))) return;
       next = false;
-      await heard;
-      refuse();
-    });
+      return "refuse";
+    }, () => heard);
   });
   return (after = Promise.resolve()) => {
     next = true;

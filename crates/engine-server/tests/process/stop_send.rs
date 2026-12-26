@@ -5,10 +5,11 @@ use crate::common::{
     LARGE_REPLY, LARGE_SHOW_GROUPS, Socket, answer, arrived, command, connect_as, connect_unread,
     reply_cut, reply_started, seed_large_show, send, stop_close, taken,
 };
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt, future::join_all};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tokio::net::UdpSocket;
+use tokio_tungstenite::tungstenite::Message;
 
 /// DDP v1 with push, RGB24, destination 1, offset 0, and 510 payload bytes.
 fn channel_one(packet: &[u8]) -> u8 {
@@ -131,4 +132,45 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     assert_eq!(listening(&mut next), address.to_string());
     stop(&mut connect_as(address, "tauri://localhost").await.unwrap()).await;
     assert_eq!(exited(&mut next).code(), Some(0));
+}
+
+/// The Frame view asks again after each answer, so requests are on their way while the engine
+/// ends. A socket that closes with unread bytes resets the connection. Then the next request of a
+/// browser fails, and the browser drops the connection without the reason.
+// proves: SMALL-REST
+#[tokio::test]
+async fn each_window_that_still_asks_hears_that_the_engine_stopped() {
+    let mut running = engine("127.0.0.1:0");
+    let address: SocketAddr = listening(&mut running).parse().unwrap();
+    let load = json!("Load");
+    let mut asking = Vec::new();
+    for _ in 0..8 {
+        let mut window = connect_as(address, "tauri://localhost").await.unwrap();
+        for _ in 0..32 {
+            send(&mut window, &load).await;
+        }
+        answer(&mut window).await;
+        asking.push(window);
+    }
+    let mut window = connect_as(address, "tauri://localhost").await.unwrap();
+    let ends = join_all(asking.iter_mut().map(async |asking| {
+        loop {
+            if let Err(error) = asking.send(Message::text(load.to_string())).await {
+                return format!("a request failed: {error}");
+            }
+            match asking.next().await {
+                Some(Ok(Message::Text(_))) => {}
+                Some(Ok(Message::Close(frame))) => {
+                    // This sends the close frame of the window.
+                    while asking.next().await.is_some_and(|end| end.is_ok()) {}
+                    return format!("{:?}", frame.map(|frame| u16::from(frame.code)));
+                }
+                other => return format!("{other:?}"),
+            }
+        }
+    }));
+    let ((), ends) = tokio::join!(stop(&mut window), ends);
+    assert_eq!(ends, vec!["Some(1001)"; 8]);
+    drop(window);
+    assert_eq!(exited(&mut running).code(), Some(0));
 }

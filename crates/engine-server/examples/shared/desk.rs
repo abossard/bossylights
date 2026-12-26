@@ -66,7 +66,7 @@ pub fn serve(
     server.spawn(move || {
         let served = runtime.block_on(async {
             let listener = TcpListener::from_std(listener)?;
-            serve_with(listener, engine, sender, None, sources, files, None).await
+            serve_with(listener, engine, sender, None, sources, files, None, false).await
         });
         if let Err(error) = served {
             eprintln!("the server ended: {error}");

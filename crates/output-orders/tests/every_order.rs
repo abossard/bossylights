@@ -1,6 +1,7 @@
 //! Every order of presses, Blackout, loss and return of a device, change of route, opening of a
-//! device and stop of the engine, within the limits of each row (@OUTPUT-MODEL). The rows with
-//! a loss cover @REPLUG-FRESH and @REPLUG-ALWAYS. The rules are in [`Rule`].
+//! device and stop of the engine, within the limits of each row (@SMALL-REST @OUTPUT-MODEL). The
+//! rows with a loss cover @REPLUG-FRESH and @REPLUG-ALWAYS. In the rows with a device that ends,
+//! the recovery worker opens the next one. The rules are in [`Rule`].
 
 use output_orders::path::{Limits, May, Rule, Who};
 use output_orders::search::{Promise, Report, search};
@@ -15,21 +16,8 @@ fn check(name: &str, limits: &Limits, promises: &[Promise]) {
         "{name}: {} worlds, {} steps, depth {}",
         report.worlds, report.steps, report.depth
     );
-    // The known fault. The owner decides on it. The output thread lets a frame in, and stands
-    // still until the adapter is lost, found again and its queue is empty. It queues the old
-    // frame before `try_ask` stores the settings, and the next frame is dropped in the same
-    // moment. The light shows the old frame once.
-    let known = [(limits.losses > 0, Rule::NewestAfterReturn)];
-    for fault in &report.faults {
-        assert!(known.contains(&(true, fault.rule)), "{name}\n{fault}");
-    }
-    for (_, rule) in known.iter().filter(|(shows, _)| *shows) {
-        let fault = report.fault(*rule);
-        assert!(
-            fault.is_some(),
-            "{name}: this fault is gone, take it out: {rule}"
-        );
-    }
+    let faults: String = report.faults.iter().map(ToString::to_string).collect();
+    assert!(faults.is_empty(), "{name}\n{faults}");
 }
 
 #[test]
@@ -66,6 +54,22 @@ fn no_order_of_events_breaks_a_rule() {
             "a loss, and wakes with nothing due",
             up_to(1, 1, 0).with(May::NotDue),
         ),
+        (
+            "2 presses, a device that ends, a change of route",
+            up_to(2, 0, 1).with(May::DeviceEnds),
+        ),
+        (
+            "a device that ends, a change of route or of kind",
+            up_to(1, 0, 1).with(May::DeviceEnds).with(May::OtherKind),
+        ),
+        (
+            "a device that ends, a change of route, a stop",
+            up_to(0, 0, 1).with(May::DeviceEnds).with(May::Stop),
+        ),
+        (
+            "a device that ends, a change of route, a loss",
+            up_to(0, 1, 1).with(May::DeviceEnds),
+        ),
     ] {
         check(name, &limits, &[]);
     }
@@ -88,7 +92,7 @@ fn what_must_come_comes() {
         rule: Rule::SecondOutputGoesOn,
         only: Some(&[Who::Tick, Who::Second]),
     }];
-    let rows: [(&str, Limits, &[Promise]); 8] = [
+    let rows: [(&str, Limits, &[Promise]); 9] = [
         (
             "2 presses, a loss",
             up_to(2, 1, 0).with(May::MissQuestion),
@@ -107,6 +111,11 @@ fn what_must_come_comes() {
             &ALL,
         ),
         ("a first device", up_to(2, 0, 1).with(May::StartEmpty), &ALL),
+        (
+            "a device that ends, then a change of route",
+            up_to(1, 0, 1).with(May::DeviceEnds),
+            &ALL,
+        ),
         (
             "a second output beside a loss",
             up_to(1, 1, 0).with(May::SecondOutput),
@@ -134,6 +143,7 @@ fn a_shortcut_of_the_search_hides_no_order() {
         up_to(1, 1, 0).with(May::Stop),
         up_to(1, 0, 1).with(May::OtherKind),
         up_to(1, 0, 1).with(May::StartEmpty).with(May::Stop),
+        up_to(1, 0, 1).with(May::DeviceEnds),
     ] {
         let every = limits.with(May::NoShortcut);
         assert_eq!(found(&limits), found(&every), "{limits:?}");

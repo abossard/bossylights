@@ -1506,6 +1506,19 @@ impl Looks {
         next
     }
 
+    /// [`Self::with_pass`] with the values of the programmer as `patch` gives them. Refused when the
+    /// plans have no room for them.
+    pub fn with_recorded(
+        &self,
+        song: [u8; 32],
+        number: u16,
+        pass: &Pass,
+        plays: bool,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        (self.with_pass(song, number, pass, plays)).with_take_values(patch)
+    }
+
     /// These looks with the values of the programmer of each take that a song plays as `patch` gives
     /// them: after a change of a take, or of the take that a song plays.
     pub fn with_take_values(mut self, patch: &Patch) -> Result<Self, Refusal> {

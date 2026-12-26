@@ -328,11 +328,12 @@ pub async fn reply_cut(socket: &mut Socket) -> usize {
     }
 }
 
-/// A drained, unsubscribed client gets the actual Stop close frame, not only EOF.
+/// A drained, unsubscribed client gets the actual Stop close frame, not only EOF. Its code 1001
+/// says that the engine stopped (@SMALL-REST).
 pub async fn stop_close(socket: &mut Socket) {
     let message = socket.next().await;
     assert!(
-        matches!(message, Some(Ok(Message::Close(None)))),
+        matches!(&message, Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 1001),
         "not a Stop close: {message:?}"
     );
 }

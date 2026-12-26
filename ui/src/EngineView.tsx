@@ -5,7 +5,7 @@ import { controlLines, curve, idOf, KINDS, layerOf, layoutOf, lineId, marksOf, m
 import { cardsOf, causeOf, doesOf, listOf, measureName, measureText, pressSteps, reachOf, readoutOf, samePart, STAGES, stepsOf, timeText, titleOf, wayOf, worstOf, type EngineAnswer, type Incident, type Part } from "./incidents";
 import { Button, Facts, Field, LivePicture, Note, Reading, Row, Stack, Status, View, type StatusProps } from "./kit/index";
 import type { FixtureLight } from "./lights";
-import { NOT_CONNECTED } from "./kit/situations";
+import { engineGone } from "./kit/situations";
 import { collectorIn, collectorSays, collectorText, LOG_CHOICES, outputName, type LogChoice } from "./picture";
 
 /** The address of a collector on this computer. */
@@ -141,7 +141,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     return last ? `The last finding ended at ${clock(last.end)}: ${titleOf(last, nameOf)}.` : "";
   };
   const title = () => {
-    if (!props.engine.ready()) return `${NOT_CONNECTED}.`;
+    if (!props.engine.ready()) return `${engineGone(props.engine.stopped())}.`;
     return worst() ? `${titleOf(worst()!, nameOf)}.` : "All parts run as usual.";
   };
   const then = () => {

@@ -3,3 +3,7 @@ VIEW-2D "The Visualizer is a picture in the window. The test compares it with th
 VIEW-3D "The Visualizer is a picture in the window. The test compares it with the values at the output."
 SONG-RUN "The test measures each beat at the output. The check The light on the beat of the music asks for the real lights."
 FX-LAYERS "The test compares the joined layers with the values at the output and with the WLED simulator."
+SMALL-REST "The package has only small repairs. Their tests compare the values at the output and the text of the window."
+KEEP-AWAKE "The test asks macOS whether the engine keeps the Mac awake while the show has an output."
+CONTROLLER-LOAD "The number is in the load report of the engine. The test reads it there."
+QUIT-KEEPS-TAKE "The test plays the take after a quit and compares the values at the output."

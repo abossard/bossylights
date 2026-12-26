@@ -1,5 +1,5 @@
 //! What a run of the real engine does, what it shows, and in which orders its threads run
-//! (@OUTPUT-MODEL).
+//! (@SMALL-REST @OUTPUT-MODEL).
 
 use super::computer::{self, Switch};
 use super::port::{Cable, LIT, presses};
@@ -40,13 +40,23 @@ struct Story {
     ends_after: Option<u8>,
     /// The story begins with the empty engine, and not when the first device has its frames.
     from_empty: bool,
+    /// The device ends by a panic in the `take` of press 1, and then the route changes.
+    device_ends: bool,
+}
+
+/// What the devices of a run do beside their work.
+#[derive(Clone, Copy, Default)]
+struct Does {
+    ends_after: Option<u8>,
+    /// The first device ends by a panic in `take` when the events so far show this.
+    panics: Option<fn(&[Event]) -> bool>,
 }
 
 /// A device that says what it is offered.
 struct Told {
     device: Box<dyn Device>,
     cable: Cable,
-    ends_after: Option<u8>,
+    does: Does,
 }
 
 impl Device for Told {
@@ -58,7 +68,7 @@ impl Device for Told {
     }
     fn finish_route(&mut self) {
         self.cable.note(Event::RouteEnds);
-        if let Some(press) = self.ends_after {
+        if let Some(press) = self.does.ends_after {
             let pressed = Event::Begins(Seen::Pressed(press));
             self.cable.until(move |seen| seen.contains(&pressed));
         }
@@ -69,6 +79,13 @@ impl Device for Told {
     }
     fn take(&mut self, stream: &[u8]) -> Outcome {
         self.cable.note(Event::Now(Seen::Offered(presses(stream))));
+        if let Some(panics) = self.does.panics {
+            let seen = self.cable.seen();
+            if panics(&seen) && !seen.contains(&ENDED) {
+                self.cable.note(ENDED);
+                real::panic::resume_unwind(Box::new("the device ends"));
+            }
+        }
         let outcome = self.device.take(stream);
         if outcome == Outcome::Accepted {
             self.cable.note(Event::Accepted(presses(stream)));
@@ -76,6 +93,13 @@ impl Device for Told {
         outcome
     }
 }
+
+fn at_press_1(seen: &[Event]) -> bool {
+    seen.last() == Some(&Event::Now(Seen::Offered(1)))
+}
+
+/// The device ended by a panic.
+const ENDED: Event = Event::Now(Seen::DeviceEnds);
 
 /// A device of the other kind: it has each frame at once.
 struct AtOnce(Cable);
@@ -119,11 +143,7 @@ fn finder(cable: Cable, before: impl Fn() + Send + 'static) -> Find {
 }
 
 /// Opens the devices of a run.
-fn opener(
-    cable: Cable,
-    ends_after: Option<u8>,
-    before: impl Fn() + Clone + Send + 'static,
-) -> Open {
+fn opener(cable: Cable, does: Does, before: impl Fn() + Clone + Send + 'static) -> Open {
     Box::new(move |kind| {
         let device: Box<dyn Device> = match kind {
             OutputKind::DmxUsbPro { .. } => {
@@ -134,7 +154,7 @@ fn opener(
         Ok(Box::new(Told {
             device,
             cable: cable.clone(),
-            ends_after,
+            does,
         }))
     })
 }
@@ -157,10 +177,10 @@ type Shares = Arc<Mutex<Front>>;
 
 fn start(
     cable: &Cable,
-    ends_after: Option<u8>,
+    does: Does,
     before: impl Fn() + Clone + Send + 'static,
 ) -> (engine::Engine, Shares) {
-    let open = opener(cable.clone(), ends_after, before);
+    let open = opener(cable.clone(), does, before);
     let (engine, mut sender) = engine::Engine::start(Universes::new(2).unwrap(), open).unwrap();
     level(&mut sender, LIT);
     let hand = sender.hand();
@@ -270,7 +290,14 @@ fn took(event: &&Event) -> bool {
 }
 
 fn play(story: Story, cable: &Cable) {
-    let (engine, front) = start(cable, story.ends_after, || {});
+    let (engine, front) = start(
+        cable,
+        Does {
+            ends_after: story.ends_after,
+            panics: story.device_ends.then_some(at_press_1),
+        },
+        || {},
+    );
     let first = set_output(&front, cable, 1, PRO, 1).unwrap();
     if !story.from_empty {
         first.join().unwrap();
@@ -302,6 +329,9 @@ fn play(story: Story, cable: &Cable) {
                 if number == 1
                     && let Some(light) = story.change
                 {
+                    if story.device_ends {
+                        cable.until(|seen| seen.contains(&ENDED));
+                    }
                     set_output(&front, &cable, 1, light, 2);
                 }
             }
@@ -378,6 +408,7 @@ fn broken(events: &[Event]) -> Vec<(Rule, usize)> {
                     Seen::Plugged => lights[PRO].plugged = true,
                     Seen::Found => lights[PRO].returns(offered),
                     Seen::Offered(presses) => offered = offered.max(presses),
+                    Seen::DeviceEnds => lights[light].leaves(),
                     Seen::Stopped => {
                         lights.iter_mut().for_each(Light::stops);
                         stop = Some(at);
@@ -435,12 +466,13 @@ fn go(
 /// a point where this switch was not tried yet in the same situation. `each` checks a run and
 /// says whether it showed something new: then the runs that go on from it come first.
 fn orders(
+    runs: usize,
     run: impl Fn(&[Switch]) -> (computer::Run, Vec<Event>),
     mut each: impl FnMut(&str, &computer::Run, &[Event]) -> bool,
 ) {
     let mut tried = HashSet::new();
     let (mut plans, mut later) = (VecDeque::from([Vec::new()]), VecDeque::new());
-    for number in 0..RUNS {
+    for number in 0..runs {
         let line = if plans.is_empty() || number % 4 == 3 && !later.is_empty() {
             &mut later
         } else {
@@ -480,6 +512,9 @@ fn scope(story: Story) -> Scope {
     if story.loss == Loss::AtQuestion {
         scope = scope.with(May::MissQuestion);
     }
+    if story.device_ends {
+        scope = scope.with(May::DeviceEnds);
+    }
     if story.change == Some(OTHER) {
         scope = scope.with(May::OtherKind);
     }
@@ -498,6 +533,7 @@ fn the_real_engine_does_what_the_path_says() {
         stops_early: false,
         ends_after: None,
         from_empty: false,
+        device_ends: false,
     };
     let stories = [
         (
@@ -563,10 +599,20 @@ fn the_real_engine_does_what_the_path_says() {
                 ..NONE
             },
         ),
+        (
+            "a device that ends, then a change of route",
+            Story {
+                presses: 2,
+                change: Some(PRO),
+                device_ends: true,
+                ..NONE
+            },
+        ),
     ];
     for (name, story) in stories {
         let mut follower = Follower::new(scope(story));
         orders(
+            RUNS,
             |plan| {
                 let cable = if story.loss == Loss::AtQuestion {
                     Cable::lost_at_question()
@@ -615,6 +661,7 @@ enum Hang {
 fn nothing_that_hangs_on_one_output_stops_the_frames_of_another() {
     for hang in [Hang::Opening, Hang::Look, Hang::Front] {
         orders(
+            RUNS,
             |plan| {
                 go(plan, Cable::default(), move |cable| {
                     beside_a_hang(hang, cable)
@@ -641,7 +688,7 @@ fn beside_a_hang(hang: Hang, cable: &Cable) {
             computer::wait(move || !holds.load(Ordering::Acquire), None);
         }
     };
-    let (engine, front) = start(cable, None, waits.clone());
+    let (engine, front) = start(cable, Does::default(), waits.clone());
     let open =
         |number, light, universe| set_output(&front, cable, number, light, universe).unwrap();
     open(2, OTHER, 1).join().unwrap();
@@ -673,7 +720,9 @@ fn beside_a_hang(hang: Hang, cable: &Cable) {
 }
 
 /// After its return a device takes no frame that it accepted before, and the newest one
-/// arrives although the route ends at once (@REPLUG-FRESH).
+/// arrives although the route ends at once (@SMALL-REST @REPLUG-FRESH). A `take` that read
+/// nothing newer than the return accepts its frame for the port before, also when it ends
+/// after the return.
 #[test]
 fn a_returned_device_begins_with_the_newest_frame() {
     type Opens = fn(Find) -> io::Result<DmxUsbPro>;
@@ -683,6 +732,7 @@ fn a_returned_device_begins_with_the_newest_frame() {
     ];
     for (name, open) in ways {
         orders(
+            RUNS,
             |plan| {
                 go(plan, Cable::default(), move |cable| {
                     let mut device = open(finder(cable.clone(), || {})).unwrap();
@@ -695,7 +745,12 @@ fn a_returned_device_begins_with_the_newest_frame() {
                     cable.unplug();
                     cable.plug();
                     // The device does not know of the loss yet, or fails.
-                    if device.take(&[0; 2]) == Outcome::Accepted {
+                    let outcome = device.take(&[0; 2]);
+                    let found = Event::Now(Seen::Found);
+                    let found = cable.seen().iter().position(|event| *event == found);
+                    if outcome == Outcome::Accepted
+                        && found.is_none_or(|found| computer::knew() > found)
+                    {
                         cable.note(Event::Accepted(1));
                     }
                     cable.until(|seen| seen.contains(&Event::Now(Seen::Found)));
@@ -730,6 +785,70 @@ fn a_returned_device_begins_with_the_newest_frame() {
             },
         );
     }
+}
+
+/// A device ended by a panic, and the output changes its universe. The recovery worker opens
+/// one device for the new lane, and not a second one while the lane takes the first. A stop
+/// makes the light dark, also when the worker has the device in hand (@SMALL-REST
+/// @OUTPUT-MODEL). Each run tries one more order from the opening on.
+#[test]
+fn the_recovery_worker_opens_one_device_and_a_stop_makes_it_dark() {
+    // The moment between 2 steps of the lane is short: it takes more runs to come there.
+    for (stops, runs) in [(false, 10 * RUNS), (true, RUNS)] {
+        let mut first = true;
+        orders(
+            runs,
+            |plan| {
+                let cable = Cable::default();
+                let (run, _) = go(plan, cable.clone(), move |cable| reopens(stops, cable));
+                assert_eq!(cable.opened(), 2, "the devices, stops: {stops}, {plan:?}");
+                (run, cable.seen())
+            },
+            |order, run, events| {
+                assert_eq!(run.stuck, None, "stops: {stops}, {order}: {events:?}");
+                let last = events.iter().rev().find(took);
+                let dark = Event::Now(Seen::Took {
+                    light: PRO,
+                    presses: Light::LAST,
+                });
+                assert_eq!(last, Some(&dark), "stops: {stops}, {order}: {events:?}");
+                // One switch is enough: the runs with 2 of them come last.
+                real::mem::take(&mut first)
+            },
+        );
+    }
+}
+
+fn reopens(stops: bool, cable: &Cable) {
+    let begun = Arc::new(real::sync::atomic::AtomicBool::new(false));
+    let begins = {
+        let cable = cable.clone();
+        move || {
+            if cable.seen().contains(&ENDED) && !begun.swap(true, Ordering::Relaxed) {
+                computer::begin();
+            }
+        }
+    };
+    let does = Does {
+        ends_after: None,
+        panics: Some(|seen| seen.iter().any(|event| took(&event))),
+    };
+    let (engine, front) = start(cable, does, begins);
+    let open = |universe| set_output(&front, cable, 1, PRO, universe).unwrap();
+    open(1).join().unwrap();
+    cable.until(|seen| seen.contains(&ENDED));
+    open(2).join().unwrap();
+    let port = cable.clone();
+    computer::wait(move || port.answered(1), None);
+    if !stops {
+        // The light takes frames of the new device.
+        cable.until(|seen| {
+            let since = seen.iter().skip_while(|event| **event != ENDED);
+            since.filter(took).nth(2).is_some()
+        });
+    }
+    stop(&front, cable);
+    drop(engine);
 }
 
 /// The part of `crates/engine/src/lib.rs` that `engine.rs` had to copy.

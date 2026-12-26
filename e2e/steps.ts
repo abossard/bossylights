@@ -143,9 +143,11 @@ function watched<T extends object>(actor: T, watch: Watch, page?: Page): T {
   });
 }
 
-/** The channels that each output of `engine` sends and that are not at 0, by "universe/address". */
+/** The channels that each output of `engine` sends and that are not at 0, by "universe/address". After a quit no engine answers, and no output sends. */
 async function outputs(engine: string): Promise<Step["outputs"]> {
-  const numbers = (await query(engine)).state.outputs.flatMap((output, at) => (output ? [at + 1] : []));
+  const picture = await query(engine).catch((error: Error) => (error.message.startsWith("no connection to the engine") ? undefined : Promise.reject(error)));
+  if (picture === undefined) return [];
+  const numbers = picture.state.outputs.flatMap((output, at) => (output ? [at + 1] : []));
   return Promise.all(
     numbers.map(async (output) => {
       const { first, bytes } = await sent(engine, output);

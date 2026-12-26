@@ -12,8 +12,10 @@ workspace = true
 [features]
 test-support = [] # never on: the product files that the tests include name it
 
-[dev-dependencies]
+[dependencies]
 engine-core = { path = "../engine-core" }
+
+[dev-dependencies]
 rtrb = "0.4.1"
 serialport = { version = "4.10.1", default-features = false }
 nix = { version = "0.26.4", default-features = false, features = ["fs", "net"] }

@@ -28,6 +28,8 @@ export interface Engine {
   connection: Accessor<Connection>;
   /** The current port delivered its first full picture. */
   ready: Accessor<boolean>;
+  /** The last engine stopped because of a quit, and not by a fault. It stays true until the first picture of the next engine. */
+  stopped: Accessor<boolean>;
   /** Replies follow command order. A lost connection retires its requests with undefined. Edits one after the other with one `step` are one change for Undo. */
   command: (command: Command, step?: number) => Promise<Reply | undefined>;
   /** A number for the `step` of the edits that are one change for Undo. */
@@ -150,6 +152,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
+  const [stopped, setStopped] = createSignal(false);
   const pending: ((reply: Reply | undefined) => void)[] = [];
   const [connection, setConnection] = createSignal<Connection>(first);
   const open: OpenPort | undefined = "url" in address ? socketPort(address.url) : undefined;
@@ -204,9 +207,16 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
             send("opened");
             request("Subscribe");
           },
-          lost: () => {
+          lost: (stops) => {
             if (port !== current) return;
             port = undefined;
+            // A later try that finds no engine does not change why it is gone.
+            if (stops)
+              batch(() => {
+                setStopped(true);
+                // All outputs are dark: no view shows the last frame as light.
+                setPicture((before) => before && { ...before, frame: [] });
+              });
             disconnected();
             send("lost");
           },
@@ -219,7 +229,10 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
               // Together, so that a view that asks at each new picture can also ask at the first one.
               batch(() => {
                 setPicture((before) => receive(before, reply));
-                if ("Picture" in reply) setReady(true);
+                if ("Picture" in reply) {
+                  setReady(true);
+                  setStopped(false);
+                }
               });
               if ("Changed" in reply) drawn(reply.Changed.at);
             } else {
@@ -300,7 +313,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   let steps = 0;
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
+    picture, connection, ready, stopped, observeOutputs, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
     logSession: (SessionLog) => answered({ SessionLog }),
     doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),

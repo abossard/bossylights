@@ -30,7 +30,7 @@ import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
 import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, Picker, Reading, Row, Stack, Status, View, type Desk } from "./kit/index";
-import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
+import { ENGINE_GONE, engineGone } from "./kit/situations";
 import { adapterName, isIpAddress, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadOf } from "./picture";
 import "./frame.css";
 import "./style.css";
@@ -61,6 +61,7 @@ function OutputDebug(props: { output: number; sent: Sent | undefined }) {
 /**
  * One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture.
  * `shows` gets the frame of each open debug cell, in the order of the lines: undefined while the cell waits for its first answer.
+ * After a quit no output sends, so no cell shows.
  * Each line has a place for the DMX values and for the Load, so a press on Debug and a new reading move no control.
  * The first press on Remove output moves no line and no button, so the second press at the same place lands on it. `say` shows the reason of a refusal.
  */
@@ -132,7 +133,7 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
                   </span>
                 </Reading>
                 <Reading>
-                  <Show when={debug().has(line().output)}>
+                  <Show when={debug().has(line().output) && !props.engine.stopped()}>
                     <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
                   </Show>
                 </Reading>
@@ -216,7 +217,7 @@ function OutputsView(props: { engine: Engine; visible: boolean; shows: (cells: R
       <AddOutput engine={props.engine} say={setReason} />
       <Outputs engine={props.engine} visible={props.visible} shows={props.shows} say={setReason} />
       <Stack tall>
-        <FrameView frame={props.engine.picture()?.frame ?? []} outputs={props.engine.picture()?.project.outputs ?? []} connected={props.engine.ready()} />
+        <FrameView frame={props.engine.picture()?.frame ?? []} outputs={props.engine.picture()?.project.outputs ?? []} connected={props.engine.ready()} stopped={props.engine.stopped()} />
       </Stack>
     </View>
   );
@@ -510,7 +511,7 @@ function DeskWindow(props: { engine: ReturnType<typeof connectEngine>; address: 
   const lost = createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);
   /** What each layout shows: the engine that is not connected, or each output with a fault. The desk does not know the outputs without an engine. */
   const fault = createMemo(() => {
-    if (lost()) return NOT_CONNECTED;
+    if (lost()) return engineGone(engine.stopped());
     const picture = engine.picture();
     return picture ? outputFaults(picture) : "";
   });

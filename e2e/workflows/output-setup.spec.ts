@@ -1,6 +1,8 @@
 import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
+import { EventEmitter } from "node:events";
 import { copyFileSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import type { Reply, Request } from "../../ui/src/engine-api.ts";
@@ -10,10 +12,34 @@ import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, expectUnderFinger, isAt, pressOn, pressUndo, programmerOf, showFader, undoOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterFrames, afterRequests } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterFrames, afterRequests } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
+
+/** KEEP-AWAKE: each caffeinate that the process `engine` runs, and whether it holds the assertion that stops the sleep of an idle Mac. The Mac has assertions of other programs too. */
+function caffeinatesOf(engine: number): Array<{ pid: number; asserts: boolean }> {
+  // pgrep exits 1 when it finds none.
+  const found = spawnSync("pgrep", ["-P", String(engine), "caffeinate"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  const assertions = execFileSync("pmset", ["-g", "assertions"], { encoding: "utf8" });
+  return found.map((pid) => ({ pid: Number(pid), asserts: new RegExp(`pid ${pid}\\(caffeinate\\): .*PreventUserIdleSystemSleep`).test(assertions) }));
+}
+
+/**
+ * KEEP-AWAKE: the log of the power assertions of the Mac (`pmset -g assertionslog`). `changed` emits "change" when an assertion came or went, so the test waits for that event.
+ * pmset writes each change at once only to a terminal, so `script` gives it one. The function ends when the log is ready.
+ */
+async function assertionLog() {
+  const log = spawn("script", ["-q", "/dev/null", "pmset", "-g", "assertionslog"], { stdio: ["ignore", "pipe", "inherit"] });
+  const changed = new EventEmitter();
+  let text = "";
+  log.stdout.on("data", (bytes) => {
+    text += bytes;
+    changed.emit("change");
+  });
+  await afterEmitted(changed, "change", () => text).toContain("Showing assertion changes");
+  return { changed, end: () => void log.kill() };
+}
 
 // W1a (Q51): the operator adds a DDP output in the UI on universe 1. Its debug mode (Q50) shows each channel at rest.
 // In the garage rig (Q58), only the Mover sends a value at rest: 5 at 1/21.
@@ -27,7 +53,8 @@ const AT = 400;
 // OUTPUT-REMOVE (owner, 2026-12-22): the line of each output names its universes. Then the operator records the Mover and the dimmer as Cue stack 1, and removes the third device and the DMX USB Pro, each with 2 presses.
 // The last frame of a removed output is the rig at rest with Blackout, and its device gets no more frames. The other device keeps its DMX values, also after the desk opens the saved show again.
 // UNDO (owner, 2026-12-11): Undo gives a removed output back with the values that it had, and takes a new output back as Remove output does.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe; Remove output ends one output dark with 2 presses, and the others keep their DMX values", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR", "@DESK-STATUS", "@OUTPUT-REMOVE", "@UNDO"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames, recording, check, show, reopen }, testInfo) => {
+// KEEP-AWAKE (on macOS): while the show has an output, the engine runs one caffeinate, which keeps an idle Mac awake. It has none with no output. It stays with a second output and with the window closed, and it goes when each output is removed.
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe; Remove output ends one output dark with 2 presses, and the others keep their DMX values", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR", "@DESK-STATUS", "@OUTPUT-REMOVE", "@UNDO", "@SMALL-REST", "@KEEP-AWAKE"] }, async ({ page, engine: ENGINE, own, adapters, network, clock, frames, recording, check, show, reopen }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -38,9 +65,15 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
   let second: number | undefined;
   let fixture: number | undefined;
   const widgets: Widget[] = [];
+  const assertions = process.platform === "darwin" ? await assertionLog() : undefined;
+  /** KEEP-AWAKE: checks each caffeinate of the first engine, after the event "an assertion of the Mac came or went". */
+  const expectAwake = async (caffeinates: unknown[], where: string) => {
+    if (assertions) await afterEmitted(assertions.changed, "change", () => caffeinatesOf(own.pid()), where).toEqual(caffeinates);
+  };
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
+    await expectAwake([], "with no output the engine runs no caffeinate");
 
     await useLayout(page, "Outputs");
     // The Patch also has a Universe field (W1b): find the fields next to "Add output".
@@ -54,6 +87,8 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await expect(line).toHaveCount(1);
     await clock.advance(await framePeriod(ENGINE));
+    await expectAwake([{ pid: expect.any(Number), asserts: true }], "with an output the engine keeps the Mac awake");
+    const awake = assertions ? caffeinatesOf(own.pid()) : [];
 
     await line.getByRole("button", { name: "Debug" }).click();
     const debug = line.locator('[data-testid^="debug-"]');
@@ -90,6 +125,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await clock.advance(2 * (await framePeriod(ENGINE)));
     await expect(usbLine).toContainText("DMX USB Pro 2, running, 44 a second");
     await expect(line).toHaveCount(1);
+    await expectAwake(awake, "a second output starts no other caffeinate");
 
     await usbLine.getByRole("button", { name: "Debug" }).click();
     const usbDebug = usbLine.locator('[data-testid^="debug-"]');
@@ -476,7 +512,12 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await afterFile(show, () => (JSON.parse(readFileSync(show, "utf8")) as { outputs: Array<{ id: number }> }).outputs.map(({ id }) => id), "the show file holds the outputs that stay").toEqual(numbers);
     const copy = testInfo.outputPath("removed-outputs.bossylights");
     copyFileSync(show, copy);
+    // KEEP-AWAKE: the operator closes the window, and the engine keeps the Mac awake with the same caffeinate. Before the desk opens the copy, each output of the first engine is removed.
+    await page.goto("about:blank");
+    await clock.advance(await framePeriod(ENGINE));
+    await expectAwake(awake, "the window is closed");
     const again = await reopen(copy);
+    await expectAwake([], "each output is removed");
     // The test answers the first Remove output of the page as the engine does when it opens a device for more than 10 seconds. That command does not go to the engine.
     let opening = true;
     await page.routeWebSocket(`ws://${again.engine}/api`, (client) => {
@@ -586,6 +627,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
     await Promise.all(widgets.map((widget) => widget.unplug()));
     udp.close();
+    assertions?.end();
   }
 });
 

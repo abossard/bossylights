@@ -210,8 +210,9 @@ fn typescript_types_match_the_rust_types() {
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),
-    ) + &format!("\nexport const API_VERSION = {API_VERSION};\n")
-        + &limits();
+    ) + &format!(
+        "\nexport const API_VERSION = {API_VERSION};\n\nexport const CLOSE_STOPPED = {CLOSE_STOPPED};\n"
+    ) + &limits();
     if std::env::var_os("UPDATE_TS").is_some() {
         std::fs::write(TYPESCRIPT, &generated).expect("write the TypeScript types");
     }

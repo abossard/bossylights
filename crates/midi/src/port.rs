@@ -5,10 +5,11 @@
 
 use crate::profile::{Input, Profile};
 use crate::stream::Stream;
+use measure::{Summary, Times};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 /// The profiles that are in the program.
@@ -46,6 +47,23 @@ pub struct Ports {
     place: Place,
     /// The folder with the profiles of the operator.
     profiles: Option<PathBuf>,
+    work: Work,
+}
+
+/// The work of the midi thread on each read of bytes of a controller, from the bytes to the last
+/// message that it told. Each clone is the same work.
+#[derive(Clone, Debug, Default)]
+pub struct Work(Arc<Mutex<Times>>);
+
+impl Work {
+    /// The load of the controllers. `None` before the first read.
+    pub fn load(&self) -> Option<Summary> {
+        self.times().summary()
+    }
+
+    fn times(&self) -> MutexGuard<'_, Times> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 #[derive(Debug)]
@@ -62,13 +80,27 @@ impl Ports {
     /// controller. Else the ports of the computer, when the engine may open them. A profile in
     /// the folder `profiles` replaces the built-in profile with its name.
     pub fn new(system: bool, profiles: Option<PathBuf>) -> Option<Self> {
+        let work = Work::default();
         #[cfg(debug_assertions)]
         if let Some(folder) = std::env::var_os(TEST_MIDI) {
             let place = Place::Test(folder.into());
-            return Some(Self { place, profiles });
+            return Some(Self {
+                place,
+                profiles,
+                work,
+            });
         }
         let place = Place::System;
-        system.then_some(Self { place, profiles })
+        system.then_some(Self {
+            place,
+            profiles,
+            work,
+        })
+    }
+
+    /// The work of the controllers that [`Ports::open`] opens.
+    pub fn work(&self) -> Work {
+        self.work.clone()
     }
 
     /// Opens each controller that has its cable, from now on. `tell` hears each event at once.
@@ -80,10 +112,11 @@ impl Ports {
         }
         let profiles: Vec<Arc<Profile>> = profiles.into_iter().map(Arc::new).collect();
         let tell: Tell = Arc::new(tell);
+        let work = self.work;
         let wait = move || match self.place {
-            Place::System => system::wait(&profiles, &tell),
+            Place::System => system::wait(&profiles, &tell, &work),
             #[cfg(debug_assertions)]
-            Place::Test(folder) => test::wait(&folder, &profiles, &tell),
+            Place::Test(folder) => test::wait(&folder, &profiles, &tell, &work),
         };
         thread::Builder::new().name("midi".into()).spawn(wait)?;
         Ok(())
@@ -120,8 +153,9 @@ fn own(folder: &Path, profiles: &mut [Profile]) {
     }
 }
 
-/// Tells what the operator did in `bytes`.
-fn hear(profile: &Profile, stream: &mut Stream, bytes: &[u8], tell: &Tell) {
+/// Tells what the operator did in `bytes`, and counts the time of this work.
+fn hear(profile: &Profile, stream: &mut Stream, bytes: &[u8], tell: &Tell, work: &Work) {
+    let begun = Instant::now();
     for message in bytes.iter().filter_map(|byte| stream.next(*byte)) {
         if let Some((control, input)) = profile.input(message) {
             tell(Event::Input {
@@ -131,6 +165,8 @@ fn hear(profile: &Profile, stream: &mut Stream, bytes: &[u8], tell: &Tell) {
             });
         }
     }
+    let time = begun.elapsed();
+    work.times().count(time);
 }
 
 /// The LEDs of a controller that has its cable.
@@ -193,7 +229,7 @@ impl Leds {
 /// The controller of a test: `e2e/controller.ts`.
 #[cfg(debug_assertions)]
 mod test {
-    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, hear};
+    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, Work, hear};
     use std::io::{self, Read, Write};
     use std::os::unix::net::UnixStream;
     use std::path::Path;
@@ -202,18 +238,23 @@ mod test {
 
     /// Looks for the socket of each profile again and again: a test makes it when the operator
     /// plugs the cable.
-    pub fn wait(folder: &Path, profiles: &[Arc<Profile>], tell: &Tell) {
+    pub fn wait(folder: &Path, profiles: &[Arc<Profile>], tell: &Tell, work: &Work) {
         loop {
             for profile in profiles {
                 let socket = UnixStream::connect(folder.join(&profile.port));
-                let _ = socket.and_then(|socket| play(socket, profile, tell));
+                let _ = socket.and_then(|socket| play(socket, profile, tell, work));
             }
             thread::sleep(LOOK_EVERY);
         }
     }
 
     /// Hears the controller until its cable goes.
-    fn play(mut socket: UnixStream, profile: &Arc<Profile>, tell: &Tell) -> io::Result<()> {
+    fn play(
+        mut socket: UnixStream,
+        profile: &Arc<Profile>,
+        tell: &Tell,
+        work: &Work,
+    ) -> io::Result<()> {
         let mut out = socket.try_clone()?;
         let leds = Leds::new(profile, move |messages| {
             out.write_all(&messages.concat()).is_ok()
@@ -230,6 +271,7 @@ mod test {
                 &mut stream,
                 bytes.get(..read).unwrap_or_default(),
                 tell,
+                work,
             );
         }
         tell(Event::Unplugged);
@@ -239,7 +281,7 @@ mod test {
 
 #[cfg(target_os = "macos")]
 mod system {
-    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, hear};
+    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, Work, hear};
     use core_foundation::runloop::CFRunLoop;
     use coremidi::{
         Client, Destination, Destinations, InputPort, Notification, Object, PacketBuffer,
@@ -252,7 +294,7 @@ mod system {
     /// The system tells a process about a cable only on the run loop of the first thread that uses
     /// MIDI, and only while that loop runs. So no other thread asks for a port before, each news
     /// stops the loop, and this thread looks at the ports again.
-    pub fn wait(profiles: &[Arc<Profile>], tell: &Tell) {
+    pub fn wait(profiles: &[Arc<Profile>], tell: &Tell, work: &Work) {
         let news = Arc::new(AtomicBool::new(false));
         let told = Arc::clone(&news);
         let client = Client::new_with_notifications("Bossylights", move |_: &Notification| {
@@ -285,7 +327,7 @@ mod system {
                     Some((profile, source, destination))
                 })
             {
-                match play(&client, &source, destination, profile, tell) {
+                match play(&client, &source, destination, profile, tell, work) {
                     Ok(input) => open = Some((source, input)),
                     Err(problem) => eprintln!("{problem}"),
                 }
@@ -311,6 +353,7 @@ mod system {
         destination: Destination,
         profile: &Arc<Profile>,
         tell: &Tell,
+        work: &Work,
     ) -> io::Result<InputPort> {
         let output = client.output_port("LEDs").map_err(failed)?;
         let leds = Leds::new(profile, move |messages| {
@@ -322,10 +365,11 @@ mod system {
         })?;
         let mut stream = Stream::default();
         let (heard, keys) = (Arc::clone(profile), Arc::clone(tell));
+        let work = work.clone();
         let input = client
             .input_port("Keys", move |packets: &PacketList| {
                 for packet in packets.iter() {
-                    hear(&heard, &mut stream, packet.data(), &keys);
+                    hear(&heard, &mut stream, packet.data(), &keys, &work);
                 }
             })
             .map_err(failed)?;
@@ -344,9 +388,9 @@ mod system {
 
 #[cfg(not(target_os = "macos"))]
 mod system {
-    use super::{Profile, Tell};
+    use super::{Profile, Tell, Work};
     use std::sync::Arc;
 
     /// Only macOS has a MIDI port here.
-    pub fn wait(_: &[Arc<Profile>], _: &Tell) {}
+    pub fn wait(_: &[Arc<Profile>], _: &Tell, _: &Work) {}
 }

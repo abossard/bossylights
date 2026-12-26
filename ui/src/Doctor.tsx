@@ -3,6 +3,7 @@ import type { DoctorAct, Engine } from "./engine";
 import type { Doctor } from "./picture";
 import { isTyping } from "./PlaybackControls";
 import { commandError } from "./refusals";
+import { engineGone } from "./kit/situations";
 import { Button, Facts, Fader, Field, List, Note, offWith, Preview, Row, Stack, View } from "./kit/index";
 
 type Step = Extract<Doctor["now"], { Step: unknown }>["Step"];
@@ -48,6 +49,8 @@ export function createDoctor({ engine }: { engine: Engine }) {
     reason,
     note,
     act: (what: DoctorAct) => void act(what),
+    /** Bossylights quit: all lights are dark, so no step and no result of Doctor is about them. */
+    stopped: engine.stopped,
     /** The time of the press that the page works on now. */
     pressedAt: engine.pressedAt,
     /** Starts a check. Its result shows after its end. */
@@ -77,16 +80,20 @@ export function DoctorButton(props: { doctor: DoctorView }) {
       {(doctor) => (
         <>
           <Button label="Keep this" onPress={() => props.doctor.act("Keep")} />
-          <Button kind="toggle" label={`Doctor: ${doctor().open}`} state={props.doctor.on() ? "on" : "off"} onPress={props.doctor.press} />
+          <Button kind="toggle" label={props.doctor.stopped() ? "Doctor" : `Doctor: ${doctor().open}`} state={props.doctor.on() ? "on" : "off"} onPress={props.doctor.press} />
         </>
       )}
     </Show>
   );
 }
 
-/** Doctor in the region at the right edge, beside the desk that each step uses. `show` shows a layout. */
+/** Doctor in the region at the right edge, beside the desk that each step uses. `show` shows a layout. After a quit it says only that. */
 export function DoctorOptions(props: { doctor: DoctorView; show: (layout: string) => void }) {
-  return <Show when={props.doctor.doctor()}>{(doctor) => <Pages doctor={doctor()} view={props.doctor} show={props.show} />}</Show>;
+  return (
+    <Show when={!props.doctor.stopped()} fallback={<View name="Doctor"><Note role="status">{engineGone(true)}</Note></View>}>
+      <Show when={props.doctor.doctor()}>{(doctor) => <Pages doctor={doctor()} view={props.doctor} show={props.show} />}</Show>
+    </Show>
+  );
 }
 
 function Pages(props: { doctor: Doctor; view: DoctorView; show: (layout: string) => void }) {

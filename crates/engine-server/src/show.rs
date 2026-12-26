@@ -6,7 +6,7 @@ use crate::Api;
 use crate::copies::Copies;
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
-use looks::Looks;
+use looks::{Looks, Pass};
 use rig::Patch;
 use show_file::{SavedOutput, Shown, Song};
 use std::fs::File;
@@ -299,6 +299,24 @@ impl Kept {
 
     pub(crate) fn patch(&self) -> &Patch {
         &self.patch
+    }
+
+    pub(crate) fn looks(&self) -> &Looks {
+        &self.looks
+    }
+
+    /// Puts `pass` into the take `take` of a song, as [`engine::Base::prepare_take`] does. Only once
+    /// the engine stops: the front does not have it. Refused, it changes nothing.
+    pub(crate) fn record(
+        &mut self,
+        song: [u8; 32],
+        take: u16,
+        pass: &Pass,
+        plays: bool,
+    ) -> Result<(), Refusal> {
+        let looks = (self.looks).with_recorded(song, take, pass, plays, &self.patch)?;
+        self.looks = Arc::new(looks);
+        Ok(())
     }
 
     /// Takes the Song list `songs` when it is another than kept: whether it did.

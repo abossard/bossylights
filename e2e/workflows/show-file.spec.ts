@@ -1,14 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { framePeriod, query, request, send, sent } from "../api";
+import { refuseInOrder } from "../commands";
 import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
+import { canvasOf3D, DRAWN_MS, drawnAs, pictureOf } from "../draws-3d";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { attributesOf, barOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, channelOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
 import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 import { giveOs2l, reports } from "../virtualdj";
 import { plugWidget } from "../widget";
@@ -323,13 +326,15 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
 
 /** The page tries to connect again after this time (`ui/src/engine.ts`). */
 const RETRY_MS = 1000;
+/** What the page says after a quit, in place of "Engine not connected". A log out, a restart and a shutdown give it too, so it does not name the operator. */
+const QUIT = "Bossylights quit: all outputs are dark";
 /** Cue 2 of Cue stack 1 with the Mover at 50%, and Slow blue with its fader at 50%. The Grand Master is at 80%. */
 const [MOVER, BLUE] = [102, 102];
 /** The beats for which the chase in beats runs after Play again, and the most that the first frame of a new cue is away from its beat: 2 frames. */
 const CHASE_BEATS = 4;
 const ON_BEAT_MS = 35;
 
-test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a quit leave nothing to play again. A quit makes each device dark. The desk shows the same layout and page of Execute after a forced end. A chase in beats with Start Beat comes back on the beat", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE", "@TEMPO-LIVE", "@CHASE-BEATS", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, clockMode, network, adapters, frames, show }) => {
+test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a quit leave nothing to play again. A quit makes each device dark, and the page says that Bossylights quit and shows no old DMX value. The desk shows the same layout and page of Execute after a forced end. A chase in beats with Start Beat comes back on the beat", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE", "@TEMPO-LIVE", "@CHASE-BEATS", "@DARK-QUIT", "@SMALL-REST"] }, async ({ page, engine, desk, clock, clockMode, network, adapters, frames, show }) => {
   const strips = await network.plug("Garage");
   const device = strips.address;
   const folder = dirname(show);
@@ -340,8 +345,8 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
   const blue = execute(page).getByRole("slider", { name: "Slow blue", exact: true });
   const cell = execute(page).getByRole("gridcell").filter({ has: page.getByRole("button", { name: /^Cue stack 1\b/ }) });
 
-  /** The engine ends and starts again, with no press. `gone` is a device that gets no frame (`clock.advance`). The page stays open and connects again by itself. The fault line says that the engine is not connected, until the page shows the picture of the next engine. */
-  const restart = async (end?: End, gone?: string) => {
+  /** The engine ends and starts again, with no press. `gone` is a device that gets no frame (`clock.advance`). The page stays open and connects again by itself. The fault line says `says`, until the page shows the picture of the next engine. */
+  const restart = async (end?: End, gone?: string, says = "Engine not connected") => {
     // More frames than the next engine has at its start: a lower number on the page is the picture of the next engine.
     await clock.advance(RETRY_MS, gone);
     await settled(page);
@@ -349,12 +354,13 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await desk.restart(end);
     if (clockMode === "virtual") {
       await expect(status).toHaveText("disconnected");
-      await expect(fault).toHaveText("Engine not connected");
+      await expect(fault).toHaveText(says);
       await page.clock.runFor(RETRY_MS);
     }
     await untilPage(page, async () => Number(await status.getAttribute("data-frame")) < last);
     await settled(page);
-    await expect(fault).toHaveCount(0);
+    // With the real-time clock the next engine already says that it does not find `gone`.
+    await expect(gone ? fault.filter({ hasText: says }) : fault).toHaveCount(0);
   };
   const expectLevels = (mover: number, uv: number) => levels(page, engine, device, mover, uv);
   const expectPlaying = async (names: string[]) => {
@@ -533,7 +539,7 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await toggle(page, 1, false);
   });
 
-  // CHASE-BEATS: Play again starts a cue stack as a press on its button does. The operator presses it a quarter beat after a beat of the new engine: from the next beat on, each beat starts 1 new cue.
+  // CHASE-BEATS: Play again starts a cue stack as a press on its button does. The operator presses it a quarter beat after a beat of the new engine. The first cue starts at once, and it is on the beat at the latest after 1.5 beats. From there on, each beat starts 1 new cue.
   await test.step("Cue stack 1 is a chase in beats with Start Beat: after a forced end and Play again between 2 beats, its new cues come on the beats", async () => {
     await inOptions(page, 1, async (options) => {
       await pick(options, "Timing", "Chase timing");
@@ -557,28 +563,40 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     const last = frames().length - 1;
     await again.click();
     await expect(again).toHaveCount(0);
-    await clock.advance(Math.ceil((CHASE_BEATS + 0.25) * beatMs));
+    // The first new cue comes 0.5 to 1.5 beats after the press.
+    await clock.advance(Math.ceil((CHASE_BEATS + 0.75) * beatMs));
     await clock.now();
     const rows = frames().slice(last);
-    const beats = rows
+    const [start, ...cues] = rows
       .filter(({ channels }, at) => at > 0 && channels[5] !== rows[at - 1].channels[5])
-      .map((frame) => (timeOf(frame) - next) / beatMs)
-      .filter((at) => at > 0.5);
-    expect(beats.map(Math.round), `each beat after Play again starts 1 new cue: ${beats}`).toEqual(Array.from({ length: CHASE_BEATS }, (_, n) => n + 1));
+      .map((frame) => (timeOf(frame) - next) / beatMs);
+    const beats = cues.slice(0, CHASE_BEATS);
+    const first = Math.round(beats[0]);
+    expect(Math.abs(first - start - 1) * beatMs, `the first new cue is on the beat 0.5 to 1.5 beats after the start at beat ${start}: ${beats}`).toBeLessThanOrEqual(beatMs / 2 + ON_BEAT_MS);
+    expect(beats.map(Math.round), `each beat after Play again starts 1 new cue: ${beats}`).toEqual(Array.from({ length: CHASE_BEATS }, (_, n) => first + n));
     for (const at of beats) expect(Math.abs(at - Math.round(at)) * beatMs, `the new cue at beat ${at} is on its beat`).toBeLessThanOrEqual(ON_BEAT_MS);
   });
 
+  /** Each time that the page tries to connect to the engine, after the step below. */
+  const tries = new EventEmitter();
+  let tried = 0;
+  page.on("websocket", (socket) => socket.url() === `ws://${engine}/api` && tries.emit("try", (tried += 1)));
   // UI-FRAME: a refusal of Play again lies in the line under the bar and moves no control. It goes with the 2 buttons.
   await test.step("The engine refuses Play again, and then the connection ends before the answer: no control moves, and no old refusal shows while the desk is connected", async () => {
     let instead: "refuse" | "end" | undefined;
-    await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+    // With the real-time clock the page falls behind when each picture takes the way through the test, so this way ends with this step.
+    let through = true;
+    await page.routeWebSocket(({ href }) => through && href === `ws://${engine}/api`, (client) => {
       const server = client.connectToServer();
-      client.onMessage(async (message) => {
-        const act = "PlayAgain" in Object(JSON.parse(String(message))) ? instead : undefined;
-        if (!act) return server.send(message);
+      refuseInOrder(client, server, (request) => {
+        const act = "PlayAgain" in Object(request) ? instead : undefined;
+        if (!act) return;
         instead = undefined;
-        if (act === "refuse") client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
-        else await Promise.all([server.close(), client.close()]);
+        if (act === "refuse") return "refuse";
+        through = false;
+        void server.close();
+        void client.close();
+        return "drop";
       });
     });
     await afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`)).stacks.map(({ look }: { look: number }) => look)).toEqual([1]);
@@ -625,11 +643,32 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await afterEmitted(usb.messages, "message", () => usb.count(3), "the desk opened the adapter that answers").toBeGreaterThan(0);
     /** The channels above 0 in the last frame of the DDP device and of the DMX USB Pro. */
     const lit = () => [strips.last()?.channels, usb.last(6)?.slice(1)].map((channels) => channels?.flatMap((value, at) => (value > 0 ? [`${at + 1}: ${value}`] : [])));
+    const visualizer = page.getByRole("region", { name: "Visualizer", exact: true });
+    const pictures = visualizer.locator("[data-fixture]");
+    const canvas = canvasOf3D(visualizer);
+    const frame = page.getByTestId("frame");
+    /** How many points of the 3D picture have the light of the UV wash, which is white here: a fixture with no light is dark grey. */
+    const uvOf = (picture: Awaited<ReturnType<typeof pictureOf>>) => picture.filter((colour) => Math.min(...colour.slice(0, 3)) > 150).length;
+    const debug = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device}` });
+    /** The dimmer of the UV wash in Channels: the value that the outputs send. */
+    const dimmer = channelOf(page, 1).getByRole("slider");
     const [on, atRest] = [["21: 5", "27: 255"], ["21: 5"]].map((channels) => [channels, channels]);
 
     await restart(async (ended) => {
       await afterFrames(frames.log, lit).toEqual(on);
+      await useLayout(page, "Show");
+      await expect(pictures, "the Visualizer has the light of each fixture").not.toHaveCount(0);
+      if (clockMode === "virtual") {
+        await useLayout(page, "Stage");
+        await expect(canvas).toBeVisible();
+        await drawnAs(canvas, "the light of the UV wash", (picture) => uvOf(picture) > 0);
+      }
+      await showAttribute(page, "Channels");
+      await selectFixture(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }));
+      await expect(dimmer).toHaveAttribute("aria-valuenow", "255");
       await useLayout(page, "Outputs");
+      await expect(frame.locator("[data-channel]")).not.toHaveCount(0);
+      await expect(debug.locator('[data-channel="1/27"]'), "Debug, which the checks before left on, has the light of the UV wash").toHaveAttribute("data-value", "255");
       const confirm = await askQuit(page, false);
       await clock.advance(await framePeriod(engine), silent.name);
       expect(lit(), "one press changes no light").toEqual(on);
@@ -637,9 +676,36 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
       expect(await ended, "the engine ends as after a normal quit").toBe(0);
       await afterFrames(frames.log, lit).toEqual(atRest);
       expect(silent.count(6), "an adapter that does not answer gets no frame").toBe(0);
-    }, silent.name);
+
+      // The page knows that the engine ended because of the quit, also after a try to connect that finds no engine. It shows no light of the last frame.
+      await expect(status).toHaveText("disconnected");
+      await expect(fault).toHaveText(QUIT);
+      if (clockMode === "virtual") {
+        const before = tried;
+        await page.clock.runFor(RETRY_MS);
+        await afterEmitted(tries, "try", () => tried, "the page tries to connect again").toBeGreaterThan(before);
+        await expect(status).toHaveText("disconnected");
+        await expect(fault, "after a try with no engine").toHaveText(QUIT);
+      }
+      await expect(frame).toHaveText(QUIT);
+      await expect(frame.locator("[data-channel]"), "the Frame view has no cell").toHaveCount(0);
+      await expect(debug.locator("[data-channel]"), "Debug has no DMX value of the last frame").toHaveCount(0);
+      await showAttribute(page, "Channels");
+      await expect(dimmer, "Channels has no DMX value of the last frame").toHaveAttribute("aria-valuenow", "0");
+      await useLayout(page, "Show");
+      await expect(pictures, "the Visualizer has no light").toHaveCount(0);
+      if (clockMode === "virtual") {
+        await useLayout(page, "Stage");
+        await expect(canvas).toBeVisible();
+        await page.clock.runFor(DRAWN_MS);
+        const dark = await pictureOf(canvas);
+        expect(new Set(dark.map(String)).size, "the 3D picture shows the rig").toBeGreaterThan(1);
+        expect(uvOf(dark), "the 3D picture has no light").toBe(0);
+      }
+    }, silent.name, QUIT);
     for (const { output } of added) expect(await send(engine, { RemoveOutput: { output } })).toBe("Accepted");
     await expectLevels(0, 0);
+    await expect(fault).toHaveCount(0);
     await nothingToPlay();
     await expectPlaying([]);
   });

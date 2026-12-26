@@ -256,10 +256,16 @@ fn message(stream: &[u8], out: &mut [u8; MESSAGE]) {
 /// Finds a port and opens it. Runs once in [`DmxUsbPro::open`], then on the port thread.
 pub type Find = Box<dyn FnMut() -> io::Result<TTYPort> + Send>;
 
+/// A message for one port. The port thread writes it to no other port.
+struct Queued {
+    port: u32,
+    message: [u8; MESSAGE],
+}
+
 /// A DMX USB Pro, as the output thread holds it: no port, only the queue to its thread.
 pub struct DmxUsbPro {
     message: [u8; MESSAGE],
-    to_port: rtrb::Producer<[u8; MESSAGE]>,
+    to_port: rtrb::Producer<Queued>,
     port_thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
     /// The number of the last route finish asked.
@@ -290,15 +296,27 @@ pub(crate) struct Shared {
     /// Why the port was lost, refused to open or closed last, [`Cause::packed`]; 0 if
     /// none.
     lost_with: AtomicI32,
-    /// The settings the widget on the current port answered, [`Settings::packed`]; 0 if
-    /// none yet.
-    settings: AtomicU32,
+    /// The number of the current port in the high half and the settings its widget answered,
+    /// [`Settings::packed`], in the low half; 0 if none yet. One word, so nobody pairs the
+    /// settings of one port with the number of another.
+    answered: AtomicU64,
 }
 
 impl Shared {
     /// The settings the widget on the current port answered, if it did.
     pub(crate) fn settings(&self) -> Option<Settings> {
-        Settings::unpacked(self.settings.load(Ordering::Acquire))
+        self.answered().map(|(_, settings)| settings)
+    }
+
+    /// The number of the current port and its settings, once its widget answered.
+    fn answered(&self) -> Option<(u32, Settings)> {
+        let word = self.answered.load(Ordering::Acquire);
+        Some(((word >> 32) as u32, Settings::unpacked(word as u32)?))
+    }
+
+    fn answer(&self, port: u32, settings: Settings) {
+        let word = u64::from(port) << 32 | u64::from(settings.packed());
+        self.answered.store(word, Ordering::Release);
     }
 }
 
@@ -383,6 +401,7 @@ impl DmxUsbPro {
             find,
             look_at,
             port,
+            number: 1,
             link,
             messages,
             ask: Ask::Try(1),
@@ -465,19 +484,24 @@ impl Device for DmxUsbPro {
         }
         let port = match (
             self.shared.lost.load(Ordering::Acquire),
-            self.shared.settings(),
+            self.shared.answered(),
         ) {
             (true, _) => Port::None,
             (false, None) => Port::Asking,
-            (false, Some(_)) => Port::Answered,
+            (false, Some((number, _))) => Port::Answered { number },
         };
         let finishing = self.shared.finish.load(Ordering::Acquire) != 0;
-        if let Some(outcome) = gate(port, finishing, self.to_port.is_full()) {
-            return outcome;
-        }
+        let port = match gate(port, finishing, self.to_port.is_full()) {
+            Ok(number) => number,
+            Err(outcome) => return outcome,
+        };
         message(stream, &mut self.message);
         let written = self.shared.written.load(Ordering::Acquire);
-        match self.to_port.push(self.message) {
+        let queued = Queued {
+            port,
+            message: self.message,
+        };
+        match self.to_port.push(queued) {
             Ok(()) => {
                 if let Some(port_thread) = &self.port_thread {
                     port_thread.thread().unpark();
@@ -527,20 +551,20 @@ enum Port {
     None,
     /// Found, its widget not answered label 3 yet.
     Asking,
-    /// Its widget answered: a DMX USB Pro.
-    Answered,
+    /// Its widget answered: a DMX USB Pro on the port with this number.
+    Answered { number: u32 },
 }
 
-/// Whether `take` answers before it queues: a calculation. No port fails; a widget that
-/// has not answered yet, an open route finish or a full queue drops the frame, so no
-/// frame is ever queued on the API's defaults; `None` queues it.
-const fn gate(port: Port, finishing: bool, full: bool) -> Option<Outcome> {
+/// The number of the port that `take` queues the frame for, or its answer when it queues
+/// none: a calculation. No port fails; a widget that has not answered yet, an open route
+/// finish or a full queue drops the frame, so no frame is ever queued on the API's defaults.
+const fn gate(port: Port, finishing: bool, full: bool) -> Result<u32, Outcome> {
     match (port, finishing, full) {
-        (Port::None, ..) => Some(Outcome::Failed),
-        (Port::Asking, ..) | (Port::Answered, true, _) | (Port::Answered, false, true) => {
-            Some(Outcome::Dropped)
-        }
-        (Port::Answered, false, false) => None,
+        (Port::None, ..) => Err(Outcome::Failed),
+        (Port::Asking, ..)
+        | (Port::Answered { .. }, true, _)
+        | (Port::Answered { .. }, false, true) => Err(Outcome::Dropped),
+        (Port::Answered { number }, false, false) => Ok(number),
     }
 }
 
@@ -595,8 +619,10 @@ struct PortThread {
     /// The earliest time of the next look.
     look_at: Instant,
     port: Option<TTYPort>,
+    /// Which port this is: each port that it finds has the next number.
+    number: u32,
     link: Link,
-    messages: rtrb::Consumer<[u8; MESSAGE]>,
+    messages: rtrb::Consumer<Queued>,
     /// Where asking the widget on the current port its settings stands.
     ask: Ask,
     shared: Arc<Shared>,
@@ -615,6 +641,18 @@ impl PortThread {
         self.close(next(self.link, Seen::Silent, Instant::now()));
     }
 
+    /// The next message for the current port. `take` can queue one for the port before after
+    /// [`Self::forget`]: it is thrown away here, and counts as written too.
+    fn next_message(&mut self) -> Option<[u8; MESSAGE]> {
+        while let Ok(queued) = self.messages.pop() {
+            if queued.port == self.number {
+                return Some(queued.message);
+            }
+            self.shared.written.fetch_add(1, Ordering::Release);
+        }
+        None
+    }
+
     /// Throws away what `take` queued. Each message counts as written, so that
     /// [`DmxUsbPro::wait_written`] ends.
     fn forget(&mut self) {
@@ -629,7 +667,7 @@ impl PortThread {
         if let Some(why) = cause(link) {
             self.shared.lost_with.store(why.packed(), Ordering::Relaxed);
         }
-        self.shared.settings.store(0, Ordering::Release);
+        self.shared.answered.store(0, Ordering::Release);
         self.shared.lost.store(true, Ordering::Release);
         self.port = None;
     }
@@ -687,7 +725,7 @@ impl PortThread {
     fn finish_turn(&mut self) -> bool {
         if self.port.is_some()
             && self.ask == Ask::Read
-            && let Ok(message) = self.messages.pop()
+            && let Some(message) = self.next_message()
         {
             self.write(&message);
             return false;
@@ -731,6 +769,7 @@ impl PortThread {
             }
             if let Ok(port) = found {
                 self.port = Some(port);
+                self.number = self.number.wrapping_add(1);
                 self.ask = Ask::Try(1);
                 self.shared.lost.store(false, Ordering::Release);
             }
@@ -743,7 +782,7 @@ impl PortThread {
             }
             return;
         }
-        let Ok(message) = self.messages.pop() else {
+        let Some(message) = self.next_message() else {
             thread::park_timeout(WATCH_EVERY);
             return;
         };
@@ -752,8 +791,8 @@ impl PortThread {
 
     /// One try at the widget's settings: clears the input, writes label 3, then reads
     /// what comes for at most [`ANSWER_WITHIN`]. A stop or a finish cuts the wait. On the
-    /// answer the queue is emptied before the settings are stored: `take` queues only
-    /// after that, so the first frame on this port is a new one.
+    /// answer the queue is emptied before the settings are stored, so it has room for the
+    /// first new frame.
     fn try_ask(&mut self) -> Tried {
         let Some(port) = &self.port else {
             return Tried::Lost;
@@ -783,9 +822,7 @@ impl PortThread {
             }
             if let Some(settings) = settings_of(heard.get(..length).unwrap_or_default()) {
                 self.forget();
-                self.shared
-                    .settings
-                    .store(settings.packed(), Ordering::Release);
+                self.shared.answer(self.number, settings);
                 return Tried::Answered;
             }
             // Only a buffer that holds no answer makes room.

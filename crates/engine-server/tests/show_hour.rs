@@ -570,6 +570,7 @@ async fn start(folder: &Path, got: &[Arc<Mutex<Got>>; 2]) -> Socket {
         Sources::default(),
         files,
         None,
+        false,
     ));
     let mut socket = connect(address).await;
     let ddp = json!({"Ddp": {"address": "127.0.0.1:4048", "color": "Rgbw"}});

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 engine-core = { path = "../engine-core" } # the setting Press
+measure = { path = "../measure" } # the load of the midi thread
 serde = { version = "1.0.229", features = ["derive"] } # a profile is a JSON file
 serde_json = "1.0.154"
 

@@ -3451,7 +3451,7 @@ test.describe("the song data", () => {
     const named = (look: number, cue: object) => ({ look, name: `Cue stack ${look}`, cue });
 
     // SONG-CUES (Q2, Q6): a recording is a song with no file. It has its own takes and cues, and it is in the show file as each other song.
-    test("@TIMELINE @SONG-SHOW-CUES @UNDO With no open song, the operator presses New recording and busks with Record live on: On of Cue stack 1 at 2 s and Off at 5.5 s. The output has the same light in a run and after a jump, also in the show file from Save as. A cue by hand plays in the recording, a second recording has its own take, and Undo keeps the recording in the Song list", async ({ engine, page, clock, network, songData, openShow, own, frames }, testInfo) => {
+    test("@TIMELINE @SONG-SHOW-CUES @UNDO @SMALL-REST @QUIT-KEEPS-TAKE With no open song, the operator presses New recording and busks with Record live on: On of Cue stack 1 at 2 s and Off at 5.5 s. The output has the same light in a run and after a jump, also in the show file from Save as. A cue by hand plays in the recording, a second recording has its own take, and Undo keeps the recording in the Song list", async ({ engine, page, clock, network, songData, openShow, own, frames }, testInfo) => {
       test.slow();
       const { outputIs, jumpGives, runTo, timeline, press, recordLiveIs, lightIs, runGives, openAgain, actions, showSong } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
       const recordingIs = async (title: string) => {
@@ -3545,28 +3545,33 @@ test.describe("the song data", () => {
       const saved = testInfo.outputPath("recording-saved.bossylights");
       await saveShowAs(page, saved, "Recording 1");
 
-      // DARK-QUIT: a quit loses the pass that runs, and the question says so. Record live alone loses nothing.
+      // DARK-QUIT, QUIT-KEEPS-TAKE: a quit puts the pass that runs into its take, so the question has no line on lost actions. The last action and the quit are in one turn of the window: no frame is between them.
       const quit = page.getByRole("region", { name: "Show file", exact: true }).getByRole("button", { name: /quit/i });
-      const quitSays = async (loses: boolean) => {
-        await useLayout(page, "Outputs");
-        await quit.click();
-        await expect(quit).toHaveText(`Press again to quit: all outputs go dark${loses ? "Record live is on: its last actions are lost" : ""}`);
-      };
+      const grandMaster = (await barControls(page)).getByRole("slider", { name: "Grand Master", exact: true });
+      const IN_QUIT: Lights = [[0, REST, "before On of Cue stack 1"], [1000, DROP_CUE_1, "after On of Cue stack 1"]];
       await showSong();
       await jumpTo(page, 0);
       await page.keyboard.press("r");
       await recordLiveIs(true, "Waits for Play");
-      await quitSays(false);
-      await showSong();
       await pressTransport(page, "Play");
       await recordLiveIs(true, "Records");
+      await runTo(700);
       await press(1, true);
-      await outputIs(DROP_CUE_1, "of the pass that the quit loses");
-      await quitSays(true);
+      await runGives(IN_QUIT.slice(1), "of the pass that the quit ends");
+      await runTo(1500);
+      await useLayout(page, "Outputs");
       await quit.click();
+      await expect(quit).toHaveText("Press again to quit: all outputs go dark");
+      await grandMaster.evaluate((fader, button) => {
+        fader.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+        (button as HTMLElement).click();
+      }, await quit.elementHandle());
       await own.startAgain();
       await afterFrames(frames.log, () => litOf(frames().at(-1)!.channels), { message: "the last frame of the quit" }).toEqual(REST);
-      await openAgain(await openShow(saved), [...live, [10_000, HAND, "in the cue by hand"]], "Recording 1");
+      const { takes, song_shows } = JSON.parse(readFileSync(saved, "utf8"));
+      expect(takes.map(({ name }: { name: string }) => name), "the pass is in a second take of Recording 1").toEqual(["Take 1", "Take 2"]);
+      expect(song_shows.map(({ takes, plays }: { takes: number[]; plays: number }) => [takes, plays]), "Recording 1 plays the take of the quit").toEqual([[[1, 2], 2]]);
+      await openAgain(await openShow(saved), [...IN_QUIT, [2000, { ...DROP_CUE_1, "1/6": 230, "1/14": 230, "1/81": 180 }, "after the Grand Master went to 90% in the turn of the quit"]], "Recording 1");
       await expect(songsOf(page).filter({ hasText: "Recording 2" })).toHaveCount(1);
     });
 

@@ -238,7 +238,7 @@ function endedDark(log: string, devices: string[]): boolean {
 }
 
 /**
- * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, which ends it by force as a crash does (a SIGTERM is a log out), and `ended`, which ends with the engine.
+ * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, the process id `pid`, `stop`, which ends it by force as a crash does (a SIGTERM is a log out), and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
  * The engine has the FX scripts of `fx-scripts/`, as the app gives them, and those of the folder `ownFxScripts` of the operator (`--own-fx-scripts`).
@@ -268,7 +268,7 @@ export async function start(program: string, show: string | { locator: string },
     engine.kill("SIGKILL");
     await ended;
   };
-  return { address, stop, ended };
+  return { address, pid: engine.pid!, stop, ended };
 }
 
 /** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */
@@ -294,7 +294,7 @@ export const test = base.extend<
     network: Network;
     wled: (columns: number, rows: number) => Promise<Simulator | undefined>;
     midi: Midi;
-    own: { address: string; end: () => Promise<void>; startAgain: (midiProfiles?: string) => Promise<void> };
+    own: { address: string; pid: () => number; end: () => Promise<void>; startAgain: (midiProfiles?: string) => Promise<void> };
     frames: Frames;
     clock: Clock;
     recording: Recorder;
@@ -392,13 +392,14 @@ export const test = base.extend<
   doctor: async ({}, use) => use(undefined),
   /** The commit that the engine names as its build (`--build`). By default the engine is a development build. */
   build: [undefined, { option: true }],
-  /** This test's engine. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
+  /** This test's engine. `pid` is the process id of the engine that runs now. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
   own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build }, use) => {
     const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, build });
     let running = await launch();
     const { address } = running;
     await use({
       address,
+      pid: () => running.pid,
       end: () => running.stop(),
       startAgain: async (midiProfiles) => {
         await running.ended;

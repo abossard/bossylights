@@ -14,5 +14,5 @@ mod port;
 mod profile;
 mod stream;
 
-pub use port::{Event, Leds, Ports};
+pub use port::{Event, Leds, Ports, Work};
 pub use profile::{Control, Function, Input, Kind, Light, Look, Profile, ShiftUse, Shows};

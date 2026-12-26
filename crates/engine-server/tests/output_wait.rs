@@ -167,7 +167,7 @@ impl Desk {
             };
             let sources = Sources::default();
             tokio::spawn(serve_with(
-                listener, engine, sender, None, sources, files, None,
+                listener, engine, sender, None, sources, files, None, false,
             ));
             address
         } else {

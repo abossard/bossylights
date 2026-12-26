@@ -10,7 +10,7 @@
 //! | Load counts a press and an edit from the arrival of its bytes at the engine | `arrival`, `Api::pressing`, `edit` |
 //! | at most 64 connections are open; the last place is kept for an app window | `PLACES`, `place`, `Place` |
 //! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
-//! | at a `Stop`, each WebSocket reply has its own 1 s wait, and close gets one try | `end`, `drain` |
+//! | at a `Stop`, each WebSocket reply has its own 1 s wait, close gets one try, and the client has 1 s to close its side | `end`, `drain` |
 //!
 //! | Route | What |
 //! |---|---|
@@ -36,6 +36,7 @@
 #![forbid(unsafe_code)]
 
 mod arrival;
+mod awake;
 mod clock;
 mod collector;
 mod controller;
@@ -123,9 +124,10 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, Act, AudioHash, AudioInput, CueTime, DoctorAct, Follows, HeldChannels,
-    LabelStacks, Library, LinkLoad, Load, LogSetting, LostAtQuit, NamedTake, OpenSong, OutputLoad,
-    PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, SongCues, SongPhases, SongStack,
+    API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, CueTime, DoctorAct, Follows,
+    HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
+    OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, SongCues,
+    SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -178,7 +180,11 @@ pub async fn serve_on(
         doctor: None,
     };
     let sources = Sources::default();
-    serve_with(listener, engine, sender, clock, sources, files, None).await
+    let (midi, keep_awake) = (None, false);
+    serve_with(
+        listener, engine, sender, clock, sources, files, midi, keep_awake,
+    )
+    .await
 }
 
 /// The sources of the beats besides the desk itself. In real time the caller lets them hear the
@@ -229,6 +235,12 @@ pub struct DoctorFolders {
 
 /// [`serve_on`], with the `sources` of the beats, with the folders of the song
 /// data and of the copies, and with the MIDI controller that has its cable in one of the ports `midi`.
+/// With `keep_awake` it also keeps the Mac awake while the show has an output (`awake.rs`). Only the
+/// program of the engine asks for it, so no test of a crate starts a program.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the one start of the program: each part of it, and whether it keeps the Mac awake"
+)]
 pub async fn serve_with(
     listener: TcpListener,
     engine: Engine,
@@ -237,6 +249,7 @@ pub async fn serve_with(
     sources: Sources,
     files: Files,
     midi: Option<midi::Ports>,
+    keep_awake: bool,
 ) -> io::Result<Engine> {
     local(&listener)?;
     let listener = Arrivals::start(listener, engine.output_waits()).await?;
@@ -249,6 +262,7 @@ pub async fn serve_with(
         sources,
         files,
         midi,
+        keep_awake,
         end::HTTP_WAIT,
         end::REPLY_WAIT,
     ))
@@ -280,8 +294,9 @@ pub async fn serve_waiting(
         doctor: None,
     };
     let sources = Sources::default();
+    let (midi, keep_awake) = (None, false);
     run(
-        listener, engine, sender, None, sources, files, None, http_wait, reply_wait,
+        listener, engine, sender, None, sources, files, midi, keep_awake, http_wait, reply_wait,
     )
     .await
 }
@@ -304,6 +319,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     sources: Sources,
     files: Files,
     midi: Option<midi::Ports>,
+    keep_awake: bool,
     http_wait: Duration,
     reply_wait: Duration,
 ) -> io::Result<Engine>
@@ -451,6 +467,7 @@ where
         waits: engine.output_waits(),
         hashes,
         input: sources.input,
+        controller_work: midi.as_ref().map(midi::Ports::work).unwrap_or_default(),
         songs,
         facts,
         song_data,
@@ -499,6 +516,7 @@ where
         finished,
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
+    let awake = tokio::spawn(awake::run(Arc::clone(&api), keep_awake));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
@@ -534,6 +552,9 @@ where
     api.stopping(ServerLife::StoppingKept).await;
     // stopping() crossed the publisher lock: even an edit racing the unwind has now
     // given its admitted patch to the keeper. No later admission can change it.
+    // The pass of Record live goes into that show after the outputs went dark and before
+    // the last save: this order is the whole guarantee that a quit loses no action.
+    let _ = recorder.await;
     save_last.send_replace(true);
     // Axum runs upgraded sockets in detached tasks. The reader must still observe a
     // failure that cancels their clean Stop drains, including a blocked socket write.
@@ -541,9 +562,9 @@ where
     let saved = keeper.await;
     let playing = playing.await;
     let _ = controller.await;
+    let _ = awake.await;
     let _ = facts.await;
     let _ = grids.await;
-    let _ = recorder.await;
     let _ = doctor.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
@@ -626,6 +647,8 @@ struct Api {
     hashes: Arc<hashes::Hashes>,
     /// The audio input, for its load.
     input: Input,
+    /// The work of the midi thread, for its load.
+    controller_work: midi::Work,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
     /// The data of each song of the list. It changes under a turn at the front, once the show of
@@ -1753,10 +1776,12 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     }
 }
 
-/// After Stop, finish the replies of the requests already read, in order.
+/// After Stop, finish the replies of the requests already read, in order. Then say why the
+/// connection ends, and drop the later requests until the client closes its side: a socket
+/// that ends with unread bytes resets the connection, and a browser then loses the reason.
 async fn drain(
     api: &Api,
-    socket: &mut impl SocketWrite,
+    socket: &mut WebSocket,
     mut waiting: Waiting,
     mut results: mpsc::UnboundedReceiver<Option<String>>,
     mut pictures: watch::Receiver<Arc<Picture>>,
@@ -1774,7 +1799,16 @@ async fn drain(
             }
             Next::Edit => waiting.answered(results.recv().await.flatten()),
             Next::Empty => {
-                close_once(socket, None).await;
+                let stopped = (!api.tick_failed()).then(|| CloseFrame {
+                    code: CLOSE_STOPPED,
+                    reason: Utf8Bytes::default(),
+                });
+                close_once(socket, stopped).await;
+                let closed = async {
+                    while let Some(Ok(_)) = socket.recv().await {}
+                    true
+                };
+                end::sent(closed, &api.life, api.reply_wait).await;
                 return;
             }
         }
@@ -2569,15 +2603,12 @@ fn same_record_live(last: &Picture, now: &Picture) -> bool {
         && take_times(last) == take_times(now)
 }
 
-/// What a stop of the engine loses. It saves the show, and that save can fail too when the last one
-/// did. The pass of Record live that runs is in no take.
-fn lost_at_quit(show: ShowFile, now: &Picture) -> Option<LostAtQuit> {
-    let live = &now.finds.record_live;
+/// Whether a stop of the engine loses changes. It saves the show, and that save can fail too when the
+/// last one did.
+fn lost_at_quit(show: ShowFile) -> bool {
     match show {
-        ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. } => {
-            Some(LostAtQuit::Changes)
-        }
-        ShowFile::Kept => (live.on && !live.tail.is_empty()).then_some(LostAtQuit::RecordLive),
+        ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. } => true,
+        ShowFile::Kept => false,
     }
 }
 
@@ -2827,6 +2858,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         fx: load.fx,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
+        controller: api.controller_work.load(),
         song_data: load.song_data,
         link: load.link,
         visualizer: api.visualizer.borrow().map(|(_, drew)| drew).into(),
@@ -3853,7 +3885,7 @@ fn picture(
         doctor: now.finds.doctor.as_deref(),
         programmer: now.finds.place.programmer().shown(),
         show,
-        lost_at_quit: lost_at_quit(show, now),
+        lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
         show_name: files.name(now.show_id),
         recent_files: &files.recent,
@@ -4023,7 +4055,7 @@ fn changed(
         programmer: (last.finds.place.programmer() != now.finds.place.programmer())
             .then(|| now.finds.place.programmer().shown()),
         show,
-        lost_at_quit: lost_at_quit(show, now),
+        lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),

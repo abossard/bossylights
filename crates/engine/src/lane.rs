@@ -508,13 +508,18 @@ struct Worker {
 
 impl Control {
     /// The opener and recovery worker transfer devices through these queues.
-    /// The tick and output worker never acquire the port lock.
+    /// The tick and output worker never acquire the port lock. A closed lane takes no device:
+    /// its stream ends here, or goes on in the next lane, and then the device sends nothing.
     pub(crate) fn install(&self, device: DeviceBox) {
         let mut delivery = self.0.port.lock().unwrap_or_else(|e| e.into_inner());
-        if self.closed() {
+        if !self.closed() {
+            delivery.install(device);
             return;
         }
-        delivery.install(device);
+        drop(delivery);
+        if !self.replaced() {
+            self.0.shared.end(Adapter::new(device));
+        }
     }
 
     /// Gives this lane the device of the lane before it. T8 is the only producer until this lane
@@ -645,6 +650,14 @@ impl Control {
             || matches!(shared.cutover.work(shared.number), Work::Drain | Work::Stop)
     }
 
+    /// Whether another lane carries the stream of this one. A stop of the engine ends the life
+    /// before the cutover, so it is no replacement.
+    fn replaced(&self) -> bool {
+        let shared = &self.0.shared;
+        matches!(shared.cutover.work(shared.number), Work::Drain | Work::Stop)
+            && shared.life.get().sends()
+    }
+
     /// Retire on the free thread after the last send. The worker can transfer its
     /// device to a concurrent handoff even when reclamation starts first.
     fn stop(&self) {
@@ -709,20 +722,22 @@ struct Devices {
 }
 
 impl Devices {
-    /// Only the worker knows when a delivered device actually takes ownership.
+    /// Only the worker knows when a delivered device actually takes ownership. The recovery
+    /// state changes while the device is still in the queue: [`Control::needs_open`] never sees
+    /// an empty queue and the state from before, which would open a second device.
     fn receive(&mut self, recovery: &Recovery) {
-        if !self.old.is_full()
-            && let Ok(device) = self.next.pop()
+        if self.old.is_full() || self.next.slots() == 0 {
+            return;
+        }
+        recovery.apply(if self.current.is_some() {
+            RecoveryEvent::Replaced
+        } else {
+            RecoveryEvent::Filled
+        });
+        if let Ok(device) = self.next.pop()
+            && let Some(old) = self.current.replace(Adapter::new(device))
         {
-            match self.current.replace(Adapter::new(device)) {
-                Some(old) => {
-                    let _ = self.old.push(old);
-                    recovery.apply(RecoveryEvent::Replaced);
-                }
-                None => {
-                    recovery.apply(RecoveryEvent::Filled);
-                }
-            }
+            let _ = self.old.push(old);
         }
     }
 

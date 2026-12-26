@@ -1,5 +1,5 @@
-import { Index } from "solid-js";
-import { NOT_CONNECTED } from "./kit/situations";
+import { createMemo, Index } from "solid-js";
+import { engineGone } from "./kit/situations";
 import type { Levels, ProjectOutput } from "./engine-api";
 import { litChannels, sentChannels } from "./picture";
 
@@ -8,10 +8,11 @@ import { litChannels, sentChannels } from "./picture";
  * It has one grid for each universe and one cell for each channel. A higher byte gives a brighter cell.
  * A hatched cell is a channel that no output sends. The list under the grid names each sent channel that is not at 0, with its byte.
  * When no output sends a channel, the list says so and names each channel that is not at 0.
- * When the engine is not connected, the view says so and shows the last frame that the engine sent.
+ * When the engine is not connected, the view says so and shows the last frame that the engine sent. After a quit it says only that: no output sends that frame.
  */
-export function FrameView(props: { frame: Levels[]; outputs: Array<ProjectOutput | null>; connected: boolean }) {
-  const sent = () => sentChannels(props.outputs, props.frame.length);
+export function FrameView(props: { frame: Levels[]; outputs: Array<ProjectOutput | null>; connected: boolean; stopped: boolean }) {
+  /** Each cell reads it, so it changes only with the numbers: else each picture draws all cells again. */
+  const sent = createMemo(() => sentChannels(props.outputs, props.frame.length), [], { equals: (was, now) => was.join() === now.join() });
   const none = () => sent().every((count) => count === 0);
   const bytes = () =>
     litChannels(props.frame)
@@ -19,7 +20,11 @@ export function FrameView(props: { frame: Levels[]; outputs: Array<ProjectOutput
       .map(({ universe, address, value }) => `${universe}/${address} ${value}`)
       .join(" · ") || "Every channel at 0";
   const note = () => (none() ? "No output sends a channel. " : "");
-  const text = () => (props.frame.length === 0 ? "No frame from the engine yet" : props.connected ? `${note()}${bytes()}` : `${NOT_CONNECTED}. ${note()}The last frame it sent: ${bytes()}`);
+  const text = () => {
+    if (props.stopped) return engineGone(true);
+    if (props.frame.length === 0) return "No frame from the engine yet";
+    return props.connected ? `${note()}${bytes()}` : `${engineGone(false)}. ${note()}The last frame it sent: ${bytes()}`;
+  };
   return (
     <section aria-label="Frame" class="frame" classList={{ "is-gone": !props.connected }} data-testid="frame">
       <Index each={props.frame}>

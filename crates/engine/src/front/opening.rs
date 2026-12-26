@@ -407,8 +407,7 @@ pub(crate) fn recover(requests: std::sync::mpsc::Receiver<Recovery>, shared: &Sh
                     *place = None;
                 } else if retry.lane.needs_open()
                     && let Ok(device) = retry.open.device(retry.kind, &shared.life)
-                    && retry.lane.needs_open()
-                    && !retry.lane.closed()
+                    && (retry.lane.needs_open() || retry.lane.closed())
                 {
                     retry.lane.install(device);
                 }

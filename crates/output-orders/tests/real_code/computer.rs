@@ -25,6 +25,10 @@ struct Task {
     /// Where it waits for its turn, and the last value that it saw.
     at: Option<&'static Location<'static>>,
     saw: u64,
+    /// The newest word that it read was written after this many events. And the same when it
+    /// put its last message into a queue.
+    heard: usize,
+    knew: usize,
     turn: Arc<AtomicBool>,
     thread: Option<real::thread::Thread>,
 }
@@ -134,6 +138,8 @@ impl Computer {
                 over: false,
                 at: None,
                 saw: 0,
+                heard: 0,
+                knew: 0,
                 turn: Arc::clone(&turn),
                 thread: None,
             });
@@ -268,6 +274,35 @@ pub fn saw(value: u64) {
     if let Some((computer, me)) = me() {
         computer.state.lock().unwrap().tasks[me].saw = value;
     }
+}
+
+/// How many events there are so far.
+pub fn events() -> usize {
+    me().map_or(0, |(computer, _)| computer.cable.count())
+}
+
+/// The running thread read a word that was written after this many events.
+pub fn hears(events: usize) {
+    if let Some((computer, me)) = me() {
+        let task = &mut computer.state.lock().unwrap().tasks[me];
+        task.heard = task.heard.max(events);
+    }
+}
+
+/// The running thread puts a message into a queue.
+pub fn sends() {
+    if let Some((computer, me)) = me() {
+        let task = &mut computer.state.lock().unwrap().tasks[me];
+        task.knew = task.heard;
+    }
+}
+
+/// How many events there were when the newest word was written that the running thread had
+/// read before its last message. It decided on this message with nothing newer.
+pub fn knew() -> usize {
+    me().map_or(0, |(computer, me)| {
+        computer.state.lock().unwrap().tasks[me].knew
+    })
 }
 
 /// A step that another thread can see.

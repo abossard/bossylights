@@ -939,9 +939,9 @@ ring: Array<"Intensity" | "Red" | "Green" | "Blue" | "Pan" | "Tilt" | "Zoom" | {
  */
 show: ShowFile, 
 /**
- * What is lost when the engine stops now, else `None`.
+ * Whether changes are lost when the engine stops now. The question before a quit says it.
  */
-lost_at_quit: "Changes" | "RecordLive" | null, show_id: number, 
+lost_at_quit: boolean, show_id: number, 
 /**
  * The name of the show file without its extension. `None` while the show has no file,
  * and until the engine tells the file of a new show.
@@ -1919,9 +1919,9 @@ ring: Array<"Intensity" | "Red" | "Green" | "Blue" | "Pan" | "Tilt" | "Zoom" | {
  */
 show: ShowFile, 
 /**
- * What is lost when the engine stops now, else `None`.
+ * Whether changes are lost when the engine stops now. The question before a quit says it.
  */
-lost_at_quit: "Changes" | "RecordLive" | null, show_id: number, 
+lost_at_quit: boolean, show_id: number, 
 /**
  * The name of the show file when it changed since the last message, else `None`.
  */
@@ -2040,7 +2040,11 @@ last_press: { secs: number, nanos: number } | null, }>, playhead: { count: numbe
 /**
  * The work of the audio input on each push of samples of the device.
  */
-audio_input: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, song_data: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, link: { 
+audio_input: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The work of the midi thread on each read of bytes of a controller.
+ */
+controller: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, song_data: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, link: { 
 /**
  * The time from the arrival of the bytes of a message to the engine frame that uses its
  * beat or its tempo: one count for each such message.
@@ -2864,7 +2868,9 @@ facets: number,
  */
 flash: number, };
 
-export const API_VERSION = 87;
+export const API_VERSION = 88;
+
+export const CLOSE_STOPPED = 1001;
 
 export const LIMITS = {
   beat_offset: [-200,200],

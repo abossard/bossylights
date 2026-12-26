@@ -5,7 +5,7 @@
 //!
 //! | Check | What runs | What it proves | What it does not prove |
 //! |---|---|---|---|
-//! | `tests/every_order.rs` | [`path`]: the steps of the threads as plain values, with the rules of `cutover.rs` and `life.rs` | each rule holds in every order of the steps, or it shows the shortest order that breaks it | that [`path`] is the product: it is a copy |
+//! | `tests/every_order.rs` | [`path`]: the steps of the threads as plain values, with the rules of `cutover.rs`, `life.rs` and `recovery.rs` | each rule holds in every order of the steps, or it shows the shortest order that breaks it | that [`path`] is the product: it is a copy |
 //! | `tests/real_code/` | the product files, unchanged, on a computer that the test controls | what the real code does is a way through [`path`], and the rules hold there too | every order: each story runs in some of them |
 //!
 //! Both see one order of the writes in memory, the same for each thread. [`path`] lists what
@@ -19,6 +19,9 @@ mod cutover;
 #[path = "../../engine/src/life.rs"]
 #[allow(dead_code, reason = "the engine uses the rest")]
 mod life;
+#[path = "../../engine/src/recovery.rs"]
+#[allow(dead_code, reason = "the engine uses the rest")]
+mod recovery;
 
 pub mod follow;
 pub mod light;

@@ -264,9 +264,7 @@ fn may_stop(address: SocketAddr) -> bool {
 fn lost_at_quit(address: SocketAddr) -> &'static str {
     let answer = ask(address, "\"Query\"").unwrap_or_default();
     let picture = &answer["Picture"];
-    if picture["lost_at_quit"] == "RecordLive" {
-        " Record live is on: its last actions are lost."
-    } else if picture.is_object() && picture["lost_at_quit"].is_null() {
+    if picture["lost_at_quit"] == false {
         ""
     } else {
         " Unsaved changes are lost."

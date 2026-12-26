@@ -15,7 +15,8 @@ use tokio::sync::watch;
 /// less than 1 ms.
 pub const HTTP_WAIT: Duration = Duration::from_secs(1);
 
-/// How long one pending reply can hold its WebSocket after Stop (E1, D2).
+/// How long one pending reply can hold its WebSocket after Stop (E1, D2), and how long a client
+/// can take to close its side after the close frame.
 pub const REPLY_WAIT: Duration = Duration::from_secs(1);
 
 /// Ends at the first SIGTERM after this call: a log out sends one to each process. The handler
@@ -54,9 +55,10 @@ pub(crate) async fn served(
     }
 }
 
-/// Ends one write as E1 allows: no timer while running, and `limit` once this write
-/// observes Stop. A write ready at the cutoff keeps its result. `false` means the
-/// write failed or was cut; the caller must drop the socket, not write to it again.
+/// Ends one write, or the wait for the close of the client, as E1 allows: no timer while
+/// running, and `limit` once it observes Stop. A write ready at the cutoff keeps its result.
+/// `false` means the write failed or was cut; the caller must drop the socket, not write to it
+/// again.
 pub(crate) async fn sent(
     send: impl Future<Output = bool>,
     life: &watch::Sender<ServerLife>,

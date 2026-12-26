@@ -25,6 +25,9 @@ interface Answer {
   lights: ReadonlyMap<number, FixtureLight>;
 }
 
+/** After a quit all outputs are dark, so no fixture gives light. */
+const NO_LIGHT: ReadonlyMap<number, FixtureLight> = new Map();
+
 /** The light of a fixture as the 2D preview draws it. A fixture that is not a pixel panel shows the highest red, green and blue of its heads. */
 function drawn(stage: StageLight, body: Body | undefined): FixtureLight {
   const { rgb, percent } = stage;
@@ -80,7 +83,7 @@ export function createLights(engine: Engine, shows: () => boolean): { lights: Ac
     else if (picture !== undefined && !current() && !asking) void ask(picture.patch);
   });
   return {
-    lights: createMemo<ReadonlyMap<number, FixtureLight>>((was) => answer()?.lights ?? was, new Map()),
+    lights: createMemo<ReadonlyMap<number, FixtureLight>>((was) => (engine.stopped() ? NO_LIGHT : (answer()?.lights ?? was)), NO_LIGHT),
     bodies: createMemo<readonly Body[]>((was) => answer()?.bodies ?? was, []),
     cells: () => (follows() ? [frame()] : []),
   };

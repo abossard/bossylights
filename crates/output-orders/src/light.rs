@@ -47,6 +47,11 @@ impl Light {
         self.there = false;
     }
 
+    /// Another device of the engine is behind it, with no port to find.
+    pub fn opens(&mut self) {
+        self.there = !self.stopped;
+    }
+
     /// The operator stops the engine: from now on, a dark frame is the last one.
     pub fn stops(&mut self) {
         self.stopped = true;

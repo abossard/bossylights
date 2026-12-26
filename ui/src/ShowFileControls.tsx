@@ -2,7 +2,7 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 import type { Engine, SaveRequest } from "./engine";
 import type { ShowFile } from "./engine-api";
 import { Button, Confirm, Field, Form, Note, offWith, Row, View } from "./kit/index";
-import { copyTime, LOST_AT_QUIT, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
+import { copyTime, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
 import { refusalWords } from "./refusals";
 
 /** This window can pick a local file for its own desktop engine. A browser names a file on its engine's machine. */
@@ -155,7 +155,7 @@ function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefi
         </Form>
       </Show>
       <Row>
-        <Confirm colour="danger" label="Quit Bossylights" again="Press again to quit: all outputs go dark" says={props.lost ? LOST_AT_QUIT[props.lost] : undefined} onPress={() => void props.quit()} />
+        <Confirm colour="danger" label="Quit Bossylights" again="Press again to quit: all outputs go dark" says={props.lost ? "Unsaved changes are lost" : undefined} onPress={() => void props.quit()} />
       </Row>
     </View>
   );

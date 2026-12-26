@@ -10,13 +10,18 @@
 //! | [`Who::Port`] | the port thread of a DMX USB Pro | `dmx_usb_pro.rs`: `PortThread::run`, `step`, `finish_turn`, `try_ask`, `write`, `close` |
 //! | [`Who::Opener`] | the blocking worker of an output edit | `front/opening.rs`: `Opening::open`, `Handoff::complete`; `front.rs`: `Sender::publish_output`, `handoff`; `lane.rs`: `Control::finish_handoff`, `Control::reuse`, `Shared::end` |
 //! | [`Who::Free`] | the free thread, and at the end the thread that drops the engine | `front/opening.rs`: `free`; `lane.rs`: `Control::stop`, `Shared::end`; `dmx_usb_pro.rs`: `finish_route`, `wait_answered`, `drop` |
+//! | [`Who::Recovery`] | the recovery worker | `front/opening.rs`: `recover`; `lane.rs`: `Control::needs_open`, `Control::closed`, `Control::install` |
 //! | [`Who::Stopper`] | the thread that stops and drops the engine | `front.rs`: `Sender::stop_outputs`; `lib.rs`: `Drop for Engine` |
 //! | [`Who::Outside`] | the cable and the driver of the system | none |
 //!
 //! Not here, with the reason:
 //! - The clock: a wait with a time limit can end at any moment, so each order of 2 times is in.
-//! - The recovery worker, and so each lane whose device did not come back: `recovery.rs` lets
-//!   the worker open a device for such a lane, of both kinds. No step here checks that.
+//! - A second device that ends in one run, and a device that does not reconnect itself: each real
+//!   one does. So the recovery worker has work only for a lane with no device, and it is asked
+//!   only for such a lane. With no device that ends there is none ([`Ends::Never`]).
+//! - A device that ended and whose lane goes on. Nobody opens another one until the operator sets
+//!   the output again: `recovery::opens` leaves it to a device that reconnects itself. So
+//!   [`World::owes`] asks nothing of this lane, and nothing says that its last frame is dark.
 //! - Remove output: no step takes the lane away and leaves nothing.
 //! - The readings of the operator (health, latency, load): they decide nothing on this path.
 
@@ -25,10 +30,17 @@ pub use crate::words::{Act, Rule, Seen, Who};
 use crate::{
     cutover::{self, Effect, Event, State, Work},
     life::{self, Life, LifeEvent},
+    recovery::{self, Event as RecoveryEvent, State as RecoveryState, Watch},
 };
+use std::hash::{Hash, Hasher};
 
 /// The most lanes that one output has in a run, one after the other.
 const LANES: usize = 3;
+
+/// The place of the device that the recovery worker opens. Each other device has the place of
+/// the lane that it was opened for.
+const REOPENED: u8 = LANES as u8;
+const DEVICES: usize = LANES + 1;
 
 /// The light behind a DMX USB Pro, and the light behind a device of another kind.
 pub const PRO: usize = 0;
@@ -76,6 +88,8 @@ pub enum May {
     SecondOutput,
     /// The output has no device at the start.
     StartEmpty,
+    /// One device ends by a panic in a `take`.
+    DeviceEnds,
     /// The search takes no shortcut ([`World::next`]). Slow: only to check the shortcuts.
     NoShortcut,
     /// No shortcut takes a step that a run shows: [`crate::follow`] compares their order.
@@ -88,7 +102,7 @@ pub struct Limits {
     pub presses: u8,
     pub losses: u8,
     pub reroutes: u8,
-    may: [bool; 8],
+    may: [bool; 9],
 }
 
 impl Limits {
@@ -97,7 +111,7 @@ impl Limits {
             presses,
             losses,
             reroutes,
-            may: [false; 8],
+            may: [false; 9],
         }
     }
 
@@ -118,6 +132,8 @@ pub struct Frame {
     pub presses: u8,
     /// The lane that sent it.
     pub lane: u8,
+    /// The number of the port that it was accepted for. 0 at a device with no port.
+    pub port: u8,
 }
 
 /// `cutover::Machine` as a plain value, with the rules of the product.
@@ -229,9 +245,11 @@ enum LaneAt {
         presses: u8,
         held: bool,
     },
+    /// `port`: the number of the port that said at the gate that it has the settings.
     Queuing {
         presses: u8,
         held: bool,
+        port: u8,
     },
     /// Sleeps. A sleep with a time limit is no step until the thread finds something to do.
     Sleeping {
@@ -259,7 +277,7 @@ enum EndAt {
     Finishing { asked: bool, last: bool },
     WaitingForAnswer,
     AtTheGate,
-    Queuing,
+    Queuing { port: u8 },
     Dropping { asked: bool },
 }
 
@@ -268,6 +286,25 @@ enum EndAt {
 enum Handle {
     Here,
     Taken,
+}
+
+/// `Recovery` of a lane, without the mark that only the operator reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Recovery(RecoveryState);
+
+impl Hash for Recovery {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        (self.0 as u8).hash(hasher);
+    }
+}
+
+impl Recovery {
+    const HEALTHY: Self = Self(RecoveryState::Healthy);
+    const MISSING: Self = Self(RecoveryState::Missing);
+
+    fn apply(&mut self, event: RecoveryEvent) {
+        self.0 = recovery::next(self.0, event);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -289,6 +326,7 @@ struct Lane {
     returned: Option<Option<u8>>,
     /// The device that a device of the new lane replaced.
     retired: Option<u8>,
+    recovery: Recovery,
 }
 
 impl Lane {
@@ -309,6 +347,11 @@ impl Lane {
             next: None,
             returned: None,
             retired: None,
+            recovery: if device.is_some() {
+                Recovery::HEALTHY
+            } else {
+                Recovery::MISSING
+            },
         }
     }
 
@@ -345,7 +388,10 @@ impl Lane {
 
     /// `Devices::receive`.
     fn receive(&mut self) {
-        self.device = self.next.take().or(self.device);
+        if let Some(device) = self.next.take() {
+            self.recovery.apply(RecoveryEvent::Filled);
+            self.device = Some(device);
+        }
     }
 
     /// `Lane::back`: with no receipt of the held frame yet, the tick takes no box.
@@ -400,14 +446,23 @@ struct Pro {
     finish: bool,
     stop: bool,
     queue: Option<Frame>,
+    /// How many ports it found so far. Each message carries this number.
+    number: u8,
 }
 
 impl Pro {
     /// The rule that breaks when what waits here is thrown away now. With no answer yet, it
-    /// was accepted on the port before.
+    /// was accepted on the port before, as a frame with the number of another port was.
     fn throws_away(&self) -> Option<Rule> {
-        (self.port == Port::Open && self.ask == Ask::Read && self.queue.is_some())
-            .then_some(Rule::AcceptedArrives)
+        (self.port == Port::Open
+            && self.ask == Ask::Read
+            && self.queue.is_some_and(|frame| self.is_for_now(frame)))
+        .then_some(Rule::AcceptedArrives)
+    }
+
+    /// Whether the frame was accepted for the port of now.
+    fn is_for_now(&self, frame: Frame) -> bool {
+        frame.port == self.number
     }
 }
 
@@ -460,6 +515,11 @@ enum OpenerAt {
         lane: u8,
         device: Option<u8>,
     },
+    /// The device ended by a panic: its route does not end, it goes.
+    Dropping {
+        lane: u8,
+        end: End,
+    },
     /// The engine stopped, or no lane takes the device any more.
     Ending(End),
     Sealing {
@@ -499,6 +559,47 @@ enum FreeAt {
     Rest { lane: u8 },
 }
 
+/// Whether a device ends in this run, and which one did.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Ends {
+    Never,
+    Can,
+    Did(u8),
+}
+
+/// `opening::Recovery`: the lane that wants a device, and whether of the other kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Request {
+    lane: u8,
+    other: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum WorkerAt {
+    Idle,
+    Opening(Request),
+    /// It has a device in hand, and looks again.
+    Opened(Request),
+    /// It has the lock of the lane, which is not closed.
+    Installing {
+        lane: u8,
+    },
+    /// Nobody wants the device any more.
+    Ending(End),
+}
+
+/// The recovery worker.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Worker {
+    at: WorkerAt,
+    /// Sent to it, not heard yet.
+    request: Option<Request>,
+    pending: Option<Request>,
+    /// The system refused it a device. This happens once: a system that refuses each time gives
+    /// no light.
+    refused: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum StopAt {
     Running,
@@ -525,8 +626,10 @@ pub struct World {
     lanes: [Option<Lane>; LANES],
     /// Whether the stream of lane `n` has a frame.
     streams: [bool; LANES],
-    /// The device that lane `n` opened has the number `n`.
-    devices: [Device; LANES],
+    /// The device that lane `n` opened has the number `n`, then [`REOPENED`].
+    devices: [Device; DEVICES],
+    ends: Ends,
+    worker: Worker,
     lights: [Light; 2],
     /// The lane of the last frame that each light took.
     sender: [Option<u8>; 2],
@@ -585,7 +688,18 @@ impl World {
             switching: None,
             lanes: [None; LANES],
             streams: [false; LANES],
-            devices: [Device::None; LANES],
+            devices: [Device::None; DEVICES],
+            ends: if limits.may(May::DeviceEnds) {
+                Ends::Can
+            } else {
+                Ends::Never
+            },
+            worker: Worker {
+                at: WorkerAt::Idle,
+                request: None,
+                pending: None,
+                refused: false,
+            },
             lights: [Light::NEW; 2],
             sender: [None; 2],
             offered: 0,
@@ -655,13 +769,61 @@ impl World {
             finish: false,
             stop: false,
             queue: None,
+            number: 1,
         })
     }
 
     /// Whether a widget can still answer in this run: then what it was offered before counts.
     fn can_return(&self) -> bool {
+        self.cable_moves() || self.ends != Ends::Never
+    }
+
+    /// Whether a cable or a port can still change in this run, beside a new device.
+    fn cable_moves(&self) -> bool {
         let away = |device: &Device| matches!(device, Device::Pro(pro) if pro.port != Port::Open || pro.ask != Ask::Read);
         self.losses > 0 || !self.lights[PRO].plugged || self.devices.iter().any(away)
+    }
+
+    /// Whether this device ended by a panic (`Adapter::unwind`).
+    fn ended(&self, device: u8) -> bool {
+        self.ends == Ends::Did(device)
+    }
+
+    /// What `send` tells the recovery of a lane. Only the worker reads it here.
+    fn sent(&mut self, lane: u8, event: RecoveryEvent) {
+        let told = if event == RecoveryEvent::SendFailed {
+            Event::SendFailed
+        } else {
+            Event::AdapterAvailable
+        };
+        if self.ends != Ends::Never
+            && matches!(
+                self.cutover.apply(told),
+                Effect::RecordFailure | Effect::RecordAvailable
+            )
+        {
+            self.lane(lane).recovery.apply(event);
+        }
+    }
+
+    /// `Control::closed`.
+    fn closed(&self, lane: u8) -> bool {
+        self.lanes[usize::from(lane)].is_none_or(|lane| lane.stop)
+            || !self.sends()
+            || matches!(self.cutover.work(lane), Work::Drain | Work::Stop)
+    }
+
+    /// `Control::needs_open`.
+    fn needs_open(&self, lane: u8) -> bool {
+        self.lanes[usize::from(lane)]
+            .is_some_and(|lane| lane.next.is_none() && recovery::opens(lane.recovery.0, true))
+    }
+
+    /// A lane with no device asks the worker for one (`Retry::send`).
+    fn asks(&mut self, lane: u8, other: bool) {
+        if self.lane(lane).recovery == Recovery::MISSING {
+            self.worker.request = Some(Request { lane, other });
+        }
     }
 
     /// A light takes a whole frame.
@@ -681,11 +843,12 @@ impl World {
         for lane in 0..LANES as u8 {
             self.output(lane, out);
         }
-        for device in 0..LANES as u8 {
+        for device in 0..DEVICES as u8 {
             self.port(device, limits, out);
         }
         self.opener(out);
         self.free(out);
+        self.recovery(out);
         self.stopper(out);
         if self.second[0] != self.second[1] {
             let mut next = *self;
@@ -723,8 +886,10 @@ impl World {
             && no_edit
             && self.cutover.state == State::Serving
             && self.fifo.iter().all(|queued| queued == Queued::Press);
+        // The recovery worker has no lane, now or later.
+        let no_worker = self.ends == Ends::Never;
         // The cable stays as it is.
-        let calm = self.losses == 0 && !self.can_return();
+        let calm = !self.cable_moves();
         match next.who {
             Who::Tick => {
                 // The count of applied presses is the tick's own. The front only adds to the queue.
@@ -742,8 +907,11 @@ impl World {
                 // Only the free thread stops a lane while the engine sends, and then the thread
                 // of the lane has nothing left to do.
                 act == Act::Looks && (never_stops || stopped)
-                    || act == Act::Ends && (gave_back || !self.sends()) && fetched
-                    || matches!(act, Act::Shows(Seen::Offered(_))) && never_stops && calm
+                    || act == Act::Ends && (gave_back || !self.sends() && no_worker) && fetched
+                    || matches!(act, Act::Shows(Seen::Offered(_)))
+                        && never_stops
+                        && calm
+                        && no_worker
             }
             // The light has the frame. The rules are strictest with the presses of now.
             Who::Port(_) => {
@@ -781,7 +949,7 @@ impl World {
                 let over = matches!(act, Act::FreesLane { .. }) && next.world.free == FreeAt::Idle;
                 never_stops && (over || lane.is_some_and(|lane| !self.uses(lane)))
             }
-            Who::Operator | Who::Outside | Who::Stopper | Who::Second => false,
+            Who::Operator | Who::Outside | Who::Stopper | Who::Second | Who::Recovery => false,
         }
     }
 
@@ -1115,6 +1283,21 @@ impl World {
                     say(out, who, Act::WakesUp, next);
                 }
             }
+            // The state says that the lane has a device before the queue is empty: else the
+            // worker sees neither and opens a second one.
+            LaneAt::Offering { .. }
+                if lane.next.is_some() && lane.recovery == Recovery::MISSING =>
+            {
+                me.recovery.apply(RecoveryEvent::Filled);
+                say(out, who, Act::SaysFilled, next);
+            }
+            LaneAt::Offering { held, .. }
+                if lane.device.is_some_and(|device| self.ended(device)) =>
+            {
+                me.done(held);
+                next.sent(number, RecoveryEvent::SendFailed);
+                say(out, who, Act::DeviceFails, next);
+            }
             LaneAt::Offering { presses, held } => {
                 me.receive();
                 me.at = LaneAt::AtTheGate { presses, held };
@@ -1132,21 +1315,38 @@ impl World {
                     breaks(out, who, act, next, shared.then_some(Rule::OneLane));
                 } else {
                     me.done(held);
+                    next.sent(number, RecoveryEvent::SendFailed);
                     say(out, who, Act::HasNoDevice, next);
                 }
             }
             LaneAt::AtTheGate { presses, held } => {
                 let device = lane.device.map(|device| self.devices[usize::from(device)]);
+                if self.ends == Ends::Can
+                    && let Some(device) = lane.device
+                {
+                    let mut ended = *self;
+                    ended.ends = Ends::Did(device);
+                    ended.lane(number).done(held);
+                    ended.sent(number, RecoveryEvent::SendFailed);
+                    let other = self.devices[usize::from(device)] == Device::Other;
+                    ended.lights[if other { OTHER } else { PRO }].leaves();
+                    say(out, who, Act::Shows(Seen::DeviceEnds), ended);
+                }
                 match device {
                     Some(Device::Pro(pro)) => {
                         let act = if pro.port == Port::None {
                             me.done(held);
+                            next.sent(number, RecoveryEvent::SendFailed);
                             Act::DeviceFails
                         } else if pro.ask != Ask::Read || pro.finish || pro.queue.is_some() {
                             me.done(held);
                             Act::DeviceDrops
                         } else {
-                            me.at = LaneAt::Queuing { presses, held };
+                            me.at = LaneAt::Queuing {
+                                presses,
+                                held,
+                                port: pro.number,
+                            };
                             Act::PassesGate
                         };
                         say(out, who, act, next);
@@ -1154,11 +1354,13 @@ impl World {
                     Some(Device::Other) => {
                         me.done(held);
                         next.streams[usize::from(number)] = true;
+                        next.sent(number, RecoveryEvent::SendAccepted);
                         let broken = next.take(
                             OTHER,
                             Frame {
                                 presses,
                                 lane: number,
+                                port: 0,
                             },
                         );
                         breaks(
@@ -1180,15 +1382,21 @@ impl World {
                     }
                 }
             }
-            LaneAt::Queuing { presses, held } => {
+            LaneAt::Queuing {
+                presses,
+                held,
+                port,
+            } => {
                 me.done(held);
                 next.streams[usize::from(number)] = true;
                 if let Some(pro) = lane.device.and_then(|device| next.pro(device)) {
                     pro.queue = Some(Frame {
                         presses,
                         lane: number,
+                        port,
                     });
                 }
+                next.sent(number, RecoveryEvent::SendAccepted);
                 say(out, who, Act::Queues { presses }, next);
             }
             LaneAt::GaveBack => {
@@ -1213,13 +1421,18 @@ impl World {
         self.lane(number).at = end.map_or(LaneAt::Ended, LaneAt::Ending);
     }
 
-    /// `Shared::end`: `Shared::last_frame` says whether the device takes a last frame.
+    /// `Shared::end`: `Shared::last_frame` says whether the device takes a last frame. One that
+    /// ended by a panic takes none, and its route does not end: it goes.
     fn end(&self, lane: u8, device: u8) -> End {
         let last = !self.sends() && self.streams[usize::from(lane)];
         End {
             device,
             lane,
-            at: EndAt::Finishing { asked: false, last },
+            at: if self.ended(device) {
+                EndAt::Dropping { asked: false }
+            } else {
+                EndAt::Finishing { asked: false, last }
+            },
         }
     }
 
@@ -1230,9 +1443,10 @@ impl World {
         let mut broken = None;
         let last = Light::LAST;
         // The last frame is of the output: more than one lane can send it.
-        let frame = |sender: Option<u8>| Frame {
+        let frame = |sender: Option<u8>, port| Frame {
             presses: last,
             lane: sender.map_or(lane, |newest| newest.max(lane)),
+            port,
         };
         let (act, then) = match at {
             EndAt::Finishing { asked, last } => match self.finishes(&mut next, device, asked) {
@@ -1268,9 +1482,11 @@ impl World {
                     {
                         (Act::DeviceDrops, finishing)
                     }
-                    Device::Pro(_) => (Act::PassesGate, Some(EndAt::Queuing)),
+                    Device::Pro(pro) => {
+                        (Act::PassesGate, Some(EndAt::Queuing { port: pro.number }))
+                    }
                     Device::Other => {
-                        broken = next.take(OTHER, frame(self.sender[OTHER]));
+                        broken = next.take(OTHER, frame(self.sender[OTHER], 0));
                         let light = OTHER;
                         let presses = last;
                         (Act::Shows(Seen::Took { light, presses }), finishing)
@@ -1281,9 +1497,9 @@ impl World {
                     }
                 }
             }
-            EndAt::Queuing => {
+            EndAt::Queuing { port } => {
                 if let Some(pro) = next.pro(device) {
-                    pro.queue = Some(frame(self.sender[PRO]));
+                    pro.queue = Some(frame(self.sender[PRO], port));
                 }
                 let then = EndAt::Finishing {
                     asked: false,
@@ -1322,7 +1538,9 @@ impl World {
             PortAt::Running | PortAt::Finishing if pro.stop => {
                 me.port = Port::None;
                 me.at = PortAt::Closed;
-                breaks(out, who, Act::ClosesPort, next, pro.throws_away());
+                // One that ended by a panic is not there any more.
+                let broken = pro.throws_away().filter(|_| !self.ended(device));
+                breaks(out, who, Act::ClosesPort, next, broken);
             }
             PortAt::Running if pro.finish => {
                 me.at = PortAt::Finishing;
@@ -1333,6 +1551,10 @@ impl World {
                     && pro.ask == Ask::Read
                     && let Some(frame) = me.queue.take()
                 {
+                    if !pro.is_for_now(frame) {
+                        say(out, who, Act::ThrowsAway, next);
+                        return;
+                    }
                     me.at = PortAt::Writing {
                         frame,
                         finishing: true,
@@ -1359,6 +1581,7 @@ impl World {
             PortAt::Running if pro.port == Port::None => {
                 if self.lights[PRO].plugged && self.port_is_free() {
                     me.port = Port::Open;
+                    me.number += 1;
                     me.ask = Ask::Try(1);
                     say(out, who, Act::Shows(Seen::Found), next);
                 }
@@ -1402,6 +1625,10 @@ impl World {
                 }
                 Ask::Read => {
                     if let Some(frame) = me.queue.take() {
+                        if !pro.is_for_now(frame) {
+                            say(out, who, Act::ThrowsAway, next);
+                            return;
+                        }
                         me.at = PortAt::Writing {
                             frame,
                             finishing: false,
@@ -1501,8 +1728,11 @@ impl World {
                 if let Some(lane) = lane {
                     next.retired.push(lane);
                 }
-                if previous.is_some() && self.sends() {
-                    next.cutover.apply(Event::Refuse);
+                if let Some(previous) = previous {
+                    next.asks(previous, self.other);
+                    if self.sends() {
+                        next.cutover.apply(Event::Refuse);
+                    }
                 }
                 Act::RefusesEdit
             }
@@ -1532,7 +1762,7 @@ impl World {
                 Act::PublishesSwitch
             }
             OpenerAt::WaitingForDevice { lane } => {
-                let Some(old) = previous else {
+                let Some(old) = previous.filter(|old| !self.installs(*old)) else {
                     return;
                 };
                 let gone = {
@@ -1544,6 +1774,10 @@ impl World {
                     Act::GivesUp
                 } else if let Some(returned) = next.lane(old).returned.take() {
                     next.opener.at = match returned {
+                        Some(device) if self.ended(device) => OpenerAt::Dropping {
+                            lane,
+                            end: self.end(old, device),
+                        },
                         Some(device) => OpenerAt::Finishing {
                             lane,
                             device,
@@ -1581,6 +1815,14 @@ impl World {
                 }
                 None => return,
             },
+            OpenerAt::Dropping { lane, end } => {
+                return self.ends(who, end, out, |world, end| {
+                    world.opener.at = end
+                        .map_or(OpenerAt::Finished { lane, device: None }, |end| {
+                            OpenerAt::Dropping { lane, end }
+                        });
+                });
+            }
             OpenerAt::Finished { lane, device } => {
                 if self.opener.old != Old::Terminated
                     && let Some(old) = previous
@@ -1613,10 +1855,19 @@ impl World {
                     if let Some(old) = previous {
                         next.lane(old).retired = device;
                     }
+                } else if device.is_none() {
+                    assert_ne!(self.ends, Ends::Never, "each device comes back");
                 } else if next.lane(lane).handle == Handle::Here {
                     next.lane(lane).next = device;
                 } else if let Some(device) = device {
                     next.opener.at = OpenerAt::Ending(next.end(lane, device));
+                }
+                if self.opener.old == Old::Reused
+                    && let Some(old) = previous
+                {
+                    let old = next.lane(old).recovery.0;
+                    let (state, _) = recovery::carry(old, Watch::Unwatched, device.is_some());
+                    next.lane(lane).recovery = Recovery(state);
                 }
                 Act::Installs
             }
@@ -1644,6 +1895,7 @@ impl World {
             }
             OpenerAt::Waking { lane } => {
                 next.lane(lane).unpark();
+                next.asks(lane, self.opener.other);
                 next.opener.at = OpenerAt::Idle;
                 Act::WakesLane { lane }
             }
@@ -1715,7 +1967,11 @@ impl World {
                 next.free = FreeAt::TakingHandle { lane };
                 Act::StopsLane { lane }
             }
-            FreeAt::TakingHandle { lane } | FreeAt::Rest { lane } if self.locked(lane) => return,
+            FreeAt::TakingHandle { lane } | FreeAt::Rest { lane }
+                if self.locked(lane) || self.installs(lane) =>
+            {
+                return;
+            }
             FreeAt::TakingHandle { lane } => {
                 next.lane(lane).handle = Handle::Taken;
                 next.free = FreeAt::Joining { lane };
@@ -1773,6 +2029,7 @@ impl World {
         let in_hand = matches!(
             self.opener.at,
             OpenerAt::Finishing { .. }
+                | OpenerAt::Dropping { .. }
                 | OpenerAt::Finished { .. }
                 | OpenerAt::LooksForStop { .. }
                 | OpenerAt::Installing { .. }
@@ -1781,7 +2038,8 @@ impl World {
         in_hand && self.opener.previous == Some(lane)
     }
 
-    /// Whether the opener still works with this lane: it owns one end of it until then.
+    /// Whether the opener or the recovery worker still works with this lane: it owns one end of
+    /// it until then.
     fn uses(&self, lane: u8) -> bool {
         let new = match self.opener.at {
             OpenerAt::Idle | OpenerAt::WaitingToBegin | OpenerAt::Opening => None,
@@ -1791,6 +2049,7 @@ impl World {
             | OpenerAt::PublishingSwitch { lane }
             | OpenerAt::WaitingForDevice { lane }
             | OpenerAt::Finishing { lane, .. }
+            | OpenerAt::Dropping { lane, .. }
             | OpenerAt::Finished { lane, .. }
             | OpenerAt::LooksForStop { lane, .. }
             | OpenerAt::Installing { lane, .. }
@@ -1799,8 +2058,95 @@ impl World {
             | OpenerAt::Releasing { lane }
             | OpenerAt::Waking { lane } => Some(lane),
         };
+        let reopens = match self.worker.at {
+            WorkerAt::Idle => None,
+            WorkerAt::Opening(Request { lane, .. })
+            | WorkerAt::Opened(Request { lane, .. })
+            | WorkerAt::Installing { lane }
+            | WorkerAt::Ending(End { lane, .. }) => Some(lane),
+        };
         self.opener.at != OpenerAt::Idle
             && (new == Some(lane) || self.opener.previous == Some(lane))
+            || reopens == Some(lane)
+    }
+
+    /// Whether the recovery worker has the lock of this lane.
+    fn installs(&self, lane: u8) -> bool {
+        self.worker.at == WorkerAt::Installing { lane }
+    }
+
+    fn recovery(&self, out: Out<'_>) {
+        let who = Who::Recovery;
+        let mut next = *self;
+        let act = match self.worker.at {
+            WorkerAt::Idle if self.life.over() => return,
+            WorkerAt::Idle => {
+                if let Some(request) = next.worker.request.take() {
+                    if !self.closed(request.lane) {
+                        next.worker.pending = Some(request);
+                    }
+                    Act::HearsRequest
+                } else if let Some(request) = self.worker.pending {
+                    if self.closed(request.lane) {
+                        next.worker.pending = None;
+                        Act::ForgetsLane
+                    } else if self.needs_open(request.lane) {
+                        next.worker.at = WorkerAt::Opening(request);
+                        Act::SeesNoDevice { lane: request.lane }
+                    } else {
+                        return;
+                    }
+                } else {
+                    return;
+                }
+            }
+            WorkerAt::Opening(request) => {
+                if !self.worker.refused {
+                    let mut refused = next;
+                    refused.worker.refused = true;
+                    refused.worker.at = WorkerAt::Idle;
+                    say(out, who, Act::OpensNothing, refused);
+                }
+                let place = &mut next.devices[usize::from(REOPENED)];
+                if *place != Device::None {
+                    // The device that it opened before is still there.
+                    next.worker.at = WorkerAt::Idle;
+                    breaks(out, who, Act::Reopens, next, Some(Rule::OneLane));
+                    return;
+                }
+                *place = if request.other {
+                    next.lights[OTHER].opens();
+                    Device::Other
+                } else {
+                    self.open_pro()
+                };
+                next.worker.at = WorkerAt::Opened(request);
+                Act::Reopens
+            }
+            // `needs_open` and `closed`, then `closed` again under the lock. A lane that is
+            // closed stays so.
+            WorkerAt::Opened(Request { lane, .. }) => {
+                let wanted = self.needs_open(lane) && !self.closed(lane);
+                next.worker.at = if wanted {
+                    WorkerAt::Installing { lane }
+                } else {
+                    // After a stop it takes the last frame, as each other device of the output.
+                    WorkerAt::Ending(self.end(lane, REOPENED))
+                };
+                Act::LooksAgain
+            }
+            WorkerAt::Installing { lane } => {
+                next.lane(lane).next = Some(REOPENED);
+                next.worker.at = WorkerAt::Idle;
+                Act::Installs
+            }
+            WorkerAt::Ending(end) => {
+                return self.ends(who, end, out, |world, end| {
+                    world.worker.at = end.map_or(WorkerAt::Idle, WorkerAt::Ending);
+                });
+            }
+        };
+        say(out, who, act, next);
     }
 
     fn stopper(&self, out: Out<'_>) {
@@ -1842,7 +2188,7 @@ impl World {
             }
             StopAt::Freeing => {
                 let busy = self.free != FreeAt::Idle || self.retired.len() > 0;
-                if busy || self.opener.at != OpenerAt::Idle {
+                if busy || self.opener.at != OpenerAt::Idle || self.worker.at != WorkerAt::Idle {
                     return;
                 }
                 next.stop = StopAt::Ended;
@@ -1866,12 +2212,17 @@ impl World {
             Rule::EachPressArrives => {
                 let light = self.light();
                 let newest = light.last == Some(self.presses);
-                running && self.known.is_some() && light.plugged && !newest
+                let ended = self
+                    .known
+                    .and_then(|lane| self.lanes[usize::from(lane)]?.device)
+                    .is_some_and(|device| self.ended(device));
+                running && self.known.is_some() && light.plugged && !newest && !ended
             }
             Rule::SecondOutputGoesOn => running && self.second[1] != self.presses,
             Rule::NoWaitWithoutEnd => {
                 self.opener.at != OpenerAt::Idle
                     || self.free != FreeAt::Idle
+                    || self.worker.at != WorkerAt::Idle
                     || !running && self.stop != StopAt::Ended
             }
             Rule::DarkInBlackout

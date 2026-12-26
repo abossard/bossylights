@@ -6,6 +6,9 @@ mod common;
 #[cfg(unix)]
 #[path = "process/lock_file.rs"]
 mod lock_file;
+#[cfg(unix)]
+#[path = "process/quit_take.rs"]
+mod quit_take;
 #[path = "process/stop_send.rs"]
 mod stop_send;
 mod test_text;

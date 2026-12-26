@@ -10,7 +10,7 @@
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
-//! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
+//! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
@@ -19,7 +19,7 @@
 //! | `{"FxPicture": {"look": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
 //! | `"Lights"` | `{"Lights": {"fixtures": [...]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
@@ -120,7 +120,11 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 87;
+pub const API_VERSION: u16 = 88;
+
+/// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
+/// A fault gives another code, so a page tells a quit from a fault.
+pub const CLOSE_STOPPED: u16 = 1001;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -135,16 +139,6 @@ pub fn engine_lock(port: u16) -> String {
         ".cache/bossylights"
     };
     format!("{folder}/engine-{port}.lock")
-}
-
-/// What is lost when the engine stops. The question before a quit says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum LostAtQuit {
-    /// The changes that are not in a show file.
-    Changes,
-    /// The actions of the pass of Record live that runs.
-    RecordLive,
 }
 
 /// What the lock file of an engine holds once it ended after a `Stop`, a `StopAndKeep` or a SIGTERM. It is
@@ -507,9 +501,8 @@ pub enum Reply<'a> {
         programmer: Programmer<'a>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
-        /// What is lost when the engine stops now, else `None`.
-        #[cfg_attr(feature = "ts", ts(inline))]
-        lost_at_quit: Option<LostAtQuit>,
+        /// Whether changes are lost when the engine stops now. The question before a quit says it.
+        lost_at_quit: bool,
         show_id: u32,
         /// The name of the show file without its extension. `None` while the show has no file,
         /// and until the engine tells the file of a new show.
@@ -669,9 +662,8 @@ pub enum Reply<'a> {
         programmer: Option<Programmer<'a>>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
-        /// What is lost when the engine stops now, else `None`.
-        #[cfg_attr(feature = "ts", ts(inline))]
-        lost_at_quit: Option<LostAtQuit>,
+        /// Whether changes are lost when the engine stops now. The question before a quit says it.
+        lost_at_quit: bool,
         show_id: u32,
         /// The name of the show file when it changed since the last message, else `None`.
         show_name: Option<&'a str>,
@@ -747,6 +739,9 @@ pub enum Reply<'a> {
         /// The work of the audio input on each push of samples of the device.
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_input: Option<Summary>,
+        /// The work of the midi thread on each read of bytes of a controller.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controller: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         song_data: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]

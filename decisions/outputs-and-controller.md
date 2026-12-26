@@ -97,3 +97,5 @@ These decisions are for features that open items build or name. The standing rul
 - A close reason goes out also when the task of the connection has used its turn. The desk still tries it one time and waits for no client. (D3, STABLE-TESTS)
 - A test that plays the widget of a DMX USB Pro answers at each port that the desk opens, because a late answer finds its port closed. (D3, STABLE-TESTS)
 - When 2 outputs ask for one adapter and the adapter answers late, each of them can get it, because the desk closes the port and looks again. The test checks that 1 output has the adapter and that the other finds none. (D3, STABLE-TESTS)
+- The desk keeps an idle Mac awake while the show has an output, also when the device of the output is lost: the device must find a Mac that is awake. A closed lid and Sleep in the Apple menu still put the Mac to sleep. (D3, SMALL-REST)
+- The load of the controller is that of the midi thread. The thread of the LEDs and the task of the server are not in it. (D3, SMALL-REST)

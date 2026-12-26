@@ -6,7 +6,8 @@ import type { Request } from "./engine-api";
 export interface PortEvents {
   opened(): void;
   reply(text: string): void;
-  lost(): void;
+  /** The connection closed. `stopped`: the engine closed it because it stopped, and not by a fault. */
+  lost(stopped: boolean): void;
 }
 
 /** One engine. It takes the requests in the order sent: one queue. Replies come back in the same order. */

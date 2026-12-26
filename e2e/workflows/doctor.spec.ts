@@ -9,7 +9,7 @@ import { FAULTS, playSong, pressesWith, pressWash, SOUND } from "../faults";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, checkLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
-import { afterFile, settled } from "../settled";
+import { afterFile, afterFrames, settled } from "../settled";
 
 // DOCTOR (plan/open/03-0515-DOCTOR): Doctor checks the real rig with the operator. The desk decides what it can see, and asks 1 clear question for what only a person can see.
 // A robot does each check in the real UI (`person.ts`). It does the text beside Do, and answers from the frames of the fake devices. `faults.ts` has a fault for each line `breaks` of a check.
@@ -517,6 +517,8 @@ const LAMPS_OF = { usb: LAMPS.filter((lamp) => DMX_LIGHTS.includes(lamp)), strip
 const WHITE = stackOf(2, { ...cue(1, 3, 100), entries: [[1, 3], [5, 333]].flatMap(([from, count]) => cue(from, count, 100, 0, { colour: { red: 100, green: 100, blue: 100 } }).entries) });
 /** The last frame of each device. */
 const lastFrames = ({ frames, devices }: Rig) => Object.fromEntries(Object.entries(devices).map(([device, { name }]) => [device, frames().filter((frame) => frame.device === name).at(-1)!.channels])) as Record<keyof Rig["devices"], number[]>;
+/** The channels above 0 in the last frame of each device. */
+const lastLit = (rig: Rig) => Object.fromEntries(Object.entries(lastFrames(rig)).map(([device, channels]) => [device, [lit(channels)]]));
 const inLamp = (lamp: string, at: number) => at >= CHANNELS[lamp][0] - 1 && at < CHANNELS[lamp][0] - 1 + CHANNELS[lamp][1];
 const valuesIn = ({ usb, strips }: Span) => ({ usb: usb.values, strips: strips.values });
 /** The fixtures of `lamps` that have other values in `now` than in `before`. A channel of no fixture has its number. */
@@ -563,16 +565,19 @@ test.describe(() => {
   });
 });
 
-/** What ends the light of Doctor: what the operator does, what both outputs send then when it is not what they sent before, and how he takes it back. `there` is the window in which he permitted the light. */
-const ENDS: Record<string, { act: (rig: Rig, there: Rig["page"]) => Promise<unknown>; now?: { usb: number[][][]; strips: number[][][] }; back?: (rig: Rig) => Promise<unknown>; window?: true }> = {
+/** What the page says after a quit. */
+const QUIT = "Bossylights quit: all outputs are dark";
+/** What ends the light of Doctor: what the operator does, what both outputs send then when it is not what they sent before, and how he takes it back. `there` is the window in which he permitted the light. After an end that `quits` there is no engine. */
+const ENDS: Record<string, { act: (rig: Rig, there: Rig["page"]) => Promise<unknown>; now?: { usb: number[][][]; strips: number[][][] }; back?: (rig: Rig) => Promise<unknown>; window?: true; quits?: true }> = {
   Blackout: { act: ({ page }) => pressBlackout(page, true), now: DARK, back: ({ page }) => pressBlackout(page, false) },
   "a cue stack": { act: ({ page }) => toggle(page, 1, true), now: { usb: [UV_WASH], strips: [RED_LINE] }, back: ({ page }) => toggle(page, 1, false) },
   "End step": { act: ({ page }) => press(doctorIn(page).view, "End step") },
   PERFORM: { act: ({ engine }) => perform(engine, true), back: ({ engine }) => perform(engine, false) },
   "a change of Patch": { act: ({ engine }) => send(engine, { Move: { fixture: WASH_FIXTURE, at: { universe: 1, address: 200 } } }) },
   "a lost window": { act: (_, there) => there.close(), window: true },
+  "a quit": { act: ({ engine }) => request(engine, "Stop"), now: DARK, quits: true },
 };
-for (const [end, { act, now, back, window }] of Object.entries(ENDS))
+for (const [end, { act, now, back, window, quits }] of Object.entries(ENDS))
   test.describe(() => {
     test.use({ extra: ONE_SONG });
     test(`The light of Doctor ends with ${end}: 1 light changes beside the red line of the programmer, then both outputs send the same values as before, and the light does not come back`, { tag: LIGHT }, async ({ rig, show, context, spanOf }) => {
@@ -604,6 +609,16 @@ for (const [end, { act, now, back, window }] of Object.entries(ENDS))
       expect(LAMPS.filter((_, at) => apart(at) > 20), "the Visualizer shows the light of Doctor, and no other light changes").toEqual(changed);
 
       await act(rig, there);
+      if (quits) {
+        await afterFrames(rig.frames.log, () => lastLit(rig), "the light ended with the engine").toEqual(now);
+        // After a quit no view shows light, and Doctor says nothing of a step or of the lights.
+        await expect(page.getByTestId("fault-line")).toHaveText(QUIT);
+        await expect(page.getByRole("region", { name: "Visualizer", exact: true }).locator("[data-fixture]")).toHaveCount(0);
+        await expect(person.doctor.view.getByRole("status")).toHaveText(QUIT);
+        for (const old of [person.doctor.does, person.doctor.place, person.doctor.question]) await expect(old, "Doctor asks nothing after a quit").toHaveCount(0);
+        await expect(doctorButton(page)).toHaveText("Doctor");
+        return;
+      }
       await person.frames();
       const after = await spanOf(() => clock.advance(SPAN_MS));
       expect(valuesIn(after), `the light ended with ${end}`).toEqual(now ?? valuesIn(before));

@@ -1,11 +1,11 @@
 //! `std::sync` for the product code: each atomic, lock, channel and queue is a point where
 //! another thread can come first.
 
-use super::computer::{point, saw, wait};
+use super::computer::{events, hears, point, saw, wait};
 pub use real::sync::{Arc, PoisonError, Weak};
 
 pub mod atomic {
-    use super::{point, saw};
+    use super::{events, hears, point, saw};
     use real::panic::Location;
     pub use real::sync::atomic::{Ordering, fence};
 
@@ -30,16 +30,24 @@ pub mod atomic {
     macro_rules! atomics {
         ($($name:ident $value:ty),*) => {$(
             #[derive(Default)]
-            pub struct $name(real::sync::atomic::$name);
+            /// The value, and how many events there were when it was written.
+            pub struct $name(real::sync::atomic::$name, real::sync::atomic::AtomicUsize);
             #[allow(dead_code, reason = "each type has the methods that the product uses on one of them")]
             impl $name {
+                /// An access that reads and writes: it hears the value before it, and its value has the events up to now.
+                #[track_caller]
+                fn changes(&self, order: Ordering) {
+                    point_of(order);
+                    hears(self.1.swap(events(), Ordering::Relaxed));
+                }
                 pub const fn new(value: $value) -> Self {
-                    Self(real::sync::atomic::$name::new(value))
+                    Self(real::sync::atomic::$name::new(value), real::sync::atomic::AtomicUsize::new(0))
                 }
                 #[track_caller]
                 pub fn load(&self, order: Ordering) -> $value {
                     point_of(order);
                     let value = self.0.load(order);
+                    hears(self.1.load(Ordering::Relaxed));
                     if order != Ordering::Relaxed {
                         saw(value as u64);
                     }
@@ -48,16 +56,17 @@ pub mod atomic {
                 #[track_caller]
                 pub fn store(&self, value: $value, order: Ordering) {
                     point_of(order);
+                    self.1.store(events(), Ordering::Relaxed);
                     self.0.store(value, order);
                 }
                 #[track_caller]
                 pub fn swap(&self, value: $value, order: Ordering) -> $value {
-                    point_of(order);
+                    self.changes(order);
                     self.0.swap(value, order)
                 }
                 #[track_caller]
                 pub fn compare_exchange(&self, old: $value, new: $value, ok: Ordering, no: Ordering) -> Result<$value, $value> {
-                    point_of(ok);
+                    self.changes(ok);
                     self.0.compare_exchange(old, new, ok, no)
                 }
                 #[track_caller]
@@ -66,7 +75,7 @@ pub mod atomic {
                 }
                 #[track_caller]
                 pub fn try_update(&self, ok: Ordering, no: Ordering, change: impl FnMut($value) -> Option<$value>) -> Result<$value, $value> {
-                    point_of(ok);
+                    self.changes(ok);
                     self.0.try_update(ok, no, change)
                 }
             }
@@ -77,19 +86,19 @@ pub mod atomic {
     impl AtomicU64 {
         #[track_caller]
         pub fn fetch_add(&self, more: u64, order: Ordering) -> u64 {
-            point_of(order);
+            self.changes(order);
             self.0.fetch_add(more, order)
         }
         #[track_caller]
         pub fn fetch_max(&self, other: u64, order: Ordering) -> u64 {
-            point_of(order);
+            self.changes(order);
             self.0.fetch_max(other, order)
         }
     }
     impl AtomicU8 {
         #[track_caller]
         pub fn fetch_or(&self, bits: u8, order: Ordering) -> u8 {
-            point_of(order);
+            self.changes(order);
             self.0.fetch_or(bits, order)
         }
     }
