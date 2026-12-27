@@ -1,7 +1,7 @@
 import { createUniqueId, For, Show, type JSX } from "solid-js";
 import { lampOf, lineUnder, offSays, ownStyle, type Colour, type OwnColour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { inDesk } from "./desk.ts";
-import { heldPointer } from "./holding.ts";
+import { heldPointer, movedPress } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
 
@@ -110,9 +110,10 @@ export function Button(given: ButtonProps) {
   };
 
   const contact = heldPointer(() => props.off !== undefined, () => props.held?.onDown(), () => props.held?.onUp(), () => props.held?.onLost());
+  const moved = movedPress(() => props.off === undefined && props.onPress());
   const down = (event: PointerEvent) => {
     if (props.off !== undefined) return;
-    if (props.held) contact.onPointerDown(event);
+    (props.held ? contact : moved).onPointerDown(event);
   };
   // A click with no pointer behind it (detail 0) is Enter or Space: a short press.
   const click = (e: MouseEvent) => {
@@ -122,7 +123,7 @@ export function Button(given: ButtonProps) {
       contact.activate();
       return;
     }
-    props.onPress();
+    if (!moved.counted(e)) props.onPress();
   };
 
   return (

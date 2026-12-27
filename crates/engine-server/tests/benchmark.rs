@@ -60,7 +60,7 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
     // limit of 65,536 (WORK-RESERVE): the roots fill only the room of the cue stacks.
     let playing = picture
         .active_plays()
-        .map(|p| 2 * looks.plan(p.look).unwrap().work())
+        .map(|p| 2 * looks.plan(p.stack().unwrap()).unwrap().work())
         .sum::<usize>();
     assert!(playing < 65_536, "the roots book {playing} visits");
     wakes.hold().unwrap();

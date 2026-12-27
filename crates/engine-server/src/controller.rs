@@ -1251,7 +1251,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
 
 /// The play of the cue stack `look` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
 fn runs(state: &State, look: u16) -> Option<&Play> {
-    (state.active_plays()).find(|play| play.look == look && play.state.runs())
+    (state.active_plays()).find(|play| play.stack() == Some(look) && play.state.runs())
 }
 
 /// The level of the fader of the cue stack `look` while the take of the open song has it on.

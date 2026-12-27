@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
+import { VALUES } from "./engine-api";
 import type { Command, Mapping, MappingAction, Reply } from "./engine-api";
 import { colourNamed, COLOURS } from "./Execute";
 import { actionName, controlOf, hasPress, isLevel, learnedOf, mappingName } from "./mapping";
@@ -10,7 +11,7 @@ import { Button, List, named, Note, Picker, type PickOption, Stack, View } from 
 const FROM_PROFILE = "From the profile";
 /** The first value of the setting Colour: the colour of the cue stack that the control plays, or white. */
 const FROM_FUNCTION = "From the function";
-const PRESSES = named([FROM_PROFILE, "Hybrid", "Toggle", "Flash"] satisfies (typeof FROM_PROFILE | Mapping["press"])[]);
+const PRESSES = named([FROM_PROFILE, ...VALUES.Press]);
 const MAPPING_COLOURS = named([FROM_FUNCTION, ...Object.keys(COLOURS)]);
 const READY_LEDS = named([FROM_PROFILE, "Off", "Dim", "Bright"] satisfies (typeof FROM_PROFILE | Mapping["ready"])[]);
 const RUNNING_LEDS = named([FROM_PROFILE, "Bright", "Blink"] satisfies (typeof FROM_PROFILE | Mapping["running"])[]);

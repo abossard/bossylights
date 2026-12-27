@@ -205,6 +205,15 @@ export default {
       instead: "Ask State::lit with the audio hash of the song. A view asks no side, no deck and no PERFORM.",
     },
     {
+      id: "enum-values",
+      question: "Which values has an enum of the engine?",
+      owner: "ui/src/engine-api.ts#VALUES",
+      instead: "Ask isOneOf with VALUES of engine-api.ts, which the wire test writes from the types.",
+      // These are not all the values of an enum: the kinds of a message, and the texts of a union that also has an object.
+      allowed: ["ui/src/picture.ts#Changed", "ui/src/picture.ts#Release", "ui/src/picture.ts#Reading", "ui/src/picture.ts#TapTempo", "ui/src/picture.ts#Kept"],
+      shapes: [{ language: "ts", files: ["ui/src/picture.ts"], any: [{ pattern: "$X === $A || $X === $B", has: { field: "right", kind: "binary_expression", has: { field: "right", kind: "string" } } }] }, { language: "ts", files: ["ui/src/Execute.tsx"], any: [{ pattern: "const $LIST: $TYPE[] = [$$$VALUES]" }] }],
+    },
+    {
       id: "engine-gone",
       question: "Is a control off because the engine is gone?",
       owner: "ui/src/main.tsx#deskOf",

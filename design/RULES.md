@@ -78,4 +78,4 @@ A second window, a controller and Learn make the same requests, and one owner in
 
 How the tools work, and all settings: design/README.md.
 
-The catalog holds a small part of all decisions: its rows hit about 70 of the 455 second places that the survey found. A green check is no proof that a decision has one place.
+The catalog holds a small part of all decisions: its rows hit about 70 of the 455 second places that the survey found. As a trial, 52 second places were written, and the checks stopped 14 of them. A green check is no proof that a decision has one place.

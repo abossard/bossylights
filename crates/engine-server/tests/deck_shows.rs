@@ -26,9 +26,11 @@ enum Does {
     Crossfader(f64),
     LinkLost,
     Open([u8; 32]),
+    /// The song opens, and VirtualDJ does not know it yet.
+    OpenFirst([u8; 32]),
     Perform(bool),
 }
-use Does::{Crossfader, Deck, LinkLost, Open, Perform};
+use Does::{Crossfader, Deck, LinkLost, Open, OpenFirst, Perform};
 
 fn path(song: [u8; 32]) -> String {
     format!("/{}.mp3", song[0])
@@ -59,7 +61,7 @@ fn deck(number: u8, song: [u8; 32], plays: bool) -> String {
 }
 
 /// Each case starts with PERFORM off, the song C open and no deck. Each step has the DMX values of
-/// the shows A and B after it.
+/// the shows A and B after it, and the open song follows a deck that has it.
 #[test]
 fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
     type Step<'a> = (&'a [Does], [u8; 2]);
@@ -69,7 +71,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
         Deck(2, B, true),
         Perform(true),
     ];
-    let cases: [(&str, OtherEnd, &[Step<'_>]); 6] = [
+    let cases: [(&str, OtherEnd, &[Step<'_>]); 7] = [
         (
             "a song that goes to the other side keeps its Playhead, and a new song has not run yet",
             OtherEnd::Stay,
@@ -89,6 +91,17 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 (&[Deck(2, B, false)], [255, 255]),
                 (&[Open(B)], [255, 255]),
                 (&[Perform(false)], [0, 255]),
+            ],
+        ),
+        (
+            "a song that opens never follows the deck of the song before it",
+            OtherEnd::Reveal,
+            &[
+                (&[Open(A)], [0, 0]),
+                (&both_play, [255, 255]),
+                (&[OpenFirst(B)], [255, 255]),
+                (&[OpenFirst(C)], [255, 255]),
+                (&[OpenFirst(A)], [255, 255]),
             ],
         ),
         (
@@ -194,19 +207,27 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
         sender.open_song(C, SongMaps::default()).unwrap();
         virtualdj.open(Some(C));
 
+        let (mut decks, mut open, mut performs) = ([NONE; 3], C, false);
         for (does, lit) in std::iter::once(&(&[][..], [0, 0])).chain(steps) {
             for &act in *does {
                 let bytes = match act {
-                    Deck(number, song, plays) => deck(number, song, plays),
+                    Deck(number, song, plays) => {
+                        decks[usize::from(number) - 1] = song;
+                        deck(number, song, plays)
+                    }
                     Crossfader(place) => said("crossfader", &format!("{place:?}")),
                     LinkLost => String::new(),
-                    Open(song) => {
+                    Open(song) | OpenFirst(song) => {
                         sender.open_song(song, SongMaps::default()).unwrap();
-                        virtualdj.open(Some(song));
+                        if matches!(act, Open(_)) {
+                            virtualdj.open(Some(song));
+                        }
+                        open = song;
                         continue;
                     }
                     Perform(on) => {
                         sender.perform_song(on).unwrap();
+                        performs = on;
                         continue;
                     }
                 };
@@ -231,6 +252,18 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 [picture.sent(1, 1), picture.sent(1, 4)],
                 *lit,
                 "{case}: the shows A and B after {does:?}"
+            );
+            let follows = picture.performance().playhead().followed();
+            let has_it = |deck: u8| decks[usize::from(deck) - 1] == open;
+            assert!(
+                follows.map_or(!performs || !decks.contains(&open), |deck| performs
+                    && has_it(deck.number)),
+                "{case}: the open song {} follows {follows:?} after {does:?}",
+                open[0]
+            );
+            assert!(
+                picture.active_plays().all(|play| play.stack().is_none()),
+                "{case}: the show of a song is no cue stack, after {does:?}"
             );
         }
         wakes.run();

@@ -66,11 +66,10 @@ pub(crate) enum Outcome {
     Failed,
 }
 
-/// The songs of the desk, in the order that it got them, and the place of the open song
-/// (SONG-OPEN). The list only grows until another show opens. The Playhead of the open song is in the engine state (SONG-PLAY-RUN).
+/// The songs of the desk, in the order that it got them. The list only grows until another show
+/// opens. The open song is not here: the Playhead has it ([`Picture::open_song`]).
 pub(crate) struct Songs {
     list: watch::Sender<Arc<[Song]>>,
-    open: watch::Sender<Option<u32>>,
     /// It finds the deck that has the open song (SONG-FOLLOW).
     virtualdj: VirtualDj,
 }
@@ -79,14 +78,12 @@ impl Songs {
     pub(crate) fn new(songs: Vec<Song>, virtualdj: VirtualDj) -> Self {
         Self {
             list: watch::channel(songs.into()).0,
-            open: watch::channel(None).0,
             virtualdj,
         }
     }
 
     /// A different show has its own Song list and no open song.
     pub(crate) fn replace(&self, list: Arc<[Song]>) {
-        self.open.send_replace(None);
         self.virtualdj.open(None);
         self.list.send_replace(list);
     }
@@ -101,34 +98,16 @@ impl Songs {
         Arc::clone(&self.list.borrow())
     }
 
-    /// The place of the open song now. The receiver sees each change.
-    pub(crate) fn watch_open(&self) -> watch::Receiver<Option<u32>> {
-        self.open.subscribe()
-    }
-
-    /// The place of the open song now: `None` while no song is open.
-    pub(crate) fn open(&self) -> Option<u32> {
-        *self.open.borrow()
-    }
-
     /// The audio hash of the song at place `song` of the list, when the list has one there.
     pub(crate) fn hash_at(&self, song: u32) -> Option<[u8; 32]> {
-        Some(self.at(song)?.hash)
-    }
-
-    /// The song at the place `song` of the list.
-    pub(crate) fn at(&self, song: u32) -> Option<Song> {
         let place = usize::try_from(song).ok()?;
-        self.list.borrow().get(place).cloned()
+        Some(self.list.borrow().get(place)?.hash)
     }
 
-    /// Opens the song at place `song` of the list, which [`Self::hash_at`] has. It replaces the open
-    /// song before it. The front puts the Playhead at the start ([`engine::Sender::open_song`]).
-    /// The show file keeps no open song.
-    pub(crate) fn open_at(&self, song: u32) {
-        self.open
-            .send_if_modified(|open| open.replace(song) != Some(song));
-        self.virtualdj.open(self.hash_at(song));
+    /// The decks look for the song with the audio hash `hash`, which the front opened
+    /// ([`engine::Sender::open_song`]). The show file keeps no open song.
+    pub(crate) fn follow(&self, hash: [u8; 32]) {
+        self.virtualdj.open(Some(hash));
     }
 
     /// Adds each song of `found`, in order, that has an audio hash that no song of the list
@@ -165,6 +144,11 @@ impl Songs {
         self.list
             .send_if_modified(|list| with_grids(list, grids).map(|next| *list = next).is_some())
     }
+}
+
+/// The song of `list` with the audio hash `hash`, and its place.
+pub(crate) fn in_list<'a>(list: &'a [Song], hash: &[u8; 32]) -> Option<(u32, &'a Song)> {
+    (0..).zip(list).find(|(_, song)| song.hash == *hash)
 }
 
 /// The least differences of bar 1 and of the beat period, in ms, that make another grid: the

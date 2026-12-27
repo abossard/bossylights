@@ -17,6 +17,7 @@ use crate::doctor_watch::{Named, Watch, kind_name, output_of, outputs, rig};
 use crate::doctor_work::{Listener, MISSES, listeners, outcome};
 use crate::record_live::name_of;
 use crate::rules_file::replace;
+use crate::songs::in_list;
 use crate::{Api, DoctorFolders, Picture, engine_view};
 use engine::{DoctorWaits, Hand, Sender};
 use engine_core::record::{Condition, Need, Part, PartKind};
@@ -30,6 +31,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -180,11 +182,32 @@ struct Told {
     build: Option<String>,
 }
 
+/// What a play plays. The cue stacks come first in the names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Plays {
+    Stack(u16),
+    /// The show of the song with this audio hash.
+    Song([u8; 32]),
+}
+
+impl Plays {
+    /// Its name in `picture`, with `the` as the first word of the show of a song.
+    fn name(self, picture: &Picture, the: &str) -> String {
+        match self {
+            Self::Stack(look) => name_of(picture, look).as_str().to_owned(),
+            Self::Song(song) => in_list(&picture.finds.songs.0, &song).map_or_else(
+                || format!("{the} show of a song"),
+                |(_, song)| format!("{the} show of {}", song.title.as_str()),
+            ),
+        }
+    }
+}
+
 /// What the last picture had of what Doctor shows.
 struct Last {
     performs: bool,
     blackout: bool,
-    plays: Vec<u16>,
+    plays: Vec<Plays>,
     patch: Arc<rig::Patch>,
     project: engine_core::Project,
     /// The way of each light and each output, from the patch and the project.
@@ -216,7 +239,12 @@ impl Last {
         let before = before.map_or(&[][..], |before| &before.inputs);
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
             .filter(|play| play.state.runs())
-            .map(|play| play.look)
+            .filter_map(|play| match play.song {
+                Some(song) => (performance.lit(&song))
+                    .filter(|lit| lit.level() > 0)
+                    .map(|_| Plays::Song(song)),
+                None => play.stack().map(Plays::Stack),
+            })
             .collect();
         plays.sort_unstable();
         let outputs: Vec<_> = outputs(picture).map(state).collect();
@@ -527,8 +555,7 @@ impl Doctor {
     /// Marks this moment: what plays, and what each output sent last.
     fn mark(&self, api: &Api, picture: &Picture) -> Mark {
         let plays = self.last.as_ref().map_or(&[][..], |last| &last.plays);
-        // The cue stack of a song has no name.
-        let plays = plays.iter().map(|&look| name_of(picture, look));
+        let plays = plays.iter().map(|plays| plays.name(picture, "the"));
         let sent = outputs(picture).map(|output| {
             let bytes = output.last(&api.sends).into_iter();
             let bytes = bytes.map(|byte| format!("{byte:02x}")).collect();
@@ -536,10 +563,7 @@ impl Doctor {
         });
         Mark {
             at: now_ms(),
-            plays: plays
-                .map(|name| name.as_str().to_owned())
-                .filter(|name| !name.is_empty())
-                .collect(),
+            plays: plays.filter(|name| !name.is_empty()).collect(),
             outputs: sent.collect(),
             said: None,
         }
@@ -1350,9 +1374,10 @@ fn fill(text: &str, stack: &str, it: &str) -> String {
 }
 
 /// "Cue stack 1 and Cue stack 2 play now."
-fn plays_now(picture: &Picture, plays: &[u16]) -> String {
-    let names: Vec<_> = (plays.iter())
-        .map(|&look| name_of(picture, look).as_str().to_owned())
+fn plays_now(picture: &Picture, plays: &[Plays]) -> String {
+    let names: Vec<_> = (["The"].into_iter().chain(iter::repeat("the")))
+        .zip(plays)
+        .map(|(the, plays)| plays.name(picture, the))
         .collect();
     match names.as_slice() {
         [] => "No cue stack plays now.".to_owned(),

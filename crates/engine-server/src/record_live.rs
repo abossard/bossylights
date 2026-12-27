@@ -207,30 +207,32 @@ impl Recorder {
         let Some(song) = playhead.song() else {
             return;
         };
-        let new = |play: &Play| {
+        let new = |stack: u16, play: &Play| {
             after.iter().any(|done| {
-                let on = matches!(done.what, What::Did(Deed::On { look, .. }) if look == play.look);
+                let on = matches!(done.what, What::Did(Deed::On { look, .. }) if look == stack);
                 let level =
-                    matches!(done.what, What::Did(Deed::Level { look, .. }) if look == play.look);
+                    matches!(done.what, What::Did(Deed::Level { look, .. }) if look == stack);
                 // a fader can start it too
                 on || level && play.begun > from
             })
         };
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
-            .filter(|play| play.song.is_none() && play.state.plays() && !new(play))
+            .filter(|play| play.state.plays())
+            .filter_map(|play| Some((play.stack()?, play)))
+            .filter(|(stack, play)| !new(*stack, play))
             .collect();
-        plays.sort_unstable_by_key(|play| play.order);
-        let on = plays.iter().map(|play| {
+        plays.sort_unstable_by_key(|(_, play)| play.order);
+        let on = plays.iter().map(|&(stack, play)| {
             let age = from.saturating_sub(play.begun);
-            (play.look, name_of(picture, play.look), age)
+            (stack, name_of(picture, stack), age)
         });
         let at = playhead.at(from);
         let phases = picture.phases_of(&song).cloned();
         let pass = (Pass::starting(at, on).in_song(phases)).with_masters(at, masters_of(picture));
         self.run = Some(Run { song, pass });
         self.begun = Some(at);
-        for play in plays {
-            let (look, level, cues) = (play.look, play.level, play.steps.cues);
+        for (look, play) in plays {
+            let (level, cues) = (play.level, play.steps.cues);
             self.press(at, Deed::Shows { look, level, cues }, picture);
         }
     }

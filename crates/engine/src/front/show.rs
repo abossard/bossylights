@@ -60,7 +60,7 @@ impl Sender {
         {
             let (_, reserved, lane) = lease.finish();
             if reserved {
-                self.commands.reserved -= 1;
+                self.commands.end_reserve();
             }
             let device = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
             devices.push((
@@ -97,7 +97,6 @@ impl Sender {
                 }
                 self.patch = Arc::new(patch);
                 self.looks.set(Arc::new(looks));
-                self.group_masters = group_masters;
                 self.steps.clear();
                 Ok(())
             }
@@ -256,7 +255,6 @@ pub struct Replacement {
     project: Project,
     patch: Patch,
     looks: Looks,
-    group_masters: [u8; GROUP_MASTERS],
     commands: Vec<(EngineCommand, Brings)>,
     transfers: Vec<Transfer>,
 }
@@ -419,7 +417,6 @@ impl ShowBase {
             project: with_history,
             patch,
             looks,
-            group_masters,
             commands,
             transfers,
         })
@@ -539,17 +536,14 @@ impl Sender {
             self.doctor_ended();
         }
         self.released_all();
-        self.commands.held -= self.presses.len();
+        self.commands.give_back(self.presses.len());
         self.presses.clear();
         self.steps.clear();
         self.recorded = None;
-        self.perform = false;
-        self.song = None;
         self.project = next.project;
         self.routed = Arc::default();
         self.patch = Arc::new(next.patch);
         self.looks.set(Arc::new(next.looks));
-        self.group_masters = next.group_masters;
         Ok(ShowHandoff(handoffs))
     }
 }

@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createSignal, For, Index, on, Show, untrack, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import { JOIN_HIDES, LIMITS } from "./engine-api";
-import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading as Clock, Reply, Speed, StackTiming, When } from "./engine-api";
+import { JOIN_HIDES, LIMITS, VALUES } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Reading as Clock, Reply, Speed, StackTiming } from "./engine-api";
 import { inputTarget, masterLevel, masterPercent, playOf } from "./PlaybackControls";
 import { commandError, WORDS } from "./refusals";
 import { giveStack, type PhaseTool } from "./Phases";
@@ -11,7 +11,7 @@ import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, use
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
 import { timeText } from "./incidents";
-import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour, type LookTimeUnit } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
@@ -23,20 +23,20 @@ const NEW_PAGE: ExecutePage = [8, 8, 1];
 /** The cells of a page of `columns` by `rows`, row by row. */
 const cellsOf = ([columns, rows]: ExecutePage): GridCell[][] => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column): GridCell => [column + 1, row + 1]));
 
-const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
+const LEVELS = VALUES.PriorityLevel;
 
-const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
+const PRESSES = VALUES.Press;
 
 /** The name of each setting of "Held press" in the options of a cue stack (A 42). */
 const HELD: Record<HeldPress, string> = { AtOnce: "At once", FadeTimes: "Fade times" };
 
-const PLAYBACKS: Playback[] = ["Button", "Fader"];
+const PLAYBACKS = VALUES.Playback;
 
 /** The setting "Start" of a button in the options of a cue stack (A 134): Now, Beat and Bar, in this order. */
-const STARTS: When[] = ["Now", "Beat", "Bar"];
+const STARTS = VALUES.When;
 
 /** The choice "Tempo source" beside the field "Tempo" (A 136): Number, Audio and VirtualDJ, in this order. */
-const TEMPO_SOURCES: Clock["selected"][] = ["Number", "Audio", "VirtualDJ"];
+const TEMPO_SOURCES = VALUES.TempoSource;
 
 /** What each Tap says while the Tempo source is not Number (BEAT-MARKS). */
 const NUMBER_ONLY = "Number only";
@@ -58,10 +58,10 @@ const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue 
 const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", PingPong: "Ping-pong", Random: "Random" };
 
 /** The setting "Speed" in the options of a cue stack (A 132): Half, Normal and Double, in this order. */
-const SPEEDS: Speed[] = ["Half", "Normal", "Double"];
+const SPEEDS = VALUES.Speed;
 
 /** The setting "Time unit" in the options of a cue stack (CHASE-BEATS): Seconds and Beats, in this order. */
-const TIME_UNITS: LookTimeUnit["unit"][] = ["Seconds", "Beats"];
+const TIME_UNITS = VALUES.TimeUnit;
 
 /** The first setting of "Colour" in the options of a cue stack: the colour comes from its Cue 1 (A 242). */
 const FROM_CUE = "From Cue 1";

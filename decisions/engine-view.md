@@ -144,3 +144,4 @@
 - A light that Blackout leaves on has only the finding that the desk still sends light. That the operator sees it glow is no second finding. (D3, DOCTOR)
 - Doctor lights only a fixture that gives light in the Visualizer. So a laser gets no light from Doctor, and no check asks for it. (D3, DOCTOR)
 - Doctor counts the lights of a script in a cue stack when it gives a colour or a brightness as Normal or Add. A Mask or a Subtract gives no light alone. (D3, DOCTOR)
+- A question of Doctor names each cue stack that plays and then each show of a song that gives light above the level 0, with the title of the song, for example "Cue stack 1 and the show of Friday play now." (STATE-DESIGN, D3)

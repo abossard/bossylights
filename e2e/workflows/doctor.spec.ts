@@ -8,7 +8,7 @@ import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, 
 import { expect } from "../engine";
 import { FAULTS, pressesWith, pressWash } from "../faults";
 import type { Frame } from "../frames";
-import { averagesOf, barOf, checkLayout, useLayout } from "../layout";
+import { averagesOf, barOf, checkLayout, showLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
 import { afterFile, afterFrames, afterRequests, settled } from "../settled";
 
@@ -319,7 +319,7 @@ for (const [gives, entries] of Object.entries(BELOW))
 
 test.describe(() => {
   test.use({ extra: ONE_SONG });
-  test("No to the rehearsal, or PERFORM on: Doctor starts no check, and both outputs send the same values. After PERFORM a check that was open asks for the rehearsal again", { tag: TAGS }, async ({ rig, show, spanOf }) => {
+  test("No to the rehearsal, or PERFORM on: Doctor starts no check, and both outputs send the same values. After PERFORM a check that was open asks for the rehearsal again. The question names what plays: a cue stack, the show of a song, or both", { tag: [...TAGS, "@STATE-DESIGN"] }, async ({ rig, show, spanOf }) => {
     const { engine, clock } = rig;
     await light({ ...rig, show });
     const before = await spanOf(() => clock.advance(SPAN_MS));
@@ -356,6 +356,20 @@ test.describe(() => {
     await expect(does).toHaveCount(0);
     const after = await spanOf(() => clock.advance(SPAN_MS));
     expect({ usb: after.usb.values, strips: after.strips.values }).toEqual({ usb: before.usb.values, strips: before.strips.values });
+
+    // STATE-DESIGN: the operator plays the open song, and then he stops the cue stack. Doctor names each of them.
+    const { page } = rig;
+    await perform(engine, false);
+    await showLayout(page, "Song");
+    const play = page.getByRole("button", { name: "Play", exact: true });
+    await play.click();
+    await expect(play).toHaveAttribute("aria-pressed", "true");
+    await clock.advance(SPAN_MS);
+    await start(NAMES["adapter-cable"]);
+    await expect(rehearsal.getByText("Cue stack 1 and the show of Friday play now.", { exact: true }), "the cue stack and the song play").toHaveCount(1);
+    await toggle(page, 1, false);
+    await clock.advance(SPAN_MS);
+    await expect(rehearsal.getByText("The show of Friday plays now.", { exact: true }), "only the song plays").toHaveCount(1);
   });
 });
 
@@ -678,7 +692,7 @@ const ENDS: Record<string, { act: (rig: Rig, there: Rig["page"]) => Promise<unkn
 for (const [end, { act, now, back, window, quits }] of Object.entries(ENDS))
   test.describe(() => {
     test.use({ extra: ONE_SONG });
-    test(`The light of Doctor ends with ${end}: 1 light changes beside the red line of the programmer, then both outputs send the same values as before, and the light does not come back`, { tag: LIGHT }, async ({ rig, show, context, spanOf }) => {
+    test(`The light of Doctor ends with ${end}: 1 light changes beside the red line of the programmer, then both outputs send the same values as before, the light does not come back, and Load says that no press waits`, { tag: [...LIGHT, "@STATE-DESIGN"] }, async ({ rig, show, context, spanOf }) => {
       const { page, engine, clock } = rig;
       await light({ ...rig, show });
       await toggle(page, 1, false);
@@ -724,6 +738,11 @@ for (const [end, { act, now, back, window, quits }] of Object.entries(ENDS))
       await person.frames();
       const last = await spanOf(() => clock.advance(SPAN_MS));
       expect(valuesIn(last), "the light does not come back").toEqual(valuesIn(before));
+      // The end of the light is no press, so no output waits for one (STATE-DESIGN).
+      await useLayout(page, "Outputs");
+      const loads = page.getByTestId("outputs").getByRole("listitem").getByRole("group", { name: "Load", exact: true });
+      await expect(loads, "each output has a line of Load").toHaveCount(2);
+      for (const load of await loads.all()) await expect(load, `no press waits after the light ended with ${end}`).toContainText("Oldest press: none");
     });
   });
 

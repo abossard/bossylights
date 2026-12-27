@@ -3025,3 +3025,22 @@ export const JOIN_HIDES = {
   Add: false,
   Subtract: false,
 } as const;
+
+export const VALUES = {
+  BpmRange: ["From72To144","From100To200"],
+  ChaseOrder: ["Loop","OneTime","PingPong","Random"],
+  Color: ["Rgb","Rgbw"],
+  DimmerCurve: ["Linear","SquareLaw"],
+  HeldPress: ["AtOnce","FadeTimes"],
+  InputState: ["Off","Lost","Silent","Sound"],
+  Playback: ["Button","Fader"],
+  Press: ["Hybrid","Toggle","Flash"],
+  PriorityLevel: ["Low","Normal","High"],
+  RecordOption: ["ChangedAttributes","TouchedFixtures","FullOutput"],
+  Source: ["Feed","OneTap","Tapped"],
+  Speed: ["Half","Normal","Double"],
+  StackTiming: ["Chase","Cue"],
+  TempoSource: ["Number","Audio","VirtualDJ"],
+  TimeUnit: ["Seconds","Beats"],
+  When: ["Now","Beat","Bar"],
+} as const;

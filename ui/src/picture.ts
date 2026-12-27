@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import { LIMITS } from "./engine-api.ts";
+import { LIMITS, VALUES } from "./engine-api.ts";
 import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
@@ -295,13 +295,16 @@ const isPage = positive;
 const isPages = (pages: unknown): boolean =>
   Array.isArray(pages) && pages.length >= 1 && pages.every((page) => Array.isArray(page) && positive(page[0]) && positive(page[1]) && positive(page[2]) && (page.length === 3 || (page.length === 4 && typeof page[3] === "string")));
 
-const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
+/** Whether `value` is one of the `values` of an enum of the engine. */
+const isOneOf = (values: readonly string[], value: unknown): boolean => values.some((each) => each === value);
 
-const isHeld = (held: unknown): boolean => held === "AtOnce" || held === "FadeTimes";
+const isPress = (press: unknown): boolean => isOneOf(VALUES.Press, press);
 
-const isPlayback = (playback: unknown): boolean => playback === "Button" || playback === "Fader";
+const isHeld = (held: unknown): boolean => isOneOf(VALUES.HeldPress, held);
 
-const isStart = (start: unknown): boolean => start === "Now" || start === "Beat" || start === "Bar";
+const isPlayback = (playback: unknown): boolean => isOneOf(VALUES.Playback, playback);
+
+const isStart = (start: unknown): boolean => isOneOf(VALUES.When, start);
 
 /** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, its settings "Press", "Held press" and "Start", and its choice "Playback". */
 const isButton = (button: unknown): boolean =>
@@ -318,7 +321,7 @@ const isControl = (control: unknown): boolean =>
 
 const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
 
-const isLevel = (level: unknown): boolean => level === "Low" || level === "Normal" || level === "High";
+const isLevel = (level: unknown): boolean => isOneOf(VALUES.PriorityLevel, level);
 
 /** The options of a cue stack read its priority level. */
 const isPriorities = (priorities: unknown): boolean =>
@@ -334,19 +337,19 @@ const isSoloGroups = (groups: unknown): boolean =>
 
 /** The options of a cue stack read its order. */
 const isChaseOrders = (orders: unknown): boolean =>
-  Array.isArray(orders) && orders.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.order === "Loop" || each.order === "OneTime" || each.order === "PingPong" || each.order === "Random"));
+  Array.isArray(orders) && orders.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.ChaseOrder, each.order));
 
 /** The options of a cue stack read its timing. */
 const isTimings = (timings: unknown): boolean =>
-  Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.timing === "Chase" || each.timing === "Cue"));
+  Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.StackTiming, each.timing));
 
 /** The options of a cue stack read its Speed. */
 const isSpeeds = (speeds: unknown): boolean =>
-  Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.speed === "Half" || each.speed === "Normal" || each.speed === "Double"));
+  Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.Speed, each.speed));
 
 /** The options of a cue stack read its Time unit. */
 const isTimeUnits = (units: unknown): boolean =>
-  Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.unit === "Seconds" || each.unit === "Beats"));
+  Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.TimeUnit, each.unit));
 
 /** The view Phases shows the cue stacks of each list, and a press there reads them. */
 const isPhaseStacks = (stacks: unknown): boolean => {
@@ -663,7 +666,7 @@ const isProjectOutput = (output: unknown): boolean => {
   if ("Attached" in output) return isObject(output.Attached) && isRun(output.Attached.universes);
   if (!("Kind" in output) || !isObject(output.Kind) || !isRun(output.Kind.universes) || !singleTag(output.Kind.kind)) return false;
   const kind = output.Kind.kind;
-  if ("Ddp" in kind) return isObject(kind.Ddp) && typeof kind.Ddp.address === "string" && (kind.Ddp.color === "Rgb" || kind.Ddp.color === "Rgbw");
+  if ("Ddp" in kind) return isObject(kind.Ddp) && typeof kind.Ddp.address === "string" && isOneOf(VALUES.Color, kind.Ddp.color);
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
@@ -672,15 +675,15 @@ const isClock = (clock: unknown): boolean =>
   isObject(clock) &&
   typeof clock.bpm === "number" &&
   Number.isFinite(clock.bpm) &&
-  (clock.source === "Feed" || clock.source === "OneTap" || clock.source === "Tapped") &&
-  (clock.selected === "Number" || clock.selected === "Audio" || clock.selected === "VirtualDJ") &&
+  isOneOf(VALUES.Source, clock.source) &&
+  isOneOf(VALUES.TempoSource, clock.selected) &&
   typeof clock.beat_offset === "number" &&
   Number.isInteger(clock.beat_offset) &&
   typeof clock.start_on_audio === "boolean" &&
   typeof clock.no_beat === "boolean" &&
   typeof clock.beat === "number" &&
   Number.isFinite(clock.beat) &&
-  (clock.bpm_range === "From72To144" || clock.bpm_range === "From100To200");
+  isOneOf(VALUES.BpmRange, clock.bpm_range);
 
 /** The state reads the Grand Master, Blackout and its hold, the plays, the clock and the frame number. Each output of it is a part on its own. */
 const isState = (state: unknown): state is Record<string, unknown> & { outputs: unknown[] } =>
@@ -706,7 +709,7 @@ const isAudioInput = (input: unknown): boolean =>
   Array.isArray(input.devices) &&
   input.devices.every((device) => typeof device === "string") &&
   (input.chosen === null || typeof input.chosen === "string") &&
-  (input.state === "Off" || input.state === "Lost" || input.state === "Silent" || input.state === "Sound");
+  isOneOf(VALUES.InputState, input.state);
 
 /** Each part of the outputs and the show that a reply brings whole, with its check (FR10.1). `state` and `project` come after: each of their outputs is a part. */
 const OUTPUT = {
@@ -748,7 +751,7 @@ const isLimits = (limits: unknown): boolean => limits === null || (isObject(limi
 const isOptions = (options: unknown): boolean =>
   isObject(options) && typeof options.exclude_grand_master === "boolean" && typeof options.exclude_blackout === "boolean" &&
   Array.isArray(options.home) && options.home.every((home) => isObject(home) && unsigned(home.channel, WORD) && isByte(home.value)) &&
-  isLimits(options.pan) && isLimits(options.tilt) && (options.dimmer_curve === "Linear" || options.dimmer_curve === "SquareLaw") && unsigned(options.maximum_intensity, 100);
+  isLimits(options.pan) && isLimits(options.tilt) && isOneOf(VALUES.DimmerCurve, options.dimmer_curve) && unsigned(options.maximum_intensity, 100);
 
 /** The Patch, the Programmer and Why read each fixture: its numbers, its names, its address in a universe of 512 channels, its lights and its options. */
 const isPatched = (fixture: unknown): boolean =>
@@ -807,7 +810,7 @@ const RIG = {
   virtualdj: isVirtualDj,
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
-  record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
+  record_option: (option: unknown): boolean => isOneOf(VALUES.RecordOption, option),
   load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && Array.isArray(load.fx) && load.fx.every(isSummary) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 

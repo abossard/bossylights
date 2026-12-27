@@ -123,11 +123,7 @@ impl Sounded {
 
 /// `play` in the records: its cue stack, or the show of a song.
 fn part_of(play: &Play) -> Part {
-    if play.song.is_some() {
-        Part::only(PartKind::Song)
-    } else {
-        Part::cue_stack(play.look)
-    }
+    (play.stack()).map_or(Part::only(PartKind::Song), Part::cue_stack)
 }
 
 /// The show of the open song, while it gives light, with its plan.
@@ -2185,7 +2181,7 @@ impl Ticker {
             }))
         });
         lanes.wait(next.flatten(), desk, |look| {
-            plays().any(|play| play.look == look)
+            plays().any(|play| play.stack() == Some(look))
         });
         *framed = state.now;
         work

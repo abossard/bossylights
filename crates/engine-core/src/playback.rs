@@ -529,7 +529,8 @@ fn rows_after(
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
     pub play: PlayId,
-    pub look: u16,
+    // 0 for the show of a song: `stack` gives the answer.
+    look: u16,
     pub priority: PriorityLevel,
     /// The picture has the answer that the window needs: whether it waits for its Start.
     #[serde(rename = "waits", serialize_with = "whether_it_waits")]
@@ -575,8 +576,8 @@ pub struct Play {
     )]
     pub rows: [Option<StepRow>; LEVELS],
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
-    /// at the Playhead of the song and not at the time since it began, and its `look` is 0, because
-    /// the show is no saved look. The song can be the open song, a song on a deck, or both, one after
+    /// at the Playhead of the song and not at the time since it began, and it has no cue stack
+    /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
     /// the other: the play goes on ([`crate::State::is_open`]). A picture does not show it: Running
     /// shows the cue stacks of Execute.
     #[serde(skip)]
@@ -585,6 +586,11 @@ pub struct Play {
 }
 
 impl Play {
+    /// The cue stack that it plays: `None` for the show of a song, which is no saved look.
+    pub fn stack(&self) -> Option<u16> {
+        self.song.is_none().then_some(self.look)
+    }
+
     /// The time and the beats since its start, at `now` on `clock`.
     pub(crate) fn since(&self, clock: &Clock, now: Duration) -> Since {
         self.beats.since(clock, self.begun, now)
@@ -836,12 +842,9 @@ impl Plays {
         }
     }
 
-    /// Every play of `look` takes the priority level `priority` (M16). The show of the open
-    /// song is no look.
+    /// Every play of `look` takes the priority level `priority` (M16).
     pub fn prioritise(&mut self, look: u16, priority: PriorityLevel) {
-        for play in
-            (self.0.iter_mut().flatten()).filter(|play| play.look == look && play.song.is_none())
-        {
+        for play in (self.0.iter_mut().flatten()).filter(|play| play.stack() == Some(look)) {
             play.priority = priority;
         }
     }
@@ -955,7 +958,7 @@ impl Serialize for Plays {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(
             self.iter()
-                .filter(|play| play.song.is_none() && play.state.runs()),
+                .filter(|play| play.stack().is_some() && play.state.runs()),
         )
     }
 }

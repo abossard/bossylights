@@ -2,7 +2,7 @@ check rig-lights "Each light is the light in Patch"
 for DOCTOR-LIGHT asks seen "Doctor lights 1 light after the other"
 for RIG-CHECK asks seen "First try with the real lights"
 tests f209d8
-same c0a6d8 "The removed test was of the check that asked for taps. The operator has nothing new to see here."
+same 3a9a2a "The end of the light looks as before. The test also reads that no press waits in Load."
 when rehearsal
 takes light
 by light

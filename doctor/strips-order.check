@@ -1,7 +1,7 @@
 check strips-order "Order and light of the strips"
 for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then dims them"
 tests f209d8
-same c0a6d8 "The removed test was of the check that asked for taps. The operator has nothing new to see here."
+same 3a9a2a "The end of the light looks as before. The test also reads that no press waits in Load."
 on output ddp
 when rehearsal
 takes light

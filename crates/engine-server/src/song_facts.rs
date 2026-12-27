@@ -12,7 +12,7 @@
 
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
-use crate::songs::has_same_bars;
+use crate::songs::{has_same_bars, in_list};
 use crate::{Api, REVISION_BYTES, Turn, reserve};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
@@ -320,7 +320,7 @@ async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
         let Some(facts) = next(&api.facts.borrow()) else {
             return;
         };
-        let song = api.songs.open().and_then(|open| api.songs.hash_at(open));
+        let song = turn.publisher.sender.song();
         let maps = song.map_or_else(SongMaps::default, |song| facts.maps_of(&song));
         let now = turn.publisher.sender.phases();
         if refused || now.map_or(maps.0.is_empty(), |now| *now == maps) {
@@ -375,10 +375,12 @@ pub(crate) async fn save(api: &Api) -> bool {
     let Some(draft) = turn.publisher.sender.save_corrections() else {
         return true;
     };
+    let song = turn.publisher.sender.song();
     // `turn` keeps the gate to the end, so an edit compares with the corrections that the file has.
     // The presses go on.
     drop(turn.publisher);
-    let song = api.songs.open().and_then(|place| api.songs.at(place));
+    let songs = api.songs.all();
+    let song = song.and_then(|hash| Some(in_list(&songs, &hash)?.1.clone()));
     let read = (song.as_ref()).and_then(|song| {
         let read = Arc::clone(api.facts.borrow().songs.get(&song.hash)?);
         Some((read.id.clone()?, read))
@@ -673,7 +675,7 @@ fn phase_of(phase: &song_data::Phase, start: u32, end: u32) -> Phase {
         end,
         confidence: phase.confidence,
         from: source(phase.from),
-        changed: phase.changed,
+        changed: false,
     }
 }
 

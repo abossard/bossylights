@@ -299,7 +299,7 @@ impl Sender {
     /// Each value that Record takes from the programmer, as the change that holds it again: the
     /// grabs, and the raw channels of the fixtures.
     pub(super) fn held_values(&self) -> Vec<PatchEffect> {
-        let raw = self.raw.again(self.patch.channels());
+        let raw = self.commands.desk().raw.again(self.patch.channels());
         let raw = raw.into_iter().map(EngineCommand::Raw);
         self.grabs
             .again()

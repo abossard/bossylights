@@ -15,7 +15,7 @@
 
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
-use crate::songs::is_mp3;
+use crate::songs::{self, is_mp3};
 use crate::{Api, Turn};
 use beat_input::{Deck, DeckSong, SideSongs, VirtualDj};
 use engine_core::{BeatGrid, Refusal};
@@ -79,9 +79,7 @@ impl DeckSongs {
             None => OnDeck::Reading,
             Some(Err(NoSong::Unread)) => OnDeck::Unread,
             Some(Err(NoSong::NotInList)) => OnDeck::NotInList,
-            Some(Ok(hash)) => (0..)
-                .zip(list)
-                .find(|(_, song)| song.hash == *hash)
+            Some(Ok(hash)) => songs::in_list(list, hash)
                 .map_or(OnDeck::NotInList, |(song, _)| OnDeck::InList { song }),
         })
     }
@@ -100,9 +98,8 @@ fn song_of(song: &DeckSong, list: &[Song], hashes: &Hashes) -> Result<[u8; 32], 
         return Err(NoSong::NotInList);
     }
     let hash = hashes.of(path).map_err(|_| NoSong::Unread)?.hash;
-    list.iter()
-        .any(|song| song.hash == hash)
-        .then_some(hash)
+    songs::in_list(list, &hash)
+        .map(|_| hash)
         .ok_or(NoSong::NotInList)
 }
 

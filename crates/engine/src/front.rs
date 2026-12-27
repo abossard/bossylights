@@ -4,10 +4,10 @@
 use crate::blackout::{self, Blackout};
 use crate::doctor_light::{self, DoctorLight, DoctorWaits};
 use crate::fx_lane::LiveLooks;
-use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
+use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::record::{Act, PartKind};
+use engine_core::record::PartKind;
 use engine_core::{
     BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
     HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind, PatchCommand,
@@ -18,6 +18,7 @@ use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
+mod queue;
 mod show;
 mod undo;
 use opening::{
@@ -26,6 +27,8 @@ use opening::{
 };
 pub use opening::{Handoff, Open, Opened, Opening};
 pub(crate) use opening::{LaneDelivery, free, recover};
+use queue::CommandQueue;
+pub(crate) use queue::Sent;
 pub use show::{Replacement, ShowBase, ShowHandoff};
 use undo::{Step, Steps};
 
@@ -117,27 +120,11 @@ pub struct Sender {
     looks: LiveLooks,
     /// What Undo takes back (UNDO).
     steps: Steps,
-    /// The Grand Master, 255 full.
-    master: u8,
-    /// The level of each group master slot of `patch`, as the tick has it once it applied
-    /// every command sent: full where the patch has no group master.
-    group_masters: [u8; GROUP_MASTERS],
-    /// Whether Execute is locked (Q23): a press changes it, so an edit prepared before
-    /// is checked again when it is admitted. The show file does not keep it.
-    locked: bool,
-    /// The Record option of the programmer (M7, A 126): what Record stores. The show file
-    /// does not keep it.
-    record_option: RecordOption,
     /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
     /// The show file does not keep it.
     recorded: Option<u16>,
-    /// Whether PERFORM is on (SONG-PERFORM, A 175), as the tick has it once it applied every
-    /// command sent: Play, Pause and Jump of the open song are refused. The show file does not
-    /// keep it.
-    perform: bool,
-    /// The song whose show Play plays, `None` while no song is open. The show file does not keep
-    /// it.
-    song: Option<Arc<OpenSong>>,
+    /// The song that opened last, with its phases. [`Self::current_song`] says whether it is open.
+    last_song: Option<Arc<OpenSong>>,
     /// The song on each side of the crossfader ([`engine_core::Side::ALL`]), as VirtualDJ said last. One of
     /// them can be the open song too (DECK-SHOWS).
     sides: [Option<Arc<OpenSong>>; 2],
@@ -155,8 +142,6 @@ pub struct Sender {
     generation: u32,
     /// The live grabs: those that still hold a light.
     grabs: Grabs,
-    /// The raw channels that are held, as the tick has them once it applied every command sent.
-    raw: RawHolds,
     /// Where the grab boxes on their way to the tick go when this sender drops: the
     /// engine keeps them until its tick thread ended. One place.
     in_flight: rtrb::Producer<InFlight>,
@@ -183,8 +168,6 @@ pub struct Sender {
     retired: u64,
     /// Of them, the devices: an opening waits for each (`Shared::devices_freed`).
     devices: u64,
-    /// Commands queued for the tick thread, so far: [`Snapshot::applied`] counts the same.
-    sent: u64,
     shared: Arc<Shared>,
     free: Thread,
     clock: Clock,
@@ -217,53 +200,12 @@ fn arrival_of(press: Option<Arrived>, at: Duration) -> Arrived {
     })
 }
 
-/// A command, when it was sent, when its press arrived at the engine, and what it brings.
-pub(crate) struct Sent {
-    pub(crate) command: EngineCommand,
-    pub(crate) at: Duration,
-    /// Load counts from here ([`Sender::arrived`]). It is `at` for all but a press.
-    pub(crate) arrived: Arrived,
-    pub(crate) brings: Brings,
-}
-
-/// Each replacement that opens reserves one command and one retirement so its prepared
-/// lane can always be committed. Other commands, including multi-command edits, share
-/// the rest.
-struct CommandQueue {
-    fifo: rtrb::Producer<Sent>,
-    /// The places of the replacements that open now: one for each.
-    reserved: usize,
-    /// One place for the let-go of each hand that holds Blackout, and one for the release
-    /// of each button that a hand holds: a let-go is never refused for room.
-    held: usize,
-}
-
 /// A stopped output still permits a final frame. After a tick failure no command can apply.
 fn require_tick(life: &EngineLife) -> Result<(), Refusal> {
     if life.get() == life::Life::TickFailed {
         Err(Refusal::TickFailed)
     } else {
         Ok(())
-    }
-}
-
-impl CommandQueue {
-    fn slots(&self) -> usize {
-        self.fifo.slots().saturating_sub(self.reserved + self.held)
-    }
-
-    fn write_chunk_uninit(
-        &mut self,
-        n: usize,
-        life: &EngineLife,
-    ) -> Result<rtrb::chunks::WriteChunkUninit<'_, Sent>, Refusal> {
-        require_tick(life)?;
-        if n > self.slots() {
-            return Err(Refusal::QueueFull);
-        }
-        self.fifo
-            .write_chunk_uninit(n)
-            .map_err(|_| Refusal::QueueFull)
     }
 }
 
@@ -1881,11 +1823,7 @@ impl Sender {
             retry,
             #[cfg(feature = "test-support")]
             lane_pause: None,
-            commands: CommandQueue {
-                fifo: commands,
-                reserved: 0,
-                held: 0,
-            },
+            commands: CommandQueue::new(commands, universes),
             project: Project::new(universes),
             routed: Arc::default(),
             patch: Arc::new(Patch::new(
@@ -1895,21 +1833,15 @@ impl Sender {
             )),
             looks,
             steps: Steps::default(),
-            master: u8::MAX,
-            group_masters: [u8::MAX; GROUP_MASTERS],
-            locked: false,
-            record_option: RecordOption::ChangedAttributes,
             recorded: None,
-            perform: false,
             sides: [None, None],
             no_room: [None, None],
-            song: None,
+            last_song: None,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
             generation: 0,
             grabs: Grabs::new(),
-            raw: RawHolds::new(universes),
             in_flight,
             grabbed: 0,
             hands: 0,
@@ -1922,7 +1854,6 @@ impl Sender {
             doctor: DoctorLight::default(),
             retired: 0,
             devices: 0,
-            sent: 0,
             shared,
             free,
             clock,
@@ -2084,7 +2015,7 @@ impl Sender {
         }
         self.done.push(Done {
             at: arrival_of(self.arrival, self.clock.now()).at,
-            sent: self.sent,
+            sent: self.commands.sent(),
             what,
         });
     }
@@ -2194,9 +2125,9 @@ impl Sender {
         let plays = self.plays.iter().any(Option::is_some);
         DoctorWaits::of(
             plays,
-            self.master,
+            self.commands.desk().master,
             self.blackout.hold().dark(),
-            self.perform,
+            self.commands.desk().perform,
         )
     }
 
@@ -2213,7 +2144,7 @@ impl Sender {
         }
         if !self.doctor.is_permitted() {
             self.room(1, 0)?;
-            self.commands.held += 1;
+            self.commands.keep(1);
         }
         self.doctor.permit(hand);
         Ok(())
@@ -2246,7 +2177,6 @@ impl Sender {
     /// The Grand Master takes `level`. Below full it ends the light of Doctor.
     fn set_master(&mut self, level: u8) -> Result<(), Refusal> {
         self.push(EngineCommand::Master { level }, Brings::Nothing)?;
-        self.master = level;
         self.did(What::Did(Deed::Master { level }));
         if level < u8::MAX {
             self.end_doctor()?;
@@ -2256,7 +2186,7 @@ impl Sender {
 
     /// The permission ends, and its place in the queue is free.
     fn doctor_ended(&mut self) {
-        self.commands.held -= 1;
+        self.commands.give_back(1);
         self.doctor.ended();
     }
 
@@ -2279,12 +2209,13 @@ impl Sender {
         if after > before && self.commands.slots() < after - before + usize::from(changes) {
             return Err(Refusal::QueueFull);
         }
-        let held = self.commands.held;
-        self.commands.held = held - before + after;
+        self.commands.give_back(before);
+        self.commands.keep(after);
         if changes {
             let hold = step.hold;
             if let Err(refused) = self.push(EngineCommand::Blackout { hold }, Brings::Nothing) {
-                self.commands.held = held;
+                self.commands.give_back(after);
+                self.commands.keep(before);
                 return Err(refused);
             }
         }
@@ -2309,8 +2240,8 @@ impl Sender {
             routed: Arc::clone(&self.routed),
             patch: Arc::clone(&self.patch),
             looks: Arc::clone(&self.looks),
-            locked: self.locked,
-            song: self.song.clone(),
+            locked: self.commands.desk().locked,
+            song: self.current_song().cloned(),
             playhead: None,
             linked: None,
             step: self.steps.last().cloned(),
@@ -2345,7 +2276,7 @@ impl Sender {
         }
         drop(base);
         self.reap();
-        if self.locked && change.protected() {
+        if self.commands.desk().locked && change.protected() {
             return Err(Refusal::Locked);
         }
         let before = self.before(&change, step.map(|step| (hand, step)));
@@ -2381,12 +2312,11 @@ impl Sender {
                 Begun::Queued
             }
             Change::GroupMaster { slot, level } => {
-                let mut levels = self.group_masters;
+                let mut levels = self.commands.desk().group_masters;
                 if let Some(at) = levels.get_mut(slot) {
                     *at = level;
                 }
                 self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
-                self.group_masters = levels;
                 let group = (self.patch.group_masters(&levels).get(slot))
                     .and_then(|master| Text::new(master.group));
                 if let Some(group) = group {
@@ -2396,12 +2326,10 @@ impl Sender {
             }
             Change::Lock { on } => {
                 self.push(EngineCommand::Lock { on }, Brings::Nothing)?;
-                self.locked = on;
                 Begun::Queued
             }
             Change::RecordOption { option } => {
                 self.push(EngineCommand::RecordOption { option }, Brings::Nothing)?;
-                self.record_option = option;
                 Begun::Queued
             }
             Change::Send(EngineCommand::Master { level }) => {
@@ -2474,7 +2402,7 @@ impl Sender {
                 let reserved = self.project.output(output).is_some();
                 if reserved {
                     self.room(1, 1)?;
-                    self.commands.reserved += 1;
+                    self.commands.reserve();
                 }
                 let previous = self.lanes.get(output.slot()).cloned().flatten();
                 match previous
@@ -2486,7 +2414,7 @@ impl Sender {
                     // stopped (T13): no switch begins
                     Some(_) => {
                         if reserved {
-                            self.commands.reserved -= 1;
+                            self.commands.end_reserve();
                         }
                         return Err(Refusal::Opening);
                     }
@@ -2570,8 +2498,8 @@ impl Sender {
                         usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
                     })
                 };
-                let channels =
-                    (self.patch).cue_channels(|at| named(at).then(|| self.raw.value(at)).flatten());
+                let channels = (self.patch)
+                    .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
                 let held = (self.patch.cue(&[], &[])?).with_channels(&channels).ok_or(
                     Refusal::TooManyEntries {
                         most: engine_core::Cue::MOST as u16,
@@ -2592,6 +2520,7 @@ impl Sender {
                     (Source::Look(look), priority),
                     (when, at_once, level),
                     plan,
+                    None,
                     None,
                     None,
                 )?;
@@ -2646,16 +2575,17 @@ impl Sender {
             Change::StopLook { play } => self.off(play, false)?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
+                let performs = self.commands.desk().perform;
                 // the show of the song ends too, so PERFORM turns off (SONG-FOLLOW)
                 let off = EngineCommand::Transport(Transport::Perform(false));
                 let commands = std::iter::once(EngineCommand::ReleaseAll)
-                    .chain(self.perform.then_some(off))
+                    .chain(performs.then_some(off))
                     .map(|command| (command, Brings::Nothing))
                     .collect();
                 self.push_all(commands, &[])?;
                 self.released_all();
                 self.did(What::Did(Deed::ReleaseAll));
-                if std::mem::take(&mut self.perform) {
+                if performs {
                     self.did(What::Moved);
                 }
                 Begun::Queued
@@ -2674,7 +2604,7 @@ impl Sender {
             Change::ReleaseHeld { fade } => {
                 let held = self.grabs.held_runs();
                 let runs: Vec<LightRun> = held.iter().map(|(run, ..)| *run).collect();
-                let raw = self.raw.leave(0..CHANNELS, fade);
+                let raw = self.commands.desk().raw.leave(0..CHANNELS, fade);
                 self.let_go((None, None), &runs, raw, fade)?;
                 Begun::Queued
             }
@@ -2748,10 +2678,11 @@ impl Sender {
             return Err(Refusal::LookInUse { look });
         }
         // The live levels move with their slots, in the chunk of the new table.
-        let levels = patch.as_ref().map_or(self.group_masters, |new| {
-            new.remastered_levels(&self.patch, &self.group_masters)
-        });
-        if levels != self.group_masters {
+        let before = self.commands.desk().group_masters;
+        let levels = patch
+            .as_ref()
+            .map_or(before, |new| new.remastered_levels(&self.patch, &before));
+        if levels != before {
             effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
         }
         // Each play of `gone` ends in the frame of the edit, also in its Fade out (A 31). In the
@@ -2772,7 +2703,6 @@ impl Sender {
         if !gone.is_empty() || !unlinked.is_empty() || rules != self.looks.rules() {
             self.forget(|live| goes(live) || unkept(live.state, rules));
         }
-        self.group_masters = levels;
         if let Some(patch) = patch {
             self.grabs.follow(&self.patch, &patch);
             self.patch = patch;
@@ -2792,6 +2722,7 @@ impl Sender {
         plan: Arc<Plan>,
         long_press: Option<Duration>,
         record: Option<&Released>,
+        transport: Option<Transport>,
     ) -> Result<PlayId, Refusal> {
         self.start_at(
             (source, priority, [0; LEVELS]),
@@ -2799,6 +2730,7 @@ impl Sender {
             plan,
             long_press,
             record,
+            transport,
         )
     }
 
@@ -2810,7 +2742,7 @@ impl Sender {
     /// lets go of these values in the chunk of the start ([`Sender::push_all`]). Each row of
     /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start. A
     /// cue stack that starts now counts its beats on the beat when its button has Start Beat or
-    /// Bar (CHASE-BEATS).
+    /// Bar (CHASE-BEATS). The show of the open song brings the `transport` of its Playhead.
     fn start_at(
         &mut self,
         (source, priority, cues): (Source, PriorityLevel, [u16; LEVELS]),
@@ -2818,6 +2750,7 @@ impl Sender {
         plan: Arc<Plan>,
         long_press: Option<Duration>,
         record: Option<&Released>,
+        transport: Option<Transport>,
     ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
         let held = self
@@ -2843,7 +2776,7 @@ impl Sender {
         self.check_plan_bytes(bytes)?;
         let version = Version {
             play,
-            sent: self.sent + 1,
+            sent: self.commands.sent() + 1,
             plan,
         };
         // the show of a song is no saved look: its play has the look 0 ([`Play::song`])
@@ -2864,26 +2797,16 @@ impl Sender {
             commands.push((EngineCommand::CountOnBeat { play }, Brings::Nothing));
         }
         // the show of a song starts with Play or PERFORM: from this frame it samples at the
-        // Playhead, which runs or follows the deck (SONG-PLAY-RUN, SONG-FOLLOW). Record as cue starts
-        // it too, and the Playhead stays as it is (SONG-CUES). A deck gives the Playhead of the show of
-        // another song (DECK-SHOWS)
+        // Playhead, which takes `transport`: it runs or follows the deck (SONG-PLAY-RUN,
+        // SONG-FOLLOW). Record as cue starts it too, and the Playhead stays as it is (SONG-CUES).
+        // A deck gives the Playhead of the show of another song (DECK-SHOWS)
         if let Source::Song(song) = source {
             let follows = EngineCommand::FollowPlayhead { play, song };
             commands.push((follows, Brings::Nothing));
         }
-        if source
-            .song()
-            .is_some_and(|song| self.songs().is_open(&song))
-        {
-            let press = if record.is_some() {
-                Transport::Show
-            } else if self.perform {
-                Transport::Perform(true)
-            } else {
-                Transport::Play
-            };
-            commands.push((EngineCommand::Transport(press), Brings::Nothing));
-        }
+        commands.extend(
+            transport.map(|transport| (EngineCommand::Transport(transport), Brings::Nothing)),
+        );
         commands.extend(long_press.map(|at| {
             let long = EngineCommand::LongPress { play, at: Some(at) };
             (long, Brings::Nothing)
@@ -2919,7 +2842,7 @@ impl Sender {
         if let Some(live) = self.plays.get_mut(slot) {
             if let Some(old) = live.as_ref() {
                 self.prefix_work
-                    .push_back((self.sent, PrefixWork::Plan(old.wake_work())));
+                    .push_back((self.commands.sent(), PrefixWork::Plan(old.wake_work())));
             }
             *live = Some(Live {
                 play,
@@ -2959,7 +2882,7 @@ impl Sender {
             if self.commands.slots() == 0 {
                 return Err(Refusal::QueueFull);
             }
-            self.commands.held += 1;
+            self.commands.keep(1);
         }
         let runs = self.runs(look);
         // The press takes a cue stack from the take of the song that only the take has on. A Flash
@@ -2983,6 +2906,7 @@ impl Sender {
                     plan,
                     ends.then_some(long),
                     None,
+                    None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
             // A cue stack that only the take has on has no play here: the press stops it in the take.
@@ -2999,7 +2923,7 @@ impl Sender {
         };
         let (play, begun) = pressed.inspect_err(|_| {
             if keeps {
-                self.commands.held -= 1;
+                self.commands.give_back(1);
             }
         })?;
         match down {
@@ -3042,9 +2966,9 @@ impl Sender {
         else {
             return Ok(());
         };
-        self.commands.held -= 1;
+        self.commands.give_back(1);
         self.button_up(pressed)
-            .inspect_err(|_| self.commands.held += 1)?;
+            .inspect_err(|_| self.commands.keep(1))?;
         self.presses.remove(at);
         Ok(())
     }
@@ -3114,6 +3038,7 @@ impl Sender {
                     plan,
                     None,
                     None,
+                    None,
                 )?;
                 let (full, holds) = (None, None);
                 self.take_over(Deed::On { look, full, holds });
@@ -3158,6 +3083,7 @@ impl Sender {
                     plan,
                     None,
                     None,
+                    None,
                 )?;
                 self.started((look, u8::MAX, [0; LEVELS]), None);
                 Ok(Begun::Started { play })
@@ -3177,7 +3103,7 @@ impl Sender {
         if self.has_song_show() {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
-            self.start_song_show(self.open_plan()?, None)?;
+            self.start_song_show(self.open_plan()?, Transport::Play, None)?;
         }
         self.did(What::Moved);
         Ok(())
@@ -3191,25 +3117,26 @@ impl Sender {
 
     /// The plan of the show of the open song.
     fn open_plan(&self) -> Result<Arc<Plan>, Refusal> {
-        let open = self.song.as_ref().ok_or(Refusal::NotACommand)?;
+        let open = self.current_song().ok_or(Refusal::NotACommand)?;
         Source::Song(open.hash).plan(&self.looks, self.songs())
     }
 
-    /// Starts the show of the open song with `plan`. In the chunk of the start, the Playhead runs,
-    /// or it follows the deck while PERFORM is on. With `record`, the Playhead stays as it is, and
-    /// the programmer lets go of these values.
+    /// Starts the show of the open song with `plan`, with `transport` in the chunk of the start. With
+    /// `record`, the programmer lets go of these values.
     fn start_song_show(
         &mut self,
         plan: Arc<Plan>,
+        transport: Transport,
         record: Option<&Released>,
     ) -> Result<PlayId, Refusal> {
-        let open = self.song.as_ref().ok_or(Refusal::NotACommand)?.hash;
+        let open = self.current_song().ok_or(Refusal::NotACommand)?.hash;
         self.start(
             (Source::Song(open), PriorityLevel::Normal),
             (When::Now, false, u8::MAX),
             plan,
             None,
             record,
+            Some(transport),
         )
     }
 
@@ -3259,6 +3186,7 @@ impl Sender {
                 plan,
                 None,
                 record.then_some(&Released::default()),
+                None,
             )?;
             self.started((look, level, cues), None);
         }
@@ -3299,18 +3227,18 @@ impl Sender {
     /// (DECK-SHOWS). Refused, nothing changes.
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        let before = std::mem::replace(&mut self.perform, on);
         let changed = if on && !self.has_song_show() {
-            (self.open_plan()).and_then(|plan| self.start_song_show(plan, None).map(drop))
+            (self.open_plan())
+                .and_then(|plan| self.start_song_show(plan, Transport::Perform(true), None))
+                .map(drop)
         } else {
             let ends = if on { Vec::new() } else { self.side_shows() };
             self.end_shows(&ends, Transport::Perform(on))
         };
-        match changed {
-            Ok(()) => self.did(What::Moved),
-            Err(_) => self.perform = before,
+        if changed.is_ok() {
+            self.did(What::Moved);
         }
-        if self.perform {
+        if self.commands.desk().perform {
             self.end_doctor()?;
         }
         self.start_side_shows();
@@ -3319,7 +3247,7 @@ impl Sender {
 
     /// Play, Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
     fn require_no_perform(&self) -> Result<(), Refusal> {
-        if self.perform {
+        if self.commands.desk().perform {
             Err(Refusal::Perform)
         } else {
             Ok(())
@@ -3341,22 +3269,22 @@ impl Sender {
         };
         let stays = |live: &Live| {
             let has_show = |of: [u8; 32]| after.have_show(&of, &self.looks);
-            self.perform && live.source.song().is_some_and(has_show)
+            self.commands.desk().perform && live.source.song().is_some_and(has_show)
         };
         let (goes_on, shows): (Vec<&Live>, Vec<&Live>) = (self.plays.iter().flatten())
             .filter(|live| live.source.song().is_some())
             .partition(|live| stays(live));
         let plays = (goes_on.iter()).any(|live| live.source == Source::Song(hash));
         // All the checks of the start come first, so the start after them is not refused.
-        let starts = (self.perform && !plays)
+        let starts = (self.commands.desk().perform && !plays)
             .then(|| self.next_song_show(after, &shows))
             .transpose()?;
         let shows: Vec<PlayId> = shows.iter().map(|live| live.play).collect();
         self.end_shows(&shows, Transport::Open(Some(hash)))?;
-        self.song = Some(song);
+        self.last_song = Some(song);
         self.did(What::Moved);
         if let Some(plan) = starts {
-            self.start_song_show(plan, None)?;
+            self.start_song_show(plan, Transport::Perform(true), None)?;
         } else if plays {
             // The data of the song can be newer than the one that its deck gave. With no room for it the
             // show keeps its plan up to the next change: the song is open.
@@ -3380,10 +3308,20 @@ impl Sender {
         Ok(())
     }
 
+    /// The open song: the queue says which one, and `last_song` has its phases.
+    fn current_song(&self) -> Option<&Arc<OpenSong>> {
+        (self.last_song.as_ref()).filter(|song| Some(song.hash) == self.song())
+    }
+
+    /// The audio hash of the open song, after every admitted command.
+    pub const fn song(&self) -> Option<[u8; 32]> {
+        self.commands.desk().song
+    }
+
     /// The songs whose shows can play.
     fn songs(&self) -> Songs<'_> {
         Songs {
-            open: self.song.as_deref(),
+            open: self.current_song().map(Arc::as_ref),
             sides: self.sides.each_ref().map(Option::as_deref),
         }
     }
@@ -3434,7 +3372,7 @@ impl Sender {
     /// While PERFORM is on, the show of each song on a deck starts when it does not play. With no
     /// room for it the song has no show, and the other show goes on ([`Self::no_room`]).
     fn start_side_shows(&mut self) {
-        if !self.perform {
+        if !self.commands.desk().perform {
             return;
         }
         self.no_room = [None, None];
@@ -3447,6 +3385,7 @@ impl Sender {
             if plays || !self.songs().have_show(&hash, &self.looks) {
                 continue;
             }
+            let follows = (self.songs().is_open(&hash)).then_some(Transport::Perform(true));
             let started = source.plan(&self.looks, self.songs()).and_then(|plan| {
                 self.start(
                     (source, PriorityLevel::Normal),
@@ -3454,6 +3393,7 @@ impl Sender {
                     plan,
                     None,
                     None,
+                    follows,
                 )
             });
             if let (Err(refused), Some(no_room)) = (started, self.no_room.get_mut(side)) {
@@ -3465,7 +3405,7 @@ impl Sender {
     /// The songs on the decks that have no show for want of room, and why (DECK-SHOWS): none
     /// while PERFORM is off.
     pub const fn no_room(&self) -> NoRoom {
-        if self.perform {
+        if self.commands.desk().perform {
             self.no_room
         } else {
             [None, None]
@@ -3474,7 +3414,7 @@ impl Sender {
 
     /// The plays of the show of the open song.
     fn song_shows(&self) -> impl Iterator<Item = &Live> {
-        let open = self.song.as_ref().map(|song| Source::Song(song.hash));
+        let open = self.current_song().map(|song| Source::Song(song.hash));
         (self.plays.iter().flatten()).filter(move |live| Some(live.source) == open)
     }
 
@@ -3504,7 +3444,7 @@ impl Sender {
 
     /// The phases of the open song as its data gives them on each grid: `None` while no song is open.
     pub fn phases(&self) -> Option<&SongMaps> {
-        Some(&self.song.as_ref()?.maps)
+        Some(&self.current_song()?.maps)
     }
 
     /// The data of the open song gives it the phases `maps` now (SONG-SHOW): its show follows
@@ -3513,15 +3453,15 @@ impl Sender {
     pub fn set_phases(&mut self, maps: SongMaps) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
-        let Some(before) = self.song.clone() else {
+        let Some(before) = self.current_song().cloned() else {
             return Ok(());
         };
         let hash = before.hash;
-        self.song = Some(Arc::new(OpenSong { hash, maps }));
+        self.last_song = Some(Arc::new(OpenSong { hash, maps }));
         let looks = self.looks();
         let published = self.publish(Vec::new(), Some(&looks), None, &[], None);
         if published.is_err() {
-            self.song = Some(before);
+            self.last_song = Some(before);
         }
         published.map(drop)
     }
@@ -3530,7 +3470,7 @@ impl Sender {
     /// Each step of Undo gets the corrections that were saved before, where it left them to the
     /// data: so Undo gives the old phases also after the Save.
     pub fn save_corrections(&mut self) -> Option<Vec<CorrectedPhase>> {
-        let song = self.song.clone()?;
+        let song = self.current_song().cloned()?;
         let looks = self.looks();
         let data = song.phases(&looks)?;
         let draft = looks.draft_of(&song.hash, data)?;
@@ -3646,6 +3586,7 @@ impl Sender {
             plan,
             None,
             Some(&released),
+            None,
         )?;
         self.looks.set(Arc::new(looks));
         self.recorded = Some(look);
@@ -3669,7 +3610,7 @@ impl Sender {
     /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
     /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is.
     fn record_song_cue(&mut self, playhead: Duration) -> Result<Begun, Refusal> {
-        let song = self.song.clone().ok_or(Refusal::NotACommand)?;
+        let song = self.current_song().cloned().ok_or(Refusal::NotACommand)?;
         let (cue, released) = self.programmer_cue()?;
         let before = self.looks();
         let data = song.phases(&before);
@@ -3680,7 +3621,7 @@ impl Sender {
         }
         // No play has the cues of this song: the looks need no publish.
         let plan = Source::Song(song.hash).plan(&looks, self.songs())?;
-        let play = self.start_song_show(plan, Some(&released))?;
+        let play = self.start_song_show(plan, Transport::Show, Some(&released))?;
         self.looks.set(Arc::new(looks));
         self.did(What::Did(NOTHING_HELD));
         Ok(Begun::Started { play })
@@ -3731,7 +3672,7 @@ impl Sender {
     fn programmer_cue(&self) -> Result<(engine_core::Cue, Released), Refusal> {
         let held = self.grabs.held_runs();
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
-        let raw = self.patch.cue_channels(|at| self.raw.value(at));
+        let raw = self.patch.cue_channels(|at| self.held_channel(at));
         let of_channels: Vec<LightRun> = (raw.iter())
             .map(|held| held.fixture)
             .filter_map(|fixture| self.patch.member(Member::Fixture { fixture }).ok())
@@ -3755,7 +3696,7 @@ impl Sender {
             );
             // the channel values of the cues that play are values of the output too
             let mut channels =
-                (self.patch).cue_channels(|at| self.raw.value(at).or_else(|| before.direct(at)));
+                (self.patch).cue_channels(|at| self.held_channel(at).or_else(|| before.direct(at)));
             channels.retain(|held| {
                 let fixture = Member::Fixture {
                     fixture: held.fixture,
@@ -3764,7 +3705,7 @@ impl Sender {
             });
             (values, channels)
         };
-        let (values, channels) = match self.record_option {
+        let (values, channels) = match self.commands.desk().record_option {
             RecordOption::ChangedAttributes => (held, raw),
             RecordOption::TouchedFixtures => shown(&touched),
             RecordOption::FullOutput => shown(&|_| true),
@@ -3778,7 +3719,11 @@ impl Sender {
                 most: engine_core::Cue::MOST as u16,
             })?;
         let bound = self.patch.bind_channels(&cue)?;
-        let raw = (self.raw).leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
+        let raw = self
+            .commands
+            .desk()
+            .raw
+            .leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
         Ok((cue, Released { runs, raw }))
     }
 
@@ -3805,7 +3750,7 @@ impl Sender {
     /// The end of the hold of each held channel of `sets`, with the Fade `fade`.
     fn raw_leave(&self, sets: Vec<(u16, ChannelSet)>, fade: Duration) -> Vec<RawChange> {
         let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
-        self.raw.leave(channels, fade)
+        self.commands.desk().raw.leave(channels, fade)
     }
 
     /// Store position palette: the position that the programmer holds on each light of
@@ -3903,7 +3848,7 @@ impl Sender {
         let places = plan.fx_places(rows) + last.unwrap_or(0);
         self.check_fx(places, |live| live.play == play)?;
         self.push(press, Brings::Nothing)?;
-        let sent = self.sent;
+        let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             (live.rows, live.leaving) = (rows, (sent, leaving));
             let deed = match (press, live.source.look()) {
@@ -3992,7 +3937,7 @@ impl Sender {
             StopWay::FadeOut(_) => live.sends(PlayEvent::FadeOut(())),
             StopWay::Keep => {
                 self.prefix_work
-                    .push_back((self.sent, PrefixWork::Plan(live.work())));
+                    .push_back((self.commands.sent(), PrefixWork::Plan(live.work())));
                 live.sends(PlayEvent::Keep);
             }
             StopWay::Release => self.released(stop.play()),
@@ -4012,7 +3957,7 @@ impl Sender {
             let terminal = old.work_before_release();
             if terminal > 0 {
                 self.prefix_work
-                    .push_back((self.sent, PrefixWork::Plan(terminal)));
+                    .push_back((self.commands.sent(), PrefixWork::Plan(terminal)));
             }
         }
     }
@@ -4075,8 +4020,7 @@ impl Sender {
     fn released_all(&mut self) {
         self.forget(|_| true);
         self.grabs.clear();
-        self.grabs.sent(self.sent, None);
-        self.raw.apply(RawChange::Clear);
+        self.grabs.sent(self.commands.sent(), None);
     }
 
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
@@ -4087,7 +4031,7 @@ impl Sender {
                 let terminal = old.work_before_release();
                 if terminal > 0 {
                     self.prefix_work
-                        .push_back((self.sent, PrefixWork::Plan(terminal)));
+                        .push_back((self.commands.sent(), PrefixWork::Plan(terminal)));
                 }
                 self.retired += 1;
             }
@@ -4104,7 +4048,7 @@ impl Sender {
                 && on_their_way(&self.shared, self.retired)
                     + held
                     + returns as u64
-                    + self.commands.reserved as u64
+                    + self.commands.reserved() as u64
                     > RETIRED as u64
         {
             self.free.unpark();
@@ -4183,7 +4127,7 @@ impl Sender {
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
                         play: live.play,
-                        sent: self.sent + places as u64 + changed.len() as u64 + 1,
+                        sent: self.commands.sent() + places as u64 + changed.len() as u64 + 1,
                         plan,
                     });
                 }
@@ -4210,11 +4154,7 @@ impl Sender {
             self.check_work(playing, book, !released.is_empty())?;
             self.check_plan_bytes(bytes)?;
         }
-        let at = self.clock.now();
-        let arrived = arrival_of(self.arrival, at);
-        let chunk = self
-            .commands
-            .write_chunk_uninit(places + changed.len(), &self.shared.life)?;
+        let room = self.commands.places(places + changed.len(), &self.shared)?;
         let mut queued = Vec::with_capacity(places + changed.len());
         let mut begun = Begun::Queued;
         let mut sets = Vec::new();
@@ -4222,23 +4162,10 @@ impl Sender {
         for effect in effects {
             match effect {
                 PatchEffect::Patched { fixture } => begun = Begun::Patched { fixture },
-                PatchEffect::Fields(table) => queued.push(Sent {
-                    command: EngineCommand::Fields,
-                    at,
-                    arrived,
-                    brings: Brings::Fields(table),
-                }),
-                PatchEffect::Send(command) => {
-                    if let Some(change) = command.raw() {
-                        self.raw.apply(change);
-                    }
-                    queued.push(Sent {
-                        command,
-                        at,
-                        arrived,
-                        brings: Brings::Nothing,
-                    });
+                PatchEffect::Fields(table) => {
+                    queued.push((EngineCommand::Fields, Brings::Fields(table)));
                 }
+                PatchEffect::Send(command) => queued.push((command, Brings::Nothing)),
                 PatchEffect::Gone { lights } => {
                     sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
                 }
@@ -4276,30 +4203,22 @@ impl Sender {
         // one command for every grab change of the edit, in the place booked for it
         let sets: Option<Changes> = grabbing.then(|| sets.into());
         if let Some(sets) = &sets {
-            queued.push(Sent {
-                command: EngineCommand::Grabs,
-                at,
-                arrived,
-                brings: Brings::Grabs(Arc::clone(sets)),
-            });
+            queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
-        queued.extend(changed.iter().map(|v| Sent {
-            command: EngineCommand::Plan { play: v.play },
-            at,
-            arrived,
-            brings: Brings::Plan(v.clone(), moved),
+        queued.extend(changed.iter().map(|v| {
+            let plan = EngineCommand::Plan { play: v.play };
+            (plan, Brings::Plan(v.clone(), moved))
         }));
-        self.shared.waits.admitted(queued.len(), arrived.at);
-        self.sent += chunk.fill_from_iter(queued) as u64;
+        room.send(queued, self.clock.now(), self.arrival);
         if grabbing {
-            self.grabs.sent(self.sent, sets);
+            self.grabs.sent(self.commands.sent(), sets);
         }
         self.retired += returns as u64;
         self.plan_bytes += bytes;
         let lights = visits + run_visits(released);
         if lights > 0 {
             self.prefix_work
-                .push_back((self.sent, PrefixWork::Lights(lights)));
+                .push_back((self.commands.sent(), PrefixWork::Lights(lights)));
         }
         for version in changed {
             if let Some(Some(live)) = self.plays.get_mut(version.play.slot()) {
@@ -4339,27 +4258,14 @@ impl Sender {
         if check {
             self.check_work(self.playing_work(), visits, false)?;
         }
-        let places = raw.len() + 1;
-        let chunk = (self.commands).write_chunk_uninit(places, &self.shared.life)?;
+        let room = self.commands.places(raw.len() + 1, &self.shared)?;
         let sets: Changes = make(&mut self.grabs).into();
-        let at = self.clock.now();
-        let arrived = arrival_of(self.arrival, at);
-        self.shared.waits.admitted(places, arrived.at);
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
-        let commands = raw.iter().copied().map(raw_command).chain([grabs]);
-        let sent = chunk.fill_from_iter(commands.map(|(command, brings)| Sent {
-            command,
-            at,
-            arrived,
-            brings,
-        }));
-        for change in raw {
-            self.raw.apply(change);
-        }
-        self.sent += sent as u64;
-        self.grabs.sent(self.sent, Some(sets));
+        let commands = raw.into_iter().map(raw_command).chain([grabs]);
+        room.send(commands.collect(), self.clock.now(), self.arrival);
+        self.grabs.sent(self.commands.sent(), Some(sets));
         self.prefix_work
-            .push_back((self.sent, PrefixWork::Lights(visits)));
+            .push_back((self.commands.sent(), PrefixWork::Lights(visits)));
         Ok(())
     }
 
@@ -4390,7 +4296,7 @@ impl Sender {
         }) = self.abandoned.try_recv()
         {
             if reserved {
-                self.commands.reserved -= 1;
+                self.commands.end_reserve();
             }
             if let Some(lane) = lane {
                 free_elsewhere(Brings::Device(lane));
@@ -4431,7 +4337,7 @@ impl Sender {
         let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
         if reserved {
-            self.commands.reserved -= 1;
+            self.commands.end_reserve();
         }
         if !self.shared.life.get().sends() {
             if let Ok(lane) = lane {
@@ -4735,7 +4641,7 @@ impl Sender {
     /// The value of the raw channel `at`, counted from 0 over all universes, while the programmer
     /// holds it.
     pub fn held_channel(&self, at: usize) -> Option<u8> {
-        self.raw.value(at)
+        self.commands.desk().raw.value(at)
     }
 
     /// One more for each admitted command that changed the grabs: [`Sender::held_lights`]
@@ -4746,7 +4652,7 @@ impl Sender {
 
     /// The level of each group master slot of the patch, as it is now.
     pub fn group_masters(&self) -> [u8; GROUP_MASTERS] {
-        self.group_masters
+        self.commands.desk().group_masters
     }
 
     /// The patch as it is now.
@@ -4758,7 +4664,7 @@ impl Sender {
     /// [`Snapshot::applied`] is this number was taken under the project and the patch as
     /// they are now, or as they were when this number was last read.
     pub fn sent(&self) -> u64 {
-        self.sent
+        self.commands.sent()
     }
 
     /// Waits until the tick applied every command this sender queued: the number that a
@@ -4766,7 +4672,7 @@ impl Sender {
     /// a plan held until then is free for the next admission. Needs a running clock: a
     /// held clock never applies. [`TickFailed`] once the tick thread is gone.
     pub fn wait_applied(&self) -> Result<(), TickFailed> {
-        while self.shared.applied.load(Ordering::Acquire) < self.sent {
+        while self.shared.applied.load(Ordering::Acquire) < self.commands.sent() {
             if self.shared.life.get() == life::Life::TickFailed {
                 return Err(TickFailed);
             }
@@ -4793,31 +4699,7 @@ impl Sender {
     /// `RemoveOutput` send the old one back; `Attach` with no device keeps it. `Writers`
     /// send the old writers back.
     fn push(&mut self, command: EngineCommand, brings: Brings) -> Result<(), Refusal> {
-        let needs = self.needs(command, &brings);
-        if let Err(reason) = self.room(1, usize::from(needs.adds)) {
-            free_elsewhere(brings);
-            return Err(reason);
-        }
-        let at = self.clock.now();
-        let arrived = arrival_of(self.arrival, at);
-        let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
-            Ok(chunk) => chunk,
-            Err(reason) => {
-                free_elsewhere(brings);
-                return Err(reason);
-            }
-        };
-        if Act::of(&command).is_some() {
-            self.shared.waits.admitted(1, arrived.at);
-        }
-        chunk.fill_from_iter(std::iter::once(Sent {
-            command,
-            at,
-            arrived,
-            brings,
-        }));
-        self.record(needs);
-        Ok(())
+        self.push_all(vec![(command, brings)], &[])
     }
 
     /// A refused chunk can own devices. Never wait for them to close under the front.
@@ -4837,7 +4719,7 @@ impl Sender {
     /// no room, each device they bring is freed off this thread.
     fn push_all(
         &mut self,
-        commands: Vec<(EngineCommand, Brings)>,
+        mut commands: Vec<(EngineCommand, Brings)>,
         released: &[LightRun],
     ) -> Result<(), Refusal> {
         let needs: Vec<Needs> = commands
@@ -4849,10 +4731,8 @@ impl Sender {
         if let Err(reason) = self.room(places, adds) {
             return Self::refuse_chunk(commands, reason);
         }
-        let at = self.clock.now();
-        let arrived = arrival_of(self.arrival, at);
-        let chunk = match self.commands.write_chunk_uninit(places, &self.shared.life) {
-            Ok(chunk) => chunk,
+        let room = match self.commands.places(places, &self.shared) {
+            Ok(room) => room,
             Err(reason) => return Self::refuse_chunk(commands, reason),
         };
         let sets: Option<Changes> = (!released.is_empty()).then(|| {
@@ -4860,38 +4740,18 @@ impl Sender {
                 .let_go(None, released, &self.patch, Duration::ZERO)
                 .into()
         });
-        self.shared.waits.admitted(
-            commands
-                .iter()
-                .filter(|(command, _)| Act::of(command).is_some())
-                .count()
-                + usize::from(sets.is_some()),
-            arrived.at,
-        );
-        chunk.fill_from_iter(
-            commands
-                .into_iter()
-                .map(|(command, brings)| Sent {
-                    command,
-                    at,
-                    arrived,
-                    brings,
-                })
-                .chain(sets.iter().map(|sets| Sent {
-                    command: EngineCommand::Grabs,
-                    at,
-                    arrived,
-                    brings: Brings::Grabs(Arc::clone(sets)),
-                })),
-        );
+        let grabs = (sets.iter()).map(|of| (EngineCommand::Grabs, Brings::Grabs(Arc::clone(of))));
+        commands.extend(grabs);
+        room.send(commands, self.clock.now(), self.arrival);
         for needs in needs {
             self.record(needs);
         }
         if let Some(sets) = sets {
-            self.sent += 1;
-            self.grabs.sent(self.sent, Some(sets));
-            self.prefix_work
-                .push_back((self.sent, PrefixWork::Lights(run_visits(released))));
+            self.grabs.sent(self.commands.sent(), Some(sets));
+            self.prefix_work.push_back((
+                self.commands.sent(),
+                PrefixWork::Lights(run_visits(released)),
+            ));
         }
         Ok(())
     }
@@ -4993,7 +4853,6 @@ impl Sender {
             adds,
             next,
             generation,
-            raw: command.raw(),
         }
     }
 
@@ -5019,15 +4878,11 @@ impl Sender {
             });
             *generation = generation.wrapping_add(1);
         }
-        if let Some(change) = needs.raw {
-            self.raw.apply(change);
-        }
         if needs.back != Back::Nothing {
             self.retired += 1;
             self.devices += u64::from(needs.back == Back::Device);
             self.free.unpark();
         }
-        self.sent += 1;
     }
 }
 
@@ -5053,8 +4908,6 @@ struct Needs {
     /// The new control of the lane at `changes`: `Some(None)` takes it away.
     next: Option<Option<lane::Control>>,
     generation: Generation,
-    /// What the command changes of the raw holds.
-    raw: Option<RawChange>,
 }
 
 /// What goes back from the tick thread for one queued command.

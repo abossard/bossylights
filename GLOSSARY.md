@@ -304,6 +304,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Settings | The button of an FX with a Script that shows the settings of the script itself. Each script has its own ones. A new script starts with the values of the script. | Properties |
 | Shape | The list of an FX with the path of its movement: Circle, Eight, Line, Line 2, Diamond, Square, Square choppy, Square true or Leaf. Square true jumps from corner to corner, and Square choppy also stops at the middle of each side. One colour gives a colour and no movement. Script draws a picture with one of the scripts. | Algorithm |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
+| Show of a song | The cues, the take and the cue stacks of the phases of a song, which play at the Playhead of the song. A question of Doctor that names what plays has the title of the song, for example "The show of Friday plays now." | none |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |

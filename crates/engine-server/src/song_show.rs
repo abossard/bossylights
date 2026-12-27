@@ -34,7 +34,7 @@ impl SongPlan {
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or(&[][..], |last| &last.song_plans);
         let state = snapshot.performance();
-        let songs: BTreeSet<[u8; 32]> = (finds.open_song().copied().into_iter())
+        let songs: BTreeSet<[u8; 32]> = (state.playhead().song().into_iter())
             .chain(state.active_plays().filter_map(|play| play.song))
             .collect();
         songs

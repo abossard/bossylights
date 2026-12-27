@@ -51,14 +51,15 @@ impl Played {
             })
         };
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
-            .filter(|play| play.song.is_none() && play.state.runs())
-            .filter(|play| !flash(play.look))
+            .filter(|play| play.state.runs())
+            .filter_map(|play| Some((play.stack()?, play)))
+            .filter(|(look, _)| !flash(*look))
             .collect();
-        plays.sort_unstable_by_key(|play| play.order);
+        plays.sort_unstable_by_key(|(_, play)| play.order);
         let stacks: Vec<_> = plays
             .iter()
-            .map(|play| Stack {
-                look: play.look,
+            .map(|&(look, play)| Stack {
+                look,
                 level: play.level,
                 cues: (play.rows.iter().flatten())
                     .map(|row| row.cue.saturating_add(1))

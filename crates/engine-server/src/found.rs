@@ -8,7 +8,7 @@
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
-//!         the audio hashes of the list, the Song list, the open song, Play again, Record live, the place of the MIDI controller and the session log come from a request, not from a thread
+//!         the audio hashes of the list, the Song list, Play again, Record live, the place of the MIDI controller and the session log come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
@@ -62,8 +62,6 @@ pub(crate) struct Found {
 pub(crate) struct Asked {
     /// The Song list (`songs.rs`).
     pub songs: watch::Receiver<Arc<[show_file::Song]>>,
-    /// The place of the open song in the Song list (`songs.rs`).
-    pub open: watch::Receiver<Option<u32>>,
     /// What Play again starts (`played.rs`).
     pub offer: watch::Receiver<Option<Arc<Played>>>,
     /// Record live. The front and the pictures change it too (`record_live.rs`).

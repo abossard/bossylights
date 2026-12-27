@@ -2,7 +2,7 @@
 //! The shared examples are a copy of `docs/song-corrections-examples.json` of Musicky: each program calculates the same results.
 //!
 //! - `save(support, id, &SongId { audio, path, seconds }, &[Part], analysis: &[Part], now) -> io::Result<()>` writes `Musicky/corrections/<id>/bossylights.json`. The song has it back in `Song::saved`, and `Song::below` has the phases without it.
-//! - Each section of that file has in `analysis` what the parts `analysis` of `save` say in its range. A part with `Part::changed` keeps the field of the file instead. `Phase::changed` and `Part::changed` of `Song::saved` say that the field and the analysis now differ.
+//! - Each section of that file has in `analysis` what the parts `analysis` of `save` say in its range. A part with `Part::changed` keeps the field of the file instead. `Part::changed` of `Song::saved` says that the field and the analysis now differ.
 //! - `project(&Analysis, &[(Source, Track)], &[Source]) -> Song`. `Analysis`, `Track`, `Source` and `Label` deserialize from the form of the files.
 //! - `Reader::new(support).song(path, audio hash, length in s, grid of VirtualDJ, hash of a file) -> Found` and `changed()`.
 //! - `Reader::waveform(path, audio hash, length in s, hash of a file) -> Option<Waveform>`, from the raw analysis `QLC+/edm-analysis/<id>.json`.
@@ -20,9 +20,33 @@ fn from<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_value(value.clone()).unwrap_or_else(|error| panic!("{error}: {value}"))
 }
 
-/// The phases as the examples write them.
-fn sections(song: &Song) -> Vec<(u64, u64, Label, Source)> {
-    places(&song.phases)
+/// The phases as the examples write them. `Song::below` has them without the corrections of
+/// Bossylights, which are in `Song::saved`: a part of `expected` from Bossylights is in its place.
+fn sections(song: &Song, expected: &[(u64, u64, Label, Source)]) -> Vec<(u64, u64, Label, Source)> {
+    let bar = |time: f64| (time - song.grid.first_downbeat) / (4.0 * song.grid.period) + 1e-6;
+    let own: Vec<_> = (expected.iter().copied())
+        .filter(|&(_, _, _, source)| source == Source::Bossylights)
+        .filter(|&(start, end, label, _)| {
+            song.saved.iter().any(|part| {
+                let (from, to) = (bar(part.start).round(), bar(part.end).round());
+                part.label == label && from <= start as f64 && end as f64 <= to
+            })
+        })
+        .collect();
+    let mut all = places(&song.below);
+    for &(start, end, _, _) in &own {
+        all = (all.into_iter())
+            .flat_map(|(from, to, label, source)| {
+                [(from, to.min(start)), (from.max(end), to)]
+                    .into_iter()
+                    .filter(|(from, to)| from < to)
+                    .map(move |(from, to)| (from, to, label, source))
+            })
+            .collect();
+    }
+    all.extend(own);
+    all.sort_unstable_by_key(|&(start, ..)| start);
+    all
 }
 
 fn places(phases: &[Phase]) -> Vec<(u64, u64, Label, Source)> {
@@ -119,7 +143,8 @@ fn each_shared_example_gives_its_result() {
             song.grid.first_downbeat
         );
         assert_eq!(song.bars as u64, result["bars"].as_u64().unwrap(), "{name}");
-        assert_eq!(sections(&song), expected(result), "{name}");
+        let result = expected(result);
+        assert_eq!(sections(&song, &result), result, "{name}");
     }
 }
 
@@ -139,7 +164,7 @@ fn confidence_energy_and_events_follow_the_analysis_and_the_grid() {
     let split = projected(&case("A correction inside a section"));
     assert_eq!(
         split
-            .phases
+            .below
             .iter()
             .map(|phase| phase.confidence)
             .collect::<Vec<_>>(),
@@ -216,7 +241,7 @@ fn a_selected_grid_counts_before_the_order_and_the_corrections_stay() {
             &START_ORDER,
             selected,
         );
-        let corrected: Vec<_> = (song.phases.iter())
+        let corrected: Vec<_> = (song.below.iter())
             .filter(|phase| phase.from == Source::Musicky)
             .map(|phase| (phase.start_bar, phase.end_bar))
             .collect();
@@ -516,17 +541,13 @@ fn a_broken_correction_and_an_unknown_part_are_ignored() {
                 json!({ "sections": [{ "start": 0, "end": 8.5, "label": "chorus" }, drop] }),
             ),
         );
-        let got = sections(&song(&folder, None));
-        assert_eq!(
-            got,
-            [
-                (0, 8, Label::Intro, Source::Analysis),
-                (8, 16, Label::Breakdown, Source::Bossylights),
-                (16, 24, Label::Drop, Source::Analysis),
-                (24, 32, Label::Outro, Source::Analysis)
-            ],
-            "{what}"
-        );
+        let result = [
+            (0, 8, Label::Intro, Source::Analysis),
+            (8, 16, Label::Breakdown, Source::Bossylights),
+            (16, 24, Label::Drop, Source::Analysis),
+            (24, 32, Label::Outro, Source::Analysis),
+        ];
+        assert_eq!(sections(&song(&folder, None), &result), result, "{what}");
     }
 }
 
@@ -585,12 +606,9 @@ fn each_shared_example_with_bossylights_gives_its_result_after_a_save() {
         assert!(saves(&folder, &parts, &[], SAVED), "{}", case["name"]);
         let mut again = case.clone();
         again["tracks"]["bossylights"] = json_in(&folder, "bossylights");
-        assert_eq!(
-            sections(&projected(&again)),
-            expected(&case["result"]),
-            "{}",
-            case["name"]
-        );
+        let result = expected(&case["result"]);
+        let name = &case["name"];
+        assert_eq!(sections(&projected(&again), &result), result, "{name}");
     }
     assert_eq!(saved, 6);
 }
@@ -782,8 +800,6 @@ fn a_correction_is_marked_when_the_analysis_in_its_range_is_another_one() {
             &track("bossylights", json!({ "sections": [breakdown] })),
         );
         let song = song(&folder, virtualdj);
-        let marks: Vec<bool> = song.phases.iter().map(|phase| phase.changed).collect();
-        assert_eq!(marks, [false, changed, false, false], "{name}: the phases");
         assert_eq!(song.saved[0].changed, changed, "{name}: the saved part");
     }
 }

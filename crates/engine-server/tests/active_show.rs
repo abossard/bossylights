@@ -3,14 +3,15 @@
 mod common;
 mod test_waits;
 
-use common::{Socket, answer, command, connect, send};
+use common::{Socket, answer, command, connect, open, send};
+use engine::{Engine, Sender};
 use engine_core::Universes;
 use engine_server::{Virtual, serve_on, show};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, block_in_place};
 
 const GARAGE: &[u8] = include_bytes!("../../../e2e/garage.bossylights");
 
@@ -18,13 +19,22 @@ type Server = JoinHandle<std::io::Result<engine::Engine>>;
 
 async fn start(locator: &Path) -> (Socket, Server) {
     let (engine, sender, clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
+    serve(engine, sender, Some(clock), locator).await
+}
+
+async fn serve(
+    engine: Engine,
+    sender: Sender,
+    clock: Option<Virtual>,
+    locator: &Path,
+) -> (Socket, Server) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(serve_on(
         listener,
         engine,
         sender,
-        Some(clock),
+        clock,
         None,
         Some(show::Source::Locator(locator.to_owned())),
     ));
@@ -177,6 +187,65 @@ async fn opening_a_show_replaces_the_song_list_and_closes_the_open_song() {
     let fresh = picture(&mut desk).await;
     assert_eq!(fresh["songs"], json!([]));
     assert_eq!(fresh["open_song"].get("song"), Some(&Value::Null));
+    stop(desk, server).await;
+}
+
+/// @STATE-DESIGN: The Playhead is the only source of the open song. The tick holds between the press
+/// and its frame, so a picture of this time has the song before it, with the Playhead of this song.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_before_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Garage.bossylights");
+    let mut show: Value = serde_json::from_slice(GARAGE).unwrap();
+    show["songs"] = ["ab", "cd"]
+        .map(|hash| {
+            json!({
+                "path": folder.path().join("Friday.mp3"), "hash": hash.repeat(32),
+                "title": hash, "length": 180_000
+            })
+        })
+        .into();
+    fs::write(&file, serde_json::to_vec(&show).unwrap()).unwrap();
+    let (engine, sender, wakes) =
+        Engine::start_stepped(Universes::new(5).unwrap(), open(None)).unwrap();
+    let locator = folder.path().join("show-location");
+    fs::write(&locator, serde_json::to_vec(&[&file]).unwrap()).unwrap();
+    let (mut desk, server) = serve(engine, sender, None, &locator).await;
+    for request in [
+        json!({"OpenSong": {"song": 0}}),
+        json!({"JumpSong": {"at": 60_000}}),
+        json!("PlaySong"),
+    ] {
+        send(&mut desk, &request).await;
+        assert_eq!(answer(&mut desk).await, "Accepted", "{request}");
+    }
+    let runs = |open: &Value| open["runs"] == true && open["playhead"].as_u64() >= Some(60_000);
+    while !runs(&picture(&mut desk).await["open_song"]) {
+        tokio::task::yield_now().await;
+    }
+
+    block_in_place(|| wakes.hold()).unwrap();
+    send(&mut desk, &json!({"OpenSong": {"song": 1}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    let before = picture(&mut desk).await["open_song"].take();
+    assert!(
+        before["song"] == 0 && runs(&before),
+        "before the frame of the press: {before}"
+    );
+
+    wakes.run();
+    let opened = loop {
+        let open = picture(&mut desk).await["open_song"].take();
+        if open["song"] == 1 {
+            break open;
+        }
+        tokio::task::yield_now().await;
+    };
+    assert_eq!(
+        (&opened["playhead"], &opened["runs"]),
+        (&json!(0), &json!(false)),
+        "after the frame of the press"
+    );
     stop(desk, server).await;
 }
 

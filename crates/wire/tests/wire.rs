@@ -1,13 +1,13 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
-    Adapter, BestEffort, BlackoutHold, Bpm, Button, ChannelNumbers, ChaseOrder, Color, Counters,
-    Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, FxJoin, Gobo,
-    Grid, GridCell, HeldPress, Home, Layout, LayoutViews, Light, Limits, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction, Member, MixRules,
-    OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Pixels, Play, Playback, Position,
-    Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, Rgb, Run,
-    RunNumbers, RunningLed, Speed, StackTiming, Status, StoredLayout, Target, Unopened, Value,
-    View, Wheel, When,
+    Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ChannelNumbers, ChaseOrder, Color,
+    Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions,
+    FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews, Light, Limits,
+    LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction,
+    Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Pixels, Play,
+    Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
+    ReadyLed, RecordOption, Rgb, Run, RunNumbers, RunningLed, Speed, StackTiming, Status,
+    StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
 use engine_core::{
@@ -22,6 +22,44 @@ use wire::*;
 
 /// The UI's types for the engine API, generated from these types and the core's.
 const TYPESCRIPT: &str = "../../ui/src/engine-api.ts";
+
+/// The values of each enum that the window compares or lists, from its type, so that a new value is
+/// in each check of the window.
+fn values() -> String {
+    let config = Config::default();
+    // The variants of this enum have data, so its type is in the reading of the clock.
+    let reading = Reading::inline(&config);
+    let (_, source) = reading.split_once(" source: ").expect("a source");
+    let (source, _) = source.split_once(',').expect("the end of the source");
+    let types = [
+        ("BpmRange", BpmRange::inline(&config)),
+        ("ChaseOrder", ChaseOrder::inline(&config)),
+        ("Color", Color::inline(&config)),
+        ("DimmerCurve", DimmerCurve::inline(&config)),
+        ("HeldPress", HeldPress::inline(&config)),
+        ("InputState", InputState::inline(&config)),
+        ("Playback", Playback::inline(&config)),
+        ("Press", Press::inline(&config)),
+        ("PriorityLevel", PriorityLevel::inline(&config)),
+        ("RecordOption", RecordOption::inline(&config)),
+        ("Source", source.to_owned()),
+        ("Speed", Speed::inline(&config)),
+        ("StackTiming", StackTiming::inline(&config)),
+        ("TempoSource", TempoSource::inline(&config)),
+        ("TimeUnit", TimeUnit::inline(&config)),
+        ("When", When::inline(&config)),
+    ];
+    let lines = types.map(|(name, union)| {
+        let values: Vec<String> = (union.split(" | "))
+            .map(|value| serde_json::from_str(value).expect("a value of the enum is a text"))
+            .collect();
+        format!("  {name}: {},\n", json!(values))
+    });
+    format!(
+        "\nexport const VALUES = {{\n{}}} as const;\n",
+        lines.concat()
+    )
+}
 
 /// The limits of the engine, the layouts of the desk in the order of their buttons, and whether each
 /// join of a script hides the layers below it: the window reads them, so that each of them has one
@@ -205,7 +243,8 @@ fn typescript_types_match_the_rust_types() {
         .join("\n"),
     ) + &format!(
         "\nexport const API_VERSION = {API_VERSION};\n\nexport const CLOSE_STOPPED = {CLOSE_STOPPED};\n"
-    ) + &limits();
+    ) + &limits()
+        + &values();
     if std::env::var_os("UPDATE_TS").is_some() {
         std::fs::write(TYPESCRIPT, &generated).expect("write the TypeScript types");
     }

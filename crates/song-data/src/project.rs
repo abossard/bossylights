@@ -155,8 +155,7 @@ pub struct Song {
     /// the grid.
     pub grid_confidence: Option<u8>,
     pub bars: u32,
-    pub phases: Vec<Phase>,
-    /// The phases without the corrections of Bossylights.
+    /// The phases without the corrections of Bossylights: the desk puts its own on them.
     pub below: Vec<Phase>,
     /// The corrections of Bossylights, as their file has them, each with its mark.
     pub saved: Vec<Part>,
@@ -203,8 +202,6 @@ pub struct Phase {
     pub from: Source,
     /// In percent. `None` where a correction decided the start.
     pub confidence: Option<u8>,
-    /// A correction of Bossylights with [`Part::changed`].
-    pub changed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,7 +250,6 @@ fn said_by(source: Source, parts: &[Part], grid: Grid, bars: u32) -> impl Iterat
         end_bar: nearest(grid, part.end).min(bars),
         from: source,
         confidence: None,
-        changed: part.changed,
     })
 }
 
@@ -421,7 +417,6 @@ pub fn project(
                 end_bar: to,
                 from: Source::Analysis,
                 confidence: percent(section.confidence),
-                changed: false,
             }
         })
         .collect();
@@ -443,19 +438,11 @@ pub fn project(
         .filter(|(source, _)| *source == Source::Bossylights)
         .flat_map(|(_, track)| marked(track, grid, &now))
         .collect();
-    let with = |own: bool| {
-        let corrections = (above.iter().rev())
-            .filter(|(source, _)| own || *source != Source::Bossylights)
-            .flat_map(|&(source, track)| {
-                let own = source == Source::Bossylights;
-                let parts = if own { &saved } else { &track.sections };
-                said_by(source, parts, grid, bars)
-            });
-        let parts: Vec<Phase> = originals.iter().copied().chain(corrections).collect();
-        painted(&parts, bars)
-    };
-    let below = with(false);
-    let phases = with(true);
+    let corrections = (above.iter().rev())
+        .filter(|(source, _)| *source != Source::Bossylights)
+        .flat_map(|&(source, track)| said_by(source, &track.sections, grid, bars));
+    let parts: Vec<Phase> = originals.iter().copied().chain(corrections).collect();
+    let below = painted(&parts, bars);
     let musicky: Vec<Phase> = (tracks.iter())
         .filter(|(by, _)| *by == Source::Musicky)
         .flat_map(|(by, track)| said_by(*by, &track.sections, grid, bars))
@@ -500,7 +487,6 @@ pub fn project(
             .then(|| percent(analysis.grid.confidence))
             .flatten(),
         bars,
-        phases,
         below,
         saved,
         analysis: said,

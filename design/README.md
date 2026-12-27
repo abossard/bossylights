@@ -82,7 +82,7 @@ The first list has faults as `[id, file, text]`, and the second has right code a
 
 ## Repair a decision
 
-Give the state one method for each question, with a full `match`, and ask it in all other places. Then close the state: private variants, no `==` and no public constant, so that a second place does not compile. The first rows do not see a `match` with `_`: set `wildcard_enum_match_arm = "deny"` in the lints of clippy.
+Give the state one method for each question, with a full `match`, and ask it in all other places. Then close the state: private variants, no `==` and no public constant, so that a second place does not compile. The first rows do not see a `match` with `_`: set `wildcard_enum_match_arm = "deny"` in the lints of clippy. The lint does not see a `_` arm when the state is inside a tuple or an `Option`.
 
 Try a new state on a scratch branch: add a variant. `cargo check` names the places that the compiler sees. `--list ID` names those that change with no sign.
 

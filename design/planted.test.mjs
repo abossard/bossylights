@@ -52,10 +52,15 @@ const PLANTED = [
   ["doctor-permission", "ui/src/StartCheck.tsx", `const asks = (check: DoctorCheck) => check.takes.length > 0;`],
   ["doctor-light", "ui/src/DoctorLight.tsx", `const off = () => (engine.picture()?.state.plays.length ? "A cue stack plays." : undefined);`],
   ["doctor-permission", "ui/src/MayStart.tsx", `const start = () => (doctor().rehearsal ? send({ Doctor: { Start: { check } } }) : ask());`],
+  ["enum-values", "ui/src/picture.ts", `const isPress = (press: unknown): press is Press => press === "Hybrid" || press === "Toggle" || press === "Flash";`],
+  ["enum-values", "ui/src/picture.ts", `const isUnits = (units: unknown) => Array.isArray(units) && units.every((each) => isObject(each) && (each.unit === "Seconds" || each.unit === "Beats"));`],
+  ["enum-values", "ui/src/Execute.tsx", `const SPEEDS: Speed[] = ["Half", "Normal", "Double"];`],
   ["test-hooks", "shell/src/page.rs", `#[cfg(all(debug_assertions, target_os = "macos"))]\nfn page() {}`],
   ["test-hooks", "shell/src/start.rs", `fn hidden() -> bool { cfg!(debug_assertions) }`],
 ];
 const RIGHT = [
+  ["ui/src/picture.ts", `const isPress = (press: unknown): press is Press => VALUES.Press.some((each) => each === press);\nconst isOff = (input: InputView) => input.state === "Off" || input.level === 0;`],
+  ["ui/src/Execute.tsx", `const SPEEDS = VALUES.Speed;\nconst SHOWN = ["Next", "Selected"];`],
   ["ui/src/stay.ts", `const MOST_FAILURES = 4;`],
   ["ui/src/Switch.tsx", `const lock = () => void engine.command({ LockExecute: { on: !locked() } });`],
   ["ui/src/Good.tsx", `const press = () => void send([{ PressButton: { look } }]);\nconst shown = (play: Play) => (play.waits ? "Waits" : "");\nconst size = (size: number) => send({ SetFxSize: { look, cue, at, size } });\nconst texts = { ...typed() };\nconst rename = (name: string) => { if (name === shown()) return; send({ SetName: { look, name } }); };`],

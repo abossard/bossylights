@@ -14,6 +14,7 @@ import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
+import { doctorIn, keepThis, press } from "../person";
 import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, fitted, settled } from "../settled";
 import { crossfadersOf, type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
@@ -1579,6 +1580,25 @@ async function whyNames(page: Page, channel: string, fixture: string, show: { so
   await expect(why.getByRole("term"), `the lines of Why for ${channel} ${where}`).toHaveText(Object.keys(lines));
   if (show === null) await expect(why.getByText("No cue stack and no programmer value controls this channel.", { exact: true }), `Why for ${channel} ${where}`).toHaveCount(1);
 }
+
+/** The open song of a picture: its place in the Song list, its Playhead, and the deck that it follows. */
+type OpenSong = { song: number | null; playhead: number; runs: boolean; follows: { deck: number } | null };
+
+/** The open song of each picture that the page gets from now on, in order (STATE-DESIGN). Call it before the page connects. */
+function openSongsSeen(page: Page): OpenSong[] {
+  const seen: OpenSong[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      if (!String(payload).startsWith('{"Changed"')) return;
+      const { open_song } = (JSON.parse(String(payload)) as { Changed: { open_song?: OpenSong } }).Changed;
+      if (open_song) seen.push(open_song);
+    }),
+  );
+  return seen;
+}
+
+/** How often a test opens another song. The engine can send a picture between the press and its next frame, but it does not do so each time. */
+const OFTEN = 8;
 
 async function showSongLayout(page: Page) {
   const song = barOf(page).getByRole("button", { name: "Song", exact: true });
@@ -5528,7 +5548,7 @@ test.describe("the song data", () => {
       },
     });
 
-    test("@DECK-SHOWS @UNDO The operator links a cue stack to a song with Song link on its deck line: with PERFORM on, the open song shows it. No cue stack takes it away, Undo gives it back, a song that is not open gets its own link, and the show file keeps each link with the rest of This song", async ({ engine, openShow, page, clock, network }, testInfo) => {
+    test("@DECK-SHOWS @UNDO @STATE-DESIGN The operator links a cue stack to a song with Song link on its deck line: with PERFORM on, the open song shows it. No cue stack takes it away, Undo gives it back, a song that is not open gets its own link, and the show file keeps each link with the rest of This song. New show turns PERFORM off, and after Open show Play gives the light of the song", async ({ engine, openShow, page, clock, network }, testInfo) => {
       test.slow();
       const { purple } = await openFollowed({ engine, page, network }, testInfo, "play");
       const cola = 1 - purple;
@@ -5607,6 +5627,28 @@ test.describe("the song data", () => {
       await report({ "deck 2 play": "off", "deck 1 play": "on", "deck 1 get_time elapsed absolute": 10_000 });
       await followSays(page, "Follows deck 1, 100.0 %", "while deck 1 plays Purple Hat");
       await outputIs({ ...REST, ...RED }, "with Cue stack 2, red, as Song link of Purple Hat");
+
+      // STATE-DESIGN: New show turns PERFORM off, and no song is open. The new show has no output. After Open show the operator opens Purple Hat again, and Play gives its light.
+      const showIs = async (action: "New" | "Open", file: string, songsIn: number) => {
+        await useLayout(page, "Outputs");
+        const showFile = page.getByRole("region", { name: "Show file", exact: true });
+        await showFile.getByRole("button", { name: `${action}…`, exact: true }).click();
+        const path = showFile.getByRole("textbox");
+        await path.fill(file);
+        await path.press("Enter");
+        await expect(path).toHaveCount(0);
+        await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+        await expect(songsOf(page), `the Song list after ${action} show`).toHaveCount(songsIn);
+      };
+      await showIs("New", testInfo.outputPath("empty.bossylights"), 0);
+      await showIs("Open", saved, 2);
+      await outputIs(REST, "after Open show");
+      await songsOf(page).nth(purple).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[purple].title);
+      expect(await performState(page), "PERFORM after New show").toBe("false");
+      await outputIs(REST, "before Play");
+      await pressTransport(page, "Play");
+      await outputIs({ ...REST, ...RED }, "after New show, Open show and Play of Purple Hat");
 
       // A second engine opens the show file: Cola has its link, and Play shows it.
       const copy = testInfo.outputPath("linked-opened.bossylights");
@@ -6053,7 +6095,7 @@ test.describe("the song data", () => {
   });
 
   test.describe("the shows of 2 decks", () => {
-    test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("decks.bossylights"), [], GO_PARTS)) });
+    test.use({ doctor: async ({}, use, testInfo) => use(testInfo.outputPath("doctor")), show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("decks.bossylights"), [], GO_PARTS)) });
 
     /** Deck 1 has Purple Hat, which is the open song, and deck 2 has Cola. The operator links the show A to Purple Hat and the show B to Cola, and puts PERFORM on. No deck plays. */
     async function linkShows(rig: FollowRig, testInfo: TestInfo) {
@@ -6081,8 +6123,9 @@ test.describe("the song data", () => {
       expect(checkShows(frames(), device, from, deck.lines.slice(0, 770)), "the places of the crossfader at which the frames show the 2 shows").toEqual([0, 0.25, 0.5, 0.75, 1, 0]);
     });
 
-    test("@DECK-SHOWS @UNDO The shows of 2 decks go on while another song opens. No cue stack ends the show of its deck and Undo gives it back, PERFORM off ends both, a deck that stops or that loads a song with no link ends its show, with Stay the light of the deck that stops holds, and a show with no room starts when room gets free. Decks and Running give the level of each show as the output has it, and Why and Update name the show of each deck, also while neither song is open. The open Update list follows the crossfader and the decks. A Go in a take fades from the light of the cue before it at each place of the crossfader", async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@DECK-SHOWS @UNDO The shows of 2 decks go on while another song opens. No cue stack ends the show of its deck and Undo gives it back, PERFORM off ends both, a deck that stops or that loads a song with no link ends its show, with Stay the light of the deck that stops holds, and a show with no room starts when room gets free. Decks and Running give the level of each show as the output has it, and Why and Update name the show of each deck, also while neither song is open. The open Update list follows the crossfader and the decks. A Go in a take fades from the light of the cue before it at each place of the crossfader. Each picture with the song that opens follows the deck of that song. Doctor names each show that gave light when the operator pressed Keep this, and no other", { tag: "@STATE-DESIGN" }, async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
+      const seen = openSongsSeen(page);
       const { device, purple } = await linkShows({ engine, page, clock, network }, testInfo);
       const report = deckReports(engine, clock);
       const more = testInfo.outputPath("more");
@@ -6110,21 +6153,38 @@ test.describe("the song data", () => {
       await outputIs(showsAt(0.5, A_AT, B_AT), "while both decks play");
       await deskReads(page, [100, 100], "while both decks play");
 
+      const doctor = doctorIn(page);
+      const resultsFile = join(testInfo.outputPath("doctor"), "results.jsonl");
+      const [showA, showB] = [TAG_TITLES[0], TAG_TITLES[1]].map((title) => `the show of ${title}`);
+      const marked: { shows: string[]; where: string }[] = [];
+      /** The operator presses Keep this while `shows` give light. The desk has the moment when it is in the file of Doctor. */
+      const keepWith = async (shows: string[], where: string) => {
+        await keepThis(page);
+        marked.push({ shows, where });
+        await afterFile(resultsFile, () => (existsSync(resultsFile) ? readFileSync(resultsFile, "utf8") : "").split('"plays":').length - 1, `Keep this ${where}`).toBe(marked.length);
+      };
+
       // The open song of deck 1 holds its cue while its deck stands and no other show gives light.
       await report({ crossfader: 0, "deck 1 play": "off", ...bothPlaces() });
       await outputIs(showsAt(0, A_AT, null), "while deck 1 stands and only the open song can give light");
       await deskReads(page, [100, 0], "while deck 1 stands and only the open song can give light");
+      await keepWith([showA], "with the show of deck 2 at the level 0");
       await report({ crossfader: 0.5, ...bothPlaces() });
       await outputIs(showsAt(0.5, null, B_AT), "while deck 1 stands and the show of deck 2 gives light");
       await deskReads(page, [null, 100], "while deck 1 stands and the show of deck 2 gives light");
+      await keepWith([showB], "while deck 1 stands");
       await report({ "deck 1 play": "on", ...bothPlaces() });
       await outputIs(showsAt(0.5, A_AT, B_AT), "after deck 1 plays again");
 
       // Cola opens, and then Deep Control, which no deck has. No frame is without one of the shows, and the show B keeps the colour.
       const opens = await clock.now();
-      for (const title of [TAG_TITLES[1], TAG_TITLES[2]]) {
+      for (const [title, deck] of [[TAG_TITLES[1], 2], [TAG_TITLES[0], 1], [TAG_TITLES[1], 2], [TAG_TITLES[2], null]] as const) {
+        const before = seen.length;
         await songsOf(page).nth(placeOf(title)).click();
         await expect(openSongOf(page).locator("strong")).toHaveText(title);
+        const opened = seen.slice(before).filter(({ song }) => song === placeOf(title));
+        expect(opened, `the page gets pictures with ${title}`).not.toEqual([]);
+        expect(opened.filter(({ follows }) => (follows?.deck ?? null) !== deck), `the pictures with ${title} and the deck of another song`).toEqual([]);
         await report(bothPlaces());
         await outputIs(showsAt(0.5, A_AT, B_AT), `while ${title} is the open song`);
       }
@@ -6198,11 +6258,24 @@ test.describe("the song data", () => {
       await deskReads(page, [100, 100], "after Undo");
 
       // While PERFORM is off the decks play on. PERFORM shows each show at the place of its deck, with no new report.
+      await keepWith([showA, showB], "while both shows give light");
       await pressPerform(page, false);
       await outputIs(REST, "with PERFORM off, while the open song has no show");
       await deskReads(page, [null, null], "with PERFORM off");
       await report(bothPlaces());
       await outputIs(REST, "with PERFORM off, after the decks report their places");
+      // STATE-DESIGN: Doctor asks for each moment of Keep this only now, and it names the shows that gave light.
+      await doctor.open();
+      for (const { shows, where } of marked) {
+        await doctor.later.getByRole("button", { name: /You pressed Keep this$/ }).first().click();
+        const played = doctor.view.getByText(/^It played: /);
+        await expect(played).toHaveCount(1);
+        const text = await played.innerText();
+        expect.soft([showA, showB].filter((show) => text.includes(show)), `the shows that Doctor names for Keep this ${where}`).toEqual(shows);
+        await press(doctor.mark, "Late");
+        await expect(doctor.mark).toHaveCount(0);
+      }
+      await showSongLayout(page);
       await pressPerform(page, true);
       await clock.advance(STEP);
       await ownLightsAre(showsAt(0.5, A_AT, B_AT), "with PERFORM on again");
@@ -6929,7 +7002,8 @@ test.describe("the song data", () => {
       // The virtual clock holds `performance.now` of the page, so only the real clock gives the times of a drawing.
       test.use({ clockMode: "real" });
 
-      test("@TIMELINE-VIEW The Timeline shows the Load of the drawing of the waveform, for Purple Hat and for a song of 2 hours", async ({ engine, page, songData }, testInfo) => {
+      test("@TIMELINE-VIEW The Timeline shows the Load of the drawing of the waveform, for Purple Hat and for a song of 2 hours. When a song runs and the operator opens the other one, no picture has the new song with the Playhead of the old one", { tag: "@STATE-DESIGN" }, async ({ engine, page, songData }, testInfo) => {
+        const seen = openSongsSeen(page);
         const folder = testInfo.outputPath("songs");
         mkdirSync(folder, { recursive: true });
         copyFileSync(join(MUSIC, PURPLE_HAT), join(folder, PURPLE_HAT));
@@ -6944,6 +7018,22 @@ test.describe("the song data", () => {
           writeNew(rawFile(songData!, id), rawOf(songs[at].length / 1000, (bar) => STEMS[bar % STEMS.length]));
         }
         await afterPicture(engine, (picture) => open.map(({ at }) => phaseCountIn(picture, at))).toEqual([3, 3]);
+
+        // STATE-DESIGN: each picture with the song that opens has the Playhead at the start, and it holds.
+        await songsOf(page).nth(open[1].at).click();
+        for (let round = 0; round < OFTEN; round += 1) {
+          const [before, next] = [open[(round + 1) % 2], open[round % 2]];
+          await expect(openSongOf(page).locator("strong")).toHaveText(before.title);
+          await pressTransport(page, "Play");
+          await afterPicture(engine, (picture) => (picture as unknown as { open_song: OpenSong }).open_song.playhead).toBeGreaterThan(0);
+          const from = seen.length;
+          await songsOf(page).nth(next.at).click();
+          await expect(openSongOf(page).locator("strong")).toHaveText(next.title);
+          await expect(playOf(page), "the new song holds").toHaveAttribute("aria-pressed", "false");
+          const opened = seen.slice(from).filter(({ song }) => song === next.at);
+          expect(opened, `the page gets pictures with the song that opens, round ${round}`).not.toEqual([]);
+          expect(opened.filter(({ playhead, runs }) => playhead > 0 || runs), `the pictures with the new song and the Playhead of the old one, round ${round}`).toEqual([]);
+        }
 
         const lines: string[] = [];
         for (const { title, at } of open) {
