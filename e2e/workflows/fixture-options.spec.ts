@@ -1,11 +1,12 @@
 import { expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { query, send, sent } from "../api";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { changes, expectShown, litOf, type Lit } from "../delta";
-import { barControls, programmerOf, showFader, useLayout } from "../layout";
+import { barControls, programmerOf, setChannels, showFader, useLayout } from "../layout";
 import { showUniverse, test, type Level, type Rig } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
 
@@ -267,6 +268,91 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await afterEngine(() => levels(AGAIN, rig)).toEqual(levelsOf(rig, 255, 0, rig.dark));
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="${place}"]`)).toHaveAttribute("data-value", "255");
+  } finally {
+    udp.close();
+  }
+});
+
+const GIG_BAR = { maker: "Chauvet", model: "GigBAR 2", mode: "11-channel" };
+
+// LASER-BLACKOUT (owner, 2026-12-27): the GigBAR 2 at 1/100 has LEDs and lasers in 1 fixture. The operator sets its LEDs to full: their shutter at 1/104 gives 127.
+// He sets the red laser at 1/106 to 30 in Channels, and gives the green laser at 1/107 the home value 30.
+// Blackout turns off each laser, also when the fixture is excluded from Blackout: only its LEDs stay on then. The exclusion from the Grand Master is another one: at 0% the lasers stay on.
+test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its LEDs and turns off each laser, and the lasers follow the Grand Master as its other option says", { tag: ["@LASER-BLACKOUT"] }, async ({ page, show, openShow }, testInfo) => {
+  const fixtures = testInfo.outputPath("fixtures");
+  mkdirSync(fixtures);
+  const definition = resolve("fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+  symlinkSync(definition, join(fixtures, basename(definition)));
+  const engine = await openShow(show, { fixtures });
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  try {
+    const to = `127.0.0.1:${udp.address().port}`;
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { Patch: { name: GIG_BAR.model, ...GIG_BAR, at: { universe: 1, address: ADDRESS } } })).toHaveProperty("Patched");
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    /** The LEDs, the red laser and the green laser at the output. */
+    const lights = async () => {
+      const { bytes } = await sent(engine, OUTPUT);
+      return { leds: bytes[ADDRESS + 3], red: bytes[ADDRESS + 5], green: bytes[ADDRESS + 6] };
+    };
+    const button = page.getByRole("button", { name: /^Blackout/ });
+    const blackout = async (on: boolean) => {
+      await button.click();
+      await expect(button).toHaveAccessibleName(on ? "Blackout on" : "Blackout");
+    };
+    /** Presses the option `name` of the fixture, which was not `on`. */
+    const exclude = async (name: "Exclude from Blackout" | "Exclude from Grand Master", on: boolean) => {
+      const option = (await optionsOf(page, ADDRESS, GIG_BAR.model)).getByRole("button", { name, exact: true });
+      await expect(option).toHaveAttribute("aria-pressed", String(!on));
+      await option.click();
+      await expect(option).toHaveAttribute("aria-pressed", String(on));
+    };
+    const ALL = { leds: 127, red: 30, green: 30 };
+    const DARK = { leds: 0, red: 0, green: 0 };
+    const LEDS = { ...DARK, leds: 127 };
+
+    await home(await optionsOf(page, ADDRESS, GIG_BAR.model), "Green Laser", 30);
+    await full(page, GIG_BAR.model);
+    await setChannels(page, "7", 30);
+    await afterEngine(lights).toEqual(ALL);
+
+    // With no option each light goes dark, and comes back.
+    await blackout(true);
+    await afterEngine(lights).toEqual(DARK);
+    await blackout(false);
+    await afterEngine(lights).toEqual(ALL);
+
+    // Excluded from Blackout: the LEDs stay on, and both lasers go off, also the one that is on by its home value.
+    await exclude("Exclude from Blackout", true);
+    await afterEngine(lights).toEqual(ALL);
+    await blackout(true);
+    await afterEngine(lights, "Blackout, and the fixture is excluded from it").toEqual(LEDS);
+    // The operator changes the option while Blackout is on: only the LEDs follow it.
+    await exclude("Exclude from Blackout", false);
+    await afterEngine(lights).toEqual(DARK);
+    await exclude("Exclude from Blackout", true);
+    await afterEngine(lights, "the option goes on while Blackout is on").toEqual(LEDS);
+    await blackout(false);
+    await afterEngine(lights, "each laser comes back with its value").toEqual(ALL);
+
+    // The Grand Master is another option: at 0% it takes the LEDs and the red laser, and it stays so.
+    await grandMaster(page, 0);
+    await afterEngine(lights).toMatchObject({ leds: 0, red: 0 });
+    // Excluded from both: the Grand Master at 0% turns off no light, and Blackout only the lasers.
+    await exclude("Exclude from Grand Master", true);
+    await afterEngine(lights).toEqual(ALL);
+    await blackout(true);
+    await afterEngine(lights, "Blackout, and the fixture is excluded from both").toEqual(LEDS);
+    await blackout(false);
+    await afterEngine(lights).toEqual(ALL);
+    // Excluded from the Grand Master only.
+    await exclude("Exclude from Blackout", false);
+    await afterEngine(lights).toEqual(ALL);
+    await blackout(true);
+    await afterEngine(lights).toEqual(DARK);
   } finally {
     udp.close();
   }

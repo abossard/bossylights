@@ -66,17 +66,25 @@ fn engine_with_locator(locator: &Path, library: bool) -> (Running, String) {
     engine_with(Some(("--show-locator", locator)), library)
 }
 
+/// The test definitions of the fixture library.
+fn definitions() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions")
+}
+
 /// As [`engine`], the show given by `show`: a flag and its file.
 fn engine_with(show: Option<(&str, &Path)>, library: bool) -> (Running, String) {
-    let definitions =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
+    engine_with_fixtures(show, library.then(definitions).as_deref())
+}
+
+/// As [`engine_with`], with the definitions in the folder `fixtures`.
+fn engine_with_fixtures(show: Option<(&str, &Path)>, fixtures: Option<&Path>) -> (Running, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
     command.args(["--listen", "127.0.0.1:0", "--clock", "virtual"]);
     if let Some((flag, path)) = show {
         command.arg(flag).arg(path);
     }
-    if library {
-        command.arg("--fixtures").arg(definitions);
+    if let Some(folder) = fixtures {
+        command.arg("--fixtures").arg(folder);
     }
     let cwd = tempfile::tempdir().unwrap();
     let mut running = Running {
@@ -659,6 +667,103 @@ async fn a_file_of_a_terabyte_is_not_read_whole_and_left_alone() {
     stop(&mut socket, &mut running).await;
     assert_eq!(std::fs::metadata(&file).unwrap().len(), terabyte);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// OLD-PATCH, at the start of the engine: the motor of a saved fixture rests at 10, and a library
+/// has it at another value. Of 2 files with the same maker and model the first by name counts,
+/// as on the shelf. A show that has no room for the data of today opens with its saved data, and
+/// only then the engine says so, with the reason.
+#[tokio::test]
+async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_saved_data_fits() {
+    const SAID: &str = "the show does not open with the fixture data of the library of today";
+    let definition = |file: &Path, model: &str, motor: u8| {
+        let text = format!(
+            "<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>{model}</Model><Type>Effect</Type>
+             <Channel Name=\"Motor\" Default=\"{motor}\"><Group Byte=\"0\">Effect</Group></Channel>
+             <Mode Name=\"1ch\"><Channel Number=\"0\">Motor</Channel></Mode></FixtureDefinition>"
+        );
+        std::fs::write(file, text).unwrap();
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let show = folder.path().join("show.json");
+    let library = folder.path().join("saved");
+    std::fs::create_dir(&library).unwrap();
+    definition(&library.join("a.qxf"), "Small", 10);
+    definition(&library.join("z.qxf"), "Large", 0);
+    let (mut first, listen) = engine_with_fixtures(Some(("--show", &show)), Some(&library));
+    let mut socket = connect(&listen).await;
+    for (n, model) in [(1, "Small"), (2, "Large")] {
+        let patch = json!({"Patch": {
+            "name": model, "maker": "Example", "model": model, "mode": "1ch",
+            "at": {"universe": 1, "address": 36 + n},
+        }});
+        assert_eq!(
+            patch_once_read(&mut socket, patch).await,
+            json!({"Patched": {"fixture": n}})
+        );
+    }
+    let old = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let to = old.local_addr().unwrap().to_string();
+    let set = json!({"SetOutput": {
+        "output": 1, "kind": {"Ddp": {"address": to, "color": "Rgb"}},
+        "universes": {"first": 1, "count": 1}, "rate": null,
+    }});
+    assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    stop(&mut socket, &mut first).await;
+    let saved = std::fs::read_to_string(&show).unwrap();
+    // no library of today has the model Large: the name of its channel fills the file
+    let (before, after) = saved.split_once("\"name\": \"Motor\"").unwrap();
+    assert!(after.contains("\"model\": \"Small\""), "{saved}");
+    let room = show_file::MOST_BYTES - saved.len();
+
+    // (case, the motor in each file of today, the longer name in the file, the motor at the output,
+    // whether the engine says that the show has its saved data)
+    type Case = (&'static str, &'static [(&'static str, u8)], usize, u8, bool);
+    let cases: [Case; 3] = [
+        ("one file", &[("a.qxf", 200)], 0, 200, false),
+        (
+            "2 files with the same maker and model",
+            &[("b.qxf", 90), ("a.qxf", 200)],
+            0,
+            200,
+            false,
+        ),
+        (
+            "no room for 1 digit more",
+            &[("a.qxf", 200)],
+            room,
+            10,
+            true,
+        ),
+    ];
+    for (n, (case, files, longer, motor, says)) in cases.into_iter().enumerate() {
+        let library = folder.path().join(n.to_string());
+        std::fs::create_dir(&library).unwrap();
+        for &(name, motor) in files {
+            definition(&library.join(name), "Small", motor);
+        }
+        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let after = after.replace(&to, &udp.local_addr().unwrap().to_string());
+        let text = format!("{before}\"name\": \"Motor{}\"{after}", "x".repeat(longer));
+        assert_eq!(
+            text.len(),
+            saved.len() + longer,
+            "{case}: the size of the file"
+        );
+        std::fs::write(&show, text).unwrap();
+
+        let (mut second, listen) = engine_with_fixtures(Some(("--show", &show)), Some(&library));
+        let mut socket = connect(&listen).await;
+        assert_show(&mut socket, &json!("Kept")).await;
+        let mut packet = vec![0; 1500];
+        udp.recv(&mut packet).await.unwrap();
+        assert_eq!(packet[10 + 36], motor, "{case}: the output");
+        stop(&mut socket, &mut second).await;
+        let said = stderr_of(&mut second);
+        let line = said.lines().find(|line| line.contains(SAID));
+        let why = line.map(|line| line.contains("TooBig"));
+        assert_eq!(why, says.then_some(true), "{case}: the engine says: {said}");
+    }
 }
 
 #[tokio::test]

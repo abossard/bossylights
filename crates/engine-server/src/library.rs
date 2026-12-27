@@ -12,7 +12,7 @@ use engine_core::{Refusal, Text};
 use fixture_library::{
     Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Refused, Warning, parse, search,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -86,22 +86,53 @@ pub fn start(folder: Option<PathBuf>) -> watch::Receiver<Arc<Shelf>> {
     let failed = Arc::clone(&reader);
     let started = thread::Builder::new()
         .name("fixtures".into())
-        .spawn(move || reader.send_replace(Arc::new(read(&folder))));
+        .spawn(move || reader.send_replace(Arc::new(read(&folder, |_| true))));
     if started.is_err() {
         failed.send_replace(Arc::new(Shelf::CannotOpen));
     }
     shelf
 }
 
-/// Reads every `.qxf` file under `folder`, in the order of their names.
-fn read(folder: &Path) -> Shelf {
+/// Reads every `.qxf` file under `folder` whose bytes are `wanted`, in the order of their names.
+fn read(folder: &Path, wanted: impl Fn(&[u8]) -> bool + Sync) -> Shelf {
     let mut paths = Vec::new();
     let mut unlisted = Vec::new();
     if files(folder, &mut paths, &mut unlisted).is_err() {
         return Shelf::CannotOpen;
     }
     paths.sort();
-    shelve(read_files(&paths, folder), unlisted, folder)
+    shelve(read_files(&paths, folder, wanted), unlisted, folder)
+}
+
+/// The definitions under `folder` of the makers and models `types`, as the shelf has them: of two
+/// files with the same maker and model the first by name. The show opens with them before the
+/// shelf is read, so only a file that can be one of them is parsed. A file that cannot be read is
+/// a failure on the shelf, and none here.
+pub(crate) fn of_types(folder: &Path, types: &BTreeSet<(String, String)>) -> Vec<Fixture> {
+    if types.is_empty() {
+        return Vec::new();
+    }
+    let one_of_them = |bytes: &[u8]| {
+        str::from_utf8(bytes).is_ok_and(|text| types.iter().any(|of| can_be(text, of)))
+    };
+    match read(folder, one_of_them) {
+        Shelf::Read { mut fixtures, .. } => {
+            fixtures.retain(|f| types.contains(&(f.maker.clone(), f.model.clone())));
+            fixtures
+        }
+        Shelf::NoFolder | Shelf::Reading | Shelf::CannotOpen => Vec::new(),
+    }
+}
+
+/// Whether the definition `text` can be of `maker` and `model`: it has each run of their ASCII
+/// letters and digits. All other characters can have another form in the file, such as `&amp;`,
+/// and so can each character of a file with a number for one, such as `&#65;`.
+fn can_be(text: &str, (maker, model): &(String, String)) -> bool {
+    let has = |name: &str| {
+        name.split(|c: char| !c.is_ascii_alphanumeric())
+            .all(|run| text.contains(run))
+    };
+    text.contains("&#") || (has(maker) && has(model))
 }
 
 /// The threads for each core that read the files. Measured with 1,782 files and 10 cores
@@ -112,9 +143,14 @@ const THREADS: usize = 2;
 /// A file under the folder by its name: its fixture, or the rows that say why there is none.
 type FileRead = (String, Result<Fixture, Vec<Failed>>);
 
-/// Reads the files at `paths` on some threads: what each gives, in the order of `paths`. This
-/// thread reads too, so it reads all of them when the system gives no other thread.
-fn read_files(paths: &[PathBuf], folder: &Path) -> Vec<FileRead> {
+/// Reads the files at `paths` on some threads: what each gives, in the order of `paths`, when its
+/// bytes are `wanted` or cannot be read. This thread reads too, so it reads all of them when the
+/// system gives no other thread.
+fn read_files(
+    paths: &[PathBuf],
+    folder: &Path,
+    wanted: impl Fn(&[u8]) -> bool + Sync,
+) -> Vec<FileRead> {
     let done: Vec<OnceLock<FileRead>> = paths.iter().map(|_| OnceLock::new()).collect();
     let next = AtomicUsize::new(0);
     let work = || {
@@ -124,7 +160,11 @@ fn read_files(paths: &[PathBuf], folder: &Path) -> Vec<FileRead> {
                 return;
             };
             let file = name(folder, path);
-            let fixture = fixture(&file, path);
+            let fixture = match bytes(path) {
+                Ok(bytes) if !wanted(&bytes) => continue,
+                Ok(bytes) => fixture(&file, &bytes),
+                Err(why) => Err(vec![row(&file, None, why)]),
+            };
             let _ = place.set((file, fixture));
         }
     };
@@ -139,10 +179,9 @@ fn read_files(paths: &[PathBuf], folder: &Path) -> Vec<FileRead> {
     done.into_iter().filter_map(OnceLock::into_inner).collect()
 }
 
-/// Reads and parses the file at `path`, named `file` on the shelf.
-fn fixture(file: &str, path: &Path) -> Result<Fixture, Vec<Failed>> {
-    let bytes = bytes(path).map_err(|why| vec![row(file, None, why)])?;
-    parse(file, &bytes).map_err(|error| {
+/// Parses the `bytes` of the file named `file` on the shelf.
+fn fixture(file: &str, bytes: &[u8]) -> Result<Fixture, Vec<Failed>> {
+    parse(file, bytes).map_err(|error| {
         if let Problem::NoModeKept(modes) = &error.problem {
             refused(file, modes)
         } else {

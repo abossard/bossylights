@@ -10,6 +10,7 @@ use engine_core::{
 use fixture_library::{Fixture, parse};
 use looks::Looks;
 use rig::{Patch, Whole};
+use serde_json::Value;
 use std::path::Path;
 
 fn text(text: &str) -> Text {
@@ -736,6 +737,258 @@ fn a_file_under_the_most_whose_patch_is_written_back_over_it_is_not_read() {
         most: u32::try_from(most).unwrap(),
     };
     assert_eq!(read(&packed, &empty()), Err(too_big));
+}
+
+/// The head of the old shows, its mode "14 Channel" changed by `change` in the words of the file.
+fn head(change: fn(&mut Value)) -> Fixture {
+    let mut fixture = definition("Shehds-LED-Spot-100W.qxf");
+    for mode in &mut fixture.modes {
+        let mut words = serde_json::to_value(&*mode).unwrap();
+        change(&mut words);
+        *mode = serde_json::from_value(words).unwrap();
+    }
+    fixture
+}
+
+const HEAD: &str = "Shehds / LED Spot 100W / 14 Channel";
+
+/// The mode of `fixture` as the file keeps it.
+fn mode_in_file(fixture: &Fixture) -> Value {
+    serde_json::json!({"maker": fixture.maker, "model": fixture.model, "mode": fixture.modes[0]})
+}
+
+/// Each channel can turn a laser on, as in a fixture of the type Laser.
+fn lasers(mode: &mut Value) {
+    for channel in mode["channels"].as_array_mut().unwrap() {
+        channel["declared"]["dimming"] = "Laser".into();
+    }
+}
+
+/// A show of the head with the data of `fixture`, a PAR after it, and what names the head: each
+/// option, a group, both kinds of palette, a cue stack with a channel value and an FX, and its
+/// place in Execute.
+fn show_of(fixture: &Fixture) -> Value {
+    let command = PatchCommand::Patch {
+        name: text("Head"),
+        maker: text(&fixture.maker),
+        model: text(&fixture.model),
+        mode: text("14 Channel"),
+        at: at(1, 1),
+    };
+    let patch = patched(vec![(command, vec![fixture.clone()]), lib(par("PAR", 50))]);
+    let mut show: Value = serde_json::from_str(&write(&patch).unwrap()).unwrap();
+    show["patch"][0]["options"] = serde_json::json!({
+        "exclude_grand_master": true, "exclude_blackout": true, "home": [{"channel": 9, "value": 9}],
+        "pan": {"min": 100, "max": 500}, "tilt": {"min": 50, "max": 150},
+        "dimmer_curve": "SquareLaw", "maximum_intensity": 80,
+    });
+    show["groups"] = serde_json::json!([{"name": "all", "members": [{"Fixture": {"fixture": 1}}]}]);
+    show["colour_palettes"] =
+        serde_json::json!([{"name": "Red", "colour": {"red": 65535, "green": 0, "blue": 0}}]);
+    show["position_palettes"] =
+        serde_json::json!([{"name": "Far", "heads": [{"light": 1, "pan": 42000, "tilt": 60000}]}]);
+    show["looks"] = serde_json::json!([{"look": 1, "name": "Cue stack 1", "cue": {
+        "entries": [],
+        "groups": [{"group": "all", "values": {
+            "intensity": 100, "colour": null, "colour_palette": null, "position": null,
+            "position_palette": 1, "zoom": null, "gobos": [null, null, null],
+        }}],
+        "channels": [{"fixture": 1, "channel": 2, "count": 1, "value": 60}],
+        "fx": [{"group": "all", "kind": {"Move": {
+            "shape": "Circle", "width": 60, "height": 40, "turn": 0, "spread": 100,
+        }}, "speed": 100, "size": 100}],
+        "fade_in": 0, "hold": 1, "note": "",
+    }}]);
+    show["execute"] = serde_json::json!([{
+        "look": 1, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
+        "held": "AtOnce", "playback": "Button", "start": "Now",
+    }]);
+    show
+}
+
+/// The show that opens from `saved` with `library`, and its file.
+fn opened_with(saved: &Value, library: &[Fixture]) -> Result<(Patch, Value), Unopened> {
+    let shown = show_file::read_with_masters(&saved.to_string(), &empty(), library)?;
+    let file = show_file::write(&shown.patch, &shown.looks, &shown.outputs).unwrap();
+    Ok((shown.patch, serde_json::from_str(&file).unwrap()))
+}
+
+/// OLD-PATCH: a show that opens takes the data of the library of today for each fixture whose
+/// maker, model, mode, number of channels and lights are there and equal. Else the fixture keeps
+/// its saved data. What the operator set stays: only a limit goes inside the travel of today, and
+/// a position palette points to the same place.
+#[test]
+fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
+    fn equal(_: &mut Value) {}
+    fn as_saved(_: &mut Value, _: &Value) {}
+    fn of_today(show: &mut Value, today: &Value) {
+        show["modes"][HEAD] = today.clone();
+    }
+    fn travel(mode: &mut Value, pan: u16, tilt: u16) {
+        mode["degrees"] = serde_json::json!({"pan": pan, "tilt": tilt});
+    }
+    let other = |change: fn(&mut Fixture)| {
+        let mut fixture = head(lasers);
+        change(&mut fixture);
+        vec![fixture]
+    };
+    let of = |change: fn(&mut Value)| vec![head(change)];
+    /// The same head again at 1.101, its mode under a second key with the data of a later patch.
+    fn twice(show: &mut Value) {
+        let second = format!("{HEAD} (2)");
+        let mut row = show["patch"][0].clone();
+        row["fixture"] = 3.into();
+        row["name"] = "Head 2".into();
+        row["mode"] = second.clone().into();
+        row["at"]["address"] = 101.into();
+        row["first"] = 3.into();
+        show["patch"].as_array_mut().unwrap().push(row);
+        show["modes"][&second] = mode_in_file(&head(lasers));
+    }
+    type Change = fn(&mut Value);
+    // (case, a change of the saved show, the library of today, the file of the open show after its
+    // next save, from the saved one and the mode of today)
+    type Case = (&'static str, Change, Vec<Fixture>, fn(&mut Value, &Value));
+    let cases: [Case; 16] = [
+        ("equal data", equal, of(equal), as_saved),
+        ("each channel is a laser", equal, of(lasers), of_today),
+        (
+            "a dimmer that strobes too",
+            equal,
+            of(|mode| mode["channels"][1]["declared"]["dimming"] = "Band".into()),
+            of_today,
+        ),
+        (
+            "an LED of a mixed colour",
+            equal,
+            of(|mode| mode["channels"][5]["declared"]["dimming"] = "Led".into()),
+            of_today,
+        ),
+        (
+            "more travel: 540 and 200 degrees are 630 and 200",
+            equal,
+            of(|mode| travel(mode, 630, 200)),
+            |show, today| {
+                of_today(show, today);
+                show["position_palettes"][0]["heads"][0]["pan"] = 36000.into();
+            },
+        ),
+        (
+            "less travel: 540 and 200 degrees are 400 and 100",
+            equal,
+            of(|mode| travel(mode, 400, 100)),
+            |show, today| {
+                of_today(show, today);
+                show["patch"][0]["options"]["pan"]["max"] = 400.into();
+                show["patch"][0]["options"]["tilt"]["max"] = 100.into();
+                show["position_palettes"][0]["heads"][0]["pan"] = 56700.into();
+                show["position_palettes"][0]["heads"][0]["tilt"] = 65535.into();
+            },
+        ),
+        (
+            "no travel",
+            equal,
+            of(|mode| mode["degrees"] = Value::Null),
+            |show, today| {
+                of_today(show, today);
+                show["patch"][0]["options"]["pan"] = Value::Null;
+                show["patch"][0]["options"]["tilt"] = Value::Null;
+            },
+        ),
+        ("one mode under 2 keys", twice, of(lasers), |show, today| {
+            of_today(show, today);
+            show["patch"][2]["mode"] = HEAD.into();
+            let second = format!("{HEAD} (2)");
+            show["modes"].as_object_mut().unwrap().remove(&second);
+        }),
+        (
+            "another number of channels",
+            equal,
+            of(|mode| {
+                lasers(mode);
+                mode["channels"].as_array_mut().unwrap().pop();
+            }),
+            as_saved,
+        ),
+        (
+            "2 pixels more",
+            equal,
+            of(|mode| {
+                lasers(mode);
+                mode["pixels"] = serde_json::json!([[0], [1]]);
+            }),
+            as_saved,
+        ),
+        (
+            "as many lights, but the fixture itself is none",
+            equal,
+            of(|mode| {
+                lasers(mode);
+                let all: Vec<u16> = (0..14).collect();
+                mode["pixels"] = serde_json::json!([all]);
+            }),
+            as_saved,
+        ),
+        (
+            "the mode has another name",
+            equal,
+            other(|fixture| fixture.modes[0].name = "14 channel".into()),
+            as_saved,
+        ),
+        (
+            "the model has another name",
+            equal,
+            other(|fixture| fixture.model = "LED Spot 100".into()),
+            as_saved,
+        ),
+        (
+            "the maker has another name",
+            equal,
+            other(|fixture| fixture.maker = "SHEHDS".into()),
+            as_saved,
+        ),
+        ("no library", equal, vec![], as_saved),
+        (
+            "the show opens only with its saved data",
+            equal,
+            other(|fixture| fixture.modes[0].channels[0].name = "x".repeat(show_file::MOST_BYTES)),
+            as_saved,
+        ),
+    ];
+    for (case, change, library, after) in cases {
+        let mut saved = show_of(&head(equal));
+        change(&mut saved);
+        let mut expected = saved.clone();
+        after(
+            &mut expected,
+            &library.first().map_or(Value::Null, mode_in_file),
+        );
+        let (patch, file) = opened_with(&saved, &library)
+            .unwrap_or_else(|why| panic!("{case}: does not open: {why:?}"));
+        let keys =
+            |show: &Value| -> Vec<String> { show.as_object().unwrap().keys().cloned().collect() };
+        assert_eq!(keys(&file), keys(&expected), "{case}: the keys of the file");
+        for key in keys(&expected) {
+            assert_eq!(file[&key], expected[&key], "{case}: {key} of the file");
+        }
+        // the open show is the one that its own file gives with no library
+        let (again, _) = opened_with(&expected, &[]).unwrap();
+        assert_same_patch(&patch, &again);
+    }
+}
+
+/// OLD-PATCH: a show that opens with no data tells why its saved data does not open, not why
+/// that of today does not.
+#[test]
+fn a_show_that_does_not_open_says_why_its_saved_data_does_not() {
+    let mut saved = show_of(&head(|_| {}));
+    saved["groups"][0]["members"] = serde_json::json!([{"Fixture": {"fixture": 9}}]);
+    let mut large = head(lasers);
+    large.modes[0].channels[0].name = "x".repeat(show_file::MOST_BYTES);
+    let without = opened_with(&saved, &[]).map(|_| ()).unwrap_err();
+    for library in [vec![head(lasers)], vec![large]] {
+        assert_eq!(opened_with(&saved, &library).map(|_| ()), Err(without));
+    }
 }
 
 /// The text of `patch` with no looks.

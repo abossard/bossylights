@@ -334,7 +334,8 @@ impl SongShow {
         })
     }
 
-    /// Each cue follows its phase, after the phases `before` of the song became `after`.
+    /// Each cue follows its phase, after the phases `before` of the song became `after`. The cue
+    /// stacks, the hit and Instead of This phase only stay with theirs ([`kept`]), and go with it.
     pub(crate) fn follow_phases(
         &mut self,
         before: Vec<CorrectedPhase>,
@@ -344,6 +345,28 @@ impl SongShow {
         for cue in &mut self.cues {
             *cue = cue.followed(&before, &after);
         }
+        let kept = kept(&before, &after);
+        let followed = |scope: SongScope| {
+            if !matches!(scope, SongScope::One { .. }) {
+                return Some(scope);
+            }
+            if let Some(&(_, now)) = kept.iter().find(|(was, _)| covers(scope, was)) {
+                let (label, number) = (now.label, now.number);
+                return Some(SongScope::One { label, number });
+            }
+            // Its phase is gone, or another phase has its number now. Else no phase had this
+            // number, and it stays for one.
+            (!before
+                .iter()
+                .chain(&after)
+                .any(|phase| covers(scope, phase)))
+            .then_some(scope)
+        };
+        // A new map: a rename one by one writes Drop 3 over Drop 2 before Drop 2 has moved.
+        self.stacks = core::mem::take(&mut self.stacks)
+            .into_iter()
+            .filter_map(|(scope, stacks)| Some((followed(scope)?, stacks)))
+            .collect();
     }
 
     /// Whether the song has a show of its own: a cue stack, a hit, a cue or a take that plays. A
@@ -386,18 +409,55 @@ impl Phase {
         (self.end.min(other.end)).saturating_sub(self.start.max(other.start))
     }
 
+    /// Whether this phase of `after` has time of `old` because a border moved: no phase of `after`
+    /// starts where `old` did.
+    fn moved_from(&self, old: &Self, after: &[Self]) -> bool {
+        after.iter().all(|phase| phase.start != old.start) && !self.shares(old).is_zero()
+    }
+
     /// The phase of `before` that this phase of `after` was: the one with its start. Where no phase
     /// started, a border moved to: then it is the phase whose own start is gone and that has the most
     /// time of this one. `None` for a new phase.
     fn was<'a>(&self, before: &'a [Self], after: &[Self]) -> Option<&'a Self> {
         let moved = || {
             (before.iter())
-                .filter(|each| after.iter().all(|phase| phase.start != each.start))
-                .filter(|each| !self.shares(each).is_zero())
+                .filter(|each| self.moved_from(each, after))
                 .max_by_key(|each| self.shares(each))
         };
         (before.iter().find(|each| each.start == self.start)).or_else(moved)
     }
+}
+
+/// Whether a phase of before and a phase of after are the same one, by one rule of [`kept`].
+type Same<'a> = &'a dyn Fn(&Phase, &Phase) -> bool;
+
+/// Which phase of `before` is which phase of `after`, for the cue stacks of This phase only. Each
+/// phase is in 1 pair at most. The first rule that finds a pair counts, and each rule goes over all
+/// phases before the next one starts. [`Phase::was`] goes by the start alone, which is right for a
+/// cue, because a cue keeps its time. It is wrong here: when the first phase goes, the next one
+/// takes its time, and by its start it would be the phase that is gone.
+fn kept<'a>(before: &'a [Phase], after: &'a [Phase]) -> Vec<(&'a Phase, &'a Phase)> {
+    let rules: [Same; 4] = [
+        &|was, now| (was.label, was.start) == (now.label, now.start),
+        &|was, now| (was.label, was.end) == (now.label, now.end),
+        &|was, now| was.start == now.start,
+        &|was, now| now.moved_from(was, after),
+    ];
+    let mut pairs: Vec<(&Phase, &Phase)> = Vec::new();
+    for rule in rules {
+        for now in after {
+            // in one list, the start tells each phase from the others
+            if pairs.iter().any(|(_, taken)| taken.start == now.start) {
+                continue;
+            }
+            let was = (before.iter())
+                .filter(|was| pairs.iter().all(|(taken, _)| taken.start != was.start))
+                .filter(|was| rule(was, now))
+                .max_by_key(|was| now.shares(was));
+            pairs.extend(was.map(|was| (was, now)));
+        }
+    }
+    pairs
 }
 
 /// The cue with the number `cue` in the list `cues` of a song.

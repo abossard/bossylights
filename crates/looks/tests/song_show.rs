@@ -1135,7 +1135,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
     }
 
     // The show of the song plays the corrected phases: each cue stack starts with its phase, and
-    // This phase only counts the phases that are there.
+    // the cue stacks of This phase only stay with theirs when another phase goes.
     let drops = PhaseStacks {
         cue_stacks: vec![LOOP],
         hit: Vec::new(),
@@ -1173,7 +1173,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             Delete { at: 5 },
             23_500,
             vec!["ShowFile 1.2 at 1500", "OnePhase 7.1 at 1500"],
-            vec!["ShowFile 1.2 at 1500"],
+            vec!["ShowFile 1.2 at 1500", "OnePhase 7.1 at 1500"],
         ),
     ] {
         let edited = show.with_phase_change(&SONG, song, change).unwrap();
@@ -1181,6 +1181,197 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             let plays = looks.song_show(&SONG, Some(song));
             assert_eq!(heard(&plays, at), expected, "{change:?} at {at} ms");
         }
+    }
+
+    // The cue stacks, the hit and Instead of the show file of This phase only stay with their
+    // phase, and they go when their phase goes.
+    let three_drops = &song_of(
+        0,
+        2000,
+        &[
+            (Intro, 0..5),
+            (Drop, 5..10),
+            (Breakdown, 10..12),
+            (Drop, 12..16),
+            (Drop, 18..22),
+            (Outro, 22..30),
+        ],
+    );
+    let own = |look, hit: Option<&[u16]>, instead| SongStacks {
+        cue_stacks: vec![look],
+        hit: hit.map(Into::into),
+        instead,
+    };
+    let intro = own(BY_GO, None, false);
+    let first = own(LOOP, None, false);
+    let second = own(FADES, Some(&[ONCE]), true);
+    let third = own(BEATS, Some(&[]), false);
+    // No phase has this one. It stays until a phase gets its number.
+    let fourth = own(RANDOM, None, false);
+    // These 2 are not for one phase, so no edit changes them.
+    let whole = own(NO_LENGTH, None, false);
+    let each = own(ONCE_BEATS, None, false);
+    let show_of = |scopes: &[(PhaseLabel, u16, &SongStacks)]| SongShow {
+        stacks: (scopes.iter())
+            .map(|&(label, number, stacks)| (SongScope::One { label, number }, stacks.clone()))
+            .chain([(SongScope::Whole, whole.clone()), (EACH_DROP, each.clone())])
+            .collect(),
+        ..SongShow::default()
+    };
+    let in_show = |looks: &Looks| {
+        let mut shows = looks.song_shows();
+        let (_, show) = shows.find(|(song, _)| **song == SONG).unwrap();
+        show.stacks.clone()
+    };
+    let start = [
+        (Intro, 1, &intro),
+        (Drop, 1, &first),
+        (Drop, 2, &second),
+        (Drop, 3, &third),
+        (Drop, 4, &fourth),
+    ];
+    let without_first = [
+        (Intro, 1, &intro),
+        (Drop, 2, &second),
+        (Drop, 3, &third),
+        (Drop, 4, &fourth),
+    ];
+    let without_intro = [
+        (Drop, 1, &first),
+        (Drop, 2, &second),
+        (Drop, 3, &third),
+        (Drop, 4, &fourth),
+    ];
+    let three = looks
+        .with_song_shows([(SONG, show_of(&start))], &patch)
+        .unwrap();
+    for (name, changes, discard, after) in [
+        (
+            "the first Drop goes: the other 2 get their new numbers",
+            &[Delete { at: 5 }][..],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 1, &second),
+                (Drop, 2, &third),
+                (Drop, 4, &fourth),
+            ][..],
+        ),
+        (
+            "Discard brings a deleted phase back without its cue stacks",
+            &[Delete { at: 5 }],
+            true,
+            &without_first,
+        ),
+        (
+            "Back to analysis brings it back without them too",
+            &[Delete { at: 5 }, Back { at: 0 }],
+            false,
+            &without_first,
+        ),
+        (
+            "the last Drop goes",
+            &[Delete { at: 18 }],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 1, &first),
+                (Drop, 2, &second),
+                (Drop, 4, &fourth),
+            ],
+        ),
+        (
+            "the first phase goes, and the Drop takes its time",
+            &[Delete { at: 0 }],
+            false,
+            &without_intro,
+        ),
+        (
+            "Discard brings the first phase back without its cue stacks",
+            &[Delete { at: 0 }],
+            true,
+            &without_intro,
+        ),
+        (
+            "the second Drop gets another label",
+            &[Put {
+                at: 12,
+                label: Buildup,
+            }],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 1, &first),
+                (Buildup, 1, &second),
+                (Drop, 2, &third),
+                (Drop, 4, &fourth),
+            ],
+        ),
+        (
+            "it gets its label back",
+            &[Put {
+                at: 12,
+                label: Buildup,
+            }],
+            true,
+            &start,
+        ),
+        (
+            "both borders of the first Drop move",
+            &[Move { from: 5, to: 8 }, Move { from: 10, to: 9 }],
+            false,
+            &start,
+        ),
+        (
+            "both borders move back",
+            &[Move { from: 5, to: 8 }, Move { from: 10, to: 9 }],
+            true,
+            &start,
+        ),
+        (
+            "a new Drop cuts the first one, and there is a fourth Drop now",
+            &[Put { at: 7, label: Drop }],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 1, &first),
+                (Drop, 3, &second),
+                (Drop, 4, &third),
+            ],
+        ),
+        (
+            "a new Drop comes before them",
+            &[Put { at: 2, label: Drop }],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 2, &first),
+                (Drop, 3, &second),
+                (Drop, 4, &third),
+            ],
+        ),
+        (
+            "a new Drop after them gets the number that no phase had",
+            &[Put {
+                at: 26,
+                label: Drop,
+            }],
+            false,
+            &[
+                (Intro, 1, &intro),
+                (Drop, 1, &first),
+                (Drop, 2, &second),
+                (Drop, 3, &third),
+            ],
+        ),
+    ] {
+        let mut edited = (changes.iter()).fold(three.clone(), |looks, &change| {
+            looks.with_phase_change(&SONG, three_drops, change).unwrap()
+        });
+        if discard {
+            edited = edited.with_no_draft(&SONG, three_drops);
+        }
+        assert_eq!(in_show(&edited), show_of(after).stacks, "{name}");
     }
 }
 

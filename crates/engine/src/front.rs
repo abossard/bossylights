@@ -2065,11 +2065,10 @@ impl Sender {
             .any(|other| other == thing)
     }
 
-    /// The hand takes from the take of the open song each thing that `deed` changes (RECORD-LIVE).
-    /// With no room in the queue the take keeps it, and one more press takes it.
-    fn take_over(&mut self, deed: Deed) {
-        let has: Vec<Held> = self.shared.before_masters.take().collect();
-        for thing in has {
+    /// What the hand takes from the take of the open song with `deed`, each thing with its level
+    /// (RECORD-LIVE).
+    fn taken(&self, deed: Deed) -> Vec<(Held, Option<u8>)> {
+        let of = |thing| {
             let level = match thing {
                 Held::Modifier(slot) => (self.master_of(deed))
                     .filter(|(of, _)| *of == slot)
@@ -2080,10 +2079,23 @@ impl Sender {
                 }
                 Held::Values(name) => self.lets_go(deed, name).then_some(None),
             };
-            if let Some(level) = level {
-                let _ = self.push(EngineCommand::HandTakes { thing, level }, Brings::Nothing);
-            }
+            level.map(|level| (thing, level))
+        };
+        self.shared.before_masters.take().filter_map(of).collect()
+    }
+
+    /// The hand takes from the take of the open song each thing that `deed` changes. A press for which
+    /// the take would show its light on asks [`Self::room_to_take`] first.
+    fn take_over(&mut self, deed: Deed) {
+        for (thing, level) in self.taken(deed) {
+            let _ = self.push(EngineCommand::HandTakes { thing, level }, Brings::Nothing);
         }
+    }
+
+    /// `QueueFull` unless the queue has `places` for a press and 1 for each thing that its `deed` takes
+    /// from the take. A press asks before it changes anything.
+    fn room_to_take(&self, places: usize, deed: Deed) -> Result<(), Refusal> {
+        self.room(places + self.taken(deed).len(), 0)
     }
 
     /// The modifier slot that `deed` sets, and its level.
@@ -2181,8 +2193,10 @@ impl Sender {
 
     /// The Grand Master takes `level`. Below full it ends the light of Doctor.
     fn set_master(&mut self, level: u8) -> Result<(), Refusal> {
+        let deed = Deed::Master { level };
+        self.room_to_take(1, deed)?;
         self.push(EngineCommand::Master { level }, Brings::Nothing)?;
-        self.did(What::Did(Deed::Master { level }));
+        self.did(What::Did(deed));
         if level < u8::MAX {
             self.end_doctor()?;
         }
@@ -2321,11 +2335,15 @@ impl Sender {
                 if let Some(at) = levels.get_mut(slot) {
                     *at = level;
                 }
+                let deed = (self.patch.group_masters(&levels).get(slot))
+                    .and_then(|master| Text::new(master.group))
+                    .map(|group| Deed::GroupMaster { group, level });
+                if let Some(deed) = deed {
+                    self.room_to_take(1, deed)?;
+                }
                 self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
-                let group = (self.patch.group_masters(&levels).get(slot))
-                    .and_then(|master| Text::new(master.group));
-                if let Some(group) = group {
-                    self.did(What::Did(Deed::GroupMaster { group, level }));
+                if let Some(deed) = deed {
+                    self.did(What::Did(deed));
                 }
                 Begun::Queued
             }
@@ -2553,9 +2571,13 @@ impl Sender {
             } => self.set_fader((look, priority), plan, level)?,
             Change::PlayLevel { play, level } => {
                 if self.live(play).is_some() {
+                    let deed = (self.stack_that_runs(play)).map(|look| Deed::Level { look, level });
+                    if let Some(deed) = deed {
+                        self.room_to_take(1, deed)?;
+                    }
                     self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
-                    if let Some(look) = self.stack_that_runs(play) {
-                        self.did(What::Did(Deed::Level { look, level }));
+                    if let Some(deed) = deed {
+                        self.did(What::Did(deed));
                     }
                 }
                 Begun::Queued
@@ -2834,6 +2856,10 @@ impl Sender {
         }
         let doctor = self.doctor.end();
         commands.extend(doctor.map(|end| (end, Brings::Nothing)));
+        if let Some(look) = source.look() {
+            let (full, holds) = (None, None);
+            self.room_to_take(commands.len(), Deed::On { look, full, holds })?;
+        }
         self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
         if doctor.is_some() {
             self.doctor_ended();
@@ -3017,7 +3043,10 @@ impl Sender {
         plan: Arc<Plan>,
         level: u8,
     ) -> Result<Begun, Refusal> {
-        let begun = match (self.runs(look), level) {
+        let deed = Deed::Level { look, level };
+        let runs = self.runs(look);
+        self.room_to_take(usize::from(runs.is_some()), deed)?;
+        let begun = match (runs, level) {
             (None, _) if self.take_has(Held::Stack(look)) => Begun::Queued,
             (Some(play), 0) => {
                 self.stop(play)?;
@@ -3042,7 +3071,7 @@ impl Sender {
                 Begun::Started { play }
             }
         };
-        self.did(What::Did(Deed::Level { look, level }));
+        self.did(What::Did(deed));
         Ok(begun)
     }
 
@@ -3171,8 +3200,14 @@ impl Sender {
         self.check_fx(places, |_| false)?;
         self.check_plan_bytes(bytes)?;
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
-        // a stop in its solo group.
-        self.room(1 + 4 * starts.len(), starts.len())?;
+        // a stop in its solo group, and all that they take from the take.
+        let (full, holds) = (None, None);
+        let taken: usize = (starts.iter())
+            .map(|&(look, ..)| Deed::On { look, full, holds })
+            .chain([Deed::Master { level: master }])
+            .map(|deed| self.taken(deed).len())
+            .sum();
+        self.room(1 + 4 * starts.len() + taken, starts.len())?;
         self.set_master(master)?;
         for (look, level, cues, plan) in starts {
             let work = self.playing_work() + looks::play_work(plan.work());
@@ -3514,13 +3549,18 @@ impl Sender {
         }
         if self.take_has(Held::Stack(look)) {
             let at_once = false;
-            self.did(What::Did(Deed::Off { look, at_once }));
+            let deed = Deed::Off { look, at_once };
+            self.room_to_take(0, deed)?;
+            self.did(What::Did(deed));
         }
         Ok(Begun::Queued)
     }
 
     /// A press ends `play` as [`Self::end`] does.
     fn off(&mut self, play: PlayId, at_once: bool) -> Result<Begun, Refusal> {
+        if let Some(look) = self.live(play).and_then(|live| live.source.look()) {
+            self.room_to_take(1, Deed::Off { look, at_once })?;
+        }
         if let Some(look) = self.end(play, at_once)? {
             self.did(What::Did(Deed::Off { look, at_once }));
         }
@@ -3746,12 +3786,16 @@ impl Sender {
         fade: Duration,
     ) -> Result<(), Refusal> {
         let held = self.grabs.releasing(property, runs);
+        let deed = Deed::Release { target, property };
+        if !held.is_empty() {
+            self.room_to_take(raw.len() + 1, deed)?;
+        }
         let patch = Arc::clone(&self.patch);
         self.grab_changes(raw, run_visits(&held), false, |grabs| {
             grabs.let_go(property, &held, &patch, fade)
         })?;
         if !held.is_empty() {
-            self.did(What::Did(Deed::Release { target, property }));
+            self.did(What::Did(deed));
         }
         Ok(())
     }

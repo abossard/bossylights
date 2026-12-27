@@ -1839,11 +1839,17 @@ impl Looks {
         Ok(())
     }
 
+    /// The plan of each cue stack that is no hit any more goes. Answers the hits.
+    pub(crate) fn drop_hit_plans(&mut self) -> BTreeSet<u16> {
+        let hits = self.hits();
+        self.hit_plans.retain(|look, _| hits.contains(look));
+        hits
+    }
+
     /// Compile one pass of each hit against `patch`, in the room that the other plans leave: Cue
     /// 1 to the last cue in order, also of a cue stack with cue timing or another order.
     fn recompile_hits(&mut self, patch: &Patch) -> Result<(), Refusal> {
-        let hits = self.hits();
-        self.hit_plans.retain(|look, _| hits.contains(look));
+        let hits = self.drop_hit_plans();
         let mut bytes = (self.plans.values())
             .chain(self.song_plans.values())
             .chain(self.take_plans.values())

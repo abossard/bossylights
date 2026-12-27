@@ -2838,7 +2838,7 @@ export type FixtureOptions = {
  */
 exclude_grand_master: boolean, 
 /**
- * Blackout does not set its channels to dark.
+ * Blackout does not set its channels to dark, but it turns off each laser.
  */
 exclude_blackout: boolean, 
 /**

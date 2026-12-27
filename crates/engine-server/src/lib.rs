@@ -339,7 +339,6 @@ where
         session_logs,
         doctor,
     } = files;
-    let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
     let (show, mut location) = show.map_or((None, show::Location::default()), |source| {
         let (named, location) = source.start();
@@ -349,7 +348,7 @@ where
     location.copies = copies::Copies::new(copies, named);
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
-        Some(Ok(path)) => match show::open_with_songs(path, &mut sender) {
+        Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
             Ok(opened) => opened,
             // Nothing stops the outputs before the API serves (plan #507, row O13).
             Err(show::Stopping) => {
@@ -361,6 +360,8 @@ where
         },
         Some(Err(why)) => (ShowFile::LeftAlone { why: *why }, Vec::new()),
     };
+    // After the show is open: it reads its own definitions, and the light does not wait for the rest.
+    let shelf = library::start(fixtures.clone());
     // What played before an end that was no normal Stop. It stays on the disk for the next start
     // when its show does not open.
     let played = match &show {
@@ -481,6 +482,7 @@ where
         songs,
         facts,
         song_data,
+        fixtures,
         offer,
         record_live,
         visualizer: watch::channel(None).0,
@@ -669,6 +671,8 @@ struct Api {
     facts: watch::Sender<SongFacts>,
     /// The folder for application data with the song data, for the waveform of a song.
     song_data: Option<PathBuf>,
+    /// The folder of fixture definitions, for a show that opens.
+    fixtures: Option<PathBuf>,
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
     record_live: RecordLive,

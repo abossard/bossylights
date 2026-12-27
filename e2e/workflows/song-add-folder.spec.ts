@@ -2768,7 +2768,7 @@ test.describe("the song data", () => {
 
     // FIRST-PHASE (owner, 2026-12-26): Bossylights has no phase of its own until the operator edits one, and each bar of a song with phases has one. So the first label of a song with only bars is a phase over the full song.
     // Each Drop has Cue stack 1, whose Cue 1 starts again after each 12 s of the phase, and its hit is over 1 s after its start. The Outro has no cue stack.
-    test("@FIRST-PHASE @PHASE-EDIT @PHASE-SAVE @UNDO In a song with bars and no phase, the first label of the operator makes 1 phase over the full song, and the output has the light of its cue stack from the start to the end. A second label starts its phase at its bar, Undo, Discard and Back to analysis give the song with no phase back, and a new show has the light after Save. A song with only the beat grid of a deck gets phases too, and a recording has no bars and takes no label", { tag: ["@SMALL-REST"] }, async ({ engine, openShow, show, page, clock, network, songData }, testInfo) => {
+    test("@FIRST-PHASE @PHASE-EDIT @PHASE-SAVE @UNDO In a song with bars and no phase, the first label of the operator makes 1 phase over the full song, and the output has the light of its cue stack from the start to the end. A second label starts its phase at its bar, Undo, Discard and Back to analysis give the song with no phase back, and a new show has the light after Save. A song with only the beat grid of a deck gets phases too, its Save is off with the reason, and a recording has no bars and takes no label", { tag: ["@SMALL-REST", "@TAKE-REST"] }, async ({ engine, openShow, show, page, clock, network, songData }, testInfo) => {
       test.slow();
       const newShow = testInfo.outputPath("first-phase-new.bossylights");
       copyFileSync(show, newShow);
@@ -2884,11 +2884,14 @@ test.describe("the song data", () => {
       }
       await openSongs(page, engine);
 
-      // Deep Control has no song data, and a deck gives it its beat grid. A label makes a phase there too. No folder of song data is there for it, so Save says that it failed, and the show file keeps the edit.
+      // Deep Control has no song data, and a deck gives it its beat grid. A label makes a phase there too. The corrections have no place in the song data, so Save is off with the reason, and the show file keeps the edit.
+      const NO_DATA = "This song has no song data. The show file keeps the changes.";
+      const songDataIs = (id: string, at: number) => writeNew(join(songData!, "QLC+", "edm-analysis", "index.json"), JSON.stringify({ [id]: { path: join(MUSIC, DEEP_CONTROL), title: songs[at].title, duration: songs[at].length / 1000 } }));
       writeNew(join(songData!, "QLC+", "edm-analysis", "index.json"), JSON.stringify(Object.fromEntries([purple, cola].map((at, index) => [`000000000000000${index + 1}`, { path: join(MUSIC, [PURPLE_HAT, COLA][index]), title: songs[at].title, duration: songs[at].length / 1000 }]))));
       await afterPicture(engine, (picture) => dataIn(picture, deep)).toBe("None");
       await openHeld(deep);
       await labelsAre(false, "for a song with no bars");
+      await expect(timeline.getByText(NO_DATA), "a song with nothing to save needs no reason").toHaveCount(0);
       await deckReports(engine, clock)({ "deck 1 get_filepath": testInfo.outputPath("songs", DEEP_CONTROL), "deck 1 loaded": "on", "deck 1 get_firstbeat": 1000, "deck 1 get_bpm": 120, "deck 1 get_pitch_value": 100 });
       await phasesAre(deep, [], true, "with the beat grid of the deck");
       await jumpGives(13, REST, "in the song of the deck");
@@ -2896,10 +2899,24 @@ test.describe("the song data", () => {
       await outputIs(DROP_CUE_1, "after the key 3 in the song of the deck");
       await phasesAre(deep, [["Drop", 1]], false, "for the song of the deck");
       await expect(blockOf(row, "Drop")).toHaveCount(1);
-      await button("Save").click();
-      await expect(timeline.getByText(/^The desk did not save the corrections\b/)).toBeVisible();
-      await phasesAre(deep, [["Drop", 1]], false, "after the Save that failed");
-      await outputIs(DROP_CUE_1, "after the Save that failed");
+      // The song has no song data, then data in a new form, then data that is not JSON.
+      const deepData = join(songData!, "QLC+", "edm-analysis", "final", "0000000000000003.json");
+      const reasons: [data: SongData, reason: string, write: () => void][] = [
+        ["None", NO_DATA, () => {}],
+        ["NewForm", "The song data has a new form. Update Bossylights.", () => { writeNew(deepData, analysisOf(songs[deep].length / 1000, "qlcplus-edm-final/4")); songDataIs("0000000000000003", deep); }],
+        ["Unread", "The desk cannot read the song data.", () => writeNew(deepData, "{")],
+      ];
+      for (const [data, reason, write] of reasons) {
+        write();
+        await afterPicture(engine, (picture) => dataIn(picture, deep)).toBe(data);
+        await expect(button("Save"), `Save is off with the data ${data}`).toHaveAttribute("aria-disabled", "true");
+        await expect(button("Save"), `why Save is off with the data ${data}`).toHaveAccessibleDescription(reason);
+        await expect(timeline.getByText(reason, { exact: true }), `the reason with the data ${data}`).toBeVisible();
+        await expect(button("Discard"), `Discard is on with the data ${data}`).not.toHaveAttribute("aria-disabled", "true");
+        await phasesAre(deep, [["Drop", 1]], false, `with the data ${data}`);
+        await outputIs(DROP_CUE_1, `with the data ${data}`);
+      }
+      await checkLayout(page, "the Timeline with the reason why Save is off");
       await afterFile(show, keptOf(deep)).toEqual([{ start: 0, end: songs[deep].length, label: "Drop" }]);
 
       // A recording has no bars.
@@ -3463,6 +3480,22 @@ test.describe("the song data", () => {
         await selects("This song, Drop 2 only");
         await give(2, "This song, Drop", "Drop 2 only: Cue stack 2");
         await outputIs(RED_DROP, "in the second Drop, with This phase only");
+        await page.keyboard.press("Escape");
+        // The cue stacks of This phase only stay with their phase: without the first Drop, the second Drop is Drop 1 and gives the same light at the same time of the song. They go with their own phase. Undo gives each one back.
+        const drops = blockOf(rowOf(page, "Phases"), "Drop");
+        for (const [drop, text, lit, where] of [
+          [drops.first(), "Drop 1 only: Cue stack 2", RED_DROP, "in the old second Drop, after Delete of the first Drop"],
+          [drops.last(), "No cue stack", REST, "after Delete of the second Drop, where the Breakdown is now"],
+        ] as const) {
+          await drop.click();
+          await page.keyboard.press("Delete");
+          await expect(drops).toHaveCount(1);
+          await outputIs(lit, where);
+          await expect(cell("This song, Drop")).toHaveText(text);
+          await pressUndo(page);
+          await expect(cell("This song, Drop")).toHaveText("Drop 2 only: Cue stack 2");
+          await outputIs(RED_DROP, `in the second Drop, after Undo gave back what went ${where}`);
+        }
         await page.keyboard.press("Escape");
         await jumpGives(4, DROP_CUE_1, "in the first Drop, with no red");
         await openHeld(cola);

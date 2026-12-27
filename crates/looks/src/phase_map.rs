@@ -361,7 +361,8 @@ impl Looks {
     }
 
     /// These looks with the change `change` of the phases of the song with the audio hash `song`,
-    /// whose data gives the phases `data`. The cues of the song follow their phases.
+    /// whose data gives the phases `data`. The cues of the song and the cue stacks of This phase
+    /// only follow their phases.
     pub fn with_phase_change(
         &self,
         song: &[u8; 32],
@@ -373,8 +374,8 @@ impl Looks {
         Ok(self.with_draft(song, data, (!saved).then_some(corrections)))
     }
 
-    /// These looks with the saved corrections of the song in place of its draft: Discard. The cues
-    /// of the song follow their phases.
+    /// These looks with the saved corrections of the song in place of its draft: Discard. As after
+    /// each change of the phases, what belongs to a phase follows it.
     #[must_use]
     pub fn with_no_draft(&self, song: &[u8; 32], data: &PhaseMap) -> Self {
         self.with_draft(song, data, None)
@@ -388,6 +389,7 @@ impl Looks {
             show.corrections = draft;
             show.follow_phases(before, after);
         });
+        next.drop_hit_plans();
         next
     }
 

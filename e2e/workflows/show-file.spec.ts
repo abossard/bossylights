@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { framePeriod, query, request, send, sent } from "../api";
 import { latePictures, refuseInOrder } from "../commands";
@@ -789,6 +789,128 @@ function withoutLog(program: string, file: string) {
   writeFileSync(file, `#!/bin/bash\nexec "${resolve(program)}" "$@" 2> >(exec true)\n`, { mode: 0o755 });
   return file;
 }
+
+/** The fixtures of the old show that the library of today has with other data. The names of the 2 others have a degree sign, and an "&" that their file has as "&amp;". */
+const CHANGED = [
+  { type: { maker: "Laserworld", model: "DS-1000RGB", mode: "Professional" }, file: "Laserworld/Laserworld-DS-1000RGB.qxf", address: 100 },
+  { type: { maker: "Eurolite", model: "LED Bar 2 RGBA 252/10 40° Indoor", mode: "4 channel" }, file: "Eurolite/Eurolite-LED-Bar-2-RGBA-252_10_40__Indoor.qxf", address: 130 },
+  { type: { maker: "Shehds", model: "GalaxyJet LED Beam 300W Beam&Spot&Wash 3in1", mode: "16 channel" }, file: "Shehds/Shehds-GalaxyJet-LED-Beam-300W-Beam&Spot&Wash-3in1.qxf", address: 140 },
+];
+
+/** Puts the files of `CHANGED` into the library `folder`. */
+const addChanged = (folder: string) => CHANGED.forEach(({ file }) => symlinkSync(resolve("fixtures/qlcplus", file), join(folder, basename(file))));
+
+// OLD-PATCH: the show file keeps the data of each fixture. A show of an older desk does not say that the channels of the Laserworld DS-1000RGB turn a laser on, so a brightness moved its laser and Blackout did not turn it off.
+// The first library here does not have this fixture: the show opens with its saved data, as in the older desk. The operator records the brightness of the laser and of the Mover, and the channel value 60 on channel 2 of the laser.
+// With the library of today, the same cue stack moves no laser, and Blackout turns off each channel of it. The channel value, the home value and the maximum intensity stay, and the Mover gives the same light.
+// It is the same for each way to open a show: the start of the desk, Open and a copy. To open a show writes nothing. After the next edit the file has the data of today, and the rows of the operator are equal.
+test("A show of an older desk opens with the fixture data of the library of today: a brightness in a cue moves no laser, Blackout turns it off, and the values of the operator stay", { tag: ["@OLD-PATCH"] }, async ({ page, engine, desk, network, openShow }, info) => {
+  const OUTPUT = 12;
+  const address = (await network.plug("Garage")).address;
+  const accepted = async (...commands: Parameters<typeof send>[1][]) => {
+    for (const command of commands) expect(JSON.stringify(await send(engine, command)), JSON.stringify(command)).not.toMatch(/Refused|Invalid|Malformed|Failed/);
+  };
+
+  // The file of the older desk: the data of today with no "dimming" for the laser, and with another name for the first channel of the 2 other fixtures.
+  const today = info.outputPath("today");
+  garageLibrary(today);
+  addChanged(today);
+  const drawn = info.outputPath("Drawn.bossylights");
+  copyFileSync(GARAGE, drawn);
+  const other = await openShow(drawn, { fixtures: today });
+  const numbers: number[] = [];
+  for (const { type, address } of CHANGED) {
+    const reply = await send(other, { Patch: { name: type.model, ...type, at: { universe: 1, address } } });
+    if (typeof reply === "string" || !("Patched" in reply)) throw new Error(`${type.model}: ${JSON.stringify(reply)}`);
+    numbers.push(reply.Patched.fixture);
+  }
+  await afterFile(drawn, () => contents(drawn)).toContain(`"${CHANGED[2].type.model}"`);
+  const modes: Record<string, { model: string; mode: { channels: { name: string; declared?: { dimming?: string } }[] } }> = JSON.parse(contents(drawn)).modes;
+  const before = JSON.parse(contents(drawn));
+  for (const { model, mode } of Object.values(before.modes as typeof modes)) {
+    if (model === CHANGED[0].type.model) for (const { declared } of mode.channels) delete declared?.dimming;
+    else if (CHANGED.some(({ type }) => type.model === model)) mode.channels[0].name = "Name of before";
+  }
+  expect(before.modes, "the data of the show is not that of today").not.toEqual(modes);
+  const old = info.outputPath("Old.bossylights");
+  writeFileSync(old, JSON.stringify(before));
+
+  const target = { Fixture: { fixture: numbers[0] } };
+  const mover = { Fixture: { fixture: 1 } };
+  /** Channel 1, 2 and 9 of the laser, and the 2 dimmers of the Mover. */
+  const values = async () => {
+    const { bytes } = await sent(engine, OUTPUT);
+    return { laser: [bytes[99], bytes[100], bytes[107]], mover: [bytes[5], bytes[13]] };
+  };
+  const button = page.getByRole("button", { name: /^Blackout/ });
+  /** The cue stack gives `on` for the laser, and Blackout `off`. Then the cue stack is off. */
+  const plays = async (on: number[], off: number[]) => {
+    await toggle(page, 1, true);
+    await afterEngine(values).toEqual({ laser: on, mover: [255, 255] });
+    await button.click();
+    await expect(button).toHaveAccessibleName("Blackout on");
+    await afterEngine(values, "Blackout").toEqual({ laser: off, mover: [0, 0] });
+    await button.click();
+    await expect(button).toHaveAccessibleName("Blackout");
+    await afterEngine(values).toEqual({ laser: on, mover: [255, 255] });
+    await toggle(page, 1, false);
+  };
+
+  // As in the older desk: the brightness moves the laser, and Blackout leaves 2 of its channels.
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await choose(page, "Open", old);
+  await accepted(
+    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } },
+    { SetOption: { fixture: numbers[0], option: { MaximumIntensity: 80 } } },
+    { SetOption: { fixture: numbers[0], option: { Home: { channel: 9, value: 9 } } } },
+    { SetGroup: { name: "Both", members: [target, mover] } },
+    { SetIntensity: { target, intensity: 65535 } },
+    { SetIntensity: { target: mover, intensity: 65535 } },
+    { SetChannels: { target, channels: [[2, 2]], value: 60 } },
+    "Record",
+    { AddFx: { look: 1, cue: 1, group: "Both" } },
+    "ReleaseAll",
+  );
+  await plays([204, 60, 9], [0, 60, 9]);
+  await afterFile(old, () => contents(old)).toContain('"fx"');
+  const saved = contents(old);
+  const second = info.outputPath("Second.bossylights");
+  writeFileSync(second, saved);
+
+  // The desk starts with the library of today.
+  addChanged(info.outputPath("fixtures"));
+  await desk.restart();
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await plays([0, 60, 9], [0, 0, 0]);
+  expect(contents(old), "to open and play the show writes nothing").toBe(saved);
+
+  // The next edit writes the data of today. What the operator set is equal.
+  await accepted({ SetColourPalette: { name: "Red", red: 65535, green: 0, blue: 0 } });
+  await afterFile(old, () => contents(old)).toContain('"colour_palettes"');
+  const rows = (text: string) => {
+    const { patch, groups, looks, execute, outputs } = JSON.parse(text);
+    return { patch, groups, looks, execute, outputs };
+  };
+  expect(JSON.parse(contents(old)).modes, "the file has the data of today").toEqual(modes);
+  expect(rows(contents(old)), "the rows of the operator stay").toEqual(rows(saved));
+
+  // Open, with the same old show in another file.
+  await choose(page, "Open", second);
+  await plays([0, 60, 9], [0, 0, 0]);
+  expect(contents(second), "Open writes nothing").toBe(saved);
+
+  // A copy with the old data, in a new file.
+  const third = info.outputPath("Third.bossylights");
+  const copies = showFile(page).getByRole("group", { name: "Copies", exact: true }).getByRole("button");
+  await useLayout(page, "Outputs");
+  await expect(copies).toHaveCount(1);
+  await expect(await openCopy(page, copies.first(), third)).toHaveCount(0);
+  await settled(page);
+  await plays([0, 60, 9], [0, 0, 0]);
+  expect(contents(third), "the new file has the state of the copy").toBe(saved);
+});
 
 test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;

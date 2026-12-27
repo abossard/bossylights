@@ -25,12 +25,19 @@ export const NO_SONG = "No song is open. Press a song of the Song list.";
 /** What the desk says about a song until it read its data. */
 export const STILL_READS = "The desk still reads the song data.";
 
+/** Why the corrections of a song have no place in its song data, for each data that has none. */
+const NO_PLACE: Record<Extract<Data, string>, string> = {
+  Reading: STILL_READS,
+  None: "This song has no song data. The show file keeps the changes.",
+  NewForm: "The song data has a new form. Update Bossylights.",
+  Unread: "The desk cannot read the song data.",
+};
+
 /** Why a song has no phases. `undefined` while it has them. */
 export function noPhases(data: Data): string | undefined {
   if (partsOf(data)?.phases.length) return undefined;
   if (data === "Reading") return STILL_READS;
-  if (data === "NewForm") return "No phases. The song data has a new form. Update Bossylights.";
-  return data === "Unread" ? "No phases. The desk cannot read the song data." : "No phases";
+  return data === "NewForm" || data === "Unread" ? `No phases. ${NO_PLACE[data]}` : "No phases";
 }
 
 /** Who says where a phase starts: the confidence of the analysis, or the program that corrected it. `undefined` when the analysis gives no confidence. */
@@ -81,9 +88,10 @@ export function PhaseStrip(props: { data: Data }) {
   );
 }
 
-/** Why the desk does not save the corrections: the file of Bossylights has some that it cannot read. `undefined` while it saves them. */
+/** Why the desk cannot save the corrections: the song has no song data that the desk can read, or the file of Bossylights has corrections that it cannot read. `undefined` while it can. */
 export function cannotSave(data: Data): string | undefined {
-  const file = partsOf(data)?.left_out.find(({ of }) => of === "Bossylights");
+  if (typeof data === "string") return NO_PLACE[data];
+  const file = data.Read.left_out.find(({ of }) => of === "Bossylights");
   return file && leftOutText(file);
 }
 

@@ -28,3 +28,6 @@ TAKE-RELEASE "The test lets a part of the lights of a take go and compares the v
 TAKE-SAYS-OFF "The test stops a cue stack of a take in the Programmer and compares the values at the output."
 COMPARE-TEXT "The test reads the pixels of the words of an action in the Timeline, with Compare and without it."
 FIRST-PHASE "The test compares the values at the output before and after the first label of a song with no phase, and after Undo and Save."
+OLD-PATCH "The test opens a show of an older desk and compares the values at the output and the show file."
+LASER-BLACKOUT "The test compares the LEDs and the lasers of a fixture at the output, with Blackout and without it."
+TAKE-REST "The test reads the button Save and its reason in a song with no song data, and compares the values at the output."

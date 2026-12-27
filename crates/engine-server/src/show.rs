@@ -4,6 +4,7 @@
 
 use crate::Api;
 use crate::copies::Copies;
+use crate::library;
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
 use looks::{Looks, Pass};
@@ -149,16 +150,20 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 /// a copy ([`Sender::check_show`]), 2. each output begins as `SetOutput`, 3. each device
 /// opens, on this thread, 4. [`Sender::open`] attaches them with the patch in one chunk.
 /// `Stopping` when the outputs stopped first: nothing is open.
+///
+/// Each fixture has the data of the file: there is no library here.
 pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
-    open_with_songs(path, sender).map(|(opened, _)| opened)
+    open_with_songs(path, None, sender).map(|(opened, _)| opened)
 }
 
-/// [`open`], with the Song list of the file: empty when the file has none, or is left alone.
+/// [`open`], with the fixture data of today from the definitions in the folder `fixtures`, and with
+/// the Song list of the file: empty when the file has none, or is left alone.
 pub(crate) fn open_with_songs(
     path: &Path,
+    fixtures: Option<&Path>,
     sender: &mut Sender,
 ) -> Result<(ShowFile, Vec<Song>), Stopping> {
-    let read = read_show(path, &sender.patch(), true);
+    let read = read_show(path, fixtures, &sender.patch(), true);
     Ok(match read {
         Ok(shown) => {
             let Shown {
@@ -167,6 +172,7 @@ pub(crate) fn open_with_songs(
                 outputs,
                 group_masters,
                 songs,
+                only_saved_data: _,
             } = shown;
             match start(sender, patch, looks, &outputs, group_masters)? {
                 Ok(()) => (ShowFile::Kept, songs),
@@ -184,20 +190,42 @@ fn empty_show(empty: Patch) -> Shown {
         outputs: Vec::new(),
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),
+        only_saved_data: None,
     }
 }
 
 /// Missing files start empty only at startup. Open must find an existing show.
-fn read_show(path: &Path, empty: &Patch, startup: bool) -> Result<Shown, Unopened> {
+fn read_show(
+    path: &Path,
+    fixtures: Option<&Path>,
+    empty: &Patch,
+    startup: bool,
+) -> Result<Shown, Unopened> {
     let mut text = String::new();
     let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
     match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text)) {
-        Ok(_) => show_file::read_with_masters(&text, empty),
+        Ok(_) => read_text(&text, fixtures, empty),
         Err(error) if startup && error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
             Ok(empty_show(empty.clone()))
         }
         Err(_) => Err(Unopened::CannotRead),
     }
+}
+
+/// The show of `text`, with the data that the definitions in the folder `fixtures` have today for
+/// its fixtures (OLD-PATCH). The start, Open and a copy all read a show here. It reads the few
+/// definitions of the show on its own, because the full library is not there yet at the start.
+fn read_text(text: &str, fixtures: Option<&Path>, empty: &Patch) -> Result<Shown, Unopened> {
+    let library = fixtures.map_or_else(Vec::new, |folder| {
+        library::of_types(folder, &show_file::types(text))
+    });
+    let shown = show_file::read_with_masters(text, empty, &library)?;
+    if let Some(why) = shown.only_saved_data {
+        eprintln!(
+            "bossylights-engine: the show does not open with the fixture data of the library of today. Each fixture keeps the data of the show file, also a laser: {why:?}"
+        );
+    }
+    Ok(shown)
 }
 
 /// The outputs stopped while a show opened: nothing of it is open.
@@ -792,7 +820,7 @@ impl Disk {
             };
             let recent = location.previous(previous.as_deref(), &target);
             let switch = base
-                .map(|(base, start)| Switch::prepare(base, &target, start))
+                .map(|(base, start)| Switch::prepare(base, &target, api.fixtures.as_deref(), start))
                 .transpose()?;
             if switch.is_none() {
                 write_snapshot(&target, &now, true)?;
@@ -870,7 +898,12 @@ struct Switch {
 
 impl Switch {
     /// On the blocking pool, with no front lock: read, check, compile and open devices.
-    fn prepare(base: engine::ShowBase, target: &Path, start: Start) -> Result<Self, Trouble> {
+    fn prepare(
+        base: engine::ShowBase,
+        target: &Path,
+        fixtures: Option<&Path>,
+        start: Start,
+    ) -> Result<Self, Trouble> {
         let empty = base.empty_patch();
         // The show, and the text of the file when the choice makes a new one.
         let (shown, text) = match start {
@@ -881,11 +914,11 @@ impl Switch {
                 (shown, Some(text))
             }
             Start::File => {
-                let shown = read_show(target, &empty, false).map_err(Trouble::Open)?;
+                let shown = read_show(target, fixtures, &empty, false).map_err(Trouble::Open)?;
                 (shown, None)
             }
             Start::Copy(text) => {
-                let shown = show_file::read_with_masters(&text, &empty).map_err(Trouble::Open)?;
+                let shown = read_text(&text, fixtures, &empty).map_err(Trouble::Open)?;
                 (shown, Some(text))
             }
         };

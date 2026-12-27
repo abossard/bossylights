@@ -15,7 +15,7 @@ use engine_core::{
     Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
-use looks::{Deed, PhaseMap, SongMaps};
+use looks::{Deed, Pass, PhaseMap, SongMaps};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -632,6 +632,389 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
         }
         assert_eq!(reds(held), [red, red], "{case}: after the let-go");
         wakes.run();
+    }
+}
+
+/// @TAKE-REST: a press that takes something from the take of the open song needs a place in the queue
+/// for each thing that it takes. With one place less it is refused: the light stays, nothing is
+/// recorded, and the free places stay free. After the next frame the same press works.
+#[test]
+fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing() {
+    const SONG: [u8; 32] = [7; 32];
+    let (first, second) = (Text::new("First").unwrap(), Text::new("Second").unwrap());
+    let light = |light| Target::Light { light };
+    let blue = |at| Deed::Value {
+        target: light(at),
+        value: Value::Colour(engine_core::Rgb {
+            red: 0,
+            green: 0,
+            blue: u16::MAX,
+        }),
+    };
+    let (full, holds) = (None, None);
+    let on = Deed::On {
+        look: 1,
+        full,
+        holds,
+    };
+    let at_102 = Deed::Level {
+        look: 1,
+        level: 102,
+    };
+    let master = Deed::Master { level: 204 };
+    let group = Deed::GroupMaster {
+        group: first,
+        level: 204,
+    };
+    let fader = |level| Command::SetFader { look: 1, level };
+    let release = Command::Release {
+        target: None,
+        fade: Real::default(),
+    };
+    let to_51 = Command::SetGroupMaster {
+        group: first,
+        level: 51,
+    };
+    let solo = [1, 2].map(|look| Command::SetSoloGroup {
+        look,
+        group: Text::new("solo").unwrap(),
+    });
+    let flash = Command::SetButtonPress {
+        look: 1,
+        press: Press::Flash,
+    };
+    // Cue stack 1 is red on light 1, and cue stack 2 on light 2. (the press, what the operator does
+    // before Play, what the take has, the press with the play of cue stack 1 in Execute, the places
+    // that it needs, red of light 1 and blue of lights 1 and 2 before it and after it and its release)
+    type Sends<'a> = &'a dyn Fn(Option<PlayId>) -> Command;
+    type Case<'a> = (
+        &'a str,
+        &'a [Command],
+        &'a [Deed],
+        Sends<'a>,
+        usize,
+        [u8; 3],
+        [u8; 3],
+    );
+    let cases: [Case<'_>; 19] = [
+        (
+            "Stop",
+            &[],
+            &[on],
+            &|_| Command::StopStack { look: 1 },
+            1,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "the fader to 102",
+            &[],
+            &[on],
+            &|_| fader(102),
+            1,
+            [255, 0, 0],
+            [102, 0, 0],
+        ),
+        (
+            "the fader to 0",
+            &[],
+            &[on],
+            &|_| fader(0),
+            1,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        // the press keeps a place for its release
+        (
+            "a press on Toggle",
+            &[],
+            &[on],
+            &|_| Command::PressButton { look: 1 },
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "the Grand Master",
+            &[],
+            &[on, master],
+            &|_| Command::SetMaster { level: 51 },
+            2,
+            [204, 0, 0],
+            [51, 0, 0],
+        ),
+        (
+            "a group master",
+            &[],
+            &[on, group],
+            &|_| to_51,
+            2,
+            [204, 0, 0],
+            [51, 0, 0],
+        ),
+        (
+            "Release of 1 value",
+            &[],
+            &[blue(2)],
+            &|_| release,
+            2,
+            [0, 0, 255],
+            [0; 3],
+        ),
+        (
+            "Release of 2 values",
+            &[],
+            &[blue(1), blue(2)],
+            &|_| release,
+            3,
+            [0, 255, 255],
+            [0; 3],
+        ),
+        (
+            "Start",
+            &[],
+            &[on, at_102],
+            &|_| start(1),
+            2,
+            [102, 0, 0],
+            [255, 0, 0],
+        ),
+        // these need no place for what the take has
+        (
+            "Release all",
+            &[],
+            &[on, blue(2)],
+            &|_| Command::ReleaseAll,
+            1,
+            [255, 0, 255],
+            [0; 3],
+        ),
+        (
+            "Stop of a cue stack that is off",
+            &[],
+            &[on],
+            &|_| Command::StopStack { look: 2 },
+            0,
+            [255, 0, 0],
+            [255, 0, 0],
+        ),
+        (
+            "the Grand Master that the hand has",
+            &[],
+            &[on],
+            &|_| Command::SetMaster { level: 51 },
+            1,
+            [255, 0, 0],
+            [51, 0, 0],
+        ),
+        // cue stack 1 is on in Execute also
+        (
+            "Stop, on in both",
+            &[start(1)],
+            &[on],
+            &|_| Command::StopStack { look: 1 },
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "the fader to 0, on in both",
+            &[start(1)],
+            &[on],
+            &|_| fader(0),
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "a press on Toggle, on in both",
+            &[start(1)],
+            &[on],
+            &|_| Command::PressButton { look: 1 },
+            3,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "the end of the play, on in both",
+            &[start(1)],
+            &[on],
+            &|play| Command::ReleaseHold {
+                play: play.unwrap(),
+            },
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        // a start stops the other cue stack of its solo group, which only the take has on
+        (
+            "Start in a solo group",
+            &solo,
+            &[on],
+            &|_| start(2),
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        (
+            "the fader of a cue stack in a solo group",
+            &solo,
+            &[on],
+            &|_| Command::SetFader {
+                look: 2,
+                level: 102,
+            },
+            2,
+            [255, 0, 0],
+            [0; 3],
+        ),
+        // the release stops what the press took
+        (
+            "a press on Flash and its release",
+            &[flash],
+            &[on],
+            &|_| Command::PressButton { look: 1 },
+            3,
+            [255, 0, 0],
+            [0; 3],
+        ),
+    ];
+    for (case, before_play, take, command, needs, before, after) in cases {
+        for short in [true, false] {
+            if short && needs == 0 {
+                continue;
+            }
+            let (mut engine, mut sender, wakes) =
+                Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+            wakes.hold().unwrap();
+            let member =
+                |light| MemberList::Fits(Members::new(&[Member::Light { light }]).unwrap());
+            let edits = [
+                strip("take", 3),
+                Command::SetGroup {
+                    name: first,
+                    members: member(1),
+                },
+                Command::SetGroup {
+                    name: second,
+                    members: member(3),
+                },
+                Command::AddGroupMaster { group: first },
+                Command::AddGroupMaster { group: second },
+            ];
+            for edit in edits {
+                sender.send(edit).unwrap();
+            }
+            for look in [1, 2] {
+                red_cue(&mut sender, light(look), Some(u16::MAX));
+                sender.send(Command::ReleaseAll).unwrap();
+                let press = Press::Toggle;
+                sender
+                    .send(Command::SetButtonPress { look, press })
+                    .unwrap();
+            }
+            let mut play = None;
+            for command in before_play {
+                let begun = sender.begin(*command, &[]).unwrap();
+                if let Begun::Started { play: started } = begun {
+                    play = Some(started);
+                }
+            }
+            let command = command(play);
+            // the programmer holds no light on light 3, so that a Release has something to release
+            let dark = Command::SetColour {
+                target: light(3),
+                red: 0,
+                green: 0,
+                blue: 0,
+            };
+            sender.send(dark).unwrap();
+            let beat = Duration::from_millis(500);
+            let map = PhaseMap {
+                phases: Vec::new(),
+                bars: (0..10).map(|bar| bar * 4 * beat).collect(),
+                beat,
+                saved: Vec::new(),
+            };
+            let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
+            sender.open_song(SONG, maps).unwrap();
+            let mut pass = Pass::starting(Duration::ZERO, []);
+            for deed in take {
+                pass.press(Duration::ZERO, *deed, |_| Text::new("stack").unwrap());
+            }
+            pass.end(20 * beat);
+            let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+            sender.admit(prepared).unwrap();
+
+            let from = wakes.wake().unwrap();
+            let mut time = from;
+            let mut lights = |wakes: &Wakes| {
+                time += Duration::from_millis(100);
+                engine.latest();
+                wakes.wake_at(time).unwrap();
+                let snapshot = engine.latest();
+                [1, 3, 6].map(|address| snapshot.sent(1, address))
+            };
+            sender.play_song().unwrap();
+            sender.jump_song(beat).unwrap();
+            lights(&wakes);
+            assert_eq!(lights(&wakes), before, "{case}: the light of the take");
+
+            // the group Second has only light 3, which is dark
+            let filler = Command::SetGroupMaster {
+                group: second,
+                level: 255,
+            };
+            let fill = |sender: &mut Sender| {
+                let refused = |sent| match sent {
+                    Ok(()) => false,
+                    Err(Unsent::Refused(Refusal::QueueFull)) => true,
+                    Err(other) => panic!("{case}: {other:?}"),
+                };
+                let filled = (0..).take_while(|_| !refused(sender.send(filler))).count();
+                sender.take_done();
+                filled
+            };
+            let places = fill(&mut sender);
+            lights(&wakes);
+            let free = needs - usize::from(short);
+            for _ in free..places {
+                sender.send(filler).unwrap();
+            }
+            sender.take_done();
+            let hand = sender.hand();
+            let pressed = sender.begin_as(hand, command, &[]).map(drop);
+            if short {
+                let refused = Err(Refusal::QueueFull);
+                assert_eq!(pressed, refused, "{case}, {free} free places");
+                assert_eq!(
+                    sender.take_done().len(),
+                    0,
+                    "{case}: a refused press is no action"
+                );
+                assert_eq!(
+                    fill(&mut sender),
+                    free,
+                    "{case}: the places after a refused press"
+                );
+                assert_eq!(lights(&wakes), before, "{case}: after a refused press");
+                let again = sender.begin_as(hand, command, &[]).map(drop);
+                assert_eq!(again, Ok(()), "{case}: the same press after a frame");
+            } else {
+                assert_eq!(pressed, Ok(()), "{case}, {free} free places");
+            }
+            if let Command::PressButton { look } = command {
+                let release = sender.begin_as(hand, Command::ReleaseButton { look }, &[]);
+                assert_eq!(release.map(drop), Ok(()), "{case}: the release");
+            }
+            lights(&wakes);
+            assert_eq!(
+                lights(&wakes),
+                after,
+                "{case}, {free} free places: after the press"
+            );
+            wakes.run();
+        }
     }
 }
 

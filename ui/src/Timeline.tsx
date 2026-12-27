@@ -292,10 +292,12 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const hint = createUniqueId();
   const saveHint = createUniqueId();
   const draft = createMemo(() => notSaved(props.engine.picture()?.song_phases, props.song));
+  /** Why Save is off, for a song with something to edit. `data` says "Read" for each song with a draft, so this asks `read`. */
+  const noSave = () => (draft() || bars() ? cannotSave(read() ?? "Reading") : undefined);
   /** What the desk says about the selected thing, the border that the operator holds and the load of the drawings. Why a button is off comes first, because only the start of this text shows at 1280 px. */
   const Facts = () => (
     <>
-      <Show when={cannotSave(data())}>{(why) => <span id={saveHint}>{why()}</span>}</Show>
+      <Show when={noSave()}>{(why) => <span id={saveHint}>{why()}</span>}</Show>
       <Show when={adding()}><span role="status">Press cue stacks in Execute, then Add a cue.</span></Show>
       <Show when={picksActions()} fallback={<span id={hint}>{phaseSays({ none: noBars(), first: phases().length === 0, phase: pickedPhase(), cue: pickedCue() !== undefined, bars: bars(), playhead: playhead() })}</span>}>
         <TakeFacts hand={hand} actions={pickedActions()} grid={grid()} names={names} />
@@ -375,7 +377,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
               onPress={toggles.r}
             />
             <Button local kind="toggle" label="Actions" sub="Key L" state={listed() ? "on" : "off"} onPress={toggles.l} />
-            <SaveTools engine={props.engine} draft={draft()} none={cannotSave(data())} hint={saveHint} say={setReason} />
+            <SaveTools engine={props.engine} draft={draft()} none={noSave()} hint={saveHint} say={setReason} />
             <Button local kind="toggle" label="Whole song" sub="Key F" state={showsWhole() ? "on" : "off"} onPress={toggleWhole} />
             <Button local kind="toggle" label="All grids" sub="Key G" state={gridded() ? "on" : "off"} onPress={toggles.g} />
             <Button local kind="toggle" label="Detail" sub="Key E" state={detailed() ? "on" : "off"} onPress={toggles.e} />

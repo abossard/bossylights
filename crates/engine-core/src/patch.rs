@@ -411,7 +411,7 @@ pub struct Layout {
 pub struct FixtureOptions {
     /// The Grand Master does not scale its channels.
     pub exclude_grand_master: bool,
-    /// Blackout does not set its channels to dark.
+    /// Blackout does not set its channels to dark, but it turns off each laser.
     pub exclude_blackout: bool,
     /// The home value of a channel replaces the value at rest of its definition.
     #[cfg_attr(feature = "ts", ts(type = "Array<Home>"))]

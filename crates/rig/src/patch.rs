@@ -79,7 +79,7 @@ use engine_core::{
     OutputKind, Pair, PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project,
     Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value,
 };
-use fixture_library::{Fixture, Mode};
+use fixture_library::{Channel, Fixture, Mode};
 
 /// Every patched fixture, and the writers they make together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -518,7 +518,8 @@ pub struct GroupProperties<'a> {
 pub struct LitFixture<'a> {
     pub name: &'a str,
     /// Its channels that Blackout takes to their dark as its file says, each with this dark. They
-    /// are the same when the fixture is excluded from Blackout. Counted from 0 over the full space.
+    /// are the same when the fixture is excluded from Blackout: then only its lasers go to theirs.
+    /// Counted from 0 over the full space.
     pub channels: Vec<(u32, u8)>,
     /// It has pixels: an LED strip or a panel.
     pub pixels: bool,
@@ -716,7 +717,7 @@ impl Patch {
                 at,
                 quantity,
             } => {
-                let kind = mode_of(library, (&maker, &model, &mode))?;
+                let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 let (patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
                 Ok(patch.patched(&numbers))
             }
@@ -780,7 +781,7 @@ impl Patch {
                 mode,
             } => {
                 let was = self.entry(fixture)?;
-                let kind = mode_of(library, (&maker, &model, &mode))?;
+                let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 let now = self.retyped(was, kind)?;
                 let mut patch = self.clone();
                 patch.follow(&Parts::of(was), &Parts::of(&now));
@@ -3073,25 +3074,30 @@ impl Entry {
     }
 
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
-    /// from the Grand Master or Blackout, no channel follows that slot. Each channel that
-    /// follows Master in its file also follows `masters`, the slots of the group masters
-    /// of its groups (A 37). A channel with a home value rests at it.
+    /// from the Grand Master, no channel follows that slot. Excluded from Blackout, only a
+    /// channel that drives a laser follows that one. Each channel that follows Master in its
+    /// file also follows `masters`, the slots of the group masters of its groups (A 37). A
+    /// channel with a home value rests at it.
     fn channels(&self, masters: Follows) -> impl Iterator<Item = Configured> + '_ {
         let mut excluded = Follows::NONE;
         if self.options.exclude_grand_master {
             excluded = excluded.with(Follows::MASTER);
         }
-        if self.options.exclude_blackout {
-            excluded = excluded.with(Follows::BLACKOUT);
-        }
-        self.configured.iter().map(move |c| Configured {
-            rest: self.rest(c.at, c.rest),
-            follows: if c.follows.has(Follows::MASTER) {
-                c.follows.without(excluded).with(masters)
+        self.configured.iter().map(move |c| {
+            let excluded = if self.options.exclude_blackout && !self.drives_a_laser(c.at) {
+                excluded.with(Follows::BLACKOUT)
             } else {
-                c.follows.without(excluded)
-            },
-            ..*c
+                excluded
+            };
+            Configured {
+                rest: self.rest(c.at, c.rest),
+                follows: if c.follows.has(Follows::MASTER) {
+                    c.follows.without(excluded).with(masters)
+                } else {
+                    c.follows.without(excluded)
+                },
+                ..*c
+            }
         })
     }
 
@@ -3122,12 +3128,22 @@ impl Entry {
     /// The value at rest of its channel `at` (counted from 0 over the whole space): its
     /// home value, else `rest`, as its file says.
     fn rest(&self, at: u32, rest: u8) -> u8 {
-        usize::try_from(at)
-            .ok()
-            .and_then(|at| at.checked_sub(flat(self.at)))
+        self.index(at)
             .and_then(|index| u16::try_from(index + 1).ok())
             .and_then(|channel| self.options.home.of(channel))
             .unwrap_or(rest)
+    }
+
+    /// Whether its channel `at` (counted from 0 over the whole space) can turn a laser on.
+    fn drives_a_laser(&self, at: u32) -> bool {
+        self.index(at)
+            .and_then(|index| self.mode.channels.get(index))
+            .is_some_and(Channel::drives_a_laser)
+    }
+
+    /// The place in its mode, from 0, of its channel `at` (counted from 0 over the whole space).
+    fn index(&self, at: u32) -> Option<usize> {
+        usize::try_from(at).ok()?.checked_sub(flat(self.at))
     }
 
     /// Its options in the mode `mode`: a home value goes to the channel with the name of its
@@ -3147,18 +3163,9 @@ impl Entry {
                 Some(Home { channel, ..*home })
             })
             .collect();
-        let inside = |limits: Option<Limits>, travel: u16| {
-            limits.filter(|_| travel > 0).map(|limits| Limits {
-                min: limits.min.min(travel),
-                max: limits.max.min(travel),
-            })
-        };
-        let (pan, tilt) = travel_of(mode);
         FixtureOptions {
             home: Homes::new(&homes).unwrap_or_default(),
-            pan: inside(self.options.pan, pan),
-            tilt: inside(self.options.tilt, tilt),
-            ..self.options
+            ..inside_travel(self.options, mode)
         }
     }
 
@@ -3283,16 +3290,16 @@ fn turned(at: Position, from: (u16, u16), to: (u16, u16)) -> Position {
 /// The mode `mode` of the fixture `maker` `model` of `library`, with its maker and its model.
 fn mode_of<'a>(
     library: &'a [Fixture],
-    (maker, model, mode): (&Text, &Text, &Text),
+    (maker, model, mode): (&str, &str, &str),
 ) -> Result<(&'a str, &'a str, &'a Mode), Refusal> {
     let fixture = library
         .iter()
-        .find(|f| f.maker == maker.as_str() && f.model == model.as_str())
+        .find(|f| f.maker == maker && f.model == model)
         .ok_or(Refusal::NoSuchFixture)?;
     let mode = fixture
         .modes
         .iter()
-        .find(|m| m.name == mode.as_str())
+        .find(|m| m.name == mode)
         .ok_or(Refusal::NoSuchMode)?;
     Ok((&fixture.maker, &fixture.model, mode))
 }
@@ -3445,4 +3452,76 @@ fn ranged(run: LightRun) -> Range<u32> {
 /// Each light of `runs`, counted from 1.
 fn numbers(runs: &[LightRun]) -> impl Iterator<Item = u32> + '_ {
     runs.iter().copied().flat_map(ranged)
+}
+
+/// `options` in the mode `mode`: a pan or tilt limit is inside the travel, and goes with an axis
+/// that does not move.
+fn inside_travel(options: FixtureOptions, mode: &Mode) -> FixtureOptions {
+    let inside = |limits: Option<Limits>, travel: u16| {
+        limits.filter(|_| travel > 0).map(|limits| Limits {
+            min: limits.min.min(travel),
+            max: limits.max.min(travel),
+        })
+    };
+    let (pan, tilt) = travel_of(mode);
+    FixtureOptions {
+        pan: inside(options.pan, pan),
+        tilt: inside(options.tilt, tilt),
+        ..options
+    }
+}
+
+/// The lights of a saved fixture whose travel is another one in the library of today (OLD-PATCH).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewTravel {
+    /// Counted from 1.
+    lights: Range<u16>,
+    from: (u16, u16),
+    to: (u16, u16),
+}
+
+impl NewTravel {
+    /// The saved position `at` of `light` in the same degrees on the travel of today, or the end
+    /// of it. `None` when the light is not one of these.
+    pub fn turned(&self, light: u16, at: Position) -> Option<Position> {
+        (self.lights.contains(&light)).then(|| turned(at, self.from, self.to))
+    }
+}
+
+impl Placed {
+    /// The fixture with the data that `library` has for its mode, when that has as many channels
+    /// and the same lights, else as it is saved (OLD-PATCH). Its options stay, with each limit
+    /// inside the travel of today. A home value stays on the number of its channel, because a name
+    /// can be repaired in the library. Also its new travel, when it is another one.
+    pub fn of_today(self, library: &[Fixture]) -> (Self, Option<NewTravel>) {
+        let named = (
+            self.maker.as_str(),
+            self.model.as_str(),
+            self.mode.name.as_str(),
+        );
+        let lights = |mode: &Mode| (lights_of(mode), has_own(mode));
+        let today = mode_of(library, named).ok().map(|(_, _, mode)| mode);
+        let Some(today) = today.filter(|today| {
+            **today != self.mode
+                && today.channels.len() == self.mode.channels.len()
+                && lights(today) == lights(&self.mode)
+        }) else {
+            return (self, None);
+        };
+        let (from, to) = (travel_of(&self.mode), travel_of(today));
+        let count = u16::try_from(lights_of(today)).unwrap_or(u16::MAX);
+        let travel = NewTravel {
+            lights: self.first..self.first.saturating_add(count),
+            from,
+            to,
+        };
+        let options = inside_travel(self.options, today);
+        let mode = today.clone();
+        let now = Self {
+            mode,
+            options,
+            ..self
+        };
+        (now, (from != to).then_some(travel))
+    }
 }

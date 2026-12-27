@@ -128,7 +128,7 @@
 //! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
-//! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
+//! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
@@ -151,7 +151,7 @@
 
 extern crate alloc;
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -166,7 +166,7 @@ use engine_core::{
     Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid, SongScope, Speed, StackTiming,
     StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
-use fixture_library::Mode;
+use fixture_library::{Fixture, Mode};
 use looks::{
     Action, Correction, Looks, PhaseStacks, SongCue, SongShow, SongStacks, Take, Thing, Unrestored,
 };
@@ -711,7 +711,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
 /// (one with less space in it than this engine writes) is too big too: it could not be
 /// saved.
 pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>), Unopened> {
-    read_with_masters(text, empty).map(|shown| (shown.patch, shown.looks, shown.outputs))
+    read_with_masters(text, empty, &[]).map(|shown| (shown.patch, shown.looks, shown.outputs))
 }
 
 /// What a show file holds, as [`read_with_masters`] reads it.
@@ -723,10 +723,45 @@ pub struct Shown {
     pub group_masters: [u8; GROUP_MASTERS],
     /// The Song list, in the order of the file: empty for a file with no `songs` key.
     pub songs: Vec<Song>,
+    /// Why the show does not open with the data of the library: then each fixture has its saved data.
+    pub only_saved_data: Option<Unopened>,
 }
 
-/// [`read`], with the level of each group master of the patch, by slot, and the Song list.
-pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
+/// [`read`], with the level of each group master of the patch, by slot, and the Song list. Each
+/// fixture has the data of `library` where that fits it ([`Placed::of_today`]). A show that does
+/// not open so opens with its saved data, or says why that does not open.
+pub fn read_with_masters(
+    text: &str,
+    empty: &Patch,
+    library: &[Fixture],
+) -> Result<Shown, Unopened> {
+    match read_with(text, empty, library) {
+        Err(why) if !library.is_empty() => Ok(Shown {
+            only_saved_data: Some(why),
+            ..read_with(text, empty, &[])?
+        }),
+        read => read,
+    }
+}
+
+/// The maker and the model of each mode of `text`, each pair one time: what a reader of the
+/// library looks for before [`read_with_masters`]. None for a file that cannot be read.
+pub fn types(text: &str) -> BTreeSet<(String, String)> {
+    if text.len() > MOST_BYTES {
+        return BTreeSet::new();
+    }
+    serde_json::from_str(text).map_or_else(
+        |_| BTreeSet::new(),
+        |Types { modes }| {
+            (modes.into_values())
+                .map(|mode| (mode.maker, mode.model))
+                .collect()
+        },
+    )
+}
+
+/// The show of `text` with the data of `library`, or why it does not open so.
+fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Unopened> {
     let too_big = Unopened::TooBig {
         most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
     };
@@ -776,13 +811,14 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         modes,
         outputs,
     } = serde_json::from_str(text).map_err(broken)?;
+    let mut travels = Vec::new();
     let placed = patch
         .into_iter()
         .map(|row| {
             let definition = modes.get(&row.mode).ok_or(Unopened::Refused {
                 reason: Refusal::NoSuchMode,
             })?;
-            Ok(Placed {
+            let saved = Placed {
                 fixture: row.fixture,
                 name: row.name.as_str().to_string(),
                 maker: definition.maker.as_str().to_string(),
@@ -791,7 +827,10 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
                 at: row.at,
                 first: row.first,
                 options: row.options,
-            })
+            };
+            let (placed, travel) = saved.of_today(library);
+            travels.extend(travel);
+            Ok(placed)
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
     let mut patch = empty.restore(placed).map_err(|(fixture, why)| match why {
@@ -855,13 +894,14 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
             .heads
             .iter()
             .map(|head| {
-                (
-                    head.light,
-                    Position {
-                        pan: head.pan,
-                        tilt: head.tilt,
-                    },
-                )
+                let at = Position {
+                    pan: head.pan,
+                    tilt: head.tilt,
+                };
+                let turned = travels
+                    .iter()
+                    .find_map(|travel| travel.turned(head.light, at));
+                (head.light, turned.unwrap_or(at))
             })
             .collect();
         patch = patch
@@ -925,6 +965,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
             outputs,
             group_masters: levels,
             songs,
+            only_saved_data: None,
         })
         .ok_or(too_big)
 }
@@ -1520,6 +1561,18 @@ fn count_looks<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
         }
     }
     d.deserialize_seq(Count)
+}
+
+/// The maker and the model of each mode. All other fields are skipped.
+#[derive(Deserialize)]
+struct Types {
+    modes: BTreeMap<String, TypeIn>,
+}
+
+#[derive(Deserialize)]
+struct TypeIn {
+    maker: String,
+    model: String,
 }
 
 /// The whole file as it is read, each look an `L`. A key it does not know: the file is
