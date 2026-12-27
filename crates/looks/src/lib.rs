@@ -148,6 +148,8 @@ struct HoldKey {
     split_from: Vec<HoldName>,
     /// The thing whose values it has from each song time in ms on, by its place in the take.
     of: Vec<(u32, u16)>,
+    /// Its layer in the take at its start.
+    layer: take::PassLayer,
 }
 
 /// The plan `plan` for `key`. A plan that stays the same keeps its place, so a play of it keeps
@@ -1824,6 +1826,7 @@ impl Looks {
                     name: hold.name,
                     until: hold.until,
                     of: hold.things(),
+                    layer: hold.layer,
                     split_from: hold.split_from,
                 };
                 // an equal plan stays the one that it was

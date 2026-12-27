@@ -2766,6 +2766,150 @@ test.describe("the song data", () => {
       }
     });
 
+    // FIRST-PHASE (owner, 2026-12-26): Bossylights has no phase of its own until the operator edits one, and each bar of a song with phases has one. So the first label of a song with only bars is a phase over the full song.
+    // Each Drop has Cue stack 1, whose Cue 1 starts again after each 12 s of the phase, and its hit is over 1 s after its start. The Outro has no cue stack.
+    test("@FIRST-PHASE @PHASE-EDIT @PHASE-SAVE @UNDO In a song with bars and no phase, the first label of the operator makes 1 phase over the full song, and the output has the light of its cue stack from the start to the end. A second label starts its phase at its bar, Undo, Discard and Back to analysis give the song with no phase back, and a new show has the light after Save. A song with only the beat grid of a deck gets phases too, and a recording has no bars and takes no label", { tag: ["@SMALL-REST"] }, async ({ engine, openShow, show, page, clock, network, songData }, testInfo) => {
+      test.slow();
+      const newShow = testInfo.outputPath("first-phase-new.bossylights");
+      copyFileSync(show, newShow);
+      const { songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+      const own = join(songData!, "Musicky", "corrections", "0000000000000002", "bossylights.json");
+      const timeline = timelineOf(page);
+      const row = rowOf(page, "Phases");
+      const button = (name: string) => timeline.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+      type Kept = { song_shows?: { song: string; corrections?: object[] }[] };
+      const keptOf = (at: number) => () => (JSON.parse(readFileSync(show, "utf8")) as Kept).song_shows?.find(({ song }) => song === songs[at].hash)?.corrections;
+      const labelsAre = async (on: boolean, where: string) => {
+        for (const label of LABELS) {
+          const check = expect(button(label), `the label ${label} is ${on ? "on" : "off"} ${where}`);
+          await (on ? check.not : check).toHaveAttribute("aria-disabled", "true");
+        }
+      };
+      /** The song at `at` has the phases `phases` from the operator, as Open song and the Song list say it. With none, it has no phase and no fault. */
+      const phasesAre = async (at: number, phases: [label: string, bar: number][], saved: boolean, where: string) => {
+        await expect(phasesOf(page), `Open song ${where}`).toHaveText(phases.map(([label, bar]) => `${label}, bar ${bar}, corrected in Bossylights`));
+        await expect(stripOf(page, at), `the strip ${where}`).toHaveAccessibleName(phases.length ? `Phases: ${phases.map(([label]) => label).join(", ")}` : "No phases");
+        await expect(openSongOf(page).getByText("No phases", { exact: true }), `No phases ${where}`).toHaveCount(phases.length ? 0 : 1);
+        await expect(songsOf(page).nth(at).getByText("Not saved", { exact: true }), `Not saved ${where}`).toHaveCount(saved ? 0 : 1);
+        expect((await query(engine)).song_phases.length, `the songs with a draft ${where}`).toBe(saved ? 0 : 1);
+        await labelsAre(true, where);
+      };
+      /** The last place in s where Cue 1 of a Drop over the full song at `at` starts again and 1 s of it is over. */
+      const lastOf = (at: number) => 12 * Math.floor((songs[at].length / 1000 - 2) / 12) + 1;
+
+      analyse(cola, []);
+      await afterPicture(engine, (picture) => phaseCountIn(picture, cola)).toBe(0);
+      await openHeld(cola);
+      await jumpGives(13, REST, "in the song with no phase");
+      await phasesAre(cola, [], true, "with no edit");
+      await expect(timeline.getByText(/\bNew phase over the full song\b/), "the Timeline says what the first label does").toBeVisible();
+      await expect(timeline.getByText(/New phase at bar|Press a phase first/), "with no phase there is none to press").toHaveCount(0);
+      expect(existsSync(own), "with no edit there is no file of Bossylights").toBe(false);
+
+      // The first label, with the Playhead far from the start.
+      await page.keyboard.press("3");
+      await outputIs(DROP_CUE_1, "after the key 3");
+      await phasesAre(cola, [["Drop", 1]], false, "after the first label");
+      await expect(blockOf(row, "Drop")).toHaveCount(1);
+      await checkLayout(page, "the Timeline with the first phase");
+      await jumpGives(0, dimmed(DROP_CUE_1, 102), "at the start of the song, in the hit");
+      await jumpGives(1, DROP_CUE_1, "after the hit");
+      expect(lastOf(cola), "the song is longer than the first places").toBeGreaterThan(15);
+      await jumpGives(lastOf(cola), DROP_CUE_1, "near the end of the song");
+      await afterFile(show, keptOf(cola)).toEqual([{ start: 0, end: songs[cola].length, label: "Drop" }]);
+      expect(existsSync(own), "without Save the desk writes nothing").toBe(false);
+
+      // The second label starts its phase at its bar.
+      await jumpGives(15, DROP_MIDDLE, "in the Fade in of Cue 2");
+      await expect(timeline.getByText(/\bNew phase at bar 8\b/)).toBeVisible();
+      await button("Outro Key 5").click();
+      await outputIs(REST, "after the label Outro");
+      await phasesAre(cola, [["Drop", 1], ["Outro", 8]], false, "after the second label");
+      await jumpGives(13, DROP_CUE_1, "in the last bar of the Drop");
+      await jumpGives(lastOf(cola), REST, "near the end of the song, in the Outro");
+
+      // Each label is 1 step of Undo.
+      await pressUndo(page);
+      await outputIs(DROP_CUE_1, "after one Undo");
+      await phasesAre(cola, [["Drop", 1]], false, "after one Undo");
+      await pressUndo(page);
+      await outputIs(REST, "after 2 Undo");
+      await phasesAre(cola, [], true, "after 2 Undo");
+      await afterFile(show, keptOf(cola)).toBeUndefined();
+
+      // Discard with no Save before, and Back to analysis, take the phase away too.
+      await page.keyboard.press("3");
+      await outputIs(DROP_CUE_1, "after the key 3 again");
+      await button("Discard").click();
+      await outputIs(REST, "after Discard");
+      await phasesAre(cola, [], true, "after Discard");
+      await page.keyboard.press("3");
+      await outputIs(DROP_CUE_1, "after the key 3, before Back to analysis");
+      await blockOf(row, "Drop").click();
+      await page.keyboard.press("b");
+      await outputIs(REST, "after Back to analysis");
+      await phasesAre(cola, [], true, "after Back to analysis");
+      await page.keyboard.press("Escape");
+
+      // Save and open keep the light.
+      await page.keyboard.press("3");
+      await outputIs(DROP_CUE_1, "after the key 3, before Save");
+      await jumpGives(15, DROP_MIDDLE, "before the Outro");
+      await page.keyboard.press("5");
+      await outputIs(REST, "after the key 5");
+      await button("Save").click();
+      await phasesAre(cola, [["Drop", 1], ["Outro", 8]], true, "after Save");
+      await jumpGives(13, DROP_CUE_1, "after Save, in the Drop");
+      await jumpGives(lastOf(cola), REST, "after Save, in the Outro");
+      expect(JSON.parse(readFileSync(own, "utf8"))).toMatchObject({
+        schema: "song-corrections/1",
+        program: "bossylights",
+        song: { id: "0000000000000002", audio: songs[cola].hash },
+        sections: [{ start: 0, end: 15, label: "drop" }, { start: 15, end: songs[cola].length / 1000, label: "outro" }],
+      });
+      await afterFile(show, keptOf(cola)).toBeUndefined();
+      const again = await openShow(newShow);
+      const { address } = await network.plug("New show");
+      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      await openSongs(page, again);
+      await addFolder(again, testInfo.outputPath("songs"));
+      await expect(songsOf(page)).toHaveCount(3);
+      const place = ((await query(again)).songs as unknown as { hash: string }[]).findIndex(({ hash }) => hash === songs[cola].hash);
+      await songsOf(page).nth(place).click();
+      await expect(phasesOf(page), "the new show has the phases of the song").toHaveText(["Drop, bar 1, corrected in Bossylights", "Outro, bar 8, corrected in Bossylights"]);
+      for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
+      for (const [seconds, lit] of [[1, DROP_CUE_1], [15, REST], [13, DROP_CUE_1], [lastOf(cola), REST]] as const) {
+        await jumpTo(page, seconds * 1000);
+        await afterEngine(() => litAt(again), { message: `the second engine at ${seconds} s` }).toEqual(lit);
+      }
+      await openSongs(page, engine);
+
+      // Deep Control has no song data, and a deck gives it its beat grid. A label makes a phase there too. No folder of song data is there for it, so Save says that it failed, and the show file keeps the edit.
+      writeNew(join(songData!, "QLC+", "edm-analysis", "index.json"), JSON.stringify(Object.fromEntries([purple, cola].map((at, index) => [`000000000000000${index + 1}`, { path: join(MUSIC, [PURPLE_HAT, COLA][index]), title: songs[at].title, duration: songs[at].length / 1000 }]))));
+      await afterPicture(engine, (picture) => dataIn(picture, deep)).toBe("None");
+      await openHeld(deep);
+      await labelsAre(false, "for a song with no bars");
+      await deckReports(engine, clock)({ "deck 1 get_filepath": testInfo.outputPath("songs", DEEP_CONTROL), "deck 1 loaded": "on", "deck 1 get_firstbeat": 1000, "deck 1 get_bpm": 120, "deck 1 get_pitch_value": 100 });
+      await phasesAre(deep, [], true, "with the beat grid of the deck");
+      await jumpGives(13, REST, "in the song of the deck");
+      await page.keyboard.press("3");
+      await outputIs(DROP_CUE_1, "after the key 3 in the song of the deck");
+      await phasesAre(deep, [["Drop", 1]], false, "for the song of the deck");
+      await expect(blockOf(row, "Drop")).toHaveCount(1);
+      await button("Save").click();
+      await expect(timeline.getByText(/^The desk did not save the corrections\b/)).toBeVisible();
+      await phasesAre(deep, [["Drop", 1]], false, "after the Save that failed");
+      await outputIs(DROP_CUE_1, "after the Save that failed");
+      await afterFile(show, keptOf(deep)).toEqual([{ start: 0, end: songs[deep].length, label: "Drop" }]);
+
+      // A recording has no bars.
+      await songListOf(page).getByRole("button", { name: "New recording", exact: true }).click();
+      await songsOf(page).nth(3).click();
+      await expect(openSongOf(page).getByText("No phases", { exact: true })).toBeVisible();
+      await labelsAre(false, "for a recording");
+      expect(await send(engine, { LabelPlayhead: { label: "Drop" } })).toEqual({ Refused: { reason: "NotACommand" } });
+    });
+
     // PHASE-SAVE, PHASE-PROJECT (owner, 2026-12-25): Save writes the corrections of the open song into the shared folder, in the form that Musicky reads, and never into the song file. The corrections then belong to the song:
     // each show has them. Until Save the show file keeps them as a draft, and the song says Not saved. A Save and a Discard are in the last line of the foot of the Timeline.
     // PHASE-PROJECT: each section of the file has in its own field `analysis` what the analysis said in its range. When the analysis says another thing there, the correction stays: its block on the Timeline has `data-changed`, and its facts say Analysis changed.
@@ -4379,12 +4523,13 @@ test.describe("the song data", () => {
     });
 
     test.describe("with faders and steps", () => {
-      // Cue stack 5 and Cue stack 6 have Cue timing. In Cue stack 6, only Cue 1 has the colour red, Cue 2 has an FX with the colour blue, and Cue 3 has a channel value for Red of the Strobe (1/81). Cue stack 7 has a fader and a Fade out of 2 s, and it is the UV wash at 1/27.
+      // Cue stack 5 and Cue stack 6 have Cue timing. In Cue stack 6, only Cue 1 has the colour red, Cue 2 has an FX with the colour blue, and Cue 3 has a channel value for Red of the Strobe (1/81). Cue stack 7 has a fader and a Fade out of 2 s, and it is the UV wash at 1/27. Cue stack 8 has only the colour blue. Cue stack 2 has the priority level High, and each other one has Normal.
       const STEP_LOOKS = [
         named(6, moverCue({ intensity: 100, colour: { red: 100, green: 0, blue: 0 } }, { hold: 1 })),
         named(6, { ...moverCue({ intensity: 40 }, { fade_in: 2, hold: 1 }), fx: [{ ...headsFx({ Colour: { red: 0, green: 0, blue: 100 } }, 100), size: 40 }] }),
         named(6, moverCue({ intensity: 20 }, { fade_in: 2, hold: 1 }, { channels: STROBE.channels })),
         named(7, { entries: [{ light: 5, count: 1, values: { intensity: 100 } }], fade_in: 0, hold: 1, note: "" }),
+        named(8, moverCue({ colour: { red: 0, green: 0, blue: 100 } }, { hold: 1 })),
       ];
       const STEP_PARTS = {
         phases: [],
@@ -4392,13 +4537,14 @@ test.describe("the song data", () => {
         group_masters: [{ group: "Heads", level: 255 }],
         looks: [...PHASE_LOOKS, ...STEP_LOOKS],
         timings: [5, 6].map((look) => ({ look, timing: "Cue" })),
+        priorities: [{ look: 2, priority: "High" }],
         fade_outs: [{ look: 7, seconds: FADE_OUT }],
-        execute: [buttonAt(2, 1), buttonAt(5, 2, { columns: 2 }), buttonAt(6, 4, { columns: 2 }), buttonAt(7, 6, { rows: 2, playback: "Fader" })],
+        execute: [buttonAt(2, 1), buttonAt(5, 2, { columns: 2 }), buttonAt(6, 4, { columns: 2 }), buttonAt(7, 6, { rows: 2, playback: "Fader" }), buttonAt(8, 7)],
       };
 
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("busk.bossylights"), [], STEP_PARTS)) });
 
-      test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator busks with Record live on: Go and Back, a Go in the middle of a Fade in, a dragged fader and its Fade out, a dragged group master, the Grand Master and Blackout. The take gives the same light after a jump and in a run, and its lines have each value that the desk got. In a replay the hand has the group master, the button of a cue stack and the fader of another one up to the next action of the take on them. Record live makes Take 2 of this, and Take 1 stays", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator busks with Record live on: Go and Back, a Go in the middle of a Fade in, a dragged fader and its Fade out, a dragged group master, the Grand Master and Blackout. The take gives the same light after a jump and in a run, and its lines have each value that the desk got. In a replay the hand has the group master, the button of a cue stack and the fader of another one up to the next action of the take on them, and a Normal cue stack that it starts goes over a High one of the take. Record live makes Take 2 of this, with the same light, and Take 1 stays", async ({ engine, page, clock, network, songData }, testInfo) => {
         test.slow();
         const { BUSK, live, fades, does, grab, purple, outputIs, jumpGives, openHeld, runTo, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, pressTime, replayGives, coloursOf, heightsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -4549,14 +4695,22 @@ test.describe("the song data", () => {
           [6300, moverAt(41), "after the drag of the group master of the take"],
           [7000, withUv(moverAt(41)), "after the drag of the fader of Cue stack 7"],
           [7300, { ...moverAt(41), "1/27": 77 }, "with the fader of Cue stack 7 at 30% by the hand"],
-          [8000, { ...red(41), "1/27": 51 }, "after the next On of Cue stack 2, in the Fade out of Cue stack 7", FRAME],
+          [8000, { ...moverAt(41), ...BLUE, "1/27": 51 }, "with Cue stack 8 of the hand over the next On of Cue stack 2, which has the priority level High, in the Fade out of Cue stack 7", FRAME],
           [9000, { ...moverAt(41), "1/27": 16 }, "after the 0% of the take, in the same Fade out", FRAME],
         ];
         /** What the operator does and sees after the light of a place of `HAND`. */
         const then: Record<number, () => Promise<unknown>> = {
           7000: () => faderTo(uvFader, 30),
-          7300: () => uvFader.press("Home"),
-          8000: () => plays(2, true),
+          7300: async () => {
+            await uvFader.press("Home");
+            await runTo(7700);
+            await press(8, true);
+          },
+          8000: async () => {
+            await plays(2, true);
+            await runTo(8200);
+            await press(8, false);
+          },
         };
         const handPlays = async (how: string) => {
           await jumpTo(page, 0);
@@ -4626,7 +4780,7 @@ test.describe("the song data", () => {
       const colourPalette = (name: string, red: number, green: number, blue: number) => ({ name, colour: { red, green, blue } });
       const VALUE_PARTS = {
         phases: [],
-        groups: HEADS,
+        groups: [...HEADS, { name: "Pair", members: [{ Fixture: { fixture: 1 } }, { Fixture: { fixture: 5 } }] }],
         // Cue stack 6 is green, at 100%.
         looks: [...PHASE_LOOKS, named(6, moverCue({ intensity: 100, colour: { red: 0, green: 100, blue: 0 } }, { hold: 1 }))],
         colour_palettes: [colourPalette("Red", 65535, 0, 0), colourPalette("Blue", 0, 0, 65535)],
@@ -4636,7 +4790,7 @@ test.describe("the song data", () => {
 
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("values.bossylights"), [2, 6], VALUE_PARTS)) });
 
-      test("@TIMELINE @SONG-SHOW-CUES The operator busks with Record live on: the palettes Red, Blue with a Fade and Side, 2 drags of Intensity, one of them in the Fade of Blue, a drag of a colour fader, Release and Release all. The take gives the same light after a jump and in a run. It has the palettes and not their colour: a changed palette Red replays its new colour, and Undo gives the old one back. A Release by the hand in a replay lets the colour of the take go up to its next palette. A second take has what the programmer holds at Play, and Record is On of the new cue stack and Release", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+      test("@TIMELINE @SONG-SHOW-CUES @SMALL-REST @TAKE-RELEASE @TAKE-SAYS-OFF The operator busks with Record live on: the palettes Red, Blue with a Fade and Side, 2 drags of Intensity, one of them in the Fade of Blue, a drag of a colour fader, Release and Release all. The take gives the same light after a jump and in a run. It has the palettes and not their colour: a changed palette Red replays its new colour, and Undo gives the old one back. A Release by the hand in a replay lets the colour of the take go up to its next palette. A second take has what the programmer holds at Play, and Record is On of the new cue stack and Release. Stop in the line New cue stack stops this cue stack in the take up to its next On. A palette of a take shows again when the hand lets a part of its lights go, live and in the new take", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
         test.slow();
         const { BUSK, live, reads, fades, does, grab, purple, outputIs, jumpGives, openHeld, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, jumpsGive, replayGives, coloursOf, openAgain, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const programmer = programmerOf(page);
@@ -4794,6 +4948,10 @@ test.describe("the song data", () => {
         await plays(7, true);
         await does(1800, releaseAll);
         await live([1950, REST, "after Release all"]);
+        await does(2100, () => press(7, true));
+        await reads(2300, HELD, "after On of the new cue stack");
+        await does(2600, releaseAll);
+        await live([2800, REST, "after the second Release all"]);
         await pressTransport(page, "Pause");
         await page.keyboard.press("r");
         await recordLiveIs(false, "Key R");
@@ -4803,9 +4961,76 @@ test.describe("the song data", () => {
           /^0:00\.7\d.*Cue stack 7\s*On$/,
           /^0:00\.7\d.*\bRelease$/,
           /^0:01\.8\d.*All\s*Release all$/,
+          /^0:02\.1\d.*Cue stack 7\s*On$/,
+          /^0:02\.6\d.*All\s*Release all$/,
         ]);
         await zoomIn();
         await replayGives(BUSK.slice(busked), "the take with values from before Play");
+
+        // TAKE-SAYS-OFF: only the take has Cue stack 7 on, and Stop in its line in the Programmer stops it up to the next On of the take.
+        const newStack = programmer.getByRole("group", { name: "New cue stack", exact: true });
+        const stop = newStack.getByRole("button", { name: "Stop", exact: true });
+        const [, inStack, , again, off] = BUSK.slice(busked);
+        await jumpTo(page, 0);
+        await pressTransport(page, "Play");
+        await runGives([inStack], "in the replay");
+        await useLayout(page, "Programmer");
+        await expect(stop, "Stop is on while the take has the cue stack on").not.toHaveAttribute("aria-disabled");
+        await stop.click();
+        await outputIs(REST, "after Stop of a cue stack of the take");
+        await expect(stop).toHaveAccessibleDescription("The cue stack is off");
+        await runGives([[1700, REST, "after Stop"], again, off], "in the replay with Stop");
+        await expect(stop).toHaveAccessibleDescription("The cue stack is off");
+        await showSong();
+        await pressTransport(page, "Pause");
+        // The cue stack of a phase plays there, and Stop takes only the one of a take.
+        expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 7, alone: false } })).toBe("Accepted");
+        await jumpGives(5, inStack[1], "in the Drop with Cue stack 7");
+        await useLayout(page, "Programmer");
+        await expect(stop).toHaveAccessibleDescription("The song plays the cue stack");
+        await pressUndo(page);
+        await outputIs(REST, "after Undo of the cue stack of the Drop");
+        await showSong();
+        await pressUndo(page);
+        await expect(rowOf(page, "Red of Heads")).toHaveCount(0);
+
+        // TAKE-RELEASE: Take 1 has the palette Red on the group Pair, which is the Mover and the Strobe. In a second pass the hand sets the Mover to Blue and lets it go: Red shows again, live and in the new take.
+        const passGives = async (gestures: () => Promise<unknown>) => {
+          await showSong();
+          await jumpTo(page, 0);
+          await recordLive.click();
+          await pressTransport(page, "Play");
+          await recordLiveIs(true, "Records");
+          await showAttribute(page, "Palettes");
+          await gestures();
+          await showSong();
+          await pressTransport(page, "Pause");
+          await page.keyboard.press("r");
+          await recordLiveIs(false, "Key R");
+        };
+        const both: Lit = { ...REST, ...RED, "1/81": 255 };
+        const red: Lights[number] = [800, both, "after the palette Red on the Mover and the Strobe"];
+        await useLayout(page, "Programmer");
+        await selectFixture(programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: "Pair", exact: true }));
+        await passGives(async () => {
+          await does(500, () => palette("Colour palettes", "Red").click());
+          await runGives([red], "live");
+        });
+        await release();
+        await useLayout(page, "Programmer");
+        // The first press after Release starts a new selection.
+        const [mover, strobe] = ["Mover", "Strobe"].map((name) => programmer.getByRole("button", { name, exact: true }));
+        await selectFixture(mover);
+        await expect(strobe).toHaveAttribute("aria-pressed", "false");
+        const OVER: Lights = [red, [1500, { ...REST, ...BLUE, "1/81": 255 }, "after the palette Blue of the hand on the Mover"], [2500, both, "after Release of the hand"]];
+        await passGives(async () => {
+          await runGives([red], "in the second pass");
+          await does(1000, () => palette("Colour palettes", "Blue").click());
+          await runGives([OVER[1]], "in the second pass");
+          await does(2000, release);
+          await runGives([OVER[2]], "in the second pass");
+        });
+        await replayGives(OVER, "the take of the second pass");
       });
     });
 
@@ -5080,7 +5305,7 @@ test.describe("the song data", () => {
             { at: 15_000, thing: 3, did: { Off: {} } },
           ],
         },
-        { take: 2, name: "Take 2", things: [stackThing(2)], actions: [{ at: 2000, thing: 0, did: { On: {} } }, { at: 4000, thing: 0, did: { Off: {} } }] },
+        { take: 2, name: "Take 2", things: [stackThing(2)], actions: ([[2000, "On"], [4000, "Off"], [5300, "On"], [5500, "Off"]] as const).map(([at, did]) => ({ at, thing: 0, did: { [did]: {} } })) },
         // Cue stack 3 has the order One time, and ends 1 s after its On. Cue stack 5 waits for the bar at 7 s. The colour of the group lets the palette on the Mover go.
         {
           take: 3,
@@ -5108,7 +5333,7 @@ test.describe("the song data", () => {
 
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("edits.bossylights"), [], EDIT_PARTS)) });
 
-      test("@TIMELINE @SONG-SHOW-CUES @UNDO The operator edits a take on the Timeline: a drag moves On of Cue stack 1 from 2 s to 4 s, and the light changes at 2.5 s and at 4.5 s. The length of a held press, Snap, the points of a line, Delete action, the choice of the take and another cue stack for one that is not in the show change the light too. Compare draws another take behind the rows and changes no DMX value. Each edit is 1 step of Undo, a press moves no Playhead, and the show file has the edited take", async ({ engine, page, clock, frames, network, songData }, testInfo) => {
+      test("@TIMELINE @SONG-SHOW-CUES @UNDO @SMALL-REST @COMPARE-TEXT The operator edits a take on the Timeline: a drag moves On of Cue stack 1 from 2 s to 4 s, and the light changes at 2.5 s and at 4.5 s. The length of a held press, Snap, the points of a line, Delete action, the choice of the take and another cue stack for one that is not in the show change the light too. Compare draws another take behind the rows, but not behind the words of an action, and changes no DMX value. Each edit is 1 step of Undo, a press moves no Playhead, and the show file has the edited take", async ({ engine, page, clock, frames, network, songData }, testInfo) => {
         test.slow();
         const { device, purple, analyse, outputIs, openHeld, timeline, jumpsGive, pressTime, lightIs, columnsOf, coloursOf, barsOf, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const drop = blockOf(rowOf(page, "Phases"), "Drop").first();
@@ -5301,7 +5526,7 @@ test.describe("the song data", () => {
         await pressUndo(page);
         await takePlays("Take 1", DROP_CUE_1, [1, 2, 6]);
 
-        // Compare draws another take behind the rows. Take 2 has Cue stack 2 on from 2 s to 4 s, where Take 1 has nothing. The light stays.
+        // Compare draws another take behind the rows. Take 2 has Cue stack 2 on from 2 s to 4 s, where Take 1 has nothing, and from 5.3 s to 5.5 s, where Take 1 has the words of Held. The light stays.
         const compare = timeline.getByRole("radiogroup", { name: "Compare", exact: true });
         const compared = (name: string) => compare.getByRole("radio", { name, exact: true });
         const compareWith = async (name: string) => {
@@ -5312,6 +5537,9 @@ test.describe("the song data", () => {
         await expect(compared("No take")).toHaveAttribute("aria-checked", "true");
         await expect(compare.getByRole("radio"), "Compare has each take that the song does not play").toHaveText(["No take", "Take 2", "Take 3"]);
         const alone = await picturesOf();
+        /** The pixels of the row of Cue stack 2 at each 10 ms from its second Held to 1.4 s after it: a column for each place. */
+        const heldColumns = async () => columnsOf("Cue stack 2", Array.from({ length: 1400 / 10 }, (_, at) => 4800 + 10 * at));
+        const words = await heldColumns();
         const beforeCompare = await clock.now();
         await compareWith("Take 2");
         const both = await picturesOf();
@@ -5319,6 +5547,18 @@ test.describe("the song data", () => {
         const [bar] = await coloursOf("Cue stack 2", [5000]);
         expect(both.trace.some((colour) => sameColour(colour, bar)), "the trace does not have the colour of a bar").toBe(false);
         expect({ ...both, trace: alone.trace }, "each other place of the rows stays").toEqual(alone);
+        const wordsWithTrace = await heldColumns();
+        expect(wordsWithTrace, "the row of Cue stack 2 shows the trace of Take 2 from 5.3 s to 5.5 s").not.toEqual(words);
+        /** The first and the last place of `all` that has the light colour of the words. */
+        const lightIn = (all: Rgb[][]) => {
+          const has = all.map((colours) => colours.some((colour) => Math.min(...colour) > 180));
+          return [has.indexOf(true), has.lastIndexOf(true)] as const;
+        };
+        const [left, right] = lightIn(words);
+        const [top, bottom] = lightIn(words[0].map((_, y) => words.map((column) => column[y])));
+        expect(left >= 0 && left < 50 && right > 70, `the words go from ${4800 + 10 * left} ms to ${4800 + 10 * right} ms, and the trace goes through them`).toBe(true);
+        const inWords = (all: Rgb[][]) => all.slice(left, right + 1).map((column) => column.slice(top, bottom + 1));
+        expect(inWords(wordsWithTrace), "the words of the action have the same pixels with the trace").toEqual(inWords(words));
         // Take 3 has things that Take 1 does not have: each gets a row.
         await expect(rowOf(page, "Cue stack 3")).toHaveCount(0);
         await compareWith("Take 3");

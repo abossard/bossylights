@@ -5,7 +5,7 @@
 //! | Step | Rule |
 //! |---|---|
 //! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45). The level of a show is the one of its side of the crossfader (DECK-SHOWS) |
-//! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) over the shows of the songs, and in a show its levels ([`SongLevel`]) |
+//! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) over the shows of the songs, and in a show its levels ([`SongLevel`]). What a take plays has a rank in place of a level ([`Offers::rank`]) |
 //! | 3 Among equals | the latest start, and in the show of a song the later place ([`SongPart`]). Each side of the crossfader can have a show, and each show mixes as a whole: the show that offers first is below the other one ([`Offers::join_shows`]). A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`). In the Fade in which the programmer lets it go, a fade channel gets a word between the held byte and the value below ([`Leaves`], PROGRAMMER-CHANNELS) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
@@ -200,6 +200,21 @@ impl SongPart {
         SongPlace { level, place }.entry_in(side as usize)
     }
 
+    /// The number of its level in the 2 levels of a take, else `None`.
+    const fn of_take(self) -> Option<usize> {
+        match self.level {
+            SongLevel::Take => Some(0),
+            SongLevel::TakeValues => Some(1),
+            SongLevel::ShowFile
+            | SongLevel::WholeSong
+            | SongLevel::EachPhase
+            | SongLevel::OnePhase
+            | SongLevel::Hit
+            | SongLevel::Cues
+            | SongLevel::Values => None,
+        }
+    }
+
     /// The part with the entry `entry`: `None` for a play and for a grab.
     pub fn at(entry: usize) -> Option<Self> {
         let entry = entry.checked_sub(SOURCES)?;
@@ -222,11 +237,49 @@ pub enum OfferLevel {
     Raw,
 }
 
-/// What the Mixer compares between two offers for one channel: level, then start, or the place
-/// of a part of the show of a song.
+/// The rank of each part of a take that offers in a frame, for each side ([`Offers::rank`]).
+pub(crate) struct Ranks([[[u16; PLACES]; 2]; 2]);
+
+impl Ranks {
+    pub(crate) const NONE: Self = Self([[[0; PLACES]; 2]; 2]);
+
+    /// The place of the rank of `part`: `None` for a part that no take gives.
+    fn of(&mut self, part: SongPart) -> Option<&mut u16> {
+        let level = part.of_take()?;
+        let [left, right] = &mut self.0;
+        let side = match part.side {
+            Side::Left => left,
+            Side::Right => right,
+        };
+        side.get_mut(level)?.get_mut(usize::from(part.place))
+    }
+
+    fn get(&self, part: SongPart) -> u16 {
+        let levels = part.side.of(&self.0);
+        let ranks = part.of_take().and_then(|level| levels.get(level));
+        let rank = ranks.and_then(|ranks| ranks.get(usize::from(part.place)));
+        rank.map_or(0, |rank| *rank)
+    }
+
+    /// Whether the intensity of a light from the source `intensity` scales a value at the output from the
+    /// source `by`, as an intensity of the programmer does: a take holds it in the programmer, and
+    /// `by` is a part of the same show that is not above it.
+    fn dims(&self, intensity: SourceTag, by: usize) -> bool {
+        let held = (intensity.entry().and_then(SongPart::at))
+            .filter(|held| held.level == SongLevel::TakeValues);
+        held.zip(SongPart::at(by)).is_some_and(|(held, by)| {
+            held.side == by.side && (by.of_take().is_none() || self.get(by) <= self.get(held))
+        })
+    }
+}
+
+/// What the Mixer compares between two offers for one channel: level, then rank, then start, or the
+/// place of a part of the show of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Source {
     level: OfferLevel,
+    /// The rank of a part of a take, else 0.
+    rank: u16,
     order: u64,
     /// The side of the show of a part.
     side: Option<Side>,
@@ -235,6 +288,11 @@ struct Source {
 }
 
 impl Source {
+    /// What decides before the start of the source and before its brightness.
+    const fn above(self) -> (OfferLevel, u16) {
+        (self.level, self.rank)
+    }
+
     /// Whether the 2 sources are parts of 2 shows.
     fn of_other_show(self, other: Self) -> bool {
         (self.side.zip(other.side)).is_some_and(|(one, other)| one != other)
@@ -950,9 +1008,19 @@ pub struct Offers<'a> {
     pub(crate) turn: Option<Side>,
     /// The lower show where the upper one mixes now, in a frame with 2 shows.
     pub(crate) aside: Option<&'a mut Aside>,
+    pub(crate) ranks: Ranks,
 }
 
 impl Offers<'_> {
+    /// The part of a take with the entry `entry` has the rank `rank` in this frame. It comes before the
+    /// offers of the part. In a take the higher rank wins, as a higher priority level does, and in one
+    /// rank the parts compare as cue stacks of one priority level. An entry of another source has none.
+    pub fn rank(&mut self, entry: usize, rank: u16) {
+        if let Some(of) = SongPart::at(entry).and_then(|part| self.ranks.of(part)) {
+            *of = rank;
+        }
+    }
+
     /// `word` on `at` from the play in `slot`, as far as `fade` is and at its level: an
     /// item at full level ([`Self::item`]).
     pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: Fade) {
@@ -1010,6 +1078,11 @@ impl Offers<'_> {
             }
             None => {
                 let by = level_scale(fader, level);
+                if let Some(part) =
+                    SongPart::at(slot).filter(|part| part.level == SongLevel::TakeValues)
+                {
+                    self.channels.hold_intensity(at, part.side, tag);
+                }
                 self.offer(slot, at, (value.word(), picture), (Some(fade), Some(by)));
                 None
             }
@@ -1025,16 +1098,21 @@ impl Offers<'_> {
     }
 
     /// Whether the word on `at` from the source in `slot` is a value at the output: a colour that a
-    /// take holds in the programmer, while the take holds no intensity of its light. As for a colour
-    /// of the programmer, the intensity of a cue stack does not scale it (RECORD-LIVE).
+    /// take holds in the programmer, while the take holds no intensity of its light, or one below this
+    /// colour. As for a colour of the programmer, the intensity of a cue stack does not scale it
+    /// (RECORD-LIVE).
     fn holds_output(&self, slot: usize, at: Field) -> bool {
-        let holds = |slot| {
-            let part = SongPart::at(slot)?;
-            (part.level == SongLevel::TakeValues).then_some(part.side)
-        };
-        let light = holds(slot).and_then(|_| self.channels.light_of(at));
-        let by = |light| holds(self.channels.intensity_source(light)?.entry()?);
-        light.is_some_and(|light| by(light) != holds(slot))
+        let held = SongPart::at(slot).filter(|part| part.level == SongLevel::TakeValues);
+        held.zip(self.channels.light_of(at))
+            .is_some_and(|(part, light)| {
+                let by = self.channels.take_intensity(light, part.side);
+                !by.is_some_and(|by| self.ranks.dims(by, slot))
+            })
+    }
+
+    /// Whether the take of the source in `slot` holds the intensity of `light` over it ([`Ranks::dims`]).
+    fn held_over(&self, light: u16, slot: usize) -> bool {
+        (self.channels.intensity_source(light)).is_some_and(|by| self.ranks.dims(by, slot))
     }
 
     /// Whether `fade` uses a value at the output ([`Channels::direct`]) at one of its ends on
@@ -1062,7 +1140,8 @@ impl Offers<'_> {
     /// output: a colour with the intensity of the light at the same end of the fade of this
     /// intensity. Between them the fade goes in a straight line. `None` on a channel that jumps.
     ///
-    /// While the programmer holds the intensity, it scales the word after the mix
+    /// While the programmer holds the intensity, or the take holds it over this play, it scales the word
+    /// after the mix
     /// ([`Self::dim`]).
     ///
     /// The second value is what the pictures of the play add to this word: each end has its own part of
@@ -1079,7 +1158,7 @@ impl Offers<'_> {
         let pictures = fade.picture_ends(self.picture_at(at, tag));
         let (at, fine) = at.channels();
         let at = at.filter(|at| channels.flags(*at).is_some_and(Flags::fades))?;
-        let grabbed = channels.grabbed(light);
+        let grabbed = channels.grabbed(light) || self.held_over(light, slot);
         let [play, item] = levels;
         let level = if grabbed {
             Scale::Full
@@ -1205,7 +1284,10 @@ impl Offers<'_> {
     /// levels of the play that holds the colour channel (A 19, A 45).
     pub fn dim(&mut self, colours: &[Dimmed]) {
         self.join_shows();
-        self.channels.dim_colours(colours);
+        let ranks = &self.ranks;
+        let dims =
+            |intensity, by: SourceTag| by.entry().is_some_and(|by| ranks.dims(intensity, by));
+        self.channels.dim_colours(colours, dims);
     }
 
     /// The value of each channel after the offers so far, one row for each universe, then
@@ -1249,7 +1331,7 @@ impl Offers<'_> {
         // on the light of the other show no movement goes on
         let covers = |held: Source| match held.of_other_show(new) {
             true => held.upper || self.channels.flags(coarse).is_some_and(Flags::highest),
-            false => held.level > new.level,
+            false => held.above() > new.above(),
         };
         let now = self.channels.value_word(coarse, fine);
         let (low, high) = (taken(from.min(to), fine), taken(from.max(to), fine));
@@ -1309,6 +1391,7 @@ impl Offers<'_> {
         self.take_turn(None);
         let source = Source {
             level,
+            rank: 0,
             order: 0,
             side: None,
             upper: false,
@@ -1334,7 +1417,12 @@ impl Offers<'_> {
     fn source(&self, by: usize) -> Option<Source> {
         if let Some(part) = SongPart::at(by) {
             return Some(Source {
-                level: OfferLevel::Song(part.level),
+                // the rank decides between the 2 levels of a take
+                level: OfferLevel::Song(match part.of_take() {
+                    Some(_) => SongLevel::Take,
+                    None => part.level,
+                }),
+                rank: self.ranks.get(part),
                 order: u64::from(part.place),
                 side: Some(part.side),
                 upper: self.lower.is_some_and(|lower| lower != part.side),
@@ -1347,6 +1435,7 @@ impl Offers<'_> {
                 .filter(|play| play.state.sounds())
                 .map(|play| Source {
                     level: OfferLevel::CueStack(play.priority),
+                    rank: 0,
                     order: play.order,
                     side: None,
                     upper: false,
@@ -1359,6 +1448,7 @@ impl Offers<'_> {
                 .flatten()
                 .map(|grab| Source {
                     level: OfferLevel::Programmer,
+                    rank: 0,
                     order: grab.order,
                     side: None,
                     upper: false,
@@ -1520,8 +1610,8 @@ fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16,
         return true;
     };
     let other_show = new.of_other_show(held);
-    if new.level != held.level && !other_show {
-        return new.level > held.level;
+    if new.above() != held.above() && !other_show {
+        return new.above() > held.above();
     }
     if highest && bright != over {
         return bright > over;

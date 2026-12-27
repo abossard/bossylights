@@ -60,7 +60,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo";
+level?: number, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "StopStack": { look: number, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | { "SetBpmRange": { range: "From72To144" | "From100To200", } } | { "SetAudioInput": { input: string | null, } } | { "SetReportPeriod": { period: number, } } | "TapTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -633,7 +633,12 @@ full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: num
  * The hand had the thing over the take, up to so many ms after the action. So what other actions
  * do up to then goes below it.
  */
-over?: number, }>, } | null, 
+over?: number, 
+/**
+ * After that it is over the rest of the take as a part of each earlier pass that ended later, up
+ * to so many ms after the action. In the order of time.
+ */
+then?: Array<number>, }>, } | null, 
 /**
  * The takes of the open song, in the order in which it got them. It comes with `take`.
  */
@@ -1697,7 +1702,12 @@ full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: num
  * The hand had the thing over the take, up to so many ms after the action. So what other actions
  * do up to then goes below it.
  */
-over?: number, }>, } | null, 
+over?: number, 
+/**
+ * After that it is over the rest of the take as a part of each earlier pass that ended later, up
+ * to so many ms after the action. In the order of time.
+ */
+then?: Array<number>, }>, } | null, 
 /**
  * The takes of the open song, in the order in which it got them. It comes with `take`.
  */

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, Index, on, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { coloursIn, columnsOf, DIAMOND, didText, gripAt, type Lane, lengthEdit, lineOf, lookOf, marksOf, moveEdit, type Names, namesOf, newPoint, placesBetween, pointEdit, type Shown, STEP } from "./take";
+import { coloursIn, columnsOf, DIAMOND, didText, gripAt, type Lane, lengthEdit, lineOf, lookOf, type Mark, marksOf, moveEdit, type Names, namesOf, newPoint, placesBetween, pointEdit, type Shown, STEP } from "./take";
 import type { TakeHand } from "./TakeEdit";
 import { type Scale, sizeOf, timeAt, xOf } from "./time-scale";
 import { type Spot, TimelineRow } from "./TimelineRow";
@@ -29,8 +29,20 @@ interface Selected {
   point: number | undefined;
 }
 
-/** The same thing in the take of Compare, behind the row: an outline while it is on, a thin line for its level, and a hairline for each other action. */
-function drawTrace(trace: Lane, length: number, { context, width, height, ratio, x, paint }: Sheet) {
+/** The words of an action: their left side, and the box in which they are, in the pixels of the canvas. */
+interface Words {
+  text: string;
+  start: number;
+  box: [left: number, top: number, width: number, height: number];
+}
+
+/** The same thing in the take of Compare, behind the row and not behind its `words`: an outline while it is on, a thin line for its level, and a hairline for each other action. */
+function drawTrace(trace: Lane, length: number, words: Words[], { context, width, height, ratio, x, paint }: Sheet) {
+  const beside = new Path2D();
+  beside.rect(0, 0, width, height);
+  for (const { box } of words) beside.rect(...box);
+  context.save();
+  context.clip(beside, "evenodd");
   const top = Math.round(MARGIN * ratio);
   const tall = height - 2 * top;
   const thin = Math.max(1, Math.round(ratio));
@@ -47,6 +59,20 @@ function drawTrace(trace: Lane, length: number, { context, width, height, ratio,
     if (!line) context.fillRect(x(action.at), top, thin, tall);
     else for (const { x: at, low, high } of columnsOf(line, action.at, x, width)) context.fillRect(at, heightOf(high), 1, heightOf(low) - heightOf(high) + thin);
   }
+  context.restore();
+}
+
+/** The words of `mark`, which take only the room that is free up to the next mark at `next`. A mark of more than one action has none. */
+function wordsOf({ context, scale, height, ratio }: Sheet, mark: Mark, next = scale.width): Words | undefined {
+  if (mark.actions.length > 1) return undefined;
+  const text = didText(mark.actions[0].did);
+  const free = mark.to + GAP;
+  const { width, actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = context.measureText(text);
+  if (width > Math.round((next - free - GAP) * ratio)) return undefined;
+  const start = Math.round(free * ratio);
+  // 1 px more on each side for the soft edge of a letter
+  const [left, top] = [start - 1, Math.floor(height / 2 - above) - 1];
+  return { text, start, box: [left, top, Math.ceil(width) + 2, Math.ceil(height / 2 + below) + 1 - top] };
 }
 
 /**
@@ -56,7 +82,6 @@ function drawTrace(trace: Lane, length: number, { context, width, height, ratio,
  */
 const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, now: number, length: number, selected: Selected) => (sheet: Sheet) => {
   const { context, scale, width, height, ratio, x, paint } = sheet;
-  if (lane.trace) drawTrace(lane.trace, length, sheet);
   const px = (size: number) => Math.round(size * ratio);
   const top = px(MARGIN);
   const tall = height - 2 * top;
@@ -66,6 +91,11 @@ const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, 
     else context.fillStyle = colour;
   };
   const marks = (actions: Shown[]) => marksOf(actions, (ms) => xOf(scale, ms), scale.width);
+  const { fontFamily, fontSize, fontWeight } = getComputedStyle(context.canvas);
+  context.font = `${fontWeight} ${Number.parseFloat(fontSize) * ratio}px ${fontFamily}`;
+  context.textBaseline = "middle";
+  const placed = marks(lane.actions.filter((action) => !lineOf(action))).map((mark, at, all) => ({ mark, words: wordsOf(sheet, mark, all[at + 1]?.from) }));
+  if (lane.trace) drawTrace(lane.trace, length, placed.flatMap(({ words }) => words ?? []), sheet);
   const picked = ({ place }: Shown) => place !== undefined && selected.places.includes(place);
   context.globalAlpha = QUIET;
   for (const { start, end, fresh } of lane.runs) {
@@ -108,10 +138,7 @@ const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, 
   paint("--danger");
   for (const { from } of marks(releases)) context.fillRect(px(from), 0, px(LINE), height);
 
-  const { fontFamily, fontSize, fontWeight } = getComputedStyle(context.canvas);
-  context.font = `${fontWeight} ${Number.parseFloat(fontSize) * ratio}px ${fontFamily}`;
-  context.textBaseline = "middle";
-  marks(lane.actions.filter((action) => !lineOf(action))).forEach((mark, at, all) => {
+  for (const { mark, words } of placed) {
     const [first] = mark.actions;
     const { did, fresh, thing } = first;
     const isPicked = mark.actions.some(picked);
@@ -149,13 +176,10 @@ const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, 
       });
     paint(isPicked ? "--ink" : "--paper");
     // a light top says that the place has more than one action
-    if (mark.actions.length > 1) return context.fillRect(from, top, wide, px(GAP));
+    if (mark.actions.length > 1) context.fillRect(from, top, wide, px(GAP));
     paint("--paper");
-    // the words take only the room that is free up to the next mark
-    const text = didText(did);
-    const start = mark.to + GAP;
-    if (context.measureText(text).width <= px((all[at + 1]?.from ?? scale.width) - start - GAP)) context.fillText(text, px(start), height / 2);
-  });
+    if (words) context.fillText(words.text, words.start, height / 2);
+  }
 };
 
 /** The rows of the things of a take, below the other rows of the Timeline. */

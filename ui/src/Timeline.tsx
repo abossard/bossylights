@@ -162,6 +162,8 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     const found = grid();
     return found && barsOfGrid(found);
   };
+  /** Why the song takes no label: it has no bars. */
+  const noBars = () => (bars() ? undefined : noPhases(props.song.data));
   const cuesInHand = cueHand({ engine: props.engine, cues: songCues, bars, length, select: setSelected, say: setReason });
   const cues = createMemo(() => cuePlaces(cuesInHand.cues(), length(), stackName));
   const cueLines = createMemo(() => linesOf(cues()));
@@ -295,7 +297,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
     <>
       <Show when={cannotSave(data())}>{(why) => <span id={saveHint}>{why()}</span>}</Show>
       <Show when={adding()}><span role="status">Press cue stacks in Execute, then Add a cue.</span></Show>
-      <Show when={picksActions()} fallback={<span id={hint}>{phaseSays({ none: noPhases(props.song.data), phase: pickedPhase(), cue: pickedCue() !== undefined, bars: bars(), playhead: playhead() })}</span>}>
+      <Show when={picksActions()} fallback={<span id={hint}>{phaseSays({ none: noBars(), first: phases().length === 0, phase: pickedPhase(), cue: pickedCue() !== undefined, bars: bars(), playhead: playhead() })}</span>}>
         <TakeFacts hand={hand} actions={pickedActions()} grid={grid()} names={names} />
       </Show>
       <Show when={held[0]()}>{(border) => <strong>Bar {border().to + 1}</strong>}</Show>
@@ -350,7 +352,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
                     cue={pickedCue() !== undefined}
                     bars={bars()}
                     playhead={playhead()}
-                    none={noPhases(props.song.data)}
+                    none={noBars()}
                     hint={hint}
                     keys={keys}
                     end={endSelection}

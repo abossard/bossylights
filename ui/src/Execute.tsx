@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import { JOIN_HIDES, LIMITS, VALUES } from "./engine-api";
 import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Property, Reading as Clock, Reply, Speed, StackTiming } from "./engine-api";
-import { inputTarget, masterLevel, masterPercent, playOf } from "./PlaybackControls";
+import { inputTarget, masterLevel, masterPercent, playOf, stackLevel } from "./PlaybackControls";
 import { commandError, WORDS } from "./refusals";
 import { giveStack, type PhaseTool } from "./Phases";
 import type { TakeEdit } from "./take";
@@ -631,8 +631,6 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The colour of the cue stack `look`: `undefined` when it has none (A 242). */
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look);
   const runs = (look: number) => playOf(props.engine, look);
-  /** The level of the fader of the cue stack `look`, as Execute or the take of the open song has it on (RECORD-LIVE). `undefined` while it is off. */
-  const levelOf = (look: number): number | undefined => runs(look)?.level ?? props.engine.picture()?.song_stacks?.find((each) => each.look === look && each.take !== null)?.take ?? undefined;
   const locked = () => props.engine.picture()?.locked ?? false;
   const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
@@ -1162,14 +1160,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   label={stack().name}
                                   learn={learnText({ Stack: { look: stack().look } })}
                                   own={colourOf(stack().look)?.colour}
-                                  state={levelOf(stack().look) !== undefined ? "on" : "off"}
+                                  state={stackLevel(props.engine, stack().look) !== undefined ? "on" : "off"}
                                   blink={blinkOf(runs(stack().look), clock()?.beat ?? 0)}
                                   held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
                                   onPress={() => {}}
                                 />
                               }
                             >
-                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={levelOf(stack().look) ?? 0} selects={selecting()} send={send} />
+                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={stackLevel(props.engine, stack().look) ?? 0} selects={selecting()} send={send} />
                             </Show>
                             <Show when={stepsCues(stack().look)}>
                               <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().look))}>

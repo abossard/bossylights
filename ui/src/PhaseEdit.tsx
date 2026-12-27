@@ -123,7 +123,7 @@ interface ToolProps {
   /** The bars of the beat grid. `undefined` while the song has none. */
   bars: Bars | undefined;
   playhead: number;
-  /** Why the song has no phases, or `undefined` while it has them. */
+  /** Why the song takes no label, or `undefined` while it takes them. */
   none: string | undefined;
   /** The id of the text of `phaseSays`. */
   hint: string;
@@ -147,10 +147,11 @@ interface Tool {
 /** Whether the operator corrected `phase`. */
 const isCorrected = (phase: Phase | undefined): boolean => phase?.from === "Bossylights";
 
-/** What a label does with no selected phase, and why a button of `PhaseTools` is off. */
-export function phaseSays({ none, phase, cue, bars, playhead }: Pick<ToolProps, "none" | "phase" | "cue" | "bars" | "playhead">): string {
+/** What a label does with no selected phase, and why a button of `PhaseTools` is off. `first`: the song has no phase yet. */
+export function phaseSays({ none, first, phase, cue, bars, playhead }: Pick<ToolProps, "none" | "phase" | "cue" | "bars" | "playhead"> & { first: boolean }): string {
   if (none !== undefined) return none;
   if (phase) return isCorrected(phase) ? "" : "No correction of Bossylights";
+  if (first) return "New phase over the full song";
   return bars ? `New phase at bar ${barAt(bars, playhead) + 1}.${cue ? "" : " Press a phase first to use the other buttons."}` : "";
 }
 

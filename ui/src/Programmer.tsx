@@ -6,7 +6,7 @@ import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, int
 import type { FixtureLight } from "./lights";
 import { holdsValue, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
-import { backToFull, inputTarget, playOf, stopStack } from "./PlaybackControls";
+import { backToFull, inputTarget, stackLevel, stopStack } from "./PlaybackControls";
 import { commandError } from "./refusals";
 import { fixtureOf, hasRing, PALETTE_KINDS, paletteOff, pressPalette, program, shownOf, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
 import { Button, Cell, Cells, Confirm as SecondPress, Fader, Field, List, ListRow, LivePicture, LivePictures, named, Note, offWith, PaletteButton, Picker, Row, Stack, View as Frame, XY } from "./kit/index";
@@ -93,13 +93,18 @@ function NewStack(props: { engine: Engine; look: number; refused: (why: string) 
     const button = props.engine.picture()?.buttons.find((each) => each.look === props.look);
     return button && `${pageNames(props.engine.picture()?.pages ?? [])[button.page - 1]}, ${cellName(button.cell).toLowerCase()}`;
   };
-  const runs = () => playOf(props.engine, props.look) !== undefined;
+  /** Why Stop is off. The hand can take a cue stack from the take of the open song, but not from a phase, a cue or another deck. */
+  const why = () => {
+    if (stackLevel(props.engine, props.look) !== undefined) return undefined;
+    const plays = props.engine.picture()?.song_stacks?.some((each) => each.look === props.look);
+    return plays ? "The song plays the cue stack" : "The cue stack is off";
+  };
   return (
     <Stack group label="New cue stack">
       <span>{place()}</span>
       <Row>
         <NameField label="Name" name={name()} rename={async (to) => commandError(await props.engine.command({ SetName: { look: props.look, name: to } }))} refused={props.refused} />
-        <Button label="Stop" {...offWith(runs() ? undefined : "The cue stack is off")} onPress={() => void stopStack(props.engine, props.look).then(props.refused)} />
+        <Button label="Stop" {...offWith(why())} onPress={() => void stopStack(props.engine, props.look).then(props.refused)} />
       </Row>
     </Stack>
   );

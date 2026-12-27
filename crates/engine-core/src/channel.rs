@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::mix::{Ends, InFade};
+use crate::mix::{Ends, InFade, Side};
 use crate::{DimmerCurve, FadeStart, GrabEntry, MAX_LIGHTS, Refusal};
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -660,6 +660,9 @@ pub struct Channels {
     /// The fade of the intensity of each light that no dimmer carries, of the play that holds
     /// this intensity in this frame.
     fades: [LightEnds; MAX_LIGHTS as usize],
+    /// The highest part of a take that offered the intensity of a light, for each side, also when another
+    /// source has it.
+    held: [[SourceTag; MAX_LIGHTS as usize]; 2],
     /// The channels that a play holds in this frame with a channel value of its cue, or in a
     /// fade of a colour from or to one (PROGRAMMER-CHANNELS). Such a channel has its value at
     /// the output: the intensity of a cue does not scale it.
@@ -817,6 +820,7 @@ impl Channels {
         dimming: [(DimmerCurve::Linear, 100); MAX_LIGHTS as usize],
         levels: [[u8::MAX; 2]; CHANNELS],
         fades: [NO_ENDS; MAX_LIGHTS as usize],
+        held: [[SourceTag::REST; MAX_LIGHTS as usize]; 2],
         direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
         raw: Raw {
             sets: [ChannelSet::NONE; MAX_UNIVERSES as usize],
@@ -973,6 +977,26 @@ impl Channels {
         self.source_of(coarse?)
     }
 
+    /// The part `by` of a take on `side` offers `at`: the last one offers it as the highest.
+    pub(crate) fn hold_intensity(&mut self, at: Field, side: Side, by: SourceTag) {
+        let [left, right] = &mut self.held;
+        let held = match side {
+            Side::Left => left,
+            Side::Right => right,
+        };
+        if let Some(held) =
+            (at.channels().0.and_then(light_at)).and_then(|light| held.get_mut(light))
+        {
+            *held = by;
+        }
+    }
+
+    /// The highest part of the take on `side` that offered the intensity of light `light`, a light that no
+    /// dimmer carries, in this frame.
+    pub(crate) fn take_intensity(&self, light: u16, side: Side) -> Option<SourceTag> {
+        side.of(&self.held).get(usize::from(light)).copied()
+    }
+
     /// The play that holds the intensity `at` of a light that no dimmer carries fades it
     /// between `ends`.
     pub(crate) fn hold_fade(&mut self, at: usize, ends: Ends<Option<u16>>) {
@@ -1072,13 +1096,22 @@ impl Channels {
 
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
     /// its value at the output ([`Self::direct`]) stays, unless the intensity is a value of the
-    /// programmer (PROGRAMMER-CHANNELS).
-    pub(crate) fn dim_colours(&mut self, colours: &[Dimmed]) {
+    /// programmer (PROGRAMMER-CHANNELS), or `dims` says that the source of the intensity scales the one
+    /// of the channel.
+    pub(crate) fn dim_colours(
+        &mut self,
+        colours: &[Dimmed],
+        dims: impl Fn(SourceTag, SourceTag) -> bool,
+    ) {
         for &Dimmed { light, colour, .. } in colours {
             let (Some(at), fine) = colour.channels() else {
                 continue;
             };
-            if self.is_direct(at) && !self.grabbed(light) {
+            let held = || {
+                (self.intensity_source(light).zip(self.source_of(at)))
+                    .is_some_and(|(intensity, by)| dims(intensity, by))
+            };
+            if self.is_direct(at) && !self.grabbed(light) && !held() {
                 continue;
             }
             let by = (self.intensity(light), self.levels_of(at));
@@ -1116,6 +1149,13 @@ impl Channels {
             ) {
                 (*value, *plain) = (rest, rest);
                 (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
+            }
+            if let Some(light) = light_at(at) {
+                for held in &mut self.held {
+                    if let Some(by) = held.get_mut(light) {
+                        *by = SourceTag::REST;
+                    }
+                }
             }
         }
     }

@@ -1562,7 +1562,8 @@ pub struct Plan {
     kind: PlanKind,
     work: usize,
     bytes: usize,
-    /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS).
+    /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS). For the show of a song, as
+    /// [`Show::intensities_first`].
     direct: bool,
     /// Whether a cue of the plan has an FX.
     fx: bool,
@@ -1574,9 +1575,10 @@ impl Plan {
         self.look
     }
 
-    /// Whether a cue of the plan holds a channel value: then the Mixer needs the intensities of
-    /// all plays before their other values ([`engine_core::Offers::channel`]).
-    pub const fn has_channels(&self) -> bool {
+    /// Whether the Mixer needs the intensities of all plays before their other values: a cue of the plan
+    /// holds a channel value ([`engine_core::Offers::channel`]), or the plan is a show with such a cue
+    /// or with a take that needs it.
+    pub const fn intensities_first(&self) -> bool {
         self.direct
     }
 
@@ -1690,7 +1692,7 @@ impl Plan {
         let bytes = size_of::<Self>() + kind.storage();
         let direct = match &kind {
             PlanKind::Cues(cues) => cues.leaves().any(|leaf| !leaf.direct.is_empty()),
-            PlanKind::Show(show) => show.plans().any(Self::has_channels),
+            PlanKind::Show(show) => show.intensities_first(),
         };
         let fx =
             matches!(&kind, PlanKind::Cues(cues) if cues.leaves().any(|leaf| !leaf.fx.is_empty()));
@@ -1722,6 +1724,7 @@ impl Plan {
             PlanKind::Cues(_) => {
                 let itself = Sounding {
                     part: None,
+                    rank: 0,
                     fx_of: None,
                     plan: self,
                     since,

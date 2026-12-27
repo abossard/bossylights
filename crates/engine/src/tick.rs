@@ -2026,8 +2026,8 @@ impl Ticker {
             }
             // a fade of a channel value reads the intensity of a light that no dimmer carries, so
             // with a channel value all plays offer these intensities first (PROGRAMMER-CHANNELS)
-            let channels = (plans.iter().flatten()).any(|version| version.plan.has_channels());
-            let passes: &[Option<bool>] = if dimmerless && channels {
+            let first = (plans.iter().flatten()).any(|version| version.plan.intensities_first());
+            let passes: &[Option<bool>] = if dimmerless && first {
                 &[Some(true), Some(false)]
             } else {
                 &[None]
@@ -2056,6 +2056,7 @@ impl Ticker {
                             .sounding_with(moment.since, state.hands_of(&play))
                         {
                             let entry = entry_of((slot, side), sounding.part);
+                            offers.rank(entry, sounding.rank);
                             if intensities != Some(true) {
                                 sounded.cue_stack(entry, sounding.plan.look());
                                 if open {

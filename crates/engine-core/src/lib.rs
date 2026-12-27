@@ -1331,6 +1331,10 @@ pub enum Command {
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
     StopLook { play: PlayId },
+    /// Stop the cue stack `look`, as `StopLook` stops the play that runs. One that only the take of the
+    /// open song has on stops there with its Fade out, up to its next start in the take. In its Fade
+    /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
+    StopStack { look: u16 },
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
@@ -1536,6 +1540,7 @@ impl Command {
             | Self::GoRow { .. }
             | Self::BackRow { .. }
             | Self::StopLook { .. }
+            | Self::StopStack { .. }
             | Self::ReleaseHold { .. }
             | Self::TapTempo => Kind::Free,
         }
@@ -2032,6 +2037,7 @@ pub fn frame(
             lower: None,
             turn: None,
             aside,
+            ranks: mix::Ranks::NONE,
         };
         offer(&mut offers);
         offers.join_shows();

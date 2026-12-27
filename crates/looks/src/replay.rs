@@ -6,7 +6,7 @@
 
 use crate::line::{Levels, Line};
 use crate::song_show::Run;
-use crate::take::{Did, Start, Take, Thing, ms, stays};
+use crate::take::{Did, PassLayer, Start, Take, Thing, ms};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -48,15 +48,19 @@ impl Take {
     fn events(&self) -> Vec<(Duration, Event)> {
         let mut events: Vec<(Duration, Event)> = Vec::new();
         for action in &self.actions {
-            let (at, over) = (action.at(), action.over());
+            let (at, layer) = (action.at(), action.layer());
             if action.did == Did::ReleaseAll {
-                events.push((at, Event::ReleaseAll { over }));
+                events.push((at, Event::ReleaseAll { layer }));
                 continue;
             }
             let Some(look) = self.thing(action).and_then(Thing::look) else {
                 continue;
             };
-            let on = |start| Event::On { look, start, over };
+            let on = |start| Event::On {
+                look,
+                start,
+                layer: layer.clone(),
+            };
             let off = |at_once| Event::Off { look, at_once };
             let step = |row, back| Event::Step(look, Press { at, row, back });
             match &action.did {
@@ -73,7 +77,8 @@ impl Take {
                 Did::Line(line) => {
                     for (from, to) in line.lit() {
                         let line = (at, line.clone());
-                        events.push((at + ms(from), Event::Level { look, line, over }));
+                        let layer = layer.clone();
+                        events.push((at + ms(from), Event::Level { look, line, layer }));
                         events.extend(to.map(|to| (at + ms(to), off(false))));
                     }
                     if line.level(0) == 0 {
@@ -109,16 +114,16 @@ pub(crate) struct TakeRun {
     pub(crate) presses: Vec<Press>,
     /// The level of its fader, from `on` or before it.
     pub(crate) levels: Levels,
-    /// The song time up to which it is over what the rest of the take does.
-    pub(crate) over: Duration,
+    /// Its layer in the take at its start.
+    pub(crate) layer: PassLayer,
 }
 
 /// A time in which a take has a cue stack on below the hand.
 pub(crate) struct Below {
     pub(crate) look: u16,
     /// The song time of the action that started it, and of its start.
-    pub(crate) on: Duration,
-    pub(crate) start: Duration,
+    on: Duration,
+    start: Duration,
     stops: Duration,
     /// The song time at which the hand stopped it.
     cut: Duration,
@@ -150,11 +155,11 @@ impl Below {
 
 /// What happens to a cue stack in the replay.
 enum Event {
-    /// It starts, over what the rest of the take does up to the song time `over`.
+    /// It starts in this layer of the take.
     On {
         look: u16,
         start: Start,
-        over: Duration,
+        layer: PassLayer,
     },
     Off {
         look: u16,
@@ -165,12 +170,12 @@ enum Event {
     Level {
         look: u16,
         line: (Duration, Line),
-        over: Duration,
+        layer: PassLayer,
     },
     Step(u16, Press),
-    /// Each cue stack stops that is not further over the take.
+    /// Each cue stack stops that is not in a higher layer.
     ReleaseAll {
-        over: Duration,
+        layer: PassLayer,
     },
 }
 
@@ -209,10 +214,10 @@ struct Replay<'a, S> {
 impl<S: Stacks> Replay<'_, S> {
     fn hear(&mut self, at: Duration, event: Event) {
         match event {
-            Event::On { look, start, over } => {
+            Event::On { look, start, layer } => {
                 let level = Line::still(start.level.unwrap_or(u8::MAX));
                 let from = self.stacks.start(look, at);
-                self.start(look, (at, from, over), start, (at, level));
+                self.start(look, (at, from, layer), start, (at, level));
             }
             Event::Off { look, at_once } => {
                 if let Some(of) = self.last(look) {
@@ -220,11 +225,11 @@ impl<S: Stacks> Replay<'_, S> {
                 }
                 self.stop_below(at, |other| other == look);
             }
-            Event::Level { look, line, over } => {
+            Event::Level { look, line, layer } => {
                 if let Some(of) = self.last(look).filter(|of| at < of.run.stops()) {
                     of.levels.push(line.0, line.1);
                 } else if !(self.below.iter()).any(|of| of.look == look && of.has(at)) {
-                    self.start(look, (at, at, over), Start::default(), line);
+                    self.start(look, (at, at, layer), Start::default(), line);
                 }
             }
             Event::Step(look, press) => {
@@ -233,9 +238,9 @@ impl<S: Stacks> Replay<'_, S> {
                     of.presses.push(press);
                 }
             }
-            Event::ReleaseAll { over } => {
+            Event::ReleaseAll { layer } => {
                 for of in &mut self.runs {
-                    if !stays(of.over, (at, over)) {
+                    if !of.layer.stays((at, &layer)) {
                         of.run.stop(at, true);
                     }
                 }
@@ -251,12 +256,12 @@ impl<S: Stacks> Replay<'_, S> {
         }
     }
 
-    /// The cue stack `look` starts at `from` after an action at `on`, over the rest of the take up to
-    /// `over`, and its fader has the levels of `line`. It takes the place of the run that it has.
+    /// The cue stack `look` starts at `from` after an action at `on`, in the layer `layer`,
+    /// and its fader has the levels of `line`. It takes the place of the run that it has.
     fn start(
         &mut self,
         look: u16,
-        (on, from, over): (Duration, Duration, Duration),
+        (on, from, layer): (Duration, Duration, PassLayer),
         start: Start,
         (at, line): (Duration, Line),
     ) {
@@ -282,7 +287,7 @@ impl<S: Stacks> Replay<'_, S> {
             cues: start.cues,
             presses: Vec::new(),
             levels,
-            over,
+            layer,
         });
     }
 
@@ -292,19 +297,19 @@ impl<S: Stacks> Replay<'_, S> {
 
     /// Each run whose start came up to `at` stops the others of its solo group.
     fn launch(&mut self, at: Duration) {
-        let mut starts: Vec<(Duration, u16, Duration)> = Vec::new();
+        let mut starts: Vec<(Duration, u16, PassLayer)> = Vec::new();
         self.waits.retain(|place| {
             let of = self.runs.get(*place);
             let comes = of.filter(|of| of.run.start <= at);
             starts.extend(
                 comes
                     .filter(|of| of.run.plays())
-                    .map(|of| (of.run.start, of.run.look, of.over)),
+                    .map(|of| (of.run.start, of.run.look, of.layer.clone())),
             );
             of.is_some() && comes.is_none()
         });
         starts.sort_by_key(|(start, ..)| *start);
-        for (start, look, over) in starts {
+        for (start, look, layer) in starts {
             let Some(group) = self.stacks.solo_group(look) else {
                 continue;
             };
@@ -313,7 +318,7 @@ impl<S: Stacks> Replay<'_, S> {
                     && self.stacks.solo_group(*other) == Some(group)
                     && let Some(of) = self.runs.get_mut(*place)
                     && of.run.start <= start
-                    && !stays(of.over, (start, over))
+                    && !of.layer.stays((start, &layer))
                 {
                     of.run.stop(start, false);
                 }

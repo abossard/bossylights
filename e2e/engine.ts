@@ -6,7 +6,7 @@ import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, delimiter, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
@@ -211,7 +211,7 @@ export const newOs2lName = () => `Bossylights-test-${randomUUID()}`;
 
 /**
  * The flags that give an engine of a test its own OS2L link (VDJ-OS2L-LINK, `decisions/beat-audio-and-song.md`): a free TCP port, which the system gives, and the Bonjour name `name`.
- * The desk of the owner keeps port 9996 and the name Bossylights, so it can run with VirtualDJ during a test run. In virtual time no engine opens a socket.
+ * The desk of the owner keeps port 9996 and the name Bossylights, so it can run with VirtualDJ during a test run: that VirtualDJ does not find the engine of a test (`e2e/local-only/dns-sd`). In virtual time no engine opens a socket.
  */
 export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name];
 
@@ -260,7 +260,7 @@ export async function start(program: string, show: string | { locator: string },
   const [command, ...before] = [...limited, program];
   const engine = spawn(command, [...before, ...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...(doctor === undefined ? [] : ["--doctor-checks", doctorChecks, "--doctor", doctor]), ...(build === undefined ? [] : ["--build", build]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
+    env: { ...process.env, PATH: `${resolve("e2e/local-only")}${delimiter}${process.env.PATH}`, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
   const address = await waited("start", () => new Promise<string>((listening, failed) => {

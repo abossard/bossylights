@@ -1130,11 +1130,18 @@ const pictureOn = (channels: number[]) =>
 const canvasOf = (fx: Locator, name: "FX preview" | "White") => fx.getByRole("img", { name, exact: true });
 
 /**
- * The picture that the FX preview of `fx` shows for the last frame of the engine. The page asks for it when it shows the picture of a frame, one question at a time.
- * So a question that was open then is answered first, and then comes the question of the last frame. A group with no white light (`hasWhite`) has no picture White.
+ * Waits until the FX previews show the last frame of the engine. The page asks for it when it shows the picture of a frame, one question at a time.
+ * So a question that was open then is answered first, and then comes the question of the last frame.
+ */
+async function previewsShown(page: Page) {
+  for (let each = 0; each < 3; each++) await settled(page);
+}
+
+/**
+ * The picture that the FX preview of `fx` shows for the last frame of the engine. A group with no white light (`hasWhite`) has no picture White.
  */
 async function previewOf(fx: Locator, hasWhite = true): Promise<Picture> {
-  for (let each = 0; each < 3; each++) await settled(fx.page());
+  await previewsShown(fx.page());
   if (!hasWhite) await expect(canvasOf(fx, "White"), "a group with no white light has no picture White").toHaveCount(0);
   const [light, white] = await Promise.all(
     (hasWhite ? (["FX preview", "White"] as const) : (["FX preview"] as const)).map((name) =>
@@ -1873,6 +1880,7 @@ const TIME = "((?:\\d{1,2}\\.\\d|100\\.0|[1-9]\\d\\d|1000) µs|(?:[1-9]\\d?\\.\\
 
 /** The line Load below the FX preview of FX `at`: the pictures that the script drew, the median of their work in ms, and the frames that it missed. */
 async function loadOf(fx: Locator, at: number) {
+  await previewsShown(fx.page());
   const line = fx.getByRole("group", { name: "Load", exact: true });
   const says = new RegExp(`^FX ${at}: Count (\\d+), Median ${TIME}, 95th percentile ${TIME}, Worst ${TIME}, Missed (\\d+) frames?$`);
   await expect(line).toHaveText(says);

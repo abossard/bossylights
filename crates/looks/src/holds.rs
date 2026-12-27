@@ -4,13 +4,17 @@
 //! the actions on palettes and values --> events in the order of time --> Holds, with the patch of today --> one plan for each hold
 //! ```
 //!
+//! The holds of a pass lie in a layer over those of the take up to the end of the pass. So the take
+//! goes on below, and its value shows again when the hand lets a light go.
+//!
 //! The patch answers each action as it answers the press of the operator. So a palette gives the
 //! colour of today, and what it refuses does nothing.
 
 use crate::compile::Plan;
 use crate::song_show::millis;
-use crate::take::{Did, Take, Thing, ms, stays};
+use crate::take::{Did, PassLayer, Take, Thing, ms};
 use crate::trail::TRAIL;
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
@@ -32,6 +36,8 @@ pub(crate) struct Hold {
     lights: Runs,
     /// The time at which the take lets it go.
     pub(crate) until: Duration,
+    /// Its layer in the take at its start.
+    pub(crate) layer: PassLayer,
     /// The values in the order of their time. Some can be before the time of its name: the first value
     /// after it fades from them.
     steps: Vec<Step>,
@@ -41,8 +47,6 @@ pub(crate) struct Hold {
 #[derive(Clone)]
 struct Step {
     at: Duration,
-    /// The song time up to which it is over what the rest of the take does.
-    over: Duration,
     /// The place of the thing that gives it in the things of the take.
     of: u16,
     light: Light,
@@ -69,7 +73,8 @@ impl Take {
     /// What the take holds in the programmer, with `patch`.
     pub(crate) fn holds(&self, patch: &Patch) -> Vec<Hold> {
         let mut holds = Holds::default();
-        for (at, over, event) in self.held_events() {
+        for (at, layer, event) in self.held_events() {
+            holds.come_down(at);
             match event {
                 Event::Set {
                     thing,
@@ -83,13 +88,12 @@ impl Take {
                     if let Some((lights, light, palettes)) = taken(thing, target, value, patch) {
                         let step = Step {
                             at,
-                            over,
                             of,
                             light,
                             palettes,
                             fade,
                         };
-                        holds.set(property, &lights, &step);
+                        holds.set(property, &lights, &step, &layer);
                     }
                 }
                 Event::Release { target, property } => {
@@ -97,23 +101,23 @@ impl Take {
                     holds.release(
                         property,
                         &target.map_or_else(all, |of| lights_of(of, patch)),
-                        (at, over),
+                        (at, &layer),
                     );
                 }
             }
         }
-        holds.close()
+        holds.end()
     }
 
-    /// What happens in the programmer, each with its song time and with the one up to which it is over
-    /// what the rest of the take does.
-    fn held_events(&self) -> Vec<(Duration, Duration, Event<'_>)> {
+    /// What happens in the programmer, each with its song time and with the layer of its
+    /// action.
+    fn held_events(&self) -> Vec<(Duration, PassLayer, Event<'_>)> {
         let mut events = Vec::new();
         for action in &self.actions {
             let Some(thing) = self.thing(action) else {
                 continue;
             };
-            let (at, over) = (action.at(), action.over());
+            let (at, layer) = (action.at(), action.layer());
             let set = |value, fade| Event::Set {
                 thing,
                 of: action.thing,
@@ -121,20 +125,20 @@ impl Take {
                 fade,
             };
             match (&action.did, thing) {
-                (Did::Apply { fade }, _) => events.push((at, over, set(None, *fade))),
+                (Did::Apply { fade }, _) => events.push((at, layer, set(None, *fade))),
                 (Did::Values(values), _) => {
                     let points = values.points().iter();
-                    events.extend(
-                        points.map(|&(since, value)| (at + ms(since), over, set(Some(value), 0))),
-                    );
+                    events.extend(points.map(|&(since, value)| {
+                        (at + ms(since), layer.clone(), set(Some(value), 0))
+                    }));
                 }
                 (Did::Release, Thing::Programmer { target, property }) => {
                     let (target, property) = (target.as_deref(), *property);
-                    events.push((at, over, Event::Release { target, property }));
+                    events.push((at, layer, Event::Release { target, property }));
                 }
                 (Did::ReleaseAll, _) => {
                     let (target, property) = (None, None);
-                    events.push((at, over, Event::Release { target, property }));
+                    events.push((at, layer, Event::Release { target, property }));
                 }
                 (
                     Did::On(_)
@@ -267,22 +271,47 @@ fn cut(lights: &[Range<u16>], by: &[Range<u16>]) -> [Runs; 2] {
     [inside, outside]
 }
 
-/// The holds while the events come one after the other. No 2 open holds of one property have the
-/// same light.
+/// The holds while the events come one after the other. No 2 open holds of one property and one layer
+/// have the same light.
 #[derive(Default)]
 struct Holds {
     open: Vec<Hold>,
     closed: Vec<Hold>,
+    /// The layers up to this time came down.
+    down: Duration,
 }
 
 impl Holds {
-    /// `lights` take the value of `step`, but not those of a hold that is over it.
-    fn set(&mut self, property: Property, lights: &[Range<u16>], step: &Step) {
-        let when = (step.at, step.over);
-        self.split(Some(property), lights, when);
+    /// The holds of each pass that ends up to `at` come down to the passes below it that did not, and
+    /// take their lights from them.
+    fn come_down(&mut self, at: Duration) {
+        let ends: BTreeSet<Duration> = (self.open.iter())
+            .flat_map(|hold| hold.layer.ends())
+            .filter(|end| self.down < *end && *end <= at)
+            .collect();
+        for end in ends {
+            let comes = |hold: &Hold| hold.layer.ends().any(|of| of == end);
+            let down: Vec<(PassLayer, Property, Runs)> = (self.open.iter())
+                .filter(|hold| comes(hold))
+                .map(|hold| (hold.layer.at(end), hold.name.property, hold.lights.clone()))
+                .collect();
+            for (layer, property, lights) in down {
+                self.let_go(end, &lights, |hold| {
+                    hold.name.property == property && !comes(hold) && hold.layer.at(end) == layer
+                });
+            }
+        }
+        self.down = at;
+    }
+
+    /// `lights` take the value of `step`, whose action has the layer `layer`.
+    fn set(&mut self, property: Property, lights: &[Range<u16>], step: &Step, layer: &PassLayer) {
+        let layer = layer.at(step.at);
+        let same = |hold: &Hold| hold.name.property == property && hold.layer.at(step.at) == layer;
+        self.split(step.at, lights, same);
         let mut rest = lights.to_vec();
-        for hold in (self.open.iter_mut()).filter(|hold| hold.name.property == property) {
-            if hold.gives_way(Some(property), when) && hold.is_in(lights) {
+        for hold in (self.open.iter_mut()).filter(|hold| same(hold)) {
+            if hold.is_in(lights) {
                 hold.steps.push(step.clone());
             }
             let [_, outside] = cut(&rest, &hold.lights);
@@ -291,39 +320,45 @@ impl Holds {
         // a cue has room for so many runs
         for lights in rest.chunks(Cue::MOST) {
             let steps = Vec::from([step.clone()]);
-            let new = Hold::new(property, lights.to_vec(), step.at, steps);
+            let new = self.hold((property, lights.to_vec()), (step.at, layer.clone()), steps);
             self.open.push(new);
         }
     }
 
-    /// `lights` let `property` go at `at`, or each property, but not a hold that is over this Release,
-    /// which is over the take up to `over`.
+    /// `lights` let `property` go at `at`, or each property, by a Release of the layer
+    /// `layer`. A hold of a lower layer goes only as a whole, as live.
     fn release(
         &mut self,
         property: Option<Property>,
         lights: &[Range<u16>],
-        (at, over): (Duration, Duration),
+        (at, layer): (Duration, &PassLayer),
     ) {
-        self.split(property, lights, (at, over));
-        for hold in core::mem::take(&mut self.open) {
-            if hold.gives_way(property, (at, over)) && hold.is_in(lights) {
-                self.closed.push(Hold { until: at, ..hold });
-            } else {
-                self.open.push(hold);
-            }
-        }
+        let layer = layer.at(at);
+        let of = |hold: &Hold| property.is_none_or(|property| property == hold.name.property);
+        self.let_go(at, lights, |hold| of(hold) && hold.layer.at(at) == layer);
+        self.close(at, |hold| {
+            of(hold) && hold.layer.at(at) < layer && cut(&hold.lights, lights)[1].is_empty()
+        });
     }
 
-    /// From `at` on, each hold that [gives way](Hold::gives_way) is on lights that are all in `lights`,
-    /// or all beside them.
-    fn split(
-        &mut self,
-        property: Option<Property>,
-        lights: &[Range<u16>],
-        (at, over): (Duration, Duration),
-    ) {
-        let mut beside = Vec::new();
-        for hold in (self.open.iter_mut()).filter(|hold| hold.gives_way(property, (at, over))) {
+    /// Each hold that is `of` ends at `at` on `lights`.
+    fn let_go(&mut self, at: Duration, lights: &[Range<u16>], of: impl Fn(&Hold) -> bool) {
+        self.split(at, lights, &of);
+        self.close(at, |hold| of(hold) && hold.is_in(lights));
+    }
+
+    /// Each open hold that is `of` ends at `at`. One that starts there never was.
+    fn close(&mut self, at: Duration, of: impl Fn(&Hold) -> bool) {
+        let (ends, stay): (Vec<_>, _) = (core::mem::take(&mut self.open).into_iter()).partition(of);
+        self.open = stay;
+        let ends = ends.into_iter().map(|hold| Hold { until: at, ..hold });
+        (self.closed).extend(ends.filter(|hold| ms(hold.name.from) < hold.until));
+    }
+
+    /// From `at` on, each hold that is `of` is on lights that are all in `lights`, or all beside them.
+    fn split(&mut self, at: Duration, lights: &[Range<u16>], of: impl Fn(&Hold) -> bool) {
+        let mut parts = Vec::new();
+        for hold in self.open.iter().filter(|hold| of(hold)) {
             if hold.lights == lights {
                 continue;
             }
@@ -332,64 +367,73 @@ impl Holds {
                 continue;
             }
             let last = hold.steps.len().saturating_sub(TRAIL);
-            let part = |lights| Hold {
-                split_from: (hold.split_from.iter().copied())
-                    .chain([hold.name])
-                    .collect(),
-                ..Hold::new(
-                    hold.name.property,
-                    lights,
-                    at,
-                    hold.steps.iter().skip(last).cloned().collect(),
-                )
-            };
-            beside.push(part(outside));
-            let whole = core::mem::replace(hold, part(inside));
-            self.closed.push(Hold { until: at, ..whole });
+            let steps: Vec<Step> = hold.steps.iter().skip(last).cloned().collect();
+            let split_from: Vec<HoldName> = (hold.split_from.iter().copied())
+                .chain([hold.name])
+                .collect();
+            let layer = hold.layer.at(at);
+            parts.push((hold.name, [inside, outside], layer, steps, split_from));
         }
-        self.open.append(&mut beside);
+        for (name, both, layer, steps, split_from) in parts {
+            self.close(at, |hold| hold.name == name);
+            for lights in both {
+                let part = self.hold((name.property, lights), (at, layer.clone()), steps.clone());
+                self.open.push(Hold {
+                    split_from: split_from.clone(),
+                    ..part
+                });
+            }
+        }
     }
 
-    fn close(mut self) -> Vec<Hold> {
+    /// `property` of `lights` from `from` on, in the layer `layer`, with the values of `steps`.
+    fn hold(
+        &self,
+        (property, lights): (Property, Runs),
+        (from, layer): (Duration, PassLayer),
+        steps: Vec<Step>,
+    ) -> Hold {
+        let mut name = HoldName {
+            property,
+            from: millis(from),
+            light: lights.first().map_or(0, |run| run.start),
+            among: 0,
+        };
+        // one of another layer can have the same start and the same first light
+        while (self.open.iter().chain(&self.closed)).any(|hold| hold.name == name) {
+            let Some(next) = name.among.checked_add(1) else {
+                break;
+            };
+            name.among = next;
+        }
+        Hold {
+            name,
+            split_from: Vec::new(),
+            lights,
+            until: Duration::MAX,
+            layer,
+            steps,
+        }
+    }
+
+    fn end(mut self) -> Vec<Hold> {
+        self.come_down(Duration::MAX);
         self.closed.append(&mut self.open);
-        (self.closed).retain(|hold| ms(hold.name.from) < hold.until);
         self.closed
     }
 }
 
 impl Hold {
-    /// `property` of `lights` from `from` on, with the values of `steps`.
-    fn new(property: Property, lights: Runs, from: Duration, steps: Vec<Step>) -> Self {
-        Self {
-            name: HoldName {
-                property,
-                from: millis(from),
-                light: lights.first().map_or(0, |run| run.start),
-            },
-            split_from: Vec::new(),
-            lights,
-            until: Duration::MAX,
-            steps,
-        }
-    }
-
-    /// Whether an action on `property`, or on each property, at the song time `at` can change it: the
-    /// action is over the take up to `over`, and the hold is not over the action.
-    fn gives_way(&self, property: Option<Property>, (at, over): (Duration, Duration)) -> bool {
-        let above = (self.steps.last()).is_some_and(|step| stays(step.over, (at, over)));
-        !above && property.is_none_or(|property| property == self.name.property)
-    }
-
     /// The thing whose values it has from each song time in ms on, by its place in the take.
     pub(crate) fn things(&self) -> Vec<(u32, u16)> {
         let from = |step: &Step| (millis(step.at).max(self.name.from), step.of);
         let mut things: Vec<(u32, u16)> = Vec::new();
-        for (at, thing) in self.steps.iter().map(from) {
+        for (at, new) in self.steps.iter().map(from) {
             match things.last_mut() {
                 // a step before the start of the hold, whose value did not stay
-                Some(last) if last.0 == at => last.1 = thing,
-                Some(last) if last.1 == thing => {}
-                Some(_) | None => things.push((at, thing)),
+                Some(last) if last.0 == at => last.1 = new,
+                Some(last) if last.1 == new => {}
+                Some(_) | None => things.push((at, new)),
             }
         }
         things

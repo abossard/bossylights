@@ -7,6 +7,7 @@ use looks::*;
 use rig::{Patch, Whole};
 use std::num::NonZeroU16;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 const SONG: [u8; 32] = [7; 32];
@@ -256,8 +257,10 @@ fn heard_with(show: &looks::Plan, at: u64, hands: &Hands) -> Vec<String> {
             format!("{:?}{cue} at {since}{level}{at_once}{fade_out}", part.level)
         })
         .collect::<Vec<String>>();
+    // A pass over a take can have its cue stacks above the values of the take (RECORD-LIVE).
+    let of_take = |level| matches!(level, SongLevel::Take | SongLevel::TakeValues);
     assert!(
-        places.is_sorted_by(|a, b| a < b),
+        places.is_sorted_by(|a, b| a < b || a.0 != b.0 && of_take(a.0) && of_take(b.0)),
         "at {at} ms: a later part wins, so each part has a higher place: {places:?}"
     );
     let group = |group: &Text| (group.as_str() == "Heads").then_some(0);
@@ -580,6 +583,21 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         ],
     );
     let beat_later = &song_of(500, 2000, &PHASES);
+    // A song with bars and no phase, and a song with no bars (FIRST-PHASE).
+    let no_phases = |of: &PhaseMap| PhaseMap {
+        phases: Vec::new(),
+        ..of.clone()
+    };
+    let [bars, bars_later] = &[song, beat_later].map(no_phases);
+    let no_bars = &PhaseMap {
+        bars: Vec::new(),
+        ..bars.clone()
+    };
+    let first = Put { at: 7, label: Drop };
+    let second = Put {
+        at: 10,
+        label: Outro,
+    };
     let refused = Err(Refusal::NotACommand);
     // The data stays the same, except where a case says it.
     let same = |name, on, changes, phases| Correct {
@@ -799,6 +817,127 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             refused,
         ),
         same("the only phase stays", one, &[Delete { at: 0 }], refused),
+        same("no edit makes no phase", bars, &[], Ok("")),
+        same(
+            "the first label is over the full song",
+            bars,
+            &[first],
+            Ok("Drop 0-60"),
+        ),
+        same(
+            "the first label at the last bar",
+            bars,
+            &[Put {
+                at: 29,
+                label: Drop,
+            }],
+            Ok("Drop 0-60"),
+        ),
+        same(
+            "a second label at a later bar",
+            bars,
+            &[first, second],
+            Ok("Drop 0-20, Outro 20-60"),
+        ),
+        same(
+            "a second label at the first bar",
+            bars,
+            &[
+                first,
+                Put {
+                    at: 0,
+                    label: Outro,
+                },
+            ],
+            Ok("Outro 0-60"),
+        ),
+        same(
+            "a third label inside the first phase",
+            bars,
+            &[
+                first,
+                second,
+                Put {
+                    at: 5,
+                    label: Buildup,
+                },
+            ],
+            Ok("Drop 0-10, Buildup 10-20, Outro 20-60"),
+        ),
+        same(
+            "the border between 2 labels",
+            bars,
+            &[first, second, Move { from: 10, to: 12 }],
+            Ok("Drop 0-24, Outro 24-60"),
+        ),
+        same(
+            "Delete of the second label",
+            bars,
+            &[first, second, Delete { at: 10 }],
+            Ok("Drop 0-60"),
+        ),
+        same(
+            "the only label stays",
+            bars,
+            &[first, Delete { at: 0 }],
+            refused,
+        ),
+        same(
+            "Back to analysis of the only label",
+            bars,
+            &[first, Back { at: 0 }],
+            Ok(""),
+        ),
+        // The analysis has no phase there, and each bar keeps one, as with Delete.
+        same(
+            "Back to analysis of the second label",
+            bars,
+            &[first, second, Back { at: 10 }],
+            Ok("Drop 0-60"),
+        ),
+        same(
+            "Back to analysis of the first of 2 labels",
+            bars,
+            &[first, second, Back { at: 0 }],
+            Ok("Outro 0-60"),
+        ),
+        same(
+            "no first label after the end of the song",
+            bars,
+            &[Put {
+                at: 30,
+                label: Drop,
+            }],
+            refused,
+        ),
+        same(
+            "no border with no phase",
+            bars,
+            &[Move { from: 5, to: 6 }],
+            refused,
+        ),
+        same("no phase to delete", bars, &[Delete { at: 0 }], refused),
+        same("no phase to give back", bars, &[Back { at: 0 }], refused),
+        same(
+            "no label with no bars",
+            no_bars,
+            &[Put { at: 0, label: Drop }],
+            refused,
+        ),
+        Correct {
+            name: "2 labels on a grid that is 1 beat later",
+            on: bars,
+            changes: &[first, second],
+            read: bars_later,
+            phases: Ok("Drop 0-20.5, Outro 20.5-60"),
+        },
+        Correct {
+            name: "an analysis that comes after the first label is below it",
+            on: bars,
+            changes: &[first],
+            read: song,
+            phases: Ok("Drop 0-60"),
+        },
     ] {
         let edited = case
             .changes
@@ -842,6 +981,14 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             })
             .collect(),
         ..song.clone()
+    };
+    // Save wrote 2 phases of a song that has none in its data (FIRST-PHASE).
+    let alone = &PhaseMap {
+        saved: vec![
+            correction(0, 12_000, Intro),
+            correction(12_000, 60_000, Drop),
+        ],
+        ..bars.clone()
     };
     // A part that no edit touched keeps its mark, also as a piece. A part that an edit lays has none,
     // Accept too: then only the mark differs, and that is a draft.
@@ -927,6 +1074,30 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             true,
             11_000,
         ),
+        (
+            "the saved phases of a song with no phase",
+            alone,
+            &[][..],
+            "Intro 0-12, Drop 12-60",
+            false,
+            13_000,
+        ),
+        (
+            "an edit of the saved phases of a song with no phase",
+            alone,
+            &[Move { from: 6, to: 7 }][..],
+            "Intro 0-14, Drop 14-60",
+            true,
+            15_000,
+        ),
+        (
+            "Back on each saved phase of a song with no phase",
+            alone,
+            &[Back { at: 6 }, Back { at: 0 }][..],
+            "",
+            true,
+            13_000,
+        ),
     ] {
         let edited = changes.iter().fold(with_cue.clone(), |looks, change| {
             looks.with_phase_change(&SONG, on, *change).unwrap()
@@ -949,6 +1120,11 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             assert_eq!(times, [starts], "{name}: {what}, the cue of the Drop");
         }
     }
+    let first_label = looks.with_phase_change(&SONG, bars, first).unwrap();
+    assert!(first_label.draft_of(&SONG, bars).is_some(), "Not saved");
+    let discarded = first_label.with_no_draft(&SONG, bars);
+    assert_eq!(corrected(&discarded, bars), "", "Discard with no Save");
+    assert!(discarded.draft_of(&SONG, bars).is_none());
     // An edit before the first Save is a draft until the data has the same corrections.
     let edited = looks
         .with_phase_change(&SONG, song, Move { from: 5, to: 6 })
@@ -1369,7 +1545,7 @@ fn take_of(actions: &[(u32, u16, &str)]) -> Take {
 #[test]
 fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     const RELEASE_ALL: &str = r#""Release all""#;
-    let patch = patch();
+    let patch = lit_patch();
     let button = |look, start| Button {
         look,
         page: 1,
@@ -1702,6 +1878,28 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             ],
         },
         TakeCase {
+            name: "a cue stack of a later pass is above the programmer and each cue stack of the take up to the end of its pass, and goes on in its time below the programmer",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (1_000, RED, APPLY),
+                (2_000, LOOP, r#"{"On":{}},"over":2000"#),
+                (3_000, FADES, ON),
+            ],
+            hands: &[],
+            at: &[
+                (2_500, &["TakeValues at 2500", "Take 1.1 at 500"]),
+                (
+                    3_500,
+                    &["Take 2.1 at 500", "TakeValues at 3500", "Take 1.2 at 1500"],
+                ),
+                (
+                    4_500,
+                    &["Take 2.2 at 1500", "Take 1.1 at 2500", "TakeValues at 4500"],
+                ),
+            ],
+        },
+        TakeCase {
             name: "the Grand Master has its levels and Blackout its On and Off from their first action on",
             drop: &[],
             cues: &[],
@@ -1797,6 +1995,23 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             assert_eq!(heard, *expected, "{} at {at} ms", case.name);
         }
     }
+
+    // The end of a pass is no new start: a cue stack and a value that go on there have 1 time.
+    let bright = r#"{"Values":[[0,{"Intensity":90}]]},"over":1000"#;
+    let of_pass = take_of(&[
+        (2_000, LOOP, r#"{"On":{}},"over":2000"#),
+        (3_000, BRIGHT, bright),
+        (5_000, LOOP, OFF),
+        (6_000, HELD, RELEASE),
+    ]);
+    let times = of_song(&looks, &[], &[], of_pass.clone())
+        .song_show(&SONG, Some(&data))
+        .take_times(&of_pass);
+    assert_eq!(
+        times,
+        [(LOOP, 2_000, Some(5_000)), (BRIGHT, 3_000, Some(6_000))]
+            .map(|(thing, start, end)| TakeTime { thing, start, end })
+    );
 
     // A cue stack that is removed does nothing in the take, also when a new cue stack gets its
     // number, and each other action plays as before.
@@ -1914,12 +2129,12 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             ],
             end: 6_000,
             after: &[
-                (500, FADES, r#"{"On":{"age":700}},"over":500"#),
+                (500, FADES, r#"{"On":{"age":700}},"over":5500"#),
                 (1_000, LOOP, ON),
-                (2_000, BY_GO, ON),
+                (2_000, BY_GO, r#"{"On":{}},"over":4000"#),
                 (3_000, FADES, OFF),
                 (4_000, LOOP, OFF),
-                (5_000, ALL, r#""Release all""#),
+                (5_000, ALL, r#""Release all","over":1000"#),
             ],
         },
         PassCase {
@@ -1940,7 +2155,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (
                     2_000,
                     LOOP,
-                    r#"{"Held":{"length":1000,"full":0,"at_once":true}},"over":500"#,
+                    r#"{"Held":{"length":1000,"full":0,"at_once":true}},"over":4000"#,
                 ),
                 (2_500, FADES, ON),
                 (3_500, LOOP, OFF),
@@ -2205,13 +2420,17 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             after: &[
                 (1_000, RED, APPLY),
                 (1_000, BRIGHT, r#"{"Values":[[0,{"Intensity":10}]]}"#),
-                (1_500, BRIGHT, r#"{"Values":[[0,{"Intensity":90}]]}"#),
+                (
+                    1_500,
+                    BRIGHT,
+                    r#"{"Values":[[0,{"Intensity":90}]]},"over":4500"#,
+                ),
                 (
                     2_400,
                     COLOUR,
-                    r#"{"Values":[[0,{"Colour":{"red":0,"green":0,"blue":1}}],[150,{"Colour":{"red":0,"green":0,"blue":2}}]]}"#,
+                    r#"{"Values":[[0,{"Colour":{"red":0,"green":0,"blue":1}}],[150,{"Colour":{"red":0,"green":0,"blue":2}}]]},"over":3600"#,
                 ),
-                (2_700, BRIGHT, RELEASE),
+                (2_700, BRIGHT, r#""Release","over":3300"#),
                 (2_900, BRIGHT, r#"{"Values":[[0,{"Intensity":40}]]}"#),
                 (7_000, RED, APPLY),
             ],
@@ -2246,8 +2465,8 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             end: 6_000,
             after: &[
                 (1_000, LOOP, ON),
-                (1_500, FADES, r#"{"Line":[[0,100]]}"#),
-                (2_000, LOOP, ON),
+                (1_500, FADES, r#"{"Line":[[0,100]]},"over":4500"#),
+                (2_000, LOOP, r#"{"On":{}},"over":4000"#),
                 (3_500, FADES, r#"{"Line":[[0,0]]}"#),
                 (4_000, LOOP, OFF),
                 (5_000, LOOP, ON),
@@ -2277,8 +2496,34 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             end: 4_000,
             after: &[
                 (1_000, FADES, r#"{"Line":[[0,255]]}"#),
-                (2_000, ALL, r#""Release all""#),
+                (2_000, ALL, r#""Release all","over":2000"#),
                 (5_000, FADES, ON),
+            ],
+        },
+        PassCase {
+            name: "each action of a pass goes over the take up to one time, the end of the pass",
+            before: &[
+                (1_000, LOOP, r#"{"On":{}},"over":2500"#),
+                (1_500, FADES, ON),
+                (4_500, FADES, r#"{"On":{}},"over":4500"#),
+                (9_000, BRIGHT, RELEASE),
+            ],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[(2_000, on(BY_GO, None, None)), (3_000, bright(90))],
+            end: 4_000,
+            after: &[
+                (1_000, LOOP, r#"{"On":{}},"over":2500"#),
+                (1_500, FADES, ON),
+                (2_000, BY_GO, r#"{"On":{}},"over":2000"#),
+                (
+                    3_000,
+                    BRIGHT,
+                    r#"{"Values":[[0,{"Intensity":90}]]},"over":1000"#,
+                ),
+                (4_500, FADES, r#"{"On":{}},"over":4500"#),
+                (9_000, BRIGHT, RELEASE),
             ],
         },
         PassCase {
@@ -2430,9 +2675,11 @@ struct EditCase<'a> {
 fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     const HALF: &str = r#"{"Held":{"length":500}}"#;
     const LINE: &str = r#"{"Line":[[0,0],[1000,200]]}"#;
+    /// It goes over the take up to 5 s, the end of its pass.
+    const OF_PASS: &str = r#"{"On":{}},"over":3000"#;
     const BEFORE: [(u32, u16, &str); 7] = [
         (1_000, LOOP, HALF),
-        (2_000, FADES, ON),
+        (2_000, FADES, OF_PASS),
         (3_000, HEADS, LINE),
         (4_000, LOOP, ON),
         (5_000, GONE, ON),
@@ -2486,7 +2733,7 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
                 BEFORE[0],
                 BEFORE[2],
                 BEFORE[3],
-                (4_500, FADES, ON),
+                (4_500, FADES, r#"{"On":{}},"over":500"#),
                 BEFORE[4],
                 BEFORE[5],
                 BEFORE[6],
@@ -2497,12 +2744,25 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
             edit: moved(-1_000, &[(0, 1), (6, 6)]),
             after: Ok(&[
                 (0, LOOP, HALF),
-                (1_000, FADES, ON),
+                (1_000, FADES, r#"{"On":{}},"over":4000"#),
                 BEFORE[2],
                 BEFORE[3],
                 BEFORE[4],
                 BEFORE[5],
                 (6_000, RED, APPLY),
+            ]),
+        },
+        EditCase {
+            name: "an action that goes to the end of its pass is a normal one of the take",
+            edit: moved(3_000, &[(1, 1)]),
+            after: Ok(&[
+                BEFORE[0],
+                BEFORE[2],
+                BEFORE[3],
+                (5_000, FADES, ON),
+                BEFORE[4],
+                BEFORE[5],
+                BEFORE[6],
             ]),
         },
         EditCase {
@@ -2625,6 +2885,49 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     let red_at = |looks: &Looks| [7_200, 7_600].map(|at| red_is_on(looks, at));
     assert_eq!(red_at(&looks), [true, true]);
     assert_eq!(red_at(&later), [false, true]);
+
+    // Each cue stack that the take has on keeps the place of its FX in the next form of the take, also
+    // where the pass that has it over the take ends, at 5 s. A new one gets the lowest free place.
+    let [first, fades, last] = [BEFORE[0], BEFORE[1], BEFORE[3]];
+    let [beats, by_go, random] =
+        [(500, BEATS), (600, BY_GO), (700, RANDOM)].map(|(at, look)| (at, look, ON));
+    let mut before: Option<Arc<Plan>> = None;
+    for (name, actions, places) in [
+        (
+            "each run has its number",
+            &[first, fades, last][..],
+            &[(FADES, 1), (LOOP, 2)][..],
+        ),
+        (
+            "the first run goes",
+            &[fades, last],
+            &[(FADES, 1), (LOOP, 2)],
+        ),
+        (
+            "2 new runs come before them",
+            &[beats, by_go, fades, last],
+            &[(BEATS, 0), (FADES, 1), (LOOP, 2), (BY_GO, 3)],
+        ),
+        (
+            "2 runs go, and a new one comes",
+            &[by_go, random, last],
+            &[(RANDOM, 0), (LOOP, 2), (BY_GO, 3)],
+        ),
+    ] {
+        let looks = looks.with_takes([(1, take_of(actions))]).unwrap();
+        let mut plan = looks.song_show(&SONG, None);
+        if let Some(before) = &before {
+            plan = plan.after(before);
+        }
+        for at in [4_900, 5_100] {
+            let mut found: Vec<_> = (plan.sounding(Since::from(Duration::from_millis(at))))
+                .map(|part| (part.plan.look().unwrap(), part.fx_of.unwrap().place))
+                .collect();
+            found.sort_by_key(|(_, place)| *place);
+            assert_eq!(found, places, "{name}, at {at} ms");
+        }
+        before = Some(plan);
+    }
 
     // A cue stack that the take does not have yet takes the place of the one that is not in the show.
     let gone = r#"{"name":"Take 1","things":[{"Stack":{"name":"old"}}],"actions":[{"at":2000,"thing":0,"did":{"On":{}}}]}"#;

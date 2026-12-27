@@ -16,6 +16,8 @@
 //! | [`SongLevel::Take`] | what the take of the song plays ([`crate::Take`]): the priority level wins, then the later start or Go |
 //! | [`SongLevel::TakeValues`] | what this take holds in the programmer: one part for each property of the lights that had the same values |
 //!
+//! The 2 levels of a take are one mix: each part has a rank ([`ranked`]).
+//!
 //! A cue of a phase plays at its place in the corrected phase, so it moves with the phase. A pinned
 //! cue and a cue of a phase that is not there play at their time.
 //!
@@ -27,7 +29,7 @@ use crate::compile::Plan;
 use crate::line::Levels;
 use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
 use crate::replay::{Stacks, TakeRun};
-use crate::take::{Pass, Take, TakeTime, Thing, ms};
+use crate::take::{Pass, PassLayer, Take, TakeTime, Thing, ms};
 use crate::trail::{Passed, Rows};
 use crate::{Looks, Patch, SongCue};
 use alloc::boxed::Box;
@@ -39,8 +41,8 @@ use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
     BEATS_PER_BAR, Cue, CuePhase, CueSteps, Hands, Held, HoldName, LEVELS, MODIFIERS, PhaseCell,
-    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Refusal, SelectedGrid, Since, SongCueEdit,
-    SongLevel, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Refusal, SelectedGrid, Since,
+    SongCueEdit, SongLevel, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 
 /// What the show file has for the phases with one label: the cue stacks that run through the
@@ -85,6 +87,8 @@ pub struct SongShow {
 pub struct Sounding<'a> {
     /// The part of the show of a song: `None` for a plan that is no show.
     pub part: Option<SongPlace>,
+    /// The rank of a part of a take ([`engine_core::Offers::rank`]): 0 for each other part.
+    pub rank: u16,
     /// The part that keeps the places of its FX. A Go in a take gives another part, and the FX of its
     /// cue stack run on, as after an edit of the song ([`Show::keep_fx`]).
     pub fx_of: Option<SongPlace>,
@@ -656,14 +660,66 @@ impl Taken {
     }
 }
 
-/// The order of a part of a take, from the lowest: its priority level, the song time from which on a
-/// start goes above it, whether the hand had it over the take, and its own start or Go.
-type Order = (PriorityLevel, Duration, bool, Duration);
+/// The order of a part of a take, from the lowest. The first 2 give its rank.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Order {
+    layer: PassLayer,
+    source: OfTake,
+    /// Its start or Go in this layer.
+    start: Duration,
+    /// Its own start or Go, which decides between the parts of a pass after the end of the pass.
+    own: Duration,
+}
+
+/// What gives a part of a take, from the lowest: as live, the programmer is above each cue stack.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum OfTake {
+    CueStack(PriorityLevel),
+    Programmer,
+}
+
+/// The parts of a take from the lowest to the highest, each with its place in its level and with its
+/// rank: the Mixer compares 2 ranks as it compares 2 priority levels.
+fn ranked(mut parts: Vec<(Order, Part)>) -> impl Iterator<Item = Part> {
+    parts.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let (mut places, mut rank, mut last) = (BTreeMap::new(), 0_u16, None);
+    parts.into_iter().map(move |(order, mut part)| {
+        let of = (order.layer, order.source);
+        if last.as_ref().is_some_and(|last| *last != of) {
+            rank = rank.saturating_add(1);
+        }
+        last = Some(of);
+        let place: &mut u16 = places.entry(part.at.level).or_default();
+        part.at.place = *place;
+        *place = place.saturating_add(1);
+        part.rank = rank;
+        part
+    })
+}
+
+/// The time from `start` to `end` of something that is in `layer` of a take: with its layer, and cut
+/// where it comes down.
+fn layers(
+    (start, end): (Duration, Duration),
+    layer: &PassLayer,
+) -> impl Iterator<Item = (PassLayer, [Duration; 2])> {
+    let cuts = move || {
+        layer
+            .ends()
+            .rev()
+            .filter(move |at| start < *at && *at < end)
+    };
+    (core::iter::once(start).chain(cuts()))
+        .zip(cuts().chain([end]))
+        .map(|(from, to)| (layer.at(from), [from, to]))
+}
 
 /// A plan that sounds in the song from `start` to `end`, and then in its Fade out.
 #[derive(Debug, PartialEq, Eq)]
 struct Part {
     at: SongPlace,
+    /// As [`Sounding::rank`].
+    rank: u16,
     /// As [`Sounding::fx_of`].
     fx_of: SongPlace,
     plan: Arc<Plan>,
@@ -704,6 +760,7 @@ impl Part {
     ) -> Self {
         Self {
             at,
+            rank: 0,
             fx_of: at,
             plan,
             start,
@@ -757,6 +814,7 @@ impl Part {
         };
         Some(Sounding {
             part: Some(self.at),
+            rank: self.rank,
             fx_of: Some(self.fx_of),
             plan: &self.plan,
             since: Since::at_tempo(self.age_at(last), beat),
@@ -826,53 +884,62 @@ pub(crate) struct Show {
 
 impl Show {
     /// Each part that goes on from the show `before` keeps the place of its FX ([`Sounding::fx_of`]).
-    /// An edit moves the parts to other places, and the FX that sound must run on. A part goes on
-    /// from the one of its cue stack with its start, else from another one of its cue stack that is
-    /// gone, as after a drag. A new part gets a place that no other one has. The parts of a take
-    /// have the places of its runs.
+    /// An edit moves the parts to other places, and the FX that sound must run on. The parts of a run
+    /// of a take share one place. A part or a run goes on from the one of its cue stack with its
+    /// start, else from another one of its cue stack that is gone, as after a drag. A new one gets a
+    /// place that no other one has.
     pub(crate) fn keep_fx(&mut self, before: &Self) {
-        let edited = |part: &Part| part.take.is_none() && part.values.is_none();
+        let start = |part: &Part| part.take.as_ref().map_or(part.start, |take| take.on);
         let mut left: BTreeSet<_> = (before.parts.iter())
-            .filter(|part| edited(part))
+            .filter(|part| part.values.is_none())
             .map(|part| {
-                let place = part.fx_of.place;
-                (part.at.level, part.plan.look(), part.start, place)
+                (
+                    part.at.level,
+                    part.plan.look(),
+                    start(part),
+                    part.fx_of.place,
+                )
             })
             .collect();
-        let mut used: BTreeSet<SongPlace> = BTreeSet::new();
-        let mut parts: Vec<&mut Part> = (self.parts.iter_mut())
-            .filter(|part| edited(part))
+        let mut runs: BTreeMap<SongPlace, _> = (self.parts.iter())
+            .filter(|part| part.values.is_none())
+            .map(|part| (part.fx_of, (part.plan.look(), start(part))))
             .collect();
+        let mut places: BTreeMap<SongPlace, u16> = BTreeMap::new();
+        let mut used: BTreeSet<SongPlace> = BTreeSet::new();
         for same_start in [true, false] {
-            parts.retain_mut(|part| {
+            runs.retain(|at, (look, start)| {
                 let (from, to) = if same_start {
-                    (part.start, part.start)
+                    (*start, *start)
                 } else {
                     (Duration::ZERO, Duration::MAX)
                 };
-                let of = (part.at.level, part.plan.look());
-                let range = (of.0, of.1, from, 0)..=(of.0, of.1, to, u16::MAX);
+                let range = (at.level, *look, from, 0)..=(at.level, *look, to, u16::MAX);
                 let Some(goes_on) = left.range(range).next().copied() else {
                     return true;
                 };
                 left.remove(&goes_on);
-                part.fx_of.place = goes_on.3;
-                used.insert(part.fx_of);
+                places.insert(*at, goes_on.3);
+                used.insert(SongPlace {
+                    place: goes_on.3,
+                    ..*at
+                });
                 false
             });
         }
         let mut free: BTreeMap<SongLevel, u16> = BTreeMap::new();
-        for part in parts {
-            let level = part.at.level;
-            let next = free.entry(level).or_default();
-            while used.contains(&SongPlace {
-                level,
-                place: *next,
-            }) {
+        for at in runs.into_keys() {
+            let next = free.entry(at.level).or_default();
+            while used.contains(&SongPlace { place: *next, ..at }) {
                 *next = next.saturating_add(1);
             }
-            part.fx_of.place = *next;
+            places.insert(at, *next);
             *next = next.saturating_add(1);
+        }
+        for part in self.parts.iter_mut().filter(|part| part.values.is_none()) {
+            if let Some(place) = places.get(&part.fx_of) {
+                part.fx_of.place = *place;
+            }
         }
     }
 
@@ -935,7 +1002,10 @@ impl Show {
     /// a value in the programmer. In the order of the things, and then of the time.
     pub(crate) fn take_times(&self, take: &Take) -> Vec<TakeTime> {
         let mut times: Vec<TakeTime> = Vec::new();
-        for part in &self.parts {
+        let mut parts: Vec<&Part> = self.parts.iter().collect();
+        parts.sort_by_key(|part| part.start);
+        for part in parts {
+            let start = millis(part.start);
             let end = (part.end < Duration::MAX).then(|| millis(part.end));
             if let Some(values) = &part.values {
                 let ends = values
@@ -943,16 +1013,24 @@ impl Show {
                     .iter()
                     .skip(1)
                     .map(|(at, _)| Some(*at))
-                    .chain([end]);
-                let of = values.of.iter().zip(ends);
-                times.extend(of.map(|(&(start, thing), end)| TakeTime { thing, start, end }));
+                    .chain([None]);
+                let of = values
+                    .of
+                    .iter()
+                    .zip(ends)
+                    .map(|(&(from, thing), to)| TakeTime {
+                        thing,
+                        start: start.max(from),
+                        end: to.into_iter().chain(end).min(),
+                    });
+                times.extend(of.filter(|time| time.end.is_none_or(|end| time.start < end)));
             } else if let Some((of, look)) = part.take.as_ref().zip(part.plan.look())
                 && let Some(thing) = take.place_of_look(look)
             {
-                // a Go is a part of its own
-                let start = millis(part.start);
+                // a Go is a part of its own, and so is the time after the end of a pass
+                let goes_on = (of.steps.first()).is_some_and(|first| first.place < part.start);
                 let before = (times.iter_mut())
-                    .find(|time| of.shows > 0 && time.thing == thing && time.end == Some(start));
+                    .find(|time| goes_on && time.thing == thing && time.end == Some(start));
                 match before {
                     Some(before) => before.end = end,
                     None => times.push(TakeTime { thing, start, end }),
@@ -975,6 +1053,18 @@ impl Show {
             joins
         });
         times
+    }
+
+    /// Whether a part needs the intensities before the other values, or the take holds an intensity in the
+    /// programmer over other values there. A fade of these values reads this intensity.
+    pub(crate) fn intensities_first(&self) -> bool {
+        let held = |part: &&Part| part.values.is_some();
+        let lowest = (self.parts.iter().filter(held)).map(|part| part.rank).min();
+        let over = |part: &Part| {
+            (part.values.as_ref()).is_some_and(|values| values.name.property == Property::Intensity)
+                && lowest.is_some_and(|lowest| lowest < part.rank)
+        };
+        (self.parts.iter()).any(|part| part.plan.intensities_first() || over(part))
     }
 
     pub(crate) fn plans(&self) -> impl Iterator<Item = &Plan> {
@@ -1257,8 +1347,11 @@ impl Looks {
         });
         let parts: Box<[Part]> = stacks
             .chain(self.cue_parts(song, &each, data))
-            .chain(self.take_parts(song, data))
-            .chain(self.held_parts(song, data))
+            .chain(ranked(
+                self.take_parts(song, data)
+                    .chain(self.held_parts(song, data))
+                    .collect(),
+            ))
             .filter(|part| part.start < part.until)
             .collect();
         let mut starts: Box<[Duration]> = parts.iter().map(|part| part.start).collect();
@@ -1321,52 +1414,62 @@ impl Looks {
         chain.into_iter().chain(stacks).chain(values).collect()
     }
 
-    /// The parts of the take that the song with the audio hash `song` plays: in a priority level the
-    /// one with the latest start or Go is the highest, and one that the hand had over the take counts
-    /// as a start at the end of this time. A cue stack whose button has Start Beat or Bar waits for the
-    /// beat or the bar of the song.
-    fn take_parts(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> Vec<Part> {
-        let Some(take) = self.take(song) else {
-            return Vec::new();
-        };
-        let mut parts: Vec<_> = (0..=u16::MAX)
-            .zip(take.runs(&Today::new(self, data)))
-            .flat_map(|(place, of)| self.stepped(place, of, data))
-            .collect();
-        parts.sort_by_key(|(order, _)| *order);
-        for (place, (_, part)) in (0..=u16::MAX).zip(&mut parts) {
-            part.at.place = place;
-        }
-        parts.into_iter().map(|(_, part)| part).collect()
+    /// The parts of the cue stacks of the take that the song with the audio hash `song` plays: in a
+    /// layer the priority level wins, then the latest start or Go, and what a pass had over the take
+    /// counts as a start at the end of this time. A cue stack whose button has Start Beat or Bar waits
+    /// for the beat or the bar of the song.
+    fn take_parts(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+    ) -> impl Iterator<Item = (Order, Part)> {
+        let runs = (self.take(song)).map(|take| take.runs(&Today::new(self, data)));
+        (0..=u16::MAX)
+            .zip(runs.into_iter().flatten())
+            .flat_map(move |(place, of)| self.stepped(place, of, data))
     }
 
     /// The parts of what the take that the song with the audio hash `song` plays holds in the
     /// programmer. The time of such a plan is the song time.
-    fn held_parts(&self, song: &[u8; 32], data: Option<&PhaseMap>) -> impl Iterator<Item = Part> {
+    fn held_parts(
+        &self,
+        song: &[u8; 32],
+        data: Option<&PhaseMap>,
+    ) -> impl Iterator<Item = (Order, Part)> {
         let plays = self.playing_take(song);
         let held = (self.take_plans.iter()).filter(move |(key, _)| Some(key.take) == plays);
-        (0..=u16::MAX).zip(held).map(move |(place, (key, plan))| {
-            let level = SongLevel::TakeValues;
-            let from = ms(key.name.from);
-            Part {
-                age: from,
-                values: Some(Values {
-                    name: key.name,
-                    split_from: key.split_from.clone(),
-                    of: key.of.clone(),
-                }),
-                ..Part::new(
-                    SongPlace { level, place },
-                    Arc::clone(plan),
-                    (from, key.until),
-                    since_bar(data, from, from),
-                )
-            }
+        let level = SongLevel::TakeValues;
+        held.flat_map(move |(key, plan)| {
+            let times = layers((ms(key.name.from), key.until), &key.layer);
+            times.map(move |(layer, [from, end])| {
+                let order = Order {
+                    layer,
+                    source: OfTake::Programmer,
+                    start: Duration::ZERO,
+                    own: Duration::ZERO,
+                };
+                let part = Part {
+                    age: from,
+                    values: Some(Values {
+                        name: key.name,
+                        split_from: key.split_from.clone(),
+                        of: key.of.clone(),
+                    }),
+                    ..Part::new(
+                        SongPlace { level, place: 0 },
+                        Arc::clone(plan),
+                        (from, end),
+                        since_bar(data, from, from),
+                    )
+                };
+                (order, part)
+            })
         })
     }
 
     /// The parts of a cue stack while a take has it on: one for its start and one for each Go and
-    /// Back, which goes on with the time of the cue stack and with its FX, at `place`. Each part has its order in the show: a Go is the
+    /// Back, which goes on with the time of the cue stack and with its FX, at `place`. The end of the
+    /// pass that has it over the take cuts a part. Each part has its order in the show: a Go is the
     /// latest start (M17), and a Back is none.
     fn stepped(&self, place: u16, of: TakeRun, data: Option<&PhaseMap>) -> Vec<(Order, Part)> {
         let level = SongLevel::Take;
@@ -1400,33 +1503,37 @@ impl Looks {
         let (levels, steps) = (Arc::new(of.levels), Arc::<[Rows]>::from(steps));
         let priority = self.priority(of.run.look);
         let ends = (starts.iter().skip(1)).map(|(start, _)| Some(*start));
-        (starts.iter().zip(ends.chain([None])).enumerate())
-            .map(|(shows, (&(start, order), next))| {
+        let mut parts = Vec::new();
+        for (shows, (&(start, own), next)) in starts.iter().zip(ends.chain([None])).enumerate() {
+            let end = next.unwrap_or(whole.end);
+            let before = whole.plan.fades_from(&steps, shows);
+            for (layer, [from, to]) in layers((start, end), &of.layer) {
                 let part = Part {
-                    end: next.unwrap_or(whole.end),
-                    until: next.unwrap_or(whole.until),
-                    age: whole.age_at(start),
+                    end: to,
+                    until: if to < whole.end { to } else { whole.until },
+                    age: whole.age_at(from),
                     fade_out: whole.fade_out,
                     gone: whole.gone,
                     full: whole.full,
                     take: Some(Taken {
                         on: of.on,
                         levels: Arc::clone(&levels),
-                        before: whole.plan.fades_from(&steps, shows),
                         steps: Arc::clone(&steps),
+                        before,
                         shows,
                     }),
-                    ..Part::new(
-                        at,
-                        Arc::clone(&whole.plan),
-                        (start, whole.end),
-                        whole.since_bar,
-                    )
+                    ..Part::new(at, Arc::clone(&whole.plan), (from, to), whole.since_bar)
                 };
-                let over = of.over > Duration::ZERO;
-                ((priority, order.max(of.over), over, order), part)
-            })
-            .collect()
+                let order = Order {
+                    layer,
+                    source: OfTake::CueStack(priority),
+                    start: own.max(of.layer.since(from)),
+                    own,
+                };
+                parts.push((order, part));
+            }
+        }
+        parts
     }
 
     /// The part of each run of `runs`, from the place `first` of `level`.

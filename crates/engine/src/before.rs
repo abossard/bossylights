@@ -42,7 +42,7 @@ const MODIFIER: u64 = 1 << 62;
 const VALUES: u64 = 1 << 63;
 
 /// A thing as one number, which is not 0: a cue stack has its own number. Values have their time in
-/// the lowest 32 bits, then their light and their property.
+/// the lowest 32 bits, then their light, their property and their number.
 fn code(thing: Held) -> u64 {
     match thing {
         Held::Stack(look) => u64::from(look),
@@ -51,9 +51,11 @@ fn code(thing: Held) -> u64 {
             property,
             from,
             light,
+            among,
         }) => {
             let property = property.index() as u64;
-            VALUES | property << 48 | u64::from(light) << 32 | u64::from(from)
+            let lights = u64::from(light) << 32 | u64::from(from);
+            VALUES | u64::from(among) << 52 | property << 48 | lights
         }
     }
 }
@@ -62,12 +64,13 @@ fn thing_of(code: u64) -> Option<Held> {
     if code & MODIFIER != 0 {
         usize::try_from(code & !MODIFIER).ok().map(Held::Modifier)
     } else if code & VALUES != 0 {
-        let place = usize::try_from((code & !VALUES) >> 48).ok()?;
+        let place = usize::try_from(code >> 48 & 0xF).ok()?;
         Some(Held::Values(HoldName {
             property: *Property::ALL.get(place)?,
             // each cast takes its own bits
             from: code as u32,
             light: (code >> 32) as u16,
+            among: (code >> 52) as u8,
         }))
     } else {
         let look = u16::try_from(code).ok()?;

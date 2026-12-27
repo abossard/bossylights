@@ -29,6 +29,9 @@ pub struct HoldName {
     pub from: u32,
     /// The first light, counted from 0.
     pub light: u16,
+    /// Its number, from 0, among the values with the same property, start and first light: a pass over
+    /// the take can have one, and the take below it.
+    pub among: u8,
 }
 
 /// What the hand did with a thing. Each time is a song time.

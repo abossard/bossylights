@@ -569,6 +569,7 @@ impl Project {
                     | Command::SetAudioInput { .. }
                     | Command::SetReportPeriod { .. }
                     | Command::StopLook { .. }
+                    | Command::StopStack { .. }
                     | Command::ReleaseHold { .. }
                     | Command::ReleaseAll
                     | Command::SetOtherEnd { .. }) => ProjectEffect::Look(look),

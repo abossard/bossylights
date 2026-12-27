@@ -712,9 +712,19 @@ async fn load_counts_a_press_from_its_arrival() {
         "path": folder.path().join("Friday.mp3"), "hash": "ab".repeat(32),
         "title": "Friday", "length": 180_000
     }]);
-    show["looks"] = json!([{"look": 1, "name": "Full", "cue": {"entries": [
-        {"light": 1, "count": 1, "values": {"intensity": 100}}
-    ]}}]);
+    // The song plays the cue stacks 2 and 3 only in its take.
+    show["looks"] = json!([1, 2, 3].map(|look| json!({
+        "look": look, "name": format!("Stack {look}"), "cue": {"entries": [
+            {"light": 1, "count": 1, "values": {"intensity": 100}}
+        ]}
+    })));
+    let things =
+        [2, 3].map(|look| json!({"Stack": {"look": look, "name": format!("Stack {look}")}}));
+    let actions = [0, 1].map(|thing| json!({"at": 0, "thing": thing, "did": {"On": {}}}));
+    show["takes"] = json!([{"take": 1, "name": "Take 1", "things": things, "actions": actions}]);
+    show["execute"] = json!([{"look": 3, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1,
+        "press": "Toggle", "held": "AtOnce", "playback": "Button", "start": "Now"}]);
+    show["song_shows"] = json!([{"song": "ab".repeat(32), "cues": [], "takes": [1], "plays": 1}]);
     fs::write(&file, show.to_string()).unwrap();
     let played = json!({"stacks": [{"look": 1, "level": 255, "cues": []}], "master": 255});
     fs::write(
@@ -746,6 +756,9 @@ async fn load_counts_a_press_from_its_arrival() {
     }}));
     let start = sent(json!({"StartLook": {"look": 1}}));
     let setting = sent(json!({"SetOtherEnd": {"other_end": "Stay"}}));
+    let lock = sent(json!({"LockExecute": {"on": true}}));
+    let stop = sent(json!({"StopStack": {"look": 2}}));
+    let button = sent(json!({"PressButton": {"look": 3}}));
     // The window had the press for 1 ms before it sent it. This is no part of the times of Load.
     let timed = json!({"Pressed": {"ago": 1000, "request": channel(92)}});
     let mut counted = 0;
@@ -778,6 +791,21 @@ async fn load_counts_a_press_from_its_arrival() {
             "Jump",
             Behind::Api,
             json!({"JumpSong": {"at": 60_000}}),
+            1,
+            92,
+        ),
+        ("Lock", Behind::Api, lock, 1, 92),
+        (
+            "Stop of a cue stack that only the take has on, while Lock is on",
+            Behind::Api,
+            stop,
+            1,
+            92,
+        ),
+        (
+            "the button of one, while Lock is on",
+            Behind::Api,
+            button,
             1,
             92,
         ),

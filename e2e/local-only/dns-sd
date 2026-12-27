@@ -1,0 +1,4 @@
+#!/bin/sh
+# The `dns-sd` of each engine of a test (`start` of `e2e/engine.ts`): it announces only to the programs that ask the system of this computer.
+# A VirtualDJ that runs on this computer or in its network asks the network itself, so it does not find the engine and sends it no reports.
+exec /usr/bin/dns-sd -lo "$@"

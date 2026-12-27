@@ -18,7 +18,13 @@ impl Take {
                 take.has(&actions)?;
                 for (place, action) in take.actions.iter_mut().enumerate() {
                     if actions.has(place) {
-                        action.at = action.at.checked_add_signed(by)?;
+                        let at = action.at.checked_add_signed(by)?;
+                        // the end of its pass stays
+                        let moved = Action {
+                            at,
+                            ..action.clone()
+                        };
+                        *action = moved.with_over(action.ends_over());
                     }
                 }
                 take.actions.sort_by_key(|action| action.at);

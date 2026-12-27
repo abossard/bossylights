@@ -166,7 +166,18 @@ pub struct Action {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub over: Option<u32>,
+    /// After that it is over the rest of the take as a part of each earlier pass that ended later, up
+    /// to so many ms after the action. In the order of time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<u32>>"))]
+    pub then: Vec<u32>,
 }
+
+/// The layer of a thing in a take: the end of its pass, and the later end of each earlier pass that it
+/// went over, the latest first. Without an end it is the lowest layer. A later pass is always higher: it
+/// has the ends of the longer passes below it, and its own one more.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct PassLayer(Vec<Duration>);
 
 /// How a cue stack starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +626,7 @@ impl Pass {
             thing,
             did,
             over: None,
+            then: Vec::new(),
         });
         self.actions.len() - 1
     }
@@ -670,10 +682,27 @@ impl Action {
         ms(self.at)
     }
 
-    /// The song time up to which its thing is over what other actions do: 0 when it never is.
-    pub(crate) fn over(&self) -> Duration {
-        self.over
-            .map_or(Duration::ZERO, |over| self.at() + ms(over))
+    /// The song times in ms up to which its thing is over what other actions do, in the order of time.
+    pub(crate) fn ends_over(&self) -> impl DoubleEndedIterator<Item = u32> {
+        (self.over.iter().chain(&self.then)).map(|over| self.at.saturating_add(*over))
+    }
+
+    /// The action, with its thing over what other actions do up to each of the song times `ends`, which
+    /// are in the order of time.
+    pub(crate) fn with_over(self, ends: impl IntoIterator<Item = u32>) -> Self {
+        let mut ends = (ends.into_iter())
+            .filter_map(|end| end.checked_sub(self.at))
+            .filter(|over| *over > 0);
+        Self {
+            over: ends.next(),
+            then: ends.collect(),
+            ..self
+        }
+    }
+
+    /// The layer of its thing at its start.
+    pub(crate) fn layer(&self) -> PassLayer {
+        PassLayer(self.ends_over().rev().map(ms).collect())
     }
 
     /// Whether the song time `at` is in the action.
@@ -809,8 +838,25 @@ pub(crate) fn ms(time: u32) -> Duration {
     Duration::from_millis(u64::from(time))
 }
 
-/// Whether a thing that is over the take up to `over` stays as it is after an action at `at`, whose
-/// own thing is over the take up to `own`.
-pub(crate) fn stays(over: Duration, (at, own): (Duration, Duration)) -> bool {
-    at <= over && own < over
+impl PassLayer {
+    /// The layer at `at`: each pass that ended comes down to the passes below it that did not.
+    pub(crate) fn at(&self, at: Duration) -> Self {
+        Self(self.ends().take_while(|end| *end > at).collect())
+    }
+
+    /// The song times at which it changes, the latest first.
+    pub(crate) fn ends(&self) -> impl DoubleEndedIterator<Item = Duration> {
+        self.0.iter().copied()
+    }
+
+    /// The song time from which it is what it is at `at`: 0 when no pass ended before.
+    pub(crate) fn since(&self, at: Duration) -> Duration {
+        self.ends().find(|end| *end <= at).unwrap_or_default()
+    }
+
+    /// Whether a thing of this layer stays as it is after an action at `at`, whose own thing has the
+    /// layer `own`.
+    pub(crate) fn stays(&self, (at, own): (Duration, &Self)) -> bool {
+        self.at(at) > own.at(at)
+    }
 }

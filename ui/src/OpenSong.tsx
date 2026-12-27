@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import { selectGrid } from "./AllGrids";
 import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
 import { Button, Field, Note, Reading, Row, Stack } from "./kit/index";
-import { NO_SONG, PhaseList } from "./Phases";
+import { NO_SONG, PhaseList, phasesIn } from "./Phases";
 import { barBeat, barsOfGrid, songLength } from "./song-time";
 import { Sound } from "./Sound";
 import { type Transport, transportError } from "./transport";
@@ -28,13 +28,11 @@ function loadLine(load: Load): string | undefined {
 }
 
 /**
- * The phase of `data` at the Playhead `ms`, with the bars to its end, where a bar that began counts as one. `undefined` while the song has no phase there.
+ * The phase of `song` at the Playhead `ms`, with the bars to its end, where a bar that began counts as one. `undefined` while the song has no phase there.
  */
-function phaseNow(data: Song["data"], ms: number): string | undefined {
-  if (typeof data !== "object") return undefined;
-  const { phases, grid } = data.Read;
-  const phase = phases.find((each) => each.start <= ms && ms < each.end);
-  if (phase === undefined) return undefined;
+function phaseNow({ data, grid }: Song, ms: number): string | undefined {
+  const phase = phasesIn(data).find((each) => each.start <= ms && ms < each.end);
+  if (phase === undefined || grid === null) return undefined;
   // The times are whole ms: without 1 ms less, a bar line could count one bar more.
   const bars = Math.max(1, Math.ceil((phase.end - ms - 1) / barsOfGrid(grid).every));
   return `${phase.label}, ${bars} ${bars === 1 ? "bar" : "bars"} to its end`;
@@ -143,7 +141,7 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
               <Readout label="Tempo" text={tempo()} />
             </Row>
             <Row>
-              <Readout label="Phase" text={phaseNow(song().data, playhead())} />
+              <Readout label="Phase" text={phaseNow(song(), playhead())} />
             </Row>
             <Row>
               <Show when={song().path !== null}><span>{songLength(song().length)}</span></Show>

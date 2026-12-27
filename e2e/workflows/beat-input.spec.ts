@@ -45,7 +45,7 @@ import { waited } from "../waits";
 // the operator gives the button Start Beat: the DMX frame of the look is on the next beat of the grid, or on the beat with change if it comes first. Then Start Bar: the look waits through the beat before the bar and starts on the beat
 // with pos 4 and pos 56, the next multiple of 4. The test checks the frames of the output (debug mode and the frame log) and the tempo of the clock, as the test VDJ-BEATS of `exec-grid.spec.ts` does for the debug route `POST /test/beats`.
 // With the real-time clock a second test checks the service. The port and the name come from the flags `--os2l <address>` and `--os2l-name <name>` of the engine: the desk keeps port 9996 and the name Bossylights,
-// and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,
+// and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. That VirtualDJ does not find the engine of a test (`e2e/local-only/dns-sd`). The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,
 // and sends the bytes of a connection to the port that the service names.
 //
 // CHASE-BEATS (Q17; owner, 2026-12-22): with the Time unit Beats in the options of a cue stack, the Fade in and the Hold of each cue count beats of the desk, and a chase that starts on the beat stays on the beat of each Tempo source.
@@ -1390,7 +1390,7 @@ test.describe("with the real-time clock", () => {
     // VirtualDJ with os2lDirectIp on Auto browses _os2l._tcp, resolves the name and connects to its port. `dns-sd` does the same here, for the name of this engine:
     // other engines and the desk of the owner announce their own names, and each engine of a test has a free port.
     const domain = await dnsSd(["-B", "_os2l._tcp"], (line) => {
-      const added = /\bAdd\s+\d+\s+\d+\s+(\S+)\s+_os2l\._tcp\.\s+(.+)$/.exec(line);
+      const added = /\bAdd\s+\d+\s+-?\d+\s+(\S+)\s+_os2l\._tcp\.\s+(.+)$/.exec(line);
       return added?.[2] === os2lName ? added[1] : undefined;
     });
     const port = await dnsSd(["-L", os2lName, "_os2l._tcp", domain], (line) => /can be reached at \S+:(\d+) /.exec(line)?.[1]);

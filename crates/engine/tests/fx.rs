@@ -16,9 +16,9 @@ use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Course, Cue, CueColour, Follow,
     Followed, FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo,
     GridCell, Heard, Member, MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell,
-    PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, Real, Refusal, Rgb, SelectedGrid,
-    SongCueEdit, SongOnDeck, SongScope, StackTiming, TakeEdit, Target, Text, Universes, Value,
-    Wheel, When,
+    PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, PriorityLevel, Real, Refusal, Rgb,
+    SelectedGrid, SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target,
+    Text, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
@@ -38,6 +38,15 @@ const FINE: u16 = 101;
 const COARSE: u16 = 201;
 /// The channel of the zoom in the mode Standard.
 const ZOOM: u16 = 11;
+const GIG_BAR: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+/// The first address of the GigBAR 2.
+const BAR: u16 = 301;
+/// The channel of the GigBAR 2 that dims from 0 to 127 and strobes above, with a strobe.
+const STROBE: (u16, u8) = (5, 200);
+/// The channel of its red laser, with its "On".
+const RED_LASER: (u16, u8) = (7, 30);
+/// The channel of its green laser: only a colour, an intensity and the value at rest go to it.
+const GREEN_LASER: u16 = 8;
 /// One beat, at 120 beats a minute and in the song.
 const BEAT: Duration = Duration::from_millis(500);
 
@@ -274,6 +283,8 @@ fn a_new_order_of_the_group_reaches_an_fx_that_plays() {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum By {
     Phase,
+    /// A cue of the song over the Drop.
+    Cue,
     /// A take, from this beat of the song to the end of the Drop.
     TakeFrom(u32),
 }
@@ -294,26 +305,36 @@ fn play_drop(sender: &mut Sender, by: By, look: u16) {
     };
     let maps = SongMaps(vec![(SelectedGrid::Analysis, phases)]);
     sender.open_song(SONG, maps).unwrap();
-    if let By::TakeFrom(beat) = by {
-        let at_once = true;
-        let (full, holds) = (None, None);
-        let pass = pass_of([
-            (beat * BEAT, Deed::On { look, full, holds }),
-            (drop.end, Deed::Off { look, at_once }),
-        ]);
-        let take = sender.base().prepare_take(SONG, 1, &pass, true);
-        sender.admit(take).unwrap();
-    } else {
-        let cell = PhaseCell::Show {
-            label: PhaseLabel::Drop,
-            hit: false,
-        };
-        let command = Command::PutPhaseStack {
-            cell,
-            look,
-            alone: false,
-        };
-        sender.send(command).unwrap();
+    match by {
+        By::TakeFrom(beat) => {
+            let at_once = true;
+            let (full, holds) = (None, None);
+            let pass = pass_of([
+                (beat * BEAT, Deed::On { look, full, holds }),
+                (drop.end, Deed::Off { look, at_once }),
+            ]);
+            let take = sender.base().prepare_take(SONG, 1, &pass, true);
+            sender.admit(take).unwrap();
+        }
+        By::Cue => {
+            let looks = StackRuns::new(&[(look, look)]).unwrap();
+            let edit = SongCueEdit::Add { looks };
+            let base = sender.base().at_playhead(drop.start);
+            let cue = base.prepare(Command::EditSongCues { edit }, &[]).unwrap();
+            sender.admit(cue).unwrap();
+        }
+        By::Phase => {
+            let cell = PhaseCell::Show {
+                label: PhaseLabel::Drop,
+                hit: false,
+            };
+            let command = Command::PutPhaseStack {
+                cell,
+                look,
+                alone: false,
+            };
+            sender.send(command).unwrap();
+        }
     }
     sender.play_song().unwrap();
 }
@@ -354,7 +375,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
         let change = PhaseChange::Move { from: 1, to: 2 };
         sender.send(Command::CorrectPhase { change }).unwrap();
         let (before, start) = match by {
-            By::Phase => (rest, 6 * BEAT),
+            By::Phase | By::Cue => (rest, 6 * BEAT),
             By::TakeFrom(start) => (runs[2], start * BEAT),
         };
         assert_eq!(
@@ -1034,6 +1055,9 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
     send_all(sender, [before.to_vec(), fx, after.to_vec()].concat());
 }
 
+/// The time that [`busk`] takes, in ms.
+const LENGTH: u64 = 11_500;
+
 /// The frames of each 100 ms after `from`, while the operator does `does`. The desk starts a Fade in
 /// from the frame before the press, so there is a frame at the time of each press before it.
 fn busk(
@@ -1042,7 +1066,7 @@ fn busk(
     does: &[(u64, Does)],
 ) -> Vec<Vec<u8>> {
     let (mut play, mut grab) = (None, None);
-    (0..115)
+    (0..LENGTH / 100)
         .map(|at| {
             let time = from + Duration::from_millis(at * 100);
             for (_, press) in does.iter().filter(|(when, _)| *when == at * 100) {
@@ -1109,6 +1133,26 @@ fn wrong(live: &[Vec<u8>], again: &[Vec<u8>]) -> Vec<(usize, Vec<Unlike>)> {
         .map(|(at, (live, again))| (at * 100, unlike(live, again)))
         .filter(|(_, wrong)| !wrong.is_empty())
         .collect()
+}
+
+/// A jump of the song to some places gives the frame of `live` there. `begun` is the engine time.
+fn jumps_give(
+    (engine, sender, wakes): (&mut Engine, &mut Sender, &Wakes),
+    begun: Duration,
+    live: &[Vec<u8>],
+    name: &str,
+) {
+    let ms = Duration::from_millis;
+    for (now, at) in (0..).zip([52, 7, 78, 36, 15, 104, 25, 59, 97]) {
+        let now = begun + ms(now * 100);
+        wakes.set_time(now);
+        sender.jump_song(ms(at as u64 * 100)).unwrap();
+        // the first picture of a script comes in the frame after the jump
+        channels_at(engine, wakes, now);
+        let jumped = channels_at(engine, wakes, now);
+        let found = unlike(&live[at], &jumped);
+        assert_eq!(found, [], "{name}: after a jump to {at}00 ms");
+    }
 }
 
 /// RECORD-LIVE: the take of what the front said gives each frame of the busk again, in a run and after
@@ -1359,21 +1403,14 @@ fn a_take_gives_the_frames_of_the_busk() {
                 "{name}: {case}: the time in ms, and each channel, live and again"
             );
         }
-        // a jump gives the frame of the run
         let begun = start + ms(100_000);
-        for (now, at) in (0..).zip([52, 7, 78, 36, 15, 104, 25, 59, 97]) {
-            let now = begun + ms(now * 100);
-            wakes.set_time(now);
-            sender.jump_song(ms(at as u64 * 100)).unwrap();
-            // the first picture of a script comes in the frame after the jump
-            channels_at(&mut engine, &wakes, now);
-            let jumped = channels_at(&mut engine, &wakes, now);
-            let found = unlike(&live[at], &jumped);
-            assert_eq!(found, [], "{name}: after a jump to {at}00 ms");
-        }
+        jumps_give((&mut engine, &mut sender, &wakes), begun, &live, name);
         wakes.run();
     }
 }
+
+/// In a box, because the test has many rows on its stack.
+type LargeEdit = Box<TakeEdit>;
 
 /// A second pass over a take.
 struct Second<'a> {
@@ -1382,13 +1419,151 @@ struct Second<'a> {
     take: &'a [(u64, Does)],
     /// What the hand does while the song plays the take.
     hand: &'a [(u64, Does)],
-    /// The busk that has the light of the second pass. None: the test reads this light in the pass.
+    /// The busk that has the light of the last pass. None: the test reads this light in the pass.
     like: Option<&'a [(u64, Does)]>,
+    /// What the hand does in a third pass, while the song plays the take of the second one.
+    third: &'a [(u64, Does)],
+    /// An edit of the new take, and what the hand does in the second pass that has the light of it.
+    edit: Option<(LargeEdit, &'a [(u64, Does)])>,
+    /// The end of the last pass in ms, and the busk that has the light of the new take after it. Each
+    /// pass before it goes over the full song.
+    end: Option<(u64, &'a [(u64, Does)])>,
+    /// How many actions the pass of the hand has.
+    said: Option<usize>,
+}
+
+/// A second pass with nothing else.
+const SECOND: Second<'static> = Second {
+    name: "",
+    take: &[],
+    hand: &[],
+    like: None,
+    third: &[],
+    edit: None,
+    end: None,
+    said: None,
+};
+
+/// Cue stacks of the 3 lights, each with a colour and an intensity. Red has the priority level High,
+/// and an intensity of 25%.
+const HIGH_RED: u16 = 3;
+/// At 100%.
+const GREEN: u16 = 4;
+/// At 50%, with a Fade out of 1 s.
+const BLUE: u16 = 5;
+/// 2 cue stacks that are in one solo group with [`HIGH_RED`].
+const SOLO: [u16; 2] = [6, 7];
+/// Only a position of the 2 Mistrals with a circle.
+const CIRCLE: u16 = 8;
+/// The GigBAR 2 white at 100%, with [`STROBE`] and [`RED_LASER`].
+const STROBES: u16 = 9;
+/// The GigBAR 2 white at 50%.
+const DIMS: u16 = 10;
+
+/// The channel of the GigBAR 2 takes this value in the programmer.
+fn of_bar((channel, value): (u16, u8)) -> Command {
+    Command::SetChannels {
+        target: Target::Fixture { fixture: 4 },
+        channels: ChannelRuns::new(&[(channel, channel)]).unwrap(),
+        value,
+    }
+}
+
+/// The GigBAR 2 gets this part of its light.
+fn bar_at(percent: u16) -> Command {
+    Command::SetIntensity {
+        target: Target::Fixture { fixture: 4 },
+        intensity: u16::MAX / 100 * percent,
+    }
+}
+
+/// Patches the GigBAR 2 and records [`STROBES`] and [`DIMS`]. The programmer holds nothing.
+fn record_bar(sender: &mut Sender) {
+    let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
+    let patch = Command::Patch {
+        name: text("GigBAR"),
+        maker: text("Chauvet"),
+        model: text("GigBAR 2"),
+        mode: text("11-channel"),
+        at: ChannelNumbers {
+            universe: 1,
+            address: BAR,
+        },
+    };
+    sender.begin(patch, &library).unwrap();
+    let white = Command::SetColour {
+        target: Target::Fixture { fixture: 4 },
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
+    };
+    let strobes = vec![white, bar_at(100), of_bar(STROBE), of_bar(RED_LASER)];
+    for (look, values) in [(STROBES, strobes), (DIMS, vec![white, bar_at(50)])] {
+        send_all(sender, values);
+        sender.send(Command::Record).unwrap();
+        assert_eq!(sender.recorded(), Some(look));
+        let fade = Real::default();
+        let target = None;
+        sender.send(Command::Release { target, fade }).unwrap();
+        sender.send(Command::ReleaseAll).unwrap();
+    }
+}
+
+/// Records the cue stacks from [`HIGH_RED`] to [`CIRCLE`]. The programmer holds nothing.
+fn record_levels(sender: &mut Sender) {
+    let of = |look, percent, [red, green, blue]: [u16; 3]| {
+        let colour = Value::Colour(Rgb { red, green, blue });
+        let intensity = Value::Intensity(u16::MAX / 100 * percent);
+        (look, vec![to_all(colour), to_all(intensity)])
+    };
+    let heads = [2, 3].map(|fixture| Command::SetProperty {
+        target: Target::Fixture { fixture },
+        value: Value::Position(Position {
+            pan: 0x4000,
+            tilt: 0x4000,
+        }),
+    });
+    let stacks = [
+        of(HIGH_RED, 25, [u16::MAX, 0, 0]),
+        of(GREEN, 100, [0, u16::MAX, 0]),
+        of(BLUE, 50, [0, 0, u16::MAX]),
+        of(SOLO[0], 60, [u16::MAX, u16::MAX, 0]),
+        of(SOLO[1], 80, [0, u16::MAX, u16::MAX]),
+        (CIRCLE, heads.to_vec()),
+    ];
+    for (look, values) in stacks {
+        send_all(sender, values);
+        sender.send(Command::Record).unwrap();
+        assert_eq!(sender.recorded(), Some(look));
+        let fade = Real::default();
+        let target = None;
+        sender.send(Command::Release { target, fade }).unwrap();
+        sender.send(Command::ReleaseAll).unwrap();
+    }
+    let solo = [HIGH_RED, SOLO[0], SOLO[1]].map(|look| Command::SetSoloGroup {
+        look,
+        group: text("solo"),
+    });
+    let rest = [
+        Command::SetPriorityLevel {
+            look: HIGH_RED,
+            priority: PriorityLevel::High,
+        },
+        Command::SetFadeOut {
+            look: BLUE,
+            seconds: Real::of(u16::MAX, 1).unwrap(),
+        },
+    ];
+    let circle = put_at((CIRCLE, 1, 1), FxShape::Circle);
+    send_all(sender, [solo.to_vec(), rest.to_vec(), circle].concat());
 }
 
 /// RECORD-LIVE: the hand goes over a take in a second pass, and the new take gives each frame that the
 /// operator saw in this pass. What the hand has on is above the take from its press to its release.
-/// Cue stack 1 and [`STACK`] are Flash buttons, and each has a position of the 2 Mistrals.
+/// Cue stack 1 and [`STACK`] are Flash buttons, and each has a position of the 2 Mistrals. After the
+/// end of the pass, what the hand left on is a normal part of the take. On the GigBAR 2 a strobe on the
+/// channel that dims and a laser stay as set in each pass and in the replay, and no colour and no
+/// intensity turns a laser on (RIG-VARIETY).
 #[test]
 fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     let both = Target::Group { group: text("all") };
@@ -1410,23 +1585,61 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     let down = |look| sends(Command::PressButton { look });
     let up = |look| sends(Command::ReleaseButton { look });
     let release_all = || sends(Command::ReleaseAll);
+    let on = |look| {
+        sends(Command::StartLook {
+            look,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        })
+    };
+    let level = |look, level| sends(Command::SetFader { look, level });
+    let off = |look| level(look, 0);
+    let bar = Target::Fixture { fixture: 4 };
+    let stop = |look| sends(Command::StopStack { look });
+    let pixel = |light| Target::Light { light };
+    let clear = |target| {
+        sends(Command::Release {
+            target: Some(target),
+            fade: Real::default(),
+        })
+    };
+    let side = || {
+        sends(Command::SetProperty {
+            target: Target::Fixture { fixture: 2 },
+            value: Value::Position(Position {
+                pan: 0x9000,
+                tilt: 0x3000,
+            }),
+        })
+    };
+    let later = |action, by| {
+        let actions = ActionRuns::new(&[(action, action)]).unwrap();
+        Box::new(TakeEdit::Move { actions, by })
+    };
     for Second {
         name,
         take,
         hand,
         like,
+        third,
+        edit,
+        end,
+        said: presses,
     } in [
         Second {
             name: "The hand has a cue stack on from before the On of the take to after its Off",
             take: &[(4_500, Does::Go), (6_000, Does::Fader(0))],
             hand: &[(2_000, Does::Go), (8_000, Does::Fader(0))],
             like: Some(&[(2_000, Does::Go), (8_000, Does::Fader(0))]),
+            ..SECOND
         },
         Second {
             name: "The take starts another cue stack while the hand has one on",
             take: &[(3_000, down(1)), (7_000, up(1))],
             hand: &[(2_000, Does::Go), (5_000, Does::Fader(0))],
             like: None,
+            ..SECOND
         },
         Second {
             name: "The programmer holds a colour while the take has its next palette",
@@ -1437,6 +1650,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (2_000, green()),
                 (6_000, release()),
             ]),
+            ..SECOND
         },
         Second {
             name: "The hand presses a Flash button that the take holds, and lets it go after the take and before it",
@@ -1458,12 +1672,14 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (6_000, down(STACK)),
                 (8_000, up(STACK)),
             ]),
+            ..SECOND
         },
         Second {
             name: "The hand presses Release all before a level of the take",
             take: &[(1_000, Does::Fader(255)), (6_000, Does::Fader(150))],
             hand: &[(4_000, release_all())],
             like: None,
+            ..SECOND
         },
         Second {
             name: "The hand stops a cue stack before the Release all of the take, and a fader starts it again after it",
@@ -1478,10 +1694,454 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (3_000, Does::Fader(0)),
                 (8_000, Does::Fader(255)),
             ]),
+            ..SECOND
+        },
+        Second {
+            name: "A Normal cue stack of the hand is above a High one that the take starts before it, and up to the end of the pass",
+            take: &[(1_000, on(HIGH_RED))],
+            hand: &[(2_000, on(GREEN))],
+            end: Some((5_000, &[(1_000, on(HIGH_RED)), (2_000, on(GREEN))])),
+            ..SECOND
+        },
+        Second {
+            name: "The same with a High one that the take starts after it, and the Fade out of the hand goes to the light of the take",
+            take: &[(3_000, on(HIGH_RED))],
+            hand: &[(2_000, on(BLUE)), (6_000, off(BLUE))],
+            ..SECOND
+        },
+        Second {
+            name: "The lower intensity of the hand is above the one of the take, both with Normal",
+            take: &[(1_000, on(GREEN))],
+            hand: &[(2_000, on(BLUE))],
+            ..SECOND
+        },
+        Second {
+            name: "In 1 pass the priority level decides before the start",
+            take: &[(1_000, on(HIGH_RED)), (2_000, on(GREEN))],
+            like: Some(&[(1_000, on(HIGH_RED)), (2_000, on(GREEN))]),
+            ..SECOND
+        },
+        Second {
+            name: "A cue stack of the hand is above the programmer of the take up to the end of the pass",
+            take: &[(500, apply(both, red, 0))],
+            hand: &[(2_000, on(GREEN))],
+            end: Some((5_000, &[(500, apply(both, red, 0)), (2_000, on(GREEN))])),
+            ..SECOND
+        },
+        Second {
+            name: "2 cue stacks of 1 pass have their priority levels over the take",
+            take: &[(4_000, on(BLUE))],
+            hand: &[(1_000, on(HIGH_RED)), (2_000, on(GREEN))],
+            ..SECOND
+        },
+        Second {
+            name: "2 cue stacks of 1 pass with one priority level keep their order, also when the later one stops before the take starts one, and after the end of the pass",
+            take: &[(4_000, on(CIRCLE))],
+            hand: &[
+                (1_000, on(GREEN)),
+                (2_000, on(BLUE)),
+                (2_500, off(BLUE)),
+                (3_500, on(BLUE)),
+            ],
+            end: Some((
+                5_000,
+                &[
+                    (1_000, on(GREEN)),
+                    (2_000, on(BLUE)),
+                    (2_500, off(BLUE)),
+                    (3_500, on(BLUE)),
+                    (4_000, on(CIRCLE)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "The hand starts 2 cue stacks of a solo group, and then the take starts a High one of it",
+            take: &[(4_000, on(HIGH_RED))],
+            hand: &[(2_000, on(SOLO[0])), (3_000, on(SOLO[1]))],
+            ..SECOND
+        },
+        Second {
+            name: "After Release all of the hand the take has nothing on up to the end of the pass",
+            take: &[
+                (1_000, on(HIGH_RED)),
+                (4_000, on(HIGH_RED)),
+                (8_000, on(GREEN)),
+            ],
+            hand: &[(2_000, on(BLUE)), (3_000, release_all())],
+            end: Some((6_000, &[(8_000, on(GREEN))])),
+            ..SECOND
+        },
+        Second {
+            name: "A position in the programmer of the hand is above a movement FX of the take",
+            take: &[(1_000, on(CIRCLE))],
+            hand: &[(3_000, side()), (7_000, release())],
+            ..SECOND
+        },
+        Second {
+            name: "A position in a cue stack of the hand is above a movement FX of the take",
+            take: &[(1_000, on(CIRCLE))],
+            hand: &[(3_000, on(1)), (7_000, off(1))],
+            ..SECOND
+        },
+        Second {
+            name: "A third pass is above the second one",
+            take: &[(4_000, on(HIGH_RED))],
+            hand: &[(2_000, on(GREEN))],
+            third: &[(3_000, on(BLUE)), (7_000, off(BLUE))],
+            ..SECOND
+        },
+        Second {
+            name: "A short third pass leaves 1 pixel on over a second pass of the full song: the next value of the second pass after it shows",
+            take: &[(1_000, on(CIRCLE))],
+            hand: &[(2_000, apply(both, red, 0)), (8_000, green())],
+            third: &[(3_000, apply(pixel(1), blue, 0))],
+            end: Some((
+                5_000,
+                &[
+                    (1_000, on(CIRCLE)),
+                    (2_000, apply(both, red, 0)),
+                    (3_000, apply(pixel(1), blue, 0)),
+                    (8_000, green()),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "A short third pass leaves a cue stack on over a second pass of the full song: it stays above the earlier one, and the next High one of the second pass shows",
+            take: &[(1_000, on(CIRCLE))],
+            hand: &[(2_000, on(BLUE)), (8_000, on(HIGH_RED))],
+            third: &[(3_000, on(GREEN))],
+            end: Some((
+                5_000,
+                &[
+                    (1_000, on(CIRCLE)),
+                    (2_000, on(BLUE)),
+                    (3_000, on(GREEN)),
+                    (8_000, on(HIGH_RED)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "After a short third pass the second pass is still above the first take",
+            take: &[(4_000, on(HIGH_RED))],
+            hand: &[(2_000, on(GREEN))],
+            third: &[(3_000, side())],
+            end: Some((5_000, &[(2_000, on(GREEN)), (3_000, side())])),
+            ..SECOND
+        },
+        Second {
+            name: "Release all of the hand at the end of its pass ends its cue stack",
+            take: &[(1_000, on(GREEN)), (8_000, on(GREEN))],
+            hand: &[(2_000, on(BLUE)), (5_000, release_all())],
+            end: Some((
+                5_000,
+                &[
+                    (1_000, on(GREEN)),
+                    (2_000, on(BLUE)),
+                    (5_000, release_all()),
+                    (8_000, on(GREEN)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "A start of the take at the end of the pass ends the cue stack of the hand in its solo group",
+            take: &[
+                (1_000, on(CIRCLE)),
+                (5_000, on(SOLO[1])),
+                (7_000, off(SOLO[1])),
+            ],
+            hand: &[(2_000, on(SOLO[0]))],
+            end: Some((
+                5_000,
+                &[
+                    (1_000, on(CIRCLE)),
+                    (2_000, on(SOLO[0])),
+                    (5_000, on(SOLO[1])),
+                    (7_000, off(SOLO[1])),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "A Move of the first of 2 starts of the hand keeps their order",
+            take: &[(4_000, on(HIGH_RED))],
+            hand: &[(1_000, on(GREEN)), (2_000, on(BLUE))],
+            edit: Some((later(0, 500), &[(1_500, on(GREEN)), (2_000, on(BLUE))])),
+            ..SECOND
+        },
+        Second {
+            name: "The programmer of the hand has its colour up to the next palette of the take after the pass, over each cue stack",
+            take: &[
+                (500, apply(both, red, 0)),
+                (3_000, on(HIGH_RED)),
+                (8_000, apply(both, blue, 0)),
+            ],
+            hand: &[(2_000, green())],
+            end: Some((
+                5_000,
+                &[
+                    (500, apply(both, red, 0)),
+                    (2_000, green()),
+                    (3_000, on(HIGH_RED)),
+                    (8_000, apply(both, blue, 0)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "The hand sets 1 pixel over a palette of the take and lets it go: the palette shows again",
+            take: &[(500, apply(both, red, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (4_000, apply(pixel(1), red, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The take has another colour while the hand has 1 pixel: the pixel shows it after the Release",
+            take: &[(500, apply(both, red, 0)), (3_000, green())],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (3_000, green()),
+                (3_000, apply(pixel(1), blue, 0)),
+                (4_000, green()),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The take starts its palette while the hand has 1 pixel",
+            take: &[(3_000, apply(both, red, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
+            like: Some(&[
+                (2_000, apply(pixel(1), blue, 0)),
+                (3_000, apply(both, red, 0)),
+                (3_000, apply(pixel(1), blue, 0)),
+                (5_000, apply(pixel(1), red, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The hand lets 1 pixel go in the middle of a Fade of the take",
+            take: &[(500, apply(both, red, 0)), (3_000, apply(both, blue, 4))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
+            ..SECOND
+        },
+        Second {
+            name: "The hand has all lights, and then lets 1 pixel go",
+            take: &[(500, apply(both, red, 0))],
+            hand: &[(2_000, green()), (4_000, clear(pixel(1)))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, green()),
+                (4_000, apply(pixel(1), red, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The hand has all lights and lets 1 pixel go, and the take has more palettes on all lights: this pixel shows each of them",
+            take: &[
+                (500, apply(both, red, 0)),
+                (3_000, apply(both, blue, 0)),
+                (6_000, apply(both, red, 0)),
+                (9_000, apply(both, blue, 0)),
+            ],
+            hand: &[(2_000, green()), (4_000, clear(pixel(1)))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, green()),
+                (4_000, apply(pixel(1), blue, 0)),
+                (6_000, apply(pixel(1), red, 0)),
+                (9_000, apply(pixel(1), blue, 0)),
+            ]),
+            end: Some((
+                8_000,
+                &[
+                    (500, apply(both, red, 0)),
+                    (2_000, green()),
+                    (4_000, apply(pixel(1), blue, 0)),
+                    (6_000, apply(pixel(1), red, 0)),
+                    (9_000, apply(both, blue, 0)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "The hand has 1 pixel and lets all lights go: the next palette of the take on this pixel shows",
+            take: &[(500, apply(both, red, 0)), (6_000, apply(pixel(1), red, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(both))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (4_000, clear(both)),
+                (6_000, apply(pixel(1), red, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The take lets its palette go while the hand has 1 pixel: the pixel keeps the colour of the hand, and is dark after the Release",
+            take: &[(500, apply(both, red, 0)), (3_000, release())],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (3_000, release()),
+                (3_000, apply(pixel(1), blue, 0)),
+                (5_000, clear(pixel(1))),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The hand has 1 pixel and lets all lights go: the palette of the take is off up to its next one",
+            take: &[(500, apply(both, red, 0)), (7_000, apply(both, blue, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, release())],
+            like: Some(&[
+                (500, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (4_000, release()),
+                (7_000, apply(both, blue, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "The hand has 1 pixel and presses Release all: the take has no value on up to the end of the pass",
+            take: &[
+                (500, apply(both, red, 0)),
+                (4_000, apply(both, red, 0)),
+                (8_000, apply(both, red, 0)),
+            ],
+            hand: &[
+                (2_000, apply(pixel(1), blue, 0)),
+                (3_000, release()),
+                (3_000, release_all()),
+            ],
+            end: Some((6_000, &[(8_000, apply(both, red, 0))])),
+            ..SECOND
+        },
+        Second {
+            name: "The hand has 1 pixel up to the next palette of the take after the end of the pass",
+            take: &[(500, apply(both, red, 0)), (8_000, green())],
+            hand: &[(2_000, apply(pixel(1), blue, 0))],
+            end: Some((
+                5_000,
+                &[
+                    (500, apply(both, red, 0)),
+                    (2_000, apply(pixel(1), blue, 0)),
+                    (8_000, green()),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "The take lets 1 pixel that the hand has go after the end of the pass, and then all lights: the pixel is dark, and its palette does not show again",
+            take: &[
+                (500, apply(both, red, 0)),
+                (7_000, clear(pixel(1))),
+                (8_500, release()),
+            ],
+            hand: &[(2_000, apply(pixel(1), blue, 0))],
+            end: Some((
+                5_000,
+                &[
+                    (500, apply(both, red, 0)),
+                    (2_000, apply(pixel(1), blue, 0)),
+                    (7_000, clear(pixel(1))),
+                    (8_500, release()),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "The take sets all lights in the same ms in which the hand sets 1 pixel, and a third pass takes only this pixel and lets it go",
+            take: &[(2_000, apply(both, red, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0))],
+            third: &[(3_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
+            like: Some(&[
+                (2_000, apply(both, red, 0)),
+                (2_000, apply(pixel(1), blue, 0)),
+                (4_000, apply(pixel(1), red, 0)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "Stop ends a cue stack that only the take has on, with its Fade out, up to its next On. A second Stop in the Fade out does nothing",
+            take: &[(1_000, on(BLUE)), (7_000, on(BLUE))],
+            hand: &[(2_000, stop(BLUE)), (2_500, stop(BLUE))],
+            like: Some(&[(1_000, on(BLUE)), (2_000, off(BLUE)), (7_000, on(BLUE))]),
+            said: Some(1),
+            ..SECOND
+        },
+        Second {
+            name: "Stop ends a cue stack that Execute and the take have on, in both, and a second Stop does nothing",
+            take: &[(3_000, on(GREEN))],
+            hand: &[
+                (2_000, on(GREEN)),
+                (5_000, stop(GREEN)),
+                (5_500, stop(GREEN)),
+            ],
+            like: Some(&[(2_000, on(GREEN)), (5_000, off(GREEN))]),
+            said: Some(2),
+            ..SECOND
+        },
+        Second {
+            name: "Stop of a cue stack that is off does nothing",
+            take: &[(1_000, on(BLUE))],
+            hand: &[(500, stop(BLUE)), (2_000, stop(GREEN))],
+            like: Some(&[(1_000, on(BLUE))]),
+            said: Some(0),
+            ..SECOND
+        },
+        Second {
+            name: "a strobe of the hand over the dimmer of the take",
+            take: &[(1_000, on(DIMS))],
+            hand: &[(2_000, on(STROBES)), (5_000, stop(STROBES))],
+            like: Some(&[
+                (1_000, on(DIMS)),
+                (2_000, on(STROBES)),
+                (5_000, stop(STROBES)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "the dimmer of the hand over a strobe of the take",
+            take: &[(1_000, on(STROBES))],
+            hand: &[(2_000, on(DIMS)), (5_000, stop(DIMS))],
+            ..SECOND
+        },
+        Second {
+            name: "the fader of the hand on a strobe of the take",
+            take: &[(1_000, on(STROBES))],
+            hand: &[(3_000, level(STROBES, 128)), (6_000, off(STROBES))],
+            like: Some(&[
+                (1_000, on(STROBES)),
+                (3_000, level(STROBES, 128)),
+                (6_000, off(STROBES)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "an intensity of the hand over a strobe of the take",
+            take: &[(1_000, on(STROBES))],
+            hand: &[(3_000, sends(bar_at(30))), (6_000, clear(bar))],
+            ..SECOND
+        },
+        Second {
+            name: "a strobe of the hand over an intensity that the take holds",
+            take: &[(1_000, sends(bar_at(30)))],
+            hand: &[(3_000, on(STROBES)), (6_000, stop(STROBES))],
+            ..SECOND
         },
     ] {
         let (mut engine, mut sender, wakes) = movers();
         record_3_cues(&mut engine, &mut sender);
+        record_levels(&mut sender);
+        record_bar(&mut sender);
         for look in [1, STACK] {
             let press = Press::Flash;
             sender
@@ -1490,21 +2150,32 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         }
         sender.open_song(SONG, no_phases()).unwrap();
         let begun = wakes.wake().unwrap();
+        let (end, after) = end.map_or((LENGTH, None), |(end, busk)| (end, Some(busk)));
+        let edited = edit.as_ref().map(|(_, does)| *does);
         // the light of each pass, and the take that comes from it
         let passes = [
             (like, None),
+            (after, None),
             (Some(take), Some(1)),
+            (edited, None),
             (Some(hand), Some(2)),
+            ((!third.is_empty()).then_some(third), Some(3)),
             (Some(&[][..]), None),
         ];
-        let mut seen: Vec<Vec<Vec<u8>>> = Vec::new();
+        let mut seen: Vec<Option<Vec<Vec<u8>>>> = Vec::new();
         for (number, (does, stores)) in (1..).zip(passes) {
+            let Some(does) = does else {
+                seen.push(None);
+                continue;
+            };
             // the engine time goes on by the 40 beats of the song
             let from = begun + number * 40 * BEAT;
             play_from(&mut sender, &wakes, from);
-            let does = does.unwrap_or_default();
-            seen.push(busk((&mut engine, &mut sender, &wakes), from, does));
+            seen.push(Some(busk((&mut engine, &mut sender, &wakes), from, does)));
             let said = deeds(&mut sender, from);
+            if let (Some(2), Some(presses)) = (stores, presses) {
+                assert_eq!(said.len(), presses, "{name}: {said:?}");
+            }
             for command in [
                 Command::Release {
                     target: None,
@@ -1516,18 +2187,164 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             }
             sender.pause_song().unwrap();
             if let Some(number) = stores {
-                let take = (sender.base()).prepare_take(SONG, number, &pass_of(said), true);
+                let mut pass = pass_of(said);
+                let last = if third.is_empty() { 2 } else { 3 };
+                pass.end(Duration::from_millis(if number == last {
+                    end
+                } else {
+                    LENGTH
+                }));
+                let take = (sender.base()).prepare_take(SONG, number, &pass, true);
                 sender.admit(take).unwrap();
             }
+            if let (Some(2), Some((edit, _))) = (stores, &edit) {
+                sender
+                    .send(Command::EditTake {
+                        take: 2,
+                        edit: **edit,
+                    })
+                    .unwrap();
+            }
         }
-        let [live, _, second, again] = &seen[..] else {
-            panic!("4 passes");
+        let [like, after, _, edited, second, third, Some(again)] = &seen[..] else {
+            panic!("the last pass is the replay");
         };
-        if like.is_some() {
-            assert_eq!(wrong(live, second), [], "{name}: the hand over the take");
+        let second = second.as_ref().unwrap();
+        if let Some(like) = like {
+            let last = third.as_ref().unwrap_or(second);
+            assert_eq!(wrong(like, last), [], "{name}: the hand over the take");
         }
-        assert_eq!(wrong(second, again), [], "{name}: the new take");
+        let mut live = (edited.as_ref().or(third.as_ref()).unwrap_or(second)).clone();
+        if let Some(after) = after {
+            let place = usize::try_from(end / 100).unwrap();
+            live[place..].clone_from_slice(&after[place..]);
+        }
+        assert_eq!(wrong(&live, again), [], "{name}: the new take");
+        let bar = |frame: &Vec<u8>, channel| frame[usize::from(BAR + channel) - 2];
+        for (pass, frames) in [("the hand over the take", second), ("the new take", again)] {
+            let set: Vec<u8> = frames.iter().map(|frame| bar(frame, STROBE.0)).collect();
+            assert_eq!(
+                set.contains(&STROBE.1),
+                name.contains("strobe"),
+                "{name}: {pass}"
+            );
+            // dark, 30% and 50% of the band of the dimmer, or the strobe
+            assert!(
+                set.iter()
+                    .all(|value| [0, 38, 63, STROBE.1].contains(value)),
+                "{name}: {pass}"
+            );
+            for frame in frames {
+                let lasers = [RED_LASER.0, GREEN_LASER].map(|channel| bar(frame, channel));
+                assert!(
+                    [[0, 0], [RED_LASER.1, 0]].contains(&lasers),
+                    "{name}: {pass}"
+                );
+            }
+        }
+        let jumps = begun + 9 * 40 * BEAT;
+        play_from(&mut sender, &wakes, jumps);
+        jumps_give((&mut engine, &mut sender, &wakes), jumps, &live, name);
         wakes.run();
+    }
+}
+
+/// TAKE-SAYS-OFF: Stop of a cue stack is Stop of its play in Execute, also while it waits for its start
+/// and while it is kept. It changes nothing in the cue stack of a phase, of a cue of the song, or of a
+/// take of the song on the other deck.
+#[test]
+fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
+    for (other_end, when) in [
+        (OtherEnd::Reveal, When::Now),
+        (OtherEnd::Reveal, When::Bar),
+        (OtherEnd::Stay, When::Now),
+        (OtherEnd::Stay, When::Bar),
+    ] {
+        let of_play: [fn(PlayId) -> Command; 2] = [
+            |play| Command::StopLook { play },
+            |_| Command::StopStack { look: BLUE },
+        ];
+        let [by_play, by_look] = of_play.map(|command| {
+            let (mut engine, mut sender, wakes) = movers();
+            record_3_cues(&mut engine, &mut sender);
+            record_levels(&mut sender);
+            sender.send(Command::SetOtherEnd { other_end }).unwrap();
+            let begun = wakes.wake().unwrap();
+            let start = Command::StartLook {
+                look: BLUE,
+                when,
+                at_once: false,
+                level: u8::MAX,
+            };
+            let Begun::Started { play } = sender.begin(start, &[]).unwrap() else {
+                panic!("the cue stack starts");
+            };
+            sender.take_done();
+            let does = [100, 3_000].map(|at| (at, sends(command(play))));
+            let light = busk((&mut engine, &mut sender, &wakes), begun, &does);
+            let said = deeds(&mut sender, begun);
+            wakes.run();
+            (light, said)
+        });
+        let case = format!("{other_end:?}, {when:?}");
+        assert_eq!(wrong(&by_play.0, &by_look.0), [], "{case}");
+        assert_eq!(by_look.1, by_play.1, "{case}");
+    }
+
+    for (by, on_deck) in [
+        (By::Phase, false),
+        (By::Cue, false),
+        (By::TakeFrom(2), true),
+    ] {
+        let case = format!("{by:?}, on the other deck: {on_deck}");
+        let stop = sends(Command::StopStack { look: BLUE });
+        let [alone, stopped] = [vec![], vec![(2_000, stop)]].map(|does| {
+            let (mut engine, mut sender, wakes) = movers();
+            record_3_cues(&mut engine, &mut sender);
+            record_levels(&mut sender);
+            play_drop(&mut sender, by, BLUE);
+            let begun = wakes.wake().unwrap();
+            if on_deck {
+                let another = [8; 32];
+                sender.open_song(another, no_phases()).unwrap();
+                sender.perform_song(true).unwrap();
+                let side = Some((SONG, SongMaps::default()));
+                sender.deck_songs([None, side]).unwrap();
+                let from = i64::try_from(begun.as_nanos()).unwrap();
+                let deck = Followed {
+                    number: 2,
+                    plays: true,
+                    pitch: 0,
+                    course: Course::run(0, from, 1_000_000),
+                };
+                let song = SongOnDeck {
+                    song: Some(SONG),
+                    deck: Some(deck),
+                    level: u8::MAX,
+                };
+                let open = SongOnDeck {
+                    song: Some(another),
+                    ..SongOnDeck::NONE
+                };
+                let follow = Follow {
+                    open,
+                    linked: true,
+                    sides: [SongOnDeck::NONE, song],
+                };
+                let report = None;
+                let heard = Heard { follow, report };
+                engine.follows().unwrap().push(heard).unwrap();
+            } else {
+                play_from(&mut sender, &wakes, begun);
+            }
+            sender.take_done();
+            let light = busk((&mut engine, &mut sender, &wakes), begun, &does);
+            assert!(sender.take_done().is_empty(), "{case}: Stop is no action");
+            wakes.run();
+            light
+        });
+        assert_ne!(alone[5], alone[25], "{case}: the song has the cue stack on");
+        assert_eq!(wrong(&alone, &stopped), [], "{case}: the song keeps it");
     }
 }
 
@@ -2816,4 +3633,101 @@ fn a_move_keeps_the_step_of_each_script() {
         }
         wakes.run();
     }
+}
+
+/// TAKE-EDIT-FX: a script of a take draws its next picture after each edit of the take that keeps its
+/// cue stack on, after Undo, and in another take that has the same start.
+#[test]
+fn an_edit_of_a_take_keeps_the_step_of_its_script() {
+    let (mut engine, mut sender, wakes) = movers();
+    draw_tells(&mut engine, None);
+    let white = to_all(Value::Colour(Rgb {
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
+    }));
+    send_all(&mut sender, vec![white, Command::Record]);
+    for look in [1, 2] {
+        send_all(&mut sender, put_script((look, 1), "test.js"));
+    }
+    let target = None;
+    let fade = Real::default();
+    send_all(
+        &mut sender,
+        vec![Command::Release { target, fade }, Command::ReleaseAll],
+    );
+    sender.open_song(SONG, no_phases()).unwrap();
+    // Take 1 has only the start at 1.5 s, and Take 2 has one of the other cue stack before it
+    for (take, at, look) in [(1, 1_500, 1), (2, 500, 2)] {
+        let (full, holds) = (None, None);
+        let at = Duration::from_millis(at);
+        let mut pass = pass_of([(at, Deed::On { look, full, holds })]);
+        pass.end(at + Duration::from_millis(100));
+        let take = (sender.base()).prepare_take(SONG, take, &pass, true);
+        sender.admit(take).unwrap();
+    }
+    let begun = wakes.wake().unwrap() + Duration::from_secs(1);
+    play_from(&mut sender, &wakes, begun);
+    let run = (0..=20).map(|at| begun + at * Duration::from_millis(100));
+    for at in run {
+        channels_at(&mut engine, &wakes, at);
+    }
+    // how many pictures the script drew that shows at the output
+    let mut drawn = || {
+        for _ in 0..5 {
+            load(&mut engine, &wakes);
+        }
+        told(&mut engine)[2]
+    };
+    let edit = |edit| Command::EditTake { take: 2, edit };
+    let of = |action| ActionRuns::new(&[(action, action)]).unwrap();
+    let later = |action, by| {
+        let actions = of(action);
+        edit(TakeEdit::Move { actions, by })
+    };
+    let mut before = drawn();
+    assert!(before > 5, "the script goes on: {before}");
+    for (case, command) in [
+        (
+            "Delete of the start before it",
+            edit(TakeEdit::Delete { actions: of(0) }),
+        ),
+        ("the start before it goes to a later time", later(0, 9_000)),
+        ("its own start comes 100 ms later", later(1, 100)),
+        (
+            "another take with the same start",
+            Command::ChooseTake { take: Some(1) },
+        ),
+    ] {
+        for (command, when) in [(command, ""), (Command::Undo, ", after Undo")] {
+            sender.send(command).unwrap();
+            let after = drawn();
+            assert!(
+                after > before,
+                "{case}{when}: {after} goes on after {before}"
+            );
+            before = after;
+        }
+    }
+
+    // over Take 1, the hand has the other cue stack on from 1 s, in a pass that ends at 2.5 s
+    let take = Some(1);
+    sender.send(Command::ChooseTake { take }).unwrap();
+    let (look, full, holds) = (2, None, None);
+    let mut pass = pass_of([(Duration::from_secs(1), Deed::On { look, full, holds })]);
+    pass.end(Duration::from_millis(2_500));
+    let take = (sender.base()).prepare_take(SONG, 3, &pass, true);
+    sender.admit(take).unwrap();
+    let begun = wakes.wake().unwrap() + Duration::from_secs(1);
+    play_from(&mut sender, &wakes, begun);
+    let pictures: Vec<u8> = (0..=40)
+        .map(|at| begun + at * Duration::from_millis(100))
+        .map(|at| channels_at(&mut engine, &wakes, at)[2])
+        .collect();
+    let of_hand = &pictures[12..];
+    assert!(
+        of_hand.is_sorted_by(|one, next| one < next),
+        "a new picture in each frame, also after the end of the pass: {of_hand:?}"
+    );
+    wakes.run();
 }

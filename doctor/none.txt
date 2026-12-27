@@ -24,3 +24,7 @@ RECORD-RESULT-ALL "Each window shows the cue stack that Record made. The test re
 SESSION-LOG-DISK evening "The session log goes to Off when the disk refuses its file. The test fills the disk and reads the window and the output."
 STATE-DESIGN rig-lights "No new light: the desk keeps its page, its layout and its lists right when another window changes the show, and the end of the light is no press in Load. The robot presses it on the garage rig."
 DECK-SHOWS "The test sets a Song link in Decks and compares the values at the output."
+TAKE-RELEASE "The test lets a part of the lights of a take go and compares the values at the output, live and in the new take."
+TAKE-SAYS-OFF "The test stops a cue stack of a take in the Programmer and compares the values at the output."
+COMPARE-TEXT "The test reads the pixels of the words of an action in the Timeline, with Compare and without it."
+FIRST-PHASE "The test compares the values at the output before and after the first label of a song with no phase, and after Undo and Save."

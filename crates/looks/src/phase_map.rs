@@ -200,12 +200,9 @@ impl PhaseMap {
     }
 
     /// The phases of the song with `corrections`, each on the nearest bars. A correction with no
-    /// bar left changes nothing, and a later one wins. While the data gives no phase, no correction
-    /// counts.
+    /// bar left changes nothing, and a later one wins. While the data gives no phase, the
+    /// corrections count alone.
     fn corrected(&self, corrections: &[Correction]) -> Vec<CorrectedPhase> {
-        if self.phases.is_empty() {
-            return Vec::new();
-        }
         let data = (self.phases.iter().enumerate())
             .map(|(place, (label, time))| CorrectedPhase {
                 label: *label,
@@ -228,7 +225,8 @@ impl PhaseMap {
         self.corrected(&self.saved)
     }
 
-    /// The phases that lie on `phases` after they get the label `label` from the bar `at`.
+    /// The phases that lie on `phases` after they get the label `label` from the bar `at`. The first
+    /// phase of a song that has none is over the full song.
     fn put(
         &self,
         phases: &[CorrectedPhase],
@@ -238,7 +236,13 @@ impl PhaseMap {
         let start = self.start_of(at)?;
         let end = (phases.iter())
             .flat_map(|phase| [phase.time.start, phase.time.end])
+            .chain(self.bars.last().copied())
             .find(|border| *border > start)?;
+        let start = if phases.is_empty() {
+            Duration::ZERO
+        } else {
+            start
+        };
         let before = (phases.iter())
             .find(|phase| phase.time.contains(&start))
             .map(|phase| CorrectedPhase::correction(phase.label, phase.time.start..start));
@@ -293,8 +297,8 @@ impl PhaseMap {
         phases.iter().position(|phase| phase.time.start == start)
     }
 
-    /// `corrections` after `change`. Refused with `NotACommand` when the song has no phase or no
-    /// border where the change says, and when the change would delete its only phase.
+    /// `corrections` after `change`. Refused with `NotACommand` when the song has no bar, no phase or
+    /// no border where the change says, and when the change would delete its only phase.
     fn edit(
         &self,
         corrections: &[Correction],
@@ -307,6 +311,10 @@ impl PhaseMap {
             PhaseChange::Put { at, label } => self.put(&phases, at, label).map(laid),
             PhaseChange::Move { from, to } => self.moved(&phases, from, to).map(laid),
             PhaseChange::Delete { at } => self.deleted(&phases, at).map(laid),
+            // The data has no phase to go back to, and each bar keeps one while another phase is left.
+            PhaseChange::Back { at } if self.phases.is_empty() && phases.len() > 1 => {
+                self.deleted(&phases, at).map(laid)
+            }
             PhaseChange::Back { at } => {
                 (self.back(&phases, at)).map(|gone| gone.iter().fold(list(), cut))
             }

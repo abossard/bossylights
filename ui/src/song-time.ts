@@ -10,7 +10,7 @@ export function songLength(ms: number): string {
 }
 
 /** How much time the Timeline shows of `song`, in ms: the length of its audio. A recording has no audio, so it shows full minutes, at least 1, up to `last`: the last time that it has something at. */
-export const shownLength = (song: Song, last: number): number => (song.path === null ? Math.max(1, Math.ceil(last / 60_000)) * 60_000 : song.length);
+export const shownLength = (song: Pick<Song, "path" | "length">, last: number): number => (song.path === null ? Math.max(1, Math.ceil(last / 60_000)) * 60_000 : song.length);
 
 /** A time as `m:ss.cc`, in whole hundredths of a second. `ms` is the time in ms. */
 export function exactTime(ms: number): string {

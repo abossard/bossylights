@@ -598,6 +598,10 @@ enum Change {
     StopLook {
         play: PlayId,
     },
+    /// The cue stack `look` stops in Execute, or in the take of the open song.
+    StopStack {
+        look: u16,
+    },
     ReleaseHold {
         play: PlayId,
     },
@@ -1463,6 +1467,7 @@ impl Base {
                 row: Some(CueRow { level, look }),
             },
             Command::StopLook { play } => Change::StopLook { play },
+            Command::StopStack { look } => Change::StopStack { look },
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
             Command::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
@@ -2573,6 +2578,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::StopLook { play } => self.off(play, false)?,
+            Change::StopStack { look } => self.stop_stack(look)?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
                 let performs = self.commands.desk().perform;
@@ -2909,16 +2915,7 @@ impl Sender {
                     None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
-            // A cue stack that only the take has on has no play here: the press stops it in the take.
-            ButtonDown::Stop => runs
-                .map_or(Ok(true), |play| self.stop(play))
-                .map(|changes| {
-                    if changes {
-                        let at_once = false;
-                        self.did(What::Did(Deed::Off { look, at_once }));
-                    }
-                    (runs, Begun::Queued)
-                }),
+            ButtonDown::Stop => self.stop_stack(look).map(|begun| (runs, begun)),
             ButtonDown::Nothing => Ok((runs, Begun::Queued)),
         };
         let (play, begun) = pressed.inspect_err(|_| {
@@ -3508,6 +3505,18 @@ impl Sender {
     fn stack_that_runs(&self, play: PlayId) -> Option<u16> {
         let look = self.live(play)?.source.look()?;
         (self.runs(look) == Some(play)).then_some(look)
+    }
+
+    /// Stops the cue stack `look` where it runs, or in the take of the song when only the take has it on.
+    fn stop_stack(&mut self, look: u16) -> Result<Begun, Refusal> {
+        if let Some(play) = self.runs(look) {
+            return self.off(play, false);
+        }
+        if self.take_has(Held::Stack(look)) {
+            let at_once = false;
+            self.did(What::Did(Deed::Off { look, at_once }));
+        }
+        Ok(Begun::Queued)
     }
 
     /// A press ends `play` as [`Self::end`] does.

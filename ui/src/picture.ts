@@ -10,8 +10,10 @@ export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["reco
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 export type AudioInput = Extract<Reply, { Picture: unknown }>["Picture"]["audio_input"];
 
-/** One song of the Song list: its file path, its audio hash, its title and its beat grids. */
-export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
+type ReportedSong = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
+type ReadData = Extract<ReportedSong["data"], object>["Read"];
+/** One song of the Song list: its file path, its audio hash, its title and its beat grids. Its data has what a window shows of it, because a song with no data can have phases of the operator. */
+export type Song = Omit<ReportedSong, "data"> & { data: Extract<ReportedSong["data"], string> | { Read: Pick<ReadData, "phases" | "left_out" | "grid_confidence"> } };
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
@@ -22,7 +24,8 @@ export type SongPhases = Extract<Reply, { Picture: unknown }>["Picture"]["song_p
 /** `song` with the corrections that are not saved, and the same object while it has none. */
 export function correctedSong(corrected: SongPhases[] | undefined, song: Song): Song {
   const phases = corrected?.find((each) => each.song === song.hash)?.phases;
-  return phases && typeof song.data === "object" ? { ...song, data: { Read: { ...song.data.Read, phases } } } : song;
+  const read = typeof song.data === "object" ? song.data.Read : { left_out: [], grid_confidence: null };
+  return phases ? { ...song, data: { Read: { ...read, phases } } } : song;
 }
 /** The open song as its data gives it, with no correction that is not saved, or `undefined` while no song is open. */
 export const openSongData = (picture: Picture | undefined): Song | undefined => {
