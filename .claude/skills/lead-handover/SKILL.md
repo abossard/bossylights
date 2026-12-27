@@ -30,3 +30,5 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 - Start the new lead with `tuios start-agent claude --model opus`: the default of the owner is Sonnet, and lead 34 worked on it for 6 hours with nobody noticing. (2026-12-26)
 - A stop of the owner in the chat also ends the workflows in the background. Start approved work again and say so, and do not ask. A run whose script changed starts with `from` and `state`, because its saved answers do not fit any more. (2026-12-26)
 - `npm ci` with no `--ignore-scripts` in a worktree moved the link of the push check again. Look at `.git/hooks/pre-push` before each push. (2026-12-26)
+- When a later step of a run changes, stop the run directly after an agent ended and resume it with the new text of this step only: all finished answers stay. The brief also says that the new text wins. (SMALL-REST-TAKES, 2026-12-26: the owner changed step 3 while step 1 ran)
+- A package that ends while a merge runs joins the same run as a second branch with its own `note`: 1 full check covered 3 packages. (2026-12-27)
