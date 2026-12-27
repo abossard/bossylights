@@ -1,132 +1,189 @@
 <p align="center">
-  <img src="docs/img/readme/header.svg" width="100%" alt="Artwork: the word Bossylights below a row of lamps. Flat beams in pink, blue, orange and green move slowly behind it.">
+  <img src="docs/img/readme/header.svg" width="100%" alt="Bossylights: a live lighting desk for clubs, mobile rigs and DJ sets">
 </p>
 
-![The desk in the layout Stage. A hand presses cue stacks in Execute: the room changes from blue to magenta to violet, and 8 moving heads change from a circle to a figure of eight. The 3D Visualizer above shows each change.](docs/img/readme/busk.webp)
+![Layout Stage: 3D Visualizer and Execute with cue stacks for colour, movement and pixel FX](docs/img/readme/busk.webp)
 
-<p align="center"><sub>The real desk and the real engine, with a demo rig. The ring shows each press.</sub></p>
+<p align="center"><sub>Layout Stage with a demo rig. The ring shows a press.</sub></p>
 
-| At a glance | |
+| Specification | |
 |---|---|
-| **Outputs** | ENTTEC DMX USB Pro at 44 frames a second. DDP to LED pixels at 60 frames a second. 8 universes. |
-| **Patch** | 1,782 fixture types from 147 makers: the QLC+ library. |
-| **Controllers** | Akai APC mini mk2 and Novation Launchpad Mini MK3, with LED feedback. |
-| **Follows** | The decks of VirtualDJ, an audio input, tap tempo, or a BPM number. |
-| **The UI fails** | The engine is a separate process. It continues to send DMX. |
-| **Runs on** | macOS. One app, one operator. Free software, GPL-3.0. |
+| **DMX output** | ENTTEC DMX USB Pro, 44 frames per second |
+| **Pixel output** | DDP, 60 frames per second |
+| **Universes** | 8 |
+| **Fixture library** | 1,782 fixture types from 147 manufacturers (QLC+ library) |
+| **Controllers** | Akai APC mini mk2, Novation Launchpad Mini MK3 |
+| **Tempo sources** | BPM number, tap tempo, audio input, VirtualDJ |
+| **Software** | Engine and UI in separate processes. The DMX output continues when the UI fails. |
+| **Platform** | macOS |
+| **Licence** | GPL-3.0 |
 
-> [!IMPORTANT]
-> Do not use this version on a paid show. Tests with simulated devices and with the real VirtualDJ show that a press in the UI gives the correct DMX values. Nobody has used the desk for a full night on a real rig yet. [See what is ready](#what-is-ready).
+> [!WARNING]
+> Do not use this version for a paid show. The tests use simulated devices. A test with a full show on a real rig is not done. See [Status](#status).
 
-**Jump to:** [Patch and program](#patch-and-program) · [Busk](#busk-and-play-back) · [FX](#fx) · [Songs and VirtualDJ](#songs-and-virtualdj) · [Visualizer](#see-the-rig) · [Controllers](#controllers) · [Faults](#faults) · [Words on other desks](#words-on-other-desks) · [Install](#install-and-run)
+**Contents:** [Patch](#patch) · [Programmer](#programmer) · [Playback](#playback) · [FX](#fx) · [Songs and VirtualDJ](#songs-and-virtualdj) · [Visualizer](#visualizer) · [Controllers](#controllers) · [Faults](#faults) · [Differences from other desks](#differences-from-other-desks) · [Equivalent terms](#equivalent-terms) · [Status](#status) · [Installation](#installation)
 
-## Patch and program
+## Patch
 
-![A hand selects the group Beams, moves the intensity fader up, applies the palettes Cyan and Fan out, does the same for the group Washes in magenta, and presses Record. The new cue stack plays at once.](docs/img/readme/record.webp)
+- Universe grid with a check for address overlaps
+- Automatic selection of the next free address
+- Change of the fixture type or the mode. The address, the groups and the cues stay.
+- Groups of fixtures or of single heads
+- Grid for each group, for pixel FX and movement FX
+- 16-bit pan, tilt and dimmer for fixtures with fine channels
+- Options for each fixture:
+  - Pan and tilt limits
+  - Home values
+  - Dimmer curve and maximum intensity
+  - Exclusion from the Grand Master
+  - Exclusion from Blackout
 
-- **Patch** on a universe grid. The desk finds the next free address, and it refuses an overlap.
-- **Change the type or the mode** of a fixture. It keeps its address, its groups and its cues.
-- **Group** fixtures or single heads. Each group is a grid, so a pixel FX follows the real order of your lights.
-- **Select**, then set intensity, colour, pan and tilt in degrees, zoom, focus, iris, frost, prism, strobe and gobos. Amber, white and UV have their own faders. Or set raw channels from 0 to 255.
-- **Store palettes** for colour and position. Change a palette, and each cue that uses it follows.
-- **Record** the changed attributes, the touched fixtures, or the full output. The light does not change when you press Record.
-- **Update** a held value into its cue or into its palette. The desk names each target before you confirm.
-- **Undo** a change of the show file, also during the show.
+## Programmer
 
-Each fixture has its own options: pan and tilt limits, home values, dimmer curve, maximum intensity, and exclusion from the Grand Master or from Blackout. Pan, tilt and dimmers use 16 bits when the fixture has a fine channel.
+![Programmer: selection of 2 groups, intensity, colour palettes, position palettes, Record](docs/img/readme/record.webp)
 
-## Busk and play back
+- Selection of fixtures and groups
+- Intensity: dimmer
+- Colour: red, green, blue, white, amber, lime, UV, colour temperature
+- Position: pan and tilt in degrees, XY pad
+- Beam: zoom, focus, iris, frost, prism, gobo, strobe
+- Channels: raw DMX values from 0 to 255
+- Colour palettes and position palettes. A change of a palette changes each cue that uses it.
+- Record options: changed attributes, touched fixtures, full output
+- Update of the source cue or the source palette
+- Release with a fade time
+- Undo for each change of the show
 
-**Execute** has pages of buttons and faders, up to 12 by 12 cells. You put each control in the cell that you want.
+## Playback
 
-| You want to | You do |
-|---|---|
-| Start a cue stack | **Tap** its button. It can start now, on the next beat, or on the next bar. |
-| Flash it | **Hold** the button. The cue stack plays until you release it. |
-| Control its level | Give it a **fader**. The fader scales its intensity. |
-| Run cues by hand | Set **Cue timing**, then press **Go** or **Back**. Each cue has a fade in and a note. |
-| Run a chase | Set **Chase timing**: loop, one time, ping-pong or random, in seconds or in beats. |
-| Let one cue stack replace another | Put cue stacks in a **solo group**. One starts, and the others stop with their fade out. |
-| Dim a part of the rig | Use a **group master**, or the **Grand Master** for the full rig. |
-| Go dark | **Black out** with a tap or a hold. Haze, positions and wheels stay as they are. |
-| Clear the programmer | **Release** the programmer with a fade, or **Release all**. |
+**Execute**
 
-**Priority:** the programmer is on top. Below it are 3 priority levels for cue stacks: High, Normal and Low. On one level, intensity is HTP, and all other attributes are LTP. The view **Why** names the cue stack, the cue and the palette behind a value.
+- Pages with a maximum of 12 × 12 cells
+- Cell types: cue stack button, cue stack fader, group master, tap tempo, speed, XY pad, colour palettes
+- Press: Hybrid, Toggle or Flash
+- Start: Now, Beat or Bar
 
-**Tempo:** all cue stacks use one tempo. Each one can run at half, normal or double speed.
+**Cue stacks**
+
+- Cue timing: Go, Back, fade in and note for each cue
+- Chase timing: loop, one time, ping-pong or random, in seconds or beats
+- Fade out for each cue stack
+- Speed: Half, Normal or Double
+- Solo groups
+
+**Priority**
+
+1. The programmer has the highest priority.
+2. Cue stacks have the priority level High, Normal or Low.
+3. On the same level, intensity is HTP. All other attributes are LTP.
+
+The view Why shows the cue stack, the cue and the palette that control a channel.
+
+**Masters**
+
+- Grand Master
+- Group masters
+- Blackout: sets the intensity to zero and turns off each laser. Haze, positions and wheels do not change.
+- Release all: stops all cue stacks and releases the programmer
 
 ## FX
 
-<img src="docs/img/readme/fx-scripts.webp" width="100%" alt="8 of the 70 FX scripts on an LED wall with 32 by 24 pixels: a spiral, a diagonal rainbow, soft bars, flowing lines, rings, colour stripes, falling drops, and cells that come and go.">
+<img src="docs/img/readme/fx-scripts.webp" width="100%" alt="8 pixel FX on an LED wall with 32 × 24 pixels">
 
-<p align="center"><sub>8 of the 70 scripts on a wall of 32 by 24 pixels, drawn from the DMX values that the engine sent.</sub></p>
+<p align="center"><sub>8 of the 70 scripts on a wall with 32 × 24 pixels. The picture uses the DMX values of the engine.</sub></p>
 
-- **Movement FX** in 9 shapes, such as circle, eight and leaf. Set the width, height, turn and speed, and spread the heads along the shape.
-- **70 pixel FX** for LED panels, strips and rows of PARs. 63 of them follow the sound of the audio input.
-- **Layers:** one script can mask, brighten or darken the FX below it. A cue holds up to 8 FX, and 8 FX run at the same time.
-- **On the beat**, a script can mirror, invert, or go dark.
-- **Your own scripts:** put a JavaScript file in the script folder, and it shows in the list with no restart.
+**Movement FX**
 
-An FX belongs to a cue. It fades, starts and stops with that cue.
+- Shapes: Circle, Eight, Line, Line 2, Diamond, Square, Square choppy, Square true, Leaf
+- Parameters: width, height, turn, speed, size, spread
+
+**Pixel FX**
+
+- 70 scripts for LED panels, LED strips and rows of PARs
+- 63 scripts that react to the audio input
+- Changes on the beat: mirror, invert, dark
+- Custom scripts in JavaScript, with no restart
+
+**Layers**
+
+- Modes: Normal, Mask, Add, Subtract
+- Maximum of 8 FX in each cue
+- Maximum of 8 FX at the same time
 
 ## Songs and VirtualDJ
 
-![The Timeline of a song. The Playhead runs from the buildup into the drop, and the light changes from violet to magenta and cyan with a rainbow on the LED wall. Below the waveform are the phases and the cues.](docs/img/readme/song.webp)
+![Layout Song: Timeline with waveform, phases and cues, Visualizer and Song list](docs/img/readme/song.webp)
 
-- **Follow a deck:** turn PERFORM on, and the show runs at the song time that VirtualDJ reports. A jump, a loop or a pitch change moves the light too.
-- **Mix 2 shows:** the crossfader of the DJ sets the level of the light show of each deck.
-- **Phases:** intro, buildup, drop, breakdown and outro each have their own cue stacks. A hit fires one time when the phase starts.
-- **Record live:** busk with the song, and the desk records your presses and fader moves as a take. You can edit the take on the Timeline.
-- **Place cues** at a bar, move them, copy them to the next phase, or pin them to a time.
+- Synchronization with the song position in VirtualDJ, also for jumps, loops and pitch changes
+- Light shows for 2 decks. The crossfader of VirtualDJ controls the level of each show.
+- Cue stacks for each phase: Intro, Buildup, Drop, Breakdown, Outro
+- Hit: a cue stack that starts one time at the start of a phase
+- Timeline with cues: add, move, copy, pin
+- Record live: records presses, faders, palettes and values with the song. The Timeline shows each action.
 
-Good to know: the Song list takes MP3 files. The desk does not analyse a song. It reads the phases from the analysis of another program, Musicky, or you mark them on the Timeline. The desk reads no SMPTE timecode and no MIDI timecode.
+Limits:
 
-## See the rig
+- Audio files: MP3 only
+- No song analysis. The phases come from the program Musicky or from manual entry on the Timeline.
+- No SMPTE timecode and no MIDI timecode
 
-![The 3D Visualizer turns slowly around a club: 8 beams and 6 washes hang from 2 trusses, an LED wall stands behind the booth, and 2 walls stop the light of the beams.](docs/img/readme/room.webp)
+## Visualizer
 
-- The **Visualizer** shows the light from the DMX values that go out, in 2D and in 3D.
-- **Edit room:** hang moving heads, stand PARs on the floor, and place walls and the DJ booth to scale.
-- Beams stop at a wall and at the booth. Set the haze that you expect.
-- **Layouts:** each layout is a grid of views. You can move and resize the views, and store the layout.
+![3D Visualizer: 14 moving heads, LED wall, walls, booth and haze](docs/img/readme/room.webp)
 
-The size and the beam of a fixture are estimates, and the picture says so.
+- 2D view and 3D view of the DMX output
+- Fixture placement: X, Y, Z and angle, in m, cm, mm and degrees
+- Commands for many fixtures: Hang, Stand, Grid
+- Room: dimensions, walls, booth, haze
+- Beams that stop at walls and at the booth
+- Distance measurement
+- Estimated values: fixture size and beam angle
+
+**Layouts**
+
+- Layouts: Show, Programmer, Patch, Outputs, Stage, Song, Engine
+- Custom layouts: position and size of each view
+- Lock for the layout and for Execute
 
 ## Controllers
 
 | | Akai APC mini mk2 | Novation Launchpad Mini MK3 |
 |---|---|---|
-| **Pads** | A page of 8 by 8 cells, in the colours of your cue stacks | The same |
+| **Pads** | 8 × 8 cells of a page, in the colours of the cue stacks | The same |
 | **Faders** | 8 for the page, 1 for the Grand Master, with pickup | None |
-| **LED feedback** | Dim is ready, bright is running, a blink waits for the beat | The same |
-| **Programmer** | Faders set attributes, and pads are a colour field | Pads are a colour field |
-| **Learn** | Yes, for buttons and faders | Yes, for buttons |
+| **LED feedback** | Dim: ready. Bright: on. Blink: waits for the beat. | The same |
+| **Programmer** | Faders for attributes, pads for colour | Pads for colour |
+| **Learn** | Buttons and faders | Buttons |
 
-The desk uses 1 controller at a time. When the controller disconnects, the levels stay.
+Maximum: 1 controller at the same time.
 
 ## Faults
 
-- **The window closes or the UI stops:** the engine continues to send DMX.
-- **The engine stops:** this ends the show output. The app starts the engine again, and you press **Play again** to start the same cue stacks.
-- **The USB cable comes out:** the desk names the output in each layout and connects again. It sends the newest frame first, and never an old one.
-- **A wrong change in the show:** use Undo, or open one of the copies of the last 10 states. The desk saves each change.
-- **To find the cause:** the view **Engine** shows what failed, what it reaches, and the delay of your last press.
-- **Before the show:** **Doctor** checks the rig with you: it lights one fixture after the other and asks what you see.
+| Fault | Result |
+|---|---|
+| UI failure or closed window | The DMX output continues. |
+| Engine failure | The show output stops. The app starts the engine again. The button Play again starts the same cue stacks. |
+| Disconnected DMX USB Pro | The desk shows the output in each layout and connects again. The first frame after that is the newest frame. |
+| Disconnected controller | The levels do not change. |
+| Incorrect change of the show | Undo, or a copy of one of the last 10 states |
 
-A colour or an intensity never turns a laser on. Only you do, with a channel value. Blackout turns each laser off. This is not a laser safety system.
+- **Engine:** shows each fault, its effect on the light, and the delay of the last press
+- **Doctor:** checks the outputs and the lights before a show
+
+> [!CAUTION]
+> Only a channel value turns on a laser. Colour and intensity do not. The desk is not a laser safety system.
 
 ## Differences from other desks
 
-- **No tracking.** Each cue is cue only. A channel that the new cue does not hold goes back to the value below.
-- **No Blind and no edit mode.** The desk is always live.
-- **One fade in for each cue, and one fade out for each cue stack.** There is no delay, and no separate time for each attribute.
-- **Palettes hold colour and position.** There are no beam palettes and no intensity palettes.
-- **The programmer has priority over everything**, also over a cue stack on the level High.
-- **No Highlight, no Park, no Redo.**
+- No tracking. All cues are cue only. A channel that is not in the cue goes back to the value below.
+- No Blind and no edit mode
+- 1 fade in for each cue, 1 fade out for each cue stack. No delay and no separate time for each attribute.
+- No beam palettes and no intensity palettes
+- No Highlight, no Park, no Redo
 
-## Words on other desks
+## Equivalent terms
 
-The nearest word on each desk. An empty cell means that we did not confirm a word in the official manual.
+The table gives the nearest term. A cell is empty if the official manual did not confirm a term.
 
 | Bossylights | grandMA3 | Avolites Titan | ChamSys MagicQ | ETC Eos | QLC+ |
 |---|---|---|---|---|---|
@@ -145,42 +202,48 @@ The nearest word on each desk. An empty cell means that we did not confirm a wor
 
 <sub>All product names belong to their owners. Bossylights has no connection to them. Sources: the online manuals of grandMA3, Titan and MagicQ, the Eos workbooks, and the QLC+ manual, read in December 2026.</sub>
 
-## What is ready
+## Status
 
-**37 of the 43 packages in the current plan are built.** The row counts packages, not hours of work.
+37 of 43 packages of the plan are complete.
 
-<img src="docs/img/readme/progress.svg" width="100%" alt="43 squares: 37 are full, 2 are in work, 4 are empty.">
+<img src="docs/img/readme/progress.svg" width="100%" alt="37 packages complete, 2 in work, 4 open">
 
-**Ready** means: it is built, and an end-to-end test passes. The test presses the real UI and compares the DMX values at the output, with simulated devices. Ready does not mean that a real show proved it. In the last full test run, on 27 December 2026, 589 browser tests and 855 Rust tests passed.
+- **Ready:** the function is built, and an end-to-end test passes. The test operates the UI and compares the DMX values at the output. The devices are simulated.
+- **Last full test:** 27 December 2026. 589 browser tests and 855 Rust tests passed.
 
-| Area | What you can do | State | How it is proven |
+| Area | Functions | State | Test |
 |---|---|---|---|
-| Patch and groups | Patch from the QLC+ library, make groups, change a fixture type | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, on 7 different rigs |
-| Programmer and palettes | Select, set, record, update, release | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX |
-| Cue stacks and Execute | Chase, press Go, flash, fade, solo, priority levels, masters, Blackout | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, frame by frame |
-| FX | Movement in 9 shapes, 70 scripts, layers | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, and each script against a reference |
-| Outputs | DMX USB Pro and DDP, lost cable, dark at quit | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated devices |
-| Tempo | Tap, number, VirtualDJ, audio input | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Recordings and a test sound |
-| Songs, takes and phases | Follow a deck, mix 2 shows, record live, place cues | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, and the real VirtualDJ. Scratch and Sync are not tested. |
+| Patch and groups | Universe grid, groups, change of the fixture type | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, 7 rigs |
+| Programmer and palettes | Selection, attributes, Record, Update, Release | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX |
+| Cue stacks and Execute | Chase, Go, Flash, fades, solo groups, priority levels, masters, Blackout | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, each frame |
+| FX | 9 movement shapes, 70 scripts, layers | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX. Each script is compared with a reference. |
+| Outputs | DMX USB Pro, DDP, reconnection, dark output at quit | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated devices |
+| Tempo | Number, tap, VirtualDJ, audio input | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Recordings and a test sound |
+| Songs, takes and phases | Synchronization with VirtualDJ, 2 shows, Record live, cues | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, and the real VirtualDJ. Scratch and Sync are not tested. |
 | Controllers | APC mini mk2, Launchpad Mini MK3, Learn | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated MIDI ports |
-| Visualizer | 2D, 3D, your room with walls and a booth | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Tests read the picture |
-| Engine view and Doctor | See a fault and its cause, check the rig | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated faults, no real lights yet |
-| Faders for each attribute | Amber, white, UV, focus, iris, frost, prism, colour temperature | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, on 3 rigs |
-| Why, with each source | See each source of a value, and each master | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work | |
-| LED strips | See strips at their real size, open a second Visualizer window | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work | |
-| Channel group, DMX monitor | Put fog or strobe on 1 fader, see each channel live | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned | |
-| Larger rigs | Play shows that the desk refuses today | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned | |
-| Clear refusals | Read the reason and the next step in 1 sentence | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned | |
-| Art-Net, laser control | Send Art-Net, and control a laser program from the desk | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned | No date |
-| **A full night on a real rig** | Busk one whole night by hand, with no fault | <img src="docs/img/readme/state-not-done.svg" width="14" alt="">&nbsp;**Not done** | |
+| Visualizer | 2D view, 3D view, room, walls, booth | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Comparison of the picture |
+| Engine and Doctor | Fault list, check of the rig | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated faults. Real lights are not tested. |
+| Faders for each attribute | White, amber, lime, UV, colour temperature, focus, iris, frost, prism | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, 3 rigs |
+| Why with all sources | All sources and masters of a channel, graph of 60 seconds | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work |  |
+| LED strips | Real dimensions of LED strips and panels, full screen, second window | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work |  |
+| Channel fader, DMX monitor | 1 fader for a group of channels, live view of all channels | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
+| Larger rigs | Higher limits for fixtures and cues | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
+| Clear refusals | Reason and next step for each refused command | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
+| Art-Net, laser control | Art-Net output, control of a laser program | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned | No date |
+| **Full show on a real rig** | Manual operation for one full night with no fault | <img src="docs/img/readme/state-not-done.svg" width="14" alt="">&nbsp;**Not done** |  |
 
 Not in the plan: autopilot, sACN, import of QLC+ workspaces, Windows, Linux.
 
-## Install and run
+## Installation
 
-There is no download yet. You build the app on your Mac.
+A download is not available. Build the app from the source.
 
-You need macOS, [Node.js](https://nodejs.org) 24, [Rust](https://rustup.rs), and the Xcode Command Line Tools (`xcode-select --install`). The first build also gets the correct version of Rust.
+Requirements:
+
+- macOS
+- [Node.js](https://nodejs.org) 24
+- [Rust](https://rustup.rs). The first build installs the correct version.
+- Xcode Command Line Tools: `xcode-select --install`
 
 ```sh
 git clone https://github.com/abossard/bossylights.git
@@ -190,59 +253,66 @@ npm run app
 open target/release/bundle/macos/Bossylights.app
 ```
 
-1. Open the layout **Outputs** and add your DMX USB Pro or your DDP device.
-2. Open **Patch** and add your fixtures.
-3. Open **Programmer**, select a light, set it, and press **Record**.
-4. Open **Show** and press your first cue stack.
+First show:
 
-For VirtualDJ, start both programs on the same network. With its option `os2lDirectIp` on Auto, VirtualDJ finds the desk. Then select VirtualDJ as the **Tempo source**.
+1. In **Outputs**, add the DMX USB Pro or the DDP device.
+2. In **Patch**, add the fixtures.
+3. In **Programmer**, select the fixtures and set the values.
+4. Press **Record**.
+5. In **Show**, press the cue stack.
 
-| Task | Command |
+VirtualDJ:
+
+1. Connect the two computers to the same network, or use one computer.
+2. In VirtualDJ, set the option `os2lDirectIp` to Auto.
+3. In Bossylights, set the **Tempo source** to VirtualDJ.
+
+| Command | Function |
 |---|---|
-| Start a development build of the app | `npm run dev` |
-| Use the desk in a browser too | `npm run dev`, then open `http://127.0.0.1:5174` |
-| Start only the engine, on `127.0.0.1:7744` | `npm run engine` |
-| Run all tests | `npm test` |
+| `npm run dev` | Starts a development build of the app. The UI is also at `http://127.0.0.1:5174`. |
+| `npm run engine` | Starts the engine only, at `127.0.0.1:7744` |
+| `npm test` | Runs all tests |
 
-## How it is made
+## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph app["The app"]
+  subgraph app["App"]
     ui["UI<br>Execute, Programmer, Timeline"]
   end
   midi["MIDI controller"]
   vdj["VirtualDJ"]
   audio["Audio input"]
-  subgraph engine["The engine: a process of its own"]
+  subgraph engine["Engine (separate process)"]
     play["Programmer<br>Cue stacks, FX, songs"] --> mix["Priority levels<br>HTP and LTP"] --> master["Grand Master<br>Group masters<br>Blackout"]
   end
   ui <-->|"WebSocket"| play
   midi <-->|"pads, faders, LEDs"| play
   vdj -->|"OS2L"| play
   audio -->|"beat, level"| play
-  master -->|"44 frames a second"| usb["DMX USB Pro"]
-  master -->|"60 frames a second"| ddp["DDP pixels"]
-  master -.->|"the light that goes out"| ui
+  master -->|"44 frames per second"| usb["DMX USB Pro"]
+  master -->|"60 frames per second"| ddp["DDP pixels"]
+  master -.->|"DMX values"| ui
 ```
 
-- The engine is written in Rust. It has all the lighting rules. The UI only sends what your hand did.
-- The UI is TypeScript with SolidJS and three.js, in a small Tauri app.
-- An FX script runs on its own thread. A slow script drops its own pictures, and the output keeps its frames.
-- The tests run in virtual time, so they compare the exact DMX value of each frame of a fade.
+- Engine: Rust. It contains all lighting rules.
+- UI: TypeScript, SolidJS and three.js in a Tauri app. The connection to the engine is a WebSocket.
+- FX scripts: a separate thread. A slow script does not delay the DMX output.
+- Tests: virtual time. They compare the DMX values of each frame.
 
-| Folder | What it holds |
+| Folder | Contents |
 |---|---|
-| `crates/` | The engine |
-| `ui/`, `shell/` | The UI, and the macOS app around it |
-| `e2e/` | The tests from a press to the DMX values |
-| `fixtures/qlcplus/`, `fx-scripts/` | The fixture library and the FX scripts |
-| [`GLOSSARY.md`](GLOSSARY.md) | The words of the desk, and what each one means |
+| `crates/` | Engine |
+| `ui/`, `shell/` | UI and macOS app |
+| `e2e/` | End-to-end tests |
+| `fixtures/qlcplus/` | Fixture library |
+| `fx-scripts/` | FX scripts |
+| [`GLOSSARY.md`](GLOSSARY.md) | Definitions of all terms |
 
-## Licence and thanks
+## Licence
 
-Bossylights is free software under the [GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE)
 
-- The fixture library comes from [QLC+](https://github.com/mcallegari/qlcplus) under the [Apache License 2.0](fixtures/qlcplus/LICENSE-QLCPLUS.txt).
-- Many FX scripts have parts from [LedFx](https://github.com/LedFx/LedFx). Each of these files names its source.
-- The beat detection has code from [aubio](https://aubio.org).
+- Fixture library: [QLC+](https://github.com/mcallegari/qlcplus), [Apache License 2.0](fixtures/qlcplus/LICENSE-QLCPLUS.txt)
+- Parts of the FX scripts: [LedFx](https://github.com/LedFx/LedFx). Each file gives its source.
+- Beat detection: [aubio](https://aubio.org)
