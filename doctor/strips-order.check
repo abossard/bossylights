@@ -2,6 +2,7 @@ check strips-order "Order and light of the strips"
 for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then dims them"
 for RIG-VARIETY asks order "Doctor lights 4 strips at a time, on each DDP output"
 tests 4d6247
+same 78d34c "A new test edits a place in the Visualizer while the light of Doctor is on. It changes no rule of this check."
 on output ddp
 when rehearsal
 takes light

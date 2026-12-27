@@ -1,26 +1,39 @@
 // Draws the scene of the Visualizer with three.js. Only Visualizer3D.tsx loads this file, with import(), so a desk in 2D never loads three.js (VISUALIZER-LIVE).
 import * as THREE from "three";
-import { ANGLE, eyeOf, floorOf, sceneOf, type Beam, type Face, type Lens, type Look, type Part, type Shining, type Stand } from "./stage-scene";
+import { LIMITS, type RoomPicture } from "./engine-api";
+import { type RoomPart, type RoomPoint, samePart } from "./kit/index";
+import { ANGLE, depthOf, type Extent, eyeOf, type Look, pixelAt, roomExtent } from "./stage-camera";
+import { sceneOf, thingsOf, type Beam, type Face, type Lens, type Part, type Shining, type Solid, type Stand, type Thing } from "./stage-scene";
+import { ROOM_SIDES } from "./stage-text";
 
 // The colours of the engine go to the screen as they are.
 THREE.ColorManagement.enabled = false;
 
-const [ROOM, FLOOR, BODY] = [0x0f0e0c, 0x2c2925, 0x6e685e];
+const [ROOM, SIDE, FLOOR, THING, BODY, PAPER] = [0x0f0e0c, 0x181613, 0x2c2925, 0x47423a, 0x6e685e, 0xf4efe6];
+/** The width of the edge around a selected fixture, in px. */
+const EDGE = 1.5;
+/** How far the eye sees behind its target, in m. A place is at most 100 m from the middle of the room on each axis. */
+const FAR = 400;
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
+/** Half of the length of the lines that show a point of Measure, in m. */
+const CROSS = 0.1;
 
-const [place, turn, by, move, scale] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Vector3()];
+const [place, stood, angles, turn, by, move, scale] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Euler(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Vector3()];
 
 /** The matrix of `part`. The next call uses the same one. */
-function matrixOf({ at, pan, tilt, offset, size }: Part, around = 0, out = 0): THREE.Matrix4 {
-  place.makeTranslation(...at);
+function matrixOf({ stand, at, pan, tilt, offset, size }: Solid, around = 0, out = 0): THREE.Matrix4 {
+  const [x, y, z] = stand.turn;
+  // Around Z first, then around X, then around Y.
+  stood.makeRotationFromEuler(angles.set(x, y, z, "YXZ")).setPosition(...stand.at);
+  place.makeTranslation(...at).premultiply(stood);
   place.multiply(turn.makeRotationAxis(UP, pan)).multiply(by.makeRotationAxis(RIGHT, tilt)).multiply(move.makeTranslation(...offset));
   if (out !== 0) place.multiply(turn.makeRotationAxis(UP, around)).multiply(by.makeRotationAxis(RIGHT, out));
   return place.scale(scale.set(...size));
 }
 
 /** All parts of one shape, in one draw. `put` shows `parts`, and `paint` gives the numbers of each one after its matrix. */
-function many<P extends Part>(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.Material, paint: (mesh: THREE.InstancedMesh, part: P, at: number) => void, turned: (part: P) => THREE.Matrix4 = matrixOf) {
+function many<P extends Solid>(scene: THREE.Scene, geometry: THREE.BufferGeometry, material: THREE.Material, paint: (mesh: THREE.InstancedMesh, part: P, at: number) => void, turned: (part: P) => THREE.Matrix4 = matrixOf) {
   let mesh: THREE.InstancedMesh | undefined;
   const drop = () => {
     if (!mesh) return;
@@ -39,15 +52,25 @@ function many<P extends Part>(scene: THREE.Scene, geometry: THREE.BufferGeometry
     scene.add(mesh);
     return mesh;
   };
+  let shows: readonly P[] = [];
   return {
     put(parts: readonly P[]) {
       const shown = withRoom(parts.length);
+      shows = parts;
       shown.count = parts.length;
+      // three.js calculates the sphere again when a ray needs it.
+      shown.boundingSphere = null;
       parts.forEach((part, at) => {
         shown.setMatrixAt(at, turned(part));
         paint(shown, part, at);
       });
       for (const numbers of [shown.instanceMatrix, shown.instanceColor, shown.geometry.getAttribute("gobo")]) if (numbers) numbers.needsUpdate = true;
+    },
+    /** The nearest part that `ray` meets, and where. */
+    hit(ray: THREE.Raycaster): { part: P; point: THREE.Vector3; distance: number } | undefined {
+      const [first] = mesh ? ray.intersectObject(mesh) : [];
+      const part = first?.instanceId === undefined ? undefined : shows[first.instanceId];
+      return first && part && { part, point: first.point, distance: first.distance };
     },
     dispose() {
       drop();
@@ -59,16 +82,28 @@ function many<P extends Part>(scene: THREE.Scene, geometry: THREE.BufferGeometry
 
 const paintLens = (mesh: THREE.InstancedMesh, { rgb }: Lens, at: number) => void mesh.instanceColor?.setXYZ(at, ...rgb);
 
-/** The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A gobo cuts it into rays. */
-const beamMaterial = () =>
+/** What stops a beam: the least and the most X, Y and Z of the room, and its walls and booths. Each matrix of `things` turns a point of the room into a point of a box from -0.5 to 0.5. */
+const createStops = () => ({
+  least: { value: new THREE.Vector3() },
+  most: { value: new THREE.Vector3() },
+  things: { value: Array.from({ length: LIMITS.things }, () => new THREE.Matrix4()) },
+  count: { value: 0 },
+});
+
+/**
+ * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A gobo cuts it into rays.
+ * It stops at the first side of the room, wall or booth between the lens and the point. A side stops only the light of a lens in the room, and a wall or booth only that of a lens outside it.
+ */
+const beamMaterial = (stops: ReturnType<typeof createStops>) =>
   new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
+    uniforms: { ...stops },
     vertexShader: `
       attribute vec2 gobo;
-      varying vec3 colour, out_, eye;
+      varying vec3 colour, out_, eye, lens, at;
       varying vec2 pattern;
       varying float along, around;
       void main() {
@@ -81,13 +116,36 @@ const beamMaterial = () =>
         out_ = mat3(normalize(m[0].xyz), normalize(m[1].xyz), normalize(m[2].xyz)) * side;
         vec4 world = m * vec4(position, 1.0);
         eye = cameraPosition - world.xyz;
+        lens = m[3].xyz;
+        at = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
-      varying vec3 colour, out_, eye;
+      uniform vec3 least, most;
+      uniform mat4 things[${LIMITS.things}];
+      uniform int count;
+      varying vec3 colour, out_, eye, lens, at;
       varying vec2 pattern;
       varying float along, around;
+      bool stops() {
+        bool inside = all(greaterThan(lens, least)) && all(lessThan(lens, most));
+        if (inside && (any(lessThan(at, least)) || any(greaterThan(at, most)))) return true;
+        for (int i = 0; i < count; i++) {
+          vec3 from = (things[i] * vec4(lens, 1.0)).xyz;
+          vec3 way = (things[i] * vec4(at, 1.0)).xyz - from;
+          way += vec3(equal(way, vec3(0.0))) * 1e-6;
+          vec3 one = (-0.5 - from) / way;
+          vec3 other = (0.5 - from) / way;
+          vec3 first = min(one, other);
+          vec3 last = max(one, other);
+          float enters = max(max(first.x, first.y), first.z);
+          float leaves = min(min(last.x, last.y), last.z);
+          if (enters > 0.0 && enters < leaves && enters < 0.999) return true;
+        }
+        return false;
+      }
       void main() {
+        if (stops()) discard;
         float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5);
         float rays = pattern.x > 0.0 ? smoothstep(-0.2, 0.2, sin(pattern.x * (around + pattern.y))) : 1.0;
         gl_FragColor = vec4(1.6 * colour * middle * rays * pow(1.0 - along, 1.4), 1.0);
@@ -142,9 +200,105 @@ function createFaces(scene: THREE.Scene) {
   };
 }
 
+/** The sides of the room: each one shows only from inside, and it hides nothing, so no side stands before the rig. */
+function createSides(scene: THREE.Scene) {
+  const all = ROOM_SIDES.map((side) => {
+    const plane = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: SIDE, depthWrite: false }));
+    const edge = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: FLOOR, depthWrite: false }));
+    for (const each of [plane, edge]) {
+      each.frustumCulled = false;
+      each.renderOrder = -1;
+      scene.add(each);
+    }
+    return { side, plane, edge };
+  });
+  let shows: RoomPicture["size"] | undefined;
+  return {
+    put(size: RoomPicture["size"], marked: RoomPart | undefined) {
+      for (const { side, plane, edge } of all) {
+        const mark = samePart(marked, { side });
+        plane.material.color.setHex(mark ? FLOOR : SIDE);
+        edge.material.color.setHex(mark ? PAPER : FLOOR);
+      }
+      if (shows === size) return;
+      shows = size;
+      const { least: [left, , back], most: [right, top, front] } = roomExtent(size);
+      // From inside, each side goes from its left to its right end.
+      const ends = { Left: [left, front, left, back], Right: [right, back, right, front], Back: [left, back, right, back], Front: [right, front, left, front] } as const;
+      for (const { side, plane, edge } of all) {
+        const [x, z, toX, toZ] = ends[side];
+        const corners = new THREE.Float32BufferAttribute([x, 0, z, toX, 0, toZ, toX, top, toZ, x, top, z], 3);
+        for (const { geometry } of [plane, edge]) geometry.dispose();
+        plane.geometry = new THREE.BufferGeometry().setAttribute("position", corners).setIndex([0, 1, 2, 0, 2, 3]);
+        edge.geometry = new THREE.BufferGeometry().setAttribute("position", corners);
+      }
+    },
+    hit(ray: THREE.Raycaster): { side: (typeof ROOM_SIDES)[number]; point: THREE.Vector3 } | undefined {
+      const [first] = ray.intersectObjects(all.map(({ plane }) => plane));
+      const hit = all.find(({ plane }) => plane === first?.object);
+      return first && hit && { side: hit.side, point: first.point };
+    },
+    dispose() {
+      for (const { plane, edge } of all) for (const each of [plane, edge]) {
+        each.geometry.dispose();
+        each.material.dispose();
+      }
+    },
+  };
+}
+
+/** The points of Measure and the line between them, over all other things. */
+function createRuler(scene: THREE.Scene) {
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: PAPER, depthTest: false }));
+  lines.frustumCulled = false;
+  lines.renderOrder = 1;
+  scene.add(lines);
+  let shows: readonly RoomPoint[] = [];
+  return {
+    put(points: readonly RoomPoint[]) {
+      lines.visible = points.length > 0;
+      if (shows === points) return;
+      shows = points;
+      const crosses = points.flatMap(([x, y, z]) => [x - CROSS, y, z, x + CROSS, y, z, x, y - CROSS, z, x, y + CROSS, z, x, y, z - CROSS, x, y, z + CROSS]);
+      lines.geometry.dispose();
+      lines.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([...crosses, ...(points.length === 2 ? points.flat() : [])], 3));
+    },
+    dispose() {
+      lines.geometry.dispose();
+      lines.material.dispose();
+    },
+  };
+}
+
+/** What is in the room now. */
+export interface Rig {
+  room: Pick<RoomPicture, "size" | "haze" | "things">;
+  stands: readonly Stand[];
+  lights: ReadonlyMap<number, Shining>;
+}
+
+/** What the hand has in the picture: the selected fixtures, the selected wall, booth or side, and the points of Measure. */
+export interface Marks {
+  selected: ReadonlySet<number>;
+  marked: RoomPart | undefined;
+  points: readonly RoomPoint[];
+}
+
+/** What is at a place of the picture, and its point there. */
+export interface Hit {
+  on: { fixture: number } | RoomPart;
+  point: RoomPoint;
+}
+
 export interface Stage {
-  /** Draws the rig as it is at `now` ms, in the size that the canvas has on the page. True when the picture changes with the time alone, so it needs a next draw. */
-  draw: (stands: readonly Stand[], lights: ReadonlyMap<number, Shining>, look: Look, now: number) => boolean;
+  /** Draws the rig as it is at `now` ms, in the size that the canvas has on the page, with an edge around each selected fixture, wall, booth and side. True when the picture changes with the time alone, so it needs a next draw. */
+  draw: (rig: Rig, marks: Marks, look: Look, now: number) => boolean;
+  /** Puts all things where `rig` says before the next draw, so a press finds each one where it is now. */
+  stand: (rig: Rig) => void;
+  /** The nearest fixture, wall or booth at this place of the picture, else the side of the room. `at` goes from 0 at the left and the top to 1. */
+  hitAt: (look: Look, at: readonly [number, number]) => Hit | undefined;
+  /** The box around the bodies of `stands`. Undefined when none of them has a body. */
+  extentOf: (stands: readonly Stand[], lights: ReadonlyMap<number, Shining>) => Extent | undefined;
   dispose: () => void;
 }
 
@@ -155,27 +309,44 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   renderer.setClearColor(ROOM);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(ANGLE, 1, 0.1);
-  let floor: { metres: number; lines: THREE.GridHelper } | undefined;
-  /** A floor of `metres` by `metres` with a line at each metre. */
-  const layFloor = (metres: number) => {
-    if (floor?.metres === metres) return;
-    dropFloor();
-    floor = { metres, lines: new THREE.GridHelper(metres, metres, FLOOR, FLOOR) };
-    scene.add(floor.lines);
-  };
-  const dropFloor = () => {
-    if (floor) scene.remove(floor.lines);
-    floor?.lines.dispose();
+  const floor = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: FLOOR }));
+  let laid: RoomPicture["size"] | undefined;
+  /** The floor of the room, with a line at each metre from its left and its back side, and at each side. */
+  const layFloor = (size: RoomPicture["size"]) => {
+    if (laid === size) return;
+    laid = size;
+    const [left, right, back, front] = size.sides.map((mm) => mm / 1000) as [number, number, number, number];
+    const from = (start: number, end: number) => [...Array.from({ length: Math.ceil(end - start) }, (_, metre) => start + metre), end];
+    const across = from(back, front).flatMap((z) => [left, 0, z, right, 0, z]);
+    const along = from(left, right).flatMap((x) => [x, 0, back, x, 0, front]);
+    floor.geometry.dispose();
+    floor.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([...across, ...along], 3));
   };
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(2, 5, 6);
-  scene.add(sun, new THREE.AmbientLight(0xffffff, 0.9));
+  scene.add(floor, sun, new THREE.AmbientLight(0xffffff, 0.9));
   const solids = many<Part>(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: BODY }), () => undefined);
+  const things = many<Thing>(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: THING }), () => undefined);
+  const sides = createSides(scene);
+  const ruler = createRuler(scene);
+  // An edge: the back of a box that is larger on each side by the length of `EDGE` px at its place, so only its rim shows.
+  let edgeAt = (_at: Extent["least"]) => 0;
+  const edges = many<Solid>(
+    scene,
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({ color: PAPER, side: THREE.BackSide }),
+    () => undefined,
+    (part) => {
+      const edge = 2 * edgeAt(part.stand.at);
+      return matrixOf({ ...part, size: [part.size[0] + edge, part.size[1] + edge, part.size[2] + edge] });
+    },
+  );
   const lenses = many<Lens>(scene, new THREE.CylinderGeometry(0.5, 0.5, 1, 20), new THREE.MeshBasicMaterial(), paintLens);
+  const stops = createStops();
   const beams = many<Beam>(
     scene,
     new THREE.CylinderGeometry(1, 0, 1, 32, 6, true).translate(0, 0.5, 0),
-    beamMaterial(),
+    beamMaterial(stops),
     (mesh, beam, at) => {
       paintLens(mesh, beam, at);
       (mesh.geometry.getAttribute("gobo") as THREE.InstancedBufferAttribute).setXY(at, beam.rays, beam.turned);
@@ -183,32 +354,72 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     (beam) => matrixOf(beam, beam.around, beam.out),
   );
   const faces = createFaces(scene);
-  const size = new THREE.Vector2();
+  const drawn = new THREE.Vector2();
+  const ray = new THREE.Raycaster();
+  /** Puts the camera where `look` says. */
+  const aim = (look: Look) => {
+    camera.aspect = canvas.clientWidth / canvas.clientHeight;
+    camera.far = look.distance + FAR;
+    camera.updateProjectionMatrix();
+    camera.position.set(...eyeOf(look));
+    camera.rotation.set(-look.up, look.around, 0, "YXZ");
+    camera.updateMatrixWorld();
+  };
+  /** Puts the walls and booths in the room, and says to the beams where they stop. */
+  const furnish = ({ size, things: all }: Rig["room"]) => {
+    const extent = roomExtent(size);
+    stops.least.value.set(...extent.least);
+    stops.most.value.set(...extent.most);
+    const shown = thingsOf(all);
+    shown.forEach((thing, at) => stops.things.value[at]?.copy(matrixOf(thing)).invert());
+    stops.count.value = shown.length;
+    things.put(shown);
+    return shown;
+  };
   return {
-    draw(stands, lights, look, now) {
+    draw({ room, stands, lights }, { selected, marked, points }, look, now) {
       const [width, height] = [canvas.clientWidth, canvas.clientHeight];
       if (width === 0 || height === 0) return false;
       const ratio = Math.min(2, devicePixelRatio);
       if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-      if (!renderer.getSize(size).equals({ x: width, y: height })) renderer.setSize(width, height, false);
-      const { eye, middle, far } = eyeOf(stands, look, width / height);
-      camera.aspect = width / height;
-      camera.far = far;
-      camera.updateProjectionMatrix();
-      camera.position.set(...eye);
-      camera.lookAt(...middle);
-      layFloor(floorOf(stands));
-      const parts = sceneOf(stands, lights, now);
+      if (!renderer.getSize(drawn).equals({ x: width, y: height })) renderer.setSize(width, height, false);
+      aim(look);
+      layFloor(room.size);
+      sides.put(room.size, marked);
+      ruler.put(points);
+      const walls = furnish(room);
+      edgeAt = (at) => EDGE * pixelAt(Math.max(0, depthOf(look, at)), height);
+      const parts = sceneOf(stands, lights, now, room.haze);
       solids.put(parts.solids);
+      edges.put([...parts.solids.filter(({ fixture }) => selected.has(fixture)), ...walls.filter(({ thing }) => samePart(marked, { thing }))]);
       lenses.put(parts.lenses);
       beams.put(parts.beams);
       faces.put(parts.faces);
       renderer.render(scene, camera);
       return parts.moves;
     },
+    stand({ room, stands, lights }) {
+      solids.put(sceneOf(stands, lights, 0).solids);
+      furnish(room);
+    },
+    hitAt(look, [x, y]) {
+      aim(look);
+      ray.setFromCamera(new THREE.Vector2(2 * x - 1, 1 - 2 * y), camera);
+      const [body, thing] = [solids.hit(ray), things.hit(ray)];
+      if (body && !(thing && thing.distance < body.distance)) return { on: { fixture: body.part.fixture }, point: body.point.toArray() };
+      if (thing) return { on: { thing: thing.part.thing }, point: thing.point.toArray() };
+      const side = sides.hit(ray);
+      return side && { on: { side: side.side }, point: side.point.toArray() };
+    },
+    extentOf(stands, lights) {
+      const all = new THREE.Box3();
+      for (const part of sceneOf(stands, lights, 0).solids) all.union(new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5)).applyMatrix4(matrixOf(part)));
+      return all.isEmpty() ? undefined : { least: all.min.toArray(), most: all.max.toArray() };
+    },
     dispose() {
-      dropFloor();
-      for (const each of [solids, lenses, beams, faces, renderer]) each.dispose();
+      floor.geometry.dispose();
+      floor.material.dispose();
+      for (const each of [solids, things, sides, ruler, edges, lenses, beams, faces, renderer]) each.dispose();
       // The browser has a limit for the number of 3D pictures, so this one gives its place back now.
       renderer.forceContextLoss();
     },

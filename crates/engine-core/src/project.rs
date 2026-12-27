@@ -544,6 +544,9 @@ impl Project {
                     | Command::RecordSongCue
                     | Command::LabelPlayhead { .. }
                     | Command::SetStackColour { .. }
+                    | Command::Place { .. }
+                    | Command::PlaceAsGroup { .. }
+                    | Command::EditRoom(_)
                     | Command::SetDefaultFadeOut { .. }
                     | Command::AddLayout(_)
                     | Command::RemoveLayout { .. }

@@ -55,6 +55,7 @@ mod capabilities;
 pub mod channels;
 mod fields;
 mod patch;
+pub mod room;
 pub mod stage;
 mod table;
 pub mod writer;

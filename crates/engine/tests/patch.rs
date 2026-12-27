@@ -10,9 +10,10 @@ mod test_waits;
 
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
+use engine_core::room::{PlaceAct, RoomAxis, RoomEdit, RoomSide, ThingEdit, ThingKind};
 use engine_core::{
-    ChannelNumbers, Color, Command, GrabId, Member, MemberList, Members, Property, Rate, Refusal,
-    Rgb, RunNumbers, Target, Text, Universes, Value,
+    ChannelNumbers, ChannelRuns, Color, Command, FixtureOption, GrabId, Member, MemberList,
+    Members, Press, Property, Rate, Refusal, Rgb, RunNumbers, Target, Text, Universes, Value,
 };
 use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
@@ -29,10 +30,14 @@ const GENERIC_RGB: &[u8] =
 const SHEHDS: &[u8] =
     include_bytes!("../../fixture-library/tests/definitions/Shehds-LED-Spot-100W.qxf");
 
+/// A Chauvet GigBAR 2: LEDs and lasers in one fixture.
+const GIG_BAR: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+
 fn library() -> Vec<Fixture> {
     vec![
         fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).expect("it reads"),
         fixture_library::parse("Shehds-LED-Spot-100W.qxf", SHEHDS).expect("it reads"),
+        fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).expect("it reads"),
     ]
 }
 
@@ -387,4 +392,114 @@ fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
     assert_eq!(send(&mut sender, black), Ok(None));
     heard.took_everything_sent(&mut engine, &sender);
     assert_eq!(bytes(&heard, 1, 1), [0, 0, 0]);
+}
+
+/// A place in the room of the Visualizer and an edit of the room are no light (VISUALIZER-ROOM): the
+/// act, the same act again, one that is refused and `Undo` queue no command for the tick, and the
+/// light stays. It is so while Blackout is on too, with a fixture with a laser that is excluded from
+/// Blackout: its LED stays on, and its laser stays off (LASER-BLACKOUT).
+#[test]
+fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
+    let (_engine, mut sender, heard) = start();
+    assert_eq!(send(&mut sender, par("PAR", 1, 1)), Ok(Some(1)));
+    for command in red(1) {
+        assert_eq!(send(&mut sender, command), Ok(None));
+    }
+    let gig_bar = Command::Patch {
+        name: text("GigBAR"),
+        maker: text("Chauvet"),
+        model: text("GigBAR 2"),
+        mode: text("11-channel"),
+        at: at(1, 10),
+    };
+    assert_eq!(send(&mut sender, gig_bar), Ok(Some(2)));
+    // Channel 1 is the red of its LEDs, and channel 7 is its red laser.
+    for command in [
+        Command::SetChannels {
+            target: Target::Fixture { fixture: 2 },
+            channels: ChannelRuns::new(&[(1, 1), (7, 7)]).unwrap(),
+            value: 30,
+        },
+        Command::SetOption {
+            fixture: 2,
+            option: FixtureOption::ExcludeBlackout(true),
+        },
+    ] {
+        assert_eq!(send(&mut sender, command), Ok(None));
+    }
+    let lights = |heard: &Heard| {
+        heard.two_more_frames();
+        [1, 10, 16].map(|address| heard.level(1, address))
+    };
+    assert_eq!(lights(&heard), [255, 30, 30]);
+    let place = |fixture, mm| Command::Place {
+        members: Members::new(&[Member::Fixture { fixture }]).unwrap(),
+        act: PlaceAct::To {
+            axis: RoomAxis::X,
+            mm,
+        },
+    };
+    let side = |to| {
+        Command::EditRoom(RoomEdit::Side {
+            side: RoomSide::Front,
+            to,
+        })
+    };
+    let put = |thing| {
+        Command::EditRoom(RoomEdit::Put {
+            thing,
+            to: ThingEdit::At([1400, -2300]),
+        })
+    };
+    for (on, lit) in [(false, [255, 30, 30]), (true, [0, 30, 0])] {
+        let press = Press::Flash;
+        assert_eq!(send(&mut sender, Command::Blackout { on, press }), Ok(None));
+        assert_eq!(lights(&heard), lit, "Blackout {on}");
+        let sent = sender.sent();
+        for (case, command, taken) in [
+            ("a place", place(1, 1500), true),
+            ("the same place again", place(1, 1500), true),
+            ("outside the limits", place(1, 100_001), false),
+            ("no such fixture", place(9, 1500), false),
+            ("Undo", Command::Undo, true),
+            ("the haze", Command::EditRoom(RoomEdit::Haze(60)), true),
+            (
+                "too much haze",
+                Command::EditRoom(RoomEdit::Haze(101)),
+                false,
+            ),
+            (
+                "the height",
+                Command::EditRoom(RoomEdit::Height(2600)),
+                true,
+            ),
+            ("a side", side(5500), true),
+            ("a side too far", side(100_001), false),
+            (
+                "a booth",
+                Command::EditRoom(RoomEdit::Add(ThingKind::Booth)),
+                true,
+            ),
+            ("its place", put(1), true),
+            ("no such booth", put(9), false),
+            (
+                "no booth",
+                Command::EditRoom(RoomEdit::Remove { thing: 1 }),
+                true,
+            ),
+            ("Undo of it", Command::Undo, true),
+        ] {
+            assert_eq!(
+                send(&mut sender, command).is_ok(),
+                taken,
+                "{case}, with Blackout {on}"
+            );
+            assert_eq!(
+                sender.sent(),
+                sent,
+                "{case}, with Blackout {on}, queues nothing"
+            );
+        }
+        assert_eq!(lights(&heard), lit, "with Blackout {on}");
+    }
 }

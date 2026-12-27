@@ -8,13 +8,14 @@ import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } 
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
 import { padAt, WHITE } from "../controller";
-import { barControls, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { canvasOf3D, edgeOf, editRoom, pressIn, pressKeys, roomButtonOf, roomFieldOf, typeIn } from "../draws-3d";
+import { barControls, checkLayout, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { litOf } from "../delta";
 import { pressBlackout } from "../person";
 import { addFxOf, inOptions } from "../cue-stacks";
 import { aimed, chartOf, expected, linkLibrary, namesOf, painted, patchWalk, RIGS, WALKS, type Bytes, type Held, type Walk } from "../rigs";
 import { setTempo, steps, stepsRgbw } from "../script-steps";
-import { afterEmitted, afterEngine } from "../settled";
+import { afterEmitted, afterEngine, settled } from "../settled";
 
 const OUTPUT = 1;
 /** The Fade in of Cue stack 1: the text in the field "Fade in", and the time in milliseconds. */
@@ -647,6 +648,112 @@ const selects = (fixture: number): Request => ({ Select: { press: { Fixture: { f
 const selectsGroup = (group: string): Request => ({ Select: { press: { Group: { group } } } });
 /** The Refusal `reason` as an answer. */
 const refused = (reason: string) => ({ Refused: { reason } });
+
+// VISUALIZER-ROOM: 300 red lamps hang in a zigzag grid of 20 columns, 1 m apart. Undo takes all of them back in 1 step. Then the operator moves 1 lamp out of the grid, and its old place is empty.
+// The group of 4 lamps has a grid of 2 by 3 cells with 2 free cells. As group gives the lamps the cells of that grid, and the 2 free cells are empty in the 3D picture. No act changes a channel.
+onRig.describe("the places of 300 lamps", () => {
+  onRig.use({ walk: "ceiling" });
+  onRig("select all lamps, make a zigzag grid and hang it: 1 Undo takes the 300 places back. Take 1 lamp out, and give 4 lamps the grid of their group with free cells: no channel changes", { tag: ["@RIG-VARIETY", "@VIEW-3D"] }, async ({ desk: { rig, page, engine, selectAll, palette, expectHeld } }) => {
+    type Place = { fixture: number; at: [number, number, number]; turn: [number, number, number]; own: boolean };
+    const roomNow = async () => (await query(engine)).room;
+    const view = page.getByRole("region", { name: "Visualizer", exact: true });
+    const canvas = canvasOf3D(view);
+    const press = async (message: Request) => expect(await request(engine, message)).toBe("Accepted");
+    const command = (command: Extract<Request, { Send: unknown }>["Send"]["command"]) => press({ Send: { command } });
+    const act = (name: string) => pressIn(view, name);
+
+    await selectAll();
+    await palette("Red");
+    await expectHeld("red");
+    const numbers = await numbersOf(engine);
+    const lamps = namesOf(rig).map((name) => numbers[name]);
+    const start = await roomNow();
+    expect(start.places).toHaveLength(300);
+    await useLayout(page, "Stage");
+    await expect(canvas).toBeVisible();
+    await editRoom(view);
+    await checkLayout(page, "Edit room");
+    await typeIn(view, "Columns", "20", "20");
+    await typeIn(view, "Across", "1", "1.00 m");
+    await typeIn(view, "Down", "100 cm", "1.00 m");
+    await act("Zigzag");
+    await expect(roomButtonOf(view, "Zigzag")).toHaveAttribute("aria-pressed", "true");
+
+    /** The place of the lamp `at` in the zigzag grid, from 0. Row 1 is at the back, and the grid is around the middle of the room. */
+    const inGrid = (at: number): [number, number] => {
+      const [row, column] = [Math.floor(at / 20), at % 20];
+      return [-9500 + 1000 * (row % 2 === 0 ? column : 19 - column), -7000 + 1000 * row];
+    };
+    const byNumber = (places: Place[]) => places.sort((one, other) => one.fixture - other.fixture);
+    const gridWith = (y: number, turn: Place["turn"]) => ({ ...start, places: byNumber(lamps.map((fixture, at) => ({ fixture, at: [inGrid(at)[0], y, inGrid(at)[1]], turn, own: true }))) });
+    await act("Grid");
+    await expect(roomFieldOf(view, "Angle X"), "the lamps keep their angle").toHaveValue("30°");
+    await settled(page);
+    expect(await roomNow(), "300 lamps in the grid").toEqual(gridWith(0, [300, 0, 0]));
+    expect(inGrid(20), "Low 21 is behind the last lamp of the first row").toEqual([inGrid(19)[0], inGrid(19)[1] + 1000]);
+    await expectHeld("red", "the grid");
+    await pressUndo(page);
+    expect(await roomNow(), "1 Undo takes 300 places back").toEqual(start);
+    await act("Grid");
+    await act("Hang");
+    await expect(roomFieldOf(view, "Y")).toHaveValue("4.00 m");
+    const hangs = gridWith(4000, [0, 0, 1800]);
+    expect(await roomNow(), "300 lamps hang").toEqual(hangs);
+
+    // 1 lamp goes to the front right corner, alone in row 16. Its old place is empty.
+    const [one, two, three, four] = lamps;
+    await press(selects(one));
+    await expect(roomFieldOf(view, "X")).toHaveValue("-9.50 m");
+    await canvas.focus();
+    await pressKeys(page, "M X 19m Enter");
+    await pressKeys(page, "M Z 15m Enter");
+    const missing = { ...hangs, places: hangs.places.map((each) => (each.fixture === one ? { ...each, at: [9500, 4000, 8000] } : each)) };
+    expect(await roomNow(), "a grid with a missing head").toEqual(missing);
+
+    // With no selected group there is no grid of a group.
+    await act("As group");
+    await expect(view.getByRole("alert")).toBeVisible();
+    expect(await roomNow(), "As group with no group").toEqual(missing);
+
+    // The cells of the 4 lamps: 1/1, 2/1, 1/2 and 2/3.
+    const member = (fixture: number) => ({ Fixture: { fixture } });
+    const name = "Corner";
+    await command({ SetGroup: { name, members: [one, two, three, four].map(member) } });
+    await command({ SetGroupGrid: { name, columns: null, rows: 3 } });
+    await command({ MoveInGroup: { name, member: member(three), cell: [1, 2] } });
+    await command({ MoveInGroup: { name, member: member(four), cell: [2, 3] } });
+    await command({ SetGroupGrid: { name, columns: 2, rows: null } });
+    await press(selectsGroup(name));
+    await act("As group");
+    const cells = new Map([[one, [0, -500]], [two, [1000, -500]], [three, [0, 500]], [four, [1000, 1500]]]);
+    const places = missing.places.map((each) => ({ ...each, at: cells.has(each.fixture) ? [cells.get(each.fixture)![0], 4000, cells.get(each.fixture)![1]] : each.at }));
+    await settled(page);
+    expect((await roomNow()).places, "each lamp has its cell around the middle of the 4 lamps").toEqual(places);
+
+    // From above, the edges of the 4 selected lamps are in their cells, and a press on a free cell finds no lamp.
+    await act("Top");
+    await act("Frame");
+    const edge = await edgeOf(canvas, () => press(selectsGroup(name)));
+    const cellOf = ([x, y]: [number, number]) => `${Math.min(2, 1 + Math.floor((2 * (x - edge.left)) / edge.wide))}/${Math.min(3, 1 + Math.floor((3 * (y - edge.top)) / edge.high))}`;
+    expect([...new Set(edge.points.map(cellOf))].sort(), "the cells with a lamp").toEqual(["1/1", "1/2", "2/1", "2/3"]);
+    const lampAt = (cell: string) => {
+      const own = edge.points.filter((point) => cellOf(point) === cell);
+      const middle = (axis: 0 | 1) => (Math.min(...own.map((point) => point[axis])) + Math.max(...own.map((point) => point[axis]))) / 2;
+      return [middle(0), middle(1)];
+    };
+    const selected = async () => (await query(engine)).programmer.fixtures;
+    const [column1, row2] = lampAt("1/2");
+    const [column2, row3] = lampAt("2/3");
+    await page.mouse.click(column2, row2);
+    await page.mouse.click(column1, row3);
+    await settled(page);
+    expect([...(await selected())].sort(), "a press on a free cell").toEqual([one, two, three, four].sort());
+    await page.mouse.click(column2, row3);
+    await settled(page);
+    expect([...(await selected())].sort(), "a press on the lamp in the cell 2/3 takes it out of the selection").toEqual([one, two, three].sort());
+    await expectHeld("red", "each place of the 300 lamps");
+  });
+});
 
 onRig.describe("the programmer with a mixed selection", () => {
   // What a move of the fader Red gives, for each state of the selected lights. The pars mix red, green and blue at 1, 2 and 3, and the UV cannon has no colour.

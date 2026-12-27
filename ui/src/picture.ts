@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
@@ -178,6 +178,8 @@ export interface Picture {
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
   layouts: StoredLayout[];
+  /** The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM). */
+  room: RoomPicture;
   /** What the operator gave the controls of the MIDI controllers with Learn (Q37). */
   mappings: Mapping[];
   /** The cues of the show of each song that has one. */
@@ -422,6 +424,17 @@ const isFollows = (follows: unknown): boolean =>
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
   (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows));
+
+/** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
+const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
+/** The room of the Visualizer: its size, its walls and booths, the rows of the fixtures and their places. */
+const isRoom = (room: unknown): boolean =>
+  isObject(room) &&
+  isObject(room.size) && isWhole(room.size.sides, 4) && Number.isSafeInteger(room.size.height) &&
+  isByte(room.haze) &&
+  Array.isArray(room.things) && room.things.every((thing) => isObject(thing) && number16(thing.thing) && typeof thing.kind === "string" && isWhole(thing.at, 2) && Number.isSafeInteger(thing.turn) && isWhole(thing.size, 3)) &&
+  Array.isArray(room.rows) && room.rows.every((row) => isObject(row) && (row.group === null || typeof row.group === "string") && Array.isArray(row.fixtures) && row.fixtures.every(number16)) &&
+  Array.isArray(room.places) && room.places.every((place) => isObject(place) && number16(place.fixture) && isWhole(place.at, 3) && isWhole(place.turn, 3) && typeof place.own === "boolean");
 
 /** A thing of a take is a word, a group master, a cue stack, a palette or values of the programmer. What the operator did with it is a word, or 1 word with its values or with the points of a line. */
 const isPoint = (point: unknown): boolean => Array.isArray(point) && point.length === 2 && unsigned(point[0], 0xffff_ffff) && between(point[1], 0, 255);
@@ -807,6 +820,7 @@ const RIG = {
   position_palettes: isPositionPalettes,
   looks: isLooks,
   layouts: isLayouts,
+  room: isRoom,
   mappings: isMappings,
   song_cues: isSongCues,
   song_phases: isSongPhases,
@@ -855,6 +869,7 @@ const READERS: Record<Part, Place[]> = {
   held_channels: ["Programmer", "Fixture selection"],
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
+  room: ["Visualizer"],
   mappings: [],
   song_cues: ["Timeline"],
   song_phases: ["Song list", "Timeline"],
@@ -882,6 +897,9 @@ const isParts = (value: unknown): value is Record<string, unknown> => isObject(v
 /** A channel at its level: universe, address and value from the wire. */
 const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
+/** The room before the first picture. */
+export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], rows: [], places: [] };
+
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
   state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
@@ -908,6 +926,7 @@ const blank = (library: Library): Picture => ({
   colours: [],
   default_fade_out: 0,
   layouts: [],
+  room: NO_ROOM,
   mappings: [],
   song_cues: [],
   song_phases: [],

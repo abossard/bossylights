@@ -35,15 +35,17 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
+use engine_core::room::{Apart, PlaceAct, RoomEdit};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase,
     ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
-    LookTiming, Mapping, MappingAction, MappingChange, MixRules, NameChange, PageSize, PhaseLabel,
-    Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed,
+    LookTiming, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange, PageSize,
+    PhaseLabel, Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed,
     StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
+use rig::room::Venue;
 
 use compile::StackSource;
 pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
@@ -118,6 +120,9 @@ pub struct Looks {
     vdj_report_period: ReportPeriod,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
+    /// The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM). The free space
+    /// for rows is [`Self::room`].
+    venue: Arc<Venue>,
     /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
     mappings: Vec<Mapping>,
     /// The cue stacks and the hit of each phase label in the show file (SONG-SHOW).
@@ -910,6 +915,44 @@ impl Looks {
         }
     }
 
+    /// The room of the Visualizer, with the fixtures that have a place of their own.
+    pub fn venue(&self) -> &Venue {
+        &self.venue
+    }
+
+    /// The looks with the room `venue` of a show file.
+    pub fn with_venue(&self, venue: Venue) -> Self {
+        Self {
+            venue: Arc::new(venue),
+            ..self.clone()
+        }
+    }
+
+    /// The looks after `act` on the place of each fixture of `members` ([`Venue::placed`]).
+    pub fn with_placed(
+        &self,
+        members: &[Member],
+        act: PlaceAct,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        Ok(self.with_venue(self.venue.placed(members, act, patch)?))
+    }
+
+    /// The looks with the fixtures of `group` in the cells of its grid ([`Venue::placed_as_group`]).
+    pub fn with_placed_as_group(
+        &self,
+        group: &str,
+        apart: Apart,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        Ok(self.with_venue(self.venue.placed_as_group(group, apart, patch)?))
+    }
+
+    /// The looks after `edit` of the room of the Visualizer ([`Venue::edited`]).
+    pub fn with_room_edited(&self, edit: RoomEdit, patch: &Patch) -> Result<Self, Refusal> {
+        Ok(self.with_venue(self.venue.edited(edit, patch)?))
+    }
+
     /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
     /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
@@ -1639,13 +1682,16 @@ impl Looks {
     /// `patch`, the patch without it: each cue loses its entries on them and keeps its other
     /// fixtures, as the delete of a fixture in MagicQ (FR2.1). `TooManyEntries` when a cue
     /// then needs more entries than a cue has; a failed rebind names the definition that
-    /// would no longer play. The channel values of a fixture that `patch` does not have go too.
+    /// would no longer play. The channel values and the place of a fixture that `patch` does not
+    /// have go too.
     pub fn without_lights(&self, gone: LightRun, patch: &Patch) -> Result<Self, Refusal> {
-        self.pruned(patch, |cue| {
-            Some(cue.without(gone)?.without_channels(|fixture| {
-                (patch.member(engine_core::Member::Fixture { fixture })).is_err()
-            }))
-        })
+        let next =
+            self.pruned(patch, |cue| {
+                Some(cue.without(gone)?.without_channels(|fixture| {
+                    (patch.member(Member::Fixture { fixture })).is_err()
+                }))
+            })?;
+        Ok(next.with_venue(self.venue.kept_on(patch)))
     }
 
     /// The whole graph after a change of the type or the mode of the fixture `fixture`,

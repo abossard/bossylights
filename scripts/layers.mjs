@@ -89,11 +89,13 @@ export const UI_FILES = {
   "selection.ts": "view", // the selection of the programmer, and what its three views share
   "fixture-controls.ts": "view", // the questions about a fixture type, and what the Controls reply says
   "lights.ts": "view", // the light of each fixture, as the engine decodes it from the output
-  "stage-rows.ts": "calc", // the rows by group, the estimates and the frame rate of the Visualizer
-  "stage-scene.ts": "calc", // what stands in the 3D picture, its beams, and the place of the eye
+  "stage-rows.ts": "calc", // the estimates and the frame rate of the Visualizer
+  "stage-scene.ts": "calc", // what stands in the 3D picture, its beams, and where each fixture is
+  "stage-camera.ts": "calc", // from where the operator looks into the 3D picture
+  "stage-text.ts": "calc", // the lengths and the angles of the room as the operator types them, what the hand asks for, and its preview
   "stage-3d.ts": "view", // draws the scene with three.js. Only Visualizer3D.tsx loads it, with import()
   "Visualizer.tsx": "view", // the rig live, in rows by group (VISUALIZER-LIVE)
-  "Visualizer3D.tsx": "view", // the rig in 3D: when it draws, and the drag and the wheel
+  "Visualizer3D.tsx": "view", // the rig in 3D: when it draws, and the press, the drag and the wheel
   "LibraryFaults.tsx": "view", // the fixture files and modes that the desk cannot read, with the words for each reason
   "Execute.tsx": "view",
   "Running.tsx": "view",

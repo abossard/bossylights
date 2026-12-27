@@ -18,6 +18,8 @@ export interface DragEnds {
   onDrop?: (dx: number, dy: number) => void;
   /** Escape, or the pointer was lost: it goes back. */
   onCancel?: () => void;
+  /** Escape while nothing is dragged. */
+  onEscape?: (e: KeyboardEvent) => void;
 }
 
 /** Keeps the pointer on the element it went down on, so a drag goes on outside it. */
@@ -80,7 +82,11 @@ export function dragHandlers(ends: () => DragEnds) {
       send("cancel");
     },
     onKeyDown: (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || state === "idle") return;
+      if (e.key !== "Escape") return;
+      if (state === "idle") {
+        ends().onEscape?.(e);
+        return;
+      }
       e.stopPropagation(); // this Escape ends only the drag
       send("cancel");
     },

@@ -6,6 +6,7 @@ import { copyFileSync } from "node:fs";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
+import { editRoom, typeX } from "../draws-3d";
 import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
@@ -615,7 +616,7 @@ const sorted = (names: string[]) => [...names].sort();
 const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...before.show, groups: sorted([...before.show.groups, name]) }, programmer: { ...before.programmer, groups: sorted([...before.programmer.groups, name]) } });
 
 /**
- * The 9 parts, the views that read each (A 114), and one press for each that makes the engine send a good value of it:
+ * The 10 parts, the views that read each (A 114), and one press for each that makes the engine send a good value of it:
  * - patch: Exclude from Blackout in the options of the Mover.
  * - groups: Store group "Side" with the selection of Front.
  * - group_masters: Add group master for Back, at 100%.
@@ -624,6 +625,7 @@ const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...
  * - held_channels: channel 5 of the Mover, its speed of pan and tilt, at 90 in Channels.
  * - looks: Record in the Programmer with the UV wash at full. Cue stack 2 plays it, and the programmer is released.
  * - layouts: "+" in the bar adds the layout 8.
+ * - room: X of the selected fixtures in the Visualizer, with Edit room (VISUALIZER-ROOM).
  */
 const GOOD = {
   patch: {
@@ -729,6 +731,18 @@ const GOOD = {
     },
     after: (before) => ({ ...before, bar: [...before.bar, "9"] }),
   },
+  room: {
+    readers: ["Visualizer"],
+    quiet: null,
+    uv: 0,
+    press: async (page) => {
+      await useLayout(page, "Stage");
+      const view = page.getByRole("region", { name: "Visualizer", exact: true });
+      await editRoom(view);
+      await typeX(view, "150cm", "1.50 m");
+    },
+    after: (before) => before,
+  },
 } satisfies Record<string, Good>;
 
 /** The tag of the part that came with the attribute Channels. */
@@ -762,9 +776,12 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }] },
   { part: "layouts", bad: "a layout with 0 columns and a view that does not exist", value: () => [{ name: "6", columns: 0, rows: 0, regions: [{ view: "Bogus", at: [0, 0, -1, 0] }] }] },
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }], via: "Picture" },
+  { part: "room", bad: "a text", value: () => "bad" },
+  { part: "room", bad: "a place that is a text", value: ({ room }) => ({ ...room, places: room.places.map((place) => ({ ...place, at: "bad" })) }) },
+  { part: "room", bad: "a text", value: () => "bad", via: "Picture" },
 ];
 
-// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, held_channels, looks and layouts.
+// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, held_channels, looks, layouts and room.
 // The garage rig has the colour palette Warm, the position palette Center, the groups Back and Front, the group master of Front, Cue stack 1 with the Mover at full, the stored layout 7, and a Mover that holds Red and its Pan.
 // A reply of the engine brings a bad part, with the Grand Master at 90%. The desk throws no error, keeps its one connection, and the status stays connected. Each view that reads the part shows one fault, and no other view and no other place shows one.
 // Each view keeps its last good values. The Grand Master sets the DMX output (230 on the Mover), and a press on the button of Cue stack 1 stops it (the Mover goes to 0) and starts it again.
@@ -1128,6 +1145,7 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   held_channels: { seed: () => [{ SetChannel: { channel: { universe: 1, address: 30 }, value: 1 } }], main: "held", seen: () => ["Mover", "UV wash"], again: [{ SetChannel: { channel: { universe: 1, address: 29 }, value: 1 } }] },
   looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
   layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine", "8"], again: LOOKS_AGAIN },
+  room: { again: [{ Place: { members: [{ Fixture: { fixture: 9 } }], act: { To: { axis: "X", mm: 1500 } } } }] },
 };
 
 for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {

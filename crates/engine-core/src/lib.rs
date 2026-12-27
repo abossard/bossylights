@@ -57,6 +57,7 @@ mod playback;
 mod playhead;
 mod project;
 pub mod record;
+pub mod room;
 mod show;
 
 pub use api::{
@@ -1213,6 +1214,25 @@ pub enum Command {
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
     SetStackColour { look: u16, colour: Option<Rgb> },
+    /// Give each fixture of `members` a place of its own in the room of the Visualizer
+    /// (VISUALIZER-ROOM): the output does not change. Refused with `EmptyGroup` for no members, and
+    /// with `OutsideTheRoom` when a coordinate would be over its limit: then no fixture moves.
+    Place {
+        #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
+        members: Members,
+        act: room::PlaceAct,
+    },
+    /// Give the fixtures of `group` the cells of its grid as their places. Refused as `Place`, and
+    /// with `NoSuchGroup`.
+    PlaceAsGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        apart: room::Apart,
+    },
+    /// Change one setting of the room of the Visualizer (VISUALIZER-ROOM): no fixture moves and the
+    /// output does not change. Refused with the limit of the setting, and with `NoSuchThing`.
+    EditRoom(room::RoomEdit),
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
@@ -1484,6 +1504,9 @@ impl Command {
             | Self::EditTake { .. }
             | Self::ChooseTake { .. }
             | Self::SetStackColour { .. }
+            | Self::Place { .. }
+            | Self::PlaceAsGroup { .. }
+            | Self::EditRoom(_)
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
             | Self::AddLayout(_)

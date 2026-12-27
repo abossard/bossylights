@@ -126,8 +126,8 @@ use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, CueTime, DoctorAct, Follows,
     HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
-    OutputLoad, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks, Select, ShownPage, SongCues,
-    SongPhases, SongStack,
+    OutputLoad, PhaseStacks, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, Select,
+    ShownPage, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -764,6 +764,7 @@ struct Picture {
     audio_input: Option<Text>,
     report_period: ReportPeriod,
     layouts: Arc<[StoredLayout]>,
+    room: Arc<RoomPicture>,
     mappings: Arc<[Mapping]>,
     song_cues: Arc<[SongCues]>,
     /// The phases of each song whose corrections Save did not write.
@@ -910,6 +911,11 @@ impl Picture {
                 moment
                     .layouts
                     .get_or_init(|| moment.looks.layouts().collect()),
+            ),
+            room: Arc::clone(
+                moment
+                    .room
+                    .get_or_init(|| Arc::new(RoomPicture::of(moment.looks.venue(), &moment.patch))),
             ),
             mappings: Arc::clone(
                 moment
@@ -1069,6 +1075,7 @@ struct Moment {
     phase_rows: OnceLock<Arc<PhaseRows>>,
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
+    room: OnceLock<Arc<RoomPicture>>,
     mappings: OnceLock<Arc<[Mapping]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
@@ -1156,6 +1163,7 @@ impl Moment {
             phase_rows: OnceLock::new(),
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
+            room: OnceLock::new(),
             mappings: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
@@ -3981,6 +3989,7 @@ fn picture(
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
+        room: &now.room,
         mappings: &now.mappings,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
@@ -4103,6 +4112,7 @@ fn changed(
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
         .then_some(now.song_phases.as_ref());
+    let room = (!Arc::ptr_eq(&last.room, &now.room) && last.room != now.room).then_some(&*now.room);
     let song_cues = (!Arc::ptr_eq(&last.song_cues, &now.song_cues)
         && last.song_cues != now.song_cues)
         .then_some(now.song_cues.as_ref());
@@ -4154,6 +4164,7 @@ fn changed(
         colours,
         default_fade_out,
         layouts,
+        room,
         mappings,
         song_cues,
         song_phases,

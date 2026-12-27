@@ -278,6 +278,40 @@ pub enum Refusal {
     NoNextPhase,
     /// The next phase with that label ends before the place of the copy (SONG-CUES).
     NoRoomInPhase,
+    /// A place in the room is at most `most` mm from its middle, on each axis
+    /// ([`crate::room::Place::MOST`]).
+    OutsideTheRoom {
+        most: i32,
+    },
+    /// An angle of a place is at most `most` tenths of a degree to each side
+    /// ([`crate::room::Place::TURN`]).
+    OverHalfTurn {
+        most: i32,
+    },
+    /// The room is from `least` to `most` mm wide, deep and high
+    /// ([`crate::room::Room::SIDE_LEAST`]).
+    RoomLength {
+        least: i32,
+        most: i32,
+    },
+    /// A wall or a booth is from `least` to `most` mm wide, high and deep
+    /// ([`crate::room::Thing::LEAST`]).
+    ThingLength {
+        least: i32,
+        most: i32,
+    },
+    /// The haze of the picture is at most `most` percent ([`crate::room::Room::HAZE_MOST`]).
+    TooMuchHaze {
+        most: u8,
+    },
+    /// The room has at most `most` walls and booths ([`crate::room::Room::THINGS`]).
+    TooManyThings {
+        most: u16,
+    },
+    /// The room has no wall or booth of that number.
+    NoSuchThing,
+    /// The act needs a group, and no button of a group made the selection.
+    NoGroupSelected,
     /// 8 FX run at the same time, and the command needs one more (FX-ITEM).
     NoFreeFx,
 }

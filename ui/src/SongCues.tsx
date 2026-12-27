@@ -130,9 +130,9 @@ export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mod
     event.stopImmediatePropagation();
     run();
   };
-  // On the way down, before the keys of the selected thing.
-  onMount(() => window.addEventListener("keydown", key, true));
-  onCleanup(() => window.removeEventListener("keydown", key, true));
+  // On the way up: the 3D picture stops the keys that it uses. The Timeline makes these buttons before those of the selected phase or action, so this listener comes first.
+  onMount(() => window.addEventListener("keydown", key));
+  onCleanup(() => window.removeEventListener("keydown", key));
 
   return (
     <>

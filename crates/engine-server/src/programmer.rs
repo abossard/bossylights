@@ -13,12 +13,14 @@
 use crate::Picture;
 use crate::update;
 use engine::Sender;
+use engine_core::room::PlaceAct;
 use engine_core::{
     ADDRESSES, ChannelNumbers, ChannelRuns, Command, Grouped, HeldLight, Levels, Member,
     MemberList, Members, PaletteKind, Patched, Position, Property, Refusal, Rgb, Target, Text,
     Value,
 };
 use rig::Patch;
+use rig::room::fixture_of;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -366,6 +368,14 @@ impl Programmer {
             Act::StorePositions { name } => Command::SetPositionPalette {
                 name,
                 members: member_list(&self.selection.fixtures)?,
+            },
+            Act::Place(PlaceAct::AsGroup(apart)) => Command::PlaceAsGroup {
+                group: self.selection.group.ok_or(Refusal::NoGroupSelected)?,
+                apart,
+            },
+            Act::Place(act) => Command::Place {
+                members: member_list(&self.selection.fixtures)?.fitting()?,
+                act,
             },
         };
         Ok(Change::Commands(vec![command]))
@@ -864,17 +874,11 @@ fn members(fixtures: &[u16]) -> Result<Target, Refusal> {
 fn fixtures_of(group: &Grouped, patch: &Patch) -> Vec<u16> {
     let patched = patch.fixtures();
     let mut fixtures = Vec::new();
-    for member in group.members {
-        let has = |each: &&Patched| match *member {
-            Member::Fixture { fixture } => each.fixture == fixture,
-            Member::Light { light } => {
-                (light.checked_sub(each.first)).is_some_and(|at| at < each.lights)
-            }
-        };
-        if let Some(own) = patched.iter().find(has)
-            && !fixtures.contains(&own.fixture)
+    for &member in group.members {
+        if let Some(fixture) = fixture_of(member, &patched)
+            && !fixtures.contains(&fixture)
         {
-            fixtures.push(own.fixture);
+            fixtures.push(fixture);
         }
     }
     fixtures

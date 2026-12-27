@@ -6,10 +6,11 @@ import { query, request, send } from "../api";
 import { latePictures } from "../commands";
 import { record, stack, toggle } from "../cue-stacks";
 import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
+import { editRoom, placeXOf, typeX } from "../draws-3d";
 import { expect } from "../engine";
 import { FAULTS, garage, pressesWith, pressWash, swapped } from "../faults";
 import type { Frame } from "../frames";
-import { averagesOf, barOf, checkLayout, showLayout, useLayout } from "../layout";
+import { averagesOf, barOf, checkLayout, pressUndo, programmerOf, selectFixture, showLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
 import { afterEmitted, afterFile, afterFrames, afterRequests, settled } from "../settled";
 import { plugWidget } from "../widget";
@@ -747,6 +748,43 @@ for (const [end, { act, now, back, window, quits }] of Object.entries(ENDS))
       for (const load of await loads.all()) await expect(load, `no press waits after the light ended with ${end}`).toContainText("Oldest press: none");
     });
   });
+
+test.describe(() => {
+  test.use({ extra: ONE_SONG });
+  test("A place in the room of the Visualizer does not end the light of Doctor: X, Enter and Undo in a second window change no channel of an output", { tag: LIGHT }, async ({ rig, show, context, spanOf }) => {
+    const { page, engine, clock } = rig;
+    await light({ ...rig, show });
+    await toggle(page, 1, false);
+    await clock.advance(SPAN_MS);
+    const rest = lastFrames(rig);
+    // The second window selects the Mover before Doctor starts, and shows its X.
+    const there = await context.newPage();
+    await there.goto(`/?engine=ws://${engine}/api`);
+    await useLayout(there, "Programmer");
+    await selectFixture(programmerOf(there).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true }));
+    await useLayout(there, "Stage");
+    const room = there.getByRole("region", { name: "Visualizer", exact: true });
+    await editRoom(room);
+    const person = personAt(rig);
+    await person.doctor.open();
+    await person.begin(NAMES["rig-lights"]);
+    await person.act();
+    await clock.advance(SPAN_MS);
+    const lit = lastFrames(rig);
+    expect([...changedIn(LAMPS_OF.usb, rest.usb, lit.usb), ...changedIn(LAMPS_OF.strips, rest.strips, lit.strips)], "Doctor holds 1 light").toHaveLength(1);
+    const held = valuesIn(await spanOf(() => clock.advance(SPAN_MS)));
+    const acts: Record<string, () => Promise<unknown>> = { "X and Enter": () => typeX(room, "150cm", "1.50 m"), Undo: () => pressUndo(there) };
+    for (const [does, act] of Object.entries(acts)) {
+      const span = await spanOf(async () => {
+        await act();
+        await clock.advance(SPAN_MS);
+      });
+      expect(valuesIn(span), `${does}: each channel of both outputs stays`).toEqual(held);
+    }
+    await expect(placeXOf(room)).toHaveValue("-4.80 m");
+    await expect(person.doctor.question, "Doctor still asks for its light").toHaveCount(1);
+  });
+});
 
 /** What does not leave the rig free for the light of Doctor: how it starts, what Doctor says, and how the operator ends it. */
 const BUSY: Record<string, { start: (rig: Rig) => Promise<unknown>; says: RegExp; end: (rig: Rig) => Promise<unknown> }> = {

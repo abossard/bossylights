@@ -8,9 +8,9 @@ import { expectFade, expectValue, frameAfter, timeOf } from "../checks";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { execute as executeOf, inOptions, stack as stackOf, toggle as toggleStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
-import { canvasOf3D, countDraws, drawnAs, drawsOf, pictureOf, redOf } from "../draws-3d";
-import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, programmerOf, setChannels, showAttribute, toolsOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterRequests, settled } from "../settled";
+import { canvasOf3D, countDraws, drawnAs, drawsOf, EDGE_PX, edgeOf, editRoom, editRoomOf, fieldIn, isRed as isRedPoint, pictureOf, placeXOf, pointsIn, pressIn, pressKeys, redLight, rednessOf, redOf, roomButtonOf, roomFieldOf, typeAll, typeIn, typeX } from "../draws-3d";
+import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, pressUndo, programmerOf, setChannels, showAttribute, toolsOf, undoOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterRequests, fitted, settled } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -243,7 +243,20 @@ async function programmerDesk(page: Page, engine: string, to: string) {
     const shown = await programmer.getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuemax")}`));
     expect(shown.sort()).toEqual(Object.entries(most).flatMap(([name, each]) => [each].flat().map((top) => `${name} ${top}`)).sort());
   };
-  return { programmer, selection, groups, fixtures, search, buttonIn, press, setFader, expectFaders, expectOutput, lit };
+  /** Selects only `fixture` in the Programmer and makes it red at full. */
+  const makeRed = async (fixture: string) => {
+    const selected = fixtures.getByRole("button", { pressed: true });
+    while ((await selected.count()) > 0) {
+      await selected.first().click();
+      await settled(page);
+    }
+    await press(buttonIn(fixtures, fixture));
+    await showAttribute(page, "Colour");
+    await setFader("Red", 100, "End");
+    await showAttribute(page, "Intensity");
+    await setFader("Intensity", 100, "End");
+  };
+  return { programmer, selection, groups, fixtures, search, buttonIn, press, setFader, makeRed, expectFaders, expectOutput, lit };
 }
 
 /** A spot with a zoom at its channel 15 and an effect channel at its channel 16. */
@@ -588,7 +601,7 @@ const PANEL = { maker: "Stairville", model: "CLB4 RGB Compact LED Bar 4", mode: 
 const PANEL_ADDRESS = 100;
 
 // VISUALIZER-LIVE (owner, 2026-12-11 and 2026-12-21): the layout Stage shows the rig in 3D over Execute. The operator records a cue stack with the red Mover, and presses it in Stage: 1/6, 1/8, 1/14 and 1/16 change, and the 3D picture gets red.
-// A second press stops it: the output and the picture go back. A Ball and a line of the LED Matrix have their light there too. A panel with a strobe flashes there. A drag turns the picture and the wheel makes it larger, and no channel changes.
+// A second press stops it: the output and the picture go back. A Ball and a line of the LED Matrix have their light there too. A panel with a strobe flashes there. A drag turns the picture and a pinch makes it larger, and no channel changes.
 // The desk loads the 3D part only when a view draws in 3D, and it draws nothing in 3D while the view does not show or draws in 2D.
 // With Arrange the operator selects 2D for the Visualizer, takes it back with Undo, selects it again and stores the layout. A new engine opens the show: Stage is in 2D, and the cue stack gives the same DMX values.
 // A computer that cannot draw in 3D says so, and the desk works on.
@@ -600,25 +613,12 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   await countDraws(page);
   let parts: string[] = [];
   page.on("request", (request) => void (/three/i.test(request.url()) && parts.push(request.url())));
-  const { programmer, fixtures, buttonIn, press, setFader, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
+  const { programmer, setFader, makeRed, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
   const view = page.getByRole("region", { name: "Visualizer", exact: true });
   const canvas = canvasOf3D(view);
   const release = (await barControls(page)).getByRole("button", { name: "Release", exact: true });
   const isDark = (picture: Parameters<typeof redOf>[0]) => redOf(picture) === 0;
   const isRed = (picture: Parameters<typeof redOf>[0]) => redOf(picture) > 0;
-  /** Selects only `fixture` in the Programmer and makes it red at full. */
-  const makeRed = async (fixture: string) => {
-    const selected = fixtures.getByRole("button", { pressed: true });
-    while ((await selected.count()) > 0) {
-      await selected.first().click();
-      await settled(page);
-    }
-    await press(buttonIn(fixtures, fixture));
-    await showAttribute(page, "Colour");
-    await setFader("Red", 100, "End");
-    await showAttribute(page, "Intensity");
-    await setFader("Intensity", 100, "End");
-  };
 
   // The operator records the red Mover as a cue stack and stops it. Record takes the values out of the programmer.
   const rest = await lit();
@@ -654,7 +654,7 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   await expectOutput(back, "the cue stack stopped");
   expect(await drawnAs(canvas, "the Mover dark again", isDark)).toHaveLength(dark.length);
 
-  // A drag turns the picture, and the wheel makes it larger. The output stays.
+  // A drag turns the picture, and a pinch makes it larger: the browser sends it as the wheel with Control. The output stays.
   const different = (before: typeof dark) => (picture: typeof dark) => String(picture) !== String(before);
   const { x, y, width, height } = await boxOf(canvas);
   await page.mouse.move(x + width / 2, y + height / 2);
@@ -670,9 +670,16 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   expect(turns, "at most 30 frames in 1 second").toBeLessThanOrEqual(10);
   await page.mouse.up();
   const turned = await drawnAs(canvas, "turned with a drag", different(dark));
-  await page.mouse.wheel(0, -300);
-  await drawnAs(canvas, "larger with the wheel", different(turned));
-  await expectOutput({}, "a drag and the wheel on the 3D picture");
+  const pinch = async (dy: number) => {
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, dy);
+    await page.keyboard.up("Control");
+  };
+  await pinch(-300);
+  const larger = await drawnAs(canvas, "larger with a pinch", different(turned));
+  await pinch(300);
+  await drawnAs(canvas, "smaller with a pinch", different(larger));
+  await expectOutput({}, "a drag and a pinch on the 3D picture");
 
   // The forms that are no Mover: the Ball and a pixel line. The window draws nothing in 3D while the Programmer shows.
   for (const fixture of ["Ball", "LED Matrix line 1"]) {
@@ -684,6 +691,8 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
     await page.clock.runFor(1000);
     expect(await drawsOf(page), "the Visualizer does not show, so it does not draw").toEqual(drawn);
     await useLayout(page, "Stage");
+    // The eye goes near to the selected fixture: a pixel line is thin.
+    await pressIn(view, "Frame");
     await drawnAs(canvas, `${fixture} in red`, isRed);
     await release.click();
     await drawnAs(canvas, `${fixture} dark again`, isDark);
@@ -693,9 +702,8 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   await useLayout(page, "Programmer");
   await makeRed("Panel");
   await useLayout(page, "Stage");
-  // The wheel goes back, so that the picture has the end of the row with the Panel.
-  await canvas.hover();
-  await page.mouse.wheel(0, 300);
+  // Frame shows the selected Panel, which is at the end of the row.
+  await pressIn(view, "Frame");
   await drawnAs(canvas, "the Panel in red", isRed);
   await useLayout(page, "Programmer");
   await showAttribute(page, "Beam");
@@ -798,6 +806,878 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
     await expect(says).toHaveCount(0);
     await expect(mover).toHaveCount(1);
   });
+});
+
+/** The address to which the operator moves the Mover. Its channel 1 is there. */
+const MOVER_TO = 100;
+
+/** The operator moves the Mover, which sends `channels`, to its new address in Patch. The channels that then change at the output, each with its value. */
+async function moveMover(page: Page, channels: Record<number, number>): Promise<Lit> {
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch", exact: true });
+  await patch.locator('[data-channel="1/6"]').click();
+  await patch.locator(`[data-channel="1/${MOVER_TO}"]`).click();
+  await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(MOVER_TO));
+  await patch.getByRole("button", { name: "Move fixture", exact: true }).click();
+  return Object.fromEntries(Object.entries(channels).flatMap(([channel, value]) => [[`1/${channel}`, 0], [`1/${MOVER_TO - 1 + Number(channel)}`, value]]));
+}
+
+// VISUALIZER-ROOM: the operator puts the Mover where it is in the real room. A cue stack holds the Mover in red. A selected fixture has an edge in the 3D picture, and a press on the Mover there selects it.
+// Edit room shows the field X: 150 cm and Enter put the Mover at the right of the middle, and its beam starts there. All other places stay. Escape, a wrong text and a place outside the limits change nothing.
+// A second window shows the same X. The Mover keeps its place after a move to a new address, a save and a restart, and the picture is the same. Undo takes a place back.
+// No press in the picture, no place and no Undo of it changes a channel.
+test("select the red Mover with a press in the 3D picture, type 150cm in X: its beam starts at the new place and no channel changes, also after a new address and a restart", { tag: ["@VIEW-3D"] }, async ({ page, context, reopen, network }, testInfo) => {
+  const file = testInfo.outputPath("in-the-room.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { programmer, fixtures, buttonIn, press, makeRed, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  type Picture = Awaited<ReturnType<typeof pictureOf>>;
+  const isRed = (picture: Picture) => redOf(picture) > 0;
+  const same = (as: Picture) => (picture: Picture) => String(picture) === String(as);
+  /** The picture has an edge of about 1 px around a selected fixture, so the test reads points that are close. */
+  const drawn = (what: string, holds: (picture: Picture) => boolean) => drawnAs(canvas, what, holds, EDGE_PX);
+  const mover = buttonIn(fixtures, "Mover");
+  /** The red points of the 3D picture, from the middle of the canvas to the right. */
+  const redX = async () => {
+    const points = await pointsIn(canvas, await drawn("the red Mover", isRed), isRedPoint, EDGE_PX);
+    const { x, width } = await boxOf(canvas);
+    return points.map(([at]) => at - x - width / 2);
+  };
+  const roomOf = async (engine: string) => (await query(engine)).room;
+
+  // The red Mover is a cue stack that plays, so its light stays when the selection changes. Record leaves nothing selected.
+  await makeRed("Mover");
+  await expectOutput({ "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 }, "the Mover is red at full");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await settled(page);
+  const [added] = (await query(ENGINE)).looks.slice(-1);
+  await expectOutput({}, "the cue stack holds the red Mover");
+
+  // The Mover selected, and then not: the picture has an edge around it, and no other change.
+  await press(mover);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  const selected = await drawn("the red Mover, selected", isRed);
+  await useLayout(page, "Programmer");
+  await mover.click();
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Stage");
+  const free = await drawn("the red Mover, not selected", (picture) => isRed(picture) && !same(selected)(picture));
+  const edge = await pointsIn(canvas, free, (colour, at) => String(colour) !== String(selected[at]), EDGE_PX);
+  const middleOf = (all: number[]) => (Math.min(...all) + Math.max(...all)) / 2;
+  const [moverX, moverY] = [middleOf(edge.map(([x]) => x)), middleOf(edge.map(([, y]) => y))];
+
+  // A press on the Mover in the picture selects it. A press beside the rig, and a drag that Escape stops, change nothing.
+  await page.mouse.click(moverX, moverY);
+  await drawn("the Mover selected with a press in the picture", same(selected));
+  expect((await query(ENGINE)).programmer.fixtures).toEqual([1]);
+  const { x, y, width, height } = await boxOf(canvas);
+  await page.mouse.click(x + 8, y + 8);
+  await drawn("the Mover still selected after a press on the empty room", same(selected));
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 50, y + height / 2);
+  await drawn("the room turned with a drag", (picture) => !same(selected)(picture));
+  await page.keyboard.press("Escape");
+  await drawn("the room as before the drag", same(selected));
+  await page.mouse.move(x + width / 2 + 60, y + height / 2);
+  await drawn("the room still as before, with the button down", same(selected));
+  await page.mouse.up();
+  await drawn("the room still as before the drag", same(selected));
+  await expectOutput({}, "presses and a drag in the 3D picture");
+
+  // Edit room: X in m. The Mover is the first of 9 fixtures in one row, 1.2 m apart, so its beam starts at the left of the middle.
+  const before = await roomOf(ENGINE);
+  await editRoom(view);
+  await expect(placeXOf(view)).toHaveValue("-4.80 m");
+  await checkLayout(page, "Edit room");
+  expect(Math.max(...(await redX())), "all of the beam is at the left of the middle").toBeLessThan(0);
+  await typeX(view, "150cm", "1.50 m");
+  await expectOutput({}, "the Mover at a new place");
+  const placed = { ...before, places: before.places.map((each) => (each.fixture === 1 ? { ...each, at: [1500, each.at[1], each.at[2]], own: true } : each)) };
+  expect(before.places.find(({ fixture }) => fixture === 1), "the Mover had its start place").toMatchObject({ at: [-4800, 0, 0], own: false });
+  expect(await roomOf(ENGINE), "only the X of the Mover changed").toEqual(placed);
+  expect(Math.max(...(await redX())), "the beam starts at the right of the middle").toBeGreaterThan(0);
+
+  // Each unit, and texts that change nothing.
+  for (const [text, shows] of [["-2m", "-2.00 m"], ["1.5", "1.50 m"], ["-250 mm", "-0.25 m"], ["1500mm", "1.50 m"]]) await typeX(view, text, shows);
+  await placeXOf(view).fill("2");
+  await placeXOf(view).press("Escape");
+  await expect(placeXOf(view), "Escape keeps the place").toHaveValue("1.50 m");
+  for (const wrong of ["150q", "999m"]) {
+    await placeXOf(view).fill(wrong);
+    await placeXOf(view).press("Enter");
+    await expect(placeXOf(view), `${wrong} is refused`).toHaveAttribute("aria-invalid", "true");
+    await placeXOf(view).press("Escape");
+    await expect(placeXOf(view)).toHaveValue("1.50 m");
+  }
+  expect(await roomOf(ENGINE)).toEqual(placed);
+  await expectOutput({}, "each text in X");
+
+  // A second window has the same selection and the same place.
+  const other = await context.newPage();
+  await other.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(other.getByTestId("status")).toHaveText("connected");
+  await useLayout(other, "Stage");
+  const there = other.getByRole("region", { name: "Visualizer", exact: true });
+  await editRoom(there);
+  await expect(placeXOf(there)).toHaveValue("1.50 m");
+  await other.close();
+
+  // The Mover moves to a free address: its light goes there, and its place stays.
+  await expectOutput(await moveMover(page, { 6: 255, 8: 18, 14: 255, 16: 255, 21: 5 }), "the red Mover at its new address");
+  expect(await roomOf(ENGINE), "a new address moves no fixture in the room").toEqual(placed);
+  await useLayout(page, "Stage");
+  await editRoom(view);
+  await expect(placeXOf(view)).toHaveValue("1.50 m");
+  await useLayout(page, "Programmer");
+  await mover.click();
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Stage");
+  await expect(editRoomOf(view), "Edit room ended when the Visualizer went").toHaveAttribute("aria-pressed", "false");
+  const last = await redX();
+  const shows = await lit();
+
+  // A new engine opens the show file: the Mover has its place, and the picture of its light is the same.
+  const copy = testInfo.outputPath("in-the-room-again.bossylights");
+  await afterFile(file, () => JSON.parse(readFileSync(file, "utf8")).places).toEqual([{ fixture: 1, at: [1500, 0, 0], turn: [0, 0, 0] }]);
+  await afterFile(file, () => JSON.parse(readFileSync(file, "utf8")).patch.find((each: { fixture: number }) => each.fixture === 1).at).toEqual({ universe: 1, address: MOVER_TO });
+  copyFileSync(file, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await roomOf(AGAIN), "the same room after a restart").toEqual(placed);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await stackOf(page, added.look).click();
+  const litAgain = async () => litOf((await sent(AGAIN, OUTPUT)).bytes);
+  await afterEngine(litAgain, { message: "the cue stack after a restart" }).toEqual(shows);
+  await settled(page);
+  expect(await redX(), "the beam starts at the same place after a restart").toEqual(last);
+
+  // Undo takes back a place. After the restart there was nothing to take back.
+  await expect(undoOf(page)).toHaveAttribute("aria-disabled", "true");
+  await useLayout(page, "Programmer");
+  await press(mover);
+  await useLayout(page, "Stage");
+  await editRoom(view);
+  await typeX(view, "2", "2.00 m");
+  await pressUndo(page);
+  await expect(placeXOf(view), "Undo takes the place back").toHaveValue("1.50 m");
+  expect(await roomOf(AGAIN)).toEqual(placed);
+  expect(await litAgain(), "a place and its Undo change no channel").toEqual(shows);
+});
+
+// VISUALIZER-ROOM: the operator hangs the Mover and looks at it from each side. A cue stack holds the Mover in red, with its tilt in the middle of its travel.
+// The gestures of the owner move only the eye: a drag and a swipe with 2 fingers go around, Shift goes to the side, Option looks around, and a pinch goes to the point under the pointer. F and Frame show the selection.
+// Edit room has the fields X, Y, Z and Angle X, Y, Z, and Hang, Stand and Back to row. M and R start a shift by the keys, with an axis and a value that is relative, or absolute after "=".
+// A drag on a selected fixture moves it over the floor at its height. Escape and another selection stop it. Each act is 1 step of Undo, and no act changes a channel.
+test("hang the red Mover, turn it and shift it with the fields, the keys and the pointer: its light goes down from its new place, 1 Undo takes each act back, and no channel changes", { tag: ["@VIEW-3D"] }, async ({ page, reopen, network }, testInfo) => {
+  const file = testInfo.outputPath("hang.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { programmer, fixtures, buttonIn, press, makeRed, expectOutput } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  type Picture = Awaited<ReturnType<typeof pictureOf>>;
+  type Three = [number, number, number];
+  const same = (as: Picture) => (picture: Picture) => String(picture) === String(as);
+  const other = (than: Picture) => (picture: Picture) => String(picture) !== String(than);
+  const drawn = (what: string, holds: (picture: Picture) => boolean = () => true) => drawnAs(canvas, what, holds, EDGE_PX);
+  const button = (name: string) => roomButtonOf(view, name);
+  const roomNow = async () => (await query(ENGINE)).room;
+  /** A press on the button of a fixture in another window: all windows have 1 selection. */
+  const select = async (fixture: number) => {
+    expect(await request(ENGINE, { Select: { press: { Fixture: { fixture } } } })).toBe("Accepted");
+    await settled(page);
+  };
+  const edge = () => edgeOf(canvas, () => select(1));
+
+  await makeRed("Mover");
+  expect(await send(ENGINE, { SetChannel: { channel: { universe: 1, address: 3 }, value: 128 } })).toBe("Accepted");
+  await expectOutput({ "1/3": 128, "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 }, "the Mover is red at full, with its tilt in the middle");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await settled(page);
+  await press(buttonIn(fixtures, "Mover"));
+  await expectOutput({}, "the cue stack holds the red Mover");
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  const start = await roomNow();
+
+  // The eye. Each gesture starts at the Mover, which is far from the middle of the room and near the lower edge of the picture.
+  type At = Awaited<ReturnType<typeof edge>>;
+  /** Checks that the middle of the Mover is `dx` and `dy` px from where it was in the picture. The room is `near` px. */
+  const expectAt = (now: At, was: At, [dx, dy]: [number, number], near: number, why: string) => {
+    expect(Math.abs(now.x - was.x - dx), `${why}: ${now.x} px from the left, and ${was.x} before`).toBeLessThanOrEqual(near);
+    expect(Math.abs(now.y - was.y - dy), `${why}: ${now.y} px from the top, and ${was.y} before`).toBeLessThanOrEqual(near);
+  };
+  const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (const part of [0.25, 0.5, 0.75, 1]) await page.mouse.move(from.x + dx * part, from.y + dy * part);
+  };
+  /** The operator holds `key` during `act`. */
+  const holding = async (key: "Shift" | "Alt" | "Control", act: () => Promise<unknown>) => {
+    await page.keyboard.down(key);
+    await act();
+    await page.keyboard.up(key);
+  };
+  const looks: Record<string, Picture> = {};
+  for (const name of ["Front", "Side", "Top"]) {
+    await pressIn(view, name);
+    looks[name] = await drawn(`the rig from ${name}`, (picture) => Object.values(looks).every((each) => other(each)(picture)));
+  }
+  const front = async () => {
+    await pressIn(view, "Front");
+    await drawn("the rig from Front again", same(looks.Front));
+  };
+  await front();
+  const seen = await edge();
+
+  await drag(seen, 200, 30);
+  await page.mouse.up();
+  await drawn("the room turned with a drag", other(looks.Front));
+  expectAt(await edge(), seen, [0, 0], Math.max(seen.wide, seen.high), "a drag goes around the point under the pointer");
+  await front();
+  await page.mouse.move(seen.x, seen.y);
+  await page.mouse.wheel(80, 0);
+  await drawn("the room turned with a swipe", other(looks.Front));
+  await front();
+  await holding("Shift", async () => {
+    await drag(seen, 80, -40);
+    await page.mouse.up();
+  });
+  expectAt(await edge(), seen, [80, -40], 4, "with Shift the picture goes with the pointer");
+  await front();
+  await page.mouse.move(seen.x, seen.y);
+  await holding("Shift", () => page.mouse.wheel(60, 0));
+  await drawn("the room to the side with Shift and a swipe", other(looks.Front));
+  const aside = await edge();
+  expect(Math.abs(aside.x - seen.x), "Shift and a swipe go to the side").toBeGreaterThan(10);
+  expect(Math.abs(aside.y - seen.y), "Shift and a swipe to the side keep the height").toBeLessThanOrEqual(4);
+
+  // Chromium sends a pinch as the wheel with Control. The app sends the gestures of Safari.
+  const pinches: Record<string, () => Promise<unknown>> = {
+    "the wheel with Control": () => holding("Control", () => page.mouse.wheel(0, -300)),
+    "a gesture of Safari": () =>
+      canvas.evaluate((element, at) => {
+        for (const [name, scale] of [["gesturestart", 1], ["gesturechange", 1.5], ["gesturechange", 2], ["gestureend", 2]] as const) element.dispatchEvent(Object.assign(new Event(name, { bubbles: true, cancelable: true }), { scale, ...at }));
+      }, { clientX: seen.x, clientY: seen.y }),
+  };
+  for (const [name, pinch] of Object.entries(pinches)) {
+    await front();
+    await page.mouse.move(seen.x, seen.y);
+    await pinch();
+    await drawn(`the room nearer with ${name}`, other(looks.Front));
+    const nearer = await edge();
+    expect(nearer.wide, `${name}: the Mover is larger`).toBeGreaterThan(1.2 * seen.wide);
+    expectAt(nearer, seen, [0, 0], seen.wide / 2, `${name} goes to the point under the pointer`);
+  }
+
+  await front();
+  await canvas.focus();
+  await pressKeys(page, "f");
+  const framed = await drawn("the Mover with F", other(looks.Front));
+  const middle = await edge();
+  const box = await boxOf(canvas);
+  expect(middle.wide, "F shows the Mover large").toBeGreaterThan(1.5 * seen.wide);
+  expect(Math.abs(middle.x - box.x - box.width / 2), "F puts the Mover in the middle").toBeLessThanOrEqual(middle.wide / 2);
+  expect(Math.abs(middle.y - box.y - box.height / 2), "F puts the Mover in the middle").toBeLessThanOrEqual(middle.high);
+  await holding("Alt", async () => {
+    await drag(middle, 40, 0);
+    await page.mouse.up();
+  });
+  await drawn("the room with a look around", other(framed));
+  expect(Math.abs((await edge()).x - middle.x), "Option looks around from the place of the eye").toBeGreaterThan(10);
+  await front();
+  await pressIn(view, "Frame");
+  await drawn("the Mover with Frame", same(framed));
+  await select(1);
+  await pressIn(view, "Frame");
+  await drawn("all fixtures with Frame, while none is selected", other(framed));
+  await select(1);
+  expect(await roomNow(), "no gesture moves a fixture").toEqual(start);
+  await expectOutput({}, "each gesture of the eye");
+
+  // The fields. From each side the Mover goes where its new value says.
+  await editRoom(view);
+  await checkLayout(page, "Edit room");
+  /** The room with the Mover at `at` and `turn`, and all else as at the start. */
+  const mover = (at: Three, turn: Three = [0, 0, 0]) => ({ ...start, places: start.places.map((each) => (each.fixture === 1 ? { ...each, at, turn, own: true } : each)) });
+  for (const [name, value] of Object.entries({ X: "-4.80 m", Y: "0.00 m", Z: "0.00 m", "Angle X": "0°", "Angle Y": "0°", "Angle Z": "0°" })) await expect(roomFieldOf(view, name), name).toHaveValue(value);
+  const ways: Array<[look: string, field: string, text: string, shows: string, goes: (dx: number, dy: number) => boolean]> = [
+    ["Front", "Y", "2m", "2.00 m", (dx, dy) => dy < -10 && Math.abs(dx) < 10],
+    ["Front", "X", "-300cm", "-3.00 m", (dx, dy) => dx > 10 && Math.abs(dy) < 10],
+    ["Top", "Z", "1500mm", "1.50 m", (dx, dy) => dy > 10 && Math.abs(dx) < 10],
+    ["Side", "Z", "0", "0.00 m", (dx, dy) => Math.abs(dx) > 10 && Math.abs(dy) < 10],
+  ];
+  for (const [look, field, text, shows, goes] of ways) {
+    await pressIn(view, look);
+    const was = await edge();
+    await typeIn(view, field, text, shows);
+    const now = await edge();
+    expect(goes(now.x - was.x, now.y - was.y), `${look}, ${field} ${text}: the Mover goes from ${was.x}, ${was.y} to ${now.x}, ${now.y}`).toBe(true);
+  }
+  expect(await roomNow()).toEqual(mover([-3000, 2000, 0]));
+  await pressIn(view, "Front");
+  const straight = await drawn("the Mover with no angle");
+  for (const [field, text, shows] of [["Angle X", "-12.5", "-12.5°"], ["Angle Z", "-180 °", "-180°"], ["Angle Y", "30°", "30°"]]) await typeIn(view, field, text, shows);
+  await drawn("the Mover with its angles", other(straight));
+  for (const wrong of ["181", "30q"]) {
+    await roomFieldOf(view, "Angle Y").fill(wrong);
+    await roomFieldOf(view, "Angle Y").press("Enter");
+    await expect(roomFieldOf(view, "Angle Y"), `${wrong} is refused`).toHaveAttribute("aria-invalid", "true");
+    await roomFieldOf(view, "Angle Y").press("Escape");
+    await expect(roomFieldOf(view, "Angle Y")).toHaveValue("30°");
+  }
+  expect(await roomNow()).toEqual(mover([-3000, 2000, 0], [-125, 300, -1800]));
+  await expectOutput({}, "each field of the place");
+
+  // Stand and Hang: with its tilt in the middle, the light goes straight up from the floor and straight down from the top of the room.
+  const expectLight = async (goes: "up" | "down") => {
+    const { y } = await edge();
+    const reds = (await pointsIn(canvas, await drawn("the red light"), isRedPoint, EDGE_PX)).map(([, at]) => at);
+    expect(reds.length, "the light shows").toBeGreaterThan(0);
+    const mean = reds.reduce((sum, at) => sum + at, 0) / reds.length;
+    if (goes === "up") expect(mean, "the light is over the Mover").toBeLessThan(y);
+    else expect(mean, "the light is under the Mover").toBeGreaterThan(y);
+  };
+  await pressIn(view, "Stand");
+  await expect(roomFieldOf(view, "Y")).toHaveValue("0.00 m");
+  expect(await roomNow(), "Stand keeps X, Z and Angle Y").toEqual(mover([-3000, 0, 0], [0, 300, 0]));
+  await expectLight("up");
+  await pressIn(view, "Hang");
+  await expect(roomFieldOf(view, "Y")).toHaveValue("4.00 m");
+  await expect(roomFieldOf(view, "Angle Z")).toHaveValue("180°");
+  expect(await roomNow(), "Hang keeps X, Z and Angle Y").toEqual(mover([-3000, 4000, 0], [0, 300, 1800]));
+  await expectLight("down");
+  await expectOutput({}, "Stand and Hang");
+
+  // The keys, with the focus in the picture. The picture shows the text before Enter, and the engine does not have it.
+  let at: Three = [-3000, 4000, 0];
+  let turn: Three = [0, 300, 1800];
+  const [shift, angle] = [button("Shift place"), button("Shift angle")];
+  /** Only the button of the act that asks for a value is on. */
+  const expectAsks = async (act: "Shift place" | "Shift angle" | undefined) => {
+    await expect(shift).toHaveAttribute("aria-pressed", String(act === "Shift place"));
+    await expect(angle).toHaveAttribute("aria-pressed", String(act === "Shift angle"));
+    await expect(editRoomOf(view)).toHaveAttribute("aria-pressed", "true");
+  };
+  await canvas.focus();
+  const hangs = await drawn("the Mover that hangs");
+  await pressKeys(page, "M X -25cm");
+  await expectAsks("Shift place");
+  await expect(view.getByText("Shift place X -25cm", { exact: true })).toBeVisible();
+  await drawn("the Mover 25 cm to the left before Enter", other(hangs));
+  expect(await roomNow(), "no Enter, so no act").toEqual(mover(at, turn));
+  await pressKeys(page, "Escape");
+  await expectAsks(undefined);
+  await drawn("the Mover as before", same(hangs));
+  const typed: Array<[keys: string, at: Three, turn: Three]> = [
+    ["M X -25cm Enter", [-3250, 4000, 0], [0, 300, 1800]],
+    ["M X =1.2 Enter", [1200, 4000, 0], [0, 300, 1800]],
+    ["M Y -500mm Enter", [1200, 3500, 0], [0, 300, 1800]],
+    ["M Z 25 Backspace Enter", [1200, 3500, 2000], [0, 300, 1800]],
+    ["R Y 15 Enter", [1200, 3500, 2000], [0, 450, 1800]],
+    ["R Y =-90 Enter", [1200, 3500, 2000], [0, -900, 1800]],
+    // The last act and the last axis count, and an angle goes on over the half turn.
+    ["M R X Z 2.5 Enter", [1200, 3500, 2000], [0, -900, -1775]],
+  ];
+  for (const [keys, to, turned] of typed) {
+    await pressKeys(page, keys);
+    await expectAsks(undefined);
+    [at, turn] = [to, turned];
+    expect(await roomNow(), keys).toEqual(mover(at, turn));
+  }
+  // No axis: Enter does nothing, and the desk still asks.
+  await pressKeys(page, "M 1 Enter");
+  await expectAsks("Shift place");
+  await pressKeys(page, "Escape");
+  await expectAsks(undefined);
+  await pressKeys(page, "M Z 99m Enter");
+  await expect(view.getByRole("alert")).toContainText("100 m");
+  expect(await roomNow(), "over the limit").toEqual(mover(at, turn));
+  // The button starts it too, and the keys go on from there.
+  await shift.click();
+  await expectAsks("Shift place");
+  await pressKeys(page, "X 1 Enter");
+  await expectAsks(undefined);
+  at = [2200, 3500, 2000];
+  expect(await roomNow(), "Shift place, X 1 and Enter").toEqual(mover(at, turn));
+  await expectOutput({}, "each shift by the keys");
+
+  // Another selection from another window ends the question. With 2 fixtures a field is empty while their values are different, and a new value goes to each one.
+  await canvas.focus();
+  await pressKeys(page, "M X 1");
+  await select(4);
+  await expectAsks(undefined);
+  await pressKeys(page, "1 Enter");
+  expect(await roomNow(), "Enter after another selection").toEqual(mover(at, turn));
+  await expect(roomFieldOf(view, "Y")).toHaveValue("");
+  await expect(roomFieldOf(view, "Y")).toHaveAttribute("placeholder", "Various");
+  await typeIn(view, "Y", "1", "1.00 m");
+  const both = await roomNow();
+  expect(both.places.filter(({ at: [, y] }) => y === 1000).map(({ fixture }) => fixture).sort()).toEqual([1, 4]);
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes both back").toEqual(mover(at, turn));
+  await select(4);
+  await select(1);
+  await canvas.focus();
+  await pressKeys(page, "M");
+  await expectAsks(undefined);
+  await expect(view).toContainText("Select a fixture");
+  await select(1);
+
+  // The pointer, from Top, where the Mover is near the lower edge of the picture: the Mover goes with it over the floor, at its height. The release is 1 act.
+  await pressIn(view, "Top");
+  const above = await edge();
+  const over = await drawn("the room from Top");
+  await drag(above, 80, -30);
+  await drawn("the Mover under the pointer before the release", other(over));
+  expect(await roomNow(), "no release, so no act").toEqual(mover(at, turn));
+  await page.mouse.up();
+  await settled(page);
+  const dragged = (await roomNow()).places.find(({ fixture }) => fixture === 1)!.at;
+  expect(dragged[0], "to the right").toBeGreaterThan(at[0]);
+  expect(dragged[2], "to the back").toBeLessThan(at[2]);
+  expect(await roomNow(), "only X and Z of the Mover").toEqual(mover([dragged[0], at[1], dragged[2]], turn));
+  expectAt(await edge(), above, [80, -30], above.wide / 2, "the Mover is under the pointer");
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes the drag back").toEqual(mover(at, turn));
+  await canvas.focus();
+  await pressKeys(page, "M X");
+  await drag(above, 80, -30);
+  await page.mouse.up();
+  await settled(page);
+  await expectAsks(undefined);
+  const along = (await roomNow()).places.find(({ fixture }) => fixture === 1)!.at;
+  expect(along[0], "along X").toBeGreaterThan(at[0]);
+  expect(await roomNow(), "only X of the Mover").toEqual(mover([along[0], at[1], at[2]], turn));
+  await pressUndo(page);
+  await canvas.focus();
+  await pressKeys(page, "R");
+  await expectAsks("Shift angle");
+  await drag(above, 60, 0);
+  await drawn("the Mover turned before the release", other(over));
+  expect(await roomNow(), "no release, so no act").toEqual(mover(at, turn));
+  await page.mouse.up();
+  await settled(page);
+  await expectAsks(undefined);
+  const turned = (await roomNow()).places.find(({ fixture }) => fixture === 1)!.turn;
+  expect(turned[1], "around Y").not.toBe(turn[1]);
+  expect(await roomNow(), "only Angle Y of the Mover").toEqual(mover(at, [turn[0], turned[1], turn[2]]));
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes the turn back").toEqual(mover(at, turn));
+
+  const stops: Record<string, [stop: () => Promise<unknown>, after: () => Promise<unknown>]> = {
+    Escape: [() => page.keyboard.press("Escape"), async () => {}],
+    "another selection": [() => select(4), () => select(4)],
+  };
+  for (const [name, [stop, after]] of Object.entries(stops)) {
+    await drag(above, 80, -30);
+    await stop();
+    await page.mouse.move(above.x + 100, above.y - 40);
+    await page.mouse.up();
+    await settled(page);
+    await after();
+    await drawn(`the room after ${name} stopped the drag`, same(over));
+    expect(await roomNow(), `${name} stops the drag`).toEqual(mover(at, turn));
+    await expectAsks(undefined);
+  }
+  // Beside the Mover a drag still moves the eye.
+  await drag({ x: box.x + 12, y: box.y + 12 }, 60, 20);
+  await page.mouse.up();
+  await drawn("the room turned with a drag beside the Mover", other(over));
+  expect(await roomNow()).toEqual(mover(at, turn));
+
+  await pressIn(view, "Back to row");
+  await expect(roomFieldOf(view, "X")).toHaveValue("-4.80 m");
+  expect(await roomNow(), "each fixture has its start place").toEqual(start);
+  await pressUndo(page);
+  expect(await roomNow(), "Undo of Back to row").toEqual(mover(at, turn));
+  await pressIn(view, "Hang");
+  await expect(roomFieldOf(view, "Y")).toHaveValue("4.00 m");
+  await expectOutput({}, "the drags, Back to row and Undo");
+
+  // Escape ends the question first and Edit room next. Another layout ends both, and Enter sends nothing after it.
+  const hung = await roomNow();
+  await canvas.focus();
+  await pressKeys(page, "M X 1 Escape");
+  await expectAsks(undefined);
+  await pressKeys(page, "Escape");
+  await expect(editRoomOf(view)).toHaveAttribute("aria-pressed", "false");
+  await pressKeys(page, "M X 1 Enter");
+  await expect(editRoomOf(view), "the keys do nothing while Edit room is off").toHaveAttribute("aria-pressed", "false");
+  await editRoom(view);
+  await canvas.focus();
+  await pressKeys(page, "M X 1");
+  await expectAsks("Shift place");
+  await useLayout(page, "Patch");
+  await useLayout(page, "Stage");
+  await expect(editRoomOf(view), "Edit room is off after another layout").toHaveAttribute("aria-pressed", "false");
+  await canvas.focus();
+  await pressKeys(page, "Enter");
+  expect(await roomNow(), "no Enter, so no act").toEqual(hung);
+});
+
+// VISUALIZER-ROOM: the operator makes the garage to scale, 5 x 12 x 2.6 m, with a booth, and hangs the red Mover in it. A cue stack holds the Mover, and the pump of the hazer at 20%.
+// The Mover shines at an angle of 30 degrees, so its light would come out of the right side of the booth: only a light that stops at the top of the booth is dark there from Front and from Side.
+// A wall and a side of the room stop the light too. A booth under half of the beam stops only that half.
+// Haze is only in the picture. A press selects a side, a wall or a booth, and a drag then moves it. Measure gives the distance between 2 points.
+// The 2 pictures are the same after a new address, a save and a restart. No edit of the room, of the camera or of the haze changes a channel.
+test("make the garage to scale and move a booth under the light of the Mover: from Front and Side the light stops at the top of the booth, also after a new address and a restart, and no channel changes", { tag: ["@VIEW-3D"] }, async ({ page, reopen, network }, testInfo) => {
+  test.slow();
+  const file = testInfo.outputPath("garage-to-scale.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { programmer, fixtures, buttonIn, press, makeRed, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  type Picture = Awaited<ReturnType<typeof pictureOf>>;
+  type Point = [number, number];
+  const same = (as: Picture) => (picture: Picture) => String(picture) === String(as);
+  const other = (than: Picture) => (picture: Picture) => String(picture) !== String(than);
+  const drawn = (what: string, holds: (picture: Picture) => boolean = () => true) => drawnAs(canvas, what, holds, EDGE_PX);
+  const button = (name: string) => roomButtonOf(view, name);
+  const roomNow = async () => (await query(ENGINE)).room;
+  /** A press on the button of a fixture in another window: all windows have 1 selection. */
+  const select = async (fixture: number) => {
+    expect(await request(ENGINE, { Select: { press: { Fixture: { fixture } } } })).toBe("Accepted");
+    await settled(page);
+  };
+  const drag = async ([x, y]: Point, dx: number, dy = 0) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const part of [0.25, 0.5, 0.75, 1]) await page.mouse.move(x + dx * part, y + dy * part);
+  };
+  const metres = (mm: number) => `${(mm / 1000).toFixed(2)} m`;
+
+  await makeRed("Mover");
+  for (const [channel, value] of [[3, 128], [25, 51]]) expect(await send(ENGINE, { SetChannel: { channel: { universe: 1, address: channel }, value } })).toBe("Accepted");
+  await expectOutput({ "1/3": 128, "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255, "1/25": 51 }, "the red Mover with its tilt in the middle, and the pump of the hazer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await settled(page);
+  const [added] = (await query(ENGINE)).looks.slice(-1);
+  await press(buttonIn(fixtures, "Mover"));
+  await expectOutput({}, "the cue stack holds the light");
+  await page.setViewportSize({ width: 1600, height: 1400 });
+  await fitted(page);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+
+  // The room as it starts, and the haze. It is no channel: the picture has the higher one of it and of the real hazer, and it does not fix the size of the room.
+  const start = await roomNow();
+  await editRoom(view);
+  const { sides: [left, right, back, front], height } = start.size;
+  for (const [name, value] of Object.entries({ "Left side": metres(left), "Right side": metres(right), "Back side": metres(back), "Front side": metres(front), Height: metres(height), Haze: "0%" })) await expect(fieldIn(view, "Room", name), name).toHaveValue(value);
+  const clear = await drawn("the light in the smoke of the hazer");
+  await typeAll(view, "Room", { Haze: ["10", "10%"] });
+  await drawn("the same light with less haze than the hazer makes", same(clear));
+  await typeAll(view, "Room", { Haze: ["60 %", "60%"] });
+  await drawn("more light in the beam with more haze", (picture) => rednessOf(picture) > rednessOf(clear));
+  expect(await roomNow(), "only the haze").toEqual({ ...start, haze: 60 });
+
+  // A side is where the operator types it. The other sides and all fixtures stay.
+  await typeAll(view, "Room", { "Left side": ["-2.5", "-2.50 m"] });
+  expect(await roomNow(), "only the left side").toEqual({ ...start, haze: 60, size: { sides: [-2500, right, back, front], height } });
+  await typeAll(view, "Room", { "Right side": ["250cm", "2.50 m"], "Back side": ["-6m", "-6.00 m"], "Front side": ["6000 mm", "6.00 m"], Height: ["8", "8.00 m"] });
+  expect(await roomNow()).toEqual({ ...start, haze: 60, size: { sides: [-2500, 2500, -6000, 6000], height: 8000 } });
+  for (const [name, text, was] of [["Height", "999m", "8.00 m"], ["Haze", "101", "60%"]]) {
+    await fieldIn(view, "Room", name).fill(text);
+    await fieldIn(view, "Room", name).press("Enter");
+    await expect(fieldIn(view, "Room", name), `${name} ${text} is refused`).toHaveAttribute("aria-invalid", "true");
+    await fieldIn(view, "Room", name).press("Escape");
+    await expect(fieldIn(view, "Room", name)).toHaveValue(was);
+  }
+
+  // In a room of 8 m the light goes down farther than half of the room.
+  await typeAll(view, "Place", { X: ["-0.3", "-0.30 m"], Z: ["-2.3", "-2.30 m"] });
+  await pressIn(view, "Hang");
+  await expect(fieldIn(view, "Place", "Y")).toHaveValue("8.00 m");
+  await pressIn(view, "Front");
+  const { y, height: high } = await boxOf(canvas);
+  expect(Math.max(...(await redLight(canvas)).map(([, at]) => at)), "the light goes to the lower part of the room").toBeGreaterThan(y + 0.6 * high);
+  await typeAll(view, "Room", { Height: ["2.6", "2.60 m"] });
+  await expect(fieldIn(view, "Place", "Y"), "another height moves no fixture").toHaveValue("8.00 m");
+  await pressIn(view, "Hang");
+  await expect(fieldIn(view, "Place", "Y")).toHaveValue("2.60 m");
+  await typeAll(view, "Place", { "Angle Z": ["-150", "-150°"] });
+  await expectOutput({}, "the haze, the size of the room and the place of the Mover");
+
+  // Where the floor and the top of the booth, at 1.1 m, are in the 2 pictures: a line of LEDs is there for a moment. Its lower edge is 10 cm over its place, and its middle 16 cm.
+  const looks = ["Front", "Side"] as const;
+  await select(1);
+  await select(6);
+  await typeAll(view, "Place", { X: ["0.56", "0.56 m"], Z: ["-2.3", "-2.30 m"] });
+  const rows = { Front: { floor: 0, top: 0 }, Side: { floor: 0, top: 0 } };
+  for (const [level, text] of [["floor", "-0.10"], ["top", "0.94"]] as const) {
+    await typeAll(view, "Place", { Y: [text, `${text} m`] });
+    for (const look of looks) {
+      await pressIn(view, look);
+      const line = await edgeOf(canvas, () => select(6));
+      rows[look][level] = level === "floor" ? line.top + line.high : line.y;
+    }
+  }
+  await pressIn(view, "Back to row");
+  await select(6);
+  await select(1);
+  /** The points of light from `look`, or from where the eye is when it `stays`, that are under the top of the booth, and those over it. A row of the picture that has the top itself counts as none. */
+  const NEAR_PX = 6;
+  const lightFrom = async (look: (typeof looks)[number], stays = false) => {
+    if (!stays) await pressIn(view, look);
+    const all = await redLight(canvas);
+    return { under: all.filter(([, at]) => at > rows[look].top + NEAR_PX), over: all.filter(([, at]) => at < rows[look].top - NEAR_PX) };
+  };
+  const free = { Front: await lightFrom("Front"), Side: await lightFrom("Side") };
+  for (const look of looks) {
+    expect(free[look].under.length, `${look}: light under 1.1 m`).toBeGreaterThan(0);
+    expect(free[look].over.length, `${look}: light over 1.1 m`).toBeGreaterThan(0);
+  }
+  expect(Math.max(...free.Front.under.map(([, at]) => at)), "the light stops at the floor").toBeLessThanOrEqual(rows.Front.floor + NEAR_PX);
+
+  // A booth comes with its size, and a press on its button takes the mark away and brings it back.
+  const room = await roomNow();
+  await pressIn(view, "Add booth");
+  await expect(button("Booth 1")).toHaveAttribute("aria-pressed", "true");
+  for (const [name, value] of Object.entries({ Angle: "0°", Width: "1.80 m", Height: "1.10 m", Depth: "0.70 m" })) await expect(fieldIn(view, "Booth 1", name), name).toHaveValue(value);
+  await checkLayout(page, "Edit room with a booth");
+  await typeAll(view, "Booth 1", { X: ["0", "0.00 m"], Z: ["-2.3", "-2.30 m"] });
+  type Thing = (typeof room.things)[number];
+  const BOOTH: Thing = { thing: 1, kind: "Booth", at: [0, -2300], turn: 0, size: [1800, 1100, 700] };
+  const withThings = (...things: Thing[]) => ({ ...room, things });
+  expect(await roomNow(), "only the booth is new").toEqual(withThings(BOOTH));
+  await button("Booth 1").click();
+  await expect(button("Booth 1")).toHaveAttribute("aria-pressed", "false");
+  await expect(fieldIn(view, "Booth 1", "X")).toHaveCount(0);
+  await button("Booth 1").click();
+  await expect(button("Booth 1")).toHaveAttribute("aria-pressed", "true");
+
+  // The booth is under the Mover: no light under its top, and all the light over it.
+  const expectStopped = async () => {
+    for (const look of looks) {
+      const now = await lightFrom(look);
+      expect(now.under.length, `${look}: no light under the top of the booth`).toBe(0);
+      const over = new Set(now.over.map(String));
+      expect(free[look].over.filter((point) => !over.has(String(point))), `${look}: the light over the booth stays`).toEqual([]);
+    }
+  };
+  await expectStopped();
+
+  // From Front the operator drags the selected booth away. Before the release, and after Escape, the engine has the old place. The light is back, and 1 Undo brings the booth back.
+  await pressIn(view, "Front");
+  const box = await boxOf(canvas);
+  const [middleX, middleY] = [box.x + box.width / 2, box.y + box.height / 2];
+  const metre = (rows.Front.floor - rows.Front.top) / 1.1;
+  const onBooth: Point = [middleX - 0.5 * metre, (rows.Front.floor + rows.Front.top) / 2];
+  const under = await drawn("the booth under the Mover");
+  await drag(onBooth, -1.7 * metre);
+  await drawn("the booth under the pointer before the release", other(under));
+  expect(await roomNow(), "no release, so no act").toEqual(withThings(BOOTH));
+  await page.keyboard.press("Escape");
+  await page.mouse.move(onBooth[0] - metre, onBooth[1]);
+  await page.mouse.up();
+  await drawn("the booth where it was", same(under));
+  expect(await roomNow(), "Escape stops the drag").toEqual(withThings(BOOTH));
+  await drag(onBooth, -1.7 * metre);
+  await page.mouse.up();
+  await settled(page);
+  const [{ at: [away] }] = (await roomNow()).things;
+  expect(away, "the booth went to the left").toBeLessThan(-1200);
+  expect(await roomNow(), "only the X of the booth").toEqual(withThings({ ...BOOTH, at: [away, -2300] }));
+  for (const look of looks) expect((await lightFrom(look)).under.length, `${look}: the light under 1.1 m is back`).toBeGreaterThan(0);
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes the drag back").toEqual(withThings(BOOTH));
+  await expectStopped();
+
+  // The booth under the back half of the beam, and then under its front half: from Side the light goes on beside it.
+  const mean = (points: Point[]) => points.reduce((sum, [x]) => sum + x, 0) / points.length;
+  const halves: Point[][] = [];
+  for (const [text, shows] of [["-2.65", "-2.65 m"], ["-1.95", "-1.95 m"]] as const) {
+    await typeAll(view, "Booth 1", { Z: [text, shows] });
+    const half = (await lightFrom("Side")).under;
+    expect(half.length, `Z ${text}: light beside the booth`).toBeGreaterThan(0);
+    expect(half.length, `Z ${text}: less light than with no booth`).toBeLessThan(free.Side.under.length);
+    halves.push(half);
+  }
+  const all = mean(free.Side.under);
+  expect((mean(halves[0]!) - all) * (mean(halves[1]!) - all), "each half of the light is at its own side").toBeLessThan(0);
+
+  // A wall in place of the booth. From Side the light behind it would show.
+  await pressIn(view, "Remove booth");
+  await expect(button("Booth 1")).toHaveCount(0);
+  expect(await roomNow()).toEqual(withThings());
+  await pressIn(view, "Add wall");
+  for (const [name, value] of Object.entries({ Angle: "0°", Width: "4.00 m", Height: "2.60 m", Depth: "0.10 m" })) await expect(fieldIn(view, "Wall 1", name), name).toHaveValue(value);
+  await typeAll(view, "Wall 1", { X: ["30cm", "0.30 m"], Z: ["-2.3", "-2.30 m"], Angle: ["90", "90°"] });
+  const WALL: Thing = { thing: 1, kind: "Wall", at: [300, -2300], turn: 900, size: [4000, 2600, 100] };
+  expect(await roomNow()).toEqual(withThings(WALL));
+  expect((await lightFrom("Side")).under.length, "no light behind the wall").toBe(0);
+  expect((await lightFrom("Front")).over.length, "light before the wall").toBeGreaterThan(0);
+  await typeAll(view, "Wall 1", { Width: ["3", "3.00 m"], Depth: ["200mm", "0.20 m"] });
+  expect(await roomNow()).toEqual(withThings({ ...WALL, size: [3000, 2600, 200] }));
+  await fieldIn(view, "Wall 1", "Width").fill("5mm");
+  await fieldIn(view, "Wall 1", "Width").press("Enter");
+  await expect(fieldIn(view, "Wall 1", "Width"), "a wall of 5 mm is refused").toHaveAttribute("aria-invalid", "true");
+  await fieldIn(view, "Wall 1", "Width").press("Escape");
+  await pressIn(view, "Remove wall");
+  expect(await roomNow()).toEqual(withThings());
+
+  // A side of the room stops the light of a fixture in the room. The eye that the operator chose stays when the room gets another size.
+  await lightFrom("Side");
+  await typeAll(view, "Room", { "Right side": ["0.3", "0.30 m"] });
+  const beside = await lightFrom("Side", true);
+  expect(beside.under.length, "no light behind the right side").toBe(0);
+  expect(beside.over.length, "light before the right side").toBeGreaterThan(0);
+  await pressUndo(page);
+  await expect(fieldIn(view, "Room", "Right side")).toHaveValue("2.50 m");
+  await typeAll(view, "Room", { "Front side": ["5.5", "5.50 m"] });
+  expect(await roomNow(), "3 sides and all places stay").toEqual({ ...room, size: { ...room.size, sides: [-2500, 2500, -6000, 5500] } });
+  await pressUndo(page);
+  expect(await roomNow()).toEqual(room);
+
+  // The left side, from Front: a drag moves the eye until a press selects the side. Then a drag moves it along X.
+  await pressIn(view, "Front");
+  const full = await drawn("the room from Front");
+  const onLeft: Point = [middleX - 0.47 * box.height, middleY];
+  await drag(onLeft, -0.1 * box.height);
+  await page.mouse.up();
+  await drawn("the room turned with a drag", other(full));
+  expect(await roomNow(), "a drag before a press moves the eye").toEqual(room);
+  await pressIn(view, "Front");
+  await drawn("the room from Front again", same(full));
+  await page.mouse.click(...onLeft);
+  const marked = await drawn("the left side with its mark", other(full));
+  expect((await query(ENGINE)).programmer.fixtures, "the fixtures stay selected").toEqual([1]);
+  await drag(onLeft, -0.1 * box.height);
+  await drawn("the left side under the pointer before the release", other(marked));
+  expect(await roomNow(), "no release, so no act").toEqual(room);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await drawn("the left side where it was", same(marked));
+  await drag(onLeft, -0.1 * box.height);
+  await page.mouse.up();
+  await settled(page);
+  const [moved] = (await roomNow()).size.sides;
+  expect(moved, "the left side went to the left").toBeLessThan(-2600);
+  expect(moved, "and it is under the pointer").toBeGreaterThan(-4000);
+  expect(await roomNow(), "only the left side").toEqual({ ...room, size: { ...room.size, sides: [moved, 2500, -6000, 6000] } });
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes the drag back").toEqual(room);
+
+  // The booth again. A press in the picture selects it while Edit room is on.
+  await pressIn(view, "Add booth");
+  await typeAll(view, "Booth 1", { X: ["0", "0.00 m"], Z: ["-2.3", "-2.30 m"] });
+  await button("Booth 1").click();
+  await expect(button("Booth 1")).toHaveAttribute("aria-pressed", "false");
+  await pressIn(view, "Front");
+  await page.mouse.click(...onBooth);
+  await expect(button("Booth 1"), "a press in the picture selects the booth").toHaveAttribute("aria-pressed", "true");
+  await expectOutput({}, "each booth, each wall, each side and each Undo");
+
+  // Measure, from Top: a line of LEDs on the floor goes 3 m to the right, and the distance between its 2 places is 3 m.
+  await select(1);
+  await select(6);
+  await pressIn(view, "Top");
+  const ends: Point[] = [];
+  for (const [text, shows] of [["-1.5", "-1.50 m"], ["1.5", "1.50 m"]] as const) {
+    await typeAll(view, "Place", { X: [text, shows], Z: ["3", "3.00 m"] });
+    const { x, y: at } = await edgeOf(canvas, () => select(6));
+    ends.push([x, at]);
+  }
+  const measured = await roomNow();
+  const says = view.getByText(/^Distance: \d+\.\d\d m$/);
+  const measure = async () => {
+    await pressIn(view, "Measure");
+    await expect(button("Measure")).toHaveAttribute("aria-pressed", "true");
+    await page.mouse.click(...ends[0]!);
+    await settled(page);
+    await expect(says, "1 point has no distance").toHaveCount(0);
+    await page.mouse.click(...ends[1]!);
+    await expect(says).toBeVisible();
+  };
+  await measure();
+  const distance = Number(/[\d.]+/.exec(await says.innerText())![0]);
+  expect(Math.abs(distance - 3), `${distance} m is about 3 m`).toBeLessThan(0.2);
+  expect((await query(ENGINE)).programmer.fixtures, "a press on a fixture is a point and selects nothing").toEqual([6]);
+  await select(4);
+  await expect(says, "another selection keeps the distance").toBeVisible();
+  await select(4);
+  await page.mouse.click(...ends[0]!);
+  await expect(says, "the third press is point 1 again").toHaveCount(0);
+  const leaves: Record<string, [leave: () => Promise<unknown>, edits: string, asks: string]> = {
+    Measure: [() => button("Measure").click(), "true", "false"],
+    Escape: [() => page.keyboard.press("Escape"), "true", "false"],
+    M: [() => pressKeys(page, "M"), "true", "true"],
+    "Edit room": [() => editRoomOf(view).click(), "false", "false"],
+  };
+  for (const [name, [leave, edits, asks]] of Object.entries(leaves)) {
+    if ((await button("Measure").getAttribute("aria-pressed")) === "true") await button("Measure").click();
+    await measure();
+    await leave();
+    await expect(says, `${name} ends Measure`).toHaveCount(0);
+    await expect(editRoomOf(view), `Edit room after ${name}`).toHaveAttribute("aria-pressed", edits);
+    if (edits === "true") {
+      await expect(button("Measure")).toHaveAttribute("aria-pressed", "false");
+      await expect(button("Shift place")).toHaveAttribute("aria-pressed", asks);
+    }
+  }
+  expect(await roomNow(), "Measure changes nothing").toEqual(measured);
+
+  // Edit room is off: a press on the booth selects nothing. The line goes back to its row, and nothing is selected.
+  await pressIn(view, "Front");
+  await drawn("the room with no mark on the booth");
+  await page.mouse.click(...onBooth);
+  await settled(page);
+  expect((await query(ENGINE)).programmer.fixtures).toEqual([6]);
+  await editRoom(view);
+  await expect(button("Booth 1"), "Edit room starts with no booth selected").toHaveAttribute("aria-pressed", "false");
+  await pressIn(view, "Back to row");
+  await select(6);
+  await editRoomOf(view).click();
+  await expect(editRoomOf(view)).toHaveAttribute("aria-pressed", "false");
+  expect(await roomNow()).toEqual(withThings(BOOTH));
+  await expectOutput({}, "Measure and the presses in the picture");
+
+  // The 2 pictures of the garage are the same after a new address, and after a restart with the show file.
+  const pictures = async () => {
+    const seen: Picture[] = [];
+    for (const look of looks) {
+      await pressIn(view, look);
+      seen.push(await drawn(`the garage from ${look}`));
+    }
+    return seen;
+  };
+  const expectPictures = async (as: Picture[], why: string) => {
+    for (const [at, now] of (await pictures()).entries()) expect(same(as[at]!)(now), `${looks[at]}: the same picture ${why}`).toBe(true);
+  };
+  const garage = await pictures();
+  await expectOutput(await moveMover(page, { 3: 128, 6: 255, 8: 18, 14: 255, 16: 255, 21: 5 }), "the red Mover at its new address");
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await expectPictures(garage, "after a new address");
+  const shows = await lit();
+  const last = await roomNow();
+  expect(last, "a new address changes nothing in the room").toEqual(withThings(BOOTH));
+
+  const copy = testInfo.outputPath("garage-again.bossylights");
+  await afterFile(file, () => JSON.parse(readFileSync(file, "utf8")).room).toEqual({ size: room.size, haze: 60, things: [BOOTH] });
+  await afterFile(file, () => JSON.parse(readFileSync(file, "utf8")).patch.find((each: { fixture: number }) => each.fixture === 1).at).toEqual({ universe: 1, address: MOVER_TO });
+  copyFileSync(file, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect((await query(AGAIN)).room, "the same room after a restart").toEqual(last);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await stackOf(page, added.look).click();
+  await afterEngine(async () => litOf((await sent(AGAIN, OUTPUT)).bytes), { message: "the cue stack after a restart" }).toEqual(shows);
+  await settled(page);
+  await expectPictures(garage, "after a restart");
 });
 
 /** The window at `engine` opens while the engine still reads the fixture library: until the returned function runs, each picture says so and the list of failures is empty, as the engine answers then. */

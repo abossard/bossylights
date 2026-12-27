@@ -765,8 +765,8 @@ fn lasers(mode: &mut Value) {
 }
 
 /// A show of the head with the data of `fixture`, a PAR after it, and what names the head: each
-/// option, a group, both kinds of palette, a cue stack with a channel value and an FX, and its
-/// place in Execute.
+/// option, a group, both kinds of palette, a cue stack with a channel value and an FX, its place in
+/// Execute, and the room with the place of each fixture and the form of a strip.
 fn show_of(fixture: &Fixture) -> Value {
     let command = PatchCommand::Patch {
         name: text("Head"),
@@ -802,6 +802,19 @@ fn show_of(fixture: &Fixture) -> Value {
     show["execute"] = serde_json::json!([{
         "look": 1, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
         "held": "AtOnce", "playback": "Button", "start": "Now",
+    }]);
+    show["room"] = serde_json::json!({
+        "size": {"sides": [-2500, 2500, -6000, 6000], "height": 2600},
+        "haze": 20,
+        "things": [{"thing": 1, "kind": "Booth", "at": [1400, -2300], "turn": 0, "size": [1800, 1100, 700]}],
+    });
+    show["places"] = serde_json::json!([
+        {"fixture": 1, "at": [-850, 2580, -3500], "turn": [0, 300, 1800]},
+        {"fixture": 2, "at": [1500, 0, 0], "turn": [0, 0, 0]},
+    ]);
+    show["strips"] = serde_json::json!([{
+        "fixture": 2, "segments": 40, "rows": 1, "length": 5000, "width": 10,
+        "row_spacing": 0, "start": "Left", "zigzag": false,
     }]);
     show
 }
@@ -1221,7 +1234,10 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         + show_file::TIME_UNITS_ROOM
         + show_file::COLOURS_ROOM
         + show_file::LAYOUTS_ROOM
-        + show_file::MAPPINGS_ROOM;
+        + show_file::MAPPINGS_ROOM
+        + show_file::ROOM_MOST
+        + show_file::PLACES_ROOM
+        + show_file::STRIPS_ROOM;
     assert!(
         lists + settings <= show_file::BESIDE_ROWS_ROOM,
         "{settings} bytes of settings"
@@ -1290,6 +1306,146 @@ fn the_most_layouts_with_each_view_fit_their_room() {
     let again: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(again["layouts"], serde_json::Value::from(layouts));
     assert!(written.len() - bare.len() <= show_file::LAYOUTS_ROOM);
+}
+
+/// The room, the place of a fixture and the geometry of a strip open and are written as they were
+/// (VISUALIZER-ROOM). They fit their room, with one line for each fixture that a patch can have. A
+/// file without them opens too, and is written without them. A row that no command could make
+/// breaks the file.
+#[test]
+fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
+    use serde_json::{Value, json};
+    let two = patched(vec![lib(par("PAR 1", 1)), lib(strip(40))]);
+    let bare: Value = serde_json::from_str(&write(&two).unwrap()).unwrap();
+    for key in ["room", "places", "strips"] {
+        assert_eq!(
+            bare.get(key),
+            None,
+            "a show with no {key} has no line for it"
+        );
+    }
+    let open = |keys: &[(&str, &Value)]| {
+        let mut file = bare.clone();
+        for (key, value) in keys {
+            file[*key] = (*value).clone();
+        }
+        show_file::read(&file.to_string(), &empty())
+    };
+    let thing = |number: u16, kind: &str| {
+        json!({
+            "thing": number, "kind": kind, "at": [-100_000, -100_000], "turn": -1800,
+            "size": [100_000, 100_000, 100_000],
+        })
+    };
+    let things = |count: u16| -> Value { (1..=count).map(|n| thing(n, "Booth")).collect() };
+    let full = json!({
+        "size": {"sides": [-50_000, 50_000, -50_000, 50_000], "height": 100_000},
+        "haze": 100,
+        "things": things(16),
+    });
+    let place = json!({
+        "fixture": 1, "at": [-100_000, -100_000, -100_000], "turn": [-1800, -1800, -1800],
+    });
+    let strip = json!({
+        "fixture": 2, "segments": 40, "rows": 1, "length": 5000, "width": 10,
+        "row_spacing": 0, "start": "Left", "zigzag": false,
+    });
+    let garage = json!({
+        "size": {"sides": [-2500, 2500, -6000, 6000], "height": 2600},
+        "haze": 20,
+        "things": [
+            {"thing": 1, "kind": "Booth", "at": [1400, -2300], "turn": 0, "size": [1800, 1100, 700]},
+            {"thing": 4, "kind": "Wall", "at": [0, 1000], "turn": 300, "size": [4000, 2600, 100]},
+        ],
+    });
+    // The size is absent while the room has its start size.
+    let hazy = json!({"haze": 60});
+    for (case, room) in [("full", &full), ("garage", &garage), ("only haze", &hazy)] {
+        let (places, strips) = (json!([place]), json!([strip]));
+        let (patch, looks, _) =
+            open(&[("room", room), ("places", &places), ("strips", &strips)]).expect(case);
+        let text = show_file::write(&patch, &looks, &[]).unwrap();
+        let again: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(again["places"], places, "{case}");
+        assert_eq!(again["strips"], strips, "{case}");
+        for key in ["size", "haze", "things"] {
+            let empty = [Value::Null, json!([])];
+            let same = again["room"][key] == room[key]
+                || (empty.contains(&again["room"][key]) && empty.contains(&room[key]));
+            assert!(same, "{case}, {key}: {} is not {room}", again["room"]);
+        }
+        assert_eq!(
+            show_file::read(&text, &empty())
+                .map(|(patch, looks, _)| { show_file::write(&patch, &looks, &[]).unwrap() }),
+            Ok(text),
+            "{case}: the second save is the first one"
+        );
+    }
+
+    // Each fixture has one light at least, so a patch has at most as many fixtures as lights.
+    let most = usize::from(Lights::MOST.count());
+    let line = |row: &Value| row.to_string().len() + "65535".len();
+    assert!(full.to_string().len() <= show_file::ROOM_MOST);
+    assert!(most * line(&place) <= show_file::PLACES_ROOM);
+    assert!(most * line(&strip) <= show_file::STRIPS_ROOM);
+
+    let of = |row: &Value, key: &str, value: Value| {
+        let mut row = row.clone();
+        row[key] = value;
+        row
+    };
+    let gone = Unopened::Refused {
+        reason: Refusal::NotPatched,
+    };
+    for (key, row) in [("places", &place), ("strips", &strip)] {
+        let rows = json!([of(row, "fixture", json!(9))]);
+        assert_eq!(
+            open(&[(key, &rows)]).err(),
+            Some(gone),
+            "{key} of no fixture"
+        );
+    }
+    let sides = |sides: Value| json!({"size": {"sides": sides, "height": 2600}});
+    let broken = [
+        ("2 places of a fixture", "places", json!([place, place])),
+        ("2 strips of a fixture", "strips", json!([strip, strip])),
+        (
+            "a place outside",
+            "places",
+            json!([of(&place, "at", json!([0, 100_001, 0]))]),
+        ),
+        ("a haze over 100", "room", json!({"haze": 101})),
+        ("17 things", "room", json!({"things": things(17)})),
+        (
+            "2 things with a number",
+            "room",
+            json!({"things": [thing(1, "Wall"), thing(1, "Booth")]}),
+        ),
+        (
+            "a thing of no size",
+            "room",
+            json!({"things": [of(&thing(1, "Wall"), "size", json!([9, 10, 10]))]}),
+        ),
+        (
+            "a kind that does not exist",
+            "room",
+            json!({"things": [thing(1, "Tree")]}),
+        ),
+        (
+            "a side over 100 m",
+            "room",
+            sides(json!([-50_001, 50_000, 0, 1000])),
+        ),
+        ("a side under 1 m", "room", sides(json!([0, 999, 0, 1000]))),
+        (
+            "a left side at the right",
+            "room",
+            sides(json!([1000, -1000, 0, 1000])),
+        ),
+    ];
+    for (case, key, value) in broken {
+        assert!(open(&[(key, &value)]).is_err(), "{case}");
+    }
 }
 
 #[test]

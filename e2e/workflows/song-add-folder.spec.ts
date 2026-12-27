@@ -12,6 +12,7 @@ import { expectNoDroppedFrames, expectPeaksOnBeats, timeOf } from "../checks";
 import { clickAt, clickTrack, giveSamples, listInputs, pickInput } from "../click-track";
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
+import { canvasOf3D, editRoom, pressKeys } from "../draws-3d";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
 import { doctorIn, keepThis, press } from "../person";
@@ -2649,6 +2650,28 @@ test.describe("the song data", () => {
       expect((await query(engine)).record_live.on, "the key R starts no recording while Arrange is on").toBe(false);
       expect(await toggles(), "the toggles of the Timeline after the keys with Arrange on").toEqual(togglesBefore);
 
+      // The operator types a shift and an angle in the 3D picture beside the Timeline (VISUALIZER-ROOM). The digits, Y, Backspace and Escape of the hand change no phase and end no selection of the Timeline.
+      const room = "Room and Timeline";
+      expect(await send(engine, { StoreLayout: { name: room, columns: 12, rows: 8, regions: [{ view: "Visualizer", at: [1, 1, 12, 5], draws: "3D" }, { view: "Timeline", at: [1, 6, 12, 3] }] } })).toBe("Accepted");
+      await barOf(page).getByRole("button", { name: room, exact: true }).click();
+      const { patch, room: roomBefore, song_phases: phasesBefore } = await query(engine);
+      const [{ fixture }] = patch;
+      expect(await request(engine, { Select: { press: { Fixture: { fixture } } } })).toBe("Accepted");
+      const visualizer = page.getByRole("region", { name: "Visualizer", exact: true });
+      await editRoom(visualizer);
+      await selectedIs(drop, "beside the Visualizer");
+      await canvasOf3D(visualizer).focus();
+      await pressKeys(page, "M X 1 Enter R Y 15 Backspace Enter M 4 Escape");
+      const typed = roomBefore.places.map((each) => (each.fixture === fixture ? { ...each, at: [each.at[0] + 1000, each.at[1], each.at[2]], turn: [each.turn[0], each.turn[1] + 10, each.turn[2]], own: true } : each));
+      expect((await query(engine)).room.places, "the fixture has the typed shift and the typed angle").toEqual(typed);
+      await afterEngine(async () => (await query(engine)).song_phases, { message: "the phases after the keys in the 3D picture" }).toEqual(phasesBefore);
+      await outputIs(DROP_CUE_1, "after the keys in the 3D picture");
+      await selectedIs(drop, "after the keys in the 3D picture");
+      for (const _ of ["the angle", "the shift"]) await pressUndo(page);
+      expect((await query(engine)).room, "the room after 2 Undo").toEqual(roomBefore);
+      expect(await send(engine, { RemoveLayout: { name: room } })).toBe("Accepted");
+      await showLayout(page, "Song");
+
       // Accept keeps a phase of the data as it is, as a correction: the light stays. Back to analysis takes the correction away.
       await breakdown.click();
       await expect(fact("Confidence 88 %")).toBeVisible();
@@ -3483,18 +3506,38 @@ test.describe("the song data", () => {
         await page.keyboard.press("Escape");
         // The cue stacks of This phase only stay with their phase: without the first Drop, the second Drop is Drop 1 and gives the same light at the same time of the song. They go with their own phase. Undo gives each one back.
         const drops = blockOf(rowOf(page, "Phases"), "Drop");
-        for (const [drop, text, lit, where] of [
-          [drops.first(), "Drop 1 only: Cue stack 2", RED_DROP, "in the old second Drop, after Delete of the first Drop"],
-          [drops.last(), "No cue stack", REST, "after Delete of the second Drop, where the Breakdown is now"],
+        for (const [drop, text, lit, where, first] of [
+          [drops.first(), "Drop 1 only: Cue stack 2", RED_DROP, "in the old second Drop, after Delete of the first Drop", "the room"],
+          [drops.last(), "No cue stack", REST, "after Delete of the second Drop, where the Breakdown is now", "the phase"],
         ] as const) {
+          // An edit of the room comes before or after the Delete, and each Undo takes only the last one back.
+          const { room } = await query(engine);
+          const roomIs = async (haze: number, when: string) => expect((await query(engine)).room, `the room ${when}`).toEqual({ ...room, haze });
+          const editHaze = async () => expect(await send(engine, { EditRoom: { Haze: 60 } })).toBe("Accepted");
+          if (first === "the room") await editHaze();
           await drop.click();
           await page.keyboard.press("Delete");
           await expect(drops).toHaveCount(1);
           await outputIs(lit, where);
           await expect(cell("This song, Drop")).toHaveText(text);
+          if (first === "the phase") {
+            await editHaze();
+            await roomIs(60, "after its edit");
+            await pressUndo(page);
+            await roomIs(room.haze, "after 1 Undo");
+            await expect(cell("This song, Drop"), "Undo of the room leaves the phases").toHaveText(text);
+            await expect(drops).toHaveCount(1);
+          }
           await pressUndo(page);
           await expect(cell("This song, Drop")).toHaveText("Drop 2 only: Cue stack 2");
           await outputIs(RED_DROP, `in the second Drop, after Undo gave back what went ${where}`);
+          if (first === "the room") {
+            await roomIs(60, "after Undo of the Delete");
+            await pressUndo(page);
+            await expect(cell("This song, Drop"), "Undo of the room leaves the cue stacks").toHaveText("Drop 2 only: Cue stack 2");
+            await outputIs(RED_DROP, "in the second Drop, after Undo of the room");
+          }
+          await roomIs(room.haze, "after each Undo");
         }
         await page.keyboard.press("Escape");
         await jumpGives(4, DROP_CUE_1, "in the first Drop, with no red");

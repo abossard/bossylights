@@ -168,8 +168,8 @@ async fn assert_save_status(socket: &mut Socket, wanted: &Value) {
 }
 
 /// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
-/// group masters and palettes, and the looks with their settings and the layouts.
-const KEPT: [&str; 17] = [
+/// group masters and palettes, the looks with their settings, the layouts and the room.
+const KEPT: [&str; 18] = [
     "project",
     "patch",
     "groups",
@@ -187,6 +187,7 @@ const KEPT: [&str; 17] = [
     "timings",
     "default_fade_out",
     "layouts",
+    "room",
 ];
 
 /// What the show file keeps of `picture` ([`KEPT`]).
@@ -285,6 +286,821 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
     assert!(taken(&command(&mut socket, red).await));
     until_ddp(&udp, &[255, 0, 0, 0, 0, 0, 255, 0, 0]).await;
     stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// The picture after each request before it.
+async fn picture(socket: &mut Socket) -> Value {
+    answer_to(socket, &json!("Query")).await["Picture"].take()
+}
+
+/// `Place` of the X of `fixtures` to `mm`.
+fn place_x(fixtures: &[u16], mm: i32) -> Value {
+    let members: Vec<_> = (fixtures.iter())
+        .map(|fixture| json!({"Fixture": {"fixture": fixture}}))
+        .collect();
+    json!({"Place": {"members": members, "act": {"To": {"axis": "X", "mm": mm}}}})
+}
+
+/// The place of a lamp on the floor: its number, its X and Z in mm, and whether it is its own
+/// place. A lamp starts with its light 30 degrees from the vertical.
+fn lamp((fixture, x, z, own): (u16, i32, i32, bool)) -> Value {
+    json!({"fixture": fixture, "at": [x, 0, z], "turn": [300, 0, 0], "own": own})
+}
+
+/// Each event of the table of a place (VISUALIZER-ROOM): a fixture has its start place in the row
+/// of its group until the operator gives it one. Its own place stays with its number through each
+/// change of the patch and a restart, and goes with the fixture.
+#[tokio::test]
+async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_a_start_place() {
+    let file = show_file("places");
+    let (mut first, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR 1", 1)).await;
+    for (n, address) in [(2, 4), (3, 7)] {
+        let par = par(&format!("PAR {n}"), address);
+        assert_eq!(
+            command(&mut socket, par).await,
+            json!({"Patched": {"fixture": n}})
+        );
+    }
+    let mut now = picture(&mut socket).await;
+    let start_size = now["room"]["size"].clone();
+    assert_eq!(start_size["height"], 4000);
+    let sides: Vec<i64> = (start_size["sides"].as_array().expect("the 4 sides").iter())
+        .map(|side| side.as_i64().unwrap())
+        .collect();
+    assert!(sides.iter().all(|side| side % 1000 == 0), "{sides:?}");
+    assert!(sides[0] <= -1200 && 1200 <= sides[1], "{sides:?}");
+    assert!(sides[2] < 0 && 0 < sides[3], "{sides:?}");
+    assert_eq!(now["room"]["haze"], 0);
+    assert_eq!(now["room"]["things"], json!([]));
+
+    let place = |fixtures: &[u16], mm| Some(place_x(fixtures, mm));
+    let undo = || Some(json!("Undo"));
+    let group = |members: &[u16]| {
+        let members: Vec<_> = (members.iter())
+            .map(|fixture| json!({"Fixture": {"fixture": fixture}}))
+            .collect();
+        Some(json!({"SetGroup": {"name": "front", "members": members}}))
+    };
+    let move_1 = json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 100}}});
+    let rename_1 = json!({"Rename": {"fixture": 1, "name": "Left"}});
+    let lock = |on: bool| Some(json!({"LockExecute": {"on": on}}));
+    let row = [(1, -1200, 0, false), (2, 0, 0, false), (3, 1200, 0, false)];
+    let own = [(1, 1500, 0, true), row[1], row[2]];
+    let equal = [(1, 1500, 0, true), (2, 0, 0, true), row[2]];
+    let grouped = [
+        (1, 1500, 0, true),
+        (2, 600, -1250, false),
+        (3, 0, 1250, false),
+    ];
+    let four = [
+        (1, 1500, 0, true),
+        (2, 0, -1250, false),
+        (3, 0, 1250, false),
+        (4, 1200, -1250, false),
+    ];
+    let without = [
+        (2, -600, -1250, false),
+        (3, 0, 1250, false),
+        (4, 600, -1250, false),
+    ];
+    type Places<'a> = &'a [(u16, i32, i32, bool)];
+    // (the event, its command, whether the engine takes it, the places after it)
+    let events: [(&str, Option<Value>, bool, Places<'_>); 22] = [
+        ("3 new fixtures", None, true, &row),
+        ("a place", place(&[1], 1500), true, &own),
+        ("Undo of the place", undo(), true, &row),
+        ("the place again", place(&[1], 1500), true, &own),
+        ("the same place is no step", place(&[1], 1500), true, &own),
+        ("so 1 Undo takes the place back", undo(), true, &row),
+        ("the place once more", place(&[1], 1500), true, &own),
+        ("over the limit", place(&[1], 100_001), false, &own),
+        ("under the limit", place(&[2], -100_001), false, &own),
+        ("no such fixture", place(&[9], 0), false, &own),
+        ("no fixture", place(&[], 0), false, &own),
+        ("equal to the start place", place(&[2], 0), true, &equal),
+        ("Undo of it", undo(), true, &own),
+        ("another address", Some(move_1), true, &own),
+        ("another name", Some(rename_1), true, &own),
+        ("a group", group(&[3]), true, &grouped),
+        ("another fixture comes", Some(par("PAR 4", 10)), true, &four),
+        ("Lock", lock(true), true, &four),
+        ("a place while Lock is on", place(&[1], 1500), true, &four),
+        ("no Lock", lock(false), true, &four),
+        (
+            "the fixture goes",
+            Some(json!({"Unpatch": {"fixture": 1}})),
+            true,
+            &without,
+        ),
+        ("Undo gives it back with its place", undo(), true, &four),
+    ];
+    for (event, sent, taken, places) in events {
+        if let Some(sent) = sent {
+            let reply = command(&mut socket, sent).await;
+            assert_eq!(reply.get("Refused").is_none(), taken, "{event}: {reply}");
+        }
+        now = picture(&mut socket).await;
+        let mut got = now["room"]["places"].as_array().expect(event).clone();
+        got.sort_by_key(|place| place["fixture"].as_u64());
+        let wanted: Vec<_> = places.iter().copied().map(lamp).collect();
+        assert_eq!(got, wanted, "{event}");
+        if places.len() == 3 && places != without && places != grouped {
+            assert_eq!(now["room"]["size"], start_size, "{event}: the size stays");
+        }
+    }
+    assert_eq!(
+        now["room"]["rows"],
+        json!([{"group": "front", "fixtures": [3]}, {"group": null, "fixtures": [1, 2, 4]}])
+    );
+    stop(&mut socket, &mut first).await;
+    let text: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        text["places"],
+        json!([{"fixture": 1, "at": [1500, 0, 0], "turn": [300, 0, 0]}]),
+        "the file has only the own place"
+    );
+    assert_eq!(text.get("room"), None, "the size is still the start size");
+
+    let (mut second, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    let again = assert_show(&mut socket, &json!("Kept")).await;
+    assert_eq!(
+        again["room"], now["room"],
+        "the same places after a restart"
+    );
+
+    // The new fixture at the old address gets the old number, and not the old place.
+    let unpatch = json!({"Unpatch": {"fixture": 1}});
+    assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
+    assert_eq!(
+        patch_once_read(&mut socket, par("New", 100)).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    let places = picture(&mut socket).await["room"]["places"].take();
+    let new = (places.as_array().unwrap().iter())
+        .find(|place| place["fixture"] == 1)
+        .unwrap();
+    assert_eq!(new["own"], false);
+    assert_eq!(new["at"][2], -1250, "it is in the row of no group: {new}");
+    assert_ne!(new["at"][0], 1500);
+    stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// The act of the Programmer goes to its selection: nothing selected is refused, 2 fixtures are
+/// 1 step of Undo, and the selection stays (VISUALIZER-ROOM).
+#[tokio::test]
+async fn a_place_of_the_programmer_goes_to_each_selected_fixture_as_one_step_of_undo() {
+    let file = show_file("place-selection");
+    let (mut running, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR 1", 1)).await;
+    for address in [4, 7] {
+        command(&mut socket, par(&format!("PAR at {address}"), address)).await;
+    }
+    let start = picture(&mut socket).await["room"].take();
+    let act = json!({"Program": {"act": {"Place": {"To": {"axis": "X", "mm": 2000}}}}});
+    let refused = answer_to(&mut socket, &act).await;
+    assert!(refused.get("Refused").is_some(), "no selection: {refused}");
+    assert_eq!(picture(&mut socket).await["room"], start);
+
+    for fixture in [2, 3] {
+        let select = json!({"Select": {"press": {"Fixture": {"fixture": fixture}}}});
+        assert_eq!(answer_to(&mut socket, &select).await, json!("Accepted"));
+    }
+    let before = picture(&mut socket).await["programmer"].take();
+    let reply = answer_to(&mut socket, &act).await;
+    assert!(reply.get("Refused").is_none(), "{reply}");
+    let placed = picture(&mut socket).await;
+    let places = [(1, -1200, 0, false), (2, 2000, 0, true), (3, 2000, 0, true)];
+    assert_eq!(placed["room"]["places"], json!(places.map(lamp)));
+    assert_eq!(placed["programmer"], before, "the selection stays");
+    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
+    assert_eq!(picture(&mut socket).await["room"], start, "1 Undo");
+    stop(&mut socket, &mut running).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Each act on a place (VISUALIZER-ROOM): what it changes for many fixtures, that an act which is
+/// refused for 1 fixture changes none, and that an act with no change is no step of Undo.
+#[tokio::test]
+async fn each_act_on_the_places_of_many_fixtures_is_one_step_and_a_refused_one_changes_nothing() {
+    let file = show_file("place-acts");
+    let (mut running, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR 1", 1)).await;
+    for address in [4, 7, 10, 13] {
+        command(&mut socket, par(&format!("PAR at {address}"), address)).await;
+    }
+    type Three = [i32; 3];
+    type Places = [(Three, Three, bool); 5];
+    let act = |fixtures: &[u16], act: Value| {
+        let members: Vec<_> = (fixtures.iter())
+            .map(|fixture| json!({"Fixture": {"fixture": fixture}}))
+            .collect();
+        json!({"Place": {"members": members, "act": act}})
+    };
+    let by = |by: Three| json!({"By": {"by": by}});
+    let angle_to = |axis: &str, angle: i32| json!({"AngleTo": {"axis": axis, "angle": angle}});
+    let angle_by = |axis: &str, angle: i32| json!({"AngleBy": {"axis": axis, "angle": angle}});
+    let grid = |columns: u16, [across, down]: [i32; 2], upright: bool, zigzag: bool| {
+        json!({"Grid": {
+            "columns": columns, "across": across, "down": down,
+            "upright": upright, "zigzag": zigzag,
+        }})
+    };
+    let undo = || json!("Undo");
+    let all = [1, 2, 3, 4, 5];
+    let lean = [300, 0, 0];
+    let start: Places = [-2400, -1200, 0, 1200, 2400].map(|x| ([x, 0, 0], lean, false));
+    // `start` with other places for the first 2 fixtures.
+    let two = |first: (Three, Three), second: (Three, Three)| -> Places {
+        let mut places = start;
+        places[0] = (first.0, first.1, true);
+        places[1] = (second.0, second.1, true);
+        places
+    };
+    let shifted = two(([-2300, 200, -300], lean), ([-1100, 200, -300], lean));
+    let mut one = start;
+    one[0] = ([-2400, 0, 0], [300, 900, 0], true);
+    // 90 and 95 degrees go on over the half turn.
+    let turned = two(
+        ([-2400, 0, 0], [300, -1750, 0]),
+        ([-1200, 0, 0], [300, 950, 0]),
+    );
+    let hung = two(
+        ([-2400, 4000, 0], [0, -1750, 1800]),
+        ([-1200, 4000, 0], [0, 950, 1800]),
+    );
+    let stands = two(
+        ([-2400, 0, 0], [0, -1750, 0]),
+        ([-1200, 4000, 0], [0, 950, 1800]),
+    );
+    let at = |places: [Three; 5], turn: Three| places.map(|at| (at, turn, true));
+    let rows = [
+        [-500, 0, -500],
+        [500, 0, -500],
+        [-500, 0, 0],
+        [500, 0, 0],
+        [-500, 0, 500],
+    ];
+    // From the last fixture to the first one, and each second row goes back.
+    let zigzag = [
+        [-500, 0, 500],
+        [-500, 0, 0],
+        [500, 0, 0],
+        [500, 0, -500],
+        [-500, 0, -500],
+    ];
+    let hanging = [0, 0, 1800];
+    let upright = [
+        [-1000, 4500, 0],
+        [0, 4500, 0],
+        [1000, 4500, 0],
+        [1000, 3500, 0],
+        [0, 3500, 0],
+    ];
+    // 2 fixtures in a grid of 20 columns: the grid is as wide as its 2 fixtures.
+    let mut pair = upright;
+    pair[0] = [-1500, 4500, 0];
+    pair[1] = [500, 4500, 0];
+
+    // (the event, its command, whether the engine takes it, the places after it)
+    let events: Vec<(&str, Value, bool, Places)> = vec![
+        (
+            "2 by a distance",
+            act(&[1, 2], by([100, 200, -300])),
+            true,
+            shifted,
+        ),
+        ("1 Undo", undo(), true, start),
+        ("an angle", act(&[1], angle_to("Y", 900)), true, one),
+        (
+            "over a half turn",
+            act(&[1], angle_to("Y", 1801)),
+            false,
+            one,
+        ),
+        (
+            "each around itself",
+            act(&[1, 2], angle_by("Y", 950)),
+            true,
+            turned,
+        ),
+        (
+            "1 of 2 leaves the room",
+            act(&[1, 5], by([98_000, 0, 0])),
+            false,
+            turned,
+        ),
+        (
+            "too far for a number",
+            act(&all, by([i32::MAX, 0, 0])),
+            false,
+            turned,
+        ),
+        ("Hang", act(&[1, 2], json!("Hang")), true, hung),
+        (
+            "Hang again is no step",
+            act(&[1, 2], json!("Hang")),
+            true,
+            hung,
+        ),
+        ("so Undo takes Hang back", undo(), true, turned),
+        ("Hang once more", act(&[1, 2], json!("Hang")), true, hung),
+        ("Stand", act(&[1], json!("Stand")), true, stands),
+        ("Back to row", act(&[1, 2], json!("BackToRow")), true, start),
+        (
+            "again is no step",
+            act(&all, json!("BackToRow")),
+            true,
+            start,
+        ),
+        ("so Undo gives the places", undo(), true, stands),
+        (
+            "Back to row again",
+            act(&all, json!("BackToRow")),
+            true,
+            start,
+        ),
+        (
+            "a grid",
+            act(&all, grid(2, [1000, 500], false, false)),
+            true,
+            at(rows, lean),
+        ),
+        (
+            "a zigzag grid",
+            act(&[5, 4, 3, 2, 1], grid(2, [1000, 500], false, true)),
+            true,
+            at(zigzag, lean),
+        ),
+        (
+            "no column",
+            act(&all, grid(0, [1000, 500], false, false)),
+            false,
+            at(zigzag, lean),
+        ),
+        (
+            "a grid too wide for a number",
+            act(&all, grid(2, [i32::MAX, i32::MAX], false, false)),
+            false,
+            at(zigzag, lean),
+        ),
+        (
+            "all hang",
+            act(&all, json!("Hang")),
+            true,
+            zigzag.map(|[x, _, z]| ([x, 4000, z], hanging, true)),
+        ),
+        (
+            "an upright grid: the first row is on top",
+            act(&all, grid(3, [1000, 1000], true, true)),
+            true,
+            at(upright, hanging),
+        ),
+        (
+            "more columns than fixtures",
+            act(&[1, 2], grid(20, [2000, 1000], false, false)),
+            true,
+            at(pair, hanging),
+        ),
+    ];
+    for (event, sent, taken, places) in events {
+        let reply = command(&mut socket, sent).await;
+        assert_eq!(reply.get("Refused").is_none(), taken, "{event}: {reply}");
+        let now = picture(&mut socket).await;
+        let mut got = now["room"]["places"].as_array().expect(event).clone();
+        got.sort_by_key(|place| place["fixture"].as_u64());
+        let wanted: Vec<_> = (all.iter().zip(places))
+            .map(|(fixture, (at, turn, own))| {
+                json!({"fixture": fixture, "at": at, "turn": turn, "own": own})
+            })
+            .collect();
+        assert_eq!(got, wanted, "{event}");
+    }
+    stop(&mut socket, &mut running).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// As group gives each fixture the cell of the group grid (VISUALIZER-ROOM). A strip whose pixels
+/// have a cell each takes the cell of its first member. Without a selected group it is refused.
+#[tokio::test]
+async fn as_group_gives_a_fixture_the_cell_of_its_first_member_and_needs_a_selected_group() {
+    let file = show_file("place-as-group");
+    let (mut running, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR", 1)).await;
+    command(&mut socket, strip("Strip", 10)).await;
+    let patch = picture(&mut socket).await["patch"].take();
+    let first = patch[1]["first"].as_u64().unwrap();
+    let mut members: Vec<_> = (first..first + 3)
+        .map(|light| json!({"Light": {"light": light}}))
+        .collect();
+    members.push(json!({"Fixture": {"fixture": 1}}));
+    let group = json!({"SetGroup": {"name": "mixed", "members": members}});
+    assert_eq!(command(&mut socket, group).await, json!("Accepted"));
+    let act = json!({"Program": {"act": {"Place": {"AsGroup": {
+        "across": 1000, "down": 1000, "upright": false,
+    }}}}});
+    let select = |press: Value| json!({"Select": {"press": press}});
+
+    let one = select(json!({"Fixture": {"fixture": 1}}));
+    assert_eq!(answer_to(&mut socket, &one).await, json!("Accepted"));
+    let before = picture(&mut socket).await["room"].take();
+    let refused = answer_to(&mut socket, &act).await;
+    assert!(refused.get("Refused").is_some(), "no group: {refused}");
+    assert_eq!(picture(&mut socket).await["room"], before);
+
+    let mixed = select(json!({"Group": {"group": "mixed"}}));
+    assert_eq!(answer_to(&mut socket, &mixed).await, json!("Accepted"));
+    let reply = answer_to(&mut socket, &act).await;
+    assert!(reply.get("Refused").is_none(), "{reply}");
+    let now = picture(&mut socket).await;
+    let place = |fixture: u16| {
+        let places = now["room"]["places"].as_array().unwrap();
+        places
+            .iter()
+            .find(|place| place["fixture"] == fixture)
+            .unwrap()
+            .clone()
+    };
+    // The grid of 4 columns is around the middle: the cells 1 and 4 are 3 m apart.
+    for (fixture, x) in [(2, -1500), (1, 1500)] {
+        assert_eq!(place(fixture)["at"], json!([x, 0, 0]), "fixture {fixture}");
+        assert_eq!(place(fixture)["own"], true);
+    }
+    // The grid gets 2 more rows, which stay empty. As group with the same distances moves no fixture.
+    let taller = json!({"SetGroupGrid": {"name": "mixed", "columns": null, "rows": 3}});
+    assert_eq!(command(&mut socket, taller).await, json!("Accepted"));
+    let reply = answer_to(&mut socket, &act).await;
+    assert!(reply.get("Refused").is_none(), "{reply}");
+    let again = picture(&mut socket).await["room"].take();
+    assert_eq!(again, now["room"], "As group with empty rows");
+    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
+    assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
+    assert_eq!(picture(&mut socket).await["room"], before, "1 Undo");
+    stop(&mut socket, &mut running).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Each event of the table of the room (VISUALIZER-ROOM). The size follows the patch until the
+/// operator moves a side or changes the height: haze, walls and booths do not fix it. An edit
+/// changes 1 setting, moves no fixture and is 1 step of Undo, and a refused one changes nothing.
+#[tokio::test]
+async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_room() {
+    let file = show_file("room-edits");
+    let (mut first, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR 1", 1)).await;
+    let hang = json!({"Place": {"members": [{"Fixture": {"fixture": 1}}], "act": "Hang"}});
+    assert_eq!(command(&mut socket, hang).await, json!("Accepted"));
+
+    let edit = |edit: Value| json!({"EditRoom": edit});
+    let haze = |percent: u8| edit(json!({"Haze": percent}));
+    let height = |mm: i32| edit(json!({"Height": mm}));
+    let side = |side: &str, to: i32| edit(json!({"Side": {"side": side, "to": to}}));
+    let add = |kind: &str| edit(json!({"Add": kind}));
+    let put = |thing: u16, to: Value| edit(json!({"Put": {"thing": thing, "to": to}}));
+    let remove = |thing: u16| edit(json!({"Remove": {"thing": thing}}));
+    let undo = || json!("Undo");
+    let size = |sides: [i32; 4], height: i32| json!({"sides": sides, "height": height});
+    let booth = |number: u16, at: [i32; 2], high: i32| json!({"thing": number, "kind": "Booth", "at": at, "turn": 0, "size": [1800, high, 700]});
+    let wall = |turn: i32| json!({"thing": 2, "kind": "Wall", "at": [0, 0], "turn": turn, "size": [4000, 2600, 100]});
+    let small = size([-2000, 2000, -2000, 2000], 4000);
+    let wide = size([-3000, 3000, -2000, 2000], 4000);
+    let deep = size([-3000, 3000, -2000, 5500], 4000);
+    let low = size([-3000, 3000, -2000, 5500], 2600);
+    let narrow = size([-2500, 3000, -2000, 5500], 2600);
+    let [away, placed] = [[0, 0], [1400, -2300]];
+    let one = json!([booth(1, away, 1100)]);
+    let two = json!([booth(1, away, 1100), wall(0)]);
+    let moved = json!([booth(1, placed, 1100), wall(0)]);
+    let turned = json!([booth(1, placed, 1100), wall(300)]);
+    let higher = json!([booth(1, placed, 1200), wall(300)]);
+    let left = json!([wall(300)]);
+    let again = json!([wall(300), booth(3, away, 1100)]);
+    let none = json!([]);
+
+    // (the event, its command, whether the engine takes it, the size, the haze and the things after it)
+    let events: Vec<(&str, Value, bool, &Value, u8, &Value)> = vec![
+        ("haze", haze(60), true, &small, 60, &none),
+        (
+            "the same haze is no step",
+            haze(60),
+            true,
+            &small,
+            60,
+            &none,
+        ),
+        (
+            "so 1 Undo takes the haze back",
+            undo(),
+            true,
+            &small,
+            0,
+            &none,
+        ),
+        ("too much haze", haze(101), false, &small, 0, &none),
+        ("haze again", haze(60), true, &small, 60, &none),
+        ("a booth", add("Booth"), true, &small, 60, &one),
+        ("a wall", add("Wall"), true, &small, 60, &two),
+        (
+            "the booth moves",
+            put(1, json!({"At": placed})),
+            true,
+            &small,
+            60,
+            &moved,
+        ),
+        (
+            "the wall turns",
+            put(2, json!({"Turn": 300})),
+            true,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "the booth is higher",
+            put(1, json!({"Size": [1800, 1200, 700]})),
+            true,
+            &small,
+            60,
+            &higher,
+        ),
+        ("Undo of the size", undo(), true, &small, 60, &turned),
+        (
+            "the same place is no step",
+            put(1, json!({"At": placed})),
+            true,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "so Undo takes the turn back",
+            undo(),
+            true,
+            &small,
+            60,
+            &moved,
+        ),
+        (
+            "the wall turns again",
+            put(2, json!({"Turn": 300})),
+            true,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "a booth too far away",
+            put(1, json!({"At": [100_001, 0]})),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "over a half turn",
+            put(2, json!({"Turn": 1801})),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "a booth too thin",
+            put(1, json!({"Size": [9, 1100, 700]})),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "a booth too large",
+            put(1, json!({"Size": [100_001, 1100, 700]})),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "no such booth to move",
+            put(9, json!({"Turn": 0})),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        (
+            "no such booth to remove",
+            remove(9),
+            false,
+            &small,
+            60,
+            &turned,
+        ),
+        ("the booth goes", remove(1), true, &small, 60, &left),
+        (
+            "the number after the highest one",
+            add("Booth"),
+            true,
+            &small,
+            60,
+            &again,
+        ),
+        ("the last booth goes", remove(3), true, &small, 60, &left),
+        ("Undo gives it back", undo(), true, &small, 60, &again),
+        (
+            "a new fixture changes the start size",
+            par("PAR 2", 4),
+            true,
+            &wide,
+            60,
+            &again,
+        ),
+        ("a side", side("Front", 5500), true, &deep, 60, &again),
+        ("Undo gives the start size", undo(), true, &wide, 60, &again),
+        (
+            "the side again",
+            side("Front", 5500),
+            true,
+            &deep,
+            60,
+            &again,
+        ),
+        ("a new fixture", par("PAR 3", 7), true, &deep, 60, &again),
+        (
+            "a new fixture changes no own size",
+            par("PAR 4", 10),
+            true,
+            &deep,
+            60,
+            &again,
+        ),
+        (
+            "Lock",
+            json!({"LockExecute": {"on": true}}),
+            true,
+            &deep,
+            60,
+            &again,
+        ),
+        (
+            "the height while Lock is on",
+            height(2600),
+            true,
+            &low,
+            60,
+            &again,
+        ),
+        (
+            "no Lock",
+            json!({"LockExecute": {"on": false}}),
+            true,
+            &low,
+            60,
+            &again,
+        ),
+        (
+            "the left side",
+            side("Left", -2500),
+            true,
+            &narrow,
+            60,
+            &again,
+        ),
+        (
+            "a room of less than 1 m",
+            side("Left", 2001),
+            false,
+            &narrow,
+            60,
+            &again,
+        ),
+        (
+            "a room of more than 100 m",
+            side("Front", 98_001),
+            false,
+            &narrow,
+            60,
+            &again,
+        ),
+        (
+            "a side too far away",
+            side("Right", 100_001),
+            false,
+            &narrow,
+            60,
+            &again,
+        ),
+        (
+            "a side too far for a number",
+            side("Left", i32::MIN),
+            false,
+            &narrow,
+            60,
+            &again,
+        ),
+        ("too low", height(999), false, &narrow, 60, &again),
+        ("too high", height(100_001), false, &narrow, 60, &again),
+        ("1 Undo takes the side back", undo(), true, &low, 60, &again),
+    ];
+    let mut places = picture(&mut socket).await["room"]["places"].take();
+    assert_eq!(places[0]["at"][1], 4000, "it hangs from the top of now");
+    for (event, sent, taken, size, haze, things) in events {
+        let patches = sent.get("Patch").is_some();
+        let reply = command(&mut socket, sent).await;
+        assert_eq!(reply.get("Refused").is_none(), taken, "{event}: {reply}");
+        let now = picture(&mut socket).await["room"].take();
+        assert_eq!(&now["size"], size, "{event}");
+        assert_eq!(now["haze"], haze, "{event}");
+        assert_eq!(&now["things"], things, "{event}");
+        if patches {
+            places = now["places"].clone();
+        }
+        assert_eq!(now["places"], places, "{event}: no fixture moves");
+    }
+
+    for _ in 2..16 {
+        assert_eq!(command(&mut socket, add("Wall")).await, json!("Accepted"));
+    }
+    let full = picture(&mut socket).await["room"].take();
+    assert_eq!(full["things"].as_array().unwrap().len(), 16);
+    let refused = command(&mut socket, add("Wall")).await;
+    assert!(refused.get("Refused").is_some(), "17 things: {refused}");
+    assert_eq!(picture(&mut socket).await["room"], full);
+    stop(&mut socket, &mut first).await;
+    let text: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(text["room"]["size"], low, "the file has the own size");
+
+    let (mut second, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    let again = assert_show(&mut socket, &json!("Kept")).await;
+    assert_eq!(again["room"], full, "the same room after a restart");
+    stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// A row goes on in a new line after 24 fixtures, and the lines stand nearer when they are many:
+/// so each start place of a large rig is inside the limits of a side of the room (VISUALIZER-ROOM).
+#[tokio::test]
+async fn each_start_place_of_300_fixtures_is_inside_the_room() {
+    let file = show_file("start-places");
+    let (mut running, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    for n in 0..300 {
+        let strip = json!({"PatchStrip": {
+            "name": format!("Lamp {}", n + 1), "pixels": 1, "color": "Rgb",
+            "at": {"universe": 1 + n / 170, "address": 1 + 3 * (n % 170)},
+        }});
+        let reply = command(&mut socket, strip).await;
+        assert_eq!(reply, json!({"Patched": {"fixture": n + 1}}));
+    }
+    let places = |picture: &Value| -> Vec<(i64, i64)> {
+        let places = picture["room"]["places"].as_array().expect("the places");
+        assert_eq!(places.len(), 300);
+        let sides = &picture["room"]["size"]["sides"];
+        let side = |at: usize| sides[at].as_i64().unwrap();
+        assert!(side(1) - side(0) <= 100_000, "{sides}");
+        assert!(side(3) - side(2) <= 100_000, "{sides}");
+        (places.iter())
+            .map(|place| {
+                let [x, z] = [0, 2].map(|axis| place["at"][axis].as_i64().unwrap());
+                assert!((side(0)..=side(1)).contains(&x), "{place} in {sides}");
+                assert!((side(2)..=side(3)).contains(&z), "{place} in {sides}");
+                (x, z)
+            })
+            .collect()
+    };
+
+    // One row: 12 lines of 24, and a line of 12 at the back. Each line is in the middle.
+    let one_row = places(&picture(&mut socket).await);
+    let wanted: Vec<_> = (0..300)
+        .map(|n| {
+            let (line, at, long) = (n / 24, n % 24, if n < 288 { 24 } else { 12 });
+            (1200 * at - 600 * (long - 1), 15_000 - 2500 * line)
+        })
+        .collect();
+    assert_eq!(one_row, wanted);
+
+    // A group for each fixture, as pixel panels have: 300 lines in 90 m, the first one nearest.
+    for fixture in 1..=300 {
+        let group = json!({"SetGroup": {
+            "name": format!("Group {fixture}"), "members": [{"Fixture": {"fixture": fixture}}],
+        }});
+        assert_eq!(command(&mut socket, group).await, json!("Accepted"));
+    }
+    let rows = places(&picture(&mut socket).await);
+    assert!(rows.iter().all(|(x, _)| *x == 0), "{rows:?}");
+    assert!(rows.windows(2).all(|two| two[1].1 < two[0].1), "{rows:?}");
+    assert!(rows[0].1 - rows[299].1 <= 90_000, "{rows:?}");
+    stop(&mut socket, &mut running).await;
     let _ = std::fs::remove_file(&file);
 }
 
@@ -702,6 +1518,10 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
             json!({"Patched": {"fixture": n}})
         );
     }
+    for edit in [place_x(&[1], 1500), json!({"EditRoom": {"Haze": 60}})] {
+        assert_eq!(command(&mut socket, edit).await, json!("Accepted"));
+    }
+    let kept_room = picture(&mut socket).await["room"].clone();
     let old = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let to = old.local_addr().unwrap().to_string();
     let set = json!({"SetOutput": {
@@ -758,6 +1578,11 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
         let mut packet = vec![0; 1500];
         udp.recv(&mut packet).await.unwrap();
         assert_eq!(packet[10 + 36], motor, "{case}: the output");
+        assert_eq!(
+            picture(&mut socket).await["room"],
+            kept_room,
+            "{case}: the room and the place of each fixture"
+        );
         stop(&mut socket, &mut second).await;
         let said = stderr_of(&mut second);
         let line = said.lines().find(|line| line.contains(SAID));

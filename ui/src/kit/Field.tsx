@@ -34,6 +34,8 @@ export interface TextProps extends Shared {
    * `each letter`: each letter that gives a text that fits saves it, as Enter does. Leaving saves too.
    */
   saves?: "enter" | "enter or leave" | "each letter";
+  /** A text as the value reads: a calculation, for a value that has more than one text. It gets only a text that `refuse` lets through. A text that gives the value of now changes nothing. */
+  reads?: (text: string) => string;
   /** An empty text is a text that fits: it clears the value and is sent. Else an empty text puts the old value back. */
   clears?: boolean;
   onText: (text: string) => void;
@@ -106,8 +108,9 @@ function Text(props: TextProps) {
     if (effect.is === "putBack") input.value = props.value;
     if (effect.is === "send") props.onText(effect.text);
   };
-  /** The text of a number as it fits the range of the field. */
+  /** The text as the value reads: a number is in the range of the field. */
   const fitted = (text: string) => {
+    if (props.reads) return props.refuse?.(text.trim()) === undefined ? props.reads(text) : text;
     const number = Number(text);
     if (props.kind !== "number" || text.trim() === "" || !Number.isFinite(number)) return text;
     return String(Math.min(props.most ?? Infinity, Math.max(props.least ?? -Infinity, props.decimals ? number : Math.round(number))));

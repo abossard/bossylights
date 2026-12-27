@@ -3,6 +3,7 @@
 
 use crate::{ActiveCue, Band, UpdateSource};
 use alloc::vec::Vec;
+use engine_core::room::PlaceAct;
 use engine_core::{ChannelRuns, Kind, Level, PaletteKind, Real, Text, Value};
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +112,8 @@ pub enum Act {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
+    /// The selected fixtures get another place in the room of the Visualizer (VISUALIZER-ROOM).
+    Place(PlaceAct),
     /// Confirm of Update: each held value of `lines` goes into its palette or its cue, and a value
     /// that no cue controls goes into `cue`, when the operator selected one.
     Confirm {
@@ -135,6 +138,7 @@ impl Act {
             Self::StoreGroup { .. }
             | Self::StoreColour { .. }
             | Self::StorePositions { .. }
+            | Self::Place(_)
             | Self::Confirm { .. } => Kind::Edit,
         }
     }

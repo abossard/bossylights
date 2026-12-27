@@ -1,4 +1,5 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
+use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Thing};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ChannelNumbers, ChaseOrder, Color,
     Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions,
@@ -66,10 +67,13 @@ fn values() -> String {
 /// place. A pair is the least and the most.
 fn limits() -> String {
     let limits = [
+        ("angle", json!([-Place::TURN, Place::TURN])),
         ("beat_offset", json!([BeatOffset::LEAST, BeatOffset::MOST])),
+        ("coordinate", json!([Place::LEAST, Place::MOST])),
         ("fx_of_a_cue", json!(Cue::FX)),
         ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
+        ("haze", json!([0, Room::HAZE_MOST])),
         (
             "layout_columns",
             json!([
@@ -88,7 +92,10 @@ fn limits() -> String {
             "report_period",
             json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
         ),
+        ("room_side", json!([Room::SIDE_LEAST, Room::SIDE_MOST])),
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
+        ("thing_size", json!([Thing::LEAST, Thing::MOST])),
+        ("things", json!(Room::THINGS)),
     ];
     let joins = [FxJoin::Normal, FxJoin::Mask, FxJoin::Add, FxJoin::Subtract];
     let hides = joins.map(|join| format!("  {join:?}: {},\n", join.hides()));
@@ -152,6 +159,9 @@ fn typescript_types_match_the_rust_types() {
             View::decl(&config),
             LayoutViews::decl(&config),
             StoredLayout::decl(&config),
+            PlaceAct::decl(&config),
+            RoomEdit::decl(&config),
+            RoomPicture::decl(&config),
             Mapping::decl(&config),
             MappingAction::decl(&config),
             ReadyLed::decl(&config),

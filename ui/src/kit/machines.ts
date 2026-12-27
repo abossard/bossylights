@@ -55,6 +55,78 @@ export function targetStep<T>(target: Target<T>, event: TargetEvent<T>): Target<
 /** The control shows its target, else the value that the engine reports. */
 export const shownValue = <T>(target: Target<T>, reported: T): T => (target.pending ? target.pending.value : reported);
 
+// ---- the hand in the 3D picture of the Visualizer (VISUALIZER-ROOM)
+
+export type RoomAxis = "X" | "Y" | "Z";
+
+/** A shift by the keys: what it changes, its axis when the operator pressed one, and the text of its value. */
+export interface Asked {
+  readonly act: "place" | "angle";
+  readonly axis: RoomAxis | undefined;
+  readonly text: string;
+}
+
+/** A wall or booth by its number, or a side of the room: what a press in Edit room selects and a drag then moves. */
+export type RoomPart = { readonly thing: number } | { readonly side: "Left" | "Right" | "Back" | "Front" };
+export const samePart = (one: RoomPart | undefined, other: RoomPart | undefined): boolean => JSON.stringify(one) === JSON.stringify(other);
+/** A point of the room, in m. */
+export type RoomPoint = readonly [number, number, number];
+
+/**
+ * Watching: a press selects a fixture, and a drag moves the eye. Ready: Edit room is on, and a drag moves what is selected under it. Asking: the desk waits for an axis and a value.
+ * Measuring: a press gives a point. With 2 points there is a distance, and the next press is the first point again.
+ */
+type Editing = { readonly is: "ready" } | ({ readonly is: "asking" } & Asked) | { readonly is: "measuring"; readonly points: readonly RoomPoint[] };
+/** While Edit room is on, `marked` is the selected wall, booth or side. */
+export type Hand = { readonly is: "watching" } | (Editing & { readonly marked: RoomPart | undefined });
+/** `edit`: the button Edit room. `measure`: the button Measure. `gone`: the view hides or goes to 2D, or the engine is lost. `selection`: other fixtures are selected. `sent`: the act went to the engine. `ask`: M, R or its button. `mark`: a press on a wall, a booth or a side, and the second one takes the mark away. */
+export type HandEvent = "edit" | "measure" | "escape" | "gone" | "selection" | "sent" | { readonly ask: Asked["act"] } | { readonly axis: RoomAxis } | { readonly text: string } | { readonly mark: RoomPart } | { readonly point: RoomPoint };
+
+export const WATCHING: Hand = { is: "watching" };
+
+export function handStep(hand: Hand, event: HandEvent): Hand {
+  if (event === "gone") return WATCHING;
+  if (event === "edit") return hand.is === "watching" ? { is: "ready", marked: undefined } : WATCHING;
+  if (hand.is === "watching") return hand;
+  const { marked } = hand;
+  const ready: Hand = { is: "ready", marked };
+  if (event === "measure") return hand.is === "measuring" ? ready : { is: "measuring", points: [], marked };
+  if (typeof event === "object") {
+    if ("ask" in event) return { is: "asking", act: event.ask, axis: undefined, text: "", marked };
+    if ("mark" in event) return { ...hand, marked: samePart(marked, event.mark) ? undefined : event.mark };
+  }
+  switch (hand.is) {
+    case "ready":
+      return event === "escape" ? WATCHING : hand;
+    case "asking":
+      if (typeof event === "string") return ready;
+      if ("axis" in event) return hand.text === "" ? { ...hand, axis: event.axis } : hand;
+      return "text" in event ? { ...hand, text: event.text } : hand;
+    case "measuring":
+      if (event === "escape") return ready;
+      return typeof event === "object" && "point" in event ? { ...hand, points: hand.points.length === 1 ? [...hand.points, event.point] : [event.point] } : hand;
+  }
+}
+
+const ACT_KEYS: Readonly<Record<string, Asked["act"]>> = { m: "place", r: "angle" };
+const AXIS_KEYS: Readonly<Record<string, RoomAxis>> = { x: "X", y: "Y", z: "Z" };
+
+/** What `key` means for the hand, or undefined when it means nothing. The letters of a unit count only after a digit, so M starts a shift before it. */
+export function handKey(hand: Hand, key: string): HandEvent | undefined {
+  if (hand.is === "watching") return undefined;
+  if (key === "Escape") return "escape";
+  const letter = key.toLowerCase();
+  if (hand.is === "asking") {
+    if (key === "Backspace") return { text: hand.text.slice(0, -1) };
+    const unit = /\d/.test(hand.text) && (hand.act === "place" ? /^[cm ]$/ : /^[° ]$/).test(letter);
+    if (unit || /^[\d.,+=-]$/.test(letter)) return { text: hand.text + letter };
+    const axis = AXIS_KEYS[letter];
+    if (axis !== undefined) return { axis };
+  }
+  const ask = ACT_KEYS[letter];
+  return ask === undefined ? undefined : { ask };
+}
+
 // ---- dragging
 
 type DragState = "idle" | "armed" | "dragging";

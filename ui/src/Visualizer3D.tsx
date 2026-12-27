@@ -1,28 +1,88 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type Accessor } from "solid-js";
-import type { Body } from "./engine-api";
-import { LiveRoom, Note, Stack } from "./kit/index";
+import type { Body, PlaceAct, RoomEdit, RoomPicture } from "./engine-api";
+import { type Held, LiveRoom, type LiveRoomKeys, Note, type RoomAxis, type RoomPart, samePart, Stack } from "./kit/index";
 import type { FixtureLight } from "./lights";
-import type { Stage } from "./stage-3d";
-import type { StageRow } from "./stage-rows";
-import { FIRST_LOOK, nearerBy, standsOf, turnedBy, type Look } from "./stage-scene";
+import type { Hit, Marks, Rig, Stage } from "./stage-3d";
+import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, SIDES, type Look } from "./stage-camera";
+import { standsOf } from "./stage-scene";
+import { AXES, draggedBy, draggedPart, draggedTurn } from "./stage-text";
 
 /** The least time between two draws, in ms: at most 30 frames in 1 second. */
 const FRAME_MS = 34;
 
+/** The free room around the bodies that Frame shows, in m. */
+const AROUND_M = 0.15;
+
+/** What a drag moves in Edit room: the selected fixtures by `act`, or the selected wall, booth or side. */
+export interface Drags {
+  act: "place" | "angle";
+  axis: RoomAxis | undefined;
+  marked: RoomPart | undefined;
+}
+
+/** What the hand does with the room: with the places of the selected fixtures, or with the room itself. */
+export type HandAct = { Place: PlaceAct } | { EditRoom: RoomEdit };
+
+/** What the tools of the view do with the picture. */
+export interface Picture3D extends LiveRoomKeys {
+  /** Shows the selected fixtures as large as they fit, or all fixtures. */
+  frame: () => void;
+  /** Shows the full room from a side. */
+  from: (side: keyof typeof SIDES) => void;
+}
+
+interface Props {
+  ref: (picture: Picture3D) => void;
+  room: Accessor<RoomPicture>;
+  /** The size that the engine has, for the eye. The size of `room` goes with a drag of a side, and an eye that goes with it too moves the side away from the pointer. */
+  size: Accessor<RoomPicture["size"]>;
+  selected: Accessor<readonly number[]>;
+  /** The selected wall, booth or side. */
+  marked: Accessor<RoomPart | undefined>;
+  /** The points of Measure. */
+  points: Accessor<Marks["points"]>;
+  /** A press: what is there, and its point. Without a thing it is the point of the floor. Both are undefined where nothing is. */
+  press: (on: Hit["on"] | undefined, point: Hit["point"] | undefined) => void;
+  onKey: (e: KeyboardEvent) => void;
+  /** Undefined while Edit room is off: then each drag moves the eye. */
+  drags: Accessor<Drags | undefined>;
+  /** The act of the drag as it is now. Undefined when the drag went back. */
+  onDrag: (act: HandAct | undefined) => void;
+  onDrop: () => void;
+  bodies: Accessor<readonly Body[]>;
+  lights: Accessor<ReadonlyMap<number, FixtureLight>>;
+  shows: Accessor<boolean>;
+  drew: (time: number) => void;
+}
+
 /**
- * The rig in 3D: each fixture as a general body with its beams, in rows by group. A drag turns the picture and the wheel makes it larger. Nothing keeps that.
- * It draws only while `shows` is true, and only when the light, the look or the size changed, or while a light flashes or a gobo turns. `drew` hears the time of each draw in ms.
+ * The rig in 3D: each fixture as a general body with its beams, at its place in the room. A press on a fixture selects it, as in the Programmer, and each selected fixture has an edge.
+ *
+ * | Gesture                     | Moves the eye                                         |
+ * |-----------------------------|-------------------------------------------------------|
+ * | drag, swipe with 2 fingers  | around the point under the pointer                    |
+ * | the same with Shift         | to the side: the picture goes with the pointer        |
+ * | the same with Option        | not: the eye looks to another side                    |
+ * | pinch, wheel with Control   | to the point under the pointer                        |
+ *
+ * While Edit room is on, a drag on a selected fixture with no key moves the selected fixtures, and one on the selected wall, booth or side moves it. What a drag moves is fixed when the pointer goes down.
+ * The picture draws only while `shows` is true, and only when the light, the look or the size changed, or while a light flashes or a gobo turns. `drew` hears the time of each draw in ms.
  */
-export function Visualizer3D(props: { rows: Accessor<readonly StageRow[]>; bodies: Accessor<readonly Body[]>; lights: Accessor<ReadonlyMap<number, FixtureLight>>; shows: Accessor<boolean>; drew: (time: number) => void }) {
+export function Visualizer3D(props: Props) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("webgl2", { antialias: true });
   const [works, setWorks] = createSignal(context !== null);
   const [stage, setStage] = createSignal<Stage>();
-  const [look, setLook] = createSignal<Look>(FIRST_LOOK);
-  /** The look at the start of the drag. */
-  let held = FIRST_LOOK;
   const [resized, resize] = createSignal(undefined, { equals: false });
-  const stands = createMemo(() => standsOf(props.rows(), props.bodies()));
+  /** The look that the operator made. Before the first gesture there is none, and the picture shows the full room. */
+  const [own, setOwn] = createSignal<Look>();
+  const aspect = () => canvas.clientWidth / Math.max(1, canvas.clientHeight);
+  const look = createMemo(() => {
+    resized();
+    return own() ?? framed(roomExtent(props.size()), FIRST_ANGLES, aspect());
+  });
+  const stands = createMemo(() => standsOf(props.room().places, props.bodies()));
+  const rig = (): Rig => ({ room: props.room(), stands: stands(), lights: props.lights() });
 
   let gone = false;
   const load = async (gl: WebGL2RenderingContext) => {
@@ -59,22 +119,88 @@ export function Visualizer3D(props: { rows: Accessor<readonly StageRow[]>; bodie
   };
   const draw = () => {
     last = performance.now();
-    const moves = untrack(() => stage()?.draw(stands(), props.lights(), look(), last));
+    const moves = untrack(() => stage()?.draw(rig(), { selected: new Set(props.selected()), marked: props.marked(), points: props.points() }, look(), last));
     props.drew(performance.now() - last);
     if (moves) plan();
   };
   createEffect(
-    on([stage, works, props.shows, stands, props.lights, look, resized], ([shown, can, shows]) => {
+    on([stage, works, props.shows, () => props.room(), stands, () => props.selected(), props.marked, props.points, props.lights, look, resized], ([shown, can, shows]) => {
       if (!shown || !can || !shows) return;
       plan();
       onCleanup(() => clearTimeout(timer));
     }),
   );
 
+  type At = readonly [number, number];
+  /** The point of the room under the pointer: on a thing or a side, else on the floor, else in the air. */
+  const pointAt = (at: At, hit = stage()?.hitAt(look(), at)) => hit?.point ?? floorAt(look(), at, aspect()) ?? airAt(look(), at, aspect());
+  const moveEye = (from: Look, point: Look["target"], dx: number, dy: number, { shift, alt }: Held): Look => {
+    if (shift) return panned(from, point, dx, dy, canvas.clientHeight);
+    return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, point, dx, dy);
+  };
+
+  /** What the drag moves, from the press to the release. */
+  let drag: { move: (at: At, dx: number, dy: number) => void; drop: () => void; back: () => void } | undefined;
+  const hold = (at: At, held: Held) => {
+    const [from, before] = [look(), own()];
+    stage()?.stand(rig());
+    const hit = stage()?.hitAt(from, at);
+    const drags = held.shift || held.alt ? undefined : props.drags();
+    const ends = { drop: () => props.onDrop(), back: () => props.onDrag(undefined) };
+    if (hit && drags && "fixture" in hit.on && props.selected().includes(hit.on.fixture)) {
+      const { act, axis } = drags;
+      const along = axis && (AXES.map((each) => (each === axis ? 1 : 0)) as unknown as Look["target"]);
+      const move = (to: At, dx: number) => {
+        const by = act === "angle" ? undefined : movedTo(from, hit.point, to, aspect(), along);
+        const change = act === "angle" ? draggedTurn(axis, dx) : by && draggedBy(by);
+        if (change) props.onDrag({ Place: change });
+      };
+      drag = { move, ...ends };
+      return;
+    }
+    if (hit && drags && !("fixture" in hit.on) && samePart(hit.on, drags.marked)) {
+      const { on, point } = hit;
+      const room = props.room();
+      const along: Look["target"] | undefined = "thing" in on ? undefined : on.side === "Left" || on.side === "Right" ? [1, 0, 0] : [0, 0, 1];
+      const move = (to: At) => {
+        const by = movedTo(from, point, to, aspect(), along);
+        const change = by && draggedPart(on, room, by);
+        if (change) props.onDrag({ EditRoom: change });
+      };
+      drag = { move, ...ends };
+      return;
+    }
+    const point = pointAt(at, hit);
+    drag = { move: (_, dx, dy) => setOwn(moveEye(from, point, dx, dy, held)), drop: () => undefined, back: () => setOwn(before) };
+  };
+  const press = (at: At) => {
+    const hit = stage()?.hitAt(look(), at);
+    props.press(hit?.on, hit?.point ?? floorAt(look(), at, aspect()));
+  };
+  const frame = () => {
+    const selected = props.selected();
+    const extent = stage()?.extentOf(selected.length === 0 ? stands() : stands().filter(({ body }) => selected.includes(body.fixture)), props.lights());
+    const add = (corner: Look["target"], by: number): Look["target"] => [corner[0] + by, corner[1] + by, corner[2] + by];
+    setOwn(framed(extent ? { least: add(extent.least, -AROUND_M), most: add(extent.most, AROUND_M) } : roomExtent(props.size()), look(), aspect()));
+  };
+  const from = (side: keyof typeof SIDES) => setOwn(framed(roomExtent(props.size()), SIDES[side], aspect()));
+
   return (
     <Show when={works()} fallback={<Stack><Note role="status">3D does not work on this computer. Select 2D.</Note></Stack>}>
       <Show when={stage()}>
-        <LiveRoom label="3D" canvas={canvas} onHold={() => (held = look())} onTurn={(dx, dy) => setLook(turnedBy(held, dx, dy))} onWheel={(dy) => setLook((now) => nearerBy(now, dy))} />
+        <LiveRoom
+          label="3D"
+          canvas={canvas}
+          ref={(room) => props.ref({ ...room, frame, from })}
+          onPress={press}
+          onKey={(e) => props.onKey(e)}
+          onHold={hold}
+          onDrag={(at, dx, dy) => drag?.move(at, dx, dy)}
+          onDrop={() => drag?.drop()}
+          onCancel={() => drag?.back()}
+          onSwipe={(at, dx, dy, held) => setOwn(moveEye(look(), pointAt(at), dx, dy, held))}
+          onPinch={(at, scale) => setOwn(nearer(look(), pointAt(at), scale))}
+        />
       </Show>
     </Show>
   );

@@ -75,6 +75,7 @@ mod library;
 mod load;
 mod lowering;
 mod programmer;
+mod room;
 mod session_log;
 mod song;
 mod virtualdj;
@@ -98,6 +99,7 @@ pub use library::{
 pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
 pub use lowering::{speeds, travel, with_cells, zoom};
 pub use programmer::{Act, Attribute, Linear, Programmer, Ring, Select, UpdateLine};
+pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
@@ -509,6 +511,8 @@ pub enum Reply<'a> {
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
         layouts: &'a [StoredLayout],
+        /// The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM).
+        room: &'a RoomPicture,
         /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
         mappings: &'a [Mapping],
         /// The cues of the show of each song that has one.
@@ -675,6 +679,8 @@ pub enum Reply<'a> {
         /// The stored layouts when the looks changed since the last message, else `None`
         /// (A 72).
         layouts: Option<&'a [StoredLayout]>,
+        /// The room of the Visualizer when it changed since the last message, else `None`.
+        room: Option<&'a RoomPicture>,
         /// The mappings when the looks changed since the last message, else `None` (Q37).
         mappings: Option<&'a [Mapping]>,
         /// The cues of the show of each song when the looks changed since the last message,

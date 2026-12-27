@@ -73,6 +73,13 @@
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
+//!   "room": {"size":{"sides":[-2500,2500,-6000,6000],"height":2600},"haze":20,"things":[{"thing":1,"kind":"Booth","at":[1400,-2300],"turn":0,"size":[1800,1100,700]}]},
+//!   "places": [
+//!     {"fixture":1,"at":[-850,2580,-3500],"turn":[0,300,1800]}
+//!   ],
+//!   "strips": [
+//!     {"fixture":6,"segments":80,"rows":1,"length":5000,"width":10,"row_spacing":0,"start":"Left","zigzag":false}
+//!   ],
 //!   "mappings": [
 //!     {"profile":"APC mini mk2","control":"Pad 5, 5","shift":false,"action":{"Stack":{"look":1}},"press":"Flash","colour":null,"ready":null,"running":"Blink"}
 //!   ],
@@ -122,6 +129,9 @@
 //! | `audio_input` | the name of the audio input that the operator selected, of at most 128 bytes. The desk hears it after Open, when it finds a device with that name. Only when the operator selected one |
 //! | `vdj_report_period` | the time between two reports of a deck that the desk asks VirtualDJ for, in ms from 1 to 1000. Only when it is not 10 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
+//! | `room` | the room of the Visualizer (VISUALIZER-ROOM): its left, right, back and front side and its height in mm, the haze of the picture in percent, and each wall and booth by number, with its middle, its angle in tenths of a degree and its width, height and depth. Only when the operator changed it. It has no `size` while the size follows the patch |
+//! | `places` | the place of each fixture that the operator moved in the room, by fixture: its mounting point as X, Y and Z in mm, and its angles around X, Y and Z in tenths of a degree. A fixture with no row has its start place |
+//! | `strips` | the real form of each LED strip and panel that has one, by fixture: the segments of a row, the rows, the length and the width of a row and the distance between rows in mm, where the first segment is, and if each second row goes back |
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by the number of its look, a later one above an earlier one. A look that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. [`LIMIT`] reserves no room for them |
@@ -157,19 +167,21 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
+use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
     Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell,
     LOOKS, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTimeUnit, LookTiming, MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd,
-    OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position, PriorityLevel, Rate, Real,
-    Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid, SongScope, Speed, StackTiming,
-    StoredLayout, TempoSource, Text, TimeUnit, Unopened,
+    LookTimeUnit, LookTiming, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members, MixRules,
+    OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position, PriorityLevel, Rate,
+    Real, Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid, SongScope, Speed,
+    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::{Fixture, Mode};
 use looks::{
     Action, Correction, Looks, PhaseStacks, SongCue, SongShow, SongStacks, Take, Thing, Unrestored,
 };
+use rig::room::Venue;
 use rig::{Limit, Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -360,9 +372,35 @@ const MAPPING_MOST: usize = r#"{"profile":"","control":"","shift":false,"action"
 pub const MAPPINGS_ROOM: usize =
     Parts::optional_len("mappings", Mapping::MOST, Mapping::MOST * MAPPING_MOST);
 
+/// The space guaranteed for the room: its size, its haze, and [`Room::THINGS`] walls and booths.
+pub const ROOM_MOST: usize = "\n  \"room\": ,".len()
+    + r#"{"size":{"sides":[-100000,-100000,-100000,-100000],"height":100000},"haze":100,"things":[]}"#.len()
+    + Room::THINGS
+        * r#"{"thing":65535,"kind":"Booth","at":[-100000,-100000],"turn":-1800,"size":[100000,100000,100000]},"#.len();
+
+/// The most fixtures of a patch: each has one light at least.
+const FIXTURES: usize = MAX_LIGHTS as usize;
+
+/// The space guaranteed for the places of the fixtures: a line for each fixture.
+pub const PLACES_ROOM: usize = Parts::optional_len(
+    "places",
+    FIXTURES,
+    FIXTURES
+        * r#"{"fixture":65535,"at":[-100000,-100000,-100000],"turn":[-1800,-1800,-1800]}"#.len(),
+);
+
+/// The space guaranteed for the forms of the strips: a line for each fixture.
+pub const STRIPS_ROOM: usize = Parts::optional_len(
+    "strips",
+    FIXTURES,
+    FIXTURES
+        * r#"{"fixture":65535,"segments":65535,"rows":65535,"length":100000,"width":100000,"row_spacing":100000,"start":"Right","zigzag":false}"#.len(),
+);
+
 /// The space guaranteed beside the look rows: settings, buttons, controls of Execute,
 /// priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the
-/// Default Fade out, the tempo, its source, the stored layouts and the mappings.
+/// Default Fade out, the tempo, its source, the stored layouts, the mappings, and the room with its
+/// places and strips.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + CONTROLS_ROOM
@@ -383,7 +421,10 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + AUDIO_INPUT_MOST
     + VDJ_REPORT_PERIOD_MOST
     + LAYOUTS_ROOM
-    + MAPPINGS_ROOM;
+    + MAPPINGS_ROOM
+    + ROOM_MOST
+    + PLACES_ROOM
+    + STRIPS_ROOM;
 
 /// The space guaranteed for every look row and its line separator, and for the rest of the
 /// parts of the looks ([`BESIDE_ROWS_ROOM`]).
@@ -610,6 +651,23 @@ pub fn write_with_masters(
     parts.changed("audio_input", &looks.audio_input())?;
     parts.changed("vdj_report_period", &looks.vdj_report_period())?;
     parts.rows("layouts", looks.layouts())?;
+    let venue = looks.venue();
+    let room = RoomRow {
+        size: venue.room().size,
+        haze: venue.room().haze,
+        things: venue.things().to_vec(),
+    };
+    parts.changed("room", &room)?;
+    let places = venue.places();
+    parts.rows(
+        "places",
+        places.map(|(fixture, place)| FixtureRow { fixture, of: place }),
+    )?;
+    let strips = venue.strips();
+    parts.rows(
+        "strips",
+        strips.map(|(fixture, strip)| FixtureRow { fixture, of: strip }),
+    )?;
     parts.rows("mappings", looks.mappings())?;
     parts.rows("songs", songs.iter().map(SongRow::of))?;
     let takes = looks.takes();
@@ -802,6 +860,9 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         audio_input,
         vdj_report_period,
         layouts,
+        room,
+        places,
+        strips,
         mappings,
         songs,
         takes,
@@ -936,6 +997,25 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         .with_bpm_range(bpm_range)
         .with_audio_input(audio_input)
         .with_vdj_report_period(vdj_report_period);
+    let settings = Room {
+        size: room.size,
+        haze: room.haze,
+    };
+    let venue = Venue::restored(
+        settings,
+        room.things,
+        places
+            .into_iter()
+            .map(|row| (row.fixture, row.of))
+            .collect(),
+        strips
+            .into_iter()
+            .map(|row| (row.fixture, row.of))
+            .collect(),
+        &patch,
+    )
+    .map_err(|reason| Unopened::Refused { reason })?;
+    let looks = looks.with_venue(venue);
     let looks = colours
         .into_iter()
         .try_fold(looks, |looks, row| {
@@ -1631,6 +1711,12 @@ struct File {
     vdj_report_period: ReportPeriod,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
+    #[serde(default, deserialize_with = "room_that_fits")]
+    room: RoomRow,
+    #[serde(default, deserialize_with = "one_place_each")]
+    places: Vec<FixtureRow<Place>>,
+    #[serde(default, deserialize_with = "one_strip_each")]
+    strips: Vec<FixtureRow<Strip>>,
     #[serde(default)]
     mappings: Vec<Mapping>,
     #[serde(default)]
@@ -1651,6 +1737,73 @@ fn check_version<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
     match u32::deserialize(d)? {
         VERSION => Ok(()),
         _ => Err(serde::de::Error::custom("unsupported show file version")),
+    }
+}
+
+/// The room of the Visualizer as the file has it (VISUALIZER-ROOM). It has no `size` while the room
+/// has its start size.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct RoomRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<RoomSize>,
+    #[serde(skip_serializing_if = "is_default")]
+    haze: u8,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    things: Vec<room::Thing>,
+}
+
+/// The place of a fixture, or the form of its strip, as the file has it.
+#[derive(Serialize, Deserialize)]
+struct FixtureRow<T> {
+    fixture: u16,
+    #[serde(flatten)]
+    of: T,
+}
+
+/// The room, when a command could make it. Another one breaks the file.
+fn room_that_fits<'de, D: Deserializer<'de>>(d: D) -> Result<RoomRow, D::Error> {
+    let row = RoomRow::deserialize(d)?;
+    let room = Room {
+        size: row.size,
+        haze: row.haze,
+    };
+    let fit = room.fits() && row.things.iter().all(room::Thing::fits);
+    let twice = (row.things.iter().enumerate())
+        .any(|(at, thing)| (row.things.iter().take(at)).any(|each| each.thing == thing.thing));
+    if !fit || twice || row.things.len() > Room::THINGS {
+        return Err(serde::de::Error::custom("a room that no command can make"));
+    }
+    Ok(row)
+}
+
+fn one_place_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<FixtureRow<Place>>, D::Error> {
+    one_fixture_each(
+        d,
+        Place::fits,
+        "2 places of a fixture, or one outside the limits",
+    )
+}
+
+fn one_strip_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<FixtureRow<Strip>>, D::Error> {
+    one_fixture_each(
+        d,
+        Strip::fits,
+        "2 forms of a strip, or one outside the limits",
+    )
+}
+
+/// A row for each fixture, with a value that a command could make.
+fn one_fixture_each<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+    fits: fn(&T) -> bool,
+    why: &str,
+) -> Result<Vec<FixtureRow<T>>, D::Error> {
+    let rows = one_each(d, |row: &FixtureRow<T>| row.fixture, why)?;
+    if rows.iter().all(|row| fits(&row.of)) {
+        Ok(rows)
+    } else {
+        Err(serde::de::Error::custom(why))
     }
 }
 

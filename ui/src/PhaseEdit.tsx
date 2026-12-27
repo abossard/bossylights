@@ -198,9 +198,9 @@ export function PhaseTools(props: ToolProps) {
     event.preventDefault();
     pressed.run();
   };
-  // On the way down: a border or a cue ends its drag on Escape before the key comes back up to the window.
-  onMount(() => window.addEventListener("keydown", key, true));
-  onCleanup(() => window.removeEventListener("keydown", key, true));
+  // On the way up: the 3D picture and the drag of a border or a cue stop the keys that they use.
+  onMount(() => window.addEventListener("keydown", key));
+  onCleanup(() => window.removeEventListener("keydown", key));
 
   return <Index each={tools()}>{(tool) => <Button label={tool().label} sub={`Key ${tool().key}`} {...off(tool())} onPress={() => tool().run?.()} />}</Index>;
 }

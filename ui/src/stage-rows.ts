@@ -1,24 +1,5 @@
-// What the Visualizer shows, in 2D and in 3D: its rows, the estimates by name, and the numbers of its drawing (VISUALIZER-LIVE).
+// What the Visualizer shows, in 2D and in 3D: the estimates by name, and the numbers of its drawing (VISUALIZER-LIVE).
 import type { Body, Estimate, Patched } from "./engine-api";
-
-/** The fixtures of one row, beside each other. */
-export interface StageRow {
-  /** The name of the group. The last row has none: its fixtures are in no group. */
-  group?: string;
-  fixtures: Patched[];
-}
-
-/** A row for each group, in the order of the groups, then a row with the fixtures that are in no group. A fixture stands in the row of the first group that has it, and a row has one fixture at least. */
-export function rowsOf(groups: readonly { name: string; fixtures: readonly number[] }[], patch: readonly Patched[]): StageRow[] {
-  const free = new Map(patch.map((each) => [each.fixture, each]));
-  const take = (fixture: number): Patched[] => {
-    const each = free.get(fixture);
-    free.delete(fixture);
-    return each ? [each] : [];
-  };
-  const rows: StageRow[] = groups.map(({ name, fixtures }) => ({ group: name, fixtures: fixtures.flatMap(take) }));
-  return [...rows, { fixtures: [...free.values()] }].filter(({ fixtures }) => fixtures.length > 0);
-}
 
 /** The names of the fixtures with the estimate `estimate`. */
 export function estimatedIn(estimate: Estimate, bodies: readonly Body[], patch: readonly Patched[]): string[] {

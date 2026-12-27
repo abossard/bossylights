@@ -871,9 +871,12 @@ test("A show of an older desk opens with the fixture data of the library of toda
     "Record",
     { AddFx: { look: 1, cue: 1, group: "Both" } },
     "ReleaseAll",
+    { Place: { members: [target, mover], act: { To: { axis: "X", mm: 1500 } } } },
+    { EditRoom: { Haze: 60 } },
   );
+  const { room } = await query(engine);
   await plays([204, 60, 9], [0, 60, 9]);
-  await afterFile(old, () => contents(old)).toContain('"fx"');
+  await afterFile(old, () => contents(old)).toContain('"places"');
   const saved = contents(old);
   const second = info.outputPath("Second.bossylights");
   writeFileSync(second, saved);
@@ -884,14 +887,15 @@ test("A show of an older desk opens with the fixture data of the library of toda
   await page.reload();
   await expect(page.getByTestId("status")).toHaveText("connected");
   await plays([0, 60, 9], [0, 0, 0]);
+  expect((await query(engine)).room, "each fixture keeps its place after the start").toEqual(room);
   expect(contents(old), "to open and play the show writes nothing").toBe(saved);
 
   // The next edit writes the data of today. What the operator set is equal.
   await accepted({ SetColourPalette: { name: "Red", red: 65535, green: 0, blue: 0 } });
   await afterFile(old, () => contents(old)).toContain('"colour_palettes"');
   const rows = (text: string) => {
-    const { patch, groups, looks, execute, outputs } = JSON.parse(text);
-    return { patch, groups, looks, execute, outputs };
+    const { patch, groups, looks, execute, outputs, room, places } = JSON.parse(text);
+    return { patch, groups, looks, execute, outputs, room, places };
   };
   expect(JSON.parse(contents(old)).modes, "the file has the data of today").toEqual(modes);
   expect(rows(contents(old)), "the rows of the operator stay").toEqual(rows(saved));
@@ -899,6 +903,7 @@ test("A show of an older desk opens with the fixture data of the library of toda
   // Open, with the same old show in another file.
   await choose(page, "Open", second);
   await plays([0, 60, 9], [0, 0, 0]);
+  expect((await query(engine)).room, "each fixture keeps its place after Open").toEqual(room);
   expect(contents(second), "Open writes nothing").toBe(saved);
 
   // A copy with the old data, in a new file.
@@ -909,6 +914,7 @@ test("A show of an older desk opens with the fixture data of the library of toda
   await expect(await openCopy(page, copies.first(), third)).toHaveCount(0);
   await settled(page);
   await plays([0, 60, 9], [0, 0, 0]);
+  expect((await query(engine)).room, "each fixture keeps its place after a copy").toEqual(room);
   expect(contents(third), "the new file has the state of the copy").toBe(saved);
 });
 
