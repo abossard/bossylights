@@ -3030,8 +3030,8 @@ for (const c of tags) {
   test(`tags: ${c.name}`, () => assert.equal(covers(c.text, c.id), c.want));
 }
 
-// README.md has the diagram that harness/flow.mjs makes from harness/run.mjs and harness/config.json. After a change of the harness, run `node harness/flow.mjs`.
-test("readme: README.md has the diagram of the harness that harness/flow.mjs makes", () => {
+// harness/README.md has the diagram that harness/flow.mjs makes from harness/run.mjs and harness/config.json. After a change of the harness, run `node harness/flow.mjs`.
+test("readme: harness/README.md has the diagram of the harness that harness/flow.mjs makes", () => {
   const readme = readFileSync(README, "utf8");
-  assert.equal(readme.slice(readme.indexOf(FLOW_START), readme.indexOf(FLOW_END) + FLOW_END.length), flowBlock(), "README.md has an old diagram of the harness. Run node harness/flow.mjs.");
+  assert.equal(readme.slice(readme.indexOf(FLOW_START), readme.indexOf(FLOW_END) + FLOW_END.length), flowBlock(), "harness/README.md has an old diagram of the harness. Run node harness/flow.mjs.");
 });

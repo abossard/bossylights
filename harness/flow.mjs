@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The diagram of the harness in README.md. The script reads the steps and their transitions from the code of harness/run.mjs
+// The diagram of the harness in harness/README.md. The script reads the steps and their transitions from the code of harness/run.mjs
 // (the start of an item in next(), the checks of each step in done()) and the values from harness/config.json.
-// `node harness/flow.mjs` writes the diagram into README.md between the two marks. The harness tests fail when README.md has a different diagram.
+// `node harness/flow.mjs` writes the diagram into harness/README.md between the two marks. The harness tests fail when harness/README.md has a different diagram.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { WORKER } from "./run.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const README = join(HERE, "..", "README.md");
+export const README = join(HERE, "README.md");
 export const FLOW_START = "<!-- harness flow: start. node harness/flow.mjs writes this part. -->";
 export const FLOW_END = "<!-- harness flow: end -->";
 
@@ -92,7 +92,7 @@ export function flowBlock() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const text = readFileSync(README, "utf8"), from = text.indexOf(FLOW_START), to = text.indexOf(FLOW_END);
-  if (from < 0 || to < from) throw new Error(`README.md has no marks ${FLOW_START} and ${FLOW_END}.`);
+  if (from < 0 || to < from) throw new Error(`harness/README.md has no marks ${FLOW_START} and ${FLOW_END}.`);
   writeFileSync(README, `${text.slice(0, from)}${flowBlock()}${text.slice(to + FLOW_END.length)}`);
-  console.log("README.md has the diagram of the harness.");
+  console.log("harness/README.md has the diagram of the harness.");
 }
