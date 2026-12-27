@@ -6,17 +6,19 @@
 mod common;
 
 use engine_core::{
-    BlackoutHold, ChannelNumbers, ChannelSet, Channels, EngineCommand, Fade, FadeStart, Field,
-    Follows, Grabs, Levels, Light as Value, LightNumber, Lights, PlayId, Priority, PriorityLevel,
-    Progress, Property, Refusal, Rgb, State, Universes, When, frame, update,
+    BlackoutHold, ChannelNumbers, ChannelSet, Channels, Control, Controls, EngineCommand, Fade,
+    FadeStart, Field, Follows, Grabs, Levels, Light as Value, LightNumber, Lights, PlayId,
+    Priority, PriorityLevel, Progress, Property, Refusal, Rgb, Setting, State, Universes, When,
+    frame, update,
 };
-use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
+use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, Range, parse};
 use rig::channels::{Lowered, Shape, lower};
 use rig::stage::Form;
 use rig::writer::{Part, Place, Scale, Take, Writer};
-use rig::{Rigged, Unfit, compile};
+use rig::{ControlLines, Rigged, Unfit, compile};
 use std::collections::BTreeMap;
 use std::mem::{Discriminant, discriminant};
+use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs, io};
@@ -2563,4 +2565,386 @@ fn every_lamp_of_the_shelf_goes_dark_and_gives_light() {
         faults.len(),
         faults.join("\n")
     );
+}
+
+/// What a control does on its channel, by hand from the file of the mode.
+#[derive(Clone, Copy, Debug)]
+enum Moves {
+    /// The bytes at 0% and at 100%.
+    Fader(u8, u8),
+    /// The same, and the byte of Off.
+    WithOff(u8, u8, u8),
+    /// The byte of Off, and then the one of each step.
+    Buttons(&'static [u8]),
+}
+
+/// ALL-FADERS: modes of the shelf, and in each one the number of a control, the channel that it
+/// moves, counted from 1, and the bytes. Each byte is by hand from the file.
+type Moved = (u8, usize, Moves);
+const MOVED: &[(&str, &[Moved])] = {
+    use Moves::{Buttons, Fader, WithOff};
+    &[
+        (
+            "American-DJ-12P-Hex.qxf / 6 Channel Mode",
+            &[
+                (7, 4, Fader(0, 255)),
+                (10, 5, Fader(0, 255)),
+                (14, 6, Fader(0, 255)),
+            ],
+        ),
+        // 4 is 2000 K and 255 is 7000 K, and 0 to 3 have no effect
+        (
+            "Astera-AX5.qxf / 7: RGB CCT DIM IND (Pixel=1, Strobe=Off)",
+            &[(15, 4, WithOff(255, 4, 0))],
+        ),
+        (
+            "Shehds-JMS-WEBB-LED-Wash-BigBeeEye-19X40W.qxf / 23 Channel",
+            &[(15, 14, WithOff(0, 255, 0))],
+        ),
+        (
+            "Cameo-FLAT-PRO-7.qxf / 5 Channel RGBWA",
+            &[(7, 4, Fader(0, 255)), (10, 5, Fader(0, 255))],
+        ),
+        (
+            "ETC-s4-Lustr2.qxf / Direct",
+            &[
+                (10, 3, Fader(0, 255)),
+                (11, 2, Fader(0, 255)),
+                (12, 5, Fader(0, 255)),
+                (13, 7, Fader(0, 255)),
+            ],
+        ),
+        // the hue has a fine channel
+        (
+            "ETC-s4-Lustr2.qxf / HSI Plus 7",
+            &[
+                (10, 11, Fader(0, 255)),
+                (11, 10, Fader(0, 255)),
+                (12, 13, Fader(0, 255)),
+                (13, 15, Fader(0, 255)),
+                (16, 1, Fader(0, 255)),
+                (17, 3, Fader(0, 255)),
+            ],
+        ),
+        (
+            "Chauvet-COLORado-1-Quad-Zoom-Tour.qxf / HSV",
+            &[(16, 1, Fader(0, 255)), (17, 2, Fader(0, 255))],
+        ),
+        (
+            "Chauvet-GigBAR-2.qxf / 11-channel",
+            &[(14, 4, Fader(0, 255))],
+        ),
+        (
+            "American-DJ-COB-Cannon-Wash-DW.qxf / 3 Channel",
+            &[(8, 1, Fader(0, 255)), (9, 2, Fader(0, 255))],
+        ),
+        // the warm LEDs come first
+        (
+            "Varytec-LED-BAR-240-8-CW-WW.qxf / 6 Channel",
+            &[(8, 3, Fader(0, 255)), (9, 2, Fader(0, 255))],
+        ),
+        // CTC "10000K → 2500K" from 20 on, and 0 to 19 is "Disabled". The zoom goes from big to small
+        (
+            "Martin-MAC-Aura.qxf / Standard",
+            &[
+                (7, 13, Fader(0, 255)),
+                (15, 14, WithOff(20, 255, 0)),
+                (18, 3, Fader(255, 0)),
+            ],
+        ),
+        // CTB is a blue filter, the iris goes from max to min, zoom and focus run down
+        (
+            "Martin-MAC-Encore-Performance.qxf / WRM",
+            &[
+                (15, 7, WithOff(255, 0, 0)),
+                (18, 16, Fader(255, 0)),
+                (19, 18, Fader(255, 0)),
+                (20, 15, Fader(255, 0)),
+                (21, 14, Fader(0, 255)),
+            ],
+        ),
+        // "CTC 2000K -> 10000K" from 5 on. 0 is 5600 K and the home value
+        (
+            "SGM-P-5.qxf / 6 Channel (CTC)",
+            &[(15, 3, WithOff(255, 5, 0))],
+        ),
+        (
+            "Ayrton-Rivale-Profile.qxf / Standard",
+            &[
+                (15, 19, WithOff(0, 255, 0)),
+                (18, 10, Fader(0, 255)),
+                (19, 12, Fader(0, 255)),
+                (20, 26, Fader(191, 0)),
+                (21, 31, Fader(0, 255)),
+                (22, 32, Fader(0, 255)),
+                (23, 27, Buttons(&[63, 191])),
+                (24, 29, Buttons(&[63, 191])),
+            ],
+        ),
+        // "Iris 100…15% open"
+        (
+            "Ayrton-Mistral.qxf / Standard",
+            &[(20, 24, Fader(191, 0)), (23, 25, Buttons(&[63, 191]))],
+        ),
+        // the frost and the iris have "Open" at 0, and their pulses from 190 and 192 on
+        (
+            "Robe-Robin-600E-Spot.qxf / Mode 1",
+            &[
+                (15, 12, WithOff(0, 255, 0)),
+                (18, 25, Fader(255, 0)),
+                (19, 27, Fader(255, 0)),
+                (20, 23, Fader(179, 1)),
+                (21, 22, Fader(0, 179)),
+                (23, 20, Buttons(&[9, 73])),
+            ],
+        ),
+        // no macros, and no rotation. The indexing counts as the prism
+        (
+            "Robe-Pointe.qxf / Main",
+            &[
+                (18, 17, Fader(0, 255)),
+                (19, 19, Fader(0, 255)),
+                (21, 16, Fader(0, 179)),
+                (23, 14, Buttons(&[9, 34, 90])),
+            ],
+        ),
+        (
+            "Chauvet-Intimidator-Spot-375Z-IRC.qxf / 15 channel",
+            &[
+                (18, 15, Fader(255, 0)),
+                (19, 10, Fader(0, 255)),
+                (23, 9, Buttons(&[1, 5, 133])),
+            ],
+        ),
+        // "Disable frost" and "Enable frost". The prism with "No rotation"
+        (
+            "Elation-Platinum-Beam-5R.qxf / Basic",
+            &[(21, 9, Fader(63, 191)), (23, 6, Buttons(&[1, 65]))],
+        ),
+        (
+            "Stairville-BS-280-R10-BeamSpot.qxf / 15 Channel",
+            &[
+                (18, 11, Fader(0, 255)),
+                (19, 12, Fader(0, 255)),
+                (23, 9, Buttons(&[3, 35, 159])),
+            ],
+        ),
+        (
+            "American-DJ-Focus-Spot-4Z.qxf / 22 Channel",
+            &[
+                (18, 18, Fader(0, 255)),
+                (19, 17, Fader(255, 0)),
+                (23, 11, Buttons(&[15, 143])),
+                (24, 14, Buttons(&[15, 143])),
+            ],
+        ),
+        (
+            "American-DJ-Focus-Spot-5Z.qxf / Basic",
+            &[(21, 15, Fader(0, 255)), (22, 16, Fader(0, 255))],
+        ),
+        // the zoom is 0 to 244, wide to narrow: 245 to 251 is "No changes" and 252 is "Open"
+        (
+            "Martin-MAC-2000-Wash.qxf / 8-bit with Color Wheel 2",
+            &[(18, 9, Fader(244, 0))],
+        ),
+        (
+            "Martin-Rush-MH6-Wash.qxf / Standard",
+            &[(7, 7, Fader(0, 255)), (18, 9, Fader(255, 0))],
+        ),
+    ]
+};
+
+/// Modes that have no channel for a control: a filter is no LED, an LED that is the only light is
+/// the intensity, and no line takes a colour wheel, a channel with the turn of the prism alone or a
+/// channel with a laser.
+const NOT_MOVED: &[(&str, &[u8])] = &[
+    ("American-DJ-UV-COB-Cannon.qxf / 1 Channel", &[14]),
+    ("Ayrton-Rivale-Profile.qxf / Standard", &[7, 10, 12, 14]),
+    ("Martin-MAC-Aura.qxf / Standard", &[10, 19, 20, 21, 23]),
+    (
+        "American-DJ-Focus-Spot-4Z.qxf / 22 Channel",
+        &[12, 15, 20, 21],
+    ),
+    (
+        "Chauvet-Intimidator-Spot-375Z-IRC.qxf / 15 channel",
+        &[15, 20, 24],
+    ),
+];
+
+/// Modes with an amber or a white LED that the file sets to 255 at rest, and the channel of this LED,
+/// counted from 1. A colour that has no value for it sets it to 0.
+const RESTS_HIGH: &[(&str, usize)] = &[
+    ("Robe-LEDBeam-350-RGBA.qxf / Standard 16-bit", 14),
+    ("Robe-LEDBeam-350.qxf / Standard 16-bit", 14),
+];
+
+/// How many modes of the library have a channel for each line, as a scan of the files counted them. The
+/// scan also counted an LED that is the only light, and the channels of a laser. It did not read the
+/// colour temperature of 5 modes, which are here: 2 of the Astera AX5, with the text "2000..7000K", and
+/// 3 of the Shehds JMS WEBB, with a preset and no text. [`MOVED`] has 1 mode of each.
+const SCANNED: [(u8, usize); 18] = [
+    (7, 1600),
+    (8, 107),
+    (9, 101),
+    (10, 693),
+    (11, 108),
+    (12, 16),
+    (13, 27),
+    (14, 355),
+    (15, 282),
+    (16, 69),
+    (17, 69),
+    (18, 657),
+    (19, 447),
+    (20, 178),
+    (21, 236),
+    (22, 21),
+    (23, 333),
+    (24, 23),
+];
+
+/// A light at full, and `setting` in the control `number`.
+fn with_control(number: u8, setting: Setting) -> Value {
+    let mut controls = Controls::NONE;
+    controls.set(Control::new(number).unwrap(), Some(setting));
+    Value {
+        intensity: Some(u16::MAX),
+        controls,
+        ..Value::default()
+    }
+}
+
+/// ALL-FADERS: the lines that come with the desk, on the whole shelf. Each line gives the bytes of
+/// [`MOVED`], and a colour gives those of [`RESTS_HIGH`]. On each mode a control moves no channel of a laser and none that has another owner,
+/// and neither its ends nor its steps are a strobe, a pulse, a macro or a reset.
+#[test]
+fn each_line_moves_its_own_channel_and_no_other_one() {
+    const FULL: Setting = Setting::Amount(u16::MAX);
+    let step = |number: usize| u8::try_from(number).ok().and_then(NonZeroU8::new);
+    let lines = ControlLines::shipped();
+    assert_eq!(lines.faults(), [], "the text of the desk has no wrong line");
+    let numbers: Vec<u8> = (lines.lines().iter())
+        .map(|line| line.control.number())
+        .collect();
+    for (number, _) in SCANNED {
+        assert!(numbers.contains(&number), "the desk has the line {number}");
+    }
+    let mut all = Box::new(Channels::NEW);
+    let (mut faults, mut judged) = (Vec::new(), 0);
+    let mut modes: BTreeMap<u8, usize> = BTreeMap::new();
+    for (name, kind, mode) in shelf_modes() {
+        let Ok(rigged) = on_the_desk(&mode) else {
+            continue;
+        };
+        let mut desk = Desk::new(&rigged, &mut all);
+        let by_hand = MOVED.iter().find(|(own, _)| *own == name);
+        let none = NOT_MOVED.iter().find(|(own, _)| *own == name);
+        judged += usize::from(by_hand.is_some()) + usize::from(none.is_some());
+        for &(number, channel, moves) in by_hand.map_or(&[][..], |(_, moved)| *moved) {
+            let settings: Vec<(Setting, u8)> = match moves {
+                Moves::Fader(zero, full) => vec![(Setting::Amount(0), zero), (FULL, full)],
+                Moves::WithOff(zero, full, off) => vec![
+                    (Setting::Amount(0), zero),
+                    (FULL, full),
+                    (Setting::Off, off),
+                ],
+                Moves::Buttons(bytes) => (bytes.iter().enumerate())
+                    .map(|(at, byte)| (step(at).map_or(Setting::Off, Setting::Step), *byte))
+                    .collect(),
+            };
+            for (setting, byte) in settings {
+                let sent = desk.sends(Some(&with_control(number, setting)), &[], &[]);
+                if sent[channel - 1] != byte {
+                    faults.push(format!(
+                        "{name}: control {number} at {setting:?} gives {} on channel {channel}, and not {byte}",
+                        sent[channel - 1]
+                    ));
+                }
+            }
+        }
+
+        for (_, channel) in RESTS_HIGH.iter().filter(|(own, _)| *own == name) {
+            judged += 1;
+            let red = shows(u16::MAX, [u16::MAX, 0, 0]);
+            let sent = [Value::default(), red]
+                .map(|light| desk.sends(Some(&light), &[], &[])[channel - 1]);
+            if sent != [255, 0] {
+                faults.push(format!(
+                    "{name}: channel {channel} at rest and in red: {sent:?}"
+                ));
+            }
+        }
+
+        let offers = |light: &Value| -> Vec<(Field, u16)> {
+            let own = rigged.fields.iter().map(|fields| fields.offers(light));
+            own.flatten().collect()
+        };
+        for number in (1..=Control::COUNT).filter_map(|number| u8::try_from(number).ok()) {
+            let settings = [Setting::Amount(0), FULL]
+                .into_iter()
+                .chain((1..=3).filter_map(step).map(Setting::Step))
+                .map(|setting| with_control(number, setting));
+            let settings: Vec<Value> = settings.collect();
+            let first = offers(&settings[0]);
+            if settings.iter().all(|light| offers(light) == first) {
+                continue;
+            }
+            *modes.entry(number).or_default() += 1;
+            if none.is_some_and(|(_, numbers)| numbers.contains(&number)) {
+                faults.push(format!("{name}: control {number} moves a channel"));
+            }
+            let sent: Vec<Vec<u8>> = (settings.iter())
+                .map(|light| desk.sends(Some(light), &[], &[]))
+                .collect();
+            for (index, c) in mode.channels.iter().enumerate() {
+                if sent.iter().all(|bytes| bytes[index] == sent[0][index]) {
+                    continue;
+                }
+                let has = |role: Function| {
+                    let mut all = mode.channels.iter();
+                    all.any(|each| each.role() == role)
+                };
+                let taken = matches!(
+                    c.role(),
+                    Function::Dimmer
+                        | Function::Red
+                        | Function::Green
+                        | Function::Blue
+                        | Function::Magenta
+                        | Function::Yellow
+                        | Function::Pan
+                        | Function::Tilt
+                        | Function::Gobo
+                ) || (c.role() == Function::Cyan && has(Function::Magenta));
+                if taken || of_a_laser(c, &kind) {
+                    faults.push(format!("{name}: control {number} moves {}", c.name));
+                }
+                if c.byte != Byte::Coarse {
+                    continue;
+                }
+                for bytes in &sent {
+                    let of = |range: &&Range| (range.min..=range.max).contains(&bytes[index]);
+                    let label = c.ranges.iter().find(of).map_or("", |range| &range.label);
+                    let wrong = ["strobe", "pulse", "macro", "random", "reset"];
+                    if words_of(label).iter().any(|w| wrong.contains(&w.as_str())) {
+                        faults.push(format!(
+                            "{name}: control {number} gives {} on {}, which is {label}",
+                            bytes[index], c.name
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for (number, scanned) in SCANNED {
+        let found = modes.get(&number).copied().unwrap_or_default();
+        if !(scanned * 9 / 10..=scanned).contains(&found) {
+            faults.push(format!(
+                "control {number} has a channel in {found} modes, and the scan found {scanned}"
+            ));
+        }
+    }
+    let by_hand = MOVED.len() + NOT_MOVED.len() + RESTS_HIGH.len();
+    assert_eq!(judged, by_hand, "the modes by hand");
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }

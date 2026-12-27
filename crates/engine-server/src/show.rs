@@ -163,7 +163,14 @@ pub(crate) fn open_with_songs(
     fixtures: Option<&Path>,
     sender: &mut Sender,
 ) -> Result<(ShowFile, Vec<Song>), Stopping> {
-    let read = read_show(path, fixtures, &sender.patch(), true);
+    let empty = sender.patch();
+    // The cues are large values, and reading them needs most of a stack. The start of the engine
+    // already uses a part of its own one, so this has another one.
+    let read = std::thread::scope(|scope| {
+        let read = scope.spawn(|| read_show(path, fixtures, &empty, true));
+        read.join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    });
     Ok(match read {
         Ok(shown) => {
             let Shown {

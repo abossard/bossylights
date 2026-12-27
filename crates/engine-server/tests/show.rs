@@ -1488,15 +1488,21 @@ async fn a_file_of_a_terabyte_is_not_read_whole_and_left_alone() {
 /// OLD-PATCH, at the start of the engine: the motor of a saved fixture rests at 10, and a library
 /// has it at another value. Of 2 files with the same maker and model the first by name counts,
 /// as on the shelf. A show that has no room for the data of today opens with its saved data, and
-/// only then the engine says so, with the reason.
+/// only then the engine says so, with the reason. A cue holds the iris open, and the range of the iris
+/// is of the same data (ALL-FADERS).
 #[tokio::test]
 async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_saved_data_fits() {
     const SAID: &str = "the show does not open with the fixture data of the library of today";
+    let open = |motor: u8| motor.max(100);
     let definition = |file: &Path, model: &str, motor: u8| {
+        let (open, pulse) = (open(motor), open(motor) + 1);
         let text = format!(
             "<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>{model}</Model><Type>Effect</Type>
              <Channel Name=\"Motor\" Default=\"{motor}\"><Group Byte=\"0\">Effect</Group></Channel>
-             <Mode Name=\"1ch\"><Channel Number=\"0\">Motor</Channel></Mode></FixtureDefinition>"
+             <Channel Name=\"Iris\"><Group Byte=\"0\">Beam</Group>
+             <Capability Min=\"0\" Max=\"{open}\">Iris closed to open</Capability>
+             <Capability Min=\"{pulse}\" Max=\"255\">Iris pulse</Capability></Channel>
+             <Mode Name=\"2ch\"><Channel Number=\"0\">Motor</Channel><Channel Number=\"1\">Iris</Channel></Mode></FixtureDefinition>"
         );
         std::fs::write(file, text).unwrap();
     };
@@ -1510,8 +1516,8 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
     let mut socket = connect(&listen).await;
     for (n, model) in [(1, "Small"), (2, "Large")] {
         let patch = json!({"Patch": {
-            "name": model, "maker": "Example", "model": model, "mode": "1ch",
-            "at": {"universe": 1, "address": 36 + n},
+            "name": model, "maker": "Example", "model": model, "mode": "2ch",
+            "at": {"universe": 1, "address": 35 + 2 * n},
         }});
         assert_eq!(
             patch_once_read(&mut socket, patch).await,
@@ -1522,6 +1528,14 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
         assert_eq!(command(&mut socket, edit).await, json!("Accepted"));
     }
     let kept_room = picture(&mut socket).await["room"].clone();
+    let open_iris = json!({"SetProperty": {
+        "target": {"Fixture": {"fixture": 1}},
+        "value": {"Control": {"control": 20, "setting": {"Amount": 65535}}},
+    }});
+    for press in [open_iris, json!("Record"), json!("ReleaseAll")] {
+        let reply = command(&mut socket, press).await;
+        assert_eq!(reply.get("Refused"), None);
+    }
     let old = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let to = old.local_addr().unwrap().to_string();
     let set = json!({"SetOutput": {
@@ -1578,6 +1592,11 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
         let mut packet = vec![0; 1500];
         udp.recv(&mut packet).await.unwrap();
         assert_eq!(packet[10 + 36], motor, "{case}: the output");
+        assert_ne!(packet[10 + 37], open(motor), "{case}: before the cue");
+        let press = json!({"PressButton": {"look": 1}});
+        let started = command(&mut socket, press).await;
+        assert_eq!(started.get("Refused"), None, "{case}: the cue");
+        until_ddp(&udp, &[motor, open(motor)]).await;
         assert_eq!(
             picture(&mut socket).await["room"],
             kept_room,

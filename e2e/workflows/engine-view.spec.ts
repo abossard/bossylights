@@ -1270,7 +1270,7 @@ withLogs.describe(() => {
 // SONG-PRESS-WAY: Play and PERFORM are presses on the Song, so the way of each one in the view Delay goes from Presses to the Song with no gap.
 test.describe(() => {
   // The Mover is on the DMX USB Pro and LED Matrix line 1 on the DDP output, so the last output that takes a press has a light of the song.
-  const values = { intensity: 100, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] };
+  const values = { intensity: 100, colour: null, colour_palette: null, position: null, position_palette: null, gobos: [null, null, null] };
   const cue = { entries: [{ light: 1, count: 3, values }, { light: 18, count: 80, values: { ...values, colour: { red: 100, green: 100, blue: 100 } } }], fade_in: 0, hold: 0, note: "" };
   test.use({ extra: { songs: [SONG], song_shows: [{ song: SONG.hash, cues: [{ time: 0, cue }] }] } });
   test("Play and PERFORM in the part Open song: the view Delay shows the way of each press from the desk window through the Song to a light of the song", { tag: ["@ENGINE-VIEW", "@SMALL-REST", "@SONG-PRESS-WAY"] }, async ({ page, engine, clock, devices }) => {

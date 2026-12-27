@@ -1547,6 +1547,10 @@ impl Ticker {
                 for pressed in self.pressed.iter_mut() {
                     pressed.follow(self.table.targets().moved_from(old.targets()));
                 }
+                // the fade of a release ends when its field does not show the same of its light
+                for field in self.table.targets().gone_from(old.targets()) {
+                    self.leaves.cancel(field, field);
+                }
                 self.channels
                     .configure(old.configured(), self.table.configured());
                 self.channels.scaled(old.dimmed(), self.table.dimmed());
@@ -1580,6 +1584,15 @@ impl Ticker {
                         );
                         continue;
                     }
+                    if let (GrabChange::Cut, Some(words)) = (set.change, &set.words) {
+                        if !self.leaves.is_idle() {
+                            let targets = self.table.targets();
+                            words.offer(targets, |field, _| {
+                                targets.faded(field, |faded| self.leaves.cancel(faded, field));
+                            });
+                        }
+                        continue;
+                    }
                     if let Some(place) = self.boxes.get_mut(set.entry.index()) {
                         if self.grabs.get(set.entry).is_none() {
                             *place = None;
@@ -1588,12 +1601,12 @@ impl Ticker {
                         }
                     }
                     // a new value on a field stops its fade out (A 65)
-                    if let Some(words) = &set.words {
+                    if let (GrabChange::Start { .. }, Some(words)) = (set.change, &set.words) {
                         let targets = self.table.targets();
                         words.offer(targets, |field, _| {
                             targets.faded(field, |faded| {
-                                self.leaves.cancel(faded);
-                                self.raw_leaves.cancel(faded);
+                                self.leaves.cancel(faded, field);
+                                self.raw_leaves.cancel(faded, field);
                             });
                         });
                     }
@@ -1846,12 +1859,12 @@ impl Ticker {
             ),
             RawChange::Hold { universe, set, .. } | RawChange::Leave { universe, set, .. } => {
                 for field in set.channels(universe).filter_map(field) {
-                    self.raw_leaves.cancel(field);
+                    self.raw_leaves.cancel(field, field);
                 }
             }
             RawChange::Move { from, to, count } => {
                 for at in (0..u32::from(count)).flat_map(|by| [from + by, to + by]) {
-                    self.raw_leaves.cancel(Field::Byte(at));
+                    self.raw_leaves.cancel(Field::Byte(at), Field::Byte(at));
                 }
             }
             RawChange::Clear => self.raw_leaves.clear(),

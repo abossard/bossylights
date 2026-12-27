@@ -73,7 +73,7 @@ mod tick;
 mod timing;
 
 pub use front::{
-    Arrived, Base, Begun, Done, Hand, Handoff, NoRoom, Open, Opened, Opening, Prepared,
+    Arrived, Base, Begun, Done, Hand, Handoff, LightsNow, NoRoom, Open, Opened, Opening, Prepared,
     ProjectView, Replacement, Sender, ShowBase, ShowHandoff, Unsent, What, play_room,
 };
 use front::{free, recover};

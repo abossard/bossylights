@@ -54,6 +54,8 @@ export interface Beam extends Lens {
   /** The rays that the general gobo of a slot has, and how far it turned. 0: no gobo. */
   rays: number;
   turned: number;
+  /** How soft the edge of a frost makes it, from 0 to 1. */
+  soft: number;
 }
 
 /** The lit side of a pixel panel. */
@@ -114,10 +116,14 @@ function panelSize(columns: number, rows: number): Three {
 /** Whether a head that flashes `flash` times in 1000 seconds shows its light at `now` ms. */
 const flashes = (flash: number, now: number) => flash === 0 || ((now * flash) / 1e6) % 1 < 0.5;
 
-/** The beams of a head: one, or one for each facet of its prism. */
+/**
+ * The beams of a head: one, or one for each facet of its prism. A closed iris leaves a quarter of the width. A frost makes the edge soft and spreads the light over it.
+ * Each beam of a prism is narrower than the way to the next one, so the operator sees each of them.
+ */
 function beamsOf(lens: Lens, aim: Aim, strength: number, now: number): Beam[] {
-  const width = radians(aim.width);
-  const radius = Math.tan(width / 2) * BEAM_M;
+  const width = radians(aim.width) * (0.25 + 0.75 * (aim.iris / 100));
+  const soft = aim.soft / 100;
+  const radius = Math.tan((aim.facets === 0 ? width : 0.6 * width) / 2) * BEAM_M * (1 + soft / 2);
   const at = (around: number, out: number): Beam => ({
     ...lens,
     size: [radius, BEAM_M, radius],
@@ -126,8 +132,9 @@ function beamsOf(lens: Lens, aim: Aim, strength: number, now: number): Beam[] {
     out,
     rays: aim.gobo ? 3 + (aim.gobo.slot % 6) : 0,
     turned: (((aim.spin * now) / 1e6) % 1) * 2 * Math.PI,
+    soft,
   });
-  return aim.facets === 0 ? [at(0, 0)] : Array.from({ length: aim.facets }, (_, facet) => at((facet / aim.facets) * 2 * Math.PI, width / 2));
+  return aim.facets === 0 ? [at(0, 0)] : Array.from({ length: aim.facets }, (_, facet) => at((facet / aim.facets) * 2 * Math.PI, width));
 }
 
 /** The parts of one fixture. A fixture that can give light has none until its light is there. */

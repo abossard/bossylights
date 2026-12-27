@@ -1,4 +1,4 @@
-// The questions of the desk about a fixture type, and what its Controls reply says: the colour, the travel, the zoom, the gobo wheels, the channels and their bytes at the output.
+// The questions of the desk about a fixture type, and what its Controls reply says: the colour, the travel, the gobo wheels, the channels and their bytes at the output.
 import { createEffect, createMemo, createResource, createSignal, on, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Band, Cell, ChannelNumbers, ChannelRule, ChoiceItem, ControlValue, Degrees, Levels, Patched, Reply } from "./engine-api";
@@ -54,10 +54,6 @@ export const cellsOf = (reply: Reply | undefined): Cell[] => (typeof reply === "
 
 /** The travel in degrees of a fixture, from its Controls reply: 0 on an axis that it does not have. */
 export const travelOf = (reply: Reply | undefined): Degrees => (typeof reply === "object" && "Controls" in reply ? reply.Controls.travel : { pan: 0, tilt: 0 });
-
-/** The channel that sets the zoom of a fixture, from its Controls reply. */
-export const zoomOf = (reply: Reply | undefined): ChannelRule | undefined =>
-  typeof reply === "object" && "Controls" in reply && reply.Controls.zoom !== null ? channelsOf(reply)[reply.Controls.zoom - 1] : undefined;
 
 /** A gobo wheel of a fixture: the name of its channel, the channel, and the gobos that the desk can set. */
 export interface GoboWheel {

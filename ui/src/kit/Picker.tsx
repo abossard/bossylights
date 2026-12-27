@@ -42,6 +42,10 @@ export interface PickerProps extends Pressable {
   label: string;
   options: readonly PickOption[];
   picked: string;
+  /** Cards only: a line under the label. */
+  sub?: string | undefined;
+  /** The programmer holds the picked one: it has a pink mark in its corner. */
+  held?: boolean;
   /** A choice that plays picks on the way down. Every other one on the way up. A list always picks on the way up. */
   fires?: "down" | "up";
   /** Tabs only: one action after the last tab, as "Add page". It is a button, never a tab. */
@@ -99,6 +103,7 @@ function Group(props: Inner) {
           {props.label}
         </span>
       </Show>
+      <Show when={props.sub}>{(line) => <span class="k-sub">{line()}</span>}</Show>
       {/* the group and the action after it on one line, the reasons under them */}
       <div class="k-pick-row">
         <div class="k-pick" data-kind={props.kind} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
@@ -119,6 +124,9 @@ function Group(props: Inner) {
                 // A click with no pointer behind it (detail 0) is Enter or Space.
                 onClick={(e) => isOpen(option) && (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
               >
+                <Show when={props.held && option.name === props.picked}>
+                  <i class="k-held" data-testid="held" aria-hidden="true" />
+                </Show>
                 <Show when={option.picture}>
                   {(draw) => (
                     <span class="k-pick-picture" aria-hidden="true">

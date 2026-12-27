@@ -81,7 +81,7 @@ export const stacksOf = (looks: readonly SavedLook[]): SavedLook[] => looks.filt
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
 /** The programmer before the first picture. */
-export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, ring: [] };
+export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, coloured: 0, controls: [], ring: [] };
 
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
@@ -514,12 +514,15 @@ export const ATTRIBUTES = Object.keys(ATTRIBUTE_NAMES) as Array<Programmed["attr
 
 const isFixtureNumbers = (fixtures: unknown): boolean => Array.isArray(fixtures) && fixtures.every(number16);
 
-/** What the controller set: a value of a fader by its name, a channel of the fixture with its values, or a level. */
-const isRing = (value: unknown): boolean => isText(value) || isMappedLevel(value) || (isObject(value) && isObject(value.Channel) && number16(value.Channel.channel) && isObject(value.Channel.band));
+/** What the controller set: a value of a fader by its name, a control by its number, a channel of the fixture with its values, or a level. */
+const isRing = (value: unknown): boolean => isText(value) || isMappedLevel(value) || (isObject(value) && number16(value.Control)) || (isObject(value) && isObject(value.Channel) && number16(value.Channel.channel) && isObject(value.Channel.band));
 
-/** The three views of the programmer read the attribute, the selection, the page of Channels and the ring. */
+/** The Programmer draws a control by its kind, from 0 to `most`, at the value from which a move starts, with a button for each of its steps. */
+const isShownControl = (control: unknown): boolean =>
+  isObject(control) && number16(control.number) && isText(control.name) && typeof control.kind === "string" && number16(control.most) && typeof control.unit === "string" && typeof control.start === "number" && Array.isArray(control.steps) && control.steps.every(isText) && (control.picked === null || unsigned(control.picked, 255)) && [control.lowest, control.highest].every((value) => value === null || typeof value === "number") && typeof control.held === "boolean" && typeof control.off === "boolean" && typeof control.step === "number" && control.step > 0 && number16(control.fixtures) && number16(control.of);
+/** The three views of the programmer read the attribute, the selection, the page of Channels, the controls and the ring. */
 const isProgrammed = (programmer: unknown): boolean =>
-  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
+  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && (programmer.coloured == null || unsigned(programmer.coloured, WORD)) && (programmer.controls == null || (Array.isArray(programmer.controls) && programmer.controls.every(isShownControl))) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
 
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
@@ -798,15 +801,15 @@ const isGroupMasters = (masters: unknown): boolean => Array.isArray(masters) && 
 /** A colour in 16-bit words. */
 const isRgb = (colour: unknown): boolean => isObject(colour) && unsigned(colour.red, WORD) && unsigned(colour.green, WORD) && unsigned(colour.blue, WORD);
 
-const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name) && isRgb(palette.colour));
+const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name) && isRgb(palette.colour) && (palette.light === undefined || isRgb(palette.light)));
 
 const isPositionPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name));
 
-/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, and whether the light holds a zoom and each gobo wheel. */
+/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, whether the light holds each gobo wheel, and its controls. */
 const isHeldLight = (light: unknown): boolean =>
   isObject(light) && number16(light.light) && (light.intensity === null || unsigned(light.intensity, WORD)) && (light.colour === null || isRgb(light.colour)) &&
   (light.position === null || (isObject(light.position) && unsigned(light.position.pan, WORD) && unsigned(light.position.tilt, WORD))) &&
-  typeof light.zoom === "boolean" && Array.isArray(light.gobos) && light.gobos.every((held) => typeof held === "boolean");
+  Array.isArray(light.gobos) && light.gobos.every((held) => typeof held === "boolean") && (light.controls === undefined || isObject(light.controls));
 
 const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(lights) && lights.every(isHeldLight);
 
@@ -1053,7 +1056,7 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   if (changed.length === 0) return lights;
   const by = new Map(lights.map((light) => [light.light, light]));
   for (const light of changed) {
-    if (light.intensity === null && light.colour === null && light.position === null && !light.zoom && !light.gobos.includes(true)) by.delete(light.light);
+    if (light.intensity === null && light.colour === null && light.position === null && !light.gobos.includes(true) && light.controls === undefined) by.delete(light.light);
     else by.set(light.light, light);
   }
   return [...by.values()].sort((a, b) => a.light - b.light);

@@ -398,11 +398,11 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const newName = newStack.getByLabel("Name", { exact: true });
   await expect(newName).toHaveValue("Cue stack 1");
   await expect(newStack).toContainText("Page 1, column 1, row 1");
-  // The programmer released the values: press Stage, and the Intensity fader shows 0, the intensity that the programmer holds.
+  // The programmer released the values: press Stage, and the Intensity fader shows 100, the intensity that the fixtures show from the cue (ALL-FADERS).
   await toggle(group, true);
   await showAttribute(page, "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
-  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "100");
   await expectHeldFaders(page, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Record: the programmer holds no value");
 
   // The new cue stack plays the cue: the output does not change.
@@ -423,12 +423,12 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds Intensity 50% over Cue stack 1");
   await expect(newStack, "the line goes when the programmer holds a value again").toHaveCount(0);
 
-  // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0, and its thumb is not pink.
+  // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 100, the intensity that the fixtures show (ALL-FADERS), and its thumb is not pink.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
   await useLayout(page, "Programmer");
-  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "100");
   await expectHeldThumbs(programmer, { Intensity: false }, "after Release");
 
   // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.

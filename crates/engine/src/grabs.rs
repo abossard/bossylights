@@ -1,32 +1,35 @@
 //! The grab book: direct holds after all admitted commands, by source-table entry
 //! (`docs/design/who-wins.md`). Each grab has an entry of the tick's source table and a
 //! box of words on its lights; a newer grab of a property takes those lights from older
-//! ones, so ending it never brings an older grab back. Each live light property reserves
-//! work for an end and a release; a kept one needs only its release.
+//! ones, so releasing it never brings an older grab back. Each held light property reserves
+//! work for its release.
 //!
-//! | State \ event | Grab (newer, its lights) | Update | End | Release, Gone | Rebind | ReleaseAll |
-//! |---|---|---|---|---|---|---|
-//! | (free) | Live | nothing | nothing | nothing | nothing | (free) |
-//! | Live | Live without them, or (free) | Live, new words | Kept | Live without them, or (free) | Live, new words | (free) |
-//! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | Kept, new words | (free) |
+//! | State \ event | Grab (newer, its lights) | Release, Gone | Rebind, a new value of its palette | ReleaseAll |
+//! |---|---|---|---|---|
+//! | (free) | Held | nothing | nothing | (free) |
+//! | Held | Held without them, or (free) | Held without them, or (free) | Held, new words | (free) |
+//!
+//! A colour is complete: a grab of a colour also takes its lights from each grab of a control that is
+//! a part of the colour (ALL-FADERS).
 //!
 //! A release with a Fade first sends one `GrabChange::Leave` for each grab that held a light,
-//! with the words of those lights, and then the change of the table above (A 65).
+//! with the words of those lights, and then the change of the table above (A 65). A release with no
+//! Fade also ends the fades that go on: a `GrabChange::Cut`.
 //!
 //! The tick never frees a box: the book keeps a clone of every box the tick may hold,
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
 use engine_core::{
-    ADDRESSES, ChannelSet, GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Levels, Light,
-    LightNumber, LightRun, Lights, MAX_LIGHTS, PaletteKind, Position, Property, RawChange, Refusal,
-    Text, Universes, Value, Wheel, hold_raw,
+    ADDRESSES, ChannelSet, Control, ControlSet, ControlValue, Controls, GRABS, GrabChange,
+    GrabEntry, HeldLight, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, PaletteKind,
+    Position, Property, RawChange, Refusal, Text, Universes, Value, Wheel, hold_raw,
 };
 use rig::{GroupHold, PaletteNumbers, Patch, PatchEffect, Words};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The most runs the live grabs keep: every property of every light held by a grab of its
+/// The most runs the grabs keep: every property of every light held by a grab of its
 /// own fits. A grab that would keep more is refused [`Refusal::GrabFull`].
 pub const RUNS: usize = MAX_LIGHTS as usize * Property::ALL.len();
 
@@ -40,16 +43,15 @@ pub(crate) struct Change {
 /// The changes of one command, all in one frame.
 pub(crate) type Changes = Arc<[Change]>;
 
-/// A grab in the book: `Some` id while live, kept after its end.
+/// A grab in the book.
 struct Grab {
-    id: Option<GrabId>,
     property: Property,
     value: Value,
-    /// The number of the palette that gave `value`, until an update gives another.
+    /// The number of the palette that gave `value`.
     palette: Option<u16>,
     /// The group that `value` was set on, when one was (M6).
     group: Option<Text>,
-    /// The runs it was given; the lights it still holds are those whose holder it is.
+    /// The runs it had at its last binding; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
     holds: u32,
     /// The box the tick has, or will have once it applied what was sent.
@@ -78,8 +80,7 @@ pub struct Grabs {
     holders: Box<[[Option<GrabEntry>; Property::ALL.len()]]>,
     /// By entry.
     entries: Box<[Option<Grab>]>,
-    live: HashMap<GrabId, GrabEntry>,
-    /// The runs the live grabs keep, all together.
+    /// The runs the grabs keep, all together.
     runs: usize,
     /// Boxes let go by the changes made since the last [`Grabs::sent`].
     dropped: Vec<Kept>,
@@ -91,21 +92,42 @@ pub struct Grabs {
 }
 
 /// The light indices of `runs`.
-fn lights(runs: &[LightRun]) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn lights(runs: &[LightRun]) -> impl Iterator<Item = usize> + '_ {
     runs.iter().flat_map(|run| {
         let first = usize::from(run.first().index());
         first..first + usize::from(run.count())
     })
 }
 
-/// Visits promised to end and release a light property held live (2), kept (1), or by
-/// nobody (0).
-fn release_work(live: Option<bool>) -> usize {
-    match live {
-        Some(true) => 2,
-        Some(false) => 1,
-        None => 0,
+/// What a change of the palettes makes of the holds that come from them ([`Grabs::news`]).
+#[derive(Default)]
+pub(crate) struct News {
+    /// New values of the palettes, each on the lights that take it.
+    pub set: Vec<Held>,
+    /// The lights whose value the palette does not have any more.
+    gone: Vec<(Property, Vec<LightRun>)>,
+}
+
+impl News {
+    /// The lights that it changes.
+    pub fn visits(&self) -> usize {
+        let set = self.set.iter().map(|held| &held.runs);
+        let runs = set.chain(self.gone.iter().map(|(_, runs)| runs));
+        runs.map(|runs| lights(runs).count()).sum()
     }
+
+    /// Whether it changes nothing.
+    pub const fn is_empty(&self) -> bool {
+        self.set.is_empty() && self.gone.is_empty()
+    }
+}
+
+/// A value on lights, with the palette and the group that it is from.
+pub(crate) struct Held {
+    pub value: Value,
+    pub palette: Option<u16>,
+    pub group: Option<Text>,
+    pub runs: Vec<LightRun>,
 }
 
 impl Grabs {
@@ -113,7 +135,6 @@ impl Grabs {
         Self {
             holders: vec![[None; Property::ALL.len()]; usize::from(MAX_LIGHTS)].into_boxed_slice(),
             entries: std::iter::repeat_with(|| None).take(GRABS).collect(),
-            live: HashMap::new(),
             runs: 0,
             dropped: Vec::new(),
             retiring: VecDeque::new(),
@@ -143,19 +164,17 @@ impl Grabs {
         self.entries.get(entry.index()).and_then(Option::as_ref)
     }
 
-    /// Whether the holder of `light`'s `property` is live, `None` when nobody holds it.
-    fn live_at(&self, light: usize, property: Property) -> Option<bool> {
-        self.holder(light, property)
-            .and_then(|entry| self.grab(entry))
-            .map(|grab| grab.id.is_some())
+    /// Whether a grab holds `property` on the light with the index `light`.
+    pub fn holds(&self, light: usize, property: Property) -> bool {
+        self.holder(light, property).is_some()
     }
 
-    /// Visits already promised to end and release the holds.
+    /// Visits already promised to release the holds.
     pub fn reserved(&self) -> usize {
         self.entries
             .iter()
             .flatten()
-            .map(|grab| grab.holds as usize * release_work(Some(grab.id.is_some())))
+            .map(|grab| grab.holds as usize)
             .sum()
     }
 
@@ -172,7 +191,7 @@ impl Grabs {
     }
 
     /// Checks the run limit and that an entry is free once the older grabs let the
-    /// lights go, and returns the additional visits needed to end and release the grab.
+    /// lights go, and returns the additional visits needed to release the grab.
     pub fn fits(&self, property: Property, runs: &[LightRun]) -> Result<usize, Refusal> {
         let taken = self.holding(property, runs);
         let emptied = |entry: &GrabEntry, count: &u32| {
@@ -182,7 +201,6 @@ impl Grabs {
             .iter()
             .filter(|(entry, count)| emptied(entry, count))
             .filter_map(|(entry, _)| self.grab(*entry))
-            .filter(|grab| grab.id.is_some())
             .map(|grab| grab.runs.len())
             .sum();
         if self.runs - freed + runs.len() > RUNS {
@@ -194,22 +212,32 @@ impl Grabs {
             return Err(Refusal::GrabFull { most: GRABS as u32 });
         }
         Ok(lights(runs)
-            .map(|light| 2 - release_work(self.live_at(light, property)))
-            .sum())
+            .filter(|light| !self.holds(*light, property))
+            .count())
     }
 
-    /// `id` holds `value` on the lights of `runs`, the latest: the grabs it takes the
-    /// lights from no longer hold them. `palette` is the number of the palette that gives
-    /// `value`, when one does, and `group` the group that it was set on, when one was. Its
-    /// fade channels fade in from the output in `fade`. Call [`Grabs::fits`] first.
-    pub(crate) fn hold(
-        &mut self,
-        id: GrabId,
-        (value, palette, group): (Value, Option<u16>, Option<Text>),
-        fade: Duration,
-        runs: Vec<LightRun>,
-        patch: &Patch,
-    ) -> Vec<Change> {
+    /// A new grab of `held.value` on its lights, the latest: the grabs it takes the lights from no
+    /// longer hold them, and a colour lets go of each control that is a part of it. Its fade
+    /// channels fade in from the output in `fade`. Call [`Grabs::fits`] first.
+    pub(crate) fn hold(&mut self, held: Held, fade: Duration, patch: &Patch) -> Vec<Change> {
+        let mut changes = Vec::new();
+        if held.value.property() == Property::Colour {
+            for part in patch.colour_parts().iter().map(Property::Control) {
+                changes.extend(self.drop_holds(Some(part), &held.runs, patch, Duration::ZERO));
+            }
+        }
+        changes.extend(self.take(held, fade, patch));
+        changes
+    }
+
+    /// [`Grabs::hold`], but each other property of the lights stays held.
+    fn take(&mut self, held: Held, fade: Duration, patch: &Patch) -> Vec<Change> {
+        let Held {
+            value,
+            palette,
+            group,
+            runs,
+        } = held;
         let property = value.property();
         let mut changes = self.drop_holds(Some(property), &runs, patch, Duration::ZERO);
         let Some(entry) = self
@@ -227,7 +255,6 @@ impl Grabs {
         }
         let words = Arc::new(self.words(&runs, value, patch));
         self.runs += runs.len();
-        self.live.insert(id, entry);
         changes.push(Change {
             entry,
             change: GrabChange::Start { fade },
@@ -236,7 +263,6 @@ impl Grabs {
         let held = runs.clone();
         if let Some(slot) = self.entries.get_mut(entry.index()) {
             *slot = Some(Grab {
-                id: Some(id),
                 property,
                 value,
                 palette,
@@ -250,12 +276,6 @@ impl Grabs {
         changes
     }
 
-    /// The property of the live grab `id`.
-    pub fn property(&self, id: GrabId) -> Option<Property> {
-        let entry = self.live.get(&id)?;
-        self.grab(*entry).map(|grab| grab.property)
-    }
-
     /// The lights the grab at `entry` still holds.
     fn held_by(&self, entry: GrabEntry) -> Vec<LightRun> {
         let Some(grab) = self.grab(entry) else {
@@ -266,74 +286,109 @@ impl Grabs {
         })
     }
 
-    /// The lights the live grab `id` can still update or end.
-    pub fn held(&self, id: GrabId) -> Vec<LightRun> {
-        self.live
-            .get(&id)
-            .map_or_else(Vec::new, |entry| self.held_by(*entry))
-    }
-
-    /// The live grab `id` takes `value` on the lights it still holds: a value of its own,
-    /// not that of a palette.
-    pub(crate) fn update(&mut self, id: GrabId, value: Value, patch: &Patch) -> Vec<Change> {
-        let Some(&entry) = self.live.get(&id) else {
-            return Vec::new();
-        };
-        let held = self.held_by(entry);
-        let words = Arc::new(self.words(&held, value, patch));
-        let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) else {
-            return Vec::new();
-        };
-        grab.value = value;
-        grab.palette = None;
-        let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
-        self.dropped.push(Kept::Words(old));
-        let mut changes = vec![Change {
-            entry,
-            change: GrabChange::Offers,
-            words: Some(words),
-        }];
-        changes.extend(self.rescale(Some(value.property()), &held, patch));
-        changes
+    /// What the change from the patch `before` to `now` gives the lights that hold a palette: its new
+    /// value. A control that the palette gets goes to each light that holds its colour and nothing of
+    /// the control, and a control that it does not have any more goes.
+    pub(crate) fn news(&self, before: &Patch, now: &Patch) -> News {
+        let mut news = News::default();
+        for (at, grab) in self.entries.iter().enumerate() {
+            let (Some(entry), Some(grab)) = (GrabEntry::new(at), grab) else {
+                continue;
+            };
+            let kind = match grab.property {
+                Property::Colour | Property::Control(_) => PaletteKind::Colour,
+                Property::Position => PaletteKind::Position,
+                Property::Intensity | Property::Gobo(_) => continue,
+            };
+            let Some((number, to)) = grab
+                .palette
+                .and_then(|number| Some((number, now.palette_after(before, kind, number)?)))
+            else {
+                continue;
+            };
+            let group = grab.group.and_then(|group| now.group_after(before, group));
+            let runs = self.held_by(entry);
+            let mut set = |value, runs: Vec<LightRun>| {
+                if !runs.is_empty() {
+                    news.set.push(Held {
+                        value,
+                        palette: Some(to),
+                        group,
+                        runs,
+                    });
+                }
+            };
+            let value = match grab.property {
+                Property::Position => runs
+                    .first()
+                    .and_then(|run| now.position_in(to, run.first()))
+                    .map(Value::Position),
+                Property::Control(control) => {
+                    let parts = now.colour_palette(to).map(|(_, parts)| parts);
+                    let setting = parts.and_then(|parts| parts.get(control));
+                    if setting.is_none() {
+                        news.gone.push((grab.property, runs));
+                        continue;
+                    }
+                    setting.map(|setting| Value::Control(ControlValue { control, setting }))
+                }
+                Property::Colour => {
+                    let Some((colour, parts)) = now.colour_palette(to) else {
+                        continue;
+                    };
+                    let had = before.colour_palette(number);
+                    let had = had.map_or(Controls::NONE, |(_, parts)| parts);
+                    for part in parts.without(had.held()).values() {
+                        let free = |light| !self.holds(light, part.property());
+                        set(part, selected(&runs, free));
+                    }
+                    Some(Value::Colour(colour))
+                }
+                Property::Intensity | Property::Gobo(_) => None,
+            };
+            if let Some(value) = value.filter(|value| *value != grab.value) {
+                set(value, runs);
+            }
+        }
+        news
     }
 
     /// Each grab follows the change from the patch `before` to `now`: a value keeps its light, also
-    /// when its group or its palette goes. Record then stores it as a value of its own.
-    pub(crate) fn follow(&mut self, before: &Patch, now: &Patch) {
+    /// when its group or its palette goes, or when its position palette does not have the light any
+    /// more. Record then stores it as a value of its own. The lights that hold a palette take its
+    /// `news`.
+    pub(crate) fn follow(&mut self, before: &Patch, now: &Patch, news: News) -> Vec<Change> {
         for grab in self.entries.iter_mut().flatten() {
             grab.group = grab.group.and_then(|group| now.group_after(before, group));
             let kind = match grab.property {
-                Property::Colour => PaletteKind::Colour,
+                Property::Colour | Property::Control(_) => PaletteKind::Colour,
                 Property::Position => PaletteKind::Position,
-                Property::Intensity | Property::Zoom | Property::Gobo(_) => continue,
+                Property::Intensity | Property::Gobo(_) => continue,
             };
-            grab.palette = (grab.palette).and_then(|at| now.palette_after(before, kind, at));
+            // a position palette holds each light in a grab of its own
+            let light = grab.runs.first().map(|run| run.first());
+            let has = |number: &u16| {
+                kind == PaletteKind::Colour
+                    || light.is_some_and(|light| now.position_in(*number, light).is_some())
+            };
+            grab.palette = (grab.palette)
+                .and_then(|at| now.palette_after(before, kind, at))
+                .filter(has);
         }
-    }
-
-    /// The live grab `id` ends: kept on the lights it still holds, until released.
-    pub(crate) fn end(&mut self, id: GrabId) -> Vec<Change> {
-        let Some(entry) = self.live.remove(&id) else {
-            return Vec::new();
-        };
-        if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
-            self.runs -= grab.runs.len();
-            grab.id = None;
+        let mut changes = Vec::new();
+        for (property, runs) in news.gone {
+            changes.extend(self.let_go(Some(property), &runs, now, Duration::ZERO));
         }
-        vec![Change {
-            entry,
-            change: GrabChange::Keep,
-            words: None,
-        }]
+        for held in news.set {
+            changes.extend(self.take(held, Duration::ZERO, now));
+        }
+        changes
     }
 
     /// The entry is free: its box goes once the tick passed the command.
     fn free(&mut self, entry: GrabEntry) -> Change {
         if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::take) {
-            if let Some(id) = grab.id {
-                self.live.remove(&id);
-                self.runs -= grab.runs.len();
-            }
+            self.runs -= grab.runs.len();
             self.dropped.push(Kept::Words(grab.words));
         }
         Change {
@@ -357,6 +412,20 @@ impl Grabs {
         let mut changes = self.drop_holds(property, runs, patch, fade);
         changes.extend(self.rescale(property, runs, patch));
         changes
+    }
+
+    /// The fades of `property`, or of each property when `None`, on the lights of `runs` end, also
+    /// of a light that no grab holds.
+    pub(crate) fn cut(
+        property: Option<Property>,
+        runs: &[LightRun],
+        patch: &Patch,
+    ) -> Option<Change> {
+        Some(Change {
+            entry: GrabEntry::new(0)?,
+            change: GrabChange::Cut,
+            words: Some(Arc::new(patch.fields_of(runs, property))),
+        })
     }
 
     /// [`Grabs::let_go`], but each colour grab on the lights keeps its words. With a `fade`
@@ -389,7 +458,13 @@ impl Grabs {
         }
         touched.sort_unstable();
         touched.dedup();
-        leaving.sort_unstable_by_key(|change| change.entry);
+        // the intensity last: a field that a colour and its intensity both let go of fades with the
+        // intensity, and a new value of each of them stops this fade
+        leaving.sort_unstable_by_key(|change| {
+            let grab = self.grab(change.entry);
+            let of_intensity = grab.is_some_and(|grab| grab.property == Property::Intensity);
+            (of_intensity, change.entry)
+        });
         let freed = touched.into_iter().map(|entry| {
             let left = self.grab(entry).map_or(0, |grab| grab.holds);
             if left == 0 {
@@ -422,19 +497,19 @@ impl Grabs {
         self.bind_holders(runs, &Property::ALL, patch)
     }
 
-    /// Each colour grab on a light of `runs` takes its words again after a change of
-    /// `property` there: the intensity scales the colour where no dimmer carries the
-    /// light (A 19). A change of all properties (`None`) leaves no colour grab there.
+    /// Each grab on a light of `runs` whose words follow `property` takes them again after a change of
+    /// it there ([`Patch::follows`]). A change of all properties (`None`) leaves no grab there.
     fn rescale(
         &mut self,
         property: Option<Property>,
         runs: &[LightRun],
         patch: &Patch,
     ) -> Vec<Change> {
-        if property != Some(Property::Intensity) {
+        let follows = property.map_or_else(Vec::new, |property| patch.follows(property));
+        if follows.is_empty() {
             return Vec::new();
         }
-        self.bind_holders(runs, &[Property::Colour], patch)
+        self.bind_holders(runs, &follows, patch)
     }
 
     /// Each grab that holds one of `properties` on a light of `runs` takes its words again
@@ -475,6 +550,8 @@ impl Grabs {
         if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
             let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
             self.dropped.push(Kept::Words(old));
+            self.runs = self.runs + held.len() - grab.runs.len();
+            grab.runs = held;
         }
         Change {
             entry,
@@ -501,21 +578,29 @@ impl Grabs {
         })
     }
 
-    /// What a grab of `value` offers on the lights of `runs`. A colour takes the intensity
-    /// that the programmer holds on each light, as a cue holds both: so the intensity
-    /// scales the colour where no dimmer carries the light (A 19).
+    /// What a grab of `value` offers on the lights of `runs`. A colour and a control take the
+    /// intensity that the programmer holds on each light, as a cue holds both: so the intensity
+    /// scales each LED where no dimmer carries the light (A 19). A colour leaves out each part that
+    /// has a value of its own, and an intensity each LED that is the light and has one.
     fn words(&self, runs: &[LightRun], value: Value, patch: &Patch) -> Words {
         let property = value.property();
         patch.grab_words(runs, property, |light| {
             let shown = value.light();
+            let held = || self.held_at(usize::from(light.index()));
             match property {
-                Property::Colour => shown.with(
-                    Property::Intensity,
-                    &self.held_at(usize::from(light.index())),
-                ),
-                Property::Intensity | Property::Position | Property::Zoom | Property::Gobo(_) => {
-                    shown
+                Property::Colour => {
+                    let held = held();
+                    Light {
+                        controls: held.controls,
+                        ..shown.with(Property::Intensity, &held)
+                    }
                 }
+                Property::Control(_) => shown.with(Property::Intensity, &held()),
+                Property::Intensity => Light {
+                    controls: held().controls,
+                    ..shown
+                },
+                Property::Position | Property::Gobo(_) => shown,
             }
         })
     }
@@ -539,13 +624,19 @@ impl Grabs {
     }
 
     /// What the lights of `runs` hold of `property`, as [`Grabs::held_runs`] gives it: the
-    /// other properties are not in it, nor the palette that gives one of them (UPDATE-CUE).
+    /// other properties are not in it, nor the palette that gives one of them (UPDATE-CUE). A colour
+    /// comes with the controls `parts`, which are a part of it.
     pub fn held_property(
         &self,
         property: Property,
         runs: &[LightRun],
+        parts: ControlSet,
     ) -> Vec<(LightRun, Light, PaletteNumbers)> {
-        self.held_runs_in(lights(runs), &[property])
+        let mut properties = vec![property];
+        if property == Property::Colour {
+            properties.extend(parts.iter().map(Property::Control));
+        }
+        self.held_runs_in(lights(runs), &properties)
     }
 
     fn held_runs_in(
@@ -569,9 +660,14 @@ impl Grabs {
                     })
                     .flatten()
             };
+            let colour = number(Property::Colour);
+            let from = |control: &Control| {
+                colour.is_some() && number(Property::Control(*control)) == colour
+            };
             let palette = PaletteNumbers {
-                colour: number(Property::Colour),
+                colour,
                 position: number(Property::Position),
+                parts: values.controls.held().iter().filter(from).collect(),
             };
             match held.last_mut() {
                 Some((run, last, last_palette))
@@ -612,9 +708,15 @@ impl Grabs {
             .collect()
     }
 
-    /// Each grab as the change that makes it again on the lights that it holds now (UNDO).
+    /// Each grab as the change that makes it again on the lights that it holds now (UNDO). The
+    /// controls come last, because a colour takes the lights from those that are a part of it.
     pub fn again(&self) -> Vec<PatchEffect> {
-        (self.entries.iter().enumerate())
+        let mut grabs: Vec<_> = self.entries.iter().enumerate().collect();
+        grabs.sort_by_key(
+            |(_, grab)| matches!(grab, Some(grab) if matches!(grab.property, Property::Control(_))),
+        );
+        grabs
+            .into_iter()
             .filter_map(|(at, grab)| {
                 let grab = grab.as_ref()?;
                 let runs = self.held_by(GrabEntry::new(at)?);
@@ -627,6 +729,46 @@ impl Grabs {
                 })
             })
             .collect()
+    }
+
+    /// The changes `held` that hold again what the programmer held before, without each value that it
+    /// has a newer one of (UNDO). A newer colour is complete: an older part of a colour does not
+    /// come back below it. A newer part stays above an older colour.
+    pub(crate) fn below(&self, held: &[PatchEffect], patch: &Patch) -> Vec<PatchEffect> {
+        let parts = patch.colour_parts();
+        let is_part =
+            |property| matches!(property, Property::Control(control) if parts.has(control));
+        let mut back = Vec::new();
+        let mut coloured: BTreeSet<usize> = BTreeSet::new();
+        for effect in held {
+            let PatchEffect::Grab { value, runs, .. } = effect else {
+                back.push(effect.clone());
+                continue;
+            };
+            let property = value.property();
+            let newer = |light| {
+                self.holds(light, property)
+                    || is_part(property) && self.holds(light, Property::Colour)
+            };
+            let left = selected(runs, |light| !newer(light));
+            if property == Property::Colour {
+                coloured.extend(lights(&left));
+            }
+            if !left.is_empty() {
+                back.push(with_runs(effect, left));
+            }
+        }
+        for effect in self.again() {
+            if let PatchEffect::Grab { value, runs, .. } = &effect
+                && is_part(value.property())
+            {
+                let left = selected(runs, |light| coloured.contains(&light));
+                if !left.is_empty() {
+                    back.push(with_runs(&effect, left));
+                }
+            }
+        }
+        back
     }
 
     /// The position that the programmer holds on each light of `runs`, in light order.
@@ -648,7 +790,6 @@ impl Grabs {
         for grab in self.entries.iter_mut().filter_map(Option::take) {
             self.dropped.push(Kept::Words(grab.words));
         }
-        self.live.clear();
         self.runs = 0;
     }
 
@@ -684,7 +825,7 @@ impl Grabs {
         InFlight(std::mem::take(&mut self.retiring))
     }
 
-    /// Every light a grab holds, live or kept, in light order: what the picture shows.
+    /// Every light a grab holds, in light order: what the picture shows.
     pub fn held_lights(&self) -> Vec<HeldLight> {
         let lights = (1..).take(self.holders.len());
         lights.filter_map(|light| self.held_light(light)).collect()
@@ -718,15 +859,24 @@ impl Grabs {
             intensity,
             colour,
             position,
-            zoom: value(Property::Zoom).is_some(),
             gobos: core::array::from_fn(|at| {
                 u8::try_from(at + 1)
                     .ok()
                     .and_then(Wheel::new)
                     .is_some_and(gobo)
             }),
+            controls: self.held_at(at).controls,
         })
     }
+}
+
+/// The grab `effect` on the lights `to`.
+fn with_runs(effect: &PatchEffect, to: Vec<LightRun>) -> PatchEffect {
+    let mut effect = effect.clone();
+    if let PatchEffect::Grab { runs, .. } = &mut effect {
+        *runs = to;
+    }
+    effect
 }
 
 /// Compact the matching lights of the Rig's sorted, disjoint runs.
@@ -800,6 +950,33 @@ impl RawHolds {
     pub(crate) fn again(&self, channels: impl IntoIterator<Item = usize>) -> Vec<RawChange> {
         let channels = channels.into_iter();
         holds_of(channels.filter_map(|at| Some((at, self.value(at)?))))
+    }
+
+    /// The hold `change` on the channels that are not held now and that no grab drives, which are
+    /// `driven`: each of these has a newer value (UNDO). `None` when none is left.
+    pub(crate) fn below(&self, change: RawChange, driven: &BTreeSet<usize>) -> Option<RawChange> {
+        let RawChange::Hold {
+            universe,
+            set,
+            value,
+        } = change
+        else {
+            return Some(change);
+        };
+        let mut left = ChannelSet::NONE;
+        let first = usize::from(universe) * ADDRESSES;
+        let is_free = |at: usize| self.value(at).is_none() && !driven.contains(&at);
+        for at in set.addresses().filter(|at| is_free(first + at)) {
+            left.put(at, true);
+        }
+        left.addresses()
+            .next()
+            .is_some()
+            .then_some(RawChange::Hold {
+                universe,
+                set: left,
+                value,
+            })
     }
 
     /// The levels and the holds, as the Mixer takes them.

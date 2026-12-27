@@ -239,6 +239,7 @@ pub(super) fn changed_settings(now: &Looks, next: &Looks) -> Vec<EngineCommand> 
 /// The parts of the front needed to prepare a show off the publisher thread.
 pub struct ShowBase {
     universes: Universes,
+    empty: Patch,
     project: Project,
     lanes: [Option<lane::Control>; MAX_OUTPUTS],
     generations: [u64; MAX_OUTPUTS],
@@ -294,11 +295,7 @@ impl Transfer {
 
 impl ShowBase {
     pub fn empty_patch(&self) -> Patch {
-        Patch::new(
-            self.universes,
-            LIGHTS,
-            Whole(|kind| outputs::limits(kind).whole),
-        )
+        self.empty.clone()
     }
 
     /// Check the show as at startup. Open only devices not in use already. A USB adapter
@@ -477,6 +474,7 @@ impl Sender {
         }
         Ok(ShowBase {
             universes: self.universes,
+            empty: self.patch.emptied(),
             project: self.project,
             lanes: self.lanes.clone(),
             generations: self.generations,

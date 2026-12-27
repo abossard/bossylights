@@ -8,7 +8,6 @@
 //! | intensity | how bright |
 //! | red, green, blue | its colour, one part |
 //! | pan, tilt | its position, one part |
-//! | zoom | how wide |
 //!
 //! A colour on a wheel and a gobo are choices, not amounts: a [`Writer::Picks`] shows the
 //! byte of one slot, never one between two slots. A gobo shows the slot the light holds.
@@ -117,7 +116,7 @@ pub enum Place {
 /// | red beside white | red, less shared |
 /// | white | shared: the part red, green and blue all have |
 /// | cyan | red, falling: full less red |
-/// | pan, tilt, zoom | pan, tilt, zoom, falling when the channel runs the other way, over the range it travels |
+/// | pan, tilt | pan, tilt, falling when the channel runs the other way, over the range it travels |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Take {
     pub of: Part,
@@ -140,16 +139,7 @@ impl Take {
     /// The value of this take for `light`, 16 bits. `None` when nothing holds the part it
     /// takes. Intensity not held scales as 0.
     pub fn value(self, light: &Light) -> Option<u16> {
-        let part = match self.of {
-            Part::Intensity => light.intensity,
-            Part::Red => light.colour.map(|c| c.red),
-            Part::Green => light.colour.map(|c| c.green),
-            Part::Blue => light.colour.map(|c| c.blue),
-            Part::Shared => light.colour.map(Rgb::shared),
-            Part::Pan => light.position.map(|p| p.pan),
-            Part::Tilt => light.position.map(|p| p.tilt),
-            Part::Zoom => light.zoom,
-        }?;
+        let part = self.of.value_in(light)?;
         let shared = light.colour.map_or(0, Rgb::shared);
         let less = match self.less {
             Less::Nothing => part,
@@ -177,7 +167,7 @@ impl Take {
     }
 }
 
-/// The high bytes a part travels over, both included: a zoom of 0 to 244 leaves 245 to
+/// The high bytes a value travels over, both included: a zoom of 0 to 244 leaves 245 to
 /// 255 to what is not zoom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Travel {
@@ -193,7 +183,7 @@ impl Travel {
     };
 
     /// `value`, 0 to full, laid over the travel: 0 is `low` 00, full is `high` ff.
-    fn over(self, value: u16) -> u16 {
+    pub(crate) fn over(self, value: u16) -> u16 {
         let low = u32::from(self.low) << 8;
         let span = (u32::from(self.high) << 8 | 0xff).saturating_sub(low);
         let laid = low + (u32::from(value) * span + u32::from(u16::MAX / 2)) / u32::from(u16::MAX);
@@ -212,7 +202,6 @@ pub enum Part {
     Shared,
     Pan,
     Tilt,
-    Zoom,
 }
 
 impl Part {
@@ -222,7 +211,19 @@ impl Part {
             Self::Intensity => Property::Intensity,
             Self::Red | Self::Green | Self::Blue | Self::Shared => Property::Colour,
             Self::Pan | Self::Tilt => Property::Position,
-            Self::Zoom => Property::Zoom,
+        }
+    }
+
+    /// The value of this part in `light`. `None` when it holds no value of the property.
+    pub fn value_in(self, light: &Light) -> Option<u16> {
+        match self {
+            Self::Intensity => light.intensity,
+            Self::Red => light.colour.map(|c| c.red),
+            Self::Green => light.colour.map(|c| c.green),
+            Self::Blue => light.colour.map(|c| c.blue),
+            Self::Shared => light.colour.map(Rgb::shared),
+            Self::Pan => light.position.map(|p| p.pan),
+            Self::Tilt => light.position.map(|p| p.tilt),
         }
     }
 }

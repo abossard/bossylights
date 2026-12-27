@@ -52,13 +52,14 @@
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
 use crate::channels::{self, Lowered};
+use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
 use crate::stage::{self, Lamps};
 use crate::table::coarse;
 use crate::writer::{Part, Writer};
 use crate::{
-    ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, has_own, lights_of, panel,
-    strip, supports, unflat,
+    ADDRESSES, ControlLines, FieldPlan, LightFields, Unfit, Words, compile_with, flat, has_own,
+    lights_of, panel, strip, supports, unflat,
 };
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -72,14 +73,15 @@ use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
-    ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
-    CueFx, CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, FxGives,
-    FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
-    Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange,
-    OutputKind, Pair, PaletteKind, PatchCommand, Patched, Position, PositionPalette, Project,
-    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value,
+    ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Control, ControlSet,
+    Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, EngineCommand, Field,
+    FixtureOptions, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell,
+    GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights, Limited,
+    Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind, PatchCommand, Patched,
+    Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook, Setting,
+    Target, Text, Universes, Value,
 };
-use fixture_library::{Channel, Fixture, Mode};
+use fixture_library::{Channel, Fixture, Function, Mode};
 
 /// Every patched fixture, and the writers they make together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +109,8 @@ pub struct Patch {
     limit: Option<Limit>,
     /// What each kind of output sends of its run.
     whole: Whole,
+    /// The controls of the configuration.
+    controls: Arc<ControlLines>,
 }
 
 /// What a kind of output sends of its run: whole units of this many channels, the last
@@ -150,6 +154,8 @@ impl Eq for Limit {}
 struct NamedColour {
     name: String,
     colour: Rgb,
+    /// The value of each control that is a part of the colour (ALL-FADERS).
+    parts: Controls,
 }
 
 /// The numbers of the palettes that give the values of a light, from 1 in the order the
@@ -158,6 +164,8 @@ struct NamedColour {
 pub struct PaletteNumbers {
     pub colour: Option<u16>,
     pub position: Option<u16>,
+    /// The controls whose value comes from the palette of the colour.
+    pub parts: ControlSet,
 }
 
 /// The way that a movement turns a head.
@@ -312,11 +320,11 @@ struct Layer {
 
 impl Layer {
     /// The values of a light with this layer over `below`.
-    fn over(&self, below: CueValues) -> CueValues {
+    fn over(&self, below: CueValues, parts: ControlSet) -> CueValues {
         if self.covers {
-            below.with_held(&self.values)
+            below.with_held(&self.values, parts)
         } else {
-            self.values.with_held(&below)
+            self.values.with_held(&below, parts)
         }
     }
 }
@@ -615,7 +623,31 @@ impl Patch {
             position_palettes: Vec::new(),
             limit: None,
             whole,
+            controls: Arc::new(ControlLines::shipped()),
         }
+    }
+
+    /// This empty patch with the controls `lines` of the configuration.
+    #[must_use]
+    pub fn with_controls(self, lines: ControlLines) -> Self {
+        Self {
+            controls: Arc::new(lines),
+            ..self
+        }
+    }
+
+    /// An empty patch for the same engine, with the same controls.
+    #[must_use]
+    pub fn emptied(&self) -> Self {
+        Self {
+            controls: Arc::clone(&self.controls),
+            ..Self::new(self.universes, self.lights, self.whole)
+        }
+    }
+
+    /// The controls of the configuration.
+    pub fn controls(&self) -> &ControlLines {
+        &self.controls
     }
 
     /// This patch, kept in the show file of `limit`: from now on a change whose file
@@ -762,8 +794,14 @@ impl Patch {
             }
             PatchCommand::Move { fixture, at } => {
                 let entry = self.entry(fixture)?;
-                let rigged = compile(&entry.mode, at, entry.first, self.universes, self.lights)
-                    .map_err(refusal)?;
+                let rigged = compile_with(
+                    &self.controls,
+                    &entry.mode,
+                    at,
+                    entry.first,
+                    (self.universes, self.lights),
+                )
+                .map_err(refusal)?;
                 self.free_channels(fixture, at, entry.mode.channels.len())?;
                 let patch = self.changed(fixture, |entry| {
                     entry.at = at;
@@ -959,37 +997,44 @@ impl Patch {
                 patch.group_masters.retain(|each| each != group.as_str());
                 Ok((Some(patch.remastered()), vec![]))
             }
-            PatchCommand::SetColourPalette { name, colour } => {
-                let palette = NamedColour {
-                    name: name.as_str().to_string(),
-                    colour,
-                };
-                let mut patch = self.clone();
-                match patch.palettes.iter_mut().find(|p| p.name == palette.name) {
-                    Some(made) => *made = palette,
-                    None => patch.palettes.push(palette),
-                }
-                Ok((Some(patch), vec![]))
+            PatchCommand::SetColourPalette { name, colour } => Ok((
+                Some(self.with_palette(name, colour, Controls::NONE)),
+                vec![],
+            )),
+            PatchCommand::StoreColourPalette {
+                name,
+                colour,
+                parts,
+            } => {
+                // a value whose line is missing stays in the show
+                let own = self
+                    .controls
+                    .parts()
+                    .or(self.controls.missing(parts.held()));
+                let parts = parts.only(own);
+                Ok((Some(self.with_palette(name, colour, parts)), vec![]))
             }
             PatchCommand::ApplyPalette {
                 target,
                 palette,
                 fade,
             } => {
-                let (number, colour) = self
+                let (number, colour, parts) = self
                     .palettes
                     .iter()
                     .zip(1..=u16::MAX)
                     .find(|(p, _)| p.name == palette.as_str())
-                    .map(|(p, number)| (number, p.colour))
+                    .map(|(p, number)| (number, p.colour, p.parts))
                     .ok_or(Refusal::NoSuchPalette)?;
-                let grab = self.grab(
-                    group_of(&target),
-                    self.runs(target)?,
-                    Value::Colour(colour),
-                    (Some(number), fade),
-                )?;
-                Ok((None, vec![grab]))
+                let runs = self.runs(target)?;
+                let from = (Some(number), fade);
+                let colour =
+                    self.grab(group_of(&target), runs.clone(), Value::Colour(colour), from)?;
+                let parts = (parts.values())
+                    .filter(|part| self.shows(&runs, part.property()))
+                    .map(|part| self.grab(group_of(&target), runs.clone(), part, from));
+                let grabs = core::iter::once(Ok(colour)).chain(parts);
+                Ok((None, grabs.collect::<Result<_, _>>()?))
             }
             PatchCommand::ApplyPositionPalette {
                 target,
@@ -1217,8 +1262,14 @@ impl Patch {
             .checked_sub(1)
             .and_then(|index| LightNumber::new(index, self.lights))
             .ok_or(Refusal::NoLightsLeft)?;
-        let rigged =
-            compile(&new.mode, new.at, first, self.universes, self.lights).map_err(refusal)?;
+        let rigged = compile_with(
+            &self.controls,
+            &new.mode,
+            new.at,
+            first,
+            (self.universes, self.lights),
+        )
+        .map_err(refusal)?;
         if let Some(fixture) = on(fixtures, number, new.at, new.mode.channels.len()) {
             return Err(Refusal::Overlaps { fixture });
         }
@@ -1343,7 +1394,7 @@ impl Patch {
             };
             for (light, value) in was.values(&now, property, of) {
                 let values = lights.entry(light).or_default();
-                *values = values.with_held(&value);
+                *values = values.with_held(&value, self.controls.parts());
             }
         }
         self.with_values(&others, lights)
@@ -1400,11 +1451,15 @@ impl Patch {
             (values.colour_palette).and_then(|at| now.palette_after(self, PaletteKind::Colour, at));
         let position_palette = (values.position_palette)
             .and_then(|at| now.palette_after(self, PaletteKind::Position, at));
+        let (colour, parts) = match values.colour_palette {
+            Some(_) if colour_palette.is_none() => {
+                (self.cue_colour(values).ok()?, self.cue_controls(values))
+            }
+            _ => (None, Controls::NONE),
+        };
         let gone = Light {
-            colour: match values.colour_palette {
-                Some(_) if colour_palette.is_none() => self.cue_colour(values).ok()?,
-                _ => None,
-            },
+            colour,
+            controls: parts,
             position: match (values.position_palette, light) {
                 (Some(number), Some(light)) if position_palette.is_none() => {
                     self.palette_position(number, light).ok()?
@@ -1419,12 +1474,14 @@ impl Patch {
             position_palette,
             ..*values
         };
-        Some(kept.with_held(&CueValues::of(&gone, pan, tilt)?))
+        let gone = CueValues::of(&gone, pan, tilt)?;
+        Some(kept.with_held(&gone, self.controls.parts()))
     }
 
     /// `cue` with a head entry for each value of `lights`, by light counted from 1, that `cue`
     /// does not give the light. It stays as it is when it gives them all. `None` when it then
-    /// has more than [`Cue::MOST`] entries.
+    /// has more than [`Cue::MOST`] entries. A colour is complete: with another colour, or with one
+    /// part less, the entry has the colour and each part.
     fn with_values(
         &self,
         cue: &Cue,
@@ -1433,17 +1490,28 @@ impl Patch {
         let given = self.cue_values(cue).ok()?;
         let missing = head_entries(lights.into_iter().map(|(light, values)| {
             let given = given.get(&light).copied().unwrap_or_default();
+            let parts = self.controls.parts();
+            let differs = |property| values.only(property) != given.only(property);
+            let whole = differs(Property::Colour)
+                || !(given.controls.held().and(parts)).is_in(values.controls.held());
             let own = (Property::ALL.into_iter())
-                .filter(|property| values.only(*property) != given.only(*property))
+                .filter(|property| {
+                    let part = matches!(property, Property::Control(part) if parts.has(*part));
+                    if *property == Property::Colour || whole && part {
+                        whole
+                    } else {
+                        differs(*property)
+                    }
+                })
                 .fold(CueValues::default(), |own, property| {
-                    own.with_held(&values.only(property))
+                    own.with_held(&values.only(property), parts)
                 });
             (light, own)
         }));
         if missing.is_empty() {
             return Some(*cue);
         }
-        cue.updated(&Cue::new(&missing)?)
+        cue.updated(&Cue::new(&missing)?, self.controls.parts())
     }
 
     /// This patch after [`Self::add`] added the fixtures `numbers`, and the reply, which says the
@@ -1473,7 +1541,7 @@ impl Patch {
 
     /// The cue of what the lights of `held` hold, in real units (M5). A light with the
     /// number of a palette refers to that palette in place of its colour or its position
-    /// (Q21). For each value of `groups`, in their order, the cue has one group entry when
+    /// (Q21), a colour with each part that the palette gives. For each value of `groups`, in their order, the cue has one group entry when
     /// each head of the group holds its property and the lights where it still holds have
     /// one value of it (M6): at most [`Cue::GROUPS`] groups. The head entries hold each
     /// other value, so the cue gives each light what it holds: lights one after the other
@@ -1506,9 +1574,12 @@ impl Patch {
                 let at = LightNumber::new(index, self.lights).ok_or(Refusal::NoSuchLight)?;
                 let (pan, tilt) = self.travel(at);
                 let mut values = CueValues::of(light, pan, tilt).ok_or(Refusal::OutsideTravel)?;
-                if palettes.colour.is_some() {
+                if let Some(number) = palettes.colour
+                    && self.has_whole(number, at, palettes.parts, light.controls.held())
+                {
                     values.colour = None;
-                    values.colour_palette = palettes.colour;
+                    values.colour_palette = Some(number);
+                    values.controls = values.controls.without(self.controls.parts());
                 }
                 if palettes.position.is_some() {
                     values.position = None;
@@ -1556,7 +1627,12 @@ impl Patch {
             }
             let room = entries.len() < Cue::GROUPS;
             match entries.iter_mut().find(|entry| entry.group == hold.group) {
-                Some(entry) => entry.values = entry.values.with_held(&value),
+                Some(entry) => {
+                    // the group holds each part of a colour beside the colour
+                    let parts = entry.values.controls;
+                    entry.values = entry.values.with_held(&value, ControlSet::NONE);
+                    entry.values.controls = parts.with(&value.controls);
+                }
                 None if room => entries.push(CueGroupEntry {
                     group: hold.group,
                     values: value,
@@ -1600,11 +1676,11 @@ impl Patch {
         shown
     }
 
-    /// Each entry of `cue` with its lights counted from 1, lowest priority first: the group
+    /// Each entry of `cue`, with `fx` as its FX, with its lights counted from 1, lowest priority first: the group
     /// entries in their order, the head entries (M6), then each FX on the lights of its group,
     /// in the order of its layers (FX-ITEM). A script gives values only to some of them
     /// (Q18, [`Self::takes_layer`]). Refused when one of them names no group.
-    fn layers(&self, cue: &Cue) -> Result<Vec<Layer>, Refusal> {
+    fn layers(&self, cue: &Cue, fx: &[CueFx]) -> Result<Vec<Layer>, Refusal> {
         let mut layers = Vec::with_capacity(cue.groups().len() + cue.as_slice().len());
         for entry in cue.groups() {
             let heads = self.runs(Target::Group { group: entry.group })?;
@@ -1623,7 +1699,7 @@ impl Patch {
                 covers: true,
             });
         }
-        for fx in cue.fx() {
+        for fx in fx {
             let heads = self.runs(Target::Group { group: fx.group })?;
             let Some(values) = fx.values() else {
                 continue;
@@ -1725,19 +1801,18 @@ impl Patch {
     /// entry over the group entries (M6). They are what an edit of the cue keeps, so an FX
     /// gives none. Refused when a group entry names no group.
     pub fn cue_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
-        // no FX is never too many
-        self.shown_values(&cue.with_fx(&[]).unwrap_or(*cue))
+        self.shown_values(cue, &[])
     }
 
-    /// The values that `cue` shows on each of its lights: as [`Patch::cue_values`], with each
-    /// FX on top.
-    fn shown_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
+    /// The values that `cue` shows on each of its lights: as [`Patch::cue_values`], with each of
+    /// `fx` on top.
+    fn shown_values(&self, cue: &Cue, fx: &[CueFx]) -> Result<BTreeMap<u16, CueValues>, Refusal> {
         let mut values: BTreeMap<u16, CueValues> = BTreeMap::new();
-        for layer in self.layers(cue)? {
+        for layer in self.layers(cue, fx)? {
             for light in layer.lights.iter().cloned().flatten() {
                 let light = u16::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
-                *below = layer.over(*below);
+                *below = layer.over(*below, self.controls.parts());
             }
         }
         Ok(values)
@@ -1747,12 +1822,12 @@ impl Patch {
     /// when no entry and no FX of the cue has the light.
     pub fn shown_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
         let light = u32::from(light);
-        self.layers(cue)
+        self.layers(cue, cue.fx())
             .ok()?
             .iter()
             .filter(|layer| layer.lights.iter().any(|range| range.contains(&light)))
             .fold(None, |below, layer| {
-                Some(layer.over(below.unwrap_or_default()))
+                Some(layer.over(below.unwrap_or_default(), self.controls.parts()))
             })
     }
 
@@ -1763,11 +1838,12 @@ impl Patch {
     /// field or no slot for (A 228).
     pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
         let mut lights: Vec<(LightRun, Light)> = Vec::new();
-        for (light, cued) in self.shown_values(cue)? {
+        for (light, cued) in self.shown_values(cue, cue.fx())? {
             let run = self.member(Member::Light { light })?;
             let (pan, tilt) = self.travel(run.first());
             let mut values = cued.light(pan, tilt).ok_or(Refusal::OutsideTravel)?;
             values.colour = self.cue_colour(&cued)?;
+            values.controls = self.cue_controls(&cued);
             if let Some(number) = cued.position_palette {
                 values.position = self.palette_position(number, run.first())?;
             }
@@ -1818,12 +1894,9 @@ impl Patch {
                 let (axis, degrees) = match take.of {
                     Part::Pan => (Axis::Pan, pan),
                     Part::Tilt => (Axis::Tilt, tilt),
-                    Part::Intensity
-                    | Part::Red
-                    | Part::Green
-                    | Part::Blue
-                    | Part::Shared
-                    | Part::Zoom => continue,
+                    Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => {
+                        continue;
+                    }
                 };
                 if degrees == 0 || !bound.insert(coarse(at)) {
                     continue;
@@ -1874,15 +1947,16 @@ impl Patch {
                 continue;
             }
             let before = all.fields.len();
+            let values = below.get(&own.light);
+            let controls = values.map_or(Controls::NONE, |values| values.controls);
             all.fields
-                .extend(fields.layered().filter_map(|(at, field)| {
+                .extend(fields.layered(controls).filter_map(|(at, field)| {
                     let steps = match field.shows {
                         Shows::Colour(_) => &own.colours,
                         Shows::Intensity(_) => &own.intensities,
                     };
                     (!steps.is_empty() && !held(at) && bound.insert(coarse(at))).then_some(field)
                 }));
-            let values = below.get(&own.light);
             places.insert(own.light, all.lights.len());
             all.lights.push(LightLayers {
                 light: own.light,
@@ -2315,7 +2389,7 @@ impl Patch {
                 let given = |at: &u32| {
                     fields
                         .property_on(*at)
-                        .is_some_and(|property| values.has(property))
+                        .is_some_and(|property| self.gives(values, property))
                 };
                 channels.extend(
                     (fields.fields())
@@ -2343,7 +2417,8 @@ impl Patch {
                 .ok()
                 .and_then(|at| channels.get(&at).copied())
         });
-        cue.updated(held)
+        cue.updated(held, self.controls.parts())
+            .and_then(|cue| self.settled(&cue))
             .and_then(|cue| cue.with_channels(&channels))
             .ok_or(Refusal::TooManyEntries {
                 most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
@@ -2703,6 +2778,203 @@ impl Patch {
         }
     }
 
+    /// The value of each control of a cue entry with `values`: its own, and each other part of the
+    /// colour palette that it refers to.
+    fn cue_controls(&self, values: &CueValues) -> Controls {
+        let palette = (values.colour_palette)
+            .and_then(|number| self.palettes.get(usize::from(number.checked_sub(1)?)));
+        let parts = palette.map_or(Controls::NONE, |palette| palette.parts);
+        parts.with(&values.controls)
+    }
+
+    /// Whether `values` give `property` a value, a colour also the rest of each control that is a
+    /// part of it.
+    pub fn gives(&self, values: &CueValues, property: Property) -> bool {
+        let rest = matches!(property, Property::Control(part) if self.controls.parts().has(part));
+        values.has(property) || rest && values.has(Property::Colour)
+    }
+
+    /// Whether the light `at` holds the palette `number` whole: `from`, the controls that come from
+    /// the palette, has each part of the palette that the light shows, and each part of a colour of
+    /// `held` is in `from`. Only then does a cue refer to the palette, because the palette gives all
+    /// its parts.
+    fn has_whole(&self, number: u16, at: LightNumber, from: ControlSet, held: ControlSet) -> bool {
+        let palette = (usize::from(number).checked_sub(1)).and_then(|at| self.palettes.get(at));
+        let parts = palette.map_or(ControlSet::NONE, |palette| palette.parts.held());
+        let shows =
+            |part| (self.fields(at)).is_some_and(|fields| fields.shows(Property::Control(part)));
+        held.and(self.controls.parts()).is_in(from)
+            && parts
+                .iter()
+                .filter(|part| shows(*part))
+                .all(|part| from.has(part))
+    }
+
+    /// `cue` with no entry that refers to a colour palette and has another value of a part of the
+    /// colour: such an entry has the colour and each part as its own values. `None` when a value has
+    /// no real unit.
+    fn settled(&self, cue: &Cue) -> Option<Cue> {
+        let mut entries = cue.as_slice().to_vec();
+        for CueEntry { values, .. } in &mut entries {
+            let own = values.controls.held().and(self.controls.parts());
+            if values.colour_palette.is_none() || own.is_empty() {
+                continue;
+            }
+            let light = Light {
+                colour: self.cue_colour(values).ok()?,
+                controls: self.cue_controls(values),
+                ..Light::DARK
+            };
+            let CueValues {
+                colour, controls, ..
+            } = CueValues::of(&light, 0, 0)?;
+            *values = CueValues {
+                colour,
+                colour_palette: None,
+                controls,
+                ..*values
+            };
+        }
+        cue.with_entries(&entries)
+    }
+
+    /// Whether a light of `runs` shows `property`.
+    pub fn shows(&self, runs: &[LightRun], property: Property) -> bool {
+        let lights = runs.iter().copied().flat_map(ranged);
+        (lights.filter_map(|light| u16::try_from(light - 1).ok()))
+            .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
+            .any(|fields| fields.shows(property))
+    }
+
+    /// This patch with the colour palette `name`. It replaces the one of that name, and keeps its
+    /// number.
+    fn with_palette(&self, name: Text, colour: Rgb, parts: Controls) -> Self {
+        let palette = NamedColour {
+            name: name.as_str().to_string(),
+            colour,
+            parts,
+        };
+        let mut patch = self.clone();
+        match patch.palettes.iter_mut().find(|p| p.name == palette.name) {
+            Some(made) => *made = palette,
+            None => patch.palettes.push(palette),
+        }
+        patch
+    }
+
+    /// What the colour palette `number`, from 1, gives now.
+    pub fn colour_palette(&self, number: u16) -> Option<(Rgb, Controls)> {
+        let palette = self.palettes.get(usize::from(number.checked_sub(1)?))?;
+        Some((palette.colour, palette.parts))
+    }
+
+    /// Whether a palette differs here from `other`.
+    pub fn palettes_differ(&self, other: &Self) -> bool {
+        self.palettes != other.palettes || self.position_palettes != other.position_palettes
+    }
+
+    /// All lights of the fixtures.
+    pub fn light_runs(&self) -> Vec<LightRun> {
+        let mut runs: Vec<_> = (self.fixtures.iter())
+            .filter_map(|entry| self.run(entry))
+            .collect();
+        runs.sort_unstable_by_key(|run| run.first().index());
+        runs
+    }
+
+    /// The channels on which a value of `property` gives something on the lights of `runs`, counted
+    /// from 0 over the whole space. A colour also gives the rest of its parts. With `moved`, only this
+    /// part of the value is new.
+    pub fn channels_given<'a>(
+        &'a self,
+        runs: &'a [LightRun],
+        property: Property,
+        moved: Option<Part>,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let lights = runs.iter().copied().flat_map(ranged);
+        let lights = lights.filter_map(|light| u16::try_from(light - 1).ok());
+        lights
+            .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
+            .flat_map(move |fields| fields.channels_of(property, moved))
+            .filter_map(|at| usize::try_from(at).ok())
+    }
+
+    /// How many controls the lights show, all together.
+    pub fn controls_shown(&self) -> usize {
+        (self.fixtures.iter().flat_map(|entry| &entry.fields))
+            .map(LightFields::controls_shown)
+            .sum()
+    }
+
+    /// The position of the light `light` in the position palette `number`, from 1.
+    pub fn position_in(&self, number: u16, light: LightNumber) -> Option<Position> {
+        self.palette_position(number, light).ok()?
+    }
+
+    /// The amount from which a hand moves `control` on the light `light`, counted from 1, when the
+    /// channel shows no amount: the one of the home value, else 0%.
+    pub fn control_start(&self, control: Control, light: u16) -> u16 {
+        let take = self.control_of(control, light);
+        take.map_or(0, |(at, take)| take.start(at))
+    }
+
+    /// What a hand reads when `control` shows `setting` on the light `light`, counted from 1: Off at
+    /// its home value.
+    pub fn control_read(&self, control: Control, light: u16, setting: Setting) -> Setting {
+        let take = self.control_of(control, light);
+        take.map_or(setting, |(at, take)| take.read(setting, at))
+    }
+
+    /// The names of the steps of `control` on the light `light`, counted from 1, with Off as the
+    /// first one. `None` when it has an amount there, or no channel.
+    pub fn control_steps(&self, control: Control, light: u16) -> Option<Vec<&str>> {
+        Some(self.control_of(control, light)?.1.steps()?.collect())
+    }
+
+    fn control_of(&self, control: Control, light: u16) -> Option<(Field, &ControlTake)> {
+        let light = LightNumber::new(light.checked_sub(1)?, self.lights)?;
+        let mut takes = self.fields(light)?.controls();
+        takes.find(|(_, take)| take.control == control)
+    }
+
+    /// The controls that are a part of the colour.
+    pub fn colour_parts(&self) -> ControlSet {
+        self.controls.parts()
+    }
+
+    /// The held values whose words change with a value of `property` on the same light: the
+    /// intensity scales each LED that no dimmer carries (A 19), and a colour gives the rest of a part
+    /// that has no value of its own, as an intensity does with an LED that is the light.
+    pub fn follows(&self, property: Property) -> Vec<Property> {
+        match property {
+            Property::Intensity => {
+                let controls = self.controls.lines().iter();
+                let controls = controls.map(|line| Property::Control(line.control));
+                core::iter::once(Property::Colour).chain(controls).collect()
+            }
+            Property::Control(part) if self.controls.parts().has(part) => {
+                vec![Property::Colour, Property::Intensity]
+            }
+            Property::Colour | Property::Position | Property::Gobo(_) | Property::Control(_) => {
+                Vec::new()
+            }
+        }
+    }
+
+    /// The fields of `property`, or of each property when `None`, on the lights of `runs`, as words
+    /// whose values mean nothing: each field that a value of it changes.
+    pub fn fields_of(&self, runs: &[LightRun], property: Option<Property>) -> Words {
+        let marked = |fields: &LightFields| -> Vec<Option<u16>> {
+            let changed = fields.changed_by(property);
+            changed.map(|changed| changed.then_some(0)).collect()
+        };
+        Words::new(runs.iter().copied().flat_map(ranged).filter_map(|light| {
+            let light = LightNumber::new(u16::try_from(light - 1).ok()?, self.lights)?;
+            let one = LightRun::new(light, 1, self.lights)?;
+            Some((one, marked(self.fields(light)?)))
+        }))
+    }
+
     /// What `cue` gives the channel `at`, counted from 0 over the whole space: its channel
     /// value, which has priority over its other values (PROGRAMMER-CHANNELS), else the value of
     /// the light that uses the channel. `None` when it gives the channel no value.
@@ -2718,7 +2990,8 @@ impl Patch {
         }
         let (light, property) = shown?;
         let values = self.shown_values_at(cue, light)?;
-        (values.has(property)).then_some(Given::Light { property, values })
+        self.gives(&values, property)
+            .then_some(Given::Light { property, values })
     }
 
     /// The channel of the Mixer that has `property` of the light `light`, counted from 1. A light
@@ -2743,14 +3016,18 @@ impl Patch {
         };
         let index = |number: Option<u16>| usize::from(number?).checked_sub(1);
         let name = match property {
-            Property::Colour => &self.palettes.get(index(values.colour_palette)?)?.name,
+            property if values.from_palette(property, self.controls.parts()) => {
+                &self.palettes.get(index(values.colour_palette)?)?.name
+            }
             Property::Position => {
                 &self
                     .position_palettes
                     .get(index(values.position_palette)?)?
                     .name
             }
-            Property::Intensity | Property::Zoom | Property::Gobo(_) => return None,
+            Property::Intensity | Property::Colour | Property::Gobo(_) | Property::Control(_) => {
+                return None;
+            }
         };
         Some(name)
     }
@@ -2841,8 +3118,33 @@ impl Patch {
             .map(|p| ColourPalette {
                 name: &p.name,
                 colour: p.colour,
+                light: (!p.parts.is_empty()).then(|| self.light_of(p)),
             })
             .collect()
+    }
+
+    /// The colour of the light of the palette, with the LEDs of its parts, as the Visualizer mixes
+    /// it.
+    fn light_of(&self, palette: &NamedColour) -> Rgb {
+        let leds: Vec<_> = (self.controls.lines().iter())
+            .filter_map(|line| Some((line.function()?, palette.parts.get(line.control)?.amount()?)))
+            .collect();
+        // a white LED with a value of its own does not show the part that red, green and blue share
+        let white = leds.iter().any(|(led, _)| **led == Function::White);
+        let shared = if white { palette.colour.shared() } else { 0 };
+        let Rgb { red, green, blue } = palette.colour;
+        let colour = Rgb {
+            red: red - shared,
+            green: green - shared,
+            blue: blue - shared,
+        };
+        stage::with_leds(colour, leds.into_iter())
+    }
+
+    /// Every colour palette, in the order they were made, with the values of its controls, as a show
+    /// file keeps it.
+    pub fn colour_parts_of_palettes(&self) -> impl Iterator<Item = Controls> + '_ {
+        self.palettes.iter().map(|palette| palette.parts)
     }
 
     /// This patch with group `name` on `grid`, as a show file keeps it. Refused as set
@@ -2941,6 +3243,7 @@ impl Patch {
             position_palettes: self.position_palettes.clone(),
             limit: self.limit,
             whole: self.whole,
+            controls: Arc::clone(&self.controls),
         };
         patch.table = Box::new(patch.plan());
         patch
@@ -3108,12 +3411,9 @@ impl Entry {
             let (limits, of) = match take.of {
                 Part::Pan => (self.options.pan?, travel?.pan),
                 Part::Tilt => (self.options.tilt?, travel?.tilt),
-                Part::Intensity
-                | Part::Red
-                | Part::Green
-                | Part::Blue
-                | Part::Shared
-                | Part::Zoom => return None,
+                Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => {
+                    return None;
+                }
             };
             let low = take.laid(channels::degrees(limits.min, of)?);
             let high = take.laid(channels::degrees(limits.max, of)?);
@@ -3378,14 +3678,22 @@ fn shown_by(fields: &[LightFields]) -> Vec<Property> {
     Property::ALL.into_iter().filter(shows).collect()
 }
 
-/// The properties that a value can set on a fixture in the mode `mode`.
-pub fn properties_in(mode: &Mode) -> Vec<Property> {
+/// The properties that a value can set on a fixture in the mode `mode`, with the controls `lines`.
+pub fn properties_in(mode: &Mode, lines: &ControlLines) -> Vec<Property> {
     let first = ChannelNumbers {
         universe: 1,
         address: 1,
     };
-    let rigged = LightNumber::new(0, Lights::MOST)
-        .and_then(|light| compile(mode, first, light, Universes::DEFAULT, Lights::MOST).ok());
+    let rigged = LightNumber::new(0, Lights::MOST).and_then(|light| {
+        compile_with(
+            lines,
+            mode,
+            first,
+            light,
+            (Universes::DEFAULT, Lights::MOST),
+        )
+        .ok()
+    });
     rigged.map_or_else(Vec::new, |rigged| shown_by(&rigged.fields))
 }
 

@@ -37,12 +37,12 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit};
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, CueFx, CuePhase,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, ControlSet, Cue, CueFx, CuePhase,
     ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
     LookTiming, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange, PageSize,
-    PhaseLabel, Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod, Rgb, SavedLook, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
+    PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod, Rgb,
+    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 use rig::room::Venue;
@@ -155,6 +155,10 @@ struct HoldKey {
     of: Vec<(u32, u16)>,
     /// Its layer in the take at its start.
     layer: take::PassLayer,
+    /// The holds of the parts of its colour whose values it has, each from this time on.
+    parts: Vec<(Duration, HoldName)>,
+    /// The plan of the colour without the values of its parts ([`holds::Hold::plan_alone`]).
+    alone: bool,
 }
 
 /// The plan `plan` for `key`. A plan that stays the same keeps its place, so a play of it keeps
@@ -1350,6 +1354,34 @@ impl Looks {
         self.plans.get(&look).cloned().ok_or(Refusal::NoSuchLook)
     }
 
+    /// The controls of which a cue, a cue of a song or a take of the show has a value.
+    pub fn controls_held(&self) -> ControlSet {
+        let of_cue = |cue: &Cue| {
+            let heads = cue.as_slice().iter().map(|entry| entry.values);
+            let groups = cue.groups().iter().map(|entry| entry.values);
+            let held = heads.chain(groups).map(|values| values.controls.held());
+            held.fold(ControlSet::NONE, ControlSet::or)
+        };
+        let of_take = |take: &Take| -> ControlSet {
+            let things = take.things.iter().filter_map(Thing::sets);
+            let controls = things.filter_map(|(property, _)| match property {
+                Property::Control(control) => Some(control),
+                Property::Intensity | Property::Colour | Property::Position | Property::Gobo(_) => {
+                    None
+                }
+            });
+            controls.collect()
+        };
+        let cues = (self.rows().map(|look| &look.cue)).chain(
+            self.song_shows
+                .values()
+                .flat_map(|show| show.cues.iter().map(|cue| &cue.cue)),
+        );
+        (cues.map(of_cue))
+            .chain(self.takes().map(|(_, take)| of_take(take)))
+            .fold(ControlSet::NONE, ControlSet::or)
+    }
+
     /// What the show has for each song, by the audio hash of the song (SONG-PLAY-RUN, SONG-SHOW).
     pub fn song_shows(&self) -> impl Iterator<Item = (&[u8; 32], &SongShow)> {
         (self.song_shows.iter()).map(|(song, show)| (song, show.as_ref()))
@@ -1867,6 +1899,9 @@ impl Looks {
                     continue;
                 };
                 bytes += plan.bytes();
+                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
+                let alone = hold.plan_alone(patch, room)?;
+                bytes += alone.as_ref().map_or(0, Plan::bytes);
                 let key = HoldKey {
                     take: number,
                     name: hold.name,
@@ -1874,12 +1909,23 @@ impl Looks {
                     of: hold.things(),
                     layer: hold.layer,
                     split_from: hold.split_from,
+                    parts: hold.parts,
+                    alone: false,
                 };
-                // an equal plan stays the one that it was
-                if let Some(prior) = before.remove(&key) {
-                    self.take_plans.insert(key.clone(), prior);
+                let alone = alone.map(|plan| {
+                    let key = HoldKey {
+                        alone: true,
+                        ..key.clone()
+                    };
+                    (key, plan)
+                });
+                for (key, plan) in [(key, plan)].into_iter().chain(alone) {
+                    // an equal plan stays the one that it was
+                    if let Some(prior) = before.remove(&key) {
+                        self.take_plans.insert(key.clone(), prior);
+                    }
+                    keep_plan(&mut self.take_plans, key, plan);
                 }
-                keep_plan(&mut self.take_plans, key, plan);
             }
         }
         Ok(())

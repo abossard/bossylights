@@ -7,8 +7,8 @@ use super::song_show::SongShow;
 use super::{Picture, shown_cue};
 use engine::Origin;
 use engine_core::{
-    ADDRESSES, ChannelRuns, Command, Cue, HeldLight, Member, MemberList, Members, Property, Rgb,
-    SongPart, Target, Text, Wheel,
+    ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, MemberList,
+    Members, Property, Rgb, SongPart, Target, Text, Wheel,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
@@ -113,7 +113,9 @@ impl PaletteNames {
         let names = match property {
             Property::Colour => &self.colours,
             Property::Position => &self.positions,
-            Property::Intensity | Property::Zoom | Property::Gobo(_) => return None,
+            Property::Intensity | Property::Gobo(_) | Property::Control(_) => {
+                return None;
+            }
         };
         *names.get(usize::from(number?).checked_sub(1)?)?
     }
@@ -121,13 +123,15 @@ impl PaletteNames {
 
 /// What Confirm stores (A 119, A 122). Each held value of `lines` goes into its cue, or into the cue
 /// `add_to` when no cue controls it. In a line with `palette` a value goes into the palette that the
-/// cue has it from, as the Store buttons do: the colour is the one of the first light in `order`
-/// that holds one, and `colour` gives it. A palette without such a light stays.
+/// cue has it from, as the Store buttons do: the colour, and each of the controls `parts` that are a
+/// part of it, is the one of the first light in `order` that holds one, and `held` gives it. With no
+/// new colour the palette keeps its colour and its other parts, and `palette` gives them.
 pub(super) fn stores<Place: Ord>(
     lines: &[UpdateLine],
     add_to: Option<ActiveCue>,
     order: impl Fn(u16) -> Place,
-    colour: impl Fn(u16) -> Option<Rgb>,
+    held: impl Fn(u16) -> Option<HeldLight>,
+    (parts, palette_now): (ControlSet, impl Fn(&Text) -> Option<(Rgb, Controls)>),
 ) -> Vec<Command> {
     let mut palettes: Vec<((Text, Property), Vec<u16>)> = Vec::new();
     let mut lights: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -138,7 +142,9 @@ pub(super) fn stores<Place: Ord>(
             let own = cue.map(|SourceCue { look, cue, .. }| ActiveCue { look, cue });
             match (*held, palette, own.or(add_to)) {
                 (HeldValue::Light { light, property }, Some(palette), _) => {
-                    let of = (palette, property);
+                    // the palette of a part is the one of its colour
+                    let part = matches!(property, Property::Control(_));
+                    let of = (palette, if part { Property::Colour } else { property });
                     if let Some((_, lights)) = palettes.iter_mut().find(|(each, _)| *each == of) {
                         lights.push(light);
                     } else {
@@ -176,12 +182,22 @@ pub(super) fn stores<Place: Ord>(
                 return Some(Command::SetPositionPalette { name, members });
             }
             lights.sort_by_key(|light| order(*light));
-            let Rgb { red, green, blue } = lights.into_iter().find_map(&colour)?;
-            Some(Command::SetColourPalette {
+            let lights: Vec<_> = lights.into_iter().filter_map(&held).collect();
+            let mut own = Controls::NONE;
+            for part in parts.iter() {
+                own.set(part, lights.iter().find_map(|held| held.controls.get(part)));
+            }
+            let (colour, parts) = match lights.iter().find_map(|held| held.colour) {
+                Some(colour) => (colour, own),
+                None => {
+                    let (colour, now) = palette_now(&name)?;
+                    (colour, now.with(&own))
+                }
+            };
+            Some(Command::StoreColourPalette {
                 name,
-                red,
-                green,
-                blue,
+                colour,
+                parts,
             })
         });
     // a command carries a part of the lights or of the channels when they are too many for it
@@ -209,16 +225,26 @@ pub(super) fn stores<Place: Ord>(
 /// The held values of the lights.
 fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
     let palettes = PaletteNames::of(picture);
+    let parts = picture.patch.colour_parts();
     let mut sources = Vec::new();
-    for held in picture.held.iter().copied().map(HeldLight::from) {
+    for held in picture.held.iter() {
+        // the line of a colour comes with its parts
+        let has_line = held.colour.is_some()
+            && (picture.patch.channel_of(held.light, Property::Colour)).is_some();
+        let own = if has_line {
+            held.controls.without(parts)
+        } else {
+            held.controls
+        };
+        let controls = own.properties();
         let held_properties = [
             (Property::Intensity, held.intensity.is_some()),
             (Property::Colour, held.colour.is_some()),
             (Property::Position, held.position.is_some()),
-            (Property::Zoom, held.zoom),
         ]
         .into_iter()
-        .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos));
+        .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos))
+        .chain(controls.map(|property| (property, true)));
         for (property, _) in held_properties.filter(|(_, held)| *held) {
             // A group can hold a value for a light that cannot take it: that is no value of it.
             let Some(at) = picture.patch.channel_of(held.light, property) else {
@@ -231,12 +257,14 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
                 },
                 cue: shown.below(at, |cue| {
                     let values = picture.patch.shown_values_at(cue, held.light)?;
-                    let palette = match property {
-                        Property::Colour => values.colour_palette,
-                        Property::Position => values.position_palette,
-                        Property::Intensity | Property::Zoom | Property::Gobo(_) => None,
+                    let palette = if property == Property::Position {
+                        palettes.name(property, values.position_palette)
+                    } else {
+                        (values.from_palette(property, parts))
+                            .then(|| palettes.name(Property::Colour, values.colour_palette))
+                            .flatten()
                     };
-                    (values.has(property)).then(|| palettes.name(property, palette))
+                    (picture.patch.gives(&values, property)).then_some(palette)
                 }),
             });
         }

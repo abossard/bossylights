@@ -246,7 +246,7 @@ function endedDark(log: string, devices: string[]): boolean {
 /**
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, the process id `pid`, `stop`, which ends it by force as a crash does (a SIGTERM is a log out), and `ended`, which ends with the engine.
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
- * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`).
+ * The file `engineRules` is the own file of the rules of the view Engine (`--engine-rules`), and the file `controls` has the own lines of the fixture controls (`--controls`, ALL-FADERS).
  * The engine has the FX scripts of `fx-scripts/`, as the app gives them, and those of the folder `ownFxScripts` of the operator (`--own-fx-scripts`).
  * In the folder `sessionLogs` the engine writes the file of each session log (`--session-logs`). `environment` has more variables of the computer for the engine.
  * With the folder `doctor` the engine has Doctor: it reads the checks of the folder `doctorChecks` (`--doctor-checks`), by default those of `doctor/`, as the app gives them, and keeps the results and the limits of the operator in this folder (`--doctor`). With no folder it has no Doctor. With `build` it names this commit as its build (`--build`), as the app gives it.
@@ -254,11 +254,11 @@ function endedDark(log: string, devices: string[]): boolean {
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks = "doctor", build, largestFile }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string; doctor?: string; doctorChecks?: string; build?: string; largestFile?: number } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, controls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks = "doctor", build, largestFile }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; controls?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string; doctor?: string; doctorChecks?: string; build?: string; largestFile?: number } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
   const limited = largestFile === undefined ? [] : ["sh", "-c", `trap "" XFSZ; ulimit -f ${largestFile}; exec "$0" "$@"`];
   const [command, ...before] = [...limited, program];
-  const engine = spawn(command, [...before, ...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...(doctor === undefined ? [] : ["--doctor-checks", doctorChecks, "--doctor", doctor]), ...(build === undefined ? [] : ["--build", build]), ...source], {
+  const engine = spawn(command, [...before, ...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(controls === undefined ? [] : ["--controls", controls]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...(doctor === undefined ? [] : ["--doctor-checks", doctorChecks, "--doctor", doctor]), ...(build === undefined ? [] : ["--build", build]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, PATH: `${resolve("e2e/local-only")}${delimiter}${process.env.PATH}`, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
@@ -292,6 +292,7 @@ export const test = base.extend<
     songData: string | undefined;
     library: string | undefined;
     engineRules: string | undefined;
+    ownControls: string | undefined;
     sessionLogs: string | undefined;
     environment: Record<string, string> | undefined;
     ownFxScripts: string | undefined;
@@ -301,7 +302,7 @@ export const test = base.extend<
     largestFile: number | undefined;
     engine: string;
     openShow: (show: string, options?: { fixtures?: string; songData?: string }) => Promise<string>;
-    reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
+    reopen: (show: string, controls?: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
     wled: (columns: number, rows: number) => Promise<Simulator | undefined>;
@@ -396,6 +397,8 @@ export const test = base.extend<
   library: async ({}, use) => use(undefined),
   /** The own file of the rules of the view Engine. By default the engine has none. */
   engineRules: async ({}, use) => use(undefined),
+  /** The file with the own lines of the fixture controls (ALL-FADERS). By default the engine has only its own lines. */
+  ownControls: async ({}, use) => use(undefined),
   /** The folder of the session logs. By default the engine has none. */
   sessionLogs: async ({}, use) => use(undefined),
   /** More variables of the computer for the engine. By default it has only those of the test run. */
@@ -411,10 +414,10 @@ export const test = base.extend<
   /** The largest file that the disk takes from the engine, in KiB. By default the disk has no such limit. */
   largestFile: [undefined, { option: true }],
   /** This test's engine. `pid` is the process id of the engine that runs now. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, library, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile }, use, testInfo) => {
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, library, engineRules, ownControls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile }, use, testInfo) => {
     // The project `theatre` runs each test with the tag @BOTH-RIGS. Without the `test` of `rigs.ts` it would pass on the garage rig a second time.
     if (testInfo.project.name === "theatre") expect(basename(show), "A test with the tag @BOTH-RIGS takes `test` from e2e/rigs.ts, so its engine opens the theatre rig").toBe("theatre.bossylights");
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, fixtures: library, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile });
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, fixtures: library, midi: midi.folder, midiProfiles, songData, engineRules, controls: ownControls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile });
     let running = await launch();
     const { address } = running;
     await use({
@@ -448,7 +451,7 @@ export const test = base.extend<
    */
   reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames, songData, sessionLogs, ownFxScripts }, use, testInfo) => {
     const opened: Array<{ stop: () => Promise<void>; connection: Connection; clock: Clock }> = [];
-    await use(async (show) => {
+    await use(async (show, controls) => {
       const desk = await connect(engine);
       const dark: string[] = [];
       try {
@@ -460,7 +463,7 @@ export const test = base.extend<
       const log = frameLogIn(testInfo.outputPath());
       if (clockMode === "virtual") await untilWritten(log, () => endedDark(log, dark));
       const [before, first] = [countsIn(log), frames().length];
-      const started = await start(program, show, adapters, network, clockMode, undefined, { songData, sessionLogs, ownFxScripts });
+      const started = await start(program, show, adapters, network, clockMode, undefined, { songData, controls, sessionLogs, ownFxScripts });
       const connection = await connect(started.address);
       const own = clockMode === "real" ? realClock : virtualClock(started.address, context, adapters, network, log, before);
       opened.push({ stop: started.stop, connection, clock: own });

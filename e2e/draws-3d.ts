@@ -44,6 +44,53 @@ export async function pictureOf(canvas: Locator, step = STEP) {
 }
 
 export const isRed = ([red, green, blue]: number[]) => red > 60 && red > 2 * green && red > 2 * blue;
+/** A point of the 3D picture that has more light than in the dark picture: its column and its row in the points that the test reads, its colour, and how much brighter it is. */
+export type Lit = { x: number; y: number; red: number; green: number; blue: number; more: number };
+
+/** The points of `picture`, on `canvas`, that have more light than in the picture `dark` of the same look. */
+export async function litOn(canvas: Locator, picture: Awaited<ReturnType<typeof pictureOf>>, dark: typeof picture): Promise<Lit[]> {
+  const across = Math.floor((await boxOf(canvas)).width / STEP);
+  return picture.flatMap(([red, green, blue], at) => {
+    const more = red + green + blue - dark[at][0] - dark[at][1] - dark[at][2];
+    return more > 6 ? [{ x: at % across, y: Math.floor(at / across), red, green, blue, more }] : [];
+  });
+}
+
+/** The part of the light that is between dark and bright: of the points of each row from a tenth of its brightest one, the ones below three fifths of it. A soft edge has more of them. */
+export function betweenShare(lit: Lit[]): number {
+  let [between, all] = [0, 0];
+  for (const y of new Set(lit.map((each) => each.y))) {
+    const row = lit.filter((each) => each.y === y);
+    const brightest = Math.max(...row.map(({ more }) => more));
+    const seen = row.filter(({ more }) => more >= brightest / 10);
+    between += seen.filter(({ more }) => more < 0.6 * brightest).length;
+    all += seen.length;
+  }
+  return between / all;
+}
+
+/** How many separate places the light has far from its lens, which is at its brightest points: farther than the half of the way to its farthest point. A place with fewer than 3 points does not count. */
+export function farPlaces(lit: Lit[]): number {
+  const brightest = Math.max(...lit.map(({ more }) => more));
+  const source = lit.filter(({ more }) => more >= 0.9 * brightest);
+  const [x, y] = (["x", "y"] as const).map((axis) => source.reduce((sum, each) => sum + each[axis], 0) / source.length);
+  const away = (each: Lit) => Math.hypot(each.x - x, each.y - y);
+  const reach = Math.max(...lit.map(away));
+  const left = new Map(lit.filter((each) => away(each) > reach / 2).map((each) => [`${each.x} ${each.y}`, each]));
+  let places = 0;
+  for (const [key, first] of left) {
+    left.delete(key);
+    const place = [first];
+    for (const each of place)
+      for (const dx of [-1, 0, 1])
+        for (const dy of [-1, 0, 1]) {
+          const next = left.get(`${each.x + dx} ${each.y + dy}`);
+          if (next && left.delete(`${next.x} ${next.y}`)) place.push(next);
+        }
+    if (place.length >= 3) places += 1;
+  }
+  return places;
+}
 
 /** How many points of the 3D picture are red. */
 export const redOf = (picture: Awaited<ReturnType<typeof pictureOf>>) => picture.filter(isRed).length;

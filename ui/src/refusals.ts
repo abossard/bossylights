@@ -103,7 +103,6 @@ export const WORDS = {
   NotSent: null,
   NotStreamed: null,
   Opening: null,
-  OtherProperty: null,
   OutsideTravel: null,
   Overlaps: null,
   PastTheEnd: null,

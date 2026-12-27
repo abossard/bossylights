@@ -12,6 +12,7 @@ use engine_core::{Refusal, Text};
 use fixture_library::{
     Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Refused, Warning, parse, search,
 };
+use rig::ControlLines;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -367,7 +368,7 @@ impl Shelf {
 
     /// `Fixture`: its modes, each channel by name and function. `NoSuchFixture` when no
     /// fixture has exactly this maker and model.
-    pub fn fixture(&self, maker: &str, model: &str) -> Option<String> {
+    pub fn fixture(&self, maker: &str, model: &str, lines: &ControlLines) -> Option<String> {
         let Some(fixture) = (self.fixtures().iter())
             .find(|fixture| fixture.maker == maker && fixture.model == model)
         else {
@@ -398,7 +399,8 @@ impl Shelf {
                 left_out: left_out(&fixture.warnings, &mode.name),
             })
             .collect();
-        let takes: Vec<_> = fixture.modes.iter().map(rig::properties_in).collect();
+        let takes = |mode| wire::taken(&rig::properties_in(mode, lines), lines);
+        let takes: Vec<_> = fixture.modes.iter().map(takes).collect();
         json(&Reply::Fixture {
             maker: &fixture.maker,
             model: &fixture.model,

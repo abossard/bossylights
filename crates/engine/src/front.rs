@@ -15,7 +15,7 @@ use engine_core::{
     Transport, rows_after_back, rows_after_go,
 };
 use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
-use rig::{FieldPlan, PatchEffect, Whole};
+use rig::{ControlLines, FieldPlan, Part, PatchEffect, Whole};
 
 mod opening;
 mod queue;
@@ -97,6 +97,27 @@ struct Kept {
     lights: Vec<LightRun>,
 }
 
+/// What the lights show now, before the Grand Master, the group masters and Blackout (A 126).
+#[derive(Clone)]
+pub struct LightsNow(Arc<Shared>);
+
+impl LightsNow {
+    /// The value that the light `light` of `patch`, counted from 1, shows. `raw` gives the value that
+    /// Channels holds on a channel, counted from 0 over the whole space. `None` for a light that no
+    /// fixture has.
+    pub fn light(
+        &self,
+        patch: &Patch,
+        light: u16,
+        raw: impl Fn(usize) -> Option<u8>,
+    ) -> Option<Light> {
+        let light = engine_core::LightNumber::new(light.checked_sub(1)?, Lights::MOST)?;
+        let before = &self.0.before_masters;
+        let fields = patch.fields(light)?;
+        Some(fields.seen(|field| before.word(field, &raw), before.intensity(light)))
+    }
+}
+
 pub struct Sender {
     /// Each [`Opening`] has a copy. The device calls wait for each other at its lock.
     open: Opener,
@@ -157,8 +178,6 @@ pub struct Sender {
     arrival: Option<Arrived>,
     /// What the hands did since the last [`Sender::take_done`].
     done: Vec<Done>,
-    /// The live grabs of a value, each with the lights that its command named.
-    held: Vec<(GrabId, Target)>,
     /// Who keeps Blackout on.
     blackout: Blackout,
     /// Who permitted the light of Doctor.
@@ -618,13 +637,6 @@ enum Change {
     /// Each value of the programmer goes, read when the change is admitted (RELEASE-NOTHING).
     ReleaseHeld {
         fade: Duration,
-    },
-    UpdateGrab {
-        grab: GrabId,
-        value: Value,
-    },
-    EndGrab {
-        grab: GrabId,
     },
 }
 
@@ -1479,8 +1491,6 @@ impl Base {
             Command::StopStack { look } => Change::StopStack { look },
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
-            Command::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
-            Command::EndGrab { grab } => Change::EndGrab { grab },
             Command::SetOtherEnd { other_end } => {
                 self.patch.fits_looks(self.looks.rows())?;
                 let rules = MixRules { other_end };
@@ -1542,6 +1552,7 @@ impl Base {
             | Command::Release { .. }
             | Command::SetGroup { .. }
             | Command::SetColourPalette { .. }
+            | Command::StoreColourPalette { .. }
             | Command::ApplyPalette { .. }
             | Command::ApplyPositionPalette { .. }
             | Command::RenameGroup { .. }
@@ -1863,7 +1874,6 @@ impl Sender {
             presses: Vec::new(),
             arrival: None,
             done: Vec::new(),
-            held: Vec::new(),
             blackout: Blackout::new(),
             doctor: DoctorLight::default(),
             retired: 0,
@@ -1925,9 +1935,26 @@ impl Sender {
         self.admit_as(hand, prepared)
     }
 
+    /// The own lines `text` of the operator for the controls, for an engine that has no show yet: it
+    /// reads them at its start.
+    pub fn use_controls(&mut self, text: &str) {
+        let lines = ControlLines::shipped().with_own(text);
+        self.patch = Arc::new(self.patch.emptied().with_controls(lines));
+    }
+
     /// Holds each of `values` on the lights of its target, all in one frame. A target that does not
     /// have the property stays as it is. The first refusal when no target takes its value.
     pub fn hold(&mut self, values: &[(Target, Value)]) -> Result<(), Refusal> {
+        self.hold_moved(values, None)
+    }
+
+    /// [`Self::hold`] for a hand that moved only the part `moved` of each value, when it is given:
+    /// the other parts keep their values from Channels.
+    pub fn hold_moved(
+        &mut self,
+        values: &[(Target, Value)],
+        moved: Option<Part>,
+    ) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.take_back_abandoned();
         self.reap();
@@ -1946,12 +1973,44 @@ impl Sender {
         if let Some(reason) = refused.filter(|_| grabs.is_empty()) {
             return Err(reason);
         }
+        self.last_hand(&mut grabs, moved);
         self.publish(grabs, None, None, &[], None)?;
         self.follow_recorded();
         for deed in taken {
             self.did(What::Did(deed));
         }
         Ok(())
+    }
+
+    /// The last hand wins (ALL-FADERS): each channel that a value of `effects` drives lets go of its
+    /// value from Channels, also where the value gives the rest. With `moved`, only the channels of
+    /// this part.
+    fn last_hand(&self, effects: &mut Vec<PatchEffect>, moved: Option<Part>) {
+        let raw = &self.commands.desk().raw;
+        let gone = raw.leave(self.driven(effects, moved), Duration::ZERO);
+        let gone = gone.into_iter().map(EngineCommand::Raw);
+        effects.splice(0..0, gone.map(PatchEffect::Send));
+    }
+
+    /// The channels that the grabs of `effects` drive, also where a value gives the rest. With `moved`,
+    /// only the channels of this part.
+    fn driven<'a>(
+        &'a self,
+        effects: &'a [PatchEffect],
+        moved: Option<Part>,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let channels = effects.iter().filter_map(move |effect| match effect {
+            PatchEffect::Grab { value, runs, .. } => {
+                Some(self.patch.channels_given(runs, value.property(), moved))
+            }
+            PatchEffect::Patched { .. }
+            | PatchEffect::Fields(_)
+            | PatchEffect::Send(_)
+            | PatchEffect::Release { .. }
+            | PatchEffect::Gone { .. }
+            | PatchEffect::Rebind { .. } => None,
+        });
+        channels.flatten()
     }
 
     /// Admits with `press` a press that `arrived` at the engine: Load counts each command that it
@@ -1981,9 +2040,19 @@ impl Sender {
                 let kind = match value.property() {
                     Property::Colour => PaletteKind::Colour,
                     Property::Position => PaletteKind::Position,
-                    Property::Intensity | Property::Zoom | Property::Gobo(_) => return None,
+                    Property::Intensity | Property::Gobo(_) | Property::Control(_) => return None,
                 };
-                Some((kind, self.patch.palette_name(kind, number)?))
+                // the palette gives each of its parts that a light shows, so each light holds them
+                let parts = (self.patch.colour_palette(number))
+                    .filter(|_| kind == PaletteKind::Colour)
+                    .map(|(_, parts)| parts.held());
+                let whole = |part| {
+                    let part = Property::Control(part);
+                    !self.patch.shows(&runs, part)
+                        || grabs::lights(&runs).all(|light| self.grabs.holds(light, part))
+                };
+                (parts.is_none_or(|parts| parts.iter().all(whole)))
+                    .then_some((kind, self.patch.palette_name(kind, number)?))
             });
             // a position palette has a grab for each head
             let same = held.iter_mut().find(|other| {
@@ -2032,16 +2101,6 @@ impl Sender {
             sent: self.commands.sent(),
             what,
         });
-    }
-
-    /// The programmer took the values of `deed`, and `begun` has its grab: an update of this grab is
-    /// for the same lights.
-    fn holds(&mut self, deed: Deed, begun: &Begun) {
-        if let (Deed::Value { target, .. }, Begun::Grabbed { grab }) = (deed, begun) {
-            (self.held).retain(|(grab, _)| self.grabs.property(*grab).is_some());
-            self.held.push((*grab, target));
-        }
-        self.did(What::Did(deed));
     }
 
     /// Whether `deed` lets each of the values `name` go that the take holds (RECORD-LIVE).
@@ -2290,7 +2349,7 @@ impl Sender {
         let Prepared {
             base,
             project,
-            change,
+            mut change,
             step,
         } = prepared;
         // An abandoned opening undoes its edit: a base from before that is stale.
@@ -2308,6 +2367,9 @@ impl Sender {
             return Err(Refusal::Locked);
         }
         let before = self.before(&change, step.map(|step| (hand, step)));
+        if let Change::Edit(edit) = &mut change {
+            self.last_hand(&mut edit.effects, None);
+        }
         let begun = self.apply(hand, change, &project)?;
         self.follow_recorded();
         self.project = project;
@@ -2498,7 +2560,7 @@ impl Sender {
                 let (holds, added) = (edit.holds, edit.added);
                 let begun = self.install(*edit)?;
                 if let Some(deed) = holds {
-                    self.holds(deed, &begun);
+                    self.did(What::Did(deed));
                 }
                 added.map_or(begun, Begun::Layout)
             }
@@ -2521,7 +2583,8 @@ impl Sender {
                 property,
                 runs,
             } => {
-                let held = self.grabs.held_property(property, &runs);
+                let parts = self.patch.colour_parts();
+                let held = self.grabs.held_property(property, &runs, parts);
                 self.update_cue((look, cue), &self.patch.cue(&held, &[])?)?
             }
             Change::UpdateCueChannels { look, cue, sets } => {
@@ -2639,36 +2702,14 @@ impl Sender {
                 Begun::Queued
             }
             Change::ReleaseHeld { fade } => {
-                let held = self.grabs.held_runs();
-                let runs: Vec<LightRun> = held.iter().map(|(run, ..)| *run).collect();
-                let raw = self.commands.desk().raw.leave(0..CHANNELS, fade);
+                let runs = self.patch.light_runs();
+                // with no Fade also a channel that is in the fade of an earlier release ends
+                let raw = if fade.is_zero() {
+                    vec![RawChange::Clear]
+                } else {
+                    self.commands.desk().raw.leave(0..CHANNELS, fade)
+                };
                 self.let_go((None, None), &runs, raw, fade)?;
-                Begun::Queued
-            }
-            Change::UpdateGrab { grab, value } => {
-                if let Some(property) = self.grabs.property(grab) {
-                    if property != value.property() {
-                        return Err(Refusal::OtherProperty { property });
-                    }
-                    // only the lights it still holds take the value
-                    let held = self.grabs.held(grab);
-                    self.patch.supports(&held, value)?;
-                    let patch = Arc::clone(&self.patch);
-                    self.grab_changes(vec![], run_visits(&held), true, |grabs| {
-                        grabs.update(grab, value, &patch)
-                    })?;
-                    let of = self.held.iter().find(|(of, _)| *of == grab);
-                    if let Some(&(_, target)) = of {
-                        self.did(What::Did(Deed::Value { target, value }));
-                    }
-                }
-                Begun::Queued
-            }
-            Change::EndGrab { grab } => {
-                if self.grabs.property(grab).is_some() {
-                    let held = self.grabs.held(grab);
-                    self.grab_changes(vec![], run_visits(&held), false, |grabs| grabs.end(grab))?;
-                }
                 Begun::Queued
             }
         })
@@ -2741,7 +2782,6 @@ impl Sender {
             self.forget(|live| goes(live) || unkept(live.state, rules));
         }
         if let Some(patch) = patch {
-            self.grabs.follow(&self.patch, &patch);
             self.patch = patch;
         }
         if let Some(looks) = looks {
@@ -3800,7 +3840,13 @@ impl Sender {
             self.room_to_take(raw.len() + 1, deed)?;
         }
         let patch = Arc::clone(&self.patch);
-        self.grab_changes(raw, run_visits(&held), false, |grabs| {
+        // with no Fade also a value that is in the fade of an earlier release ends
+        let cut = (fade.is_zero() && !runs.is_empty())
+            .then(|| Grabs::cut(property, runs, &patch))
+            .flatten();
+        // with no Fade the tick only drops the words of these lights
+        let visits = if fade.is_zero() { 0 } else { run_visits(&held) };
+        self.let_go_grabs(raw, cut, visits, |grabs| {
             grabs.let_go(property, &held, &patch, fade)
         })?;
         if !held.is_empty() {
@@ -3809,8 +3855,18 @@ impl Sender {
         Ok(())
     }
 
-    /// The end of the hold of each held channel of `sets`, with the Fade `fade`.
+    /// The end of the hold of each held channel of `sets`, with the Fade `fade`. With no Fade also a
+    /// channel that is in the fade of an earlier release ends.
     fn raw_leave(&self, sets: Vec<(u16, ChannelSet)>, fade: Duration) -> Vec<RawChange> {
+        if fade.is_zero() {
+            return (sets.into_iter())
+                .map(|(universe, set)| RawChange::Leave {
+                    universe,
+                    set,
+                    fade,
+                })
+                .collect();
+        }
         let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
         self.commands.desk().raw.leave(channels, fade)
     }
@@ -3851,8 +3907,7 @@ impl Sender {
     /// for a start in the part of Record (`record`), else only the part that the plays of
     /// Record use. So the plays never take the reserve of the programmer and a palette
     /// store, and the cue stacks leave the record room to Record (RECORD-ROOM).
-    /// Even a full set of plans leaves room to write one light property, end its grab and
-    /// release it.
+    /// Even a full set of plans leaves room to write one light property and release it.
     fn check_work(
         &self,
         mut playing: usize,
@@ -3908,25 +3963,28 @@ impl Sender {
         // what fades out since an earlier press ends first when the places are not enough
         let leaving = last.map_or(0, |last| last + live.leaving.1);
         let places = plan.fx_places(rows) + last.unwrap_or(0);
+        let deed = match (press, live.source.look()) {
+            (EngineCommand::Go(press), Some(look)) => {
+                let (row, _) = press.step();
+                Some(Deed::Go { look, row })
+            }
+            (EngineCommand::Back(press), Some(look)) => {
+                let (row, _) = press.step();
+                Some(Deed::Back { look, row })
+            }
+            _ => None,
+        };
         self.check_fx(places, |live| live.play == play)?;
+        if let Some(deed) = deed {
+            self.room_to_take(1, deed)?;
+        }
         self.push(press, Brings::Nothing)?;
         let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             (live.rows, live.leaving) = (rows, (sent, leaving));
-            let deed = match (press, live.source.look()) {
-                (EngineCommand::Go(press), Some(look)) => {
-                    let (row, _) = press.step();
-                    Some(Deed::Go { look, row })
-                }
-                (EngineCommand::Back(press), Some(look)) => {
-                    let (row, _) = press.step();
-                    Some(Deed::Back { look, row })
-                }
-                _ => None,
-            };
-            if let Some(deed) = deed {
-                self.did(What::Did(deed));
-            }
+        }
+        if let Some(deed) = deed {
+            self.did(What::Did(deed));
         }
         Ok(())
     }
@@ -3945,10 +4003,18 @@ impl Sender {
         } else {
             self.record_work().min(record_room(rig))
         };
-        if playing + queued > play_room(rig) + records {
+        let room = play_room(rig).saturating_sub(self.control_room(rig));
+        if playing + queued > room + records {
             return Err(Refusal::WorkLimit);
         }
         Ok(())
+    }
+
+    /// The visits of the reserve for the controls that the `rig` lights show, inside the cap of
+    /// [`reserve`].
+    fn control_room(&self, rig: usize) -> usize {
+        let left = (looks::WORK_LIMIT / 4).saturating_sub(reserve(rig));
+        (self.patch.controls_shown() * ONE_GRAB).min(left)
     }
 
     fn check_plan_bytes(&self, extra: u64) -> Result<(), Refusal> {
@@ -4151,7 +4217,11 @@ impl Sender {
         released: &[LightRun],
         moved: Option<CueMove>,
     ) -> Result<Begun, Refusal> {
+        let news = (patch.filter(|patch| patch.palettes_differ(&self.patch)))
+            .map(|patch| self.grabs.news(&self.patch, patch))
+            .unwrap_or_default();
         let grabbing = !released.is_empty()
+            || !news.is_empty()
             || effects.iter().any(|e| {
                 matches!(
                     e,
@@ -4202,12 +4272,15 @@ impl Sender {
         let returns = tables + changed.len();
         self.room(places + changed.len(), returns)?;
         let bytes = changed.iter().map(|v| v.plan.bytes() as u64).sum();
-        let visits = effects.iter().map(light_visits).sum::<usize>();
+        let visits = effects.iter().map(light_visits).sum::<usize>() + news.visits();
         let mut book = visits;
         for effect in &effects {
             if let PatchEffect::Grab { value, runs, .. } = effect {
                 book += self.grabs.fits(value.property(), runs)?;
             }
+        }
+        for held in &news.set {
+            book += self.grabs.fits(held.value.property(), &held.runs)?;
         }
         if fx > fx_before && fx > Cue::FX {
             return Err(Refusal::NoFreeFx);
@@ -4220,6 +4293,7 @@ impl Sender {
         let mut queued = Vec::with_capacity(places + changed.len());
         let mut begun = Begun::Queued;
         let mut sets = Vec::new();
+        let named = patch;
         let patch = patch.unwrap_or(self.patch.as_ref());
         for effect in effects {
             match effect {
@@ -4253,13 +4327,19 @@ impl Sender {
                         generation: self.grabbed.wrapping_add(1),
                     };
                     self.grabbed = grab.generation;
-                    sets.extend(
-                        self.grabs
-                            .hold(grab, (value, palette, group), fade, runs, patch),
-                    );
+                    let held = grabs::Held {
+                        value,
+                        palette,
+                        group,
+                        runs,
+                    };
+                    sets.extend(self.grabs.hold(held, fade, patch));
                     begun = Begun::Grabbed { grab };
                 }
             }
+        }
+        if let Some(patch) = named {
+            sets.extend(self.grabs.follow(&self.patch, patch, news));
         }
         sets.extend(self.grabs.let_go(None, released, patch, Duration::ZERO));
         // one command for every grab change of the edit, in the place booked for it
@@ -4302,32 +4382,31 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Queues the changes `raw` of the raw holds and the grab changes `make` makes in the book,
-    /// all in one wake: one place of the queue for each change of `raw` and one for the grabs,
-    /// and the book keeps every box until the tick applied them. `visits` are booked for the
-    /// lights that the grabs touch, checked against the work limit when `check`. Nothing changes
-    /// when there is no room.
-    fn grab_changes(
+    /// Queues the changes `raw` of the raw holds, `cut`, and the grab changes that `make` makes in the
+    /// book, all in one wake: one place of the queue for each change of `raw` and one for the grabs,
+    /// and the book keeps every box until the tick applied them. `visits` are booked for the lights
+    /// that fade. A cut books none: the tick skips it while nothing fades. Nothing changes when there
+    /// is no room.
+    fn let_go_grabs(
         &mut self,
         raw: Vec<RawChange>,
+        cut: Option<GrabSet>,
         visits: usize,
-        check: bool,
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
-        if visits == 0 {
+        if visits == 0 && cut.is_none() {
             return self.push_all(raw.into_iter().map(raw_command).collect(), &[]);
         }
-        if check {
-            self.check_work(self.playing_work(), visits, false)?;
-        }
         let room = self.commands.places(raw.len() + 1, &self.shared)?;
-        let sets: Changes = make(&mut self.grabs).into();
+        let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
         let commands = raw.into_iter().map(raw_command).chain([grabs]);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
-        self.prefix_work
-            .push_back((self.commands.sent(), PrefixWork::Lights(visits)));
+        if visits > 0 {
+            self.prefix_work
+                .push_back((self.commands.sent(), PrefixWork::Lights(visits)));
+        }
         Ok(())
     }
 
@@ -4688,7 +4767,12 @@ impl Sender {
         self.recorded
     }
 
-    /// Every light a grab holds, live or kept, after every admitted command: what the
+    /// What the lights show now, for as long as the client keeps it.
+    pub fn lights_now(&self) -> LightsNow {
+        LightsNow(Arc::clone(&self.shared))
+    }
+
+    /// Every light a grab holds, after every admitted command: what the
     /// picture shows.
     pub fn held_lights(&self) -> Vec<engine_core::HeldLight> {
         self.grabs.held_lights()
@@ -4992,8 +5076,8 @@ enum Generation {
     },
 }
 
-/// The visits to write one light property, end its grab and release it.
-const ONE_GRAB: usize = 3;
+/// The visits to write one light property and release it.
+const ONE_GRAB: usize = 2;
 
 /// The Records of the full rig that the part of Record holds (RECORD-ROOM).
 const RECORDS: usize = 9;
@@ -5001,9 +5085,11 @@ const RECORDS: usize = 9;
 /// The visits of the part of Record for one light: the plays of [`RECORDS`] Records.
 const RECORD_EACH: usize = RECORDS * looks::play_work(1);
 
-/// The visits of the reserve for one light: a grab of each property for the programmer
-/// and a palette store, and the part of Record.
-const RESERVE_EACH: usize = Property::ALL.len() * ONE_GRAB + RECORD_EACH;
+/// The visits of the reserve for one light: a grab of each property
+/// with a type of its own for the programmer and a palette store, and the part of Record. A
+/// group gives such a value to each of its lights. The controls count on each light that shows them
+/// ([`Sender::control_room`]).
+const RESERVE_EACH: usize = Property::TYPED * ONE_GRAB + RECORD_EACH;
 
 /// The visits of one wake that the work limit keeps from the cue stacks on a rig of
 /// `lights`: the reserve of the programmer and a palette store, and the part of Record.

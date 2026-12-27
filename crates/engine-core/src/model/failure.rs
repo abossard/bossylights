@@ -254,11 +254,7 @@ pub enum Refusal {
     Stale,
     /// The group has no members: a saved look's target names at least one light.
     EmptyGroup,
-    /// The grab holds `property`: an update gives a value of it.
-    OtherProperty {
-        property: Property,
-    },
-    /// The live grabs keep `most` runs of lights. End or release a grab first.
+    /// The grabs keep `most` runs of lights. Release a grab first.
     GrabFull {
         most: u32,
     },

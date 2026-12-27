@@ -9,14 +9,9 @@ import { LivePicture, type LivePictureProps } from "./LivePicture.tsx";
  */
 export function SelectionButton(props: { name: string; selected: boolean; held: boolean; light?: Pick<LivePictureProps, "pixels" | "columns"> | undefined; percent?: number | undefined; off?: Off | undefined; onPress: () => void }) {
   const before = (
-    <>
-      <span class="k-look" data-testid="look" aria-hidden="true">
-        <Show when={props.light}>{(light) => <LivePicture {...light()} />}</Show>
-      </span>
-      <Show when={props.held}>
-        <i class="k-held" data-testid="held" aria-hidden="true" />
-      </Show>
-    </>
+    <span class="k-look" data-testid="look" aria-hidden="true">
+      <Show when={props.light}>{(light) => <LivePicture {...light()} />}</Show>
+    </span>
   );
-  return <Button kind="toggle" label={props.name} says={props.name} {...(props.percent === undefined ? {} : { sub: `${props.percent}%`, holds: ["100%"] })} state={props.selected ? "on" : "off"} before={before} {...offWith(props.off)} onPress={props.onPress} />;
+  return <Button kind="toggle" label={props.name} says={props.name} {...(props.percent === undefined ? {} : { sub: `${props.percent}%`, holds: ["100%"] })} state={props.selected ? "on" : "off"} before={before} programmed={props.held} {...offWith(props.off)} onPress={props.onPress} />;
 }

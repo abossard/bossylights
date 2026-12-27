@@ -9,10 +9,10 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, ChaseOrder, Color, Command, HeldPress, Kind, LONG_PRESS, Member,
-    MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel, PlayId, Press, Property,
-    Rate, Refusal, RunNumbers, SelectedGrid, SongScope, StackTiming, Target, Text, TimeUnit,
-    Universes, Value, When,
+    Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
+    Kind, LONG_PRESS, Member, MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
+    PlayId, Press, Property, Rate, Refusal, RunNumbers, SelectedGrid, Setting, SongScope,
+    StackTiming, Target, Text, TimeUnit, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
 use looks::{Deed, Pass, PhaseMap, SongMaps};
@@ -93,10 +93,7 @@ enum Gesture {
     ReleaseHold,
     StopLook,
     ReleaseProperty(Box<Target>),
-    EndGrab,
     ReleaseAll,
-    /// The grab ends and is kept, then its property is released.
-    ReleaseKept,
 }
 
 /// A release needs only a place in the queue, also while
@@ -112,8 +109,8 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     let (red, green, dark) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
     // (grabbed, gesture, DMX after, plays after, lights the book holds a colour on after).
-    // Under Reveal a stopped play leaves nothing, an ended grab stays until released (#416).
-    let cases: [(_, _, _, _, &[u16]); 8] = [
+    // Under Reveal a stopped play leaves nothing, a grab stays until released (#416).
+    let cases: [(_, _, _, _, &[u16]); 5] = [
         (
             one,
             Gesture::ReleaseHold,
@@ -136,28 +133,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             PLAYS,
             &[],
         ),
-        (
-            one,
-            Gesture::EndGrab,
-            frame([green, red, dark]),
-            PLAYS,
-            &[1],
-        ),
-        (
-            ends,
-            Gesture::EndGrab,
-            frame([green, red, green]),
-            PLAYS,
-            &[1, 3],
-        ),
         (ends, Gesture::ReleaseAll, frame([dark, dark, dark]), 0, &[]),
-        (
-            one,
-            Gesture::ReleaseKept,
-            frame([dark, red, dark]),
-            PLAYS,
-            &[],
-        ),
     ];
     for (grabbed, gesture, expected, plays_after, coloured) in cases {
         let case = format!("{grabbed:?} {gesture:?}");
@@ -187,9 +163,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             green: u16::MAX,
             blue: 0,
         };
-        let Ok(Begun::Grabbed { grab }) = sender.begin(grab, &[]) else {
-            panic!("{case}: grabbed");
-        };
+        sender.send(grab).unwrap();
         let held = if matches!(grabbed, Target::Group { .. }) {
             frame([green, red, green])
         } else {
@@ -222,16 +196,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 property: Property::Colour,
                 fade: Real::default(),
             }],
-            Gesture::EndGrab => vec![Command::EndGrab { grab }],
             Gesture::ReleaseAll => vec![Command::ReleaseAll],
-            Gesture::ReleaseKept => vec![
-                Command::EndGrab { grab },
-                Command::ReleaseProperty {
-                    target: grabbed,
-                    property: Property::Colour,
-                    fade: Real::default(),
-                },
-            ],
         };
         for command in commands {
             assert!(
@@ -641,6 +606,10 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
 #[test]
 fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing() {
     const SONG: [u8; 32] = [7; 32];
+    /// Cameo FLAT PRO 7: red, green, blue, white and amber, and no dimmer.
+    const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+    /// The address of its amber LED.
+    const AMBER: u16 = 205;
     let (first, second) = (Text::new("First").unwrap(), Text::new("Second").unwrap());
     let light = |light| Target::Light { light };
     let blue = |at| Deed::Value {
@@ -651,6 +620,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             blue: u16::MAX,
         }),
     };
+    let each: Vec<Deed> = (1..=40).map(blue).collect();
     let (full, holds) = (None, None);
     let on = Deed::On {
         look: 1,
@@ -679,13 +649,34 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         look,
         group: Text::new("solo").unwrap(),
     });
+    let flat = Target::Fixture { fixture: 2 };
+    let control = |amount| {
+        Value::Control(ControlValue {
+            control: Control::new(10).unwrap(),
+            setting: Setting::Amount(amount),
+        })
+    };
+    let half = control(0x8000);
+    let [full, amber] = [Value::Intensity(u16::MAX), control(u16::MAX)].map(|value| Deed::Value {
+        target: flat,
+        value,
+    });
+    let in_channels = Command::SetChannels {
+        target: flat,
+        channels: ChannelRuns::new(&[(5, 5)]).unwrap(),
+        value: 10,
+    };
+    let cue_timing = Command::SetTiming {
+        look: 1,
+        timing: StackTiming::Cue,
+    };
     let flash = Command::SetButtonPress {
         look: 1,
         press: Press::Flash,
     };
     // Cue stack 1 is red on light 1, and cue stack 2 on light 2. (the press, what the operator does
     // before Play, what the take has, the press with the play of cue stack 1 in Execute, the places
-    // that it needs, red of light 1 and blue of lights 1 and 2 before it and after it and its release)
+    // that it needs, red of light 1, blue of lights 1 and 2 and the amber LED before it and after it and its release)
     type Sends<'a> = &'a dyn Fn(Option<PlayId>) -> Command;
     type Case<'a> = (
         &'a str,
@@ -693,18 +684,18 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         &'a [Deed],
         Sends<'a>,
         usize,
-        [u8; 3],
-        [u8; 3],
+        [u8; 4],
+        [u8; 4],
     );
-    let cases: [Case<'_>; 19] = [
+    let cases: [Case<'_>; 25] = [
         (
             "Stop",
             &[],
             &[on],
             &|_| Command::StopStack { look: 1 },
             1,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "the fader to 102",
@@ -712,8 +703,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| fader(102),
             1,
-            [255, 0, 0],
-            [102, 0, 0],
+            [255, 0, 0, 0],
+            [102, 0, 0, 0],
         ),
         (
             "the fader to 0",
@@ -721,8 +712,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| fader(0),
             1,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         // the press keeps a place for its release
         (
@@ -731,8 +722,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::PressButton { look: 1 },
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "the Grand Master",
@@ -740,8 +731,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on, master],
             &|_| Command::SetMaster { level: 51 },
             2,
-            [204, 0, 0],
-            [51, 0, 0],
+            [204, 0, 0, 0],
+            [51, 0, 0, 0],
         ),
         (
             "a group master",
@@ -749,26 +740,26 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on, group],
             &|_| to_51,
             2,
-            [204, 0, 0],
-            [51, 0, 0],
+            [204, 0, 0, 0],
+            [51, 0, 0, 0],
         ),
         (
             "Release of 1 value",
             &[],
             &[blue(2)],
             &|_| release,
-            2,
-            [0, 0, 255],
-            [0; 3],
+            3,
+            [0, 0, 255, 0],
+            [0; 4],
         ),
         (
             "Release of 2 values",
             &[],
             &[blue(1), blue(2)],
             &|_| release,
-            3,
-            [0, 255, 255],
-            [0; 3],
+            4,
+            [0, 255, 255, 0],
+            [0; 4],
         ),
         (
             "Start",
@@ -776,8 +767,39 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on, at_102],
             &|_| start(1),
             2,
-            [102, 0, 0],
-            [255, 0, 0],
+            [102, 0, 0, 0],
+            [255, 0, 0, 0],
+        ),
+        (
+            "Release of 40 values",
+            &[],
+            &each,
+            &|_| release,
+            42,
+            [0, 255, 255, 0],
+            [0; 4],
+        ),
+        (
+            "Release of an amber and its intensity",
+            &[],
+            &[full, amber],
+            &|_| release,
+            4,
+            [0, 0, 0, 255],
+            [0; 4],
+        ),
+        // the last hand takes the channel from Channels
+        (
+            "the fader Amber over a value of Channels",
+            &[in_channels],
+            &[on],
+            &|_| Command::SetProperty {
+                target: flat,
+                value: half,
+            },
+            2,
+            [255, 0, 0, 10],
+            [255, 0, 0, 128],
         ),
         // these need no place for what the take has
         (
@@ -786,8 +808,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on, blue(2)],
             &|_| Command::ReleaseAll,
             1,
-            [255, 0, 255],
-            [0; 3],
+            [255, 0, 255, 0],
+            [0; 4],
         ),
         (
             "Stop of a cue stack that is off",
@@ -795,8 +817,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::StopStack { look: 2 },
             0,
-            [255, 0, 0],
-            [255, 0, 0],
+            [255, 0, 0, 0],
+            [255, 0, 0, 0],
         ),
         (
             "the Grand Master that the hand has",
@@ -804,8 +826,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::SetMaster { level: 51 },
             1,
-            [255, 0, 0],
-            [51, 0, 0],
+            [255, 0, 0, 0],
+            [51, 0, 0, 0],
         ),
         // cue stack 1 is on in Execute also
         (
@@ -814,8 +836,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::StopStack { look: 1 },
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "the fader to 0, on in both",
@@ -823,8 +845,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| fader(0),
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "a press on Toggle, on in both",
@@ -832,8 +854,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::PressButton { look: 1 },
             3,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "the end of the play, on in both",
@@ -843,8 +865,37 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 play: play.unwrap(),
             },
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
+        ),
+        (
+            "Go, on in both",
+            &[cue_timing, start(1)],
+            &[on],
+            &|_| Command::Go { look: 1 },
+            2,
+            [255, 0, 0, 0],
+            [255, 0, 0, 0],
+        ),
+        (
+            "Back, on in both",
+            &[cue_timing, start(1), Command::Go { look: 1 }],
+            &[on],
+            &|play| Command::Back {
+                play: play.unwrap(),
+            },
+            2,
+            [255, 0, 0, 0],
+            [255, 0, 0, 0],
+        ),
+        (
+            "Go of a cue stack that only the take has on",
+            &[cue_timing],
+            &[on],
+            &|_| Command::Go { look: 1 },
+            2,
+            [255, 0, 0, 0],
+            [255, 0, 0, 0],
         ),
         // a start stops the other cue stack of its solo group, which only the take has on
         (
@@ -853,8 +904,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| start(2),
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         (
             "the fader of a cue stack in a solo group",
@@ -865,8 +916,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 level: 102,
             },
             2,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
         // the release stops what the press took
         (
@@ -875,10 +926,21 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &[on],
             &|_| Command::PressButton { look: 1 },
             3,
-            [255, 0, 0],
-            [0; 3],
+            [255, 0, 0, 0],
+            [0; 4],
         ),
     ];
+    let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
+    let flat_pro = Command::Patch {
+        name: Text::new("flat").unwrap(),
+        maker: Text::new("Cameo").unwrap(),
+        model: Text::new("FLAT PRO 7").unwrap(),
+        mode: Text::new("5 Channel RGBWA").unwrap(),
+        at: ChannelNumbers {
+            universe: 1,
+            address: AMBER - 4,
+        },
+    };
     for (case, before_play, take, command, needs, before, after) in cases {
         for short in [true, false] {
             if short && needs == 0 {
@@ -890,7 +952,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             let member =
                 |light| MemberList::Fits(Members::new(&[Member::Light { light }]).unwrap());
             let edits = [
-                strip("take", 3),
+                strip("take", 40),
                 Command::SetGroup {
                     name: first,
                     members: member(1),
@@ -913,6 +975,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                     .send(Command::SetButtonPress { look, press })
                     .unwrap();
             }
+            sender.begin(flat_pro, &library).unwrap();
             let mut play = None;
             for command in before_play {
                 let begun = sender.begin(*command, &[]).unwrap();
@@ -953,7 +1016,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 engine.latest();
                 wakes.wake_at(time).unwrap();
                 let snapshot = engine.latest();
-                [1, 3, 6].map(|address| snapshot.sent(1, address))
+                [1, 3, 6, AMBER].map(|address| snapshot.sent(1, address))
             };
             sender.play_song().unwrap();
             sender.jump_song(beat).unwrap();
@@ -1054,8 +1117,6 @@ fn the_front_says_what_each_accepted_press_did() {
         Palette(Text),
         /// An intensity on the group, or on this light.
         Intensity(Option<u16>, u16),
-        /// The last value that the programmer took goes to this intensity.
-        Drag(u16),
         /// A control gives this intensity to the group and to a fixture that is not in the show.
         Hold(u16),
         ReleaseIntensity,
@@ -1285,17 +1346,16 @@ fn the_front_says_what_each_accepted_press_did() {
             &[(100, on(1, None, None))],
         ),
         (
-            "a palette with its Fade, the values of a drag on the lights of its start, and Release of what the programmer holds",
+            "a palette with its Fade, the values of a drag, and Release of what the programmer holds",
             Press::Toggle,
             HeldPress::AtOnce,
             &[
                 (0, Palette(palette)),
                 (100, Intensity(None, 100)),
-                (200, Drag(200)),
+                (200, Intensity(None, 200)),
                 (300, Intensity(Some(2), 50)),
-                (400, Drag(60)),
+                (400, Intensity(Some(2), 60)),
                 (500, ReleaseIntensity),
-                (600, Drag(70)),
                 (700, ReleaseIntensity),
                 (800, Release),
                 (900, Release),
@@ -1410,7 +1470,7 @@ fn the_front_says_what_each_accepted_press_did() {
         let begun_at = wakes.wake().unwrap();
         sender.take_done();
         let hand = sender.hand();
-        let (mut play, mut grab) = (None, None);
+        let mut play = None;
         for (at, hands) in does {
             wakes.set_time(begun_at + Duration::from_millis(*at));
             let command = match *hands {
@@ -1488,10 +1548,6 @@ fn the_front_says_what_each_accepted_press_did() {
                 },
                 Record => Command::Record,
                 RecordCue => Command::RecordCue { look: 3 },
-                Drag(level) => Command::UpdateGrab {
-                    grab: grab.unwrap(),
-                    value: Value::Intensity(level),
-                },
                 Hold(level) => {
                     let gone = Target::Fixture { fixture: 9 };
                     let values = [gone, group].map(|target| (target, Value::Intensity(level)));
@@ -1507,8 +1563,6 @@ fn the_front_says_what_each_accepted_press_did() {
             );
             if let Ok(Begun::Started { play: started }) = taken {
                 play = Some(started);
-            } else if let Ok(Begun::Grabbed { grab: grabbed }) = taken {
-                grab = Some(grabbed);
             }
         }
         let done: Vec<Said> = (sender.take_done().into_iter())

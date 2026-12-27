@@ -59,6 +59,9 @@
 
 /* ---- Row and Stack. A button that is wider than its view has its words on more lines, and a field is 2 columns wide */
 .k-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* many faders have shorter tracks, so that what stands below them stays in view: the strobes, the prism and the palettes (ALL-FADERS) */
+@container view (width < 72rem) and (height < 28rem) { .k-row[data-faders] { --track: 84px; } }
+@container view (width >= 72rem) or (height >= 28rem) { .k-row[data-faders="8"] { --track: 132px; } }
 /* a button beside a field is in the line of its input, and not of its name */
 .k-row:has(> :is(.k-field, .k-pick-wrap)) { align-items: flex-end; }
 .k-row[data-kind="end"] { justify-content: flex-end; }

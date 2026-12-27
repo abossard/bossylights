@@ -102,6 +102,10 @@ pub struct Aim {
     pub facets: u8,
     /// The flashes in 1000 seconds. 0: it does not flash.
     pub flash: u32,
+    /// How far the iris is open, from 0 to 100. 100: it has no iris.
+    pub iris: f32,
+    /// How soft a frost makes the edge of the beam, from 0 to 100: the larger one of 2 frosts.
+    pub soft: f32,
 }
 
 /// How much red, green and blue a channel gives at full, in percent.
@@ -118,12 +122,53 @@ const ADDS: [(Function, Mix); 8] = [
     (Function::Indigo, [30, 0, 100]),
     (Function::Lime, [75, 100, 0]),
 ];
+
+fn mix_of(all: &[(Function, Mix)], function: &Function) -> Option<Mix> {
+    let own = all.iter().find(|(each, _)| each == function);
+    own.map(|(_, mix)| *mix)
+}
+
+/// What the LED `function` adds. A cyan, magenta or yellow one adds the colour that a filter would
+/// leave.
+fn added_by(function: &Function) -> Option<Mix> {
+    let left = || mix_of(&TAKES, function).map(|taken| taken.map(|percent| 100 - percent));
+    mix_of(&ADDS, function).or_else(left)
+}
+
+/// The light of `colour` with the LEDs `leds` on top, each a function and how much it gives. A sum
+/// over full gets back to full, with the same hue.
+pub(crate) fn with_leds<'a>(
+    colour: engine_core::Rgb,
+    leds: impl Iterator<Item = (&'a Function, u16)>,
+) -> engine_core::Rgb {
+    let engine_core::Rgb { red, green, blue } = colour;
+    let mut sum = [red, green, blue].map(u32::from);
+    for (function, amount) in leds {
+        let Some(mix) = added_by(function) else {
+            continue;
+        };
+        for (all, percent) in sum.iter_mut().zip(mix) {
+            *all += u32::from(amount) * u32::from(percent) / 100;
+        }
+    }
+    let full = u32::from(u16::MAX);
+    let most = sum.into_iter().fold(full, u32::max);
+    let [red, green, blue] = sum.map(|all| {
+        u16::try_from(u64::from(all) * u64::from(full) / u64::from(most)).unwrap_or(u16::MAX)
+    });
+    engine_core::Rgb { red, green, blue }
+}
+
 /// What a channel takes from white.
 const TAKES: [(Function, Mix); 3] = [
     (Function::Cyan, [100, 0, 0]),
     (Function::Magenta, [0, 100, 0]),
     (Function::Yellow, [0, 0, 100]),
 ];
+
+/// Where a control moves a channel, by the place of the channel: its band, and the function that
+/// its line names first.
+pub(crate) type Bands<'a> = BTreeMap<usize, (Travel, Option<&'a Function>)>;
 
 /// The pan and the tilt of a fixture whose file does not give them, in degrees.
 const TRAVEL: (u16, u16) = (540, 270);
@@ -176,6 +221,8 @@ struct Beam {
     pan: Option<Reach>,
     tilt: Option<Reach>,
     zoom: Option<Reach>,
+    iris: Option<Reach>,
+    frosts: Vec<Reach>,
     gates: Vec<Dial<Gate>>,
     gobos: Vec<Dial<Gobo>>,
     spins: Vec<Dial<Turning>>,
@@ -234,8 +281,9 @@ struct Reach {
 }
 
 impl Lamps {
-    /// The light of `mode`, whose channels are `lowered` from the channel `first`.
-    pub(crate) fn of(mode: &Mode, lowered: &Lowered, first: usize) -> Self {
+    /// The light of `mode`, whose channels are `lowered` from the channel `first`. A control moves
+    /// the channel at a place over its band of `bands`.
+    pub(crate) fn of(mode: &Mode, lowered: &Lowered, first: usize, bands: &Bands) -> Self {
         let index = |at: u32| usize::try_from(at).ok()?.checked_sub(first);
         let reach = |at: usize, travel: Travel| Reach {
             at,
@@ -255,10 +303,10 @@ impl Lamps {
         }
         let own = groups
             .remove(&None)
-            .map(|channels| Head::of(&channels, reach));
+            .map(|channels| Head::of(&channels, reach, bands));
         let mut heads: Vec<Head> = groups
             .values()
-            .map(|channels| Head::of(channels, reach))
+            .map(|channels| Head::of(channels, reach, bands))
             .filter(Head::lit)
             .collect();
         let (mut masters, mut beam) = (Vec::new(), Beam::default());
@@ -436,6 +484,10 @@ impl Lamps {
                 .flat_map(|beam| &beam.prisms)
                 .find_map(|dial| dial.says(byte))
                 .map_or(0, |(&facets, _)| facets),
+            iris: (both().find_map(|beam| beam.iris)).map_or(100., |iris| iris.share(byte) * 100.),
+            soft: (both().flat_map(|beam| &beam.frosts))
+                .map(|frost| frost.share(byte) * 100.)
+                .fold(0., f32::max),
             flash: both()
                 .flat_map(|beam| &beam.gates)
                 .filter_map(|dial| match dial.says(byte)? {
@@ -449,7 +501,11 @@ impl Lamps {
 }
 
 impl Head {
-    fn of(light: &[(usize, &Channel)], reach: impl Fn(usize, Travel) -> Reach) -> Self {
+    fn of(
+        light: &[(usize, &Channel)],
+        reach: impl Fn(usize, Travel) -> Reach,
+        bands: &Bands,
+    ) -> Self {
         let mut head = Self {
             dimmers: Vec::new(),
             colour: Colour::White,
@@ -459,20 +515,20 @@ impl Head {
         for &(at, channel) in light {
             let role = channel.role();
             let beam = &mut head.beam;
-            let mix = |of: &[(Function, Mix)]| {
-                of.iter()
-                    .find(|(each, _)| *each == role)
-                    .map(|&(_, mix)| (at, mix))
-            };
-            added.extend(mix(&ADDS));
             if channel.filters() {
-                taken.extend(mix(&TAKES));
+                taken.extend(mix_of(&TAKES, &role).map(|mix| (at, mix)));
             } else {
-                // the LED of a colour that a filter would leave
-                let led = |(at, taken): (usize, Mix)| (at, taken.map(|percent| 100 - percent));
-                added.extend(mix(&TAKES).map(led));
+                added.extend(added_by(&role).map(|mix| (at, mix)));
             }
             let moved = |travel: Option<Travel>| travel.map(|travel| reach(at, travel));
+            // a control of an iris or of a frost says which channel changes the beam so
+            if let Some(&(travel, of)) = bands.get(&at) {
+                match of {
+                    Some(Function::Iris) => beam.iris = beam.iris.or(moved(Some(travel))),
+                    Some(Function::Frost) => beam.frosts.extend(moved(Some(travel))),
+                    _ => {}
+                }
+            }
             if role == Function::Dimmer {
                 head.dimmers.push(Dimmer {
                     reach: reach(at, channels::travel(channel)),
@@ -489,7 +545,9 @@ impl Head {
             } else if role == Function::Tilt {
                 beam.tilt = beam.tilt.or(moved(axis::classify(channel).travel()));
             } else if role == Function::Zoom {
-                beam.zoom = beam.zoom.or(moved(Some(channels::travel(channel))));
+                beam.zoom = beam
+                    .zoom
+                    .or(moved(bands.get(&at).map(|(travel, _)| *travel)));
             } else if matches!(role, Function::Shutter | Function::Strobe) {
                 beam.gates.extend(gate(at, channel, &role));
             } else if role == Function::Gobo {

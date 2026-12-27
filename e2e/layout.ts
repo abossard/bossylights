@@ -618,11 +618,12 @@ export async function showAttribute(page: Page, attribute: Attribute) {
   await checkLayout(page, `the attribute ${attribute}`);
 }
 
-/** The attribute of each fader of the programmer. */
-const ATTRIBUTE_OF: Record<string, Attribute> = { Intensity: "Intensity", Pan: "Position", Tilt: "Position", Red: "Colour", Green: "Colour", Blue: "Colour" };
+const COLOURS = ["Red", "Green", "Blue", "White", "Cold white", "Warm white", "Amber", "Lime", "Cyan", "Indigo", "UV", "Colour temperature", "Hue", "Saturation"];
+/** The attribute of each fader of the programmer. All others are in Beam. */
+const ATTRIBUTE_OF: Record<string, Attribute> = { Intensity: "Intensity", Pan: "Position", Tilt: "Position", ...Object.fromEntries(COLOURS.map((name) => [name, "Colour"])) };
 
 /** Shows the attribute of the fader `name` in the layout Programmer. */
-export const showFader = (page: Page, name: string) => showAttribute(page, ATTRIBUTE_OF[name]);
+export const showFader = (page: Page, name: string) => showAttribute(page, ATTRIBUTE_OF[name] ?? "Beam");
 
 /** The place of the channel `channel` of the fixture in the attribute Channels: its number to press, its fader with the name of the channel, and the name of the capability at its value. */
 export const channelOf = (page: Page, channel: number) => programmerOf(page).getByRole("group", { name: `Channel ${channel}`, exact: true });

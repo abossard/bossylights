@@ -167,10 +167,10 @@ export type Held = "rest" | "full" | "red" | "half" | "dark";
 
 /**
  * What a mode sends in each state, by hand from its `.qxf` file: each channel that is not 0 at rest. `full` has the changes from `rest`, `red` those from `full`, and `half` and `dark` those from `red`.
- * `type` is the maker, the model and the mode, `panel` the columns and rows of an RGB panel, and `size` the count of channels.
+ * `type` is the maker, the model and the mode, `file` the fixture file when its name is not that of the maker and the model, `panel` the columns and rows of an RGB panel, and `size` the count of channels.
  * `turn` has the pan and the tilt of its heads. `grid` has the columns and rows of its pixels, the channel of the first one, and the channels of a pixel.
  */
-type Chart = ({ type: [maker: string, model: string, mode: string]; panel?: undefined } | { panel: [columns: number, rows: number]; type?: undefined }) & { size: number; turn?: { pan?: Axis; tilt: Axis }; grid?: Grid } & Record<Held, Bytes>;
+type Chart = ({ type: [maker: string, model: string, mode: string]; file?: string; panel?: undefined } | { panel: [columns: number, rows: number]; type?: undefined; file?: undefined }) & { size: number; turn?: { pan?: Axis; tilt: Axis }; grid?: Grid } & Record<Held, Bytes>;
 /** A pan or a tilt: its travel in degrees, and the coarse channel of each head, with its fine channel when it has one. */
 type Axis = { degrees: number; at: Array<[coarse: number, fine?: number]> };
 /** The pixels of a fixture, row by row from the first one at the top left. With `white` a pixel has a white after its red, green and blue. */
@@ -180,7 +180,7 @@ type Grid = { columns: number; rows: number; first: number; step: number; white?
 const each = (first: number, count: number, step: number, value: number): Bytes => Object.fromEntries(Array.from({ length: count }, (_, at) => [first + at * step, value]));
 
 const CHARTS = {
-  // The shutter of the LEDs dims from 0 to 127. The lasers at 7 and 8, the White Strobe and the UV Strobe are other lamps: they stay at 0. The UV at 4 has no fader yet.
+  // The shutter of the LEDs dims from 0 to 127. The lasers at 7 and 8, the White Strobe and the UV Strobe are other lamps: they stay at 0. The UV at 4 has its own fader.
   gigBar: { type: ["Chauvet", "GigBAR 2", "11-channel"], size: 11, rest: {}, full: { 5: 127 }, red: { 1: 255 }, half: { 5: 64 }, dark: { 5: 0 } },
   // A laser with LEDs: only Channels sets it.
   loungeLaser: { type: ["JB Systems", "Lounge Laser DMX", "7-Channel"], size: 7, rest: {}, full: {}, red: {}, half: {}, dark: {} },
@@ -202,7 +202,7 @@ const CHARTS = {
   macAura: { type: ["Martin", "MAC Aura", "Standard"], size: 14, turn: { pan: { degrees: 539, at: [[4, 5]] }, tilt: { degrees: 231, at: [[6, 7]] } }, rest: { 1: 20, 9: 4 }, full: { 2: 255 }, red: { 10: 255 }, half: { 2: 128 }, dark: { 1: 0, 2: 0 } },
   // The file has the tilt in the middle: 127 and 255. The file gives the dimmer at 3 for the full light, also for the plate at 8 to 11.
   jdc1: { type: ["GLP", "JDC1", "Easy 11-channel"], size: 11, turn: { tilt: { degrees: 185, at: [[1, 2]] } }, rest: { 1: 127, 2: 255 }, full: { 3: 255 }, red: { 8: 255 }, half: { 3: 128 }, dark: { 3: 0 } },
-  // The amber at 5 has no fader yet.
+  // The amber at 5 has its own fader.
   flatPro: { type: ["Cameo", "FLAT PRO 7", "5 Channel RGBWA"], size: 5, rest: {}, full: {}, red: { 1: 255 }, half: { 1: 128 }, dark: { 1: 0 } },
   // Only cool and warm white beside a dimmer: no colour sets them, so they stay at full and the dimmer makes the light.
   whiteCannon: { type: ["American DJ", "COB Cannon Wash DW", "3 Channel"], size: 3, rest: { 1: 255, 2: 255 }, full: { 3: 255 }, red: {}, half: { 3: 128 }, dark: { 3: 0 } },
@@ -216,9 +216,25 @@ const CHARTS = {
   core: { type: ["Chauvet", "CORE 3x3", "31-Channel"], size: 31, grid: { columns: 3, rows: 3, first: 1, step: 3 }, rest: {}, full: { 30: 255 }, red: each(1, 9, 3, 255), half: { 30: 128 }, dark: { 30: 0 } },
   // 12 pixels with 1 dimmer at 1. The strobe at 2 is open at 0 and closed from 6 on. The colour macro stays in the middle of "Colour off", 0 to 5: the pixels mix the colour.
   pixbar: { type: ["Cameo", "CLPIXBAR200PRO", "42-CH"], size: 42, grid: { columns: 12, rows: 1, first: 3, step: 3 }, rest: { 39: 2 }, full: { 1: 255 }, red: each(3, 12, 3, 255), half: { 1: 128 }, dark: { 1: 0, 2: 6 } },
-  // 4 pixels with 1 dimmer at 18, and the file gives no layout. The strobe at 17 is open at 0. The amber at 4, 8, 12 and 16 has no fader yet.
+  // 4 pixels with 1 dimmer at 18, and the file gives no layout. The strobe at 17 is open at 0. The amber at 4, 8, 12 and 16 has its own fader.
   megaBar: { type: ["American DJ", "Mega Bar RGBA", "18 Channel"], size: 18, grid: { columns: 4, rows: 1, first: 1, step: 4 }, rest: {}, full: { 18: 255 }, red: each(1, 4, 4, 255), half: { 18: 128 }, dark: { 18: 0 } },
   panel: { panel: [16, 16], size: 768, grid: { columns: 16, rows: 16, first: 1, step: 3 }, rest: {}, full: {}, red: each(1, 256, 3, 255), half: each(1, 256, 3, 128), dark: each(1, 256, 3, 0) },
+  // No dimmer: the desk dims each LED. The amber at 5 and the UV at 6 have their own faders.
+  hex: { type: ["American DJ", "12P Hex Pearl", "6 Channel Mode"], file: "American_DJ/American-DJ-12P-Hex.qxf", size: 6, rest: {}, full: {}, red: { 1: 255 }, half: { 1: 128 }, dark: { 1: 0 } },
+  // Red, lime, amber, green, cyan, blue and indigo, and the dimmer at 8. The cyan at 5 is an LED and no filter. The strobe at 9 is open at 0.
+  lustr: { type: ["ETC", "Source Four LED Series 2 Lustr", "Direct"], file: "ETC/ETC-s4-Lustr2.qxf", size: 10, rest: {}, full: { 8: 255 }, red: { 1: 255 }, half: { 8: 128 }, dark: { 8: 0 } },
+  // Hue, saturation and value. The value is the intensity, and no palette sets the hue.
+  colorado: { type: ["Chauvet", "COLORado 1 Quad Zoom Tour", "HSV"], size: 3, rest: {}, full: { 3: 255 }, red: {}, half: { 3: 128 }, dark: { 3: 0 } },
+  // The shutter at 1 is open from 20 on, and closed at 0. The gobo index at 10, the zoom at 16, the focus at 18, pan and tilt in the middle, and the blades at 127. It mixes with cyan, magenta and yellow from 4 on. The blue filter at 7 is out at 0.
+  encore: { type: ["Martin", "MAC Encore Performance", "WRM"], size: 38, turn: { pan: { degrees: 540, at: [[29, 30]] }, tilt: { degrees: 268, at: [[31, 32]] } }, rest: { 1: 20, 10: 128, 16: 128, 18: 128, 21: 127, 23: 127, 25: 127, 27: 127, 28: 127, 29: 128, 31: 128 }, full: { 2: 255, 3: 255 }, red: { 5: 255, 6: 255 }, half: { 2: 128, 3: 128 }, dark: { 1: 0, 2: 0, 3: 0 } },
+  // The shutter at 1 is open from 8 on, and closed at 0. The colour temperature at 3 goes from 2000 K at 5 to 10000 K at 255, and 0 is no correction.
+  p5: { type: ["SGM", "P-5", "6 Channel (CTC)"], size: 6, rest: { 1: 8 }, full: { 2: 255 }, red: { 4: 255 }, half: { 2: 128 }, dark: { 1: 0, 2: 0 } },
+  // The shutter at 22 is open from 32 on, and closed at 0. Red is 64 on the wheel at 7.
+  pointe: { type: ["Robe", "Pointe", "Main"], size: 24, turn: { pan: { degrees: 540, at: [[1, 2]] }, tilt: { degrees: 270, at: [[3, 4]] } }, rest: { 22: 32 }, full: { 23: 255, 24: 255 }, red: { 7: 64 }, half: { 23: 128, 24: 128 }, dark: { 22: 0, 23: 0, 24: 0 } },
+  // The shutter at 12 is open from 4 on, and closed at 0. Red is 32 to 39 on the wheel at 6.
+  spot375: { type: ["Chauvet", "Intimidator Spot 375Z IRC", "15 channel"], size: 15, turn: { pan: { degrees: 540, at: [[1, 2]] }, tilt: { degrees: 270, at: [[3, 4]] } }, rest: { 12: 4 }, full: { 11: 255 }, red: { 6: 35 }, half: { 11: 128 }, dark: { 11: 0, 12: 0 } },
+  // The shutter at 7 is open from 32 on, and closed at 0. The nearest colour to red is Color 1, 10 to 19.
+  beam5r: { type: ["Elation", "Platinum Beam 5R", "Basic"], size: 11, turn: { pan: { degrees: 540, at: [[1]] }, tilt: { degrees: 265, at: [[2]] } }, rest: { 7: 32 }, full: { 8: 255 }, red: { 3: 14 }, half: { 8: 128 }, dark: { 7: 0, 8: 0 } },
   // The RGB strip of the theatre rig: its show file has it.
   strip: { type: ["Generic", "RGB strip", "30 pixels"], size: 90, rest: {}, full: {}, red: each(1, 30, 3, 255), half: each(1, 30, 3, 128), dark: each(1, 30, 3, 0) },
 } satisfies Record<string, Chart>;
@@ -303,6 +319,22 @@ export const WALKS: Record<string, Walk> = {
     aims: [["Focus Spot", "Rivale"], ["Strobe 1", "Strobe 2"], ["Aura 1", "Strobe 1"]],
     travel: { Pan: 539, Tilt: 231 },
   },
+  /** Hired lamps of 8 makers on 1 DMX USB Pro. Only this rig has UV beside amber, lime, cyan and indigo LEDs, a mode with only hue, the 2 directions of a colour temperature, 2 types with other prisms, and a frost with only on and off. The 375Z is the first one of the 2 with a prism. */
+  hire: {
+    patch: [
+      { name: "Hex", chart: "hex", at: { universe: 1, address: 1 } },
+      { name: "Lustr", chart: "lustr", at: { universe: 1, address: 11 } },
+      { name: "COLORado", chart: "colorado", at: { universe: 1, address: 21 } },
+      { name: "Encore", chart: "encore", at: { universe: 1, address: 31 } },
+      { name: "P-5", chart: "p5", at: { universe: 1, address: 71 } },
+      { name: "375Z", chart: "spot375", at: { universe: 1, address: 111 } },
+      { name: "Pointe", chart: "pointe", at: { universe: 1, address: 81 } },
+      { name: "Beam 5R", chart: "beam5r", at: { universe: 1, address: 131 } },
+    ],
+    groups: { Front: ["Encore", "P-5", "Hex"], Spots: ["375Z", "Pointe", "Beam 5R"] },
+    outputs: [{ kind: "DmxUsbPro", first: 1, count: 1 }],
+    parts: ["Light"],
+  },
   /** A live act with 2 DDP outputs. Only this rig has pictures with rows, pixels with a shared dimmer, a file with pixels and no layout, a colour macro over pixels, and a panel over the end of a universe. */
   pixels: {
     patch: [
@@ -381,7 +413,7 @@ export function expected({ patch, outputs }: Walk, held: Held, own: Record<strin
 export function linkLibrary(folder: string) {
   mkdirSync(folder);
   const files = new Set(
-    Object.values<Chart>(CHARTS).flatMap(({ type }) => (type === undefined || type[0] === "Generic" ? [] : [`${type[0].replaceAll(" ", "_")}/${type.slice(0, 2).join(" ").replaceAll(" ", "-")}.qxf`])),
+    Object.values<Chart>(CHARTS).flatMap(({ type, file }) => (type === undefined || type[0] === "Generic" ? [] : [file ?? `${type[0].replaceAll(" ", "_")}/${type.slice(0, 2).join(" ").replaceAll(" ", "-")}.qxf`])),
   );
   for (const file of files) symlinkSync(resolve("fixtures/qlcplus", file), join(folder, basename(file)));
 }

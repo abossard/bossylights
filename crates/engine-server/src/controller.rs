@@ -10,7 +10,7 @@
 //!                pictures and the place of the desk -+  +--> midi::Leds: each LED that changed
 //! ```
 
-use crate::programmer::{self, Change, Programmer};
+use crate::programmer::{self, Change, Fader, Programmer};
 use crate::{Api, Picture, ServerLife, Taken, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::{Arrived, Hand, Sender};
@@ -22,6 +22,7 @@ use engine_core::{
 use midi::{
     Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
 };
+use rig::Part;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -29,7 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
-use wire::{Attribute, Ring, Select, ShownPage};
+use wire::{Attribute, Linear, Ring, Select, ShownPage};
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
 /// at its end stop sends no message for the end stop.
@@ -734,19 +735,34 @@ impl Plugged {
         if sent.is_none() {
             return;
         }
-        // The faders of the attribute are red, green and blue of the first fixture.
-        for (fader, to) in programmer.faders().iter().zip(bytes(first)) {
+        // The faders of red, green and blue go where the pad put the first fixture.
+        let patch = Arc::clone(&api.pictures.borrow().patch);
+        let [red, green, blue] = bytes(first);
+        let of_pad = |fader: &Fader| {
+            let Linear::Control(control) = fader.sets() else {
+                return None;
+            };
+            let to = match patch.controls().part_of_value(control)? {
+                Part::Red => red,
+                Part::Green => green,
+                Part::Blue => blue,
+                Part::Intensity | Part::Shared | Part::Pan | Part::Tilt => return None,
+            };
+            Some((*fader, to))
+        };
+        let painted: Vec<_> = programmer.faders().iter().filter_map(of_pad).collect();
+        for &(fader, to) in &painted {
             self.set_ahead(Set {
                 at,
-                value: Fades::Programmer(*fader),
+                value: Fades::Programmer(fader),
                 to,
                 show_id,
                 arrived,
                 sent,
             });
         }
-        let faders = programmer.faders().iter();
-        let ring = faders.map(|fader| Ring::Value(fader.sets())).collect();
+        let faders = painted.iter();
+        let ring = faders.map(|(fader, _)| Ring::Value(fader.sets())).collect();
         api.program(|programmer, _| programmer.changed(ring));
     }
 

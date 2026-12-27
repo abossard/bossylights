@@ -621,7 +621,7 @@ const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...
  * - groups: Store group "Side" with the selection of Front.
  * - group_masters: Add group master for Back, at 100%.
  * - palettes and position_palettes: Store colour palette "Xenon", Store position palette "Side".
- * - lights: Release in the bar. The Programmer shows each fader at 0.
+ * - lights: Release in the bar. Red, Green, Blue and the other parts of the colour go to 0. Intensity, Pan and Tilt keep what the fixtures show from Cue stack 1, which has the Pan of the Mover at the end (ALL-FADERS).
  * - held_channels: channel 5 of the Mover, its speed of pan and tilt, at 90 in Channels.
  * - looks: Record in the Programmer with the UV wash at full. Cue stack 2 plays it, and the programmer is released.
  * - layouts: "+" in the bar adds the layout 8.
@@ -689,7 +689,7 @@ const GOOD = {
       await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
       await expect(programmerOf(page).getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
     },
-    after: (before) => ({ ...before, programmer: { ...before.programmer, faders: before.programmer.faders.map((fader) => `${fader.slice(0, fader.lastIndexOf(" "))} 0`) } }),
+    after: (before) => ({ ...before, programmer: { ...before.programmer, faders: before.programmer.faders.map((fader) => (/^(Intensity|Pan|Tilt) /.test(fader) ? fader : `${fader.slice(0, fader.lastIndexOf(" "))} 0`)) } }),
   },
   held_channels: {
     readers: ["Programmer", "Fixture selection"],
@@ -1141,7 +1141,7 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   group_masters: { main: "masterFaders", seen: () => ["Group master of Front 100"], again: PATCH_AGAIN },
   palettes: { main: "colours", seen: () => ["Warm"], again: PATCH_AGAIN },
   position_palettes: { main: "positions", seen: () => ["Center"], again: PATCH_AGAIN },
-  lights: { main: "faders", seen: () => ["Intensity 0", "Pan 270", "Tilt 0", "Red 100", "Green 0", "Blue 0"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
+  lights: { main: "held", seen: () => ["Mover"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
   held_channels: { seed: () => [{ SetChannel: { channel: { universe: 1, address: 30 }, value: 1 } }], main: "held", seen: () => ["Mover", "UV wash"], again: [{ SetChannel: { channel: { universe: 1, address: 29 }, value: 1 } }] },
   looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
   layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine", "8"], again: LOOKS_AGAIN },

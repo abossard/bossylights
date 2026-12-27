@@ -2,12 +2,14 @@
 //! The take is silent on a thing from the press up to its next action on it.
 
 use crate::Property;
+use crate::record::SOUNDS;
 use core::ops::Range;
 use core::time::Duration;
 
-/// The things that a hand has at one time: when it takes one more, the take gets back the one that
-/// the hand took first.
-const MOST: usize = 32;
+/// The things that a hand has at one time, as many as the front knows of a take: 1 Release can take
+/// each control of each fixture. When the hand takes one more, the take gets back the one that the
+/// hand took first.
+const MOST: usize = SOUNDS;
 
 /// A thing that a take can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

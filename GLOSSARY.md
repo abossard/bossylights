@@ -24,6 +24,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
 | Allowed | In the result of a check, the number that the rule allows, for example 2 s. Less and More change it, and "Allow 3.1 s" makes the number of this check right. Each check with this limit uses it, and it stays on this Mac. | none |
 | Along | The list of an FX with a Script for the 4 parts that On the beat changes: Rows or Columns. It shows while On the beat is not Off. | none |
+| Amber, Lime, Cyan, Indigo | The fader in Colour for the LEDs of this colour. A new colour sets it to 0%. | none |
 | Analysis | The data that Musicky makes about the sound of a song: its beat grid, its phases, its events and the energy of each bar. The row Analysis of the Timeline shows its phases alone, with no correction. | none |
 | Analysis changed | The mark of a correction of the phases: the analysis says another thing in its time than at the Save of the correction. The block of the phase in the Timeline has a dot, and the facts of the phase say Analysis changed. The correction stays and plays. Accept and then Save take the mark away. | none |
 | Angle | In Edit room, how far a fixture is turned around X, Y or Z, from -180° to 180°. A fixture turns around its own mounting point. A wall or a booth turns around its middle. | none |
@@ -40,7 +41,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Back to row | The button of Edit room that puts the selected fixtures back in the rows by group. | none |
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. The Timeline shows it for the selected phase or cue. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
-| Beam | The attribute with the zoom, the strobes, the speeds and the gobos of a fixture. | none |
+| Beam | The attribute with the zoom, the focus, the iris, the frost, the prism, the strobes, the speeds and the gobos of a fixture. | none |
 | Beat parts | The list of an FX with a Script for which of its 4 parts a beat changes: Once each bar changes all parts on the last beat of each bar, In turn changes one part on each beat, one after the other, and Random changes one part on each beat at random. It shows while On the beat is not Off. | none |
 | Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the grid of its song data: a correction of Bossylights, then of Musicky, then the grid of VirtualDJ, then the grid of the analysis of Musicky. With no song data, it is the first one in the order VirtualDJ, the analysis, the BPM tag. The grid of VirtualDJ comes when a deck of VirtualDJ loads a song of the Song list. A grid that you select with All grids or Correct goes before all of these, and the show file keeps the selection. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
 | Beat marks | The 4 marks beside Tap, one for each beat of a bar. The mark of the current beat is lit. They follow the beat of the tempo from each Tempo source. | none |
@@ -62,14 +63,16 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Changes hands | In the view Engine, 2 cue stacks take the same light from each other again and again, for example a chase and a cue stack that holds the light. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
-| Channels | The attribute with one fader for each channel of the selected fixture. A channel value goes to each selected fixture of the same fixture type, and it has priority over each other value. | Simple Desk |
+| Channels | The attribute with one fader for each channel of the selected fixture. A channel value goes to each selected fixture of the same fixture type, and it has priority until you give the same channel a new value with another control. | Simple Desk |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Check | One thing that you see on the real rig, for example Blackout on each light. Doctor shows its steps, its questions and its result. A step ends when the desk sees what it waits for. | none |
 | Check the beat grid | What the Song list says for a song that counts on the grid of the analysis while its Grid confidence is below 80 %. Look at the bars in the Timeline. All grids selects a grid, and a deck of VirtualDJ that loads the song gives it one. | none |
 | Close Play again | The button beside Play again that takes it away and starts nothing. | none |
+| Cold white, Warm white | The 2 faders in Colour for a fixture with 2 kinds of white LEDs. | none |
 | Collector | In the tab Session log, the address of a program that uses OpenTelemetry, for example `http://127.0.0.1:4318`. You type it as http:// with an IP address and a port. While the choice is Metrics or Metrics and traces, the program gets the load, and with the traces also the way of each press. With no collector, nothing goes over the network. "answers" means that it took the last request, and "no answer" that it did not. Each session starts with no collector. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Columns | In Edit room, how many fixtures are in one row of Grid. | none |
+| Colour temperature | The fader in Colour from cold to warm light. Off is no correction. | none |
 | Compare | The choice beside Take over the rows of the take on the Timeline, from 2 takes of the song. The rows show the take that you select as quiet traces behind the actions, and a thing that only this take has gets its own row. The song does not play it, so the lights stay. No take shows no trace. | Diff |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
@@ -119,14 +122,16 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
-| Fader | A control that sets a value from 0 to 100%. | Slider |
+| Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
 | Finding | In the view Engine, a fault or a part that is not as usual, for example "DMX USB Pro: not connected". A press on it shows what came first and what came from it. Red reaches a light, orange reaches the show, and white reaches only the desk. A finding stays for 10 minutes after its end. | none |
 | First value | In the result of a check, the allowed number of the desk that you did not change. | none |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
+| Fixture controls | The text with 1 line for each fader and each row of buttons that the Programmer can show for a fixture. The operator can add lines. The view Engine shows each wrong line. | none |
 | Fixture options | The settings of one fixture: its name, mode, fixture type, exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. Blackout turns off a laser also when its fixture is excluded from Blackout. While they are open, they show the fixture that you select on the universe grid. | none |
 | Fixture selection | The view with one button for each group and each fixture. A press selects it for the programmer. The button shows the colour and the intensity at the output, and a mark while the programmer holds a value. | Fixture Manager |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
+| Focus | The fader in Beam for the distance at which the beam is sharp, from near to far. | none |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. It has the number of the deck and its pitch, for example "Follows deck 1, 98.4 %". The Playhead follows the song time of the deck. When 2 decks play the song, it follows the master deck. | none |
 | For later | In Doctor while PERFORM is on, the number of things that wait for you after the show. | none |
 | For this show | In the view Engine, the line of a picked part that says if the show needs it. | none |
@@ -137,6 +142,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | From the profile | The first value of the settings Press, Ready LED and Running LED of a mapping: the MIDI profile gives the value. | none |
 | From the show | In Doctor, what your normal work left for later: a lost cable, or a press on Keep this. Doctor asks what you remember, only after you press it. | none |
 | Front | The button of the Visualizer in 3D that shows the full room from the front. Side shows it from the right, and Top from above. | none |
+| Frost, Frost 2 | The control in Beam that makes the edge of the beam soft. 0% is no frost. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | An item of a cue that moves each head of a group on a Shape, gives each light of the group a colour, or draws a picture on the group with a Script, at the level of its Size. The button FX of a cue in the Cue stack options says how many FX the cue has, and shows them at the end of the options. There Add FX adds an FX, and Remove FX takes one from the cue. The FX of a cue are layers: FX 1 is the lowest, and each FX is over the FX before it. An FX goes with its cue through the fades and the levels. In the view Engine, each FX that runs is a part with its time. 8 FX run at the same time, and a press that needs one more shows a fault. A cue holds at most 8. | EFX, RGB Matrix |
 | FX preview | The picture on the group of an FX with a Script now, one pixel for each light: all layers of the cue together. A light that shows none of the layers has the picture of the Script alone. It shows the full level, before the fades and the intensity of the cue. The Size of the FX that gives the intensity does not change it. For lights with a white, a second picture with the name White shows the white alone. It shows only while the FX runs. Below it is the line Load of the FX, and a fault says why the script draws no new picture, or which setting it does not take. | RGB Matrix preview |
@@ -163,11 +169,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade, in seconds. With the Time unit Beats it is in beats. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
+| Hue, Saturation | The 2 faders in Colour for a mode that has these channels. | none |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | Input lost | The text beside the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
 | Instead of the show file | The setting of This song for a phase: the cue stacks of the show file do not play in it, and This song plays alone. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
+| Iris | The fader in Beam for the opening of the iris. 0% is the smallest beam, and 100% is open. | none |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
 | Keep this | The button in the line under the bar. It marks this moment: the time, the cue stacks that play and what each output sent last. Doctor asks later what was wrong. | none |
 | Last gap | In Outputs, the last time the output was late by one whole frame period or more when the device took a frame. Load shows this time in ms and the number of frame periods the output missed. | none |
@@ -250,7 +258,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pad | A control on a MIDI controller. | none |
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
 | Page options | The tool of Execute that changes the name and the size of the page that shows, and removes it. Its settings show in the region at the right edge. "Columns" and "Rows" of the page change its columns and its rows, 1 for each press: 4 to 12 columns and 4 to 12 rows, 8 by 8 at first. Only a page of 8 by 8 mirrors the MIDI controller one to one. | none |
-| Palette | A named colour or position that many cues use. | Palette |
+| Palette | A named colour or position that many cues use. A colour also keeps the other LEDs of the colour, such as white and amber. | Palette |
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
@@ -274,6 +282,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Presses | In the view Engine, the commands that come from the desk and from the MIDI controller. | none |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
+| Prism, Prism 2 | The buttons in Beam that put a prism into the beam. Off takes it out. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
 | Quantity | The number of fixtures that one press on Add fixture or Add pixel panel adds, one after the other. The field is beside Address. More than one get the names Dimmer 1, Dimmer 2 and so on. | Quantity |
 | Quit Bossylights | The button in Show file, and the command in the menu of the app. The desk asks one time. Then each output goes dark: its last frame is the rig at rest in Blackout. The engine and the app end. After it there is no Play again. When changes are unsaved, the desk says that they are lost. The actions of Record live up to the quit are in the take. Quit in the menu of the Dock icon, a log out, a restart and a shutdown are not this command: they ask nothing, each output goes dark, also when only the engine runs, the engine and the app end, and the next start has Play again. After each of these ends, a browser says "Bossylights quit: all outputs are dark" and shows no DMX value and no light. | none |
@@ -372,6 +381,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Upright | The switch of Edit room for Grid and As group: the rows are one above the other, and row 1 is on top. Off, the rows lie flat. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
 | Usual | In the view Engine, the middle value of the same part from before. It stays as it was while the part has a finding. | none |
+| UV | The fader in Colour for the ultraviolet LEDs. Palettes and FX do not change it. | none |
 | Various | The text in an empty field while the selected fixtures have different values. A new value goes to each one. | none |
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
 | Visualizer | The view that shows your rig live: in 2D in rows by group, and in 3D with each fixture at its Place in the room. Each patched fixture is there with its light at the output. | 3D view |
@@ -381,7 +391,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
 | Wall | A flat box in the room of the Visualizer. The light in the picture stops at it. | none |
 | Waveform | The row of the Timeline that shows how loud the open song is over its time, in the colours of its stems, with a line at each bar and, when there is room, at each beat. A part of a bar with no stem level is grey. | none |
-| White | The list of an FX with a Script for the white of a light that has one: RGB uses no white, RGBW takes the part that red, green and blue have together out of them and gives it to the white, and RGBW brighter gives this part to the white and keeps red, green and blue. When a cue has more than one layer, the highest Script that has Colour in Gives and Normal in Layer sets the white. | none |
+| White | The fader in Colour for the white LEDs of a fixture. Also the list of an FX with a Script for the white of a light that has one: RGB uses no white, RGBW takes the part that red, green and blue have together out of them and gives it to the white, and RGBW brighter gives this part to the white and keeps red, green and blue. When a cue has more than one layer, the highest Script that has Colour in Gives and Normal in Layer sets the white. | none |
 | Who has control | In the view Engine, the list that names for each light the parts that control its intensity, its colour and its position now. | none |
 | Whole song | The first row of the Timeline: the whole open song, with a frame at the part that the other rows show. A press moves this part there. The button Whole song, or the key F, shows the whole song on the other rows, and a second press shows the part from before. Whole song is also the row of the view Phases for the cue stacks of This song that play in each phase of the open song. A song with no phases plays them for the whole song. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |

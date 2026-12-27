@@ -10,13 +10,16 @@ use rig::stage::{
     Form::{self, Bar, Hazer, Lamp, Mover, Panel, Plain},
 };
 
-/// The aim of each head: pan, tilt and width in degrees, flash in millihertz.
+/// The aim of each head: pan, tilt and width in degrees, flash in millihertz, and the iris and the
+/// soft edge of its frost in percent.
 struct Aimed {
     pan: f64,
     tilt: f64,
     width: f64,
     facets: u8,
     flash: u32,
+    iris: f64,
+    soft: f64,
 }
 
 const fn aimed((pan, tilt): (f64, f64), width: f64, facets: u8, flash: u32) -> Option<Aimed> {
@@ -26,6 +29,9 @@ const fn aimed((pan, tilt): (f64, f64), width: f64, facets: u8, flash: u32) -> O
         width,
         facets,
         flash,
+        // open, and with no frost
+        iris: 100.,
+        soft: 0.,
     })
 }
 
@@ -152,6 +158,25 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (Mover, None, &[Size, Beam, Flash]),
             (vec![255; 3], Some(100), None),
             aimed((-270., -135.), 50., 5, 25_000),
+        ),
+        (
+            (MISTRAL, "Standard", AS_IT_IS),
+            &[(5, 117), (6, 255), (23, 191), (26, 51)],
+            (Mover, None, &[Size, Beam, Flash]),
+            (vec![255; 3], Some(100), None),
+            aimed((-270., -135.), 8., 0, 25_000).map(|aim| Aimed {
+                iris: 0.,
+                soft: 20.,
+                ..aim
+            }),
+        ),
+        (
+            ("Ayrton-Rivale-Profile.qxf", "Standard", AS_IT_IS),
+            &[(6, 11), (7, 255), (25, 0), (30, 51), (31, 204)],
+            (Mover, None, &[Size, Beam, Flash]),
+            (vec![254; 3], Some(100), None),
+            // The larger one of the 2 frosts.
+            aimed((-315., -270.), 8., 0, 0).map(|aim| Aimed { soft: 80., ..aim }),
         ),
         // The dimmer and the pan of the fixture act on each of its heads. A panel that moves is a mover, and it keeps its columns.
         (
@@ -306,6 +331,10 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
                 "{case}: {head:?}"
             );
             assert_eq!((head.facets, head.flash), (aim.facets, aim.flash), "{case}");
+            assert!(
+                near(f64::from(head.iris), aim.iris) && near(f64::from(head.soft), aim.soft),
+                "{case}: {head:?}"
+            );
         }
     }
 }

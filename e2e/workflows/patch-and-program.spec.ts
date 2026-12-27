@@ -263,9 +263,9 @@ async function programmerDesk(page: Page, engine: string, to: string) {
 const SPOT = { maker: "American DJ", model: "Focus Spot 4Z", mode: "18 Channel" };
 /** Its shutter is open at rest. */
 const SPOT_AT_REST: Lit = { "1/107": 32 };
-/** Its faders in Beam: the zoom, the speed of pan and tilt, and each strobe and each rotation of its wheels and its two prisms, by the name of the capability. */
+/** Its faders in Beam: the zoom, the focus, the speed of pan and tilt, and each strobe and each rotation of its wheels and its two prisms, by the name of the capability. */
 const SPOT_BEAM: Faders = {
-  Zoom: 100, "Pan/Tilt Speed": 100, "Strobing Fast-Slow": 100, "Pulse Strobing Slow-Fast": 100, "Random Strobing Slow-Fast": 100,
+  Zoom: 100, Focus: 100, "Pan/Tilt Speed": 100, "Strobing Fast-Slow": 100, "Pulse Strobing Slow-Fast": 100, "Random Strobing Slow-Fast": 100,
   "Color Wheel Clockwise Rotation Fast-Slow": 100, "Color Wheel Counter Clockwise Rotation Slow-Fast": 100,
   "Gobo Wheel Clockwise Rotation Fast-Slow": 100, "Gobo Wheel Counter-Clockwise Rotation Slow-Fast": 100,
   "Gobo Rotation Clockwise Fast-Slow": 100, "Gobo Rotation Counter-Clockwise Slow-Fast": 100,
@@ -313,7 +313,7 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
 
     // Colour, then Intensity at 50%: the picture of the button is red, and then a darker red.
     await showAttribute(page, "Colour");
-    await expectFaders({ Red: 100, Green: 100, Blue: 100 });
+    await expectFaders({ Red: 100, Green: 100, Blue: 100, White: 100 });
     await setFader("Red", 100, "End");
     await expectOutput({ "1/8": 18, "1/16": 255 }, "Red 100% on the Mover");
     const [full] = await looksOf(mover);
@@ -527,10 +527,11 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
 // The Mover holds red and is dark. The operator sets its intensity to full: 1/6 and 1/14 go from 0 to 255, and the Mover turns red in the Visualizer. The Grand Master makes it dark and red again while the Visualizer shows.
 // A fixture is in the row of the first group that has it, and a fixture with no group is in the last row. The view says which values are estimates, and its head has the frames per second and the frame time.
 test("set the red Mover to full: the output sends 255 at 1/6 and 1/14, and the Mover turns red in the Visualizer. Each of the 9 fixtures shows there with and without a group", { tag: ["@VIEW-2D"] }, async ({ page, reopen, network }, testInfo) => {
-  // The file of the Ball gives no travel of its pan and its tilt, so the engine takes an estimate.
+  // The file of the Ball gives no travel of its pan and its tilt, so the engine takes an estimate. The library of today does not have this model, or the show takes its travel from there.
   const show = JSON.parse(readFileSync(GARAGE, "utf8"));
-  const ball = "Stairville / Beam Ball 100 Quad LED / 49-Channel";
-  show.modes[ball].mode.degrees = null;
+  const ball = show.modes["Stairville / Beam Ball 100 Quad LED / 49-Channel"];
+  ball.model += " with no travel";
+  ball.mode.degrees = null;
   const file = testInfo.outputPath("no-travel.bossylights");
   writeFileSync(file, JSON.stringify(show));
   const { engine: ENGINE } = await reopen(file);
@@ -1731,7 +1732,7 @@ test("Patch lists the files and the modes that are not in the library, each with
 });
 
 /**
- * PROGRAMMER-CHANNELS: the faders of Beam for each fixture of the garage rig, and one of them at 100%, 0% and 40%. A strobe or a speed is a fader in percent from slow to fast over the values of its capability.
+ * PROGRAMMER-CHANNELS: the faders of Beam for each fixture of the garage rig, with the Focus of the Mover, and one strobe or speed of each at 100%, 0% and 40%. A strobe or a speed is a fader in percent from slow to fast over the values of its capability.
  * - The strobe of the Strobe has the values 9 to 255 of its channel 6, 1/86. The strobe of the Ball has 10 to 255 at 1/37, and the UV wash has all values of its channel 2, 1/28.
  * - The gobo rotation of the Mover to the left goes from fast at 134 to slow at 255 at 1/11, so 100% is 134.
  * `of` is the name of the channel: the fader of a capability is in a group with this name, because two wheels can have a capability with the same name.
@@ -1743,7 +1744,7 @@ const BEAM: Array<{ fixture: string; of: string | null; fader: string; at: strin
   {
     fixture: "Mover", of: "Gobo rotation", fader: "Gobo 2: Counter-clockwise rotation, speed decreasing", at: "1/11", full: 134, least: 255, some: 207,
     faders: {
-      "Pan/Tilt speed": 100, "Spot: Stroboscope, increasing speed": 100, "Wash: Stroboscope, increasing speed": 100,
+      Focus: 100, "Pan/Tilt speed": 100, "Spot: Stroboscope, increasing speed": 100, "Wash: Stroboscope, increasing speed": 100,
       "Counter-clockwise rotation, speed decreasing": 100, "Clockwise rotation, speed increasing": 100,
       "Clockwise rotation, speed decreasing": [100, 100], "Counter-clockwise rotation, speed increasing": [100, 100],
       "Gobo 2: Clockwise rotation, speed increasing": 100, "Gobo 2: Counter-clockwise rotation, speed decreasing": 100, "Prism: Clockwise rotation, speed increasing": 100,
@@ -2335,14 +2336,14 @@ test("press Mover and UV wash and use each control of the programmer: the window
   await press(buttonIn(fixtures, "Mover"));
   await press(buttonIn(fixtures, "UV wash"));
   const uses: Array<{ on: (typeof ATTRIBUTES)[number]; hand: () => Promise<unknown>; act: object; lit: Lit; why: string }> = [
-    { on: "Intensity", hand: () => setFader("Intensity", 100, "End"), act: { Set: { Intensity: 65535 } }, lit: { "1/6": 255, "1/14": 255, "1/27": 255 }, why: "Intensity 100%" },
-    { on: "Colour", hand: () => setFader("Red", 100, "End"), act: { Move: { fader: "Red", to: 65535 } }, lit: { "1/8": 18, "1/16": 255 }, why: "Red 100%" },
+    { on: "Intensity", hand: () => setFader("Intensity", 100, "End"), act: { Move: { fader: { Control: 1 }, to: 65535 } }, lit: { "1/6": 255, "1/14": 255, "1/27": 255 }, why: "Intensity 100%" },
+    { on: "Colour", hand: () => setFader("Red", 100, "End"), act: { Move: { fader: { Control: 2 }, to: 65535 } }, lit: { "1/8": 18, "1/16": 255 }, why: "Red 100%" },
     { on: "Palettes", hand: store("Palette name", " Warm ", "Store colour palette"), act: { StoreColour: { name: "Warm" } }, lit: {}, why: "the store of Warm" },
-    { on: "Colour", hand: () => setFader("Red", 0, "Home"), act: { Move: { fader: "Red", to: 0 } }, lit: { "1/16": 0 }, why: "Red 0%" },
+    { on: "Colour", hand: () => setFader("Red", 0, "Home"), act: { Move: { fader: { Control: 2 }, to: 0 } }, lit: { "1/16": 0 }, why: "Red 0%" },
     { on: "Palettes", hand: palette("Colour palettes", "Warm"), act: { Apply: { kind: "Colour", name: "Warm", fade: 0 } }, lit: { "1/16": 255 }, why: "Warm" },
     { on: "Position", hand: () => programmer.getByRole("application", { name: /^XY pad/ }).click(), act: { Set: { Position: { pan: expect.any(Number), tilt: expect.any(Number) } } }, lit: { "1/1": 128, "1/3": 128 }, why: "the middle of the XY pad" },
     { on: "Palettes", hand: store("Palette name", " Middle ", "Store position palette"), act: { StorePositions: { name: "Middle" } }, lit: {}, why: "the store of Middle" },
-    { on: "Position", hand: () => setFader("Pan", 0, "Home"), act: { Move: { fader: "Pan", to: 0 } }, lit: { "1/1": 0 }, why: "Pan at 0°" },
+    { on: "Position", hand: () => setFader("Pan", 0, "Home"), act: { Move: { fader: { Control: 5 }, to: 0 } }, lit: { "1/1": 0 }, why: "Pan at 0°" },
     { on: "Palettes", hand: palette("Position palettes", "Middle"), act: { Apply: { kind: "Position", name: "Middle", fade: 0 } }, lit: { "1/1": 128 }, why: "Middle" },
     { on: "Beam", hand: () => programmer.getByRole("radiogroup", { name: "Static gobo", exact: true }).getByRole("radio", { name: "Gobo 3", exact: true }).click(), act: { Set: { Gobo: { wheel: 1, slot: 4 } } }, lit: { "1/9": 27 }, why: "Gobo 3" },
     { on: "Channels", hand: () => setChannels(page, "6", 200), act: byte(200), lit: { "1/6": 200 }, why: "200 on channel 6" },

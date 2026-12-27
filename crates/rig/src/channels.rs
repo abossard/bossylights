@@ -276,7 +276,8 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                 matches!(role, Function::Pan | Function::Tilt).then(|| axis::classify(channel));
             let (mut change, slots) = ranges::controls(channel, &role, axis, change(&role));
             let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
-            let is_shutter = carry == Carry::Intensity && !is_colour(&role);
+            let is_shutter =
+                carry == Carry::Intensity && !is_colour(&role) && role != Function::Value;
             if channel.drives_a_laser() || is_shutter {
                 change = Change::Jump;
             }
@@ -705,7 +706,8 @@ pub(crate) enum Carry {
     /// colour sets it, so it rests at full and the dimmer makes the light dark.
     RestsOpen,
     /// The channel is the intensity: a white, an amber or a UV with no dimmer when nothing in
-    /// the mode mixes a colour, or a shutter in a mode with no dimmer and no emitter.
+    /// the mode mixes a colour, the value of hue, saturation and value with no dimmer and no red,
+    /// green and blue, or a shutter in a mode with no dimmer and no emitter.
     Intensity,
 }
 
@@ -732,7 +734,10 @@ pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
             } else {
                 Carry::RestsOpen
             };
-        } else if !emits && !dims && closes(channel).is_some() {
+        } else if !dims
+            && (channel.role() == Function::Value && !has(is_of_the_mix)
+                || !emits && closes(channel).is_some())
+        {
             *carry = Carry::Intensity;
         }
     }
@@ -750,8 +755,8 @@ pub(crate) fn closes(channel: &Channel) -> Option<(u8, u8)> {
         .filter(|(dark, open)| dark != open)
 }
 
-/// Whether a colour sets a channel that does this.
-fn sets_a_colour(function: &Function) -> bool {
+/// Whether a channel that does this is a part of red, green and blue.
+fn is_of_the_mix(function: &Function) -> bool {
     matches!(
         function,
         Function::Red
@@ -760,11 +765,15 @@ fn sets_a_colour(function: &Function) -> bool {
             | Function::Cyan
             | Function::Magenta
             | Function::Yellow
-            | Function::Hue
-            | Function::Saturation
-            | Function::Lightness
-            | Function::Value
     )
+}
+
+/// Whether a colour sets a channel that does this.
+fn sets_a_colour(function: &Function) -> bool {
+    matches!(
+        function,
+        Function::Hue | Function::Saturation | Function::Lightness | Function::Value
+    ) || is_of_the_mix(function)
 }
 
 /// Per channel, the dimmer that carries it, if any.
@@ -983,7 +992,8 @@ fn change(function: &Function) -> Change {
 }
 
 /// The band that dims for a dimmer, else the first range that says which way it runs, else every
-/// byte the way the channel runs.
+/// byte the way the channel runs. The zoom has it from the line of its control
+/// ([`crate::ControlLines`]).
 pub(super) fn travel(channel: &Channel) -> Travel {
     if let Some(band) = channel.band() {
         return Travel {
@@ -991,6 +1001,9 @@ pub(super) fn travel(channel: &Channel) -> Travel {
             high: band.high,
             sense: sense(Some(band.direction)),
         };
+    }
+    if channel.role() == Function::Zoom {
+        return Travel::full(None);
     }
     channel
         .ranges

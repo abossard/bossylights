@@ -1,4 +1,4 @@
-//! Mover properties to bytes: position, zoom, a colour on a wheel and a gobo by wheel and
+//! Mover properties to bytes: position, a colour on a wheel and a gobo by wheel and
 //! slot, each at address 1. A light refuses a gobo that its wheel cannot show.
 
 mod common;
@@ -72,7 +72,6 @@ fn each_property_goes_to_its_channels() {
             pan: 0x1234,
             tilt: 0x5678,
         }),
-        zoom: Some(0x8000),
         ..Light::DARK
     };
     let shows = |colour, gobo: Option<Gobo>| Light {
@@ -81,24 +80,19 @@ fn each_property_goes_to_its_channels() {
     };
     // (mode, the light, channels from 1 and the bytes they show)
     type Case<'a> = (&'a Mode, Light, &'a [Bytes]);
-    let zoomed = |zoom| Light {
-        zoom: Some(zoom),
-        ..Light::DARK
-    };
     let x4 = mode("GLP-Impression-X4.qxf", "Normal");
     let platinum = mode("Elation-Platinum-Spot-5R.qxf", "Basic");
     let mac = mode("Martin-MAC-2000-Wash.qxf", "8-bit with Color Wheel 2");
     let stairville = mode("Stairville-BS-280-R10-BeamSpot.qxf", "15 Channel");
     let alpha = mode("Clay-Paky-Alpha-Spot-575-HPE.qxf", "Option 16b");
     let rush = mode("Martin-Rush-MH5-Profile.qxf", "Mode 1");
-    let cases: [Case; 22] = [
+    let cases: [Case; 20] = [
         (
             &elation,
             aimed,
-            &[(1, 0x12), (2, 0x34), (3, 0x56), (4, 0x78), (9, 0x80)],
+            &[(1, 0x12), (2, 0x34), (3, 0x56), (4, 0x78), (9, 0)],
         ),
-        // the same zoom on a zoom that runs big to small
-        (&martin, aimed, &[(9, 0x7f), (10, 0x12), (11, 0x34)]),
+        (&martin, aimed, &[(9, 0), (10, 0x12), (11, 0x34)]),
         // nothing held: each at its default
         (&elation, Light::DARK, &[(1, 0), (2, 0), (9, 0)]),
         // a static colour is the lower midpoint of its range: red is 5 to 9
@@ -156,9 +150,6 @@ fn each_property_goes_to_its_channels() {
         // "Open - Gobo selection" is open, slot 1: 0 to 4. Gobo 1 is slot 2: 5 to 9
         (&rush, shows(None, Some(gobo(1, 1))), &[(6, 2)]),
         (&rush, shows(None, Some(gobo(1, 2))), &[(6, 7)]),
-        // zoom travels 0 to 244, big to small: 245 to 251 is "no changes"
-        (&mac, zoomed(0xFA00), &[(9, 5)]),
-        (&mac, zoomed(0), &[(9, 244)]),
     ];
     for (mode, light, bytes) in cases {
         let mut out = [Levels::ZERO];
@@ -239,12 +230,11 @@ fn a_light_refuses_what_its_wheel_cannot_show() {
         // a light without that gobo wheel has nothing to show it with: let through
         (&both, gobo_of(3, 1), Ok(())),
         (&par_only, gobo_of(1, 9), Ok(())),
-        // position and zoom are amounts: any value
+        // a position is an amount: any value
         (
             &both,
             Light {
                 position: Some(Position { pan: 1, tilt: 2 }),
-                zoom: Some(3),
                 ..Light::DARK
             },
             Ok(()),

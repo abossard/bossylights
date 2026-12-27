@@ -42,6 +42,7 @@ extern crate alloc;
 mod beams;
 mod capability;
 mod cells;
+mod control;
 mod error;
 mod function;
 mod group;
@@ -50,6 +51,7 @@ mod open;
 mod read;
 mod search;
 
+pub use control::{Moves, Step, Want, Way};
 pub use error::Error;
 pub use model::{
     Byte, Channel, Degrees, Direction, Does, Fixture, Function, Hertz, Kind, Layout, LeftOut, Mode,

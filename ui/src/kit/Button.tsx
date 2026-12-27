@@ -47,6 +47,8 @@ interface Shared extends Pressable {
   over?: boolean;
   /** A mark in its corner: what it stands for has a change that is not stored. The mark has no text, so the name of the button stays. The value is the test id of the mark. */
   unstored?: string;
+  /** The programmer holds what it stands for: a pink mark is in its corner. */
+  programmed?: boolean;
   /** Its edge is dashed though it is not off: it is the operator's own and it is not on. */
   dashed?: boolean;
   onPress: () => void;
@@ -156,6 +158,9 @@ export function Button(given: ButtonProps) {
     >
       <Show when={props.mapped}>
         <i class="k-mapped" aria-hidden="true" />
+      </Show>
+      <Show when={props.programmed}>
+        <i class="k-held" data-testid="held" aria-hidden="true" />
       </Show>
       <Show when={props.unstored}>
         {(id) => <i class="k-unstored" data-testid={id()} aria-hidden="true" />}

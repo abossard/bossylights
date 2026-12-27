@@ -38,11 +38,13 @@
 //! does. A grab of the colour still offers the colour scaled as the table says
 //! ([`LightFields::words_of`]).
 
+use crate::controls::{ControlTake, PartRest};
+use crate::table::Shown;
 use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
 use alloc::vec::Vec;
 use engine_core::{
-    Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position, Property, Rgb,
-    Wheel,
+    Controls, Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position, Property,
+    Rgb, Setting, Wheel,
 };
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
@@ -93,7 +95,7 @@ impl ColourTake {
             Part::Green => green,
             Part::Blue => blue,
             Part::Shared => shared,
-            Part::Intensity | Part::Pan | Part::Tilt | Part::Zoom => 0,
+            Part::Intensity | Part::Pan | Part::Tilt => 0,
         })
     }
 }
@@ -119,6 +121,9 @@ enum Feed {
     /// A part of the value, taken as `Take` says, scaled only when the value has a
     /// brightness.
     Takes(Take),
+    /// The value of a control, or its rest while the value has a colour and the control is a
+    /// part of it (ALL-FADERS).
+    Sets(ControlTake),
     /// A wheel: the byte of the slot that [`pick`] gives for the value.
     Picks(Vec<Writer>),
 }
@@ -142,6 +147,30 @@ impl LightFields {
         })
     }
 
+    /// The channels of its fields that a value of `property` changes, counted from 0 over the space. A
+    /// colour also changes each part of it. With `moved`, only this part of the value is new.
+    pub(crate) fn channels_of(
+        &self,
+        property: Property,
+        moved: Option<Part>,
+    ) -> impl Iterator<Item = u32> + '_ {
+        let changes = move |feed: &Feed| {
+            if let Some(moved) = moved {
+                return feed.moves(moved);
+            }
+            feed.changes(property)
+        };
+        (self.feeds.iter())
+            .filter(move |(_, feed)| changes(feed))
+            .flat_map(|(at, _)| {
+                let (first, fine) = match *at {
+                    Field::Byte(at) => (at, None),
+                    Field::Word(pair) => (pair.coarse, Some(pair.fine)),
+                };
+                [Some(first), fine].into_iter().flatten()
+            })
+    }
+
     /// The property that the field on channel `at`, counted from 0 over the space, shows.
     /// `None` when no field of this light is on `at`.
     pub fn property_on(&self, at: u32) -> Option<Property> {
@@ -158,7 +187,7 @@ impl LightFields {
     /// place of the intensity of a light that no dimmer carries.
     pub(crate) fn channel_of(&self, property: Property) -> Option<u32> {
         let intensity = self.intensity().filter(|_| property == Property::Intensity);
-        let field = || (self.feeds.iter()).find(|(_, feed)| feed.property() == Some(property));
+        let field = || (self.feeds.iter()).find(|(_, feed)| feed.shows(property));
         match intensity.map(Field::Word).or_else(|| Some(field()?.0))? {
             Field::Byte(at) => Some(at),
             Field::Word(pair) => Some(pair.coarse),
@@ -168,8 +197,7 @@ impl LightFields {
     /// Whether it shows `property`: on a field, or as the intensity of a light that no dimmer
     /// carries.
     pub(crate) fn shows(&self, property: Property) -> bool {
-        let of = Some(property);
-        self.feeds.iter().any(|(_, feed)| feed.property() == of)
+        self.feeds.iter().any(|(_, feed)| feed.shows(property))
             || (property == Property::Intensity && self.dimmerless.is_some())
     }
 
@@ -215,12 +243,14 @@ impl LightFields {
 
     /// Whether a channel takes a part of a colour: not a colour wheel, and not amber or UV.
     pub(crate) fn takes_colour(&self) -> bool {
-        (self.takes()).any(|(_, take)| take.of.property() == Property::Colour)
+        self.has_white() || (self.takes()).any(|(_, take)| take.of.property() == Property::Colour)
     }
 
     /// Whether it has a white of its own for the part that red, green and blue have together.
     pub(crate) fn has_white(&self) -> bool {
-        self.takes().any(|(_, take)| take.of == Part::Shared)
+        (self.feeds.iter())
+            .filter_map(|(_, feed)| feed.mixes())
+            .any(|take| take.of == Part::Shared)
     }
 
     /// How a colour of a cue uses the white of the light.
@@ -239,7 +269,8 @@ impl LightFields {
     /// carries, a grab of the intensity offers it as it is on the pair of the Mixer, as a
     /// play does ([`Self::words`]). `value` can hold more than `property`: a colour with
     /// the intensity of the same source, which scales it where no dimmer carries the light
-    /// (A 19).
+    /// (A 19). A colour also offers the rest of each control that is a part of it and that
+    /// `value` does not have.
     pub fn words_of<'a>(
         &'a self,
         property: Property,
@@ -252,7 +283,15 @@ impl LightFields {
         intensity
             .into_iter()
             .chain(self.feeds.iter().map(move |(_, feed)| {
-                (feed.property() == Some(property))
+                let rest = match feed {
+                    Feed::Sets(take) if !value.controls.has(take.control) => match take.rest {
+                        Some(PartRest::Off | PartRest::Shared(_)) => property == Property::Colour,
+                        Some(PartRest::Light(_)) => property == Property::Intensity,
+                        None => false,
+                    },
+                    Feed::Sets(_) | Feed::Takes(_) | Feed::Picks(_) => false,
+                };
+                (rest || feed.property() == Some(property))
                     .then(|| feed.word(&value))
                     .flatten()
             }))
@@ -265,6 +304,40 @@ impl LightFields {
         intensity.into_iter().chain(self.fields())
     }
 
+    /// How many of its fields show a control.
+    pub(crate) fn controls_shown(&self) -> usize {
+        (self.feeds.iter())
+            .filter(|(_, feed)| matches!(feed, Feed::Sets(_)))
+            .count()
+    }
+
+    /// Whether a value of `property`, or any value when `None`, changes each of its targets, in the
+    /// order of [`Self::targets`].
+    pub(crate) fn changed_by(&self, property: Option<Property>) -> impl Iterator<Item = bool> + '_ {
+        let of_intensity = property.is_none_or(|property| property == Property::Intensity);
+        let intensity = self.dimmerless.map(|_| of_intensity);
+        let changes = move |feed: &Feed| property.is_none_or(|property| feed.changes(property));
+        let fields = self.feeds.iter().map(move |(_, feed)| changes(feed));
+        intensity.into_iter().chain(fields)
+    }
+
+    /// What each of its targets shows, in the order of [`Self::targets`].
+    pub(crate) fn shown_on(&self) -> impl Iterator<Item = Shown> + '_ {
+        let intensity = self.dimmerless.map(|_| Shown::Part(Part::Intensity));
+        let fields = self.feeds.iter().map(|(_, feed)| match feed {
+            Feed::Takes(take) => Shown::Part(take.of),
+            Feed::Sets(take) => Shown::Control(take.control),
+            Feed::Picks(_) => Shown::Wheel,
+        });
+        intensity.into_iter().chain(fields)
+    }
+
+    /// Whether 2 or more LEDs are the light, each with a control: the brightest one shows the
+    /// intensity.
+    fn has_a_balance(&self) -> bool {
+        self.controls().any(|(_, take)| take.is_the_light())
+    }
+
     /// The pair of its intensity in the Mixer, on a light that no dimmer carries.
     pub fn intensity(&self) -> Option<Pair> {
         self.dimmerless.map(Pair::intensity)
@@ -274,22 +347,24 @@ impl LightFields {
     /// the mix, with the dimmer curve and the maximum intensity of its fixture.
     pub fn scaled(&self) -> impl Iterator<Item = Dimmed> + '_ {
         let light = self.dimmerless;
-        self.feeds.iter().filter_map(move |(at, feed)| match feed {
-            Feed::Takes(take) if take.scale == Scale::ByIntensity => Some(Dimmed {
-                light: light?,
-                colour: *at,
-                curve: self.dimming.curve,
-                maximum: self.dimming.maximum,
-            }),
-            Feed::Takes(_) | Feed::Picks(_) => None,
-        })
+        (self.feeds.iter())
+            .filter(|(_, feed)| feed.scaled())
+            .filter_map(move |(at, _)| {
+                Some(Dimmed {
+                    light: light?,
+                    colour: *at,
+                    curve: self.dimming.curve,
+                    maximum: self.dimming.maximum,
+                })
+            })
     }
 
     /// The fields that carry its brightness: its dimmers.
     pub fn dimmers(&self) -> impl Iterator<Item = Field> + '_ {
         self.feeds.iter().filter_map(|(at, feed)| match feed {
             Feed::Takes(take) if take.of == Part::Intensity => Some(*at),
-            Feed::Takes(_) | Feed::Picks(_) => None,
+            Feed::Sets(take) if take.is_the_light() => Some(*at),
+            Feed::Takes(_) | Feed::Sets(_) | Feed::Picks(_) => None,
         })
     }
 
@@ -297,7 +372,7 @@ impl LightFields {
     pub(crate) fn takes(&self) -> impl Iterator<Item = (Field, Take)> + '_ {
         self.feeds.iter().filter_map(|(at, feed)| match feed {
             Feed::Takes(take) => Some((*at, *take)),
-            Feed::Picks(_) => None,
+            Feed::Sets(_) | Feed::Picks(_) => None,
         })
     }
 
@@ -309,25 +384,36 @@ impl LightFields {
             .zip(&self.feeds)
             .filter_map(|(place, (at, feed))| match feed {
                 Feed::Takes(take) => Some((place, *at, *take)),
-                Feed::Picks(_) => None,
+                Feed::Sets(_) | Feed::Picks(_) => None,
             })
     }
 
-    /// Each field that shows a part of a colour or the intensity, and how it takes this part.
-    pub(crate) fn layered(&self) -> impl Iterator<Item = (Field, LayerField)> + '_ {
+    /// Each field that shows a part of a colour or the intensity on a light with `controls`, and how
+    /// it takes this part. A white LED with a value of its own shows this value.
+    pub(crate) fn layered(
+        &self,
+        controls: Controls,
+    ) -> impl Iterator<Item = (Field, LayerField)> + '_ {
         let own = self.intensity().map(|pair| {
             let shows = Shows::Intensity(IntensityTake(None));
             (Field::Word(pair), LayerField { place: 0, shows })
         });
-        let fields = self.travels().filter_map(|(place, at, take)| {
+        let first = usize::from(self.dimmerless.is_some());
+        let mixes = (first..).zip(&self.feeds);
+        let mixes = mixes.filter_map(move |(place, (at, feed))| match feed {
+            Feed::Sets(take) if controls.has(take.control) => None,
+            Feed::Takes(_) | Feed::Sets(_) | Feed::Picks(_) => Some((place, *at, feed.mixes()?)),
+        });
+        let fields = mixes.filter_map(|(place, at, take)| {
             let shows = match take.of.property() {
                 Property::Colour => Shows::Colour(ColourTake(take)),
                 Property::Intensity if self.dimmerless.is_none() => {
                     Shows::Intensity(IntensityTake(Some((take, self.dimming))))
                 }
-                Property::Intensity | Property::Position | Property::Zoom | Property::Gobo(_) => {
-                    return None;
-                }
+                Property::Intensity
+                | Property::Position
+                | Property::Gobo(_)
+                | Property::Control(_) => return None,
             };
             Some((at, LayerField { place, shows }))
         });
@@ -350,15 +436,32 @@ impl LightFields {
     /// light that no dimmer carries, `intensity` is its intensity in the Mixer, `None` when no
     /// source offered one, and it scales the colour (A 19). A part of a colour with no field
     /// of its own is the shared part, a part of a position with no field is 0.
+    /// A control whose step or whose 0% has another byte gives nothing, as a wheel between 2 slots.
     pub fn shown(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
+        let mut light = self.seen(&word, intensity);
+        for (at, take) in self.controls() {
+            let setting = light.controls.get(take.control);
+            if setting.is_some_and(|setting| !take.gives(setting, at, word(at))) {
+                light.controls.set(take.control, None);
+            }
+        }
+        light
+    }
+
+    /// [`Self::shown`] for an eye: each byte of the values of a step is this step.
+    pub fn seen(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
         let take = |of: Part| {
-            self.feeds.iter().find_map(|(at, feed)| match feed {
-                Feed::Takes(take) if take.of == of => Some((*at, *take)),
-                Feed::Takes(_) | Feed::Picks(_) => None,
-            })
+            let mut feeds = self.feeds.iter();
+            feeds.find_map(|(at, feed)| Some((*at, feed.mixes().filter(|take| take.of == of)?)))
         };
         let intensity = match self.dimmerless {
             Some(_) => intensity,
+            None if self.has_a_balance() => (self.dimmers())
+                .map(|at| {
+                    let laid = |part| self.dimming.intensity(part);
+                    amount(at, word(at), Sense::Rising, laid)
+                })
+                .max(),
             None => take(Part::Intensity).map(|(at, take)| {
                 let part = amount(at, word(at), take.sense, |part| {
                     take.laid(self.dimming.intensity(part))
@@ -411,6 +514,13 @@ impl LightFields {
                 | Writer::GoboSlot { .. } => None,
             })
         };
+        let mut controls = Controls::NONE;
+        for (at, feed) in &self.feeds {
+            if let Feed::Sets(take) = feed {
+                let by = by.filter(|_| take.scaled || take.is_the_light());
+                controls.set(take.control, take.setting(*at, word(*at), by));
+            }
+        }
         let (pan, tilt) = (part(Part::Pan), part(Part::Tilt));
         let mut gobos = [None; Wheel::COUNT];
         for slot in self.slots(&word) {
@@ -427,8 +537,8 @@ impl LightFields {
                 pan: pan.map_or(0, |(pan, _)| pan),
                 tilt: tilt.map_or(0, |(tilt, _)| tilt),
             }),
-            zoom: part(Part::Zoom).map(|(zoom, _)| zoom),
             gobos,
+            controls,
         }
     }
 
@@ -441,28 +551,54 @@ impl LightFields {
                 }
                 Writer::Fixed { .. } | Writer::Takes { .. } | Writer::Picks { .. } => false,
             }),
-            Feed::Takes(_) => None,
+            Feed::Takes(_) | Feed::Sets(_) => None,
         })
     }
 
     /// These fields on a light of a fixture with `options`: they take the brightness of a
-    /// value through its dimmer curve, times its maximum intensity.
+    /// value through its dimmer curve, times its maximum intensity, and Off of a control goes to the
+    /// home value.
     #[must_use]
     pub(crate) fn dimmed(self, options: &FixtureOptions) -> Self {
+        let at_home = |(at, feed)| match feed {
+            Feed::Sets(take) => (at, Feed::Sets(take.at_home(options))),
+            Feed::Takes(_) | Feed::Picks(_) => (at, feed),
+        };
         Self {
             dimming: Dimming::of(options),
+            feeds: self.feeds.into_iter().map(at_home).collect(),
             ..self
         }
     }
 
+    /// Each field that a control sets, and how it takes the value.
+    pub(crate) fn controls(&self) -> impl Iterator<Item = (Field, &ControlTake)> {
+        self.feeds.iter().filter_map(|(at, feed)| match feed {
+            Feed::Sets(take) => Some((*at, take)),
+            Feed::Takes(_) | Feed::Picks(_) => None,
+        })
+    }
+
     /// The fields of light `light` (an index), in channel order, from each of its coarse
-    /// channels: the lowering's field there and the writers `compile` binds to it. A wheel
+    /// channels: the lowering's field there, and the writers and the control that `compile` binds to
+    /// it. A wheel
     /// picks on its coarse byte alone, as its writer does. No dimmer carries the light when
     /// its intensity scales one of its fields.
-    pub(crate) fn of<'a>(light: u16, bound: impl Iterator<Item = (Field, &'a [Writer])>) -> Self {
+    pub(crate) fn of<'a>(
+        light: u16,
+        bound: impl Iterator<Item = (Field, &'a [Writer], Option<ControlTake>)>,
+    ) -> Self {
         let mut fields = Self {
             feeds: bound
-                .filter_map(|(at, writers)| {
+                .filter_map(|(at, writers, control)| {
+                    if let Some(mut take) = control {
+                        if let (Some(rest @ PartRest::Off), Some(Writer::Takes { take: own, .. })) =
+                            (&mut take.rest, writers.first())
+                        {
+                            *rest = PartRest::Shared(*own);
+                        }
+                        return Some((at, Feed::Sets(take)));
+                    }
                     let (at, feed) = match writers.split_first()? {
                         (Writer::Picks { .. }, slots) => {
                             let coarse = match at {
@@ -485,11 +621,15 @@ impl LightFields {
             dimming: Dimming::default(),
             dimmerless: None,
         };
-        let scaled = fields
-            .feeds
-            .iter()
-            .any(|(_, feed)| matches!(feed, Feed::Takes(take) if take.scale == Scale::ByIntensity));
+        let scaled = fields.feeds.iter().any(|(_, feed)| feed.scaled());
         fields.dimmerless = scaled.then_some(light);
+        // on a light with no colour, a part of the colour keeps the rest of its channel
+        let coloured = fields.shows(Property::Colour);
+        for (_, feed) in &mut fields.feeds {
+            if let Feed::Sets(take) = feed {
+                take.rest = take.rest.filter(|_| coloured || take.is_the_light());
+            }
+        }
         fields
     }
 }
@@ -529,22 +669,73 @@ impl Feed {
     fn property(&self) -> Option<Property> {
         match self {
             Self::Takes(take) => Some(take.of.property()),
+            Self::Sets(take) => Some(Property::Control(take.control)),
             Self::Picks(slots) => slots.first().and_then(Writer::picks),
+        }
+    }
+
+    /// Whether a value of `property` changes it: its own property, the colour of a white LED, and the
+    /// intensity of an LED that is the light.
+    fn shows(&self, property: Property) -> bool {
+        let takes = self.mixes().map(|take| take.of.property());
+        [self.property(), takes].contains(&Some(property))
+    }
+
+    /// Whether a value of `property` changes it: what it shows, and for a colour also a part that has
+    /// only the rest Off.
+    fn changes(&self, property: Property) -> bool {
+        let part = matches!(self, Self::Sets(take) if take.rest == Some(PartRest::Off));
+        self.shows(property) || part && property == Property::Colour
+    }
+
+    /// Whether a move of `part` alone changes it. A wheel shows the whole value.
+    fn moves(&self, part: Part) -> bool {
+        match self {
+            Self::Takes(_) | Self::Sets(_) => self.mixes().is_some_and(|take| take.of == part),
+            Self::Picks(_) => self.property() == Some(part.property()),
+        }
+    }
+
+    /// How it takes a part of a value while no control sets it.
+    fn mixes(&self) -> Option<Take> {
+        match self {
+            Self::Takes(take) => Some(*take),
+            Self::Sets(ControlTake {
+                rest: Some(PartRest::Shared(take) | PartRest::Light(take)),
+                ..
+            }) => Some(*take),
+            Self::Sets(_) | Self::Picks(_) => None,
+        }
+    }
+
+    /// Whether the intensity of the light scales it: no dimmer carries the light.
+    fn scaled(&self) -> bool {
+        match self {
+            Self::Takes(take) => take.scale == Scale::ByIntensity,
+            Self::Sets(take) => take.scaled,
+            Self::Picks(_) => false,
         }
     }
 
     /// The word `value` offers here. `None` when it has nothing for it.
     fn word(&self, value: &Light) -> Option<u16> {
+        let part = |take: Take| {
+            let scale = value.intensity.map_or(Scale::Whole, |_| take.scale);
+            Take { scale, ..take }.value(value)
+        };
         match self {
-            Self::Takes(take) => {
-                let take = match value.intensity {
-                    Some(_) => *take,
-                    None => Take {
-                        scale: Scale::Whole,
-                        ..*take
-                    },
-                };
-                take.value(value)
+            Self::Takes(take) => part(*take),
+            Self::Sets(take) => {
+                let by = value.intensity;
+                let by = by.filter(|_| take.scaled || take.is_the_light());
+                match (value.controls.get(take.control), take.rest) {
+                    (Some(setting), _) => Some(take.word(setting, by)),
+                    (None, Some(PartRest::Shared(take) | PartRest::Light(take))) => part(take),
+                    (None, Some(PartRest::Off)) => {
+                        value.colour.map(|_| take.word(Setting::Off, by))
+                    }
+                    (None, None) => None,
+                }
             }
             Self::Picks(slots) => pick(slots, value).map(|byte| u16::from(byte) << 8),
         }
@@ -556,7 +747,7 @@ impl Feed {
 /// channel `held` is the byte: the amount gives a word with that high byte, the one nearest
 /// to the word of two such bytes, so 255 gives full. Where no amount gives it, the amount
 /// with the nearest word.
-fn amount(at: Field, held: u16, sense: Sense, laid: impl Fn(u16) -> u16) -> u16 {
+pub(crate) fn amount(at: Field, held: u16, sense: Sense, laid: impl Fn(u16) -> u16) -> u16 {
     let byte = match at {
         Field::Byte(_) => u8::try_from(held).ok(),
         Field::Word(_) => None,

@@ -173,7 +173,8 @@ fn hides(did: &Take, execute: &[TakeRun], (place, ends): (usize, u32)) -> Option
 /// What a Release lets go of the values of a thing.
 enum Goes {
     All,
-    /// It is on other lights than the values, and these can be a part of them.
+    /// It is on other lights than the values, and these can be a part of them, or it is of the colour
+    /// alone, and a palette also gives parts of it.
     Part,
 }
 
@@ -185,7 +186,8 @@ fn lets_go(did: &Take, by: &Action, thing: &Thing) -> Option<Goes> {
     let release = did.thing(by).filter(|_| by.did == Did::Release)?;
     let ((property, target), (of, lights)) = (release.held()?, thing.held()?);
     property.is_none_or(|_| property == of).then(|| {
-        if target.is_none_or(|_| target == lights) {
+        let parts = property.is_some() && matches!(thing, Thing::Palette { .. });
+        if !parts && target.is_none_or(|_| target == lights) {
             Goes::All
         } else {
             Goes::Part

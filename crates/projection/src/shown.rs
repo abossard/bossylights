@@ -64,7 +64,7 @@ impl Holders {
             Some(Property::Intensity) => &mut self.intensity,
             Some(Property::Colour) => &mut self.colour,
             Some(Property::Position) => &mut self.position,
-            Some(Property::Zoom | Property::Gobo(_)) | None => return,
+            Some(Property::Gobo(_) | Property::Control(_)) | None => return,
         };
         holders.insert(holder);
     }

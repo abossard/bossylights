@@ -85,17 +85,17 @@ use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use engine::{
-    Arrived, Base, Begun, Engine, Hand, OutputWaits, Prepared, ProjectView, Readings, Sender,
-    Sends, Snapshot, TickStatus,
+    Arrived, Base, Begun, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView, Readings,
+    Sender, Sends, Snapshot, TickStatus,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, ExecuteControl,
-    FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber,
-    Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod,
-    Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, CueSteps,
+    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
+    ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
@@ -124,8 +124,8 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, CueTime, DoctorAct, Follows,
-    HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
+    API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
+    Follows, HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
     OutputLoad, PhaseStacks, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, Select,
     ShownPage, SongCues, SongPhases, SongStack,
 };
@@ -775,7 +775,9 @@ struct Picture {
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
-    held: Arc<[Held]>,
+    held: Arc<HeldLights>,
+    /// The controls of the attribute that shows in the programmer (ALL-FADERS).
+    programmer_controls: Vec<ControlShown>,
 }
 
 impl Picture {
@@ -789,6 +791,10 @@ impl Picture {
     ) -> Self {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
+        let held = |light| moment.held.get(light);
+        let raw = |at| held_byte(&snapshot, at);
+        let shown = |light| moment.lights.light(&moment.patch, light, raw);
+        let programmer_controls = (finds.place.programmer()).controls(&moment.patch, held, shown);
         let source = Arc::downgrade(&moment.looks);
         let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
@@ -927,6 +933,7 @@ impl Picture {
             selected_grids,
             source,
             held: Arc::clone(&moment.held),
+            programmer_controls,
         }
     }
 }
@@ -1078,12 +1085,14 @@ struct Moment {
     room: OnceLock<Arc<RoomPicture>>,
     mappings: OnceLock<Arc<[Mapping]>>,
     /// What the grabs hold, from the front's book.
-    held: Arc<[Held]>,
+    held: Arc<HeldLights>,
+    /// What the lights show at the output.
+    lights: LightsNow,
 }
 
-/// A held light as a moment keeps it: 15 bytes, so one revision pays for a moment that
+/// A held light as a moment keeps it: packed, so one revision pays for a moment that
 /// holds all lights. `has` says which parts it holds: bit 0 the intensity, bit 1 the
-/// colour, bit 2 the position, bit 3 the zoom, and bits 4 to 6 the gobo wheels.
+/// colour, bit 2 the position, and bits 3 to 5 the gobo wheels.
 #[derive(Clone, Copy)]
 #[repr(C, packed)]
 struct Held {
@@ -1094,6 +1103,59 @@ struct Held {
     position: [u16; 2],
 }
 
+/// The value of the channel `at`, counted from 0 over the whole space, that Channels holds in
+/// `snapshot`.
+fn held_byte(snapshot: &Snapshot, at: usize) -> Option<u8> {
+    let (universe, address) = (at / engine_core::ADDRESSES, at % engine_core::ADDRESSES);
+    let holds = snapshot.holds().get(universe)?;
+    let levels = snapshot.universes().get(universe)?;
+    holds.has(address).then(|| levels.0.get(address).copied())?
+}
+
+/// The held lights of a moment, in light order. Few lights hold a control, so the controls are
+/// beside them.
+struct HeldLights {
+    lights: Vec<Held>,
+    controls: Vec<(u16, Controls)>,
+}
+
+impl HeldLights {
+    fn of(held: &[HeldLight]) -> Self {
+        let controls = held.iter().filter(|held| !held.controls.is_empty());
+        Self {
+            lights: held.iter().copied().map(Held::from).collect(),
+            controls: controls.map(|held| (held.light, held.controls)).collect(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.lights.is_empty()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = HeldLight> + '_ {
+        let mut controls = self.controls.iter().peekable();
+        self.lights.iter().map(move |held| {
+            let own = controls.next_if(|(light, _)| *light == held.light);
+            HeldLight {
+                controls: own.map_or(Controls::NONE, |(_, controls)| *controls),
+                ..HeldLight::from(*held)
+            }
+        })
+    }
+
+    /// What the light `light`, counted from 1, holds.
+    fn get(&self, light: u16) -> Option<HeldLight> {
+        let at = (self.lights).binary_search_by_key(&light, |held| held.light);
+        let held = *self.lights.get(at.ok()?)?;
+        let own = (self.controls).binary_search_by_key(&light, |(light, _)| *light);
+        let own = own.ok().and_then(|at| self.controls.get(at));
+        Some(HeldLight {
+            controls: own.map_or(Controls::NONE, |(_, controls)| *controls),
+            ..HeldLight::from(held)
+        })
+    }
+}
+
 impl From<HeldLight> for Held {
     fn from(held: HeldLight) -> Self {
         let [first, second, third] = held.gobos;
@@ -1101,7 +1163,6 @@ impl From<HeldLight> for Held {
             held.intensity.is_some(),
             held.colour.is_some(),
             held.position.is_some(),
-            held.zoom,
             first,
             second,
             third,
@@ -1130,8 +1191,8 @@ impl From<Held> for HeldLight {
             intensity: (has & 1 != 0).then_some(intensity),
             colour: (has & 2 != 0).then_some(Rgb { red, green, blue }),
             position: (has & 4 != 0).then_some(Position { pan, tilt }),
-            zoom: has & 8 != 0,
-            gobos: core::array::from_fn(|at| has & (16 << at) != 0),
+            gobos: core::array::from_fn(|at| has & (8 << at) != 0),
+            controls: Controls::NONE,
         }
     }
 }
@@ -1165,7 +1226,8 @@ impl Moment {
             layouts: OnceLock::new(),
             room: OnceLock::new(),
             mappings: OnceLock::new(),
-            held: sender.held_lights().into_iter().map(Held::from).collect(),
+            held: Arc::new(HeldLights::of(&sender.held_lights())),
+            lights: sender.lights_now(),
         }
     }
 }
@@ -2747,7 +2809,8 @@ async fn answer(
         }
         Later::Search { text } => api.shelf.borrow().found(text.as_str()),
         Later::Fixture { maker, model } => {
-            api.shelf.borrow().fixture(maker.as_str(), model.as_str())
+            let patch = Arc::clone(&api.pictures.borrow().patch);
+            (api.shelf.borrow()).fixture(maker.as_str(), model.as_str(), patch.controls())
         }
         Later::Failures => api.shelf.borrow().failures(),
         Later::Load => {
@@ -2962,13 +3025,12 @@ fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
 /// The answer to `Controls`: the patch of the same picture.
 fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
     let controls = || {
-        let takes = patch.properties_of(fixture)?;
+        let takes = wire::taken(&patch.properties_of(fixture)?, patch.controls());
         wire::with_cells(patch, fixture, |cells| {
             json(&Reply::Controls {
                 fixture,
                 cells,
                 speeds: &wire::speeds(cells),
-                zoom: wire::zoom(cells).map(|(channel, _)| channel),
                 travel: wire::travel(cells),
                 takes: &takes,
             })
@@ -3119,6 +3181,18 @@ const _: () = assert!(
         <= REVISION_BYTES
 );
 
+/// The bytes of a moment of `patch` that a hold makes: one revision, and more for a large rig whose
+/// lights can hold a control.
+fn revision_bytes(patch: &Patch) -> usize {
+    let lights = if patch.controls_shown() == 0 {
+        0
+    } else {
+        patch.patched_lights()
+    };
+    let each = size_of::<Held>() + size_of::<(u16, Controls)>();
+    (size_of::<Moment>() + 2 * size_of::<usize>() + lights * each).max(REVISION_BYTES)
+}
+
 /// History and its release spare, both free: `PLAN_BYTES` together, one revision of it
 /// the spare.
 fn history() -> (Arc<Semaphore>, Arc<Semaphore>) {
@@ -3154,7 +3228,9 @@ impl Press {
     fn credit(self, api: &Api) -> Result<Option<OwnedSemaphorePermit>, Refusal> {
         match self {
             Self::Free => Ok(None),
-            Self::Holds => reserve(&api.history, REVISION_BYTES).map(Some),
+            Self::Holds => {
+                reserve(&api.history, revision_bytes(api.patch.borrow().patch())).map(Some)
+            }
             Self::Releases => reserve(&api.history, REVISION_BYTES)
                 .or_else(|_| reserve(&api.spare, REVISION_BYTES))
                 .map(Some),
@@ -3389,6 +3465,7 @@ async fn hold(
         let change = change(&programmer, sender)?;
         match &change {
             Change::Values(values) => sender.hold(values)?,
+            Change::Moved(part, values) => sender.hold_moved(values, Some(*part))?,
             Change::Commands(commands) => {
                 for command in commands {
                     sender.begin_as(hand, *command, shelf.fixtures())?;
@@ -3999,7 +4076,7 @@ fn picture(
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
         doctor: now.finds.doctor.as_deref(),
-        programmer: now.finds.place.programmer().shown(),
+        programmer: (now.finds.place.programmer()).shown(&now.programmer_controls),
         show,
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
@@ -4009,12 +4086,7 @@ fn picture(
         play_again: &now.finds.play_again(),
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
-        lights: &now
-            .held
-            .iter()
-            .copied()
-            .map(HeldLight::from)
-            .collect::<Vec<_>>(),
+        lights: &now.held.iter().collect::<Vec<_>>(),
         held_channels: &held_channels(&now.snapshot),
         record_option: now.snapshot.performance().record_option,
         load: now.load(made),
@@ -4176,8 +4248,9 @@ fn changed(
         session_log: (last.finds.session_log != now.finds.session_log)
             .then_some(&*now.finds.session_log),
         doctor: (now.finds.doctor.as_deref()).filter(|_| last.finds.doctor != now.finds.doctor),
-        programmer: (last.finds.place.programmer() != now.finds.place.programmer())
-            .then(|| now.finds.place.programmer().shown()),
+        programmer: (last.finds.place.programmer() != now.finds.place.programmer()
+            || last.programmer_controls != now.programmer_controls)
+            .then(|| (now.finds.place.programmer()).shown(&now.programmer_controls)),
         show,
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
@@ -4223,19 +4296,16 @@ fn load_changed(last: &Picture, now: &Picture) -> Option<Load> {
 
 /// The lights whose holds differ between `last` and `now`, both in light order: a light
 /// no longer held as one holding nothing.
-fn held_changes(last: &[Held], now: &[Held]) -> Vec<HeldLight> {
+fn held_changes(last: &HeldLights, now: &HeldLights) -> Vec<HeldLight> {
     let free = |light| HeldLight {
         light,
         intensity: None,
         colour: None,
         position: None,
-        zoom: false,
+        controls: Controls::NONE,
         gobos: [false; engine_core::Wheel::COUNT],
     };
-    let (mut last, mut now) = (
-        last.iter().copied().map(HeldLight::from).peekable(),
-        now.iter().copied().map(HeldLight::from).peekable(),
-    );
+    let (mut last, mut now) = (last.iter().peekable(), now.iter().peekable());
     let mut changes = Vec::new();
     loop {
         let Some(light) = [last.peek(), now.peek()]

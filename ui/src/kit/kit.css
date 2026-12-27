@@ -263,8 +263,13 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 /* --at: 0 to 1. The thumb travels the track less its own 14 px, so it stays inside at both ends (#435) */
 .k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--own, var(--s2)); }
 .k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
-/* the box of the value keeps the width of 3 digits, so nothing beside it moves */
+/* the box of the value keeps the width of 3 digits and its height, so nothing beside it or below it moves */
+.k-fader-value { display: flex; align-items: center; justify-content: center; min-height: calc(1.2 * var(--display-md)); }
 .k-fader-value .k-status-label { min-width: 3ch; text-align: center; }
+.k-fader-value[data-long] .k-status-label { font-size: var(--display-sm); }
+/* the number of a held value is a press that lets it go. It can be "30 to 70", so it is 1 column wide, and a new selection moves nothing beside it */
+button.k-fader-value { width: var(--col); padding: 0; background: none; border: 0; color: inherit; cursor: pointer; }
+button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
 /* the lines of the fader are in one place, which is as wide and as high as the longest one */
 .k-fader-under { display: grid; justify-items: center; }
@@ -319,7 +324,7 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 /* ---- Picker: one of a few */
 .k-pick-wrap { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
 .k-pick { position: relative; display: inline-flex; }
-.k-pick-opt { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--paper); white-space: nowrap; cursor: pointer; transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+.k-pick-opt { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--paper); white-space: nowrap; cursor: pointer; transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
 .k-pick-opt[aria-disabled="true"] { cursor: default; color: var(--mute); }
 .k-pick-mark { width: 9px; height: 9px; background: var(--danger); }
 /* tabs */

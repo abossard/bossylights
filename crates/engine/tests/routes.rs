@@ -3,8 +3,7 @@
 use engine::Unsent;
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, OutputNumber, Refusal, Rgb, RunNumbers, Target, Text,
-    Universes, Value,
+    ChannelNumbers, Color, Command, OutputNumber, Refusal, RunNumbers, Target, Text, Universes,
 };
 
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]
@@ -14,7 +13,7 @@ mod stream;
 mod test_waits;
 
 #[test]
-fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
+fn a_new_value_can_fill_the_last_place_left_by_an_output_resize() {
     let (_receiver, kind) = stream::receiver(Color::Rgb);
     let output = OutputNumber::try_from(1).unwrap();
     let set_output = |count| Command::SetOutput {
@@ -44,25 +43,21 @@ fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
         green: 0,
         blue: 0,
     };
-    let Begun::Grabbed { grab } = sender.begin(press, &[]).unwrap() else {
-        panic!("a press starts a grab");
-    };
+    sender.send(press).unwrap();
     let Begun::Opening(resize) = sender.begin(set_output(2), &[]).unwrap() else {
         panic!("a longer route needs a new lane");
     };
     let opened = resize.open();
     let filler = Command::SetMaster { level: 255 };
-    let update = |red| Command::UpdateGrab {
-        grab,
-        value: Value::Colour(Rgb {
-            red,
-            green: 0,
-            blue: 0,
-        }),
+    let update = |red| Command::SetColour {
+        target: Target::Light { light: 1 },
+        red,
+        green: 0,
+        blue: 0,
     };
 
     // One place belongs to finish. The room that is left from an empty queue is as
-    // many fillers as fit. The grab update must fit in the last of those places.
+    // many fillers as fit. The new value must fit in the last of those places.
     let mut room = 0;
     engine.latest();
     wakes.wake().unwrap();

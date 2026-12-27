@@ -269,7 +269,7 @@ function dimmerReleaseChecks(recording: Recording, at: number, start: number): C
 // to the value below (M20). A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once.
 // DIMMERLESS-PROGRAMMER: the Strobe has no dimmer channel. Cue stack 2 plays the Strobe at Blue 100%. The operator selects the Strobe and moves only the Intensity fader. The programmer holds no colour.
 // The intensity dims the Blue of Cue stack 2 as it dims a dimmer, and the hue stays: 50% gives 128 at 1/83, and 0% gives 0. Red and Green stay at 0. Release with the Fade at 1.5 s goes in a straight line
-// from 0 back to the 255 of Cue stack 2. The Intensity fader shows 0 before the hold, and its thumb is pink only while the programmer holds the intensity.
+// from 0 back to the 255 of Cue stack 2. The Intensity fader shows the 100% of Cue stack 2 before the hold, and its thumb is pink only while the programmer holds the intensity.
 test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once; press Release with the Fade at 1.5 s over the Mover, the UV wash and the Strobe: each attribute of each selected fixture starts its fade at the same frame, and the colour of the Strobe goes from the output to the cue stack below with no frame at full Red; hold only the intensity of the Strobe over Cue stack 2 with Blue 100%: 50% gives 128 at 1/83 and 0% gives 0, and Release with the Fade at 1.5 s goes in a straight line back to 255", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES", "@RELEASE-CHUNK", "@DIMMERLESS-PROGRAMMER"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -540,11 +540,11 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "true");
   await expectOutput(ENGINE, debug, BELOW);
 
-  // DIMMERLESS-PROGRAMMER: select the Strobe. The programmer holds no value of it: the Intensity fader shows 0, and no thumb is pink. Cue stack 2 still gives Blue 255 at 1/83.
+  // DIMMERLESS-PROGRAMMER: select the Strobe. The programmer holds no value of it: the Intensity fader shows the 100% that the Strobe shows (ALL-FADERS), and no thumb is pink. Cue stack 2 still gives Blue 255 at 1/83.
   const strobeIntensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
   await showFader(page, "Intensity");
   await toggle(strobe, true);
-  await expect(strobeIntensity).toHaveAttribute("aria-valuenow", "0");
+  await expect(strobeIntensity).toHaveAttribute("aria-valuenow", "100");
   await expectHeldFaders(page, { Intensity: false, Red: false, Green: false, Blue: false }, "while the programmer holds no value of the Strobe");
   await expectOutput(ENGINE, debug, BELOW);
 

@@ -41,6 +41,12 @@ pub(crate) struct BeforeMasters {
 const MODIFIER: u64 = 1 << 62;
 const VALUES: u64 = 1 << 63;
 
+/// Where the property and the number of values are in [`code`], and the bits of the property.
+const PROPERTY: u32 = 48;
+const PROPERTIES: u64 = 0x3F;
+const AMONG: u32 = 54;
+const _: () = assert!(Property::ALL.len() as u64 <= PROPERTIES + 1);
+
 /// A thing as one number, which is not 0: a cue stack has its own number. Values have their time in
 /// the lowest 32 bits, then their light, their property and their number.
 fn code(thing: Held) -> u64 {
@@ -55,7 +61,7 @@ fn code(thing: Held) -> u64 {
         }) => {
             let property = property.index() as u64;
             let lights = u64::from(light) << 32 | u64::from(from);
-            VALUES | u64::from(among) << 52 | property << 48 | lights
+            VALUES | u64::from(among) << AMONG | property << PROPERTY | lights
         }
     }
 }
@@ -64,13 +70,13 @@ fn thing_of(code: u64) -> Option<Held> {
     if code & MODIFIER != 0 {
         usize::try_from(code & !MODIFIER).ok().map(Held::Modifier)
     } else if code & VALUES != 0 {
-        let place = usize::try_from(code >> 48 & 0xF).ok()?;
+        let place = usize::try_from(code >> PROPERTY & PROPERTIES).ok()?;
         Some(Held::Values(HoldName {
             property: *Property::ALL.get(place)?,
             // each cast takes its own bits
             from: code as u32,
             light: (code >> 32) as u16,
-            among: (code >> 52) as u8,
+            among: (code >> AMONG) as u8,
         }))
     } else {
         let look = u16::try_from(code).ok()?;
@@ -80,6 +86,11 @@ fn thing_of(code: u64) -> Option<Held> {
 
 /// The mark of an intensity that a source offered.
 const OFFERED: u32 = 1 << 16;
+
+/// The intensity in `value`, when a source offered one.
+fn offered(value: u32) -> Option<u16> {
+    (value & OFFERED != 0).then(|| u16::try_from(value & u32::from(u16::MAX)).unwrap_or(0))
+}
 
 /// What the front read: the bytes of each channel and the intensity of each light.
 pub(crate) struct Before {
@@ -141,6 +152,31 @@ impl BeforeMasters {
         }
         self.sequence
             .store(sequence.wrapping_add(2), Ordering::Release);
+    }
+
+    /// A client: the byte of the channel `at` now, counted from 0 over the full space. Each byte is
+    /// right on its own, so 2 bytes can be of 2 frames.
+    fn byte(&self, at: u32) -> u8 {
+        let at = usize::try_from(at).unwrap_or(usize::MAX);
+        let word = self.channels.get(at / BYTES);
+        let word = word.map_or(0, |word| word.load(Ordering::Relaxed));
+        (word.to_ne_bytes().get(at % BYTES)).copied().unwrap_or(0)
+    }
+
+    /// A client: the word on `field` now, below the values `raw` of Channels.
+    pub(crate) fn word(&self, field: Field, raw: impl Fn(usize) -> Option<u8>) -> u16 {
+        let held = |at: u32| raw(usize::try_from(at).ok()?);
+        let byte = |at: u32| held(at).unwrap_or_else(|| self.byte(at));
+        match field {
+            Field::Byte(at) => u16::from(byte(at)),
+            Field::Word(pair) => u16::from_be_bytes([byte(pair.coarse), byte(pair.fine)]),
+        }
+    }
+
+    /// A client: the intensity of `light` now, when no dimmer carries it and a source offered one.
+    pub(crate) fn intensity(&self, light: LightNumber) -> Option<u16> {
+        let slot = self.intensities.get(usize::from(light.index()))?;
+        offered(slot.load(Ordering::Relaxed))
     }
 
     /// The front: what the tick wrote after its last frame. It reads again while the tick
@@ -211,6 +247,6 @@ impl Before {
             .get(usize::from(light.index()))
             .copied()
             .unwrap_or(0);
-        (value & OFFERED != 0).then(|| u16::try_from(value & u32::from(u16::MAX)).unwrap_or(0))
+        offered(value)
     }
 }

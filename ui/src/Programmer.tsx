@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Sw
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
 import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
-import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, intensityOf, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
+import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, outputByte, speedsOf, travelOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./lights";
 import { holdsValue, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
@@ -41,8 +41,22 @@ const NO_FREE_CELL = "Select a free cell";
 const UNNAMED_PALETTE = "Type a palette name";
 const NO_COLOUR = "The programmer holds no colour";
 
-/** The degrees of a 16-bit word on a travel of `of` degrees. */
-const degreesOf = (word: number, of: number): number => Math.round((word * of) / 65535);
+/** A control of the programmer, from a line of the configuration of the engine (ALL-FADERS). */
+type Shown = NonNullable<NonNullable<ReturnType<Engine["picture"]>>["programmer"]["controls"]>[number];
+
+/** The number above the fader of a control: its value, "30 to 70" for different ones, "Off", and nothing for no number. */
+const saysOf = ({ lowest, highest, off, step }: Shown): string => {
+  if (lowest === null || highest === null) return off ? "Off" : "";
+  const [low, high] = [lowest, highest].map((value) => Number((Math.round(value / step) * step).toFixed(3)));
+  const range = low === high ? String(low) : `${low} to ${high}`;
+  return off ? `Off, ${range}` : range;
+};
+
+/** "4 of 6 fixtures", while some selected fixtures do not have the control. */
+const countOf = ({ fixtures, of }: Shown): string | undefined => (fixtures < of ? `${fixtures} of ${of} fixtures` : undefined);
+
+/** The step of a control that all selected lights show. */
+const chosenStep = (control: Shown): string | undefined => (control.picked === null ? undefined : control.steps[control.picked]);
 
 /** What the Programmer says about an attribute that no selected fixture has. */
 const MISSING: Partial<Record<Attribute, string>> = { Intensity: "This fixture has no intensity", Colour: "This fixture has no red, green and blue", Position: "This fixture has no pan and tilt", Beam: "This fixture has no zoom, no strobe, no speed and no gobo", FX: "This fixture has no FX" };
@@ -198,15 +212,16 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
  *
  * | Attribute | shows                                                                                                                    |
  * |-----------|--------------------------------------------------------------------------------------------------------------------------|
- * | Intensity | its fader in percent                                                                                                     |
- * | Colour    | Red, Green and Blue in percent, and the colour palettes                                                                  |
- * | Position  | Pan and Tilt in degrees, the XY pad when the fixture has both, and the position palettes                                 |
- * | Beam      | Zoom, each strobe and each speed in percent, and the gobos of each gobo wheel                                            |
+ * | Intensity | the controls of the engine                                                                                               |
+ * | Colour    | the controls of the engine, and the colour palettes with the number of fixtures that take them                           |
+ * | Position  | the controls of the engine, the XY pad when the fixture has both pan and tilt, and the position palettes                 |
+ * | Beam      | the faders of the engine, the strobes, the buttons of the engine, the other speeds and the gobos of each gobo wheel      |
  * | FX        | the effect channels with their DMX values                                                                                |
  * | Channels  | a fader for each channel with its DMX value, and the tools for the selected channels                                     |
  * | Palettes  | the palettes of both kinds, and "Store". While "Used by" is pressed, a press on a palette shows its list and does not apply it |
  *
- * The controls follow the first selected fixture that has the attribute, as the engine says. Each fader shows the value that the engine holds for it, and its thumb is pink while the programmer holds that value, also at 0.
+ * A control of the engine is data: its name, kind, range and values (ALL-FADERS). A fader starts at what the fixtures show, and Red, Green and Blue at what the programmer holds. Its thumb is pink while the programmer holds that value, also at 0, and then a press on its number releases it.
+ * The strobes, the speeds, the XY pad and the gobos follow the first selected fixture that has the attribute, as the engine says.
  * With each attribute the view shows the groups, Record, Update and Release with the 2D preview beside them, Fade and the Record option. "Store group" keeps the selection as a group with the name in "Group name". A store that works clears the name, and on a name in use the store button says what it replaces (STORE-REPLACES).
  * The grid of the group that the operator pressed last shows. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Rename group" and "Remove group" are at the grid, and "Rename palette" and "Remove palette" are in the Used by list. Each cue that uses a removed group or palette keeps its values (GROUP-REMOVE, PALETTE-REMOVE).
  * Fade is a time in seconds: each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release", which is also in the bar, lets go in the same time.
@@ -296,20 +311,11 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       setReason(why);
     });
   };
-  /** After a move, the Intensity fader shows the intensity that it sent until the first picture after the reply, so a fast next move starts from it. */
-  const intensity = inputTarget<number>({ engine: props.engine, session });
-  const shown = () => intensity.read(percentOf(heldLight()?.intensity ?? 0));
-  const setIntensity = (percent: number) => move(intensity, percent, { Set: { Intensity: intensityOf(percent) } });
   const controls = createControls(props.engine, fixture);
-  /** After a move, Pan, Tilt and the XY pad show the position that they sent until the first picture after the reply, so a fast next move starts from it. */
+  /** After a move, the XY pad shows the position that it sent until the first picture after the reply, so a fast next move starts from it. */
   const position = inputTarget<Position>({ engine: props.engine, session });
   const shownPosition = () => position.read(heldLight()?.position ?? { pan: 0, tilt: 0 });
   const setPosition = (next: Position) => move(position, next, { Set: { Position: next } });
-  /** The fader of one axis goes to the word `to`. */
-  const turn = (fader: "Pan" | "Tilt", to: number) => move(position, { ...shownPosition(), [fader === "Pan" ? "pan" : "tilt"]: to }, { Move: { fader, to } });
-  /** The zoom has no value in the picture of the engine: the fader reads it at the output. */
-  const zoom = inputTarget<number>({ engine: props.engine, session });
-  const setZoom = (percent: number) => move(zoom, percent, { Set: { Zoom: intensityOf(percent) } });
   /** What the programmer holds for the lights of the fixture that shows. */
   const heldLights = (): HeldLight[] => {
     const shown = fixture();
@@ -324,17 +330,81 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     const shown = fixture();
     return shown === undefined ? 0 : outputByte(props.engine.picture()?.frame ?? [], shown, cellsOf(controls()), channel);
   };
-  const heldColour = (): Rgb => heldLight()?.colour ?? { red: 0, green: 0, blue: 0 };
-  /** After a move, the Red, Green and Blue faders show the colour that they sent until the first picture after the reply, so a fast next move starts from it. */
-  const colour = inputTarget<Rgb>({ engine: props.engine, session });
-  const shownColour = () => colour.read(heldColour());
-  /** The fader of one part goes to `percent`. */
-  const mix = (fader: "Red" | "Green" | "Blue", percent: number) => {
-    const to = intensityOf(percent);
-    move(colour, { ...shownColour(), [fader.toLowerCase()]: to }, { Move: { fader, to } });
+  /** The controls that the engine gives for the attribute (ALL-FADERS). The window draws each one by its kind and knows no name. */
+  const shownControls = createMemo(() => selection().controls ?? [], undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const releaseControl = async (control: Shown) => setReason(await program(props.engine, { ReleaseControl: { control: control.number, fade: fade() } }));
+  /** The steps of a control show a press at once, with its mark, until the first picture after the reply. */
+  const stepsOf = (number: number) => {
+    const target = inputTarget<{ step: string; held: boolean } | undefined>({ engine: props.engine, session });
+    const [sends, sent] = createSignal(undefined, { equals: false });
+    const last = () => (sends(), target.read(undefined));
+    const control = () => shownControls().find((each) => each.number === number);
+    const chosen = () => last()?.step ?? (control() && chosenStep(control()!));
+    const held = () => last()?.held ?? control()?.held === true;
+    /** Tells the engine which step the hand pressed, the first one is Off. The engine sets it, or lets it go at a second press: the mark shows the same at once. */
+    const press = (name: string) => {
+      const step = control()?.steps.indexOf(name);
+      if (step === undefined || step < 0) return;
+      const settle = target.expect({ step: name, held: !(held() && chosen() === name) });
+      sent(undefined);
+      void program(props.engine, { Press: { control: number, step, fade: fade() } }).then((why) => {
+        settle(why === "");
+        sent(undefined);
+        setReason(why);
+      });
+    };
+    return { chosen, held, press };
   };
+  /** The fader of a control, with a button below it for each of its steps. */
+  const ControlFader = (own: { control: Shown; sent: number | undefined; steps: string[]; picks: ReturnType<typeof stepsOf>; holds: readonly string[] | undefined; onChange: (to: number) => void }) => (
+    <Stack>
+      <Fader
+        label={own.control.name}
+        ring={hasRing(props.programmer, { control: own.control.number })}
+        most={own.control.most}
+        by={own.control.step}
+        held={own.control.held}
+        value={own.sent ?? own.control.start}
+        says={own.sent === undefined ? saysOf(own.control) : undefined}
+        {...(countOf(own.control) === undefined ? {} : { sub: countOf(own.control) })}
+        {...(own.holds === undefined ? {} : { holds: own.holds })}
+        onRelease={() => void releaseControl(own.control)}
+        onChange={own.onChange}
+      />
+      <For each={own.steps}>
+        {(step) => <Button kind="toggle" label={step} says={`${own.control.name} ${step}`} programmed={own.picks.held() && own.picks.chosen() === step} state={own.picks.chosen() === step ? "on" : "off"} onPress={() => own.picks.press(step)} />}
+      </For>
+    </Stack>
+  );
+  /** The controls of the attribute, or those of 1 kind. A fader keeps the room of the lines in `holds` under its name, and shows the value that it sent until the first picture after the reply. */
+  const Controls = (own: { kind?: Shown["kind"]; holds?: readonly string[] }) => (
+    <For each={shownControls().filter((control) => own.kind === undefined || control.kind === own.kind).map((control) => control.number)}>
+      {(number) => {
+        const target = inputTarget<number | undefined>({ engine: props.engine, session });
+        const sent = () => target.read(undefined);
+        /** They change only with their names, so a press keeps its button and the focus on it. */
+        const steps = createMemo(() => shownControls().find((control) => control.number === number)?.steps ?? [], [], { equals: (was, now) => was.join("\n") === now.join("\n") });
+        const options = createMemo(() => named(steps()));
+        const picks = stepsOf(number);
+        return (
+          <Show when={shownControls().find((control) => control.number === number)}>
+            {(control) => (
+              <Switch>
+                <Match when={control().kind === "Fader"}>
+                  <ControlFader control={control()} sent={sent()} steps={steps()} picks={picks} holds={own.holds} onChange={(to) => move(target, to, { Move: { fader: { Control: number }, to: wordOf(to, control().most) } })} />
+                </Match>
+                <Match when={control().kind === "Buttons"}>
+                  <Picker kind="cards" label={control().name} sub={countOf(control())} options={options()} picked={picks.chosen() ?? ""} held={picks.held()} onPick={picks.press} />
+                </Match>
+              </Switch>
+            )}
+          </Show>
+        );
+      }}
+    </For>
+  );
   /** The thumb is pink while the programmer holds the value, also at 0. The picture holds the colour as one value and the position as one value (A 11, A 15). */
-  const holds = (value: "intensity" | "colour" | "position"): boolean => heldLights().some((light) => light[value] !== null);
+  const holds = (value: "colour" | "position"): boolean => heldLights().some((light) => light[value] !== null);
   /** Sends a store. A store that works clears the name in `named` (STORE-REPLACES). */
   const stored = async (act: Act, named: (name: string) => void) => {
     const why = await program(props.engine, act);
@@ -457,7 +527,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const ColourPalettes = () => (
     <Row label="Colour palettes">
       <For each={palettes()}>
-        {(palette) => <PaletteButton name={palette.name} colour={cssOf(palette.colour)} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "colour_palette", name: palette.name })} />}
+        {(palette) => <PaletteButton name={palette.name} colour={cssOf(palette.light ?? palette.colour)} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "colour_palette", name: palette.name })} />}
       </For>
     </Row>
   );
@@ -477,7 +547,6 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const rules = createMemo(() => channelsOf(controls()));
   const effects = () => rules().filter((rule) => rule.function === "Effect");
   const wheels = createMemo(() => goboWheelsOf(controls()));
-  const zoomRule = createMemo(() => zoomOf(controls()));
   const speeds = createMemo(() => speedsOf(controls()));
   const channelValues = createChannelValues({ engine: props.engine, session, programmer: props.programmer, fixture, refused: setReason });
   const chosen = () => fixture() !== undefined;
@@ -537,32 +606,31 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       <Switch>
         <Match when={attribute() === "Intensity"}>
           <Row>
-            <Has when={chosen() || off() !== undefined}>
-              <Fader label="Intensity" ring={hasRing(props.programmer, "Intensity")} most={100} value={shown()} held={holds("intensity")} {...offWith(off())} holds={[UNSELECTED]} onChange={setIntensity} />
-            </Has>
+            {/* with nothing selected the view keeps the place of its fader, and says why it is off. The fader of a selection keeps the room of that line, so a press on a fixture moves nothing */}
+            <Show when={off() === undefined} fallback={<Fader label="Intensity" most={100} value={0} {...offWith(off())} holds={[UNSELECTED]} onRelease={() => undefined} onChange={() => undefined} />}>
+              <Has when={shownControls().length > 0}>
+                <Controls holds={[UNSELECTED]} />
+              </Has>
+            </Show>
           </Row>
         </Match>
         <Match when={attribute() === "Colour"}>
-          <Row>
+          <Row faders={shownControls().length}>
             <Has when={chosen()}>
-              <Fader label="Red" ring={hasRing(props.programmer, "Red")} most={100} held={holds("colour")} value={percentOf(shownColour().red)} onChange={(percent) => mix("Red", percent)} />
-              <Fader label="Green" ring={hasRing(props.programmer, "Green")} most={100} held={holds("colour")} value={percentOf(shownColour().green)} onChange={(percent) => mix("Green", percent)} />
-              <Fader label="Blue" ring={hasRing(props.programmer, "Blue")} most={100} held={holds("colour")} value={percentOf(shownColour().blue)} onChange={(percent) => mix("Blue", percent)} />
+              <Controls />
             </Has>
             <Stack>
               <ColourPalettes />
+              <Show when={selection().coloured > 0 && selection().coloured < selection().fixtures.length}>
+                <Note>{`The palettes go to ${selection().coloured} of ${selection().fixtures.length} fixtures`}</Note>
+              </Show>
             </Stack>
           </Row>
         </Match>
         <Match when={attribute() === "Position"}>
           <Row>
             <Has when={chosen() && controls() !== undefined}>
-              <Show when={travelOf(controls()).pan}>
-                {(most) => <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={most()} held={holds("position")} value={degreesOf(shownPosition().pan, most())} onChange={(degrees) => turn("Pan", wordOf(degrees, most()))} />}
-              </Show>
-              <Show when={travelOf(controls()).tilt}>
-                {(most) => <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={most()} held={holds("position")} value={degreesOf(shownPosition().tilt, most())} onChange={(degrees) => turn("Tilt", wordOf(degrees, most()))} />}
-              </Show>
+              <Controls />
               {/* A fixture type with no travel in degrees has only the pad. */}
               <Show when={(travelOf(controls()).pan > 0) === (travelOf(controls()).tilt > 0)}>
                 <XY label="XY pad" across={percentOf(shownPosition().pan)} up={percentOf(shownPosition().tilt)} held={holds("position")} onChange={(across, up) => setPosition({ pan: wordOf(across, 100), tilt: wordOf(up, 100) })} />
@@ -574,12 +642,16 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
           </Row>
         </Match>
         <Match when={attribute() === "Beam"}>
-          <Row>
+          <Row faders={shownControls().filter((control) => control.kind === "Fader").length + speeds().reduce((all, speed) => all + speed.faders.length, 0)}>
             <Has when={chosen()}>
-              <Show when={zoomRule()}>
-                {(rule) => <Fader label="Zoom" ring={hasRing(props.programmer, "Zoom")} most={100} held={heldLights().some((light) => light.zoom)} value={zoom.read(percentIn(byteOf(rule().channel), rule().travel))} onChange={setZoom} />}
+              <Controls kind="Fader" />
+              <Speeds speeds={speeds().filter((speed) => speed.strobe)} values={channelValues} />
+              <Show when={shownControls().some((control) => control.kind === "Buttons")}>
+                <Stack>
+                  <Controls kind="Buttons" />
+                </Stack>
               </Show>
-              <Speeds speeds={speeds()} values={channelValues} />
+              <Speeds speeds={speeds().filter((speed) => !speed.strobe)} values={channelValues} />
               <For each={wheels()}>
                 {(wheel) => (
                   <Picker

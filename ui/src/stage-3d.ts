@@ -47,7 +47,7 @@ function many<P extends Solid>(scene: THREE.Scene, geometry: THREE.BufferGeometr
     const room = Math.max(16, 2 * count);
     mesh = new THREE.InstancedMesh(geometry.clone(), material, room);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3).fill(1), 3);
-    mesh.geometry.setAttribute("gobo", new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2));
+    mesh.geometry.setAttribute("shape", new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3));
     mesh.frustumCulled = false;
     scene.add(mesh);
     return mesh;
@@ -64,7 +64,7 @@ function many<P extends Solid>(scene: THREE.Scene, geometry: THREE.BufferGeometr
         shown.setMatrixAt(at, turned(part));
         paint(shown, part, at);
       });
-      for (const numbers of [shown.instanceMatrix, shown.instanceColor, shown.geometry.getAttribute("gobo")]) if (numbers) numbers.needsUpdate = true;
+      for (const numbers of [shown.instanceMatrix, shown.instanceColor, shown.geometry.getAttribute("shape")]) if (numbers) numbers.needsUpdate = true;
     },
     /** The nearest part that `ray` meets, and where. */
     hit(ray: THREE.Raycaster): { part: P; point: THREE.Vector3; distance: number } | undefined {
@@ -91,7 +91,7 @@ const createStops = () => ({
 });
 
 /**
- * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A gobo cuts it into rays.
+ * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A gobo cuts it into rays, and a frost makes its edge soft.
  * It stops at the first side of the room, wall or booth between the lens and the point. A side stops only the light of a lens in the room, and a wall or booth only that of a lens outside it.
  */
 const beamMaterial = (stops: ReturnType<typeof createStops>) =>
@@ -102,15 +102,15 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
     blending: THREE.AdditiveBlending,
     uniforms: { ...stops },
     vertexShader: `
-      attribute vec2 gobo;
+      attribute vec3 shape;
       varying vec3 colour, out_, eye, lens, at;
-      varying vec2 pattern;
+      varying vec3 pattern;
       varying float along, around;
       void main() {
         around = uv.x * 6.2831853;
         along = position.y;
         colour = instanceColor;
-        pattern = gobo;
+        pattern = shape;
         mat4 m = modelMatrix * instanceMatrix;
         vec3 side = vec3(sin(around), -length(m[0].xyz) / length(m[1].xyz), cos(around));
         out_ = mat3(normalize(m[0].xyz), normalize(m[1].xyz), normalize(m[2].xyz)) * side;
@@ -125,7 +125,7 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       uniform mat4 things[${LIMITS.things}];
       uniform int count;
       varying vec3 colour, out_, eye, lens, at;
-      varying vec2 pattern;
+      varying vec3 pattern;
       varying float along, around;
       bool stops() {
         bool inside = all(greaterThan(lens, least)) && all(lessThan(lens, most));
@@ -146,7 +146,7 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       }
       void main() {
         if (stops()) discard;
-        float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5);
+        float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5 + 3.0 * pattern.z);
         float rays = pattern.x > 0.0 ? smoothstep(-0.2, 0.2, sin(pattern.x * (around + pattern.y))) : 1.0;
         gl_FragColor = vec4(1.6 * colour * middle * rays * pow(1.0 - along, 1.4), 1.0);
       }`,
@@ -349,7 +349,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     beamMaterial(stops),
     (mesh, beam, at) => {
       paintLens(mesh, beam, at);
-      (mesh.geometry.getAttribute("gobo") as THREE.InstancedBufferAttribute).setXY(at, beam.rays, beam.turned);
+      (mesh.geometry.getAttribute("shape") as THREE.InstancedBufferAttribute).setXYZ(at, beam.rays, beam.turned, beam.soft);
     },
     (beam) => matrixOf(beam, beam.around, beam.out),
   );

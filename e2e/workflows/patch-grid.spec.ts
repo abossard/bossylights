@@ -66,7 +66,7 @@ const UNIVERSE_1: Block[] = [
 // The programmer puts its fixture buttons in the group "Fixtures" and its group buttons in the group "Groups", so a fixture and a group can have the same name.
 // FIXTURE-TYPE (owner, 2026-12-22): Record stores the values that the operator gave through this group. The operator changes the panel to a PAR with "Change fixture type": the PAR keeps the group and the cue,
 // so the output sends the intensity and the colour of the cue at the channels of the PAR, and the group button controls the PAR. A Beam Ball in its place gets the same values on its dimmer and on each of its 10 heads.
-// The first press names an attribute also when the new type has channels of it that the desk cannot set: a wash with zoom and then a profile that has only focus and prism.
+// The first press names an attribute also when the new type has other controls of it: a wash with zoom and then a profile that has only focus and prism.
 const ADDRESS = 100;
 const MOVED = 200;
 const MOVER = 300;
@@ -437,7 +437,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
       ...Object.fromEntries(Array.from({ length: 10 }, (_, head) => [[`1/${ADDRESS + 7 + 4 * head}`, 255], [`1/${ADDRESS + 9 + 4 * head}`, 128]]).flat()),
     });
 
-    // Change it to the wash, which has zoom. The profile has focus and prism, but the desk has no value for them. Its file gives both colour wheels as a fine byte, so the desk sends no colour to them. The first press says that colour and beam go.
+    // Change it to the wash, which has zoom. The profile has focus and prism, so the zoom goes. Its file gives both colour wheels as a fine byte, so the desk sends no colour to them. The first press says that colour and beam go.
     await changeTo(patch, PANEL.name, ZOOM_WASH);
     await pickType(patch, PROFILE);
     await patch.getByRole("button", { name: "Change fixture type", exact: true }).click();
@@ -1007,13 +1007,13 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 const PAR = { maker: "MARQ", model: "Colormax Par64", mode: "5-Channel" };
 /** The type of the Ball: 49-Channel has a dimmer and 10 heads. */
 const BEAM_BALL = { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel" };
-/** A wash with zoom, and a profile with focus and prism and no zoom. Zoom is the only value of beam that the desk sends. */
+/** A wash with zoom, and a profile with focus and prism and no zoom. */
 const ZOOM_WASH = { maker: "Martin", model: "Rush MH6 Wash", mode: "Standard" };
 const PROFILE = { maker: "Martin", model: "Rush MH5 Profile", mode: "Mode 1" };
-/** Types with hue and saturation and no red, green and blue: the desk sends no colour to them. `lost` is what the first press says for the Ball. */
+/** Types with hue and saturation and no red, green and blue: a colour does not go to them, and the value of the mode HSV is the intensity (ALL-FADERS). `lost` is what the first press says for the Ball. */
 const NO_COLOUR = [
   { type: { maker: "Briteq", model: "BT-Theatre 261FC", mode: "6 Channel HSI" }, lost: "colour, position" },
-  { type: { maker: "Chauvet", model: "Ovation CYC 1 FC", mode: "HSV" }, lost: "intensity, colour, position" },
+  { type: { maker: "Chauvet", model: "Ovation CYC 1 FC", mode: "HSV" }, lost: "colour, position" },
 ];
 /** The output at rest with the home value 64 of Tilt of the Ball at 1/33, the third channel of its 49-Channel mode. */
 const TILT_REST = { "1/21": 5, "1/33": 64 };
@@ -1029,7 +1029,7 @@ const PAR_FULL = { "1/21": 5, "1/31": 255, "1/32": 255, "1/33": 128 };
  */
 const FULL_CUE = Array.from({ length: 64 }, (_, at) => ({
   ...(at === 0 ? { light: 5, count: 13 } : { light: 17 + at, count: 1 }),
-  values: { intensity: at === 0 ? 100 : 10 + (at % 2) * 10, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] },
+  values: { intensity: at === 0 ? 100 : 10 + (at % 2) * 10, colour: null, colour_palette: null, position: null, position_palette: null, gobos: [null, null, null] },
 }));
 /** The Mover in Cue stack 2: the 16 bits of Pan at 1/1 and 1/2, and its two dimmers at 50%. */
 const MOVER_HALF = { "1/1": 255, "1/2": 255, "1/6": 128, "1/14": 128, "1/21": 5 };

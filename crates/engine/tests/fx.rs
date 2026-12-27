@@ -13,12 +13,12 @@
 
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Course, Cue, CueColour, Follow,
-    Followed, FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo,
-    GridCell, Heard, Member, MemberList, Members, OtherEnd, PaletteKind, Percent, PhaseCell,
-    PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, PriorityLevel, Real, Refusal, Rgb,
-    SelectedGrid, SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target,
-    Text, Universes, Value, Wheel, When,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls,
+    Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives, FxItem, FxJoin, FxShape,
+    FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, MemberList, Members, OtherEnd, PaletteKind,
+    Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press, PriorityLevel,
+    Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck, SongScope, StackRuns,
+    StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
@@ -47,6 +47,15 @@ const STROBE: (u16, u8) = (5, 200);
 const RED_LASER: (u16, u8) = (7, 30);
 /// The channel of its green laser: only a colour, an intensity and the value at rest go to it.
 const GREEN_LASER: u16 = 8;
+/// Cameo FLAT PRO 7: red, green, blue, white and amber, and no dimmer.
+const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+/// Its first address.
+const FLAT: u16 = 401;
+/// The numbers of the lines White, Amber, Zoom and Iris.
+const WHITE_LED: u8 = 7;
+const AMBER: u8 = 10;
+const ZOOM_LINE: u8 = 18;
+const IRIS: u8 = 20;
 /// One beat, at 120 beats a minute and in the song.
 const BEAT: Duration = Duration::from_millis(500);
 
@@ -68,6 +77,14 @@ fn text(text: &str) -> Text {
 
 fn real(value: u16) -> Real {
     Real::of(u16::MAX, value).unwrap()
+}
+
+/// The amount `amount` for the control `number`.
+fn control(number: u8, amount: u16) -> Value {
+    Value::Control(ControlValue {
+        control: Control::new(number).unwrap(),
+        setting: Setting::Amount(amount),
+    })
 }
 
 /// An engine that waits for each wake, with the group `all`: a strip of 2 pixels, which has no
@@ -928,8 +945,6 @@ enum Does {
     Fader(u8),
     /// In a box, because a command is large.
     Sends(Box<Command>),
-    /// The last value that the programmer took goes to this one.
-    Drag(Value),
 }
 
 fn sends(command: Command) -> Does {
@@ -957,6 +972,8 @@ struct Busk<'a> {
     gone: &'a [(u64, Deed)],
     /// The changes of the show between the recording and the replay.
     changes: &'a [Command],
+    /// The 5 channels from an address on, at each time in ms of the busk, by hand.
+    gives: &'a [(u64, u16, [u8; 5])],
 }
 
 const SONG: [u8; 32] = [7; 32];
@@ -1065,7 +1082,7 @@ fn busk(
     from: Duration,
     does: &[(u64, Does)],
 ) -> Vec<Vec<u8>> {
-    let (mut play, mut grab) = (None, None);
+    let mut play = None;
     (0..LENGTH / 100)
         .map(|at| {
             let time = from + Duration::from_millis(at * 100);
@@ -1081,16 +1098,10 @@ fn busk(
                         level: *level,
                     },
                     Does::Sends(command) => **command,
-                    Does::Drag(value) => Command::UpdateGrab {
-                        grab: grab.unwrap(),
-                        value: *value,
-                    },
                 };
                 let begun = sender.begin(command, &[]).unwrap();
                 if let Begun::Started { play: started } = begun {
                     play = Some(started);
-                } else if let Begun::Grabbed { grab: grabbed } = begun {
-                    grab = Some(grabbed);
                 }
             }
             channels_at(engine, wakes, time)
@@ -1162,7 +1173,7 @@ fn jumps_give(
 fn a_take_gives_the_frames_of_the_busk() {
     let ms = Duration::from_millis;
     let both = Target::Group { group: text("all") };
-    let [strip, first, second] = [1, 2, 3].map(|fixture| Target::Fixture { fixture });
+    let [strip, first, second, flat] = [1, 2, 3, 4].map(|fixture| Target::Fixture { fixture });
     let share = |percent| u16::MAX / 100 * percent;
     let seconds = |count| Real::of(u16::MAX, count).unwrap_or_default();
     let [red, blue, side] = ["Red", "Blue", "Side"].map(text);
@@ -1178,6 +1189,11 @@ fn a_take_gives_the_frames_of_the_busk() {
         red: 0,
         green: share(level),
         blue: 0,
+    };
+    let white = Rgb {
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
     };
     let set = |target, value| Does::Sends(Box::new(Command::SetProperty { target, value }));
     let release = |target| {
@@ -1204,6 +1220,7 @@ fn a_take_gives_the_frames_of_the_busk() {
             hand: 9..11,
             gone: &[],
             changes: &[],
+            gives: &[],
         },
         Busk {
             name: "The programmer holds values at the start. Palettes with a Fade, one of them in the Fade of the other, a drag, each property, Release, and Record, which starts a cue stack",
@@ -1223,8 +1240,8 @@ fn a_take_gives_the_frames_of_the_busk() {
                 (1_000, apply(both, red, 2)),
                 (2_000, apply(strip, blue, 1)),
                 (3_500, set(both, Value::Intensity(share(80)))),
-                (3_600, Does::Drag(Value::Intensity(share(60)))),
-                (3_700, Does::Drag(Value::Intensity(share(40)))),
+                (3_600, set(both, Value::Intensity(share(60)))),
+                (3_700, set(both, Value::Intensity(share(40)))),
                 (4_500, to_side(1)),
                 (
                     5_000,
@@ -1236,7 +1253,7 @@ fn a_take_gives_the_frames_of_the_busk() {
                         }),
                     ),
                 ),
-                (5_500, set(both, Value::Zoom(share(70)))),
+                (5_500, set(both, control(ZOOM_LINE, share(70)))),
                 (
                     6_000,
                     set(
@@ -1260,6 +1277,7 @@ fn a_take_gives_the_frames_of_the_busk() {
             hand: 0..0,
             gone: &[],
             changes: &[],
+            gives: &[],
         },
         Busk {
             name: "The palettes and the group of the take have other names in the replay. A palette, a group and a fixture that are not in the show do nothing",
@@ -1318,6 +1336,7 @@ fn a_take_gives_the_frames_of_the_busk() {
                     name: blue,
                 },
             ],
+            gives: &[],
         },
         Busk {
             name: "The hand holds a colour and lets each value go: those of the take go too, on each light up to the next palette on it",
@@ -1327,7 +1346,7 @@ fn a_take_gives_the_frames_of_the_busk() {
                 (700, to_side(0)),
                 (1_000, Does::Go),
                 (2_000, set(both, Value::Colour(green(100)))),
-                (2_100, Does::Drag(Value::Colour(green(40)))),
+                (2_100, set(both, Value::Colour(green(40)))),
                 (3_000, release(None)),
                 (4_500, apply(strip, blue, 0)),
                 (6_000, to_side(0)),
@@ -1336,6 +1355,7 @@ fn a_take_gives_the_frames_of_the_busk() {
             hand: 3..6,
             gone: &[],
             changes: &[],
+            gives: &[],
         },
         Busk {
             name: "After a Release by the hand, the next palette of the take fades from the light that the lights have then",
@@ -1351,6 +1371,40 @@ fn a_take_gives_the_frames_of_the_busk() {
             hand: 2..4,
             gone: &[],
             changes: &[],
+            gives: &[],
+        },
+        // ALL-FADERS. White on red, green and blue goes to the white LED. A colour with no value of a
+        // part of it gives the rest of the part, and the first half of the iris is 95 of 0 to 191.
+        Busk {
+            name: "The white and the amber LED have their own values, a Release of the colour keeps them, each new colour lets them go, and the iris goes to 50% at bar 5",
+            held: &[],
+            does: &[
+                (500, set(flat, Value::Intensity(u16::MAX))),
+                (700, set(flat, Value::Colour(white))),
+                (1_000, set(flat, control(AMBER, 0x8000))),
+                (2_000, sends(Command::ReleaseColour { target: flat })),
+                (3_000, set(flat, Value::Colour(green(100)))),
+                (4_000, set(flat, control(AMBER, 0x8000))),
+                (4_500, set(flat, control(WHITE_LED, 0x8000))),
+                (6_000, apply(flat, blue, 2)),
+                (8_000, set(first, control(IRIS, 0x8000))),
+                (9_000, set(flat, control(AMBER, 0x8000))),
+                (10_300, sends(Command::ReleaseAll)),
+            ],
+            hand: 0..0,
+            gone: &[],
+            changes: &[],
+            gives: &[
+                (900, FLAT, [0, 0, 0, 255, 0]),
+                (1_500, FLAT, [0, 0, 0, 255, 128]),
+                (2_500, FLAT, [0, 0, 0, 0, 128]),
+                (3_500, FLAT, [0, 255, 0, 0, 0]),
+                (4_300, FLAT, [0, 255, 0, 0, 128]),
+                (5_500, FLAT, [0, 255, 0, 128, 128]),
+                (8_300, FLAT, [0, 0, 255, 0, 0]),
+                (8_500, FINE + 22, [0, 95, 0, 0, 0]),
+                (9_500, FLAT, [0, 0, 255, 0, 128]),
+            ],
         },
     ];
     for Busk {
@@ -1360,9 +1414,11 @@ fn a_take_gives_the_frames_of_the_busk() {
         hand,
         gone,
         changes,
+        gives,
     } in busks
     {
         let (mut engine, mut sender, wakes) = movers();
+        patch_flat(&mut sender);
         record_3_cues(&mut engine, &mut sender);
         sender.open_song(SONG, no_phases()).unwrap();
         for command in held {
@@ -1374,6 +1430,12 @@ fn a_take_gives_the_frames_of_the_busk() {
         sender.take_done();
         let live = busk((&mut engine, &mut sender, &wakes), start, does);
         let done = deeds(&mut sender, start);
+        let gave = gives.iter().map(|&(at, address, _)| {
+            let (at_frame, from) = (usize::try_from(at / 100).unwrap(), usize::from(address) - 1);
+            let bytes = live[at_frame][from..from + 5].try_into().unwrap();
+            (at, address, bytes)
+        });
+        assert_eq!(gave.collect::<Vec<_>>(), gives, "{name}: the busk");
 
         // the presses of the take, and the hand does the others over it
         let by_hand = (!hand.is_empty()).then(|| {
@@ -1477,6 +1539,35 @@ fn bar_at(percent: u16) -> Command {
     }
 }
 
+/// Patches a FLAT PRO 7 at [`FLAT`], and stores the colour palette Warm: white with an amber of 50%.
+fn patch_flat(sender: &mut Sender) {
+    let library = [fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).unwrap()];
+    let patch = Command::Patch {
+        name: text("flat"),
+        maker: text("Cameo"),
+        model: text("FLAT PRO 7"),
+        mode: text("5 Channel RGBWA"),
+        at: ChannelNumbers {
+            universe: 1,
+            address: FLAT,
+        },
+    };
+    sender.begin(patch, &library).unwrap();
+    let mut parts = Controls::NONE;
+    let amber = Control::new(AMBER).unwrap();
+    parts.set(amber, Some(Setting::Amount(0x8000)));
+    let warm = Command::StoreColourPalette {
+        name: text("Warm"),
+        colour: Rgb {
+            red: u16::MAX,
+            green: u16::MAX,
+            blue: u16::MAX,
+        },
+        parts,
+    };
+    sender.send(warm).unwrap();
+}
+
 /// Patches the GigBAR 2 and records [`STROBES`] and [`DIMS`]. The programmer holds nothing.
 fn record_bar(sender: &mut Sender) {
     let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
@@ -1563,7 +1654,9 @@ fn record_levels(sender: &mut Sender) {
 /// Cue stack 1 and [`STACK`] are Flash buttons, and each has a position of the 2 Mistrals. After the
 /// end of the pass, what the hand left on is a normal part of the take. On the GigBAR 2 a strobe on the
 /// channel that dims and a laser stay as set in each pass and in the replay, and no colour and no
-/// intensity turns a laser on (RIG-VARIETY).
+/// intensity turns a laser on (RIG-VARIETY). On the FLAT PRO 7 the white and the amber LED are parts of
+/// the colour (ALL-FADERS): a value of the hand is above the take up to its release or to the end of
+/// the pass, and the take goes on below it.
 #[test]
 fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     let both = Target::Group { group: text("all") };
@@ -1613,6 +1706,30 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             }),
         })
     };
+    let (flat, head) = (
+        Target::Fixture { fixture: 5 },
+        Target::Fixture { fixture: 2 },
+    );
+    let holds = |target, value| sends(Command::SetProperty { target, value });
+    let [amber, iris] = [(flat, AMBER), (head, IRIS)];
+    let goes =
+        |(target, number), percent: u16| holds(target, control(number, 0xffff / 100 * percent));
+    let free = |(target, number)| {
+        let property = control(number, 0).property();
+        let fade = Real::default();
+        sends(Command::ReleaseProperty {
+            target,
+            property,
+            fade,
+        })
+    };
+    let white = || {
+        let (red, green, blue) = (u16::MAX, u16::MAX, u16::MAX);
+        holds(flat, Value::Colour(Rgb { red, green, blue }))
+    };
+    let full = || holds(flat, Value::Intensity(u16::MAX));
+    let warm = text("Warm");
+    let release_colour = || sends(Command::ReleaseColour { target: flat });
     let later = |action, by| {
         let actions = ActionRuns::new(&[(action, action)]).unwrap();
         Box::new(TakeEdit::Move { actions, by })
@@ -2137,11 +2254,143 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             hand: &[(3_000, on(STROBES)), (6_000, stop(STROBES))],
             ..SECOND
         },
+        Second {
+            name: "the amber and the iris of the hand over the ones of the take, up to their release: the take has them again from its next values",
+            take: &[
+                (500, full()),
+                (700, white()),
+                (1_000, goes(amber, 50)),
+                (1_000, goes(iris, 50)),
+                (6_000, goes(amber, 20)),
+                (6_000, goes(iris, 20)),
+                (8_000, apply(flat, blue, 2)),
+            ],
+            hand: &[
+                (2_000, goes(amber, 100)),
+                (2_500, goes(iris, 100)),
+                (4_000, free(amber)),
+                (4_500, free(iris)),
+            ],
+            like: Some(&[
+                (500, full()),
+                (700, white()),
+                (1_000, goes(amber, 50)),
+                (1_000, goes(iris, 50)),
+                (2_000, goes(amber, 100)),
+                (2_500, goes(iris, 100)),
+                (4_000, free(amber)),
+                (4_500, free(iris)),
+                (6_000, goes(amber, 20)),
+                (6_000, goes(iris, 20)),
+                (8_000, apply(flat, blue, 2)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "the amber and the iris of the hand while the take changes its own, up to the end of the pass, and then a new colour of the take",
+            take: &[
+                (500, full()),
+                (700, white()),
+                (1_000, goes(amber, 50)),
+                (1_000, goes(iris, 50)),
+                (3_000, goes(amber, 20)),
+                (3_000, goes(iris, 20)),
+                (8_000, apply(flat, blue, 2)),
+            ],
+            hand: &[(2_000, goes(amber, 100)), (2_500, goes(iris, 100))],
+            end: Some((
+                5_000,
+                &[
+                    (500, full()),
+                    (700, white()),
+                    (2_000, goes(amber, 100)),
+                    (2_500, goes(iris, 100)),
+                    (8_000, apply(flat, blue, 2)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "a new colour of the hand over a colour and an amber of the take, up to the end of the pass: the amber does not come back with it",
+            take: &[
+                (500, full()),
+                (700, white()),
+                (1_000, goes(amber, 50)),
+                (8_000, goes(amber, 20)),
+            ],
+            hand: &[(2_000, apply(flat, blue, 1))],
+            end: Some((
+                5_000,
+                &[
+                    (500, full()),
+                    (2_000, apply(flat, blue, 1)),
+                    (8_000, goes(amber, 20)),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "the hand lets only its colour go, over a palette with an amber that the take got in this time: the amber shows",
+            take: &[(500, full()), (4_000, apply(flat, warm, 0))],
+            hand: &[(2_000, apply(flat, blue, 1)), (6_000, release_colour())],
+            ..SECOND
+        },
+        Second {
+            name: "a palette with an amber of the hand over a colour of the take, up to the end of the pass",
+            take: &[
+                (500, full()),
+                (1_000, apply(flat, blue, 0)),
+                (8_000, white()),
+            ],
+            hand: &[(2_000, apply(flat, warm, 1))],
+            end: Some((
+                5_000,
+                &[
+                    (500, full()),
+                    (1_000, apply(flat, blue, 0)),
+                    (2_000, apply(flat, warm, 1)),
+                    (8_000, white()),
+                ],
+            )),
+            ..SECOND
+        },
+        Second {
+            name: "a palette with an amber over an amber of the same pass, a value of the hand in its Fade, and its release after the Fade",
+            take: &[
+                (500, full()),
+                (1_000, goes(amber, 20)),
+                (2_000, apply(flat, warm, 2)),
+                (8_000, goes(amber, 20)),
+            ],
+            hand: &[(2_500, goes(amber, 100)), (4_500, free(amber))],
+            like: Some(&[
+                (500, full()),
+                (1_000, goes(amber, 20)),
+                (2_000, apply(flat, warm, 2)),
+                (2_500, goes(amber, 100)),
+                (4_500, free(amber)),
+                (8_000, goes(amber, 20)),
+            ]),
+            ..SECOND
+        },
+        Second {
+            name: "the hand lets its colour go, and the colour of the take comes back with its amber at its next value",
+            take: &[
+                (500, full()),
+                (700, white()),
+                (1_000, goes(amber, 50)),
+                (6_000, white()),
+                (7_000, goes(amber, 20)),
+            ],
+            hand: &[(2_000, apply(flat, blue, 1)), (4_000, clear(flat))],
+            ..SECOND
+        },
     ] {
         let (mut engine, mut sender, wakes) = movers();
         record_3_cues(&mut engine, &mut sender);
         record_levels(&mut sender);
         record_bar(&mut sender);
+        patch_flat(&mut sender);
         for look in [1, STACK] {
             let press = Press::Flash;
             sender
@@ -2362,7 +2611,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
         let blue = 0;
         set(strip, Value::Colour(Rgb { red, green, blue }))
     };
-    let zoom = |target| set(target, Value::Zoom(u16::MAX));
+    let zoom = |target| set(target, control(ZOOM_LINE, u16::MAX));
     let mut now = wakes.wake().unwrap() + Duration::from_secs(1);
     play_from(&mut sender, &wakes, now);
     let start = now;

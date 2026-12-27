@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Property, Reply } from "./engine-api";
+import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Reply } from "./engine-api";
 import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
 import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
@@ -133,11 +133,16 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected?: nu
   );
 }
 
-/** The attribute of a property of a light, in the words of the glossary. */
-const attributeOf = (property: Property): string => (typeof property === "object" ? "gobo" : property === "Zoom" ? "beam" : property.toLowerCase());
+/** A property that a value can set on a fixture. */
+type Taken = Extract<Reply, { Controls: unknown }>["Controls"]["takes"][number];
+
+/** The attribute of a property that a value can set, in the words of the glossary. */
+const attributeOf = ({ property, attribute }: Taken): string => (typeof property === "object" && "Gobo" in property ? "gobo" : attribute.toLowerCase());
+/** What a new type must have to keep the value of a property: the same control, else the attribute. */
+const keyOf = (taken: Taken): string => (typeof taken.property === "object" && "Control" in taken.property ? JSON.stringify(taken.property) : attributeOf(taken));
 
 /** A mode of a fixture type in the library, with the properties that a value can set on the fixture. */
-type LibraryMode = ModeChannels & { takes: Property[] };
+type LibraryMode = ModeChannels & { takes: Taken[] };
 
 /** The modes of a fixture type in the library: none when the library does not have it, and undefined while no reply came. */
 function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): Accessor<LibraryMode[] | undefined> {
@@ -183,8 +188,8 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     const now = reply();
     const next = newModes()?.find(({ name }) => name === props.type?.mode);
     if (typeof now !== "object" || !("Controls" in now) || !next) return [];
-    const kept = new Set(next.takes.map(attributeOf));
-    return [...new Set(now.Controls.takes.map(attributeOf))].filter((attribute) => !kept.has(attribute));
+    const kept = new Set(next.takes.map(keyOf));
+    return [...new Set(now.Controls.takes.filter((taken) => !kept.has(keyOf(taken))).map(attributeOf))];
   };
   const travel = () => travelOf(reply());
   const set = (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => void send({ SetOption: { fixture: props.fixture.fixture, option } });

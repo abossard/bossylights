@@ -127,6 +127,8 @@ pub enum Sense {
 pub struct SpeedChannel<'a> {
     pub name: &'a str,
     pub channel: u16,
+    /// Whether it flashes the light: the strobes show before the prism.
+    pub strobe: bool,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub faders: Vec<SpeedFader<'a>>,
 }

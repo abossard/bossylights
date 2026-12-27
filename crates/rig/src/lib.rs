@@ -25,12 +25,13 @@
 //! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when no dimmer carries it |
 //! | white | the part red, green and blue share, times intensity when no dimmer carries it |
 //! | cyan, magenta, yellow | full less red, green, blue (times intensity when no dimmer carries it) |
-//! | pan, tilt, zoom | its part of the position, the zoom; full less it when the channel runs down |
+//! | pan, tilt | its part of the position; full less it when the channel runs down |
 //! | a colour or gobo wheel | the slot of the colour or gobo the light holds (`capabilities.rs`) |
 //! | a fine byte | joins the first coarse channel of the light that does the same and has no fine byte yet |
 //! | shutter, strobe | fixed: the value that lets light out |
 //! | white, amber or UV when nothing in the mode mixes a colour | intensity, or fixed at full beside a dimmer |
 //! | a shutter in a mode with no dimmer and no emitter | intensity: closed at 0%, else open |
+//! | what a line of the configuration moves | the value of the control (`controls.rs`): only [`LightFields`] has it, and no writer |
 //! | anything else | fixed: its default, else 0 |
 //!
 //! A writer that takes from a light writes the rest of its channel while nothing holds the
@@ -53,6 +54,7 @@ extern crate alloc;
 
 mod capabilities;
 pub mod channels;
+mod controls;
 mod fields;
 mod patch;
 pub mod room;
@@ -61,6 +63,7 @@ mod table;
 pub mod writer;
 
 pub use capabilities::{gobos, supports};
+pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
     Axis, Cells, Given, GroupHold, GroupProperties, LayerLight, LayerLights, LayerStep, Limit,
@@ -71,6 +74,7 @@ pub use table::{FieldPlan, Targets, Words};
 
 use capabilities::Wheels;
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -78,10 +82,11 @@ use alloc::vec::Vec;
 use channels::Carry;
 use engine_core::{
     ADDRESSES, Channel, ChannelNumbers, Color, Configured, Field, Flags, Follows, LightNumber,
-    Lights, Pixels, Refusal, Universes,
+    Lights, Pair, Pixels, Refusal, Universes,
 };
 use fixture_library::{Byte, Function, Layout, Mode};
-use writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
+pub use writer::Part;
+use writer::{Less, Place, Scale, Sense, Take, Travel, Writer};
 
 /// A mode at an address, compiled.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +127,23 @@ pub fn compile(
     first: LightNumber,
     universes: Universes,
     lights: Lights,
+) -> Result<Rigged, Unfit> {
+    compile_with(
+        &ControlLines::shipped(),
+        mode,
+        at,
+        first,
+        (universes, lights),
+    )
+}
+
+/// [`compile`] with the controls `lines` of the configuration.
+pub(crate) fn compile_with(
+    lines: &ControlLines,
+    mode: &Mode,
+    at: ChannelNumbers,
+    first: LightNumber,
+    (universes, lights): (Universes, Lights),
 ) -> Result<Rigged, Unfit> {
     let places = places(mode.channels.len(), at, universes)?;
     let first_channel = flat(at);
@@ -169,6 +191,17 @@ pub fn compile(
     };
     let rest = |index: usize| lowered.channels.get(index).map_or(0, |config| config.rest);
     let every: Vec<_> = mode.channels.iter().enumerate().collect();
+    // the channels of a field, from 1 in the fixture, with their values at rest
+    let homes = |at: Field| {
+        let home = |at: u32| {
+            let index = usize::try_from(at).ok()?.checked_sub(first_channel)?;
+            Some((u16::try_from(index + 1).ok()?, rest(index)))
+        };
+        match at {
+            Field::Byte(at) => [home(at), None],
+            Field::Word(pair) => [home(pair.coarse), home(pair.fine)],
+        }
+    };
     let mut writers: Vec<(usize, Writer)> = Vec::new();
     let mut fields = Vec::with_capacity(needs);
     for ((channels, carries), number) in of_light.iter().zip(&carries).zip(&numbers) {
@@ -192,12 +225,20 @@ pub fn compile(
                 },
             )
             .collect::<Result<_, _>>()?;
+        let every: Vec<_> = channels.iter().map(|(_, channel)| *channel).collect();
+        let controls = lines.takes(&every, carries, has.dimmer);
         fields.push(LightFields::of(
             number.index(),
             channels
                 .iter()
                 .zip(&bound)
-                .map(|(&(index, _), bound)| (field(index), bound.as_slice())),
+                .enumerate()
+                .map(|(place, (&(index, _), bound))| {
+                    let control = controls.iter().find(|(at, _)| *at == place);
+                    let at = field(index);
+                    let control = control.map(|(_, take)| take.clone().on(homes(at)));
+                    (at, bound.as_slice(), control)
+                }),
         ));
         writers.extend(
             channels
@@ -223,31 +264,54 @@ pub fn compile(
         let first = writers.iter_mut().find(|(index, _)| *index == coarse);
         join(first.map(|(_, writer)| writer), place, rest(fine));
     }
+    let bands = (fields.iter().flat_map(LightFields::controls))
+        .filter_map(|(at, take)| {
+            let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = at;
+            let named = lines.function_of(take.control);
+            Some((index_of(at)?, (take.band()?, named)))
+        })
+        .collect();
     // in channel order, a wheel's slots right after it (the sort is stable)
     writers.sort_by_key(|&(index, _)| index);
     Ok(Rigged {
         writers: writers.into_iter().map(|(_, writer)| writer).collect(),
         lights: u16::try_from(needs).unwrap_or(u16::MAX),
-        configured: configured(&lowered),
+        configured: configured(&lowered, &fields),
         followers: followers(&lowered),
         fields,
-        lamps: stage::Lamps::of(mode, &lowered, first_channel),
+        lamps: stage::Lamps::of(mode, &lowered, first_channel, &bands),
     })
 }
 
 /// The channels of a lowered mode as the tick keeps them: rest, dark, flags and what
 /// each follows, all from the file. A channel that follows the Grand Master carries the
-/// intensity of its light: the fader of a cue stack scales it too (A 45).
-fn configured(lowered: &channels::Lowered) -> Vec<Configured> {
+/// intensity of its light: the fader of a cue stack scales it too (A 45). The values of a control
+/// fade in its band, and its steps jump.
+fn configured(lowered: &channels::Lowered, fields: &[LightFields]) -> Vec<Configured> {
+    let controls: BTreeMap<u32, Option<[u8; 2]>> = (fields.iter())
+        .flat_map(LightFields::controls)
+        .flat_map(|(at, take)| {
+            let (first, fine) = match at {
+                Field::Byte(at) => (at, None),
+                Field::Word(pair) => (pair.coarse, Some(pair.fine)),
+            };
+            let fades = take.fades();
+            [Some(first), fine]
+                .into_iter()
+                .flatten()
+                .map(move |at| (at, fades))
+        })
+        .collect();
     let paired = |at: u32| lowered.pairs.iter().any(|p| p.coarse == at || p.fine == at);
     lowered
         .channels
         .iter()
         .map(|c| {
-            let fade = match c.change {
-                channels::Change::Fade => Flags::FADE.within(c.fades),
-                channels::Change::Jump => Flags::NONE,
-            };
+            let fades = controls.get(&c.at).copied().unwrap_or(match c.change {
+                channels::Change::Fade => Some(c.fades),
+                channels::Change::Jump => None,
+            });
+            let fade = fades.map_or(Flags::NONE, |fades| Flags::FADE.within(fades));
             let pair = if paired(c.at) {
                 Flags::PAIR
             } else {
@@ -564,7 +628,6 @@ fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Ta
         Function::Dimmer => travels(Part::Intensity, channels::travel(channel)),
         Function::Pan => travels(Part::Pan, channels::axis::classify(channel).travel()?),
         Function::Tilt => travels(Part::Tilt, channels::axis::classify(channel).travel()?),
-        Function::Zoom => travels(Part::Zoom, channels::travel(channel)),
         Function::Red => primary(Part::Red),
         Function::Green => primary(Part::Green),
         Function::Blue => primary(Part::Blue),
@@ -580,8 +643,8 @@ fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Ta
         Function::Cyan => filter(Part::Red),
         Function::Magenta => filter(Part::Green),
         Function::Yellow => filter(Part::Blue),
-        // the next slices: beam, and colours past red, green, blue and white. Wheels are
-        // bound in `capabilities.rs`
+        // a control moves each LED past red, green, blue and white, and the beam
+        // ([`ControlLines::takes`]). Wheels are bound in `capabilities.rs`
         Function::Amber
         | Function::Uv
         | Function::Indigo
@@ -591,6 +654,7 @@ fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Ta
         | Function::Lightness
         | Function::Value
         | Function::ColorTemperature
+        | Function::Zoom
         | Function::Focus
         | Function::Iris
         | Function::Frost

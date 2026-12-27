@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fader, step } from "./machines.ts";
-import { dragged, keyStep, lineUnder, offSays, ownStyle, scaled, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
+import { dragged, keyStep, lineUnder, offSays, ownStyle, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
 import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
@@ -11,6 +11,12 @@ export interface FaderProps extends Pressable {
   most: number;
   /** 0 to `most`: the value the engine reports. */
   value: number;
+  /** How far 1 arrow and 1 step of the wheel go, for a value with decimals. Left out: 1. */
+  by?: number;
+  /** The number above, in place of `value`: "30 to 70", "Off", or nothing for no number. */
+  says?: string | undefined;
+  /** The number is a button. While a hand holds the value, a press on it lets the value go. At other times it is off and keeps its place and the focus. */
+  onRelease?: () => void;
   /** A hand holds it: the thumb is pink, as the crosshair of XY. */
   held?: boolean;
   /** The MIDI controller changed it last: an outline is around the fader, and nothing moves. */
@@ -50,7 +56,10 @@ export function Fader(given: FaderProps) {
   let rest = 0;
   let wheeledAt = Number.NEGATIVE_INFINITY;
   const [dragging, setDragging] = createSignal<number>();
-  const value = () => scaled(props.value, props.most);
+  const by = () => props.by ?? 1;
+  /** The nearest value of the fader to `next`: a multiple of `by`, with no more than 3 decimals. */
+  const near = (next: number) => Number((Math.round(Math.max(0, Math.min(props.most, next)) / by()) * by()).toFixed(3));
+  const value = () => near(props.value);
   // Where the thumb stands, 0 to 1: the drag's value while a finger has it, else what the engine reports.
   const at = () => (props.most > 0 ? (dragging() ?? value()) / props.most : 0);
 
@@ -84,7 +93,7 @@ export function Fader(given: FaderProps) {
   const lift = (e: PointerEvent, event: "up" | "cancel") => {
     if (e.pointerId === pointer) end(event);
   };
-  const go = (by: number) => (props.onStep ? props.onStep(by) : props.onChange(scaled(value() + by, props.most)));
+  const go = (amount: number) => (props.onStep ? props.onStep(amount) : props.onChange(near(value() + amount)));
   const wheel = (e: WheelEvent & { currentTarget: HTMLElement }) => {
     if (props.off !== undefined || e.deltaY === 0) return;
     const focused = document.activeElement === e.currentTarget;
@@ -99,18 +108,19 @@ export function Fader(given: FaderProps) {
     const turned = wheeled(rest, wheelUp(e.deltaY, e.deltaMode, inverted), e.timeStamp - wheeledAt);
     rest = turned.rest;
     wheeledAt = e.timeStamp;
-    if (turned.steps !== 0) go(turned.steps);
+    if (turned.steps !== 0) go(turned.steps * by());
   };
   const key = (e: KeyboardEvent) => {
     if (props.off !== undefined) return;
-    const by = keyStep(e.key, e.shiftKey);
-    if (by === undefined) return;
+    const steps = keyStep(e.key, e.shiftKey);
+    if (steps === undefined) return;
     state = step(fader, state, "key").to;
     if (state === "dragging") return;
     e.preventDefault();
-    if (by === "start") props.onChange(0);
-    else if (by === "end") props.onChange(props.most);
-    else go(by);
+    if (steps === "start") props.onChange(0);
+    else if (steps === "end") props.onChange(props.most);
+    // a page goes 10 of the value, and an arrow goes the steps of this fader
+    else go(e.key.startsWith("Page") ? steps : steps * by());
   };
 
   /** The line under the name: why the fader is off, else its own line. */
@@ -124,11 +134,33 @@ export function Fader(given: FaderProps) {
     </Show>
   );
 
+  const Reading = () => <Status kind="value" label={props.says ?? String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />;
+  /** More than 4 characters have a smaller size, so the fader keeps its width. */
+  const long = () => ((props.says?.length ?? 0) > 4 ? "" : undefined);
+
   return (
     <div class="k-fader" data-beside={props.beside ? "" : undefined} classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
-      <span class="k-fader-value" aria-hidden="true">
-        <Status kind="value" label={String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />
-      </span>
+      <Show
+        when={props.onRelease}
+        fallback={
+          <span class="k-fader-value" aria-hidden="true" data-long={long()}>
+            <Reading />
+          </span>
+        }
+      >
+        <button
+          type="button"
+          class="k-fader-value"
+          aria-label={`Release ${props.label}`}
+          aria-disabled={props.held === true ? undefined : "true"}
+          // With nothing to release, the Tab key goes to the track only.
+          tabindex={props.held === true ? 0 : -1}
+          data-long={long()}
+          onClick={() => props.held === true && props.onRelease?.()}
+        >
+          <Reading />
+        </button>
+      </Show>
       <div
         class="k-fader-track"
         role="slider"
@@ -141,6 +173,7 @@ export function Fader(given: FaderProps) {
         aria-valuemin={0}
         aria-valuemax={props.most}
         aria-valuenow={value()}
+        aria-valuetext={props.says}
         style={{ "--at": String(at()), ...ownStyle(props.own) }}
         onPointerDown={down}
         onPointerMove={move}

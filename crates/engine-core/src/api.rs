@@ -3,8 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    Command, FxSettings, Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text,
-    Wheel, When,
+    Command, Control, ControlSet, Controls, FxSettings, Light, LightRun, NameChange, OutputNumber,
+    Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -660,33 +660,69 @@ pub struct CueGroupEntry {
     pub values: CueValues,
 }
 
-/// The values of a cue entry in real units (M5): intensity, colour and zoom in percent,
-/// pan and tilt in degrees of the travel of the fixture, a gobo by its slot. An absent
-/// attribute lets another source through.
+/// The values of a cue entry in real units (M5): intensity and colour in percent,
+/// pan and tilt in degrees of the travel of the fixture, a gobo by its slot, a control by its
+/// number. An absent attribute lets another source through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "ReadCueValues")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueValues {
-    #[serde(default)]
     pub intensity: Option<Real>,
-    #[serde(default)]
     pub colour: Option<CueColour>,
     /// The colour palette that gives the colour, in place of `colour`: its number, from 1
     /// in the order the palettes were made (Q21). A new colour of the palette changes the cue.
-    #[serde(default)]
     pub colour_palette: Option<u16>,
-    #[serde(default)]
     pub position: Option<CuePosition>,
     /// The position palette that gives the position, in place of `position`: its number,
     /// from 1 in the order the palettes were made (Q21). The palette holds the position of
     /// each light. A new position of the palette changes the cue.
-    #[serde(default)]
     pub position_palette: Option<u16>,
-    #[serde(default)]
-    pub zoom: Option<Real>,
     /// The slot of each gobo wheel, wheel 1 first.
-    #[serde(default)]
     pub gobos: [Option<u8>; Wheel::COUNT],
+    /// The value of each control (ALL-FADERS), each amount in percent. A colour palette also gives
+    /// each part of the colour that it has and that is not here.
+    #[serde(skip_serializing_if = "Controls::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+    )]
+    pub controls: Controls,
+}
+
+/// [`CueValues`] as a file has them. An absent value is none, and an old show has the zoom with a
+/// name of its own.
+#[derive(Default, Deserialize)]
+#[serde(rename = "CueValues", default, deny_unknown_fields)]
+struct ReadCueValues {
+    intensity: Option<Real>,
+    colour: Option<CueColour>,
+    colour_palette: Option<u16>,
+    position: Option<CuePosition>,
+    position_palette: Option<u16>,
+    zoom: Option<Real>,
+    gobos: [Option<u8>; Wheel::COUNT],
+    controls: Controls,
+}
+
+impl TryFrom<ReadCueValues> for CueValues {
+    type Error = &'static str;
+
+    fn try_from(read: ReadCueValues) -> Result<Self, Self::Error> {
+        let mut controls = Controls::NONE;
+        if let Some(zoom) = read.zoom {
+            let word = zoom.word(100).ok_or("a zoom is at most 100 percent")?;
+            controls.set(Control::ZOOM, Some(Setting::Amount(word)));
+        }
+        Ok(Self {
+            intensity: read.intensity,
+            colour: read.colour,
+            colour_palette: read.colour_palette,
+            position: read.position,
+            position_palette: read.position_palette,
+            gobos: read.gobos,
+            controls: controls.with(&read.controls),
+        })
+    }
 }
 
 /// The colour of a cue entry: red, green and blue, each in percent.
@@ -752,11 +788,8 @@ impl CueValues {
                 None => None,
             },
             position_palette: None,
-            zoom: match light.zoom {
-                Some(word) => Some(percent(word)?),
-                None => None,
-            },
             gobos: light.gobos,
+            controls: light.controls,
         })
     }
 
@@ -783,11 +816,8 @@ impl CueValues {
                     pan: at.pan.word_inside(pan),
                     tilt: at.tilt.word_inside(tilt),
                 }),
-            zoom: match self.zoom {
-                Some(value) => Some(word(value)?),
-                None => None,
-            },
             gobos: self.gobos,
+            controls: self.controls,
         })
     }
 
@@ -797,17 +827,18 @@ impl CueValues {
             crate::Property::Intensity => self.intensity.is_some(),
             crate::Property::Colour => self.colour.is_some() || self.colour_palette.is_some(),
             crate::Property::Position => self.position.is_some() || self.position_palette.is_some(),
-            crate::Property::Zoom => self.zoom.is_some(),
             crate::Property::Gobo(wheel) => {
                 self.gobos.get(wheel.index()).is_some_and(Option::is_some)
             }
+            crate::Property::Control(control) => self.controls.has(control),
         }
     }
 
     /// These values with each value that `held` has on top: a colour or a palette of
     /// `held` replaces the colour and the palette here, as a position does, and the other
-    /// values stay (UPDATE-CUE).
-    pub fn with_held(self, held: &Self) -> Self {
+    /// values stay (UPDATE-CUE). A colour is complete: `parts`, the controls that are a part of
+    /// the colour, stay only below no colour of `held`.
+    pub fn with_held(self, held: &Self, parts: ControlSet) -> Self {
         let mut gobos = self.gobos;
         for (gobo, held) in gobos.iter_mut().zip(held.gobos) {
             *gobo = held.or(*gobo);
@@ -832,8 +863,13 @@ impl CueValues {
             } else {
                 self.position_palette
             },
-            zoom: held.zoom.or(self.zoom),
             gobos,
+            controls: if colour {
+                self.controls.without(parts)
+            } else {
+                self.controls
+            }
+            .with(&held.controls),
         }
     }
 
@@ -856,10 +892,6 @@ impl CueValues {
                 position_palette: self.position_palette,
                 ..none
             },
-            Property::Zoom => Self {
-                zoom: self.zoom,
-                ..none
-            },
             Property::Gobo(wheel) => {
                 let mut gobos = none.gobos;
                 if let (Some(gobo), Some(held)) =
@@ -869,6 +901,22 @@ impl CueValues {
                 }
                 Self { gobos, ..none }
             }
+            Property::Control(control) => Self {
+                controls: self.controls.only(ControlSet::NONE.with(control)),
+                ..none
+            },
+        }
+    }
+
+    /// Whether the colour of a palette gives `property`: the colour, and each of `parts` that has
+    /// no value here.
+    pub fn from_palette(&self, property: Property, parts: ControlSet) -> bool {
+        match property {
+            Property::Colour => self.colour_palette.is_some(),
+            Property::Control(part) => {
+                self.colour_palette.is_some() && parts.has(part) && !self.controls.has(part)
+            }
+            Property::Intensity | Property::Position | Property::Gobo(_) => false,
         }
     }
 }
@@ -876,7 +924,7 @@ impl CueValues {
 /// A value in real units, to a ten-thousandth: a percent, degrees or seconds. A part of a
 /// range of 7 units or more keeps each of the 65 536 words, so Record does not change the
 /// output (M12). It is a number in the show file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
 pub struct Real(u32);
 
@@ -1107,6 +1155,12 @@ impl Cue {
         }
     }
 
+    /// This cue with the head entries `entries`. `None` when they are too many.
+    pub fn with_entries(self, entries: &[CueEntry]) -> Option<Self> {
+        let entries = Items::new(entries)?;
+        Some(Self { entries, ..self })
+    }
+
     /// The time that the cue takes to reach its values when it starts.
     pub fn fade_in(&self) -> core::time::Duration {
         self.fade_in.duration()
@@ -1194,8 +1248,9 @@ impl Cue {
     /// priority over the group entries, so the values of `held` show, except where the cue has a
     /// channel value: it stays, and wins. Its group entries, its
     /// Fade in, its Hold, its note and the cue stack that it refers to stay. `None` when it
-    /// then has more than [`Cue::MOST`] entries.
-    pub fn updated(&self, held: &Self) -> Option<Self> {
+    /// then has more than [`Cue::MOST`] entries. `parts` are the controls that are a part of the
+    /// colour ([`CueValues::with_held`]).
+    pub fn updated(&self, held: &Self, parts: ControlSet) -> Option<Self> {
         // The lights between two edges have the same values in the cue and in `held`.
         let mut edges = [0_u32; 4 * Self::MOST];
         let mut count = 0;
@@ -1224,7 +1279,7 @@ impl Cue {
             }
             let values = here
                 .unwrap_or_default()
-                .with_held(&over.unwrap_or_default());
+                .with_held(&over.unwrap_or_default(), parts);
             match entries.last_mut() {
                 Some(last)
                     if last.values == values
@@ -2405,8 +2460,13 @@ pub struct HeldLight {
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
     pub position: Option<crate::Position>,
-    /// Whether something holds its zoom, and whether something holds each gobo wheel of it,
-    /// wheel 1 first. The frame has the values.
-    pub zoom: bool,
+    /// Whether something holds each gobo wheel of it, wheel 1 first. The frame has the values.
     pub gobos: [bool; crate::Wheel::COUNT],
+    /// What it holds of each control.
+    #[serde(skip_serializing_if = "Controls::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+    )]
+    pub controls: Controls,
 }

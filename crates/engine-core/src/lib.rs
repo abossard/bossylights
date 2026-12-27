@@ -22,6 +22,8 @@ mod hands;
 pub mod health;
 #[path = "model/beat_grid.rs"]
 mod model_beat_grid;
+#[path = "model/controls.rs"]
+mod model_controls;
 #[path = "model/failure.rs"]
 mod model_failure;
 #[path = "model/fx_settings.rs"]
@@ -47,9 +49,9 @@ pub use clock::{
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
-    CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding,
-    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace,
-    stops, unkept, wins,
+    CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, InFade,
+    Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace, stops,
+    unkept, wins,
 };
 mod output;
 mod patch;
@@ -79,6 +81,7 @@ pub use channel::{
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use hands::{HandStop, Hands, Held, HoldName};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
+pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
 pub use model_failure::{FxFault, OpenFailure, Refusal};
 pub use model_fx_settings::FxSettings;
 pub use model_kinds::{Adapter, Color, OutputKind};
@@ -804,15 +807,9 @@ pub enum Command {
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
     /// Grab a property of a light, or of every light of a fixture or a group, in the
-    /// programmer: answered `Grabbed` with its grab, the latest start. It holds until a release; its
-    /// end (`EndGrab`) keeps its value.
+    /// programmer: answered `Grabbed` with its grab, the latest start. It holds until a release or
+    /// a new grab. A colour is complete: each control that is a part of the colour is let go.
     SetProperty { target: Target, value: Value },
-    /// A new value for a grab where it still holds: it keeps its start, so what started
-    /// after it still wins. An ended or replaced grab is a harmless no-op.
-    UpdateGrab { grab: GrabId, value: Value },
-    /// End a grab: its value is kept until a release (#416). An ended or replaced grab
-    /// is a harmless no-op.
-    EndGrab { grab: GrabId },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
     /// what plays underneath, else the definition's default. The plays stay. Each fade
     /// channel goes from its value at the output to the value below in `fade` seconds, the
@@ -848,7 +845,19 @@ pub enum Command {
         green: u16,
         blue: u16,
     },
-    /// `SetColour` of the colour of the palette `palette` on the lights `target` names. Each
+    /// `SetColourPalette` with the values of the controls that are a part of the colour, for
+    /// example of an amber LED (ALL-FADERS).
+    StoreColourPalette {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        colour: Rgb,
+        #[cfg_attr(
+            feature = "ts",
+            ts(type = "Record<number, number | \"Off\" | { Step: number }>")
+        )]
+        parts: Controls,
+    },
+    /// `SetColour` of the colour and the parts of the palette `palette` on the lights `target` names. Each
     /// fade channel goes from its value at the output to the palette in `fade` seconds, the
     /// Fade of the programmer (M22, A 64).
     ApplyPalette {
@@ -1413,7 +1422,7 @@ pub enum Command {
 /// |---|---|
 /// | `Edit` | changes what the show file keeps: prepared off the front |
 /// | `Output` | sets up an output, may wait for a device. The show file keeps it once it is open |
-/// | `Hold` | a hand takes something, or keeps what it took (`EndGrab`): one revision of history |
+/// | `Hold` | a hand takes something, a value or a palette: one revision of history |
 /// | `Release` | a hand lets go |
 /// | `Free` | the rest of the performance: keeps no history |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1452,6 +1461,7 @@ impl Command {
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
             | Self::SetColourPalette { .. }
+            | Self::StoreColourPalette { .. }
             | Self::SetPositionPalette { .. }
             | Self::RemoveLook { .. }
             | Self::Record
@@ -1534,9 +1544,7 @@ impl Command {
             | Self::SetProperty { .. }
             | Self::ApplyPalette { .. }
             | Self::ApplyPositionPalette { .. }
-            | Self::SetChannels { .. }
-            | Self::UpdateGrab { .. }
-            | Self::EndGrab { .. } => Kind::Hold,
+            | Self::SetChannels { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }

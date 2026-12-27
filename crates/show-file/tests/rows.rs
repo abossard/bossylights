@@ -122,8 +122,8 @@ fn a_cue_with_each_value_and_a_note_fits_the_room_of_a_row() {
             "intensity": real,
             "colour": {"red": real, "green": real, "blue": real},
             "position": {"pan": real, "tilt": real},
-            "zoom": real,
-            "gobos": vec![u8::MAX; Wheel::COUNT]
+            "gobos": vec![u8::MAX; Wheel::COUNT],
+            "controls": {"18": real}
         }}],
         "fade_in": real, "hold": real, "note": escaped
     }});

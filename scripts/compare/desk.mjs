@@ -1,7 +1,7 @@
 // One engine in virtual time with a DDP device and an APC mini mk2, for frames.mjs. No browser and no real device.
 import { spawn } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -43,14 +43,14 @@ export const until = async (what, holds) => {
   for (const end = Date.now() + 20_000; !(await holds()); await new Promise((next) => setTimeout(next, 2))) if (Date.now() > end) throw new Error(`waited 20 s for ${what}`);
 };
 
-/** Starts `program` on the show `show`. Each function of the desk is one thing that a hand, the time or VirtualDJ does. */
+/** Starts `program` on the show that `show` gives for the address of the DDP device. Each function of the desk is one thing that a hand, the time or VirtualDJ does. */
 export async function desk(program, show, songData) {
   const [device, midi] = [await strip(), openMidi()];
   let controller;
   void midi.plug().then((plugged) => { controller = plugged; });
   const adapters = mkdtempSync(join(tmpdir(), "adapters-"));
   const file = join(adapters, "..", `${adapters.split("/").at(-1)}.bossylights`);
-  writeFileSync(file, show);
+  writeFileSync(file, show(device.address));
   const engine = spawn(program, ["--clock", "virtual", "--listen", "127.0.0.1:0", "--universes", "8", "--fixtures", "crates/rig/tests/definitions", "--show", file, "--midi", "--song-data", songData], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: "127.0.0.1:9", BOSSYLIGHTS_TEST_MIDI: midi.folder },
@@ -88,6 +88,8 @@ export async function desk(program, show, songData) {
   };
   return {
     device, times, picture, advance, hand,
+    /** The show file, as the engine saved it. */
+    show: () => readFileSync(file, "utf8"),
     /** Each byte that the engine sent to the controller until now. */
     leds: () => Buffer.from(controller.log.out.join(""), "hex"),
     ask: (request, window = 0) => windows[window].ask(request),

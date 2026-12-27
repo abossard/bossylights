@@ -53,13 +53,6 @@ pub fn with_cells<T>(
     Ok(read(&cells))
 }
 
-/// The channel with the zoom of a fixture, from 1 in the fixture, and its values, from its `cells`.
-pub fn zoom(cells: &[Cell]) -> Option<(u16, Band)> {
-    let mut rules = cells.iter().flat_map(|cell| &cell.channels);
-    let zoom = rules.find(|rule| rule.function == ChannelFunction::Zoom)?;
-    Some((number_of(zoom.channel, cells)?, zoom.travel))
-}
-
 /// How far a fixture pans and tilts, from its `cells`: 0 on an axis that it does not have, and that its
 /// file gives no degrees for.
 pub fn travel(cells: &[Cell]) -> Degrees {
@@ -135,11 +128,35 @@ pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
                 Vec::new()
             }
         };
-        (!faders.is_empty()).then_some(SpeedChannel {
-            name: label,
-            channel: number_of(at, cells)?,
-            faders,
-        })
+        let strobe = match control {
+            Control::Level { does, .. } => {
+                matches!(does, ChannelFunction::Strobe | ChannelFunction::Shutter)
+            }
+            Control::Choice { choices, .. } => {
+                flashes
+                    || (choices.iter()).any(|item| matches!(item.does, Some(Does::Strobe { .. })))
+            }
+            Control::Colour { .. } | Control::Position { .. } => false,
+        };
+        let prism =
+            rule.function == ChannelFunction::Prism || label.to_ascii_lowercase().contains("prism");
+        // the order on the screen and on the controller: strobes, prisms, then each other speed
+        let rank = if strobe {
+            0
+        } else if prism {
+            1
+        } else {
+            2
+        };
+        (!faders.is_empty()).then_some((
+            rank,
+            SpeedChannel {
+                name: label,
+                channel: number_of(at, cells)?,
+                strobe,
+                faders,
+            },
+        ))
     };
     let of = |cell: &Cell<'a>| -> Vec<_> {
         cell.controls
@@ -147,7 +164,10 @@ pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
             .filter_map(|control| speed(cell, control))
             .collect()
     };
-    cells.iter().flat_map(of).collect()
+    let mut all: Vec<_> = cells.iter().flat_map(of).collect();
+    // stable: the channels of one kind keep their order
+    all.sort_by_key(|(rank, _)| *rank);
+    all.into_iter().map(|(_, speed)| speed).collect()
 }
 
 /// Lower the requested fixture for a Controls reply. Use the same compiled dimmer

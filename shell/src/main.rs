@@ -827,6 +827,7 @@ fn engine_args(
             "--engine-rules".into(),
             data.join("engine-rules.txt").into(),
         ]);
+        args.extend(["--controls".into(), data.join("controls.txt").into()]);
         args.extend(["--session-logs".into(), data.join("session-logs").into()]);
         args.extend(["--doctor".into(), data.join("doctor").into()]);
         // The commit that `scripts/app.mjs` builds.

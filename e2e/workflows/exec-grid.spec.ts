@@ -4979,7 +4979,7 @@ const SPOT: Command = { Patch: { name: "Spot", maker: "American DJ", model: "Foc
 // - Intensity: the fader 1 is at 50% and the Mover at 0%, so the guide shows and the output stays. From 0% the fader has the intensity.
 //   Release lets go of the value while the fader is in the hand. The fader that moves on shows the guide, and from 0% it has the intensity again.
 // - FX and Palettes have no linear value: the fader 1 does nothing. The Grand Master at 50% gives half of the intensity. Back in Intensity, the fader 1 needs the pickup again.
-// - Colour: Green moves, and Red and Blue stay. Red and Green come in one write, and both arrive. After the pad of white, the fader 3 does nothing until it gets to the 100% of Blue.
+// - Colour: Green moves, and Red and Blue stay. Red and Green come in one write, and both arrive. After the pad of white, the fader 3 does nothing until it gets to the 100% of Blue. The fader 4 is White, the next fader on the screen.
 // - Position: Pan, then Tilt. Each one keeps the other.
 // - Beam: the speed of pan and tilt of the Mover goes from fast at 0 to slow at 255, so a fader at 0% sends 255. Its strobe has the values 10 to 250. The fader 1 of the Spot is its zoom.
 // - Channels: the screen shows the page 2, so the fader 1 is the channel 13. A second window opens and shows the page 2 too. The Mover and the UV wash are selected, and the value goes only to the Mover, as the first selected fixture.
@@ -5084,6 +5084,11 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   controller.move(3, 127, 64);
   await expectLine(126, 126, 0, 129);
   await expectRings(page, ["Blue"], "after the fader 3");
+  // The faders of the controller are the faders of the screen: the fader 4 is White, which has the shared part of the colour until the hand moves it.
+  expect(await faderOf("White")).toBe(4);
+  controller.move(4, 0, 127, 32);
+  await expectLine(126, 126, 0, 64);
+  await expectRings(page, ["White"], "after the fader 4");
 
   // Position: a word of 16 bits has the level in both of its bytes.
   controller.tap(mover);
@@ -5099,6 +5104,7 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   controller.tap(beam);
   const [speed, strobe] = ["Pan/Tilt speed", "Spot: Stroboscope, increasing speed"];
   const [speedFader, strobeFader] = [await faderOf(speed), await faderOf(strobe)];
+  expect(speedFader, "the strobes come before the other speeds").toBeGreaterThan(strobeFader);
   controller.move(speedFader, 0, 127, 0);
   await expectChange({ "1/5": 255 });
   await expectRings(page, [speed], "after the fader of the speed");

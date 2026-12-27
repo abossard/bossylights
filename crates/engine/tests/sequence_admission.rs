@@ -184,22 +184,24 @@ fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
     (engine, sender, wakes)
 }
 
-/// Holds `count` more lights of the panel, all in this wake: each hold books its write,
-/// its possible EndGrab and its final release, 3 visits for each light (WORK-RESERVE).
-/// One property cannot hold so many lights, so the holds take a colour on lights 13 to
-/// 4096, then full intensity from light 1. The strip has no dimmer, but an intensity hold
-/// still books its 3 visits. The holds keep the colour of lights 1 to 12 as it is.
-fn hold_lights(sender: &mut engine::Sender, count: usize) {
-    let colour = (13..=PANEL).map(|light| (light, true));
-    let intensity = (1..=PANEL).map(|light| (light, false));
-    let lights: Vec<_> = colour.chain(intensity).take(count).collect();
-    assert_eq!(lights.len(), count, "the panel has {count} lights to hold");
+/// Holds more lights of the panel, all in this wake, until the work limit refuses one more
+/// light. Each hold books its write and its final release, 2 visits for each light
+/// (WORK-RESERVE), so a colour on lights 13 to 4096 and full intensity on each light fit.
+/// The strip has no dimmer, but an intensity hold still books its 2 visits. The holds keep
+/// the colour of lights 1 to 12 as it is. A light that is held already books only the write
+/// of its new value, so the same intensity on single lights then takes the rest.
+fn hold_lights(sender: &mut engine::Sender) {
     let group = Text::new("fill").unwrap();
-    for property in lights.chunk_by(|one, next| one.1 == next.1) {
-        for run in property.chunks(engine_core::Members::MOST) {
+    let full = |target| Command::SetIntensity {
+        target,
+        intensity: u16::MAX,
+    };
+    let lights: Vec<_> = (1..=PANEL).collect();
+    for (lights, colour) in [(&lights[12..], true), (&lights[..], false)] {
+        for run in lights.chunks(engine_core::Members::MOST) {
             let members: Vec<_> = run
                 .iter()
-                .map(|&(light, _)| engine_core::Member::Light { light })
+                .map(|&light| engine_core::Member::Light { light })
                 .collect();
             sender
                 .send(Command::SetGroup {
@@ -210,36 +212,34 @@ fn hold_lights(sender: &mut engine::Sender, count: usize) {
                 })
                 .unwrap();
             let target = Target::Group { group };
-            let hold = if run[0].1 {
+            let hold = if colour {
                 green_11(target)
             } else {
-                Command::SetIntensity {
-                    target,
-                    intensity: u16::MAX,
-                }
+                full(target)
             };
             assert_eq!(sender.send(hold), Ok(()), "{} lights", run.len());
         }
     }
+    let refused = lights
+        .iter()
+        .find_map(|&light| sender.send(full(Target::Light { light })).err());
+    assert_eq!(
+        refused,
+        Some(Unsent::Refused(engine_core::Refusal::WorkLimit))
+    );
 }
 
 #[test]
 fn direct_grabs_beside_a_cue_stack_at_the_room_of_the_cue_stacks_end_and_release() {
     let (mut engine, mut sender, wakes) = playing_strip();
     let press = |light| green_11(Target::Light { light });
-    let mut grabs = Vec::new();
     // The playing cue stack fills the room of the cue stacks. The programmer has the rest of
-    // the work limit (WORK-RESERVE). Five distinct grabs each book their write, their
-    // possible EndGrab and their final release: 3 visits. More holds take the lights
-    // that fit in the rest, and one more light does not fit.
+    // the work limit (WORK-RESERVE). Five distinct grabs each book their write and their
+    // final release: 2 visits. More holds take the rest, and one more light does not fit.
     for light in [1, 3, 5, 7, 9] {
-        let engine::Begun::Grabbed { grab } = sender.begin(press(light), &[]).unwrap() else {
-            panic!("a direct press returns a grab");
-        };
-        grabs.push(grab);
+        sender.send(press(light)).unwrap();
     }
-    let free = looks::WORK_LIMIT - looks::play_work(sender.looks().plan(1).unwrap().work());
-    hold_lights(&mut sender, free / 3 - grabs.len());
+    hold_lights(&mut sender);
     let tail = sender.sent();
     assert_eq!(
         sender.send(press(11)),
@@ -247,18 +247,13 @@ fn direct_grabs_beside_a_cue_stack_at_the_room_of_the_cue_stacks_end_and_release
     );
     assert_eq!(sender.sent(), tail);
 
-    // EndGrab keeps the even-indexed grabs. Releasing the whole fixture
-    // clears the same property on both the kept and the still-live lights.
-    for &grab in grabs.iter().step_by(2) {
-        sender.send(Command::EndGrab { grab }).unwrap();
-    }
+    // Releasing the whole fixture clears the colour of each light. The second release finds
+    // nothing held: it changes no light.
     let release = Command::ReleaseColour {
         target: Target::Fixture { fixture: 1 },
     };
     sender.send(release).unwrap();
-    let tail = sender.sent();
     sender.send(release).unwrap();
-    assert_eq!(sender.sent(), tail);
     sender.send(press(11)).unwrap();
     engine.latest();
     wakes.wake().unwrap();

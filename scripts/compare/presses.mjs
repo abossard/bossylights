@@ -7,16 +7,16 @@
 //   { found }         the desk found the song of the deck
 //   { values }        the act is this number of commands in one of the engines, for example a value for 2 fixtures: it is so many frames, and only the last one counts
 //   { ms }            the time goes on
-//   { part }          a name for the messages
+//   { part, allowed } a name for the messages, and the 1 difference that the part can have (differences.mjs)
 import { lowerKey, padAt, rightKey } from "../../e2e/controller.ts";
 
-const DDP = (address) => ({ SetOutput: { output: 1, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: "60" } });
-const send = (send, window = 0) => ({ send, window });
-const ask = (ask, window = 0) => ({ ask, window });
+export const DDP = (address) => ({ SetOutput: { output: 1, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: "60" } });
+export const send = (send, window = 0) => ({ send, window });
+export const ask = (ask, window = 0) => ({ ask, window });
 const program = (program, ...old) => ({ program, old, window: 0, values: old.length });
-const ms = (ms) => ({ ms });
-const part = (part) => ({ part });
-const fixture = (number) => ({ Fixture: { fixture: number } });
+export const ms = (ms) => ({ ms });
+export const part = (part) => ({ part });
+export const fixture = (number) => ({ Fixture: { fixture: number } });
 const note = (n, down) => ({ midi: down ? [0x90, n, 0x7f] : [0x80, n, 0], gives: 1 });
 /** A press on a key that selects something, and its end: they run no frame. */
 const key = (n) => ({ midi: [...note(n, true).midi, ...note(n, false).midi], gives: 0 });
@@ -26,10 +26,10 @@ const pad = (look) => padAt(look, 1);
 
 /** The play of `look` that runs in the picture of the old and of the new engine. */
 const playOf = (picture, look) => picture.state.plays.find((play) => play.look === look && !(typeof play.state === "object" && "FadingOut" in play.state))?.play;
-const stop = (look) => (picture) => { const play = playOf(picture, look); return play && { StopLook: { play } }; };
-const back = (look) => (picture) => { const play = playOf(picture, look); return play && { Back: { play } }; };
+export const stop = (look) => (picture) => { const play = playOf(picture, look); return play && { StopLook: { play } }; };
+export const back = (look) => (picture) => { const play = playOf(picture, look); return play && { Back: { play } }; };
 
-const tap = (look, window = 0) => [send({ PressButton: { look } }, window), ms(80), send({ ReleaseButton: { look } }, window)];
+export const tap = (look, window = 0) => [send({ PressButton: { look } }, window), ms(80), send({ ReleaseButton: { look } }, window)];
 const long = (look, window = 0) => [send({ PressButton: { look } }, window), ms(600), send({ ReleaseButton: { look } }, window)];
 
 /** The FX of the show. An older engine takes it in full, for each setting that a newer one takes alone. */

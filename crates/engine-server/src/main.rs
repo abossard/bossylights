@@ -34,6 +34,7 @@
 //! `--midi-profiles <folder>` a MIDI profile in the folder, a JSON file as those in
 //! `crates/midi/profiles`, replaces the built-in profile with its name. While the file of
 //! `--engine-rules <file>` is there, its rules of the view Engine replace the default ones. The
+//! lines of `--controls <file>` are the own controls of the programmer (`rig::ControlLines`). The
 //! engine writes a session log in the folder of `--session-logs <folder>` when the operator
 //! selects one. With `--doctor-checks <folder>` and `--doctor <folder>` the desk has Doctor: the
 //! checks are in the first folder, and the second one keeps the results and the limits of the
@@ -51,9 +52,9 @@ use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::show::Source;
 use engine_server::{Sources, Virtual, Way};
 use std::fs::{self, File, TryLockError};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -62,7 +63,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -94,6 +95,8 @@ struct Settings {
     midi_profiles: Option<PathBuf>,
     /// The own file of the rules of the view Engine.
     engine_rules: Option<PathBuf>,
+    /// The file with the own lines of the controls.
+    controls: Option<PathBuf>,
     /// The folder of the session logs.
     session_logs: Option<PathBuf>,
     /// The folder of the checks of Doctor, and the folder of its results and own limits.
@@ -114,6 +117,22 @@ async fn main() {
         exit(2);
     });
     run(settings).await;
+}
+
+/// The own lines of the controls. `None` when there is no such file.
+fn own_controls(file: &Path) -> Option<String> {
+    match fs::read_to_string(file) {
+        Ok(text) => Some(text),
+        Err(error) => {
+            if error.kind() != ErrorKind::NotFound {
+                eprintln!(
+                    "bossylights-engine: {} is not read: {error}",
+                    file.display()
+                );
+            }
+            None
+        }
+    }
 }
 
 /// Owns the port, engine and process exit for both clean stops and tick failures.
@@ -142,10 +161,13 @@ async fn run(settings: Settings) {
         exit(1);
     });
     // No outputs yet: a client adds them with `SetOutput`.
-    let (mut engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
+    let (mut engine, mut sender, clock) = start(&settings).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
+    if let Some(own) = settings.controls.as_deref().and_then(own_controls) {
+        sender.use_controls(&own);
+    }
     // In virtual time the clock of the route has the beats: no socket and no device opens.
     let sources = Sources::default();
     let _link = open_sources(&mut engine, settings.os2l, &settings.os2l_name, &sources);
@@ -305,6 +327,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         midi: false,
         midi_profiles: None,
         engine_rules: None,
+        controls: None,
         session_logs: None,
         doctor_checks: None,
         doctor: None,
@@ -356,6 +379,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             }
             "--midi-profiles" => settings.midi_profiles = Some(PathBuf::from(value)),
             "--engine-rules" => settings.engine_rules = Some(PathBuf::from(value)),
+            "--controls" => settings.controls = Some(PathBuf::from(value)),
             "--session-logs" => settings.session_logs = Some(PathBuf::from(value)),
             "--doctor-checks" => settings.doctor_checks = Some(PathBuf::from(value)),
             "--build" => settings.build = Some(value.clone()),

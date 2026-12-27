@@ -31,7 +31,7 @@ use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
 use crate::replay::{Stacks, TakeRun};
 use crate::take::{Pass, PassLayer, Take, TakeTime, Thing, ms};
 use crate::trail::{Passed, Rows};
-use crate::{Looks, Patch, SongCue};
+use crate::{HoldKey, Looks, Patch, SongCue};
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -808,6 +808,17 @@ struct Values {
     split_from: Vec<HoldName>,
     /// The thing whose values it has from each song time in ms on, by its place in the take.
     of: Vec<(u32, u16)>,
+    /// The values of the parts of its colour that its plan has, each from this song time on, and its
+    /// plan without them.
+    parts: Vec<(Duration, HoldName)>,
+    alone: Option<Arc<Plan>>,
+}
+
+impl Values {
+    /// The plan without the values of the parts.
+    fn alone(&self) -> Option<&Plan> {
+        self.alone.as_deref()
+    }
 }
 
 impl Part {
@@ -844,16 +855,20 @@ impl Part {
     /// What sounds of it at the Playhead `at`, in a song whose beat lasts `beat`, while the hand has
     /// what `hands` say. In its Fade out the time stays before its last beat ends, so a loop stays in
     /// its last cue and does not start its next round, and the fader of a take stays before its 0.
-    fn sounding(&self, at: Duration, beat: Duration, hands: &Hands) -> Option<Sounding<'_>> {
+    /// With `alone`, the hand let a part of its colour go.
+    fn sounding(
+        &self,
+        at: Duration,
+        beat: Duration,
+        (hands, alone): (&Hands, bool),
+    ) -> Option<Sounding<'_>> {
         if at < self.start || self.end.saturating_add(self.fade_out) <= at {
             return None;
         }
-        let let_go = self.let_go(hands);
-        if let Some(gone) = let_go
-            && self.plan.cue_since(self.age_at(at))? <= gone
-        {
+        if self.is_let_go(at, hands) {
             return None;
         }
+        let let_go = self.let_go(hands);
         let taken = self.take.as_ref().zip(self.plan.look());
         let stop = taken.and_then(|(take, look)| hands.stop(Held::Stack(look), take.on));
         let (end, until) = match stop {
@@ -876,7 +891,7 @@ impl Part {
             part: Some(self.at),
             rank: self.rank,
             fx_of: Some(self.fx_of),
-            plan: &self.plan,
+            plan: self.alone().filter(|_| alone).unwrap_or(&self.plan),
             since: Since::at_tempo(self.age_at(last), beat),
             moving: Since::at_tempo(self.age_at(at), beat),
             beat: Some(
@@ -902,6 +917,27 @@ impl Part {
             }),
             values: self.values.as_ref().map(|values| values.name),
         })
+    }
+
+    /// The plan of its colour without the values of the parts, when these have another plan.
+    fn alone(&self) -> Option<&Plan> {
+        self.values.as_ref()?.alone()
+    }
+
+    /// Whether the hand let its values go after their last action up to the Playhead `at`. A new value
+    /// of a part is no action on the colour.
+    fn is_let_go(&self, at: Duration, hands: &Hands) -> bool {
+        let last = || {
+            let own = self.alone().unwrap_or(&self.plan);
+            let last = own.cue_since(self.age_at(at))?;
+            // the first value of a palette with a Fade waits for its end, and its action is the start
+            let from = ms(self.values.as_ref()?.name.from);
+            let waited = own.cue_since(from).is_none()
+                && (last.checked_sub(ROUNDING))
+                    .is_none_or(|before| own.cue_since(before).is_none());
+            Some(if waited { from } else { last })
+        };
+        (self.let_go(hands)).is_some_and(|gone| last().is_none_or(|last| last <= gone))
     }
 
     /// The last time at which the hand let its values go, also before a split of its lights.
@@ -1009,7 +1045,30 @@ impl Show {
         at: Duration,
         hands: &'a Hands,
     ) -> impl Iterator<Item = Sounding<'a>> {
-        (self.parts.iter()).filter_map(move |part| part.sounding(at, self.beat, hands))
+        (self.parts.iter()).filter_map(move |part| self.sounds(part, at, hands))
+    }
+
+    /// What sounds of `part` at the Playhead `at`.
+    fn sounds<'a>(&self, part: &'a Part, at: Duration, hands: &Hands) -> Option<Sounding<'a>> {
+        part.sounding(at, self.beat, (hands, self.lost_a_part(part, at, hands)))
+    }
+
+    /// Whether the hand let the value go that `colour` has at the Playhead `at` for a part of it: the
+    /// last hold of this part up to there.
+    fn lost_a_part(&self, colour: &Part, at: Duration, hands: &Hands) -> bool {
+        let Some(values) = (colour.values.as_ref()).filter(|values| values.alone.is_some()) else {
+            return false;
+        };
+        let until = values.parts.partition_point(|(from, _)| *from <= at);
+        let joined = values.parts.get(..until).unwrap_or_default();
+        joined.iter().enumerate().any(|(n, (_, name))| {
+            let later = joined.iter().skip(n + 1);
+            let is_last = !later
+                .clone()
+                .any(|(_, other)| other.property == name.property);
+            let holds = |part: &&Part| (part.values.as_ref()).is_some_and(|of| of.name == *name);
+            is_last && (self.parts.iter().find(holds)).is_some_and(|part| part.is_let_go(at, hands))
+        })
     }
 
     /// How long the Playhead has from `at` to the next beat of a part that sounds
@@ -1083,7 +1142,12 @@ impl Show {
                         start: start.max(from),
                         end: to.into_iter().chain(end).min(),
                     });
-                times.extend(of.filter(|time| time.end.is_none_or(|end| time.start < end)));
+                // a palette gives the colour and its parts
+                let of: Vec<_> = of
+                    .filter(|time| time.end.is_none_or(|end| time.start < end))
+                    .filter(|time| !times.contains(time))
+                    .collect();
+                times.extend(of);
             } else if let Some((of, look)) = part.take.as_ref().zip(part.plan.look())
                 && let Some(thing) = take.place_of_look(look)
             {
@@ -1128,7 +1192,11 @@ impl Show {
     }
 
     pub(crate) fn plans(&self) -> impl Iterator<Item = &Plan> {
-        self.parts.iter().map(|part| part.plan.as_ref())
+        (self.parts.iter()).flat_map(|part| {
+            [Some(part.plan.as_ref()), part.alone()]
+                .into_iter()
+                .flatten()
+        })
     }
 
     /// Each part with an FX that starts after the Playhead `at`, as it sounds at its start while the
@@ -1141,7 +1209,7 @@ impl Show {
         let started = self.starts.partition_point(|start| *start <= at);
         let later = (self.parts.iter()).filter(move |part| at < part.start && part.plan.has_fx());
         later.filter_map(move |part| {
-            let sounding = part.sounding(part.start, self.beat, hands)?;
+            let sounding = self.sounds(part, part.start, hands)?;
             let before = self.starts.partition_point(|start| *start < part.start);
             Some((before - started, sounding))
         })
@@ -1185,7 +1253,9 @@ impl Show {
     /// that has it.
     pub(crate) fn storage(&self) -> usize {
         let plans: BTreeMap<*const Plan, usize> = (self.parts.iter())
-            .map(|part| (Arc::as_ptr(&part.plan), part.plan.bytes()))
+            .flat_map(|part| [Some(part.plan.as_ref()), part.alone()])
+            .flatten()
+            .map(|plan| (core::ptr::from_ref(plan), plan.bytes()))
             .collect();
         let steps = (self.parts.iter())
             .filter_map(|part| part.take.as_ref())
@@ -1497,9 +1567,15 @@ impl Looks {
         data: Option<&PhaseMap>,
     ) -> impl Iterator<Item = (Order, Part)> {
         let plays = self.playing_take(song);
-        let held = (self.take_plans.iter()).filter(move |(key, _)| Some(key.take) == plays);
+        let held =
+            (self.take_plans.iter()).filter(move |(key, _)| Some(key.take) == plays && !key.alone);
         let level = SongLevel::TakeValues;
         held.flat_map(move |(key, plan)| {
+            let alone = HoldKey {
+                alone: true,
+                ..key.clone()
+            };
+            let alone = self.take_plans.get(&alone).cloned();
             let times = layers((ms(key.name.from), key.until), &key.layer);
             times.map(move |(layer, [from, end])| {
                 let order = Order {
@@ -1514,6 +1590,8 @@ impl Looks {
                         name: key.name,
                         split_from: key.split_from.clone(),
                         of: key.of.clone(),
+                        parts: key.parts.clone(),
+                        alone: alone.clone(),
                     }),
                     ..Part::new(
                         SongPlace { level, place: 0 },

@@ -331,8 +331,7 @@ impl Desk {
         let red =
             json!({"SetProperty":{"target":{"Light":{"light":1}},"value":{"Colour":wide(RED)}}});
         let reply = command(&mut self.client, red).await;
-        let grab = &reply["Grabbed"]["grab"];
-        assert!(grab.is_object(), "{reply}");
+        assert!(reply["Grabbed"]["grab"].is_object(), "{reply}");
 
         self.before(beat_one, [RED, GREEN]).await;
         // The 44 Hz period truncates to integer nanoseconds. Sample exactly on the
@@ -344,8 +343,7 @@ impl Desk {
         self.check(beat_one, [RED, AMBER]).await;
         self.before(release_at, [RED, AMBER]).await;
         self.wakes.set_time(release_at);
-        // An ended hand stays until released (#416): the release gives the pixel back.
-        self.accepted(json!({"EndGrab":{"grab":grab}})).await;
+        // The hand stays until released (#416): the release gives the pixel back.
         let release =
             json!({"ReleaseProperty":{"target":{"Light":{"light":1}},"property":"Colour"}});
         self.accepted(release).await;

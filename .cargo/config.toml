@@ -1,0 +1,4 @@
+# A cue is a value of 24 KB with no heap. A build with no optimization keeps each copy of it on the stack,
+# so a test that makes many cues needs more than the 2 MB that a thread of a test has.
+[env]
+RUST_MIN_STACK = "4194304"

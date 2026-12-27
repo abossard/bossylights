@@ -106,7 +106,7 @@
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
-//! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
+//! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
@@ -170,12 +170,12 @@ use core::num::NonZeroU16;
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
-    Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell,
-    LOOKS, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTimeUnit, LookTiming, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members, MixRules,
-    OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position, PriorityLevel, Rate,
-    Real, Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid, SongScope, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
+    Control, Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS,
+    Grid, GridCell, LOOKS, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
+    LookSpeed, LookTimeUnit, LookTiming, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members,
+    MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position,
+    PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid,
+    SongScope, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::{Fixture, Mode};
 use looks::{
@@ -219,13 +219,19 @@ const NOTE_MOST: usize = r#","note":""#.len() + 6 * Text::MOST;
 /// The allowance per look row, including its escaped name and the note of its cue.
 const ROW_MOST: usize = 2048 + NOTE_MOST;
 
-/// The 64 full entries of a cue: each takes under 264 bytes even with the longest valid
-/// values.
-const ENTRIES_MOST: usize = 264 * Cue::MOST;
+/// The longest text of the values of all controls of an entry: a step in each.
+const CONTROLS_OF_AN_ENTRY: usize =
+    r#","controls":{}"#.len() + r#","32":{"Step":255}"#.len() * Control::COUNT;
+
+/// A full entry of a cue even with the longest valid values.
+const ENTRY_MOST: usize = 264 + CONTROLS_OF_AN_ENTRY;
+
+/// The 64 full entries of a cue.
+const ENTRIES_MOST: usize = ENTRY_MOST * Cue::MOST;
 
 /// The full group entries of a cue (M6): each takes under the bytes of a full entry and the
 /// fully escaped name of its group.
-const GROUP_ENTRIES_MOST: usize = (264 + 6 * Text::MOST) * Cue::GROUPS;
+const GROUP_ENTRIES_MOST: usize = (ENTRY_MOST + 6 * Text::MOST) * Cue::GROUPS;
 
 /// The full channel values of a cue (PROGRAMMER-CHANNELS), with their key.
 const CHANNELS_MOST: usize = r#","channels":[]"#.len()
@@ -735,10 +741,13 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
     parts.rows("group_masters", patch.group_masters(levels).iter())?;
     parts.rows(
         "colour_palettes",
-        patch.palettes().iter().map(|p| ColourPalette {
-            name: p.name,
-            colour: p.colour,
-        }),
+        (patch.palettes().iter())
+            .zip(patch.colour_parts_of_palettes())
+            .map(|(p, parts)| ColourPalette {
+                name: p.name,
+                colour: p.colour,
+                parts,
+            }),
     )?;
     let positions = patch.position_heads().into_iter();
     parts.rows(
@@ -939,9 +948,10 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         }
     }
     for palette in colour_palettes {
-        let set = PatchCommand::SetColourPalette {
+        let set = PatchCommand::StoreColourPalette {
             name: palette.name,
             colour: palette.colour,
+            parts: palette.parts,
         };
         let (changed, _) = patch
             .update(set, &[])
@@ -1586,11 +1596,14 @@ struct Group<'a> {
     grid: Option<Grid<'a>>,
 }
 
-/// A colour palette as the file has it: its one general colour (M8).
+/// A colour palette as the file has it: its one general colour (M8), and the value of each control
+/// that is a part of the colour, by its number and in percent (ALL-FADERS).
 #[derive(Serialize)]
 struct ColourPalette<'a> {
     name: &'a str,
     colour: Rgb,
+    #[serde(skip_serializing_if = "Controls::is_empty")]
+    parts: Controls,
 }
 
 /// A position palette as the file has it: the position of each light that it holds (M8).
@@ -1914,6 +1927,8 @@ struct GroupMasterIn {
 struct ColourPaletteIn {
     name: Text,
     colour: Rgb,
+    #[serde(default)]
+    parts: Controls,
 }
 
 #[derive(Deserialize)]

@@ -2,15 +2,16 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueChannels, CueColour, CueEntry,
-    CueGroupEntry, CuePosition, CueValues, Light, Lights, Member, Members, MixRules, OtherEnd,
-    PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, StoredLayout, TempoSource, Text,
-    Universes, Unopened, Wheel,
+    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Control, ControlValue, Controls, Cue,
+    CueChannels, CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Light, Lights, Member,
+    Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal, ReportPeriod, Rgb,
+    SavedLook, Setting, StoredLayout, TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
 use rig::{Patch, Whole};
 use serde_json::Value;
+use std::num::NonZeroU8;
 use std::path::Path;
 
 fn text(text: &str) -> Text {
@@ -403,10 +404,34 @@ fn a_channel_field_the_file_does_not_know_is_refused() {
 }
 
 /// The file keeps the mode whole, its declarations included, and so every writer.
+/// Each control with the setting that `of` gives its number.
+fn controls(of: impl Fn(u8) -> Option<Setting>) -> Controls {
+    let mut controls = Controls::NONE;
+    for control in (1..=Control::COUNT as u8).filter_map(Control::new) {
+        controls.set(control, of(control.number()));
+    }
+    controls
+}
+
+/// Controls 1 to 5 have each form of a setting: Off, the ends of the amount, and the ends of the step.
+fn each_form() -> Controls {
+    controls(|number| match number {
+        1 => Some(Setting::Off),
+        2 => Some(Setting::Amount(0)),
+        3 => Some(Setting::Amount(u16::MAX)),
+        4 => Some(Setting::Step(NonZeroU8::MIN)),
+        5 => Some(Setting::Step(NonZeroU8::MAX)),
+        _ => None,
+    })
+}
+
 fn assert_same_patch(read: &Patch, original: &Patch) {
     assert_eq!(read.prepare(), original.prepare());
     assert_eq!(read.groups(), original.groups());
     assert_eq!(read.fixtures(), original.fixtures());
+    let palettes =
+        [read, original].map(|patch| patch.colour_parts_of_palettes().collect::<Vec<_>>());
+    assert_eq!(palettes[0], palettes[1]);
     for fixture in original.fixtures() {
         let number = fixture.fixture;
         assert_eq!(read.mode(number), original.mode(number));
@@ -453,6 +478,18 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
         ),
         ("a strip, no definition", vec![lib(strip(30))]),
         (
+            "a colour palette with each form of a part",
+            vec![lib(PatchCommand::StoreColourPalette {
+                name: text("Warm"),
+                colour: Rgb {
+                    red: u16::MAX,
+                    green: 0,
+                    blue: 0,
+                },
+                parts: each_form(),
+            })],
+        ),
+        (
             "one fixture in two versions of its mode",
             vec![
                 lib(par("PAR 1", 1)),
@@ -480,6 +517,19 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
     let long = "x".repeat(Text::MOST + 1);
     let long_name = format!(r#""name":"{long}""#);
     let refused = |reason| Unopened::Refused { reason };
+    // (case, the parts of a colour palette up to the wrong byte, the rest of the parts)
+    let parts = [
+        ("a part that is no percent, Off or step", r#""1":"On""#, ""),
+        ("a part over 100 percent", r#""1":100.5"#, ""),
+        ("step 0", r#""1":{"Step":0"#, "}"),
+        ("control 33", r#""33""#, ":50"),
+    ]
+    .map(|(case, wrong, rest)| {
+        let through = format!(
+            r#""groups": [], "colour_palettes": [{{"name":"Warm","colour":{{"red":0,"green":0,"blue":0}},"parts":{{{wrong}"#
+        );
+        (case, format!("{through}{rest}}}}}]"), through)
+    });
     // The reader reports the line and the column, both from 1, of the last byte that it reads
     // before it stops. `through` is the text of the changed file, from the start of the
     // change, that ends with this byte.
@@ -526,6 +576,10 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             &long_name,
         ),
     ]
+    .into_iter()
+    .chain(
+        (parts.iter()).map(|(case, to, through)| (*case, "\"groups\": []", &to[..], &through[..])),
+    )
     .map(|(case, from, to, through)| (case, from, to, broken(from, to, through)));
     // (case, what is replaced, by what, why the file is not read)
     let cases = [
@@ -591,7 +645,6 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
         ),
     ];
     let wrong: Vec<String> = broken_cases
-        .into_iter()
         .chain(cases)
         .filter_map(|(case, from, to, why)| {
             assert!(file.contains(from), "{case}: {from}");
@@ -791,7 +844,7 @@ fn show_of(fixture: &Fixture) -> Value {
         "entries": [],
         "groups": [{"group": "all", "values": {
             "intensity": 100, "colour": null, "colour_palette": null, "position": null,
-            "position_palette": 1, "zoom": null, "gobos": [null, null, null],
+            "position_palette": 1, "controls": {"18": 50, "20": "Off"}, "gobos": [null, null, null],
         }}],
         "channels": [{"fixture": 1, "channel": 2, "count": 1, "value": 60}],
         "fx": [{"group": "all", "kind": {"Move": {
@@ -1049,12 +1102,17 @@ fn looks_written_and_read_back_are_the_same_looks() {
         }),
         ..Light::DARK
     };
+    let forms = Light {
+        controls: each_form(),
+        ..Light::DARK
+    };
     // (case, looks)
     let cases = [
         ("none", vec![]),
         ("red", vec![saved(1, RED)]),
         ("zero and black", vec![saved(7, zero)]),
         ("a rest", vec![saved(2, Light::DARK)]),
+        ("each form of a control", vec![saved(3, forms)]),
         ("two", vec![saved(9, RED), saved(1, zero)]),
     ];
     for (case, all) in cases {
@@ -1076,6 +1134,45 @@ fn looks_written_and_read_back_are_the_same_looks() {
             );
         }
     }
+}
+
+/// ALL-FADERS: an old show has the zoom as a value with its own name, in a cue and in a take. It is
+/// the control 18 now, and the file has only the new form.
+#[test]
+fn the_zoom_of_an_old_show_is_a_control() {
+    let patch = patched(vec![lib(par("PAR 1", 1))]);
+    let half = Setting::Amount(0x8000);
+    let light = Light {
+        controls: controls(|number| (number == 18).then_some(half)),
+        ..Light::DARK
+    };
+    let looks = Looks::new().put(saved(1, light), &patch).unwrap();
+    let file = show_file::write(&patch, &looks, &[]).unwrap();
+    let mut old: serde_json::Value = serde_json::from_str(&file).unwrap();
+    let values = &mut old["looks"][0]["cue"]["entries"][0]["values"];
+    let zoom = values["controls"]["18"].take();
+    assert!(zoom.is_number(), "the new form: {file}");
+    values.as_object_mut().unwrap().remove("controls");
+    values["zoom"] = zoom;
+    let (rig, read, outputs) = show_file::read(&old.to_string(), &empty()).unwrap();
+    assert_eq!(read.all(), looks.all());
+    assert_eq!(show_file::write(&rig, &read, &outputs), Some(file));
+
+    let control = Control::new(18).unwrap();
+    let setting = half;
+    assert_eq!(
+        serde_json::from_value(serde_json::json!({"Zoom": 0x8000})).ok(),
+        Some(engine_core::Value::Control(ControlValue {
+            control,
+            setting
+        })),
+        "a value of an old take"
+    );
+    assert_eq!(
+        serde_json::from_value(serde_json::json!("Zoom")).ok(),
+        Some(Property::Control(control)),
+        "the property of an old take"
+    );
 }
 
 #[test]
@@ -1471,8 +1568,9 @@ fn the_longest_look_fits_its_room() {
                 tilt: degrees,
             }),
             position_palette: Some(u16::MAX),
-            zoom: Some(percent),
             gobos: [Some(u8::MAX); Wheel::COUNT],
+            // a step has a longer text than each amount
+            controls: controls(|_| Some(Setting::Step(NonZeroU8::MAX))),
         },
     };
     let group = CueGroupEntry {

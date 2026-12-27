@@ -7,38 +7,54 @@
 //! | intensity | how bright | yes |
 //! | colour | red, green and blue: one colour, whether a fixture mixes it or picks it on a wheel | yes |
 //! | position | pan and tilt, always together | yes |
-//! | zoom | how wide | yes |
+//! | control, one per line of the configuration ([`Control`]) | how much, or a choice | its amount |
 //! | gobo, one per wheel | the slot on that wheel, counted from 1: 0 is not read | no: a choice |
 //!
 //! Absent (`None`) lets another source through. Zero and black are values: they claim
 //! the property.
 
+use crate::model_controls::{Control, ControlValue, Controls, Setting};
 use core::num::NonZeroU8;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// One property of a light: one winner each, never half of one. Each gobo wheel is its
 /// own property: two wheels show two gobos at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "ReadProperty")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Property {
     Intensity,
     Colour,
     Position,
-    Zoom,
     Gobo(Wheel),
+    /// What the line of the configuration with this number moves (ALL-FADERS).
+    Control(#[cfg_attr(feature = "ts", ts(type = "number"))] Control),
 }
 
 impl Property {
-    /// Every property, in the order of [`Light`]'s fields, gobo wheel 1 first.
-    pub const ALL: [Self; 4 + Wheel::COUNT] = [
-        Self::Intensity,
-        Self::Colour,
-        Self::Position,
-        Self::Zoom,
-        Self::Gobo(Wheel(1)),
-        Self::Gobo(Wheel(2)),
-        Self::Gobo(Wheel(3)),
-    ];
+    /// How many properties have a type of their own: all but the controls.
+    pub const TYPED: usize = 3 + Wheel::COUNT;
+
+    /// Every property, in the order of [`Light`]'s fields, gobo wheel 1 first, then the
+    /// controls by number. The colour comes before each control, which can be a part of it.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a wrong place does not compile in a constant"
+    )]
+    pub const ALL: [Self; Self::TYPED + Control::COUNT] = {
+        let mut all = [Self::Intensity; Self::TYPED + Control::COUNT];
+        all[1] = Self::Colour;
+        all[2] = Self::Position;
+        all[3] = Self::Gobo(Wheel(1));
+        all[4] = Self::Gobo(Wheel(2));
+        all[5] = Self::Gobo(Wheel(3));
+        let mut at = 0;
+        while at < Control::COUNT {
+            all[Self::TYPED + at] = Self::Control(Control(at as u8 + 1));
+            at += 1;
+        }
+        all
+    };
 
     /// Its place in [`Property::ALL`].
     pub const fn index(self) -> usize {
@@ -46,8 +62,34 @@ impl Property {
             Self::Intensity => 0,
             Self::Colour => 1,
             Self::Position => 2,
-            Self::Zoom => 3,
-            Self::Gobo(wheel) => 4 + wheel.index(),
+            Self::Gobo(wheel) => 3 + wheel.index(),
+            Self::Control(control) => Self::TYPED + control.index(),
+        }
+    }
+}
+
+/// A [`Property`] as text has it. A take of an old show names the zoom, which is the control
+/// [`Control::ZOOM`] now.
+#[derive(Deserialize)]
+#[serde(rename = "Property")]
+enum ReadProperty {
+    Intensity,
+    Colour,
+    Position,
+    Zoom,
+    Gobo(Wheel),
+    Control(Control),
+}
+
+impl From<ReadProperty> for Property {
+    fn from(read: ReadProperty) -> Self {
+        match read {
+            ReadProperty::Intensity => Self::Intensity,
+            ReadProperty::Colour => Self::Colour,
+            ReadProperty::Position => Self::Position,
+            ReadProperty::Zoom => Self::Control(Control::ZOOM),
+            ReadProperty::Gobo(wheel) => Self::Gobo(wheel),
+            ReadProperty::Control(control) => Self::Control(control),
         }
     }
 }
@@ -108,11 +150,15 @@ pub struct Light {
     pub colour: Option<Rgb>,
     #[serde(default)]
     pub position: Option<Position>,
-    #[serde(default)]
-    pub zoom: Option<u16>,
     /// The slot of each gobo wheel, wheel 1 first.
     #[serde(default, deserialize_with = "slots")]
     pub gobos: [Option<u8>; Wheel::COUNT],
+    #[serde(default, skip_serializing_if = "Controls::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+    )]
+    pub controls: Controls,
 }
 
 impl Light {
@@ -122,8 +168,8 @@ impl Light {
         intensity: None,
         colour: None,
         position: None,
-        zoom: None,
         gobos: [None; Wheel::COUNT],
+        controls: Controls::NONE,
     };
 
     /// Whether it has a value of `property`.
@@ -132,8 +178,8 @@ impl Light {
             Property::Intensity => self.intensity.is_some(),
             Property::Colour => self.colour.is_some(),
             Property::Position => self.position.is_some(),
-            Property::Zoom => self.zoom.is_some(),
             Property::Gobo(wheel) => self.gobo(wheel).is_some(),
+            Property::Control(control) => self.controls.has(control),
         }
     }
 
@@ -157,8 +203,8 @@ impl Light {
             Property::Intensity => light.intensity = from.intensity,
             Property::Colour => light.colour = from.colour,
             Property::Position => light.position = from.position,
-            Property::Zoom => light.zoom = from.zoom,
             Property::Gobo(wheel) => light.set_gobo(wheel, from.gobo(wheel)),
+            Property::Control(control) => light.controls.set(control, from.controls.get(control)),
         }
         light
     }
@@ -166,13 +212,42 @@ impl Light {
 
 /// One value of one property: what a direct grab holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ReadValue")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Value {
     Intensity(u16),
     Colour(Rgb),
     Position(Position),
+    Gobo(Gobo),
+    Control(#[cfg_attr(feature = "ts", ts(inline))] ControlValue),
+}
+
+/// A [`Value`] as text has it, with the zoom of an old take.
+#[derive(Deserialize)]
+#[serde(rename = "Value")]
+enum ReadValue {
+    Intensity(u16),
+    Colour(Rgb),
+    Position(Position),
     Zoom(u16),
     Gobo(Gobo),
+    Control(ControlValue),
+}
+
+impl From<ReadValue> for Value {
+    fn from(read: ReadValue) -> Self {
+        match read {
+            ReadValue::Intensity(level) => Self::Intensity(level),
+            ReadValue::Colour(rgb) => Self::Colour(rgb),
+            ReadValue::Position(position) => Self::Position(position),
+            ReadValue::Zoom(level) => Self::Control(ControlValue {
+                control: Control::ZOOM,
+                setting: Setting::Amount(level),
+            }),
+            ReadValue::Gobo(gobo) => Self::Gobo(gobo),
+            ReadValue::Control(value) => Self::Control(value),
+        }
+    }
 }
 
 impl Value {
@@ -182,8 +257,8 @@ impl Value {
             Self::Intensity(_) => Property::Intensity,
             Self::Colour(_) => Property::Colour,
             Self::Position(_) => Property::Position,
-            Self::Zoom(_) => Property::Zoom,
             Self::Gobo(gobo) => Property::Gobo(gobo.wheel),
+            Self::Control(value) => Property::Control(value.control),
         }
     }
 
@@ -194,8 +269,8 @@ impl Value {
             Self::Intensity(level) => light.intensity = Some(level),
             Self::Colour(rgb) => light.colour = Some(rgb),
             Self::Position(position) => light.position = Some(position),
-            Self::Zoom(level) => light.zoom = Some(level),
             Self::Gobo(gobo) => light.set_gobo(gobo.wheel, Some(gobo.slot)),
+            Self::Control(value) => light.controls.set(value.control, Some(value.setting)),
         }
         light
     }

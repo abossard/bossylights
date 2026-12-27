@@ -9,13 +9,14 @@
 //! Words: (lights, words index) runs + a pool --offer--> (field, word) for the Mixer
 //! ```
 
+use crate::writer::Part;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
 use core::iter::once;
 use engine_core::{
-    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited, Pair,
+    Configured, Control, Dimmed, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited, Pair,
     PatchedChannels, Text,
 };
 
@@ -39,6 +40,8 @@ pub struct FieldPlan {
     /// By light index: where its fields start, and how many.
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
+    /// What each of `fields` shows, in the same order.
+    shows: Vec<Shown>,
     /// Each channel of `fields` in order, both channels of a pair, with its [`Owner`].
     by_channel: Box<[(u32, Owner)]>,
     /// The group of each group master, by its slot.
@@ -51,6 +54,15 @@ impl fmt::Debug for FieldPlan {
     }
 }
 
+/// What a field shows of its light: a part of a value, a control, or a wheel. The intensity in the
+/// Mixer of a light that no dimmer carries is a part too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    Part(Part),
+    Control(Control),
+    Wheel,
+}
+
 /// The field of a channel, the light of the field, and its place in the fields of this light.
 pub type Owner = (Field, u16, usize);
 
@@ -60,6 +72,7 @@ pub type Owner = (Field, u16, usize);
 pub struct Targets<'a> {
     spans: &'a [(u32, u16)],
     fields: &'a [Field],
+    shows: &'a [Shown],
     by_channel: &'a [(u32, Owner)],
     dimmed: &'a [Dimmed],
 }
@@ -73,6 +86,24 @@ impl<'a> Targets<'a> {
         };
         let range = start as usize..start as usize + usize::from(count);
         self.fields.get(range).unwrap_or_default()
+    }
+
+    /// The fields of light `light` as [`Self::of`], each with what it shows.
+    fn shown(self, light: u16) -> impl Iterator<Item = (Field, Shown)> + Clone + 'a {
+        let start = (self.spans.get(usize::from(light))).map_or(0, |(start, _)| *start as usize);
+        let shows = self.shows.get(start..).unwrap_or_default();
+        self.of(light).iter().copied().zip(shows.iter().copied())
+    }
+
+    /// Each field of `old` that does not show the same of the same light here: its light is gone,
+    /// is at another address, or has another type or mode.
+    pub fn gone_from(self, old: Targets<'a>) -> impl Iterator<Item = Field> + 'a {
+        let lights = u16::try_from(old.spans.len()).unwrap_or(u16::MAX);
+        (0..lights).flat_map(move |light| {
+            (old.shown(light)
+                .filter(move |was| self.shown(light).all(|now| now != *was)))
+            .map(|(field, _)| field)
+        })
     }
 
     /// The field with the channel `channel`, counted from 0 over the space. `None` for a channel
@@ -198,6 +229,7 @@ impl FieldPlan {
                 by_channel.extend(channels.map(|at| (at, (field, light, place))));
                 plan.fields.push(field);
             }
+            plan.shows.extend(fields.shown_on());
             plan.dimmers.extend(
                 fields
                     .dimmers()
@@ -271,6 +303,7 @@ impl FieldPlan {
         Targets {
             spans: &self.spans,
             fields: &self.fields,
+            shows: &self.shows,
             by_channel: &self.by_channel,
             dimmed: &self.dimmed,
         }

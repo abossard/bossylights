@@ -7,7 +7,7 @@
 //!                                                                    EngineCommand
 //! ```
 
-use crate::{ChannelNumbers, Color, Property, Refusal, Rgb, Text, Value};
+use crate::{ChannelNumbers, Color, Controls, Property, Refusal, Rgb, Text, Value};
 use core::fmt;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -269,7 +269,13 @@ pub enum PatchCommand {
         name: Text,
         colour: Rgb,
     },
-    /// A new direct grab of the colour of the palette `palette` on the lights `target` names,
+    /// `parts` are the controls that are a part of the colour.
+    StoreColourPalette {
+        name: Text,
+        colour: Rgb,
+        parts: Controls,
+    },
+    /// A new direct grab of the colour and of each part of the palette `palette` on the lights `target` names,
     /// with the Fade `fade`.
     ApplyPalette {
         target: Target,
@@ -720,10 +726,14 @@ pub struct PositionPalette<'a> {
     pub name: &'a str,
 }
 
-/// A colour palette, as the picture shows it: one general colour (M8).
+/// A colour palette, as the picture shows it: one general colour (M8). `light` is the colour of the
+/// light with the LEDs of its parts, when it has parts (ALL-FADERS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ColourPalette<'a> {
     pub name: &'a str,
     pub colour: Rgb,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub light: Option<Rgb>,
 }

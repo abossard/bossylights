@@ -103,7 +103,7 @@ const RECORDS = 9;
  * The 4 properties that no control in the desk sets: the zoom, and slot 2 of each of the 3 gobo wheels. The test sets them on the group Rig from the engine.
  * With the intensity, the colour and the position from the faders, the programmer holds 7 properties for each light of the full rig.
  */
-const BEAM: Value[] = [{ Zoom: 32768 }, { Gobo: { wheel: 1, slot: 2 } }, { Gobo: { wheel: 2, slot: 2 } }, { Gobo: { wheel: 3, slot: 2 } }];
+const BEAM: Value[] = [{ Control: { control: 18, setting: { Amount: 32768 } } }, { Gobo: { wheel: 1, slot: 2 } }, { Gobo: { wheel: 2, slot: 2 } }, { Gobo: { wheel: 3, slot: 2 } }];
 
 /**
  * The channels that BEAM sets. Slot 1 of a gobo wheel is Open and slot 2 is Gobo 1, at the middle of its range: 11 on the static gobo wheel of the Mover at 1/9 (8 to 15),

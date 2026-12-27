@@ -331,7 +331,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
 
 // proves: f-programmer
 #[tokio::test(flavor = "multi_thread")]
-async fn a_grab_holds_until_its_end_or_release_on_dmx() {
+async fn a_grab_holds_until_its_release_on_dmx() {
     let (mut socket, wire) = two_pars().await;
     let s = &mut socket;
     let both = json!({"Group": {"group": "both"}});
@@ -340,49 +340,19 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     let low = start(s, 1, "Low").await;
     until_dmx(&wire, BLUE, BLUE).await;
 
-    // a grab answers its ID; it stays above a High look started later
-    let first = grab(s, set(&par(1), colour(GREEN))).await;
+    // a grab stays above a High look started later
+    grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&wire, GREEN, BLUE).await;
     let high = start(s, 3, "High").await;
     then_shows(s, &wire, GREEN).await;
-    // an update changes the value of the grab: the grab still wins
-    accepted(
-        s,
-        json!({"UpdateGrab": {"grab": first, "value": colour(white)}}),
-    )
-    .await;
+    // the next move of the hand changes the value: the hand still wins
+    grab(s, set(&par(1), colour(white))).await;
     then_shows(s, &wire, white).await;
     accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&wire, white, BLUE).await;
-    // an update holds the grab's own property only
-    assert_eq!(
-        command(
-            s,
-            json!({"UpdateGrab": {"grab": first, "value": {"Intensity": 0}}})
-        )
-        .await,
-        json!({"Refused": {"reason": {"OtherProperty": {"property": "Colour"}}}})
-    );
-
-    // a new grab replaces it: the old one's update and end are stale gestures
-    let second = grab(s, set(&par(1), colour(RED))).await;
+    grab(s, set(&par(1), colour(RED))).await;
     until_dmx(&wire, RED, BLUE).await;
-    accepted(
-        s,
-        json!({"UpdateGrab": {"grab": first, "value": colour(GREEN)}}),
-    )
-    .await;
-    accepted(s, json!({"EndGrab": {"grab": first}})).await;
-    then_shows(s, &wire, RED).await;
-    // the end keeps it, and an update after the end changes nothing
-    accepted(s, json!({"EndGrab": {"grab": second}})).await;
-    accepted(
-        s,
-        json!({"UpdateGrab": {"grab": second, "value": colour(GREEN)}}),
-    )
-    .await;
-    then_shows(s, &wire, RED).await;
-    // no settings edit lets a kept hand go (#416): only a release does
+    // no settings edit lets a hand go (#416): only a release does
     for other_end in ["Stay", "Reveal"] {
         accepted(s, rules(other_end)).await;
         until_picture(s, "/state/rules/other_end", &json!(other_end)).await;
@@ -391,12 +361,11 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
 
-    // a hand stays above a pad: PAR 2's dimmer at 200 by hand, let go; a High pad full
+    // a hand stays above a pad: PAR 2's dimmer at 200 by hand; a High pad full
     // on it, then switched off: the hand's 200 all the time, not the Low full
     until_dimmer(&wire, 255).await;
-    let hand = grab(s, set(&par(2), json!({"Intensity": 200 * 257}))).await;
+    grab(s, set(&par(2), json!({"Intensity": 200 * 257}))).await;
     until_dimmer(&wire, 200).await;
-    accepted(s, json!({"EndGrab": {"grab": hand}})).await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
     let pad = start(s, 5, "High").await;
@@ -414,12 +383,11 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     .await;
     until_dimmer(&wire, 255).await;
 
-    // an ended grab over a still-playing High look stays until released
+    // a grab over a still-playing High look stays until released
     let high = start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
-    let third = grab(s, set(&par(1), colour(GREEN))).await;
+    grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, json!({"EndGrab": {"grab": third}})).await;
     then_shows(s, &wire, GREEN).await;
     accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&wire, RED, BLUE).await;

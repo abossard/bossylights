@@ -53,9 +53,11 @@ export function View(props: { name: string; reading?: string | undefined; tools?
  *
  * The parts of a row that is `away` are not there now: they keep their room, do not show and take no press.
  */
-export function Row(props: { kind?: "wrap" | "end" | "line" | "fill" | "slot"; label?: string; away?: boolean; children: JSX.Element }) {
+export function Row(props: { kind?: "wrap" | "end" | "line" | "fill" | "slot"; label?: string; away?: boolean; faders?: number; children: JSX.Element }) {
+  // 6 faders or more have shorter tracks in a low view, and 8 or more also in a high one (layout.css).
+  const many = () => (props.faders === undefined || props.faders < 6 ? undefined : props.faders < 8 ? "6" : "8");
   return (
-    <div class="k-row" data-kind={props.kind ?? "wrap"} data-away={props.away ? "" : undefined} inert={props.away} role={props.label === undefined ? undefined : "group"} aria-label={props.label}>
+    <div class="k-row" data-faders={many()} data-kind={props.kind ?? "wrap"} data-away={props.away ? "" : undefined} inert={props.away} role={props.label === undefined ? undefined : "group"} aria-label={props.label}>
       {props.children}
     </div>
   );

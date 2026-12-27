@@ -15,16 +15,17 @@ use crate::update;
 use engine::Sender;
 use engine_core::room::PlaceAct;
 use engine_core::{
-    ADDRESSES, ChannelNumbers, ChannelRuns, Command, Grouped, HeldLight, Levels, Member,
-    MemberList, Members, PaletteKind, Patched, Position, Property, Refusal, Rgb, Target, Text,
-    Value,
+    ADDRESSES, ChannelNumbers, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
+    HeldLight, Levels, Light, Member, MemberList, Members, PaletteKind, Patched, Position,
+    Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
 };
-use rig::Patch;
 use rig::room::fixture_of;
+use rig::{ControlLine, ControlPlace, Part, Patch};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
+use std::num::NonZeroU8;
 use std::ops::Range;
-use wire::{Act, Attribute, Band, Degrees, Linear, Ring, Select, Sense};
+use wire::{Act, Attribute, Band, ControlKind, ControlShown, Linear, Ring, Select, Sense};
 
 /// The word of the level 1.
 const LEVEL: u16 = 257;
@@ -42,6 +43,8 @@ pub(crate) struct Programmer {
     shows: Option<u16>,
     /// The light, from 1, whose values the faders show, made again with them.
     light: Option<u16>,
+    /// How many of the selected fixtures take a colour palette, made again with them.
+    coloured: u16,
     /// The faders of the attribute, from left to right as on the screen.
     faders: Vec<Fader>,
     /// What the controller changed last.
@@ -57,6 +60,7 @@ impl Default for Programmer {
             channel: 1,
             shows: None,
             light: None,
+            coloured: 0,
             faders: Vec::new(),
             ring: Vec::new(),
         }
@@ -67,8 +71,6 @@ impl Default for Programmer {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Fader {
     fixture: u16,
-    /// The light with this value, for a value that the programmer tells.
-    light: Option<u16>,
     sets: Linear,
     /// The channel with this value at the output, and its values, for a value that the programmer
     /// does not tell.
@@ -79,6 +81,8 @@ pub(crate) struct Fader {
 pub(crate) enum Change {
     /// Each target gets its value, all in one frame.
     Values(Vec<(Target, Value)>),
+    /// As `Values`, and only this part of each value is new.
+    Moved(Part, Vec<(Target, Value)>),
     Commands(Vec<Command>),
 }
 
@@ -86,7 +90,7 @@ impl Change {
     /// The commands that do the same, one after the other.
     pub fn commands(self) -> Vec<Command> {
         match self {
-            Self::Values(values) => {
+            Self::Values(values) | Self::Moved(_, values) => {
                 let set = |(target, value)| Command::SetProperty { target, value };
                 values.into_iter().map(set).collect()
             }
@@ -136,6 +140,13 @@ struct Selection {
     /// The fixtures with the maker, the model and the mode of the one that shows, else of the first
     /// one: the values of a channel go to them.
     alike: Vec<u16>,
+}
+
+/// The lights of a fixture, counted from 1, that a value can change.
+struct Lights {
+    /// How many the fixture has.
+    all: usize,
+    selected: Vec<u16>,
 }
 
 impl Programmer {
@@ -223,7 +234,7 @@ impl Programmer {
         }
     }
 
-    pub fn shown(&self) -> wire::Programmer<'_> {
+    pub fn shown<'a>(&'a self, controls: &'a [ControlShown]) -> wire::Programmer<'a> {
         wire::Programmer {
             attribute: self.attribute,
             fixtures: &self.selection.fixtures,
@@ -233,6 +244,8 @@ impl Programmer {
             channel: self.channel,
             shows: self.shows,
             light: self.light,
+            coloured: self.coloured,
+            controls,
             ring: &self.ring,
         }
     }
@@ -244,6 +257,92 @@ impl Programmer {
     /// The faders of the attribute that shows, from left to right as on the screen.
     pub fn faders(&self) -> &[Fader] {
         &self.faders
+    }
+
+    /// The controls of the attribute that shows that a selected fixture has. The value is what `held`
+    /// has for a light, counted from 1, else what `shown` says that the light shows.
+    pub fn controls(
+        &self,
+        patch: &Patch,
+        held: impl Fn(u16) -> Option<HeldLight>,
+        shown: impl Fn(u16) -> Option<Light>,
+    ) -> Vec<ControlShown> {
+        let control = |line: &ControlLine| {
+            let part = line.part_of_value();
+            let fixtures = self.selection.moved_by(line, patch);
+            let (fixture, lights) = fixtures.first()?;
+            let first = *lights.selected.first()?;
+            let most = most_of_line(line, *fixture, patch);
+            let (mut is_held, mut settings) = (false, Vec::new());
+            let (mut numbers, mut starts) = (Vec::new(), Vec::new());
+            for (fixture, lights) in &fixtures {
+                let top = most_of_line(line, *fixture, patch);
+                for &light in &lights.selected {
+                    let (own, now) = match part {
+                        Some(part) => {
+                            let own = held(light).and_then(|held| part.value_in(&as_light(held)));
+                            // Red, Green and Blue show what the programmer holds, as before
+                            let below = || match part {
+                                Part::Red | Part::Green | Part::Blue | Part::Shared => Some(0),
+                                Part::Intensity | Part::Pan | Part::Tilt => {
+                                    part.value_in(&shown(light)?)
+                                }
+                            };
+                            (own.is_some(), own.or_else(below).map(Setting::Amount))
+                        }
+                        None => {
+                            let own = held(light).and_then(|held| held.controls.get(line.control));
+                            let below = || {
+                                let setting = shown(light)?.controls.get(line.control)?;
+                                Some(patch.control_read(line.control, light, setting))
+                            };
+                            (own.is_some(), own.or_else(below))
+                        }
+                    };
+                    is_held |= own;
+                    settings.push(now);
+                    let amount = now.and_then(Setting::amount);
+                    numbers.extend(amount.and_then(|amount| Real::of(amount, top)));
+                    starts.extend(Real::of(started(now, line.control, light, patch), top));
+                }
+            }
+            let count = |all: usize| u16::try_from(all).unwrap_or(u16::MAX);
+            let steps = patch.control_steps(line.control, first);
+            let step = |setting: &Option<Setting>| match (*setting)? {
+                Setting::Off => Some(0),
+                Setting::Step(step) => Some(step.get()),
+                Setting::Amount(_) => None,
+            };
+            let picked = settings.first().and_then(step);
+            Some(ControlShown {
+                number: line.control,
+                name: line.name.clone(),
+                kind: if steps.is_some() {
+                    ControlKind::Buttons
+                } else {
+                    ControlKind::Fader
+                },
+                most,
+                unit: line.unit,
+                step: line.by,
+                steps: match (steps, line.kind) {
+                    (Some(steps), _) => steps.into_iter().map(str::to_owned).collect(),
+                    (None, rig::ControlKind::FaderWithOff) => vec!["Off".to_owned()],
+                    (None, rig::ControlKind::Fader | rig::ControlKind::Buttons) => Vec::new(),
+                },
+                picked: picked.filter(|_| settings.iter().all(|setting| step(setting) == picked)),
+                start: starts.into_iter().min()?,
+                lowest: numbers.iter().copied().min(),
+                highest: numbers.into_iter().max(),
+                held: is_held,
+                off: settings.contains(&Some(Setting::Off)),
+                fixtures: count(fixtures.len()),
+                of: count(self.selection.fixtures.len()),
+            })
+        };
+        (lines_of(self.attribute, patch))
+            .filter_map(control)
+            .collect()
     }
 
     /// The colour of the pad at `column` and `row` of a field with `columns` and `rows`, while
@@ -330,8 +429,16 @@ impl Programmer {
                     let at = selected.iter().position(|lights| lights.contains(&light));
                     (at.unwrap_or(usize::MAX), light)
                 };
-                let colour = |light| now.sender.held_light(light)?.colour;
-                return Ok(Change::Commands(update::stores(lines, cue, order, colour)));
+                let patch = now.sender.patch();
+                let palette = |name: &Text| {
+                    let names = patch.palettes();
+                    let at = names.iter().position(|each| each.name == name.as_str())?;
+                    patch.colour_palette(u16::try_from(at + 1).ok()?)
+                };
+                let held = |light| now.sender.held_light(light);
+                let parts = patch.colour_parts();
+                let stores = update::stores(lines, cue, order, held, (parts, palette));
+                return Ok(Change::Commands(stores));
             }
             Act::SetChannels { channels, value } => Command::SetChannels {
                 target: members(&self.selection.alike)?,
@@ -347,22 +454,64 @@ impl Programmer {
                 target: self.has_fixtures().then(|| self.target()).transpose()?,
                 fade,
             },
+            Act::Press {
+                control,
+                step,
+                fade,
+            } => {
+                let patch = now.sender.patch();
+                let lights_now = now.sender.lights_now();
+                let shown = self.controls(
+                    &patch,
+                    |light| now.sender.held_light(light),
+                    |light| lights_now.light(&patch, light, |at| now.sender.held_channel(at)),
+                );
+                // the same rule as for the mark on the screen
+                let again = |each: &ControlShown| each.held && each.picked == Some(step);
+                if (shown.iter()).any(|each| each.number == control && again(each)) {
+                    return self.act(&Act::ReleaseControl { control, fade }, now);
+                }
+                let setting = NonZeroU8::new(step).map_or(Setting::Off, Setting::Step);
+                let value = Value::Control(ControlValue { control, setting });
+                return Ok(Change::Values(self.each(value)?));
+            }
+            Act::ReleaseControl { control, fade } => {
+                let part = now.sender.patch().controls().part_of_value(control);
+                Command::ReleaseProperty {
+                    target: self.target()?,
+                    property: part.map_or(Property::Control(control), Part::property),
+                    fade,
+                }
+            }
             Act::StoreGroup { name } => Command::SetGroup {
                 name,
                 members: member_list(&self.selection.fixtures)?,
             },
             Act::StoreColour { name } => {
                 let patch = now.sender.patch();
-                let light = first_with(Attribute::Colour, &self.selection.fixtures, &patch)
-                    .and_then(|first| self.selection.light(Attribute::Colour, first, &patch));
-                let held = light.and_then(|light| now.sender.held_light(light));
-                let held = held.and_then(|held| held.colour);
-                let Rgb { red, green, blue } = held.ok_or(Refusal::EmptyProgrammer)?;
-                Command::SetColourPalette {
+                // the colour and each part of it, each from the first light that holds it
+                let first = |property| -> Result<Option<HeldLight>, Refusal> {
+                    let fixtures = self.selection.lights_with(property, &patch)?;
+                    let lights = fixtures.iter().flat_map(|(_, lights)| &lights.selected);
+                    let mut held = lights.filter_map(|&light| now.sender.held_light(light));
+                    Ok(held.find(|held| {
+                        if let Property::Control(part) = property {
+                            held.controls.has(part)
+                        } else {
+                            held.colour.is_some()
+                        }
+                    }))
+                };
+                let colour = first(Property::Colour)?.and_then(|held| held.colour);
+                let mut parts = Controls::NONE;
+                for part in patch.colour_parts().iter() {
+                    let held = first(Property::Control(part))?;
+                    parts.set(part, held.and_then(|held| held.controls.get(part)));
+                }
+                Command::StoreColourPalette {
                     name,
-                    red,
-                    green,
-                    blue,
+                    colour: colour.ok_or(Refusal::EmptyProgrammer)?,
+                    parts,
                 }
             }
             Act::StorePositions { name } => Command::SetPositionPalette {
@@ -403,66 +552,114 @@ impl Programmer {
     /// for all, the target is the selection, so a cue has it as one entry. `Stale` when no selected
     /// light has the value.
     fn moved(&self, fader: Linear, to: u16, now: &Now) -> Result<Change, Refusal> {
-        if let Linear::Channel { channel, band } = fader {
-            return self.act(&channel_at(channel, byte_at(to, band))?, now);
-        }
+        let control = match fader {
+            Linear::Channel { channel, band } => {
+                return self.act(&channel_at(channel, byte_at(to, band))?, now);
+            }
+            Linear::Control(control) => control,
+        };
         if !self.has_fixtures() {
             return Err(Refusal::EmptyGroup);
         }
         let patch = now.sender.patch();
-        let value = value_of(fader, to, None).ok_or(Refusal::Stale)?;
-        let grouped = self.selection.grouped(&patch)?;
-        let mut first = None;
-        let mut values = Vec::new();
-        for (fixture, lights) in self.lights_with(value.property(), &patch) {
-            let first = *first.get_or_insert(fixture);
-            let turned = patch.turned(Position { pan: to, tilt: to }, first, fixture)?;
-            let to = if fader == Linear::Pan {
-                turned.pan
-            } else if fader == Linear::Tilt {
-                turned.tilt
-            } else {
-                to
+        let Some(part) = patch.controls().part_of_value(control) else {
+            return self.moved_control(control, to, now);
+        };
+        let fixtures = self.selection.lights_with(part.property(), &patch)?;
+        let shows = fixtures.first().map(|(fixture, _)| *fixture);
+        let mut own = Vec::new();
+        for (fixture, lights) in &fixtures {
+            let turned = patch.turned(
+                Position { pan: to, tilt: to },
+                shows.unwrap_or(*fixture),
+                *fixture,
+            )?;
+            let to = match part {
+                Part::Pan => turned.pan,
+                Part::Tilt => turned.tilt,
+                Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => to,
             };
-            let of = |light| value_of(fader, to, now.sender.held_light(light));
-            let selected = lights.iter().copied().filter(|light| {
-                let within = |all: &BTreeSet<u16>| all.contains(light);
-                grouped.as_ref().is_none_or(within)
-            });
-            let own: Vec<_> = selected
-                .filter_map(|light| Some((light, of(light)?)))
-                .collect();
-            match one_value(own.iter().map(|(_, value)| *value)) {
-                Some(value) if own.len() == lights.len() => {
-                    values.push((Target::Fixture { fixture }, value));
-                }
-                _ => values.extend(
-                    own.into_iter()
-                        .map(|(light, value)| (Target::Light { light }, value)),
-                ),
-            }
+            let of = |light: &u16| Some(value_of(part, to, now.sender.held_light(*light)));
+            own.push((*fixture, lights, lights.selected.iter().map(of).collect()));
         }
+        let mut values = self.spread(own)?;
         if values.is_empty() {
             return Err(Refusal::Stale);
         }
-        let same = one_value(values.iter().map(|(_, value)| *value));
-        Ok(Change::Values(
-            same.map_or(Ok(values), |value| self.each(value))?,
-        ))
+        // a new colour lets go of the parts of the old one, and this fader changes only its own part
+        if part.property() == Property::Colour {
+            for part in patch.colour_parts().iter() {
+                let of = |light: &u16| {
+                    let setting = now.sender.held_light(*light)?.controls.get(part)?;
+                    Some(Value::Control(ControlValue {
+                        control: part,
+                        setting,
+                    }))
+                };
+                let own = fixtures.iter().map(|(fixture, lights)| {
+                    (*fixture, lights, lights.selected.iter().map(of).collect())
+                });
+                values.extend(self.spread(own.collect())?);
+            }
+        }
+        Ok(Change::Moved(part, values))
     }
 
-    /// Each selected fixture with lights that a value of `property` can change, with these lights, in
-    /// the order of selection.
-    fn lights_with(
+    /// `control` goes to the word `to` on its fader, which shows the lowest amount of the lights. Each
+    /// light goes by the same distance up to its end, from the amount that it holds, else from the one
+    /// that it shows, else from its rest. The ends are for all. `Stale` when no selected light has it.
+    fn moved_control(&self, control: Control, to: u16, now: &Now) -> Result<Change, Refusal> {
+        let patch = now.sender.patch();
+        let fixtures = (self.selection).lights_with(Property::Control(control), &patch)?;
+        let lights_now = now.sender.lights_now();
+        let start = |light: &u16| {
+            let held = (now.sender.held_light(*light)).and_then(|held| held.controls.get(control));
+            let raw = |at| now.sender.held_channel(at);
+            let shown = || lights_now.light(&patch, *light, raw)?.controls.get(control);
+            started(held.or_else(shown), control, *light, &patch)
+        };
+        let starts: Vec<Vec<u16>> = (fixtures.iter())
+            .map(|(_, lights)| lights.selected.iter().map(start).collect())
+            .collect();
+        let lowest = *(starts.iter().flatten().min()).ok_or(Refusal::Stale)?;
+        let by = i32::from(to) - i32::from(lowest);
+        let moved = |start: &u16| {
+            let amount = match to {
+                0 | u16::MAX => to,
+                _ => u16::try_from((i32::from(*start) + by).max(0)).unwrap_or(u16::MAX),
+            };
+            let setting = Setting::Amount(amount);
+            Some(Value::Control(ControlValue { control, setting }))
+        };
+        let own = (fixtures.iter().zip(&starts)).map(|((fixture, lights), starts)| {
+            (*fixture, lights, starts.iter().map(moved).collect())
+        });
+        Ok(Change::Values(self.spread(own.collect())?))
+    }
+
+    /// The value of each selected light of each fixture, `None` for a light that gets none, as the
+    /// fewest targets: the selection when all get the same one.
+    fn spread(
         &self,
-        property: Property,
-        patch: &Patch,
-    ) -> impl Iterator<Item = (u16, Vec<u16>)> {
-        let fixtures = self.selection.fixtures.iter();
-        fixtures.filter_map(move |&fixture| {
-            let lights = patch.lights_with(fixture, property).ok()?;
-            (!lights.is_empty()).then_some((fixture, lights))
-        })
+        own: Vec<(u16, &Lights, Vec<Option<Value>>)>,
+    ) -> Result<Vec<(Target, Value)>, Refusal> {
+        let mut values = Vec::new();
+        let mut each = own.iter().flat_map(|(_, _, values)| values.iter().copied());
+        let same = one_value(each.clone().flatten()).filter(|_| each.all(|value| value.is_some()));
+        if let Some(value) = same {
+            return self.each(value);
+        }
+        for (fixture, lights, own) in own {
+            let same = one_value(own.iter().copied().flatten());
+            match same.filter(|_| own.len() == lights.all && !own.contains(&None)) {
+                Some(value) => values.push((Target::Fixture { fixture }, value)),
+                None => values.extend(
+                    (lights.selected.iter().zip(own))
+                        .filter_map(|(&light, value)| Some((Target::Light { light }, value?))),
+                ),
+            }
+        }
+        Ok(values)
     }
 
     /// `value` for each target of the selection.
@@ -507,11 +704,18 @@ impl Programmer {
         let channel = if stays { channel } else { 1 };
         let shows = first_with(attribute, &selection.fixtures, patch);
         let light = shows.and_then(|shown| selection.light(attribute, shown, patch));
-        let faders = |shown| faders(attribute, (shown, light), channel, patch);
+        // the controls of each selected fixture come first, as on the screen
+        let mut all = selection.controls(attribute, patch);
+        if let Some(shown) = shows {
+            all.extend(faders(attribute, shown, channel, patch));
+        }
+        let coloured = selection.lights_with(Property::Colour, patch);
+        let coloured = coloured.map_or(0, |fixtures| fixtures.len());
         Self {
             shows,
             light,
-            faders: shows.map_or_else(Vec::new, faders),
+            coloured: u16::try_from(coloured).unwrap_or(u16::MAX),
+            faders: all,
             attribute,
             selection: selection.alike_to(shows, patch),
             channel,
@@ -532,8 +736,8 @@ impl Fader {
         })
     }
 
-    /// The word of the value in `picture`, as its fader on the screen: what the programmer holds on
-    /// its light, else 0. The other values are the ones at the output.
+    /// The word of the value in `picture`, as its fader on the screen: the one of its control, else
+    /// the one of its channel at the output.
     pub fn word(self, picture: &Picture) -> u16 {
         if let Some((channel, band)) = self.output {
             let patched = picture.patch.fixtures();
@@ -542,20 +746,21 @@ impl Fader {
                 word_of(level_in(byte_of(channel, fixture, picture), band))
             });
         }
-        let held = (picture.held.iter()).find(|held| Some(held.light) == self.light);
-        let held = held.copied().map(HeldLight::from);
-        let colour = held.and_then(|held| held.colour).unwrap_or(Rgb::BLACK);
-        let position = held.and_then(|held| held.position);
         match self.sets {
-            Linear::Intensity => held.and_then(|held| held.intensity).unwrap_or(0),
-            Linear::Red => colour.red,
-            Linear::Green => colour.green,
-            Linear::Blue => colour.blue,
-            Linear::Pan => position.map_or(0, |position| position.pan),
-            Linear::Tilt => position.map_or(0, |position| position.tilt),
-            Linear::Zoom | Linear::Channel { .. } => 0,
+            Linear::Control(number) => {
+                let mut controls = picture.programmer_controls.iter();
+                let control = controls.find(|control| control.number == number);
+                control.map_or(0, |control| control.start.word(control.most).unwrap_or(0))
+            }
+            Linear::Channel { .. } => 0,
         }
     }
+}
+
+/// The amount from which a move of `control` starts on `light`, which has the setting `now`.
+fn started(now: Option<Setting>, control: Control, light: u16, patch: &Patch) -> u16 {
+    let amount = now.and_then(Setting::amount);
+    amount.unwrap_or_else(|| patch.control_start(control, light))
 }
 
 /// The word of `level`: the level 255 is the word 65,535.
@@ -568,30 +773,65 @@ pub(crate) fn level_of(word: u16) -> u8 {
     u8::try_from(word.saturating_add(LEVEL / 2) / LEVEL).unwrap_or(u8::MAX)
 }
 
-/// What a move of `fader` to `to` gives a light that holds `held`: its other parts of a colour and of
-/// a position stay, and are 0 when it holds none. `None` for a channel, which has no such value.
-fn value_of(fader: Linear, to: u16, held: Option<HeldLight>) -> Option<Value> {
+/// What `to` on the fader of `part` gives a light that holds `held`: its other parts of a colour and
+/// of a position stay, and are 0 when it holds none.
+fn value_of(part: Part, to: u16, held: Option<HeldLight>) -> Value {
     let colour = held.and_then(|held| held.colour).unwrap_or(Rgb::BLACK);
     let position = held.and_then(|held| held.position);
     let position = position.unwrap_or(Position { pan: 0, tilt: 0 });
-    Some(match fader {
-        Linear::Intensity => Value::Intensity(to),
-        Linear::Red => Value::Colour(Rgb { red: to, ..colour }),
-        Linear::Green => Value::Colour(Rgb {
+    match part {
+        Part::Intensity => Value::Intensity(to),
+        Part::Red => Value::Colour(Rgb { red: to, ..colour }),
+        Part::Green => Value::Colour(Rgb {
             green: to,
             ..colour
         }),
-        Linear::Blue => Value::Colour(Rgb { blue: to, ..colour }),
-        Linear::Pan => Value::Position(Position {
+        Part::Blue => Value::Colour(Rgb { blue: to, ..colour }),
+        // no line moves it: it is red, green and blue together
+        Part::Shared => Value::Colour(Rgb {
+            red: to,
+            green: to,
+            blue: to,
+        }),
+        Part::Pan => Value::Position(Position {
             pan: to,
             ..position
         }),
-        Linear::Tilt => Value::Position(Position {
+        Part::Tilt => Value::Position(Position {
             tilt: to,
             ..position
         }),
-        Linear::Zoom => Value::Zoom(to),
-        Linear::Channel { .. } => return None,
+    }
+}
+
+/// The values that `held` has, as a light.
+fn as_light(held: HeldLight) -> Light {
+    Light {
+        intensity: held.intensity,
+        colour: held.colour,
+        position: held.position,
+        ..Light::DARK
+    }
+}
+
+/// The property that `line` moves.
+fn property_moved(line: &ControlLine) -> Property {
+    let control = Property::Control(line.control);
+    line.part_of_value().map_or(control, Part::property)
+}
+
+/// The number at the top of the fader of `line` for `fixture`: the one of the line, else its travel
+/// in degrees. 0: the fixture has no such axis.
+fn most_of_line(line: &ControlLine, fixture: u16, patch: &Patch) -> u16 {
+    if line.most > 0 {
+        return line.most;
+    }
+    wire::with_cells(patch, fixture, wire::travel).map_or(0, |travel| {
+        if line.part_of_value() == Some(Part::Pan) {
+            travel.pan
+        } else {
+            travel.tilt
+        }
     })
 }
 
@@ -614,20 +854,44 @@ fn first_with(attribute: Attribute, fixtures: &[u16], patch: &Patch) -> Option<u
         let mut rules = cells.iter().flat_map(|cell| &cell.channels);
         rules.any(|rule| rule.function == wire::ChannelFunction::Effect)
     };
-    fixtures.iter().copied().find(|&fixture| match attribute {
+    let has = |fixture: u16, of: &dyn Fn(&Property) -> bool| {
+        (patch.properties_of(fixture)).is_ok_and(|all| all.iter().any(of))
+    };
+    let own = fixtures.iter().copied().find(|&fixture| match attribute {
         Attribute::Channels => true,
         Attribute::Fx => wire::with_cells(patch, fixture, effect) == Ok(true),
         // a gobo has no fader
         Attribute::Beam => {
-            let gobo = |property: &Property| matches!(property, Property::Gobo(_));
-            (patch.properties_of(fixture)).is_ok_and(|all| all.iter().any(gobo))
-                || !faders(attribute, (fixture, None), 1, patch).is_empty()
+            has(fixture, &|property| matches!(property, Property::Gobo(_)))
+                || !faders(attribute, fixture, 1, patch).is_empty()
         }
         Attribute::Intensity | Attribute::Colour | Attribute::Palettes | Attribute::Position => {
-            let lights = property_of(attribute).map(|of| patch.lights_with(fixture, of));
-            matches!(lights, Some(Ok(lights)) if !lights.is_empty())
+            has(fixture, &|property| {
+                Some(*property) == property_of(attribute)
+            })
         }
-    })
+    });
+    // a lamp with only hue, or with warm and cold white, has no red, green and blue
+    let controls = Property::ALL.into_iter().filter(|property| {
+        let line = |line: &&ControlLine| *property == Property::Control(line.control);
+        (lines_of(attribute, patch).find(line)).is_some()
+    });
+    let controls: Vec<_> = controls.collect();
+    let mut all = fixtures.iter().copied();
+    own.or_else(|| all.find(|&fixture| has(fixture, &|property| controls.contains(property))))
+}
+
+/// The lines of the controls that show in `attribute`.
+fn lines_of(attribute: Attribute, patch: &Patch) -> impl Iterator<Item = &ControlLine> {
+    let place = match attribute {
+        Attribute::Intensity => Some(ControlPlace::Intensity),
+        Attribute::Colour => Some(ControlPlace::Colour),
+        Attribute::Position => Some(ControlPlace::Position),
+        Attribute::Beam => Some(ControlPlace::Beam),
+        Attribute::Fx | Attribute::Channels | Attribute::Palettes => None,
+    };
+    let lines = patch.controls().lines().iter();
+    lines.filter(move |line| Some(line.place) == place)
 }
 
 /// The value of a light that the faders of `attribute` show. `None` for an attribute that shows
@@ -641,48 +905,21 @@ fn property_of(attribute: Attribute) -> Option<Property> {
     }
 }
 
-/// The faders of `attribute` for `fixture`, which has it, from left to right as on the screen.
-/// `light` is the light that they show.
-fn faders(
-    attribute: Attribute,
-    (fixture, light): (u16, Option<u16>),
-    channel: u16,
-    patch: &Patch,
-) -> Vec<Fader> {
-    let held = |sets| Fader {
-        fixture,
-        light,
-        sets,
-        output: None,
-    };
+/// The faders of the strobes, the speeds and the channels of `attribute` for `fixture`, which has
+/// it, from left to right as on the screen. They come after the faders of the controls.
+fn faders(attribute: Attribute, fixture: u16, channel: u16, patch: &Patch) -> Vec<Fader> {
     let sent = |channel, band| Fader {
         fixture,
-        light: None,
         sets: Linear::Channel { channel, band },
         output: Some((channel, band)),
     };
     let of = |cells: &[wire::Cell]| match attribute {
-        Attribute::Intensity => vec![held(Linear::Intensity)],
-        Attribute::Colour => [Linear::Red, Linear::Green, Linear::Blue].map(held).into(),
-        Attribute::Position => {
-            let Degrees { pan, tilt } = wire::travel(cells);
-            let axes = [(Linear::Pan, pan), (Linear::Tilt, tilt)].into_iter();
-            axes.filter(|(_, most)| *most > 0)
-                .map(|(axis, _)| held(axis))
-                .collect()
-        }
         Attribute::Beam => {
-            let zoom = wire::zoom(cells).map(|output| Fader {
-                fixture,
-                light: None,
-                sets: Linear::Zoom,
-                output: Some(output),
-            });
             let speeds = wire::speeds(cells).into_iter().flat_map(|speed| {
                 let bands = speed.faders.into_iter().map(|fader| fader.band);
                 bands.map(move |band| sent(speed.channel, band))
             });
-            zoom.into_iter().chain(speeds).collect()
+            speeds.collect()
         }
         Attribute::Channels => {
             let whole = Band {
@@ -694,7 +931,11 @@ fn faders(
                 .map(|channel| sent(channel, whole))
                 .collect()
         }
-        Attribute::Fx | Attribute::Palettes => Vec::new(),
+        Attribute::Intensity
+        | Attribute::Colour
+        | Attribute::Position
+        | Attribute::Fx
+        | Attribute::Palettes => Vec::new(),
     };
     wire::with_cells(patch, fixture, of).unwrap_or_default()
 }
@@ -805,6 +1046,50 @@ impl Selection {
             .into_iter()
             .flat_map(|run| (run.first().index() + 1..).take(run.count().into()));
         Ok(Some(lights.collect()))
+    }
+
+    /// Each selected fixture with a selected light that a value of `property` can change, in the order
+    /// of selection.
+    fn lights_with(
+        &self,
+        property: Property,
+        patch: &Patch,
+    ) -> Result<Vec<(u16, Lights)>, Refusal> {
+        let grouped = self.grouped(patch)?;
+        let selected = |light: &u16| grouped.as_ref().is_none_or(|all| all.contains(light));
+        let fixtures = self.fixtures.iter();
+        let own = fixtures.filter_map(|&fixture| {
+            let lights = patch.lights_with(fixture, property).ok()?;
+            let own = Lights {
+                all: lights.len(),
+                selected: lights.into_iter().filter(selected).collect(),
+            };
+            (!own.selected.is_empty()).then_some((fixture, own))
+        });
+        Ok(own.collect())
+    }
+
+    /// Each selected fixture that `line` moves, with its selected lights.
+    fn moved_by(&self, line: &ControlLine, patch: &Patch) -> Vec<(u16, Lights)> {
+        let mut fixtures = (self.lights_with(property_moved(line), patch)).unwrap_or_default();
+        fixtures.retain(|(fixture, _)| most_of_line(line, *fixture, patch) > 0);
+        fixtures
+    }
+
+    /// The faders of the controls of `attribute`: each one shows the first selected fixture that has it
+    /// as an amount.
+    fn controls(&self, attribute: Attribute, patch: &Patch) -> Vec<Fader> {
+        let fader = |line: &ControlLine| {
+            let (fixture, lights) = self.moved_by(line, patch).into_iter().next()?;
+            let light = *lights.selected.first()?;
+            let is_fader = patch.control_steps(line.control, light).is_none();
+            is_fader.then_some(Fader {
+                fixture,
+                sets: Linear::Control(line.control),
+                output: None,
+            })
+        };
+        lines_of(attribute, patch).filter_map(fader).collect()
     }
 
     /// The first selected light of `fixture` that has `attribute`: its own light can be without it.

@@ -1,0 +1,25 @@
+# The controls of the desk (ALL-FADERS). crates/rig/src/controls.rs has the form of a line.
+control 1  Intensity          in Intensity moves intensity                                              as fader from 0 to 100 %
+control 2  Red                in Colour    moves colour.red                                             as fader from 0 to 100 %
+control 3  Green              in Colour    moves colour.green                                           as fader from 0 to 100 %
+control 4  Blue               in Colour    moves colour.blue                                            as fader from 0 to 100 %
+control 5  Pan                in Position  moves position.pan                                           as fader from 0 to travel degrees
+control 6  Tilt               in Position  moves position.tilt                                          as fader from 0 to travel degrees
+control 7  White              in Colour    moves White but not "warm" "cold" "cool" "temperature" "cto" "ctc" as fader from 0 to 100 %                              part of Colour
+control 8  Cold white         in Colour    moves White "cold" or White "cool"                           as fader from 0 to 100 %                              part of Colour
+control 9  Warm white         in Colour    moves White "warm"                                           as fader from 0 to 100 %                              part of Colour
+control 10 Amber              in Colour    moves Amber                                                  as fader from 0 to 100 %                              part of Colour
+control 11 Lime               in Colour    moves Lime                                                   as fader from 0 to 100 %                              part of Colour
+control 12 Cyan               in Colour    moves Cyan                                                   as fader from 0 to 100 %                              part of Colour
+control 13 Indigo             in Colour    moves Indigo                                                 as fader from 0 to 100 %                              part of Colour
+control 14 UV                 in Colour    moves Uv                                                     as fader from 0 to 100 %
+control 15 Colour temperature in Colour    moves ColorTemperature or "cto" or "ctc" or "ctb" or "cct" or "color temp" or "colour temp" as fader with Off from 0 "cold cool cooler ctb" to 100 "warm warmer cto tungsten orange" % part of Colour
+control 16 Hue                in Colour    moves Hue                                                    as fader from 0 to 360 degrees
+control 17 Saturation         in Colour    moves Saturation                                             as fader from 0 to 100 %
+control 18 Zoom               in Beam      moves Zoom                                                   as fader from 0 to 100 %
+control 19 Focus              in Beam      moves Focus                                                  as fader from 0 "near" to 100 "far" % by 0.1
+control 20 Iris               in Beam      moves Iris or "iris"                                         as fader from 0 "min minimum small narrow closed close" to 100 "max maximum large big wide open opened" %
+control 21 Frost              in Beam      moves Frost or "frost"                                       as fader from 0 to 100 %
+control 22 Frost 2            in Beam      moves second Frost or "frost"                                as fader from 0 to 100 %
+control 23 Prism              in Beam      moves Prism or "prism"                                       as buttons
+control 24 Prism 2            in Beam      moves second Prism or "prism"                                as buttons

@@ -97,8 +97,11 @@ pub use library::{
     ModeSize, NamedChannel, Why, function,
 };
 pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
-pub use lowering::{speeds, travel, with_cells, zoom};
-pub use programmer::{Act, Attribute, Linear, Programmer, Ring, Select, UpdateLine};
+pub use lowering::{speeds, travel, with_cells};
+pub use programmer::{
+    Act, Attribute, ControlKind, ControlShown, Linear, Programmer, Ring, Select, Taken, UpdateLine,
+    taken,
+};
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
@@ -125,7 +128,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 93;
+pub const API_VERSION: u16 = 94;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -760,7 +763,8 @@ pub enum Reply<'a> {
         kind: FixtureKind<'a>,
         modes: &'a [ModeChannels<'a>],
         /// The properties that a value can set on the fixture in each of `modes`.
-        takes: &'a [Vec<Property>],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        takes: &'a [Vec<Taken>],
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
@@ -814,12 +818,11 @@ pub enum Reply<'a> {
         /// Its channels with strobes or speeds, as the attribute Beam shows them.
         #[cfg_attr(feature = "ts", ts(inline))]
         speeds: &'a [SpeedChannel<'a>],
-        /// The channel with its zoom, from 1 in the fixture.
-        zoom: Option<u16>,
         /// How far it pans and tilts: 0 on an axis that it does not have.
         travel: Degrees,
         /// The properties that a value can set on it.
-        takes: &'a [Property],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        takes: &'a [Taken],
     },
     /// The answer to `NextPlace`: `None` when no universe has room.
     NextPlace { at: Option<ChannelNumbers> },

@@ -22,6 +22,17 @@ const cases = [
 
 for (const [what, now, lines] of cases) test(`the comparison of 2 engines: ${what}`, () => assert.deepEqual(differences(run(), now), lines));
 
+/** Channel 2/21 can go from 2 to 0 in the part "a tap". */
+const allowing = () => { const old = run(); old.parts[1].allowed = { channel: 512 + 20, was: 2, now: 0 }; return old; };
+const other = (frame, at, value) => changed(({ frames }) => { frames[2][512 + 20] = 0; frames[frame][at] = value; });
+for (const [what, now, lines] of [
+  ["it occurs", other(2, 512 + 20, 0), []],
+  ["a second channel changes too", other(2, 7, 9), ["frame 2 at 50 ms (a tap): 1/8 was 2, now 9"]],
+  ["it occurs in another part too", other(1, 512 + 20, 0), ["frame 1 at 25 ms (the show): 2/21 was 1, now 0"]],
+  ["another value", other(2, 512 + 20, 1), ["frame 2 at 50 ms (a tap): 2/21 was 2, now 1", "a tap: 2/21 never went from 2 to 0"]],
+  ["it does not occur", run(), ["a tap: 2/21 never went from 2 to 0"]],
+]) test(`an allowed difference: ${what}`, () => assert.deepEqual(differences(allowing(), now), lines));
+
 /** An engine that ends at the first request of a window, as after a panic. */
 const BROKEN = `#!${process.execPath}
 const { createHash } = require("node:crypto");
@@ -39,7 +50,7 @@ test("the comparison of 2 engines ends with an error when an engine ends", () =>
   try {
     const engine = join(folder, "engine.cjs");
     writeFileSync(engine, BROKEN, { mode: 0o755 });
-    const start = `import { desk } from ${JSON.stringify(new URL("desk.mjs", import.meta.url).href)}; await desk(${JSON.stringify(engine)}, "", "");`;
+    const start = `import { desk } from ${JSON.stringify(new URL("desk.mjs", import.meta.url).href)}; await desk(${JSON.stringify(engine)}, () => "", "");`;
     // the limit only ends a run that hangs
     const { signal, status, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", start], { encoding: "utf8", timeout: 20_000, env: { ...process.env, TMPDIR: folder } });
     assert.deepEqual({ signal, status }, { signal: null, status: 1 }, stderr);

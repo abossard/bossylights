@@ -275,14 +275,23 @@ impl Sender {
             return Err(Refusal::Stale);
         }
         // Record took the values of the programmer. They come back in the chunk in which its cue
-        // goes, so no frame is dark. A new value of the programmer stays, and a cue stack that
+        // goes, so no frame is dark. Each newer value of the programmer stays, and a cue stack that
         // does not run gives no light to keep.
         if let (Was::Show { held, .. }, Change::Edit(edit)) = (&step.was, &mut change)
             && edit.patch.is_none()
             && edit.gone.iter().all(|look| self.runs(*look).is_some())
-            && self.held_values().is_empty()
         {
-            edit.effects.extend(held.iter().cloned());
+            // a channel that is held now, or that a value of the programmer drives, has a newer value
+            let driven = self.driven(&self.grabs.again(), None).collect();
+            let raw = |effect: PatchEffect| {
+                let PatchEffect::Send(EngineCommand::Raw(change)) = effect else {
+                    return Some(effect);
+                };
+                let change = self.commands.desk().raw.below(change, &driven)?;
+                Some(PatchEffect::Send(EngineCommand::Raw(change)))
+            };
+            let back = self.grabs.below(held, &self.patch);
+            edit.effects.extend(back.into_iter().filter_map(raw));
         }
         let begun = self.apply(hand, change, project)?;
         if let Begun::Opening(mut opening) = begun {

@@ -192,7 +192,6 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
 
         // Hold presses until the history is full. The queue still has room.
         let mut presses = 0;
-        let mut grab = Value::Null;
         loop {
             let reply = command(&mut desk, hold(u16::MAX - presses)).await;
             if !taken(&reply) {
@@ -202,20 +201,10 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
                 );
                 break;
             }
-            if presses == 0 {
-                grab = reply["Grabbed"]["grab"].clone();
-            }
             presses += 1;
         }
         assert!(presses > 0, "{case}");
         filled.push(presses);
-        // letting go of a fader keeps its value, so it pays as a hold
-        let end_grab = json!({"EndGrab": {"grab": grab}});
-        assert_eq!(
-            command(&mut desk, end_grab.clone()).await,
-            refused,
-            "{case}"
-        );
 
         let picture = match then {
             Then::ReleaseAll => {
@@ -223,7 +212,7 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
                 let release_all = command(&mut desk, json!("ReleaseAll")).await;
                 assert_eq!(release_all, "Accepted", "{case}");
                 let release = json!({"ReleaseIntensity": {"target": rig.target}});
-                for press in [end_grab, release, hold(u16::MAX)] {
+                for press in [release, hold(u16::MAX)] {
                     assert_eq!(
                         command(&mut desk, press).await,
                         refused,

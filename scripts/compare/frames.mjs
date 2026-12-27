@@ -1,14 +1,16 @@
 // Runs the same presses on 2 engines in virtual time, on the garage rig, and compares each DMX frame, byte by byte, each answer and each LED.
 //   npm run compare -- OLD NEW [--plant FRAME]
 //   npm run compare -- ENGINE ENGINE --hand second|controller    the same gestures from the first window and from the other hand
-// Run it from the root of a checkout (it reads e2e/garage.bossylights, .music and the definitions)
+//   npm run compare -- OLD NEW --rig theatre    the old engine makes a show on the theatre rig and saves it, and then both engines open it and play it
+// Run it from the root of a checkout (it reads e2e/garage.bossylights or e2e/theatre.bossylights, .music and the definitions)
 // --plant changes 1 channel by 1 in 1 frame of NEW: the comparison must then fail. Each run ends with 1 when the engines differ.
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { desk, until } from "./desk.mjs";
 import { differences } from "./differences.mjs";
-import { gestures, presses } from "./presses.mjs";
+import { LAST, makesOldShow, playsOldShow } from "./old-show.mjs";
+import { DDP, gestures, presses } from "./presses.mjs";
 
 /** The song and its phases, as the analysis of the song data gives them: bar 1 at 1 s, a bar has 2 s. */
 function songIn(folder) {
@@ -53,11 +55,11 @@ async function programmed(on, { program, old, window }) {
   return [program, replies.find((each) => each?.Refused) ?? "taken"];
 }
 
-/** What the engine `program` gives for the presses: each frame with its time and the part of the presses, each answer, and the LEDs. */
-async function run(program, acts) {
+/** What the engine `program` gives for the presses on the show `show`: each frame with its time and the part of the presses, each answer, and the LEDs. With `last`, also the show file when it has the text `last`. */
+async function run(program, acts, show = () => readFileSync("e2e/garage.bossylights", "utf8"), last) {
   const folder = mkdtempSync(join(tmpdir(), "frames-"));
   const { song, data, index } = songIn(folder);
-  const on = await desk(resolve(program), readFileSync("e2e/garage.bossylights", "utf8"), data);
+  const on = await desk(resolve(program), (address) => show(song, address), data);
   const [answers, parts, between] = [[], [], new Set()];
   try {
     index("Purple Hat", 1);
@@ -68,7 +70,7 @@ async function run(program, acts) {
     for (const act of acts(on.device.address)) {
       if (act.values) await on.time();
       const from = on.times.length;
-      if (act.part) parts.push({ part: act.part, frame: on.device.frames.length });
+      if (act.part) parts.push({ part: act.part, allowed: act.allowed, frame: on.device.frames.length });
       if (act.ms) await on.advance(act.ms);
       if (act.midi) await on.hand(act.midi, [act.gives].flat().at(on.older ? -1 : 0));
       if (act.os2l) await on.os2l({ ...act.os2l, "deck 1 get_filepath": song }, (await on.time()) + 1);
@@ -84,9 +86,10 @@ async function run(program, acts) {
       }
     }
     await on.advance(500);
-    const last = (_, n) => !between.has(n);
-    const shifted = parts.map(({ part, frame }) => ({ part, frame: frame - [...between].filter((n) => n < frame).length }));
-    return { frames: on.device.frames.filter(last), times: on.times.filter(last), answers, parts: shifted, leds: on.leds() };
+    if (last) await until(`${last} in the show file`, () => on.show().includes(last));
+    const counts = (_, n) => !between.has(n);
+    const shifted = parts.map(({ part, allowed, frame }) => ({ part, allowed, frame: frame - [...between].filter((n) => n < frame).length }));
+    return { frames: on.device.frames.filter(counts), times: on.times.filter(counts), answers, parts: shifted, leds: on.leds(), saved: last && { song, text: on.show() } };
   } finally {
     await on.close();
     rmSync(folder, { recursive: true, force: true });
@@ -94,14 +97,24 @@ async function run(program, acts) {
 }
 
 const [older, newer, flag, value] = process.argv.slice(2);
-const acts = flag === "--hand" ? [(address) => gestures(address, "first"), (address) => gestures(address, value)] : [presses, presses];
+const acts = flag === "--hand" ? [(address) => gestures(address, "first"), (address) => gestures(address, value)] : Array(2).fill(flag === "--rig" ? playsOldShow : presses);
 const from = Date.now();
-const [old, now] = await Promise.all([older, newer].map((program, n) => run(program, acts[n]).catch((cause) => { throw new Error(`${program} did not finish the presses`, { cause }); })));
+/** The show `text` with the device of the run as its only output, as output 1. */
+const sentTo = (text, address) => JSON.stringify({ ...JSON.parse(text), outputs: [{ id: 1, ...DDP(address).SetOutput, output: undefined }] });
+/** The show of the old engine, with the song in the folder of this run. */
+async function oldShow() {
+  const { saved, answers } = await run(older, makesOldShow, (_, address) => sentTo(readFileSync(`e2e/${value}.bossylights`, "utf8"), address), LAST);
+  const refused = answers.filter(([, reply]) => reply?.Refused);
+  if (refused.length > 0) throw new Error(`the old engine refused ${JSON.stringify(refused)}`);
+  return (song, address) => sentTo(saved.text.replaceAll(saved.song, song), address);
+}
+const show = flag === "--rig" ? await oldShow() : undefined;
+const [old, now] = await Promise.all([older, newer].map((program, n) => run(program, acts[n], show).catch((cause) => { throw new Error(`${program} did not finish the presses`, { cause }); })));
 if (flag === "--plant") now.frames[Number(value)][20] ^= 1;
 const refused = old.answers.filter(([, reply]) => typeof reply === "object" && "Refused" in reply);
 const lit = new Set(old.frames.map((frame) => frame.toString("latin1"))).size;
 console.log(`${old.answers.length} presses, ${old.frames.length} frames of ${old.frames[0].length} channels, ${lit} different frames, ${old.leds.length} bytes to the LEDs, ${((Date.now() - from) / 1000).toFixed(1)} s`);
-for (const { part, frame } of old.parts) console.log(`  from frame ${frame}: ${part}`);
+for (const { part, frame, allowed } of old.parts) console.log(`  from frame ${frame}: ${part}${allowed ? `, with an allowed difference: ${JSON.stringify(allowed)}` : ""}`);
 console.log(`refused by the old engine: ${refused.length}${refused.slice(0, 5).map((each) => `\n  ${JSON.stringify(each)}`).join("")}`);
 // 2 hands send different requests, so their answers are not the same
 const found = flag === "--hand" ? differences({ ...old, answers: [] }, { ...now, answers: [] }) : differences(old, now);

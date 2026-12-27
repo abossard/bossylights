@@ -232,7 +232,6 @@ fn say_take(take: Take) -> String {
         Part::Shared => "shared",
         Part::Pan => "pan",
         Part::Tilt => "tilt",
-        Part::Zoom => "zoom",
     }
     .to_string();
     if take.less == Less::Shared {

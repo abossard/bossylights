@@ -495,9 +495,7 @@ impl Project {
                         target,
                         fade: fade.duration(),
                     },
-                    look @ (Command::UpdateGrab { .. }
-                    | Command::EndGrab { .. }
-                    | Command::SetPositionPalette { .. }
+                    look @ (Command::SetPositionPalette { .. }
                     | Command::RemoveLook { .. }
                     | Command::Record
                     | Command::RecordCue { .. }
@@ -631,6 +629,15 @@ impl Project {
                     } => ProjectEffect::Patch(PatchCommand::SetColourPalette {
                         name: name.given(Refusal::InvalidName)?,
                         colour: Rgb { red, green, blue },
+                    }),
+                    Command::StoreColourPalette {
+                        name,
+                        colour,
+                        parts,
+                    } => ProjectEffect::Patch(PatchCommand::StoreColourPalette {
+                        name: name.given(Refusal::InvalidName)?,
+                        colour,
+                        parts,
                     }),
                     Command::ApplyPalette {
                         target,

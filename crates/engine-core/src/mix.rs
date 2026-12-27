@@ -38,9 +38,8 @@
 //! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows. After `StopLook`, a play with a Fade out fades to it first (M20) |
 //! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
 //! | a play, `ReleaseHold` | any | nothing |
-//! | a grab, `EndGrab` | any | kept: its offers at its start, until released |
 //! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays. With a Fade, `ReleaseProperty` leaves each fade channel on its way to what is underneath (A 65) |
-//! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
+//! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
     ADDRESSES, Aside, CHANNELS, Channels, Dimmed, Field, Flags, Levels, Pair, SPACE, Scale,
@@ -227,13 +226,15 @@ impl SongPart {
 }
 
 /// Who offers a value: the show of a song at one of its levels, a cue stack at its
-/// priority level, or the programmer above High (M14). A raw hold that goes in its Fade is above
-/// each other value, as the raw hold was.
+/// priority level, or the programmer above High (M14). A field that the programmer let go of is above
+/// a grab in its Fade: that grab only gives the value to which it goes. A raw hold that goes in its
+/// Fade is above each other value, as the raw hold was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum OfferLevel {
     Song(SongLevel),
     CueStack(PriorityLevel),
     Programmer,
+    Leaving,
     Raw,
 }
 
@@ -318,29 +319,19 @@ impl GrabEntry {
     }
 }
 
-/// How a direct grab holds its offers.
+/// A direct grab as the tick keeps it: the programmer and its start. Its offers are
+/// the tick's, by the grab's entry.
 ///
 /// ```text
-/// (free) --Start--> Live --Keep--> Kept
-///                     |  --Offers--> Live, same start
-/// any --Free, ReleaseAll--> (free)
+/// (free) --Start--> held --Offers--> held, same start
+/// held --Free, ReleaseAll--> (free)
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Holding {
-    /// Its finger is down: updates reach it.
-    Live,
-    /// It ended: its offers stay until released.
-    Kept,
-}
-
-/// A direct grab as the tick keeps it: the programmer, its start, how it holds. Its offers are
-/// the tick's, by the grab's entry. From the frame `begun` of its start, each fade channel
+/// From the frame `begun` of its start, each fade channel
 /// goes in a straight line from its value at the output to the offer in `fade`, the Fade of
 /// the programmer (M22, A 64). Wheels, shutter and macro channels jump (M20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grab {
     pub order: u64,
-    pub holding: Holding,
     pub begun: Duration,
     pub fade: Duration,
 }
@@ -358,19 +349,21 @@ impl Grab {
 /// What a command does to one grab entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrabChange {
-    /// A new grab takes the entry, live, as the latest start, with the Fade `fade`. Its
+    /// A new grab takes the entry, as the latest start, with the Fade `fade`. Its
     /// offers come with it.
     Start { fade: Duration },
-    /// Its offers are replaced (an update, or lights a newer grab took); its start and
-    /// holding stay. Nothing on a free entry.
+    /// Its offers are replaced (a new option of a fixture, an intensity that scales them, or lights
+    /// a newer grab took); its start stays, and so does each fade of a release. Nothing on a free
+    /// entry.
     Offers,
-    /// Its end: kept. Nothing on a free entry.
-    Keep,
     /// The lights of its words let go with a Fade: each fade channel that the grab had at the
     /// output goes in a straight line to the value below in `time`, and the other channels jump
     /// (M22, A 65). The entry stays as it is: a change after this one frees it, or gives it
     /// the words of the lights that stay.
     Leave { time: Duration },
+    /// A release with no Fade: the fade of each field of its words ends, also of a field that
+    /// no grab holds. The entry stays as it is, and it can be any.
+    Cut,
     /// The entry is free: its offers go.
     Free,
 }
@@ -399,24 +392,17 @@ impl Grabs {
         let Some(slot) = self.0.get_mut(entry.index()) else {
             return false;
         };
-        match (change, *slot) {
-            (GrabChange::Start { fade }, _) => {
+        match change {
+            GrabChange::Start { fade } => {
                 *slot = Some(Grab {
                     order,
-                    holding: Holding::Live,
                     begun: now,
                     fade,
                 });
                 return true;
             }
-            (GrabChange::Keep, Some(grab)) => {
-                *slot = Some(Grab {
-                    holding: Holding::Kept,
-                    ..grab
-                });
-            }
-            (GrabChange::Free, _) => *slot = None,
-            (GrabChange::Offers | GrabChange::Keep | GrabChange::Leave { .. }, _) => {}
+            GrabChange::Free => *slot = None,
+            GrabChange::Offers | GrabChange::Leave { .. } | GrabChange::Cut => {}
         }
         false
     }
@@ -462,14 +448,15 @@ impl Cell {
 }
 
 /// A grab or raw holds that let go of fields with a Fade: the tag of the grab or of the raw
-/// holds, the frame of the release and the Fade, which its fields share, and how many of them
-/// still fade.
+/// holds, the frame of the release and the Fade, which its fields share, how many of them still
+/// fade, and whether the grab held an intensity that dimmed them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Release {
     by: SourceTag,
     begun: Duration,
     time: Duration,
     fields: u32,
+    dimmed: bool,
 }
 
 /// The fields that the programmer lets go of with a Fade (M22, A 65). The channel number
@@ -521,6 +508,7 @@ impl Leaves {
                 begun,
                 time,
                 fields: 0,
+                dimmed: false,
             });
         }
         self.next = place + 1;
@@ -579,7 +567,7 @@ impl Leaves {
         if cells.iter().all(Option::is_none) {
             return;
         }
-        self.cancel(field);
+        self.cancel(field, field);
         // the cancel stopped the last field of this release: it is free
         if self.release_at(place).is_none() {
             return;
@@ -592,15 +580,22 @@ impl Leaves {
         self.fields += 1;
         if let Some(Some(release)) = self.releases.get_mut(place) {
             release.fields += 1;
+            release.dimmed = field != held;
         }
+    }
+
+    /// Whether no field fades.
+    pub const fn is_idle(&self) -> bool {
+        self.fields == 0
     }
 
     fn release_at(&self, place: usize) -> Option<Release> {
         self.releases.get(place).copied().flatten()
     }
 
-    /// A new value on `field`: its fade stops, and the new value or the value below shows.
-    pub fn cancel(&mut self, field: Field) {
+    /// A new value on `held`: the fade of `field` stops, and the new value or the value below shows.
+    /// The 2 are as in [`Self::release`]: a new intensity stops only a fade that an intensity began.
+    pub fn cancel(&mut self, field: Field, held: Field) {
         if self.fields == 0 {
             return;
         }
@@ -609,7 +604,10 @@ impl Leaves {
             let Some(cell) = self.cells.get(at).copied() else {
                 continue;
             };
-            if cell.release == NO_RELEASE {
+            let Some(release) = self.release_at(usize::from(cell.release)) else {
+                continue;
+            };
+            if field != held && !release.dimmed {
                 continue;
             }
             // the coarse channel of a pair names the field
@@ -1380,13 +1378,13 @@ impl Offers<'_> {
     }
 
     /// `word` on `at` from the source `by`, a grab or the raw holds, which let go of it, as far
-    /// as `fade` is. A grab that let go never wins over a grab that holds the channel, and a raw
-    /// hold wins over each other value.
+    /// as `fade` is. It goes to the value below, also when that value is from a grab: a colour gives
+    /// the rest of a part that let go. A raw hold wins over each other value.
     pub fn leave(&mut self, by: SourceTag, at: Field, word: u16, fade: Fade) {
         let level = if by == SourceTag::RAW {
             OfferLevel::Raw
         } else {
-            OfferLevel::Programmer
+            OfferLevel::Leaving
         };
         self.take_turn(None);
         let source = Source {

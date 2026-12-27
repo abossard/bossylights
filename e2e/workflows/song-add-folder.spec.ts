@@ -301,7 +301,7 @@ const songShowOf = (song: string, cues: SongCue[] = SONG_CUES) => ({
   song,
   cues: cues.map(({ time, light, count, intensity }) => ({
     time,
-    cue: { entries: [{ light, count, values: { intensity, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] } }], fade_in: 0, hold: 0, note: "" },
+    cue: { entries: [{ light, count, values: { intensity, colour: null, colour_palette: null, position: null, position_palette: null, gobos: [null, null, null] } }], fade_in: 0, hold: 0, note: "" },
   })),
 });
 

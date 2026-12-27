@@ -4,13 +4,13 @@
 
 use engine_core::record::{Part, Record, What};
 use engine_core::{
-    ADDRESSES, CueFx, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit,
+    ADDRESSES, ControlSet, CueFx, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit,
 };
 use looks::Looks;
 use projection::{
-    Answer, CueStack, Fixture, Graph, Output, Projection, Question, Rules, Show, Worked,
+    Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Show, Worked,
 };
-use rig::Patch;
+use rig::{ControlFault, Patch};
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
@@ -58,6 +58,8 @@ pub(crate) struct Shown {
     revision: u32,
     show: ShowParts,
     graph: OnceCell<Arc<Graph>>,
+    /// What is wrong with the lines of its controls.
+    controls: OnceCell<Vec<RuleError>>,
     /// The number of the first record that the projection read with it.
     from: Option<u64>,
 }
@@ -68,8 +70,36 @@ impl Shown {
             revision,
             show,
             graph: OnceCell::new(),
+            controls: OnceCell::new(),
             from: None,
         }
+    }
+
+    /// Each wrong line of the controls, and each number that no line has and the show has a value of:
+    /// the value stays in the show, and the output leaves it out.
+    fn controls(&self) -> &[RuleError] {
+        self.controls.get_or_init(|| {
+            let patch = &self.show.patch;
+            let lines = patch.controls();
+            let wrong = |ControlFault { line, why }: &ControlFault| {
+                format!("Fixture controls, line {line}: {why}")
+            };
+            let looks = self.show.source.upgrade();
+            let held = looks.map_or(ControlSet::NONE, |looks| looks.controls_held());
+            let palettes = patch.colour_parts_of_palettes();
+            let held = palettes.fold(held, |held, parts| held.or(parts.held()));
+            let missing = lines.missing(held);
+            let missing = missing.iter().map(|control| {
+                let number = control.number();
+                format!(
+                    "Fixture controls: the show has values for control {number}, and no line has this number"
+                )
+            });
+            let whole = |why| RuleError { line: 0, why };
+            (lines.faults().iter().map(wrong).chain(missing))
+                .map(whole)
+                .collect()
+        })
     }
 
     fn graph(&self) -> Arc<Graph> {
@@ -193,6 +223,14 @@ impl Kept {
 
     pub(crate) fn answer(&mut self, question: &Question) -> Answer {
         self.read_all();
+        let mut answer = self.projected(question);
+        if let Some(shown) = self.shows.back() {
+            answer.errors.extend_from_slice(shown.controls());
+        }
+        answer
+    }
+
+    fn projected(&mut self, question: &Question) -> Answer {
         match question.at {
             Some(at) if at < self.projection.as_of() => {
                 let from = question.part.map_or(at, |_| at.saturating_sub(VALUES));

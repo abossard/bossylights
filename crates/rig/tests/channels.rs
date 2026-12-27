@@ -323,8 +323,8 @@ fn each_channel_gets_rules_from_its_declared_role() {
         // a dimmer carries the emitters
         (&mh6, 3, "rest 0, dark 0, fade, none"),
         (&mh6, 6, "rest 0, dark 0, fade, none"),
-        // inverse zoom: big to small
-        (&mh6, 8, "rest 0, dark 0, fade, none, runs 255 to 0"),
+        // the line of the zoom has its direction, and not the channel
+        (&mh6, 8, "rest 0, dark 0, fade, none"),
         // Only the LED dimmer carries master and blackout in this fogger mode.
         (&fogger, 0, "rest 0, dark 0, jump, none"),
         (&fogger, 1, "rest 0, dark 0, fade, master and blackout"),

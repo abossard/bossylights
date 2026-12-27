@@ -181,7 +181,7 @@ async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
 #[tokio::test(flavor = "multi_thread")]
 async fn mover_properties_reach_their_channels_at_address_1() {
     let aimed = json!({"Position": {"pan": 0x1234, "tilt": 0x5678}});
-    let zoom = json!({"Zoom": 0x8000});
+    let zoom = json!({"Control": {"control": 18, "setting": {"Amount": 0x8000}}});
     let red = json!({"Colour": {"red": 65535, "green": 0, "blue": 0}});
     // (maker, model, mode; the values; channels from 1 and their bytes)
     type Case<'a> = ([&'a str; 3], Vec<Value>, &'a [Bytes]);
@@ -237,7 +237,7 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     assert!(cue.is_object(), "{recorded}");
     let release = json!({"ReleaseHold": {"play": cue}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
-    // a grab of red, then black as its update: accepted too
+    // red, then black by the next move of the hand: accepted too
     let fixture = json!({"Fixture": {"fixture": 1}});
     let red = json!({"Colour": {"red": 65535, "green": 0, "blue": 0}});
     let grabbed = command(
@@ -245,10 +245,10 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
         json!({"SetProperty": {"target": fixture, "value": red}}),
     )
     .await;
-    let grab = grabbed["Grabbed"]["grab"].clone();
-    assert!(grab.is_object(), "{grabbed}");
-    let update = json!({"UpdateGrab": {"grab": grab, "value": black}});
-    assert_eq!(command(&mut socket, update).await, json!("Accepted"));
+    assert!(grabbed["Grabbed"]["grab"].is_object(), "{grabbed}");
+    let next = json!({"SetProperty": {"target": fixture, "value": black}});
+    let next = command(&mut socket, next).await;
+    assert!(next["Grabbed"]["grab"].is_object(), "{next}");
     let release = json!({"ReleaseProperty": {"target": fixture, "property": "Colour"}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     // no slot 9 on wheel 2: the programmer cannot hold it, so no cue can have it

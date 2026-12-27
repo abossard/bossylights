@@ -63,7 +63,8 @@ fn a_mode_at_an_address_becomes_writers() {
         ),
         (
             // a moving head with a 16-bit dimmer and a shutter. Its colour presets show no
-            // static colour, so they are no wheel: at their default. Zoom runs big to small
+            // static colour, so they are no wheel: at their default. A control has no
+            // writer, so the zoom is at its default too
             "Martin-Rush-MH6-Wash.qxf",
             "Standard",
             1,
@@ -75,14 +76,14 @@ fn a_mode_at_an_address_becomes_writers() {
                 "42 light 0: blue - shared",
                 "43 light 0: shared",
                 "44 = 0",
-                "45 light 0: full - zoom",
+                "45 = 0",
                 "46+47 light 0: pan",
                 "48+49 light 0: tilt",
                 "50 = 0",
             ],
         ),
         (
-            // white LEDs, 16-bit pan and tilt, zoom small to big
+            // white LEDs, 16-bit pan and tilt
             "Elation-EVC-MH.qxf",
             "12-CH",
             1,
@@ -93,7 +94,7 @@ fn a_mode_at_an_address_becomes_writers() {
                 "42 = 0",
                 "43 light 0: intensity",
                 "44 light 0: intensity",
-                "45 light 0: zoom",
+                "45 = 0",
                 "46 = 0",
                 "47 = 0",
                 "48 = 0",
@@ -210,16 +211,16 @@ fn a_mode_at_an_address_becomes_writers() {
 
 #[test]
 fn a_mode_that_does_not_fit_is_refused() {
-    // 14 channels, 8 writers: no light writes the other 6, they show their rest
+    // 14 channels, 7 writers. The zoom is a control, so it has a field and no writer
     let martin = mode("Martin-Rush-MH6-Wash.qxf", "Standard");
     let bar = mode("XStatic-X-240Bar-RGB.qxf", "26 Channel"); // 9 lights, 25 writers
     let two = Universes::new(2).unwrap();
     // (mode, universe, address, first light, result)
     let cases = [
-        (&martin, 1, 499, 0, Ok(8)),
-        (&martin, 2, 499, 0, Ok(8)),
+        (&martin, 1, 499, 0, Ok(7)),
+        (&martin, 2, 499, 0, Ok(7)),
         // past 512 it runs on at the next universe's address 1, but there is no third
-        (&martin, 1, 500, 0, Ok(8)),
+        (&martin, 1, 500, 0, Ok(7)),
         (&martin, 2, 500, 0, Err(Unfit::PastTheEnd { channels: 14 })),
         (
             &martin,

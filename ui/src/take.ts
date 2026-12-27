@@ -98,9 +98,9 @@ type Point = Line[number];
 /** The values of the programmer in an action. */
 export const valuesOf = ({ did }: { did: Did }): [number, Value][] | undefined => (typeof did === "object" && "Values" in did ? did.Values : undefined);
 
-/** The level of an intensity or of a zoom, of 255. */
+/** The level of an intensity or of the amount of a control, of 255. */
 function levelOf(value: Value): number | undefined {
-  const word = "Intensity" in value ? value.Intensity : "Zoom" in value ? value.Zoom : undefined;
+  const word = "Intensity" in value ? value.Intensity : "Control" in value && typeof value.Control.setting === "object" && "Amount" in value.Control.setting ? value.Control.setting.Amount : undefined;
   return word === undefined ? undefined : Math.round(word / 257);
 }
 
@@ -325,7 +325,7 @@ function lightsName(target: Target, { fixture }: Names): string {
   return members.length === 1 ? fixture(members[0]) : `${members.length} fixtures`;
 }
 
-const propertyName = (property: NonNullable<Property>): string => (typeof property === "string" ? property : `Gobo ${property.Gobo}`);
+const propertyName = (property: NonNullable<Property>): string => (typeof property === "string" ? property : "Gobo" in property ? `Gobo ${property.Gobo}` : `Control ${property.Control}`);
 
 /** The name of `thing` in 2 parts: what it is, and the lights or the group that it is for. A cue stack has the name that it has now, or its last name when it is not in the show. `all` is the name of Release all. */
 export function namesOf(thing: Thing, all: string, names: Names): [name: string, of?: string] {

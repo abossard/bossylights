@@ -12,15 +12,17 @@ use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::room::{PlaceAct, RoomAxis, RoomEdit, RoomSide, ThingEdit, ThingKind};
 use engine_core::{
-    ChannelNumbers, ChannelRuns, Color, Command, FixtureOption, GrabId, Member, MemberList,
-    Members, Press, Property, Rate, Refusal, Rgb, RunNumbers, Target, Text, Universes, Value,
+    ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
+    Member, MemberList, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb,
+    RunNumbers, Setting, Target, Text, Universes, Value,
 };
 use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
-use looks::Looks;
+use looks::{Deed, Looks};
 use mock::Heard;
 use rig::Patch;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The test definition of a Generic RGB, read when the test is built.
 const GENERIC_RGB: &[u8] =
@@ -32,12 +34,27 @@ const SHEHDS: &[u8] =
 
 /// A Chauvet GigBAR 2: LEDs and lasers in one fixture.
 const GIG_BAR: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+/// Cameo FLAT PRO 7: red, green, blue, white and amber, and no dimmer.
+const FLAT_PRO: &[u8] = include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-FLAT-PRO-7.qxf");
+/// The channel of its amber LED.
+const AMBER_CHANNEL: u16 = 5;
+
+/// American DJ COB Cannon Wash DW: its mode 2 Channel is a cold and a warm white LED.
+const COB_CANNON: &[u8] =
+    include_bytes!("../../../fixtures/qlcplus/American_DJ/American-DJ-COB-Cannon-Wash-DW.qxf");
+
+/// The control of the line Amber.
+fn amber() -> Control {
+    Control::new(10).unwrap()
+}
 
 fn library() -> Vec<Fixture> {
     vec![
         fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).expect("it reads"),
         fixture_library::parse("Shehds-LED-Spot-100W.qxf", SHEHDS).expect("it reads"),
         fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).expect("it reads"),
+        fixture_library::parse("Cameo-FLAT-PRO-7.qxf", FLAT_PRO).expect("it reads"),
+        fixture_library::parse("American-DJ-COB-Cannon-Wash-DW.qxf", COB_CANNON).expect("it reads"),
     ]
 }
 
@@ -51,11 +68,16 @@ fn at(universe: u16, address: u16) -> ChannelNumbers {
 
 /// A Generic RGB in its mode RGB: red, green, blue, no dimmer.
 fn par(name: &str, universe: u16, address: u16) -> Command {
+    par_in("RGB", name, universe, address)
+}
+
+/// A Generic RGB in `mode`.
+fn par_in(mode: &str, name: &str, universe: u16, address: u16) -> Command {
     Command::Patch {
         name: text(name),
         maker: text("Generic"),
         model: text("Generic RGB"),
-        mode: text("RGB"),
+        mode: text(mode),
         at: at(universe, address),
     }
 }
@@ -111,8 +133,7 @@ fn a_patched_fixture_shows_its_light_and_keeps_it_through_any_change_of_the_patc
         fixture: 2,
         name: text("PAR 4, now left"),
     };
-    // PAR 3 (1) at 1.37 and PAR 4 (2) at 1.50, PAR 4 red by grabs that are live, or ended
-    // and kept (the grab book's Kept row). Then a change, and where PAR 4 is: (change,
+    // PAR 3 (1) at 1.37 and PAR 4 (2) at 1.50, PAR 4 red by the hand. Then a change, and where PAR 4 is: (change,
     // PAR 4's universe and address, its bytes there, bytes left at 1.50)
     let cases = [
         (vec![], (1, 50), [255, 0, 0], [255, 0, 0]),
@@ -135,25 +156,18 @@ fn a_patched_fixture_shows_its_light_and_keeps_it_through_any_change_of_the_patc
             [0, 0, 0],
         ),
     ];
-    for ((change, (universe, address), there, left), kept) in
-        cases.iter().flat_map(|case| [(case, false), (case, true)])
-    {
+    for (change, (universe, address), there, left) in &cases {
         let (mut engine, mut sender, heard) = start();
         assert_eq!(send(&mut sender, par("PAR 3", 1, 37)), Ok(Some(1)));
         assert_eq!(send(&mut sender, par("PAR 4", 1, 50)), Ok(Some(2)));
         for command in red(2) {
-            let Ok(Begun::Grabbed { grab }) = sender.begin(command, &library()) else {
-                panic!("{command:?} grabs");
-            };
-            if kept {
-                assert_eq!(send(&mut sender, Command::EndGrab { grab }), Ok(None));
-            }
+            assert_eq!(send(&mut sender, command), Ok(None));
         }
         for command in change {
             assert!(send(&mut sender, *command).is_ok(), "{command:?}");
         }
         heard.took_everything_sent(&mut engine, &sender);
-        let case = format!("{change:?}, kept {kept}");
+        let case = format!("{change:?}");
         assert_eq!(bytes(&heard, *universe, *address), *there, "{case}");
         assert_eq!(bytes(&heard, 1, 50), *left, "{case} at 1.50");
         assert_eq!(bytes(&heard, 1, 37), [0, 0, 0], "{case}: PAR 3 is dark");
@@ -325,79 +339,364 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
     }
 }
 
-/// Sends `command` once the queue has room for it.
-fn queued(sender: &mut Sender, command: Command) -> Result<Option<GrabId>, Refusal> {
-    let library = library();
-    loop {
-        match sender.begin(command, &library) {
-            Err(Refusal::QueueFull) => std::thread::yield_now(),
-            Ok(Begun::Grabbed { grab }) => return Ok(Some(grab)),
-            Ok(_) => return Ok(None),
-            Err(refused) => return Err(refused),
+/// What 2 fixtures hold, and the release that fades it.
+#[derive(Clone)]
+struct Held {
+    fixtures: [Command; 2],
+    values: Vec<Command>,
+    release: Command,
+    /// The first of the 3 channels of each fixture that have the bytes `lit`.
+    channels: [u16; 2],
+    lit: [u8; 3],
+}
+
+/// Two fixtures of one type hold a value and go back to dark in a Fade of 2 s: the red of 2 PARs, by
+/// the hand or from Channels, the 2 white LEDs of 2 lamps with no dimmer, or only the amber of 2
+/// Flats that keep one white for both. After 1 s one more event comes for the second fixture. Only a
+/// release with no Fade of this value, a new value of it, or a fixture that goes, stops its fade.
+/// The fade of the first fixture goes on.
+#[test]
+fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light() {
+    let release = |property, fade| {
+        let (target, fade) = (
+            Target::Fixture { fixture: 2 },
+            Real::of(u16::MAX, fade).unwrap_or_default(),
+        );
+        match property {
+            Some(property) => Command::ReleaseProperty {
+                target,
+                property,
+                fade,
+            },
+            None => Command::Release {
+                target: Some(target),
+                fade,
+            },
+        }
+    };
+    let unpatch = Command::Unpatch { fixture: 2 };
+    let moved = Command::Move {
+        fixture: 2,
+        at: at(1, 53),
+    };
+    let rename = Command::Rename {
+        fixture: 2,
+        name: text("PAR 4, now left"),
+    };
+    let colour = Some(Property::Colour);
+    let intensity = Some(Property::Intensity);
+    let all = Command::Release {
+        target: None,
+        fade: Real::of(u16::MAX, 2).unwrap(),
+    };
+    let pars = Held {
+        fixtures: [par("PAR 3", 1, 37), par("PAR 4", 1, 50)],
+        values: red(1).into_iter().chain(red(2)).collect(),
+        release: all,
+        channels: [37, 50],
+        lit: [255, 0, 0],
+    };
+    let of_channels = Held {
+        values: [1, 2]
+            .map(|fixture| Command::SetChannels {
+                target: Target::Fixture { fixture },
+                channels: ChannelRuns::new(&[(1, 1)]).unwrap(),
+                value: u8::MAX,
+            })
+            .to_vec(),
+        ..pars.clone()
+    };
+    let patch = |maker, model, mode, name, address| Command::Patch {
+        name: text(name),
+        maker: text(maker),
+        model: text(model),
+        mode: text(mode),
+        at: at(1, address),
+    };
+    let cob = |name, address| {
+        patch(
+            "American DJ",
+            "COB Cannon Wash DW",
+            "2 Channel",
+            name,
+            address,
+        )
+    };
+    let whites = Held {
+        fixtures: [cob("White 1", 37), cob("White 2", 50)],
+        values: [1, 2].map(|fixture| red(fixture)[0]).to_vec(),
+        lit: [255, 255, 0],
+        ..pars.clone()
+    };
+    let flat = |name, address| patch("Cameo", "FLAT PRO 7", "5 Channel RGBWA", name, address);
+    let both = Target::Members {
+        members: Members::new(&[1, 2].map(|fixture| Member::Fixture { fixture })).unwrap(),
+    };
+    let ambers = Held {
+        fixtures: [flat("Flat 1", 37), flat("Flat 2", 50)],
+        values: vec![
+            Command::SetIntensity {
+                target: both,
+                intensity: u16::MAX,
+            },
+            Command::SetColour {
+                target: both,
+                red: u16::MAX,
+                green: u16::MAX,
+                blue: u16::MAX,
+            },
+            Command::SetProperty {
+                target: both,
+                value: Value::Control(ControlValue {
+                    control: amber(),
+                    setting: Setting::Amount(u16::MAX),
+                }),
+            },
+        ],
+        release: Command::ReleaseProperty {
+            target: both,
+            property: Property::Control(amber()),
+            fade: Real::of(u16::MAX, 2).unwrap(),
+        },
+        channels: [37, 50].map(|first| first + AMBER_CHANNEL - 1),
+        ..pars.clone()
+    };
+    let half = Command::SetIntensity {
+        target: Target::Fixture { fixture: 2 },
+        intensity: u16::MAX / 2,
+    };
+    // what fades, the events of the fade, and whether the fade of the second fixture goes on
+    let of_pars = [
+        (vec![], true),
+        (vec![release(colour, 5)], true),
+        (vec![rename], true),
+        (vec![par("PAR 5", 1, 1)], true),
+        (vec![release(colour, 0)], false),
+        (vec![release(None, 0)], false),
+        (vec![moved], false),
+        (vec![unpatch, par("PAR 4", 1, 50)], false),
+        (vec![unpatch, par_in("BGR", "PAR 4", 1, 50)], false),
+    ];
+    let cases = (of_pars.into_iter())
+        .map(|(events, goes_on)| ("the red", &pars, events, goes_on))
+        .chain([
+            ("Channels", &of_channels, vec![], true),
+            ("Channels", &of_channels, vec![release(None, 5)], true),
+            ("Channels", &of_channels, vec![release(None, 0)], false),
+            ("the whites", &whites, vec![release(intensity, 5)], true),
+            ("the whites", &whites, vec![release(intensity, 0)], false),
+            ("the whites", &whites, vec![release(colour, 0)], true),
+            ("the amber", &ambers, vec![], true),
+            ("the amber", &ambers, vec![half], true),
+            ("the amber", &ambers, vec![red(2)[1]], false),
+        ]);
+    for (what, held, events, goes_on) in cases {
+        let case = format!("{what}: {events:?}");
+        let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
+        for command in held.fixtures {
+            assert!(send(&mut sender, command).is_ok(), "{case}");
+        }
+        for command in &held.values {
+            assert_eq!(send(&mut sender, *command), Ok(None), "{case}");
+        }
+        let before = desk.step(&sender);
+        let lit = held.channels.map(|channel| bytes(before.dmx, 1, channel));
+        assert_eq!(lit, [held.lit; 2], "{case}: held");
+        let begun = before.picture.now();
+        assert_eq!(send(&mut sender, held.release), Ok(None), "{case}");
+        desk.step(&sender);
+        let mut shown = |ms, events: &[Command], sender: &mut Sender| {
+            desk.time_to(begun + Duration::from_millis(ms));
+            for event in events {
+                assert!(send(sender, *event).is_ok(), "{case}: {event:?}");
+            }
+            let frame = desk.step(sender);
+            held.channels.map(|address| bytes(frame.dmx, 1, address))
+        };
+        let [first, second] = shown(1000, &[], &mut sender);
+        assert_eq!(first, second, "{case}: both fades are the same");
+        assert!(
+            (100..156).contains(&first[0]),
+            "{case}: in the fade: {first:?}"
+        );
+        for (ms, now) in [(1100, &events[..]), (1300, &[])] {
+            let [first, second] = shown(ms, now, &mut sender);
+            assert!(
+                first[0] > 60,
+                "{case}: the first one fades at {ms} ms: {first:?}"
+            );
+            let kept = if goes_on { first } else { [0; 3] };
+            assert_eq!(second, kept, "{case}: at {ms} ms");
         }
     }
 }
 
-fn grab_colour(group: &str) -> Command {
-    Command::SetProperty {
-        target: Target::Group { group: text(group) },
-        value: Value::Colour(Rgb {
-            red: u16::MAX,
-            ..Rgb::BLACK
-        }),
+/// PAR 4 holds the palette Warm, and PAR 3 holds the same red by the hand. Then Warm gets a new
+/// value: a light that holds Warm shows it, and each other light stays as it is. Record keeps the
+/// light. Warm has an amber, and a PAR has no amber LED: it holds Warm, also at the start of a take.
+#[test]
+fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
+    let warm = text("Warm");
+    let mut parts = Controls::NONE;
+    parts.set(amber(), Some(Setting::Amount(u16::MAX)));
+    let store = |red, green| Command::StoreColourPalette {
+        name: warm,
+        colour: Rgb {
+            red,
+            green,
+            blue: 0,
+        },
+        parts,
+    };
+    let par_4 = Target::Fixture { fixture: 2 };
+    let now = Real::default();
+    let green = Command::SetColour {
+        target: par_4,
+        red: 0,
+        green: u16::MAX,
+        blue: 0,
+    };
+    let release = Command::Release {
+        target: Some(par_4),
+        fade: now,
+    };
+    let gone = Command::RemovePalette {
+        kind: PaletteKind::Colour,
+        name: warm,
+    };
+    // what comes after the palette on PAR 4, and PAR 4 after the new value and after Record
+    let cases = [
+        (vec![], [0, 255, 0]),
+        (vec![green, store(u16::MAX, 0)], [0, 255, 0]),
+        (vec![release], [0; 3]),
+        (vec![gone], [255, 0, 0]),
+    ];
+    for (between, expected) in cases {
+        let case = format!("{between:?}");
+        let (mut engine, mut sender, heard) = start();
+        for command in [par("PAR 3", 1, 37), par("PAR 4", 1, 50)] {
+            assert!(send(&mut sender, command).is_ok(), "{case}");
+        }
+        let full = red(2)[0];
+        let apply = Command::ApplyPalette {
+            target: par_4,
+            palette: warm,
+            fade: now,
+        };
+        for command in red(1).into_iter().chain([full, store(u16::MAX, 0), apply]) {
+            assert_eq!(send(&mut sender, command), Ok(None), "{case}: {command:?}");
+        }
+        heard.took_everything_sent(&mut engine, &sender);
+        assert_eq!(bytes(&heard, 1, 50), [255, 0, 0], "{case}: the palette");
+        let held = Deed::Palette {
+            kind: PaletteKind::Colour,
+            palette: warm,
+            target: Target::Members {
+                members: Members::new(&[Member::Fixture { fixture: 2 }]).unwrap(),
+            },
+            fade: Duration::ZERO,
+        };
+        assert!(
+            sender.programmer().contains(&held),
+            "{case}: a take starts with the palette"
+        );
+        for command in between.into_iter().chain([store(0, u16::MAX)]) {
+            assert_eq!(send(&mut sender, command), Ok(None), "{case}: {command:?}");
+        }
+        for when in ["after the new value", "after Record"] {
+            heard.took_everything_sent(&mut engine, &sender);
+            assert_eq!(bytes(&heard, 1, 50), expected, "{case}: {when}");
+            assert_eq!(bytes(&heard, 1, 37), [255, 0, 0], "{case}: PAR 3 {when}");
+            if when == "after the new value" {
+                assert_eq!(send(&mut sender, Command::Record), Ok(None), "{case}");
+            }
+        }
     }
 }
 
+/// Spot 1 and Spot 2 hold the position palette Side, each at its own position. Then Side changes: a
+/// light that Side still has goes to its new position, and a light that Side has no more stays where
+/// it is. Record keeps both.
 #[test]
-fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
-    let (mut engine, mut sender, heard) = start();
-    let shehds = Command::Patch {
-        name: text("Spot"),
-        maker: text("Shehds"),
-        model: text("LED Spot 100W"),
-        mode: text("14 Channel"),
-        at: at(1, 10),
+fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette() {
+    // The coarse bytes of pan and tilt. The fine bytes are in the middle, so no conversion to degrees moves a coarse byte.
+    const FIRST: [u8; 2] = [0x20, 0x30];
+    const SECOND: [u8; 2] = [0x50, 0x60];
+    const NEW: [u8; 2] = [0xa0, 0xb0];
+    let now = Real::default();
+    let side = text("Side");
+    let spot = |fixture| Target::Fixture { fixture };
+    let place = |fixture, [pan, tilt]: [u8; 2]| Command::SetProperty {
+        target: spot(fixture),
+        value: Value::Position(Position {
+            pan: u16::from_be_bytes([pan, 0x80]),
+            tilt: u16::from_be_bytes([tilt, 0x80]),
+        }),
     };
-    assert_eq!(send(&mut sender, par("PAR", 1, 1)), Ok(Some(1)));
-    assert_eq!(send(&mut sender, shehds), Ok(Some(2)));
-    let both = Command::SetGroup {
-        name: text("both"),
-        members: MemberList::Fits(
-            Members::new(&[
-                Member::Fixture { fixture: 1 },
-                Member::Fixture { fixture: 2 },
-            ])
-            .unwrap(),
+    let store = |fixtures: &[u16]| {
+        let members: Vec<_> = (fixtures.iter())
+            .map(|fixture| Member::Fixture { fixture: *fixture })
+            .collect();
+        Command::SetPositionPalette {
+            name: side,
+            members: MemberList::Fits(Members::new(&members).unwrap()),
+        }
+    };
+    let apply = |fixture| Command::ApplyPositionPalette {
+        target: spot(fixture),
+        palette: side,
+        fade: now,
+    };
+    let only_spot_1 = [place(1, NEW), store(&[1])];
+    // what changes Side, and where Spot 1 and Spot 2 are after it and after Record
+    let cases = [
+        ("Side has only Spot 1", only_spot_1.to_vec(), [NEW, SECOND]),
+        (
+            "Undo gives Side its first positions",
+            [&only_spot_1[..], &[apply(1), Command::Undo]].concat(),
+            [FIRST, SECOND],
         ),
-    };
-    assert_eq!(send(&mut sender, both), Ok(None));
-    let [full, _] = red(1);
-    assert_eq!(send(&mut sender, full), Ok(None));
-    let Ok(Some(grab)) = queued(&mut sender, grab_colour("both")) else {
-        panic!("red is grabbed");
-    };
-    heard.took_everything_sent(&mut engine, &sender);
-    assert_eq!(bytes(&heard, 1, 1), [255, 0, 0]);
-    let release = Command::ReleaseProperty {
-        target: Target::Fixture { fixture: 2 },
-        property: Property::Colour,
-        fade: Real::default(),
-    };
-    assert_eq!(send(&mut sender, release), Ok(None));
-    // black: the PAR alone still holds the grab
-    let black = Command::UpdateGrab {
-        grab,
-        value: Value::Colour(Rgb::BLACK),
-    };
-    assert_eq!(send(&mut sender, black), Ok(None));
-    heard.took_everything_sent(&mut engine, &sender);
-    assert_eq!(bytes(&heard, 1, 1), [0, 0, 0]);
+    ];
+    for (case, changes, expected) in cases {
+        let (mut engine, mut sender, heard) = start();
+        for (name, address) in [("Spot 1", 1), ("Spot 2", 21)] {
+            let patch = Command::Patch {
+                name: text(name),
+                maker: text("Shehds"),
+                model: text("LED Spot 100W"),
+                mode: text("14 Channel"),
+                at: at(1, address),
+            };
+            assert!(send(&mut sender, patch).is_ok(), "{case}");
+        }
+        // pan is channel 3 of the mode, and tilt channel 4
+        let places = || [3, 23].map(|pan| [pan, pan + 1].map(|channel| heard.level(1, channel)));
+        let held = [
+            place(1, FIRST),
+            place(2, SECOND),
+            store(&[1, 2]),
+            apply(1),
+            apply(2),
+        ];
+        for (step, commands, shown) in [
+            ("the palette", &held[..], [FIRST, SECOND]),
+            ("after the change", &changes, expected),
+            ("after Record", &[Command::Record], expected),
+        ] {
+            for command in commands {
+                assert_eq!(send(&mut sender, *command), Ok(None), "{case}: {command:?}");
+            }
+            heard.took_everything_sent(&mut engine, &sender);
+            assert_eq!(places(), shown, "{case}: {step}");
+        }
+    }
 }
 
 /// A place in the room of the Visualizer and an edit of the room are no light (VISUALIZER-ROOM): the
 /// act, the same act again, one that is refused and `Undo` queue no command for the tick, and the
 /// light stays. It is so while Blackout is on too, with a fixture with a laser that is excluded from
-/// Blackout: its LED stays on, and its laser stays off (LASER-BLACKOUT).
+/// Blackout: its LED and its UV, which the programmer holds, stay on, and its laser stays off
+/// (LASER-BLACKOUT, ALL-FADERS).
 #[test]
 fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
     let (_engine, mut sender, heard) = start();
@@ -413,7 +712,14 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
         at: at(1, 10),
     };
     assert_eq!(send(&mut sender, gig_bar), Ok(Some(2)));
-    // Channel 1 is the red of its LEDs, and channel 7 is its red laser.
+    let uv = Command::SetProperty {
+        target: Target::Fixture { fixture: 2 },
+        value: Value::Control(ControlValue {
+            control: Control::new(14).unwrap(),
+            setting: Setting::Amount(u16::MAX),
+        }),
+    };
+    // Channel 1 is the red of its LEDs, channel 4 is their UV, and channel 7 is its red laser.
     for command in [
         Command::SetChannels {
             target: Target::Fixture { fixture: 2 },
@@ -424,14 +730,15 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
             fixture: 2,
             option: FixtureOption::ExcludeBlackout(true),
         },
+        uv,
     ] {
         assert_eq!(send(&mut sender, command), Ok(None));
     }
     let lights = |heard: &Heard| {
         heard.two_more_frames();
-        [1, 10, 16].map(|address| heard.level(1, address))
+        [1, 10, 13, 16].map(|address| heard.level(1, address))
     };
-    assert_eq!(lights(&heard), [255, 30, 30]);
+    assert_eq!(lights(&heard), [255, 30, 255, 30]);
     let place = |fixture, mm| Command::Place {
         members: Members::new(&[Member::Fixture { fixture }]).unwrap(),
         act: PlaceAct::To {
@@ -451,7 +758,7 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
             to: ThingEdit::At([1400, -2300]),
         })
     };
-    for (on, lit) in [(false, [255, 30, 30]), (true, [0, 30, 0])] {
+    for (on, lit) in [(false, [255, 30, 255, 30]), (true, [0, 30, 255, 0])] {
         let press = Press::Flash;
         assert_eq!(send(&mut sender, Command::Blackout { on, press }), Ok(None));
         assert_eq!(lights(&heard), lit, "Blackout {on}");

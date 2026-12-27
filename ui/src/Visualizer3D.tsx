@@ -126,7 +126,11 @@ export function Visualizer3D(props: Props) {
   createEffect(
     on([stage, works, props.shows, () => props.room(), stands, () => props.selected(), props.marked, props.points, props.lights, look, resized], ([shown, can, shows]) => {
       if (!shown || !can || !shows) return;
-      plan();
+      // The first picture comes with the canvas, so a canvas that shows is not empty. The canvas has its size only now, and the look needs it.
+      if (last < 0) {
+        resize(undefined);
+        draw();
+      } else plan();
       onCleanup(() => clearTimeout(timer));
     }),
   );

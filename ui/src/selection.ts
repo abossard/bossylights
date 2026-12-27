@@ -49,8 +49,8 @@ export interface PaletteOf {
 export const PALETTE_KINDS = { colour_palette: "Colour", position_palette: "Position" } as const;
 
 /** Whether the last change on the MIDI controller set this value: its fader has the ring (APC-PROGRAMMER). A channel can have more than one fader, each with its own values. */
-export const hasRing = ({ selection }: ProgrammerState, value: Exclude<Programmed["ring"][number], object> | { channel: number; band?: Band }): boolean =>
-  selection[0]().ring.some((each) => (typeof each === "string" || typeof value === "string" ? each === value : "Channel" in each && each.Channel.channel === value.channel && (value.band === undefined || each.Channel.band.low === value.band.low)));
+export const hasRing = ({ selection }: ProgrammerState, value: Exclude<Programmed["ring"][number], object> | { control: number } | { channel: number; band?: Band }): boolean =>
+  selection[0]().ring.some((each) => (typeof each === "string" || typeof value === "string" ? each === value : "control" in value ? "Control" in each && each.Control === value.control : "Channel" in each && each.Channel.channel === value.channel && (value.band === undefined || each.Channel.band.low === value.band.low)));
 
 /** What the three views of the programmer share. It stays while the desk shows another layout. The engine holds the selection, the attribute and the page of Channels, and this window holds the rest. */
 export interface ProgrammerState {
