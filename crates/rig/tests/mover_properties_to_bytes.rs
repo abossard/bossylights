@@ -556,7 +556,7 @@ fn axis_metadata_separates_position_evidence_from_other_functions() {
 }
 
 #[test]
-fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
+fn a_hybrid_binds_its_companions_to_neutral_or_to_the_default() {
     let red = r#"<Channel Name="Red" Preset="IntensityRed"/>"#;
     let wheel = |name: &str, open: &str, colour: &str| {
         format!(
@@ -567,6 +567,11 @@ fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
     };
     let open_red = wheel("Wheel", "Open", "#ff0000");
     let spin_red = wheel("Wheel", "Spin", "#ff0000");
+    let default_red = spin_red.replace(
+        r#"<Channel Name="Wheel""#,
+        r#"<Channel Name="Wheel" Default="30""#,
+    );
+    let open_and_more = wheel("Wheel", "Open. RGBW color mixing enabled", "#ff0000");
     let open_blue = wheel("Second", "Open", "#0000ff");
     let spin_blue = wheel("Second", "Spin", "#0000ff");
     let spin_white = wheel("Wheel", "Spin", "#ffffff");
@@ -578,7 +583,7 @@ fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
     };
     // (channels, mode, colour, bytes 1 and 2, or the refusal)
     type Case<'a> = (String, &'a [&'a str], Rgb, Result<[u8; 2], Unfit>);
-    let cases: [Case; 8] = [
+    let cases: [Case; 10] = [
         // mixes and has a wheel: the wheel holds its neutral slot, the colour is mixed
         (
             format!("{red}{open_red}"),
@@ -592,19 +597,33 @@ fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
             blue,
             Ok([0, 4]),
         ),
-        // no neutral slot: refused
+        // no neutral slot and no default: the wheel stays at 0
         (
             format!("{red}{spin_red}"),
             &["Red", "Wheel"],
             RED,
-            Err(Unfit::Refused(unsupported(1, Property::Colour))),
+            Ok([255, 0]),
         ),
-        // a static white overrides an added mix: refused
+        // no neutral slot: the wheel stays at its default
+        (
+            format!("{red}{default_red}"),
+            &["Red", "Wheel"],
+            RED,
+            Ok([255, 30]),
+        ),
+        // the name of the range has "open" and more
+        (
+            format!("{red}{open_and_more}"),
+            &["Red", "Wheel"],
+            RED,
+            Ok([255, 4]),
+        ),
+        // a static white overrides an added mix: the wheel does not go to it
         (
             format!("{red}{spin_white}"),
             &["Red", "Wheel"],
             RED,
-            Err(Unfit::Refused(unsupported(1, Property::Colour))),
+            Ok([255, 0]),
         ),
         // a CMY mix goes through a white (open) slot
         (
@@ -630,7 +649,7 @@ fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
             format!("{open_red}{spin_blue}"),
             &["Wheel", "Second"],
             RED,
-            Err(Unfit::Refused(unsupported(1, Property::Colour))),
+            Ok([14, 0]),
         ),
     ];
     for (channels, names, colour, expected) in cases {
@@ -651,44 +670,45 @@ fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
 
 /// A hybrid's colour macro at 0 lets the mix through when its label says the macro is off,
 /// whatever its preset, or names the channels the light mixes with. Red held: the red
-/// channel and the macro's byte, or the refusal.
+/// channel and the macro's byte.
 #[test]
 fn a_hybrid_macro_at_0_is_neutral_by_its_label() {
     let black = r##"Preset="ColorMacro" Res1="#000000""##;
     let white = r##"Preset="ColorMacro" Res1="#ffffff""##;
     let amber = r##"Preset="ColorMacro" Res1="#ffcf8f""##;
-    let refused = || Err(Unfit::Refused(unsupported(1, Property::Colour)));
-    // (the range at 0: label and preset, then red and the macro's byte, or the refusal)
-    type Case<'a> = (&'a str, &'a str, Result<[u8; 2], Unfit>);
+    // no such label and no default: the macro stays at 0
+    let at_0 = [255, 0];
+    // (the range at 0: label and preset, then red and the macro's byte)
+    type Case<'a> = (&'a str, &'a str, [u8; 2]);
     let cases: [Case; 24] = [
-        ("Macro Color OFF", "", Ok([255, 4])),
-        ("Colour off", "", Ok([255, 4])),
-        ("Off (no function)", "", Ok([255, 4])),
-        ("None", "", Ok([255, 4])),
-        ("Nothing", "", Ok([255, 4])),
-        ("Inactive", "", Ok([255, 4])),
-        ("No function (overrides Ch. 2\u{2013}4)", "", Ok([255, 4])),
-        ("Off", black, Ok([255, 4])),
-        ("Not functional", white, Ok([255, 4])),
-        ("No function (0=default)", white, Ok([255, 4])),
+        ("Macro Color OFF", "", [255, 4]),
+        ("Colour off", "", [255, 4]),
+        ("Off (no function)", "", [255, 4]),
+        ("None", "", [255, 4]),
+        ("Nothing", "", [255, 4]),
+        ("Inactive", "", [255, 4]),
+        ("No function (overrides Ch. 2\u{2013}4)", "", [255, 4]),
+        ("Off", black, [255, 4]),
+        ("Not functional", white, [255, 4]),
+        ("No function (0=default)", white, [255, 4]),
         // names the channel the light mixes with
-        ("Use channel 1-1 to control colour", "", Ok([255, 4])),
+        ("Use channel 1-1 to control colour", "", [255, 4]),
         // names the macro itself, or a channel the mode does not have
-        ("Channel 2-2", "", refused()),
-        ("Channels 1-3", "", refused()),
+        ("Channel 2-2", "", at_0),
+        ("Channels 1-3", "", at_0),
         // channels backwards, or a colour of its own beside them
-        ("Channel 2-1", "", refused()),
-        ("Use channel 1-1", black, refused()),
+        ("Channel 2-1", "", at_0),
+        ("Use channel 1-1", black, at_0),
         // dark, or more than the macro off
-        ("Black", black, refused()),
-        ("Blackout", "", refused()),
-        ("LEDs off (blackout)", black, refused()),
-        ("All LEDs off", black, refused()),
-        ("LED off", "", refused()),
-        ("OFF/Color", "", refused()),
-        ("Color 1 (off)", "", refused()),
-        ("Bastard amber", amber, refused()),
-        ("White", white, refused()),
+        ("Black", black, at_0),
+        ("Blackout", "", at_0),
+        ("LEDs off (blackout)", black, at_0),
+        ("All LEDs off", black, at_0),
+        ("LED off", "", at_0),
+        ("OFF/Color", "", at_0),
+        ("Color 1 (off)", "", at_0),
+        ("Bastard amber", amber, at_0),
+        ("White", white, at_0),
     ];
     for (label, preset, expected) in cases {
         let channels = format!(
@@ -697,29 +717,35 @@ fn a_hybrid_macro_at_0_is_neutral_by_its_label() {
   <Capability Min="10" Max="19" Preset="ColorMacro" Res1="#ff0000">Red</Capability></Channel>"##
         );
         let mode = made(&channels, &["Red", "Macro"]);
-        let found = compile(&mode, at(1), light(0), Universes::ONE, lights()).map(|rigged| {
-            let red = Light {
-                intensity: Some(FULL),
-                colour: Some(RED),
-                ..Light::DARK
-            };
-            let mut out = [Levels::ZERO];
-            common::shown(&[red], &rigged, &mut out);
-            [out[0].0[0], out[0].0[1]]
-        });
-        assert_eq!(found, expected, "{label}");
+        let rigged = compile(&mode, at(1), light(0), Universes::ONE, lights()).unwrap();
+        let red = Light {
+            intensity: Some(FULL),
+            colour: Some(RED),
+            ..Light::DARK
+        };
+        let mut out = [Levels::ZERO];
+        common::shown(&[red], &rigged, &mut out);
+        assert_eq!(out[0].0[..2], expected, "{label}");
     }
 }
 
-/// The range at 0 must be the one that turns the macro off: off at 10 is not.
+/// The range at 0 must be the one that turns the macro off: off at 10 is not, so the macro stays
+/// at 0, because the file gives no default.
 #[test]
 fn a_hybrid_macro_off_past_0_is_no_bypass() {
     let channels = r##"<Channel Name="Red" Preset="IntensityRed"/><Channel Name="Macro"><Group Byte="0">Colour</Group>
   <Capability Min="0" Max="9" Preset="ColorMacro" Res1="#ff0000">Red</Capability>
   <Capability Min="10" Max="19">Macro off</Capability></Channel>"##;
     let mode = made(channels, &["Red", "Macro"]);
-    let found = compile(&mode, at(1), light(0), Universes::ONE, lights()).map(|_| ());
-    assert_eq!(found, Err(Unfit::Refused(unsupported(1, Property::Colour))));
+    let rigged = compile(&mode, at(1), light(0), Universes::ONE, lights()).unwrap();
+    let red = Light {
+        intensity: Some(FULL),
+        colour: Some(RED),
+        ..Light::DARK
+    };
+    let mut out = [Levels::ZERO];
+    common::shown(&[red], &rigged, &mut out);
+    assert_eq!(out[0].0[..2], [255, 0]);
 }
 
 /// Every hybrid of the test definitions, red held: the byte each colour wheel holds and
@@ -747,7 +773,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
         colour: Some(RED),
         ..Light::DARK
     };
-    // (file, mode, channel from 1, its byte and the label of its range, or the refusal)
+    // (file, mode, channel from 1, its byte and the label of its range)
     type Row<'a> = (&'a str, &'a str, usize, Result<(u8, &'a str), Unfit>);
     let x4 = "GLP-Impression-X4.qxf";
     let mac = "Martin-MAC-2000-Wash.qxf";
@@ -771,29 +797,38 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
     let mix = "Colors adjustable via RGBW";
     let no_filter = "No function - no filter, color channels used";
     let default = "No function (0=default)";
-    // RGB beside colour macros without a bypass: a static white would override the mix
-    let refused = || Err(Unfit::Refused(unsupported(1, Property::Colour)));
     let expected: &[Row] = &[
-        // a slot at 0 ("Color 1 (off)"), and a colour temperature at 0
-        (qa5, "10 Channel", 8, refused()),
-        (qa5, "11 Channel", 8, refused()),
-        (qa5, "11 Channel", 10, refused()),
+        // No range lets the mix through and the file has no default: the wheel stays at 0. A slot
+        // at 0 ("Color 1 (off)"), and a colour temperature at 0
+        (qa5, "10 Channel", 8, Ok((0, "Color 1 (off)"))),
+        (qa5, "11 Channel", 8, Ok((0, "Color 1 (off)"))),
+        (qa5, "11 Channel", 10, Ok((0, "3200 K"))),
         // bastard amber at 0
-        (adj, "6 Channels mode", 4, refused()),
-        (adj, "8 Channels mode", 4, refused()),
+        (adj, "6 Channels mode", 4, Ok((0, "Bastard amber"))),
+        (adj, "8 Channels mode", 4, Ok((0, "Bastard amber"))),
         // "Off" with a black preset: the macro is off
         (vpar, "7 Channel", 7, Ok((7, "Off"))),
         (vpar, "6 Channel", 6, Ok((7, "Off"))),
         // "Off/Color change/fade 1/Slow to fast": more than off
-        (hex5, "11 Channel", 10, refused()),
-        (hex5, "12 Channel", 10, refused()),
-        // The rig has no recognised colour-wheel bypass for "Open / White".
-        (domino, "Standard", 12, refused()),
-        (domino, "Standard", 19, refused()),
-        (domino, "Basic", 10, refused()),
-        (domino, "Basic", 17, refused()),
-        (domino, "Extended", 15, refused()),
-        (domino, "Extended", 29, refused()),
+        (
+            hex5,
+            "11 Channel",
+            10,
+            Ok((0, "Off/Color change/fade 1/Slow to fast")),
+        ),
+        (
+            hex5,
+            "12 Channel",
+            10,
+            Ok((0, "Off/Color change/fade 1/Slow to fast")),
+        ),
+        // The name of the range has "open" and more.
+        (domino, "Standard", 12, Ok((1, "Open / White"))),
+        (domino, "Standard", 19, Ok((1, "No function"))),
+        (domino, "Basic", 10, Ok((1, "Open / White"))),
+        (domino, "Basic", 17, Ok((1, "No function"))),
+        (domino, "Extended", 15, Ok((1, "Open / White"))),
+        (domino, "Extended", 29, Ok((1, "No function"))),
         (mistral, "Standard", 15, Ok((1, "Open"))),
         (mistral, "Basic", 13, Ok((1, "Open"))),
         (mistral, "Extended", 18, Ok((1, "Open"))),
@@ -818,10 +853,10 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             8,
             Ok((2, "Colour off")),
         ),
-        // the derbies and the laser beside the par mix (#395 part 3, W8)
+        // the derbies beside the par mix (#395 part 3, W8), and the laser: no colour turns it on
         (gigbar, "35-channel", 11, Ok((0, "Blackout"))),
         (gigbar, "35-channel", 14, Ok((0, "Blackout"))),
-        (gigbar, "35-channel", 17, Ok((59, "Red"))),
+        (gigbar, "35-channel", 17, Ok((0, "Blackout"))),
         (ovation, "10 Channel", 9, Ok((2, "None"))),
         (ovation, "10 Channel", 10, Ok((2, "None"))),
         (ovation, "12 Channel", 8, Ok((2, "None"))),
@@ -839,7 +874,12 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             Ok((4, "White")),
         ),
         // "LED off": dark
-        ("Contest-SFX-HO150QC.qxf", "8 Channel", 7, refused()),
+        (
+            "Contest-SFX-HO150QC.qxf",
+            "8 Channel",
+            7,
+            Ok((0, "LED off")),
+        ),
         (ek, "16 Channel", 6, Ok((4, "Macro Color OFF"))),
         (ek, "20 Channel", 10, Ok((4, "Macro Color OFF"))),
         (
@@ -852,7 +892,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             "Equinox-Party-Par-LED-PAR-56.qxf",
             "6 Channel",
             4,
-            refused(),
+            Ok((0, "Blackout")),
         ),
         (x4, "Normal", 5, Ok((3, mix))),
         (x4, "Compress", 5, Ok((3, mix))),
@@ -876,11 +916,11 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
         (mac, "16-bit with Dimmer Wheel", 7, Ok((0, "White"))),
         (mac301, "Standard 8bit", 13, Ok((0, "Inactive"))),
         (mac301, "Standard 16bit", 16, Ok((0, "Inactive"))),
-        (robin, "38 Channel", 32, Ok((175, "Red"))),
+        (robin, "38 Channel", 32, Ok((0, "No function"))),
         (robin, "22 Channel", 16, Ok((0, "No function"))),
         (robin, "16 Channel", 12, Ok((0, "No function"))),
         // "38 Channel #2" is refused: its zone heads start one channel early (#395).
-        (robin, "37 Channel", 32, Ok((175, "Red"))),
+        (robin, "37 Channel", 32, Ok((0, "No function"))),
         // "No function" with a white preset: the macro is off
         (spikie, "Standard 16-bit (RGB)", 9, Ok((0, default))),
         (spikie, "Reduced 8-bit (RGB)", 9, Ok((0, default))),
@@ -893,7 +933,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             "Stairville-AF-180-LED-Fogger-Co2-FX.qxf",
             "7 Channel",
             3,
-            refused(),
+            Ok((0, "All LEDs off")),
         ),
         (
             "Stairville-CLB4-RGB-Compact-LED-Bar-4.qxf",
@@ -901,10 +941,15 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             4,
             Ok((4, "All LEDs Set via Channels 1-3")),
         ),
-        (mh100, "14-Ch Mode", 11, refused()),
-        (mh100, "14-Ch Mode", 12, refused()),
+        (mh100, "14-Ch Mode", 11, Ok((0, "All LEDs off"))),
+        (mh100, "14-Ch Mode", 12, Ok((0, "All LEDs off"))),
         // 0 to 7 is "OFF/Color": more than off
-        ("XStatic-X-240Bar-RGB.qxf", "7 Channel", 5, refused()),
+        (
+            "XStatic-X-240Bar-RGB.qxf",
+            "7 Channel",
+            5,
+            Ok((0, "OFF/Color")),
+        ),
     ];
     let mut found = Vec::new();
     for (file, fixture) in all() {

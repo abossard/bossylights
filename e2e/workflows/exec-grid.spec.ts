@@ -10,7 +10,7 @@ import { connect, framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, latePictures, nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
-import { faderTo } from "../cue-stacks";
+import { addFxOf, faderTo, inOptions, record } from "../cue-stacks";
 import type { Network } from "../ddp";
 import { cue, stackOf } from "../devices";
 import type { Frame } from "../frames";
@@ -875,6 +875,40 @@ const PRESSES_OF_FIRST: Record<Press, Presses> = {
   Toggle: { name: "Cue stack 1", press: "Toggle", lit: UV_FULL, tapStays: true, holdStays: true },
   Flash: { name: "Cue stack 1", press: "Flash", lit: UV_FULL, tapStays: false, holdStays: false },
 };
+
+/** The movement shapes of an FX, by their names in the list Shape. */
+const SHAPES = ["Circle", "Eight", "Line", "Line 2", "Diamond", "Square", "Square choppy", "Square true", "Leaf"];
+
+// RIG-VARIETY: Execute offers a control only to a group that can take it. 1 light of the group that can take it is enough.
+// Washes has the UV wash, with no colour and no pan. Strobes has the Strobe, with a colour and no pan. Movers has the Mover, and Mixed has the UV wash and the Mover.
+test("the list Control in this cell offers the XY pad and the colour palettes only for a group with a light that can take them, and the list Shape of an FX offers the movement shapes only for a group with a light that turns", { tag: ["@CELL-XY-PAD", "@CELL-COLOUR-PALETTES", "@FX-MOVE", "@RIG-VARIETY"] }, async ({ page, engine, show }) => {
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  for (const [name, fixtures] of Object.entries({ Washes: [3], Strobes: [5], Movers: [1], Mixed: [3, 1] })) expect(await send(engine, { SetGroup: { name, members: fixtures.map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
+  await record(page, show, "UV wash", 100, 1);
+
+  const free = cellOf(page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid"), 8, 8);
+  await free.click();
+  const list = cellControlsOf(page);
+  await expect(list.getByRole("button", { name: /^XY pad of / })).toHaveText(["XY pad of Movers", "XY pad of Mixed"]);
+  await expect(list.getByRole("button", { name: /^Colour palettes of / })).toHaveText(["Colour palettes of Strobes", "Colour palettes of Movers", "Colour palettes of Mixed"]);
+  await free.click();
+  await expect(list).toHaveCount(0);
+
+  for (const [at, group] of ["Washes", "Mixed"].entries()) await addFxOf(engine, group, { look: 1, cue: 1, at: at + 1 });
+  await inOptions(page, 1, async (options) => {
+    await options.getByRole("button", { name: /^FX\b/ }).click();
+    const part = options.getByRole("region", { name: "FX of Cue 1", exact: true });
+    for (const [at, shapes] of [[], SHAPES].entries()) {
+      const shape = part.getByRole("group", { name: `FX ${at + 1}`, exact: true }).getByRole("combobox", { name: /^Shape\b/ });
+      await shape.click();
+      await expect(part.getByRole("option", { name: "Script", exact: true }), "the list is open").toHaveCount(1);
+      await expect(part.getByRole("option", { name: new RegExp(`^(?:${SHAPES.join("|")})$`) }), `the shapes of FX ${at + 1}`).toHaveText(shapes);
+      await shape.click();
+      await expect(part.getByRole("option")).toHaveCount(0);
+    }
+  });
+});
 
 /** CELL-REMOVE: one control of each kind, by its name in the list "Control in this cell", and its cell. A part of the control that takes a press is at the centre of the cell. */
 const CONTROLS: Array<{ name: string; at: [column: number, row: number] }> = [

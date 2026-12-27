@@ -7,10 +7,11 @@ import { expectPeaksOnBeats, timeOf } from "../checks";
 import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf, pickInput } from "../click-track";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { addFxOf, changeFx, execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
+import { setTempo, STEPS, stepsRgbw, type Paint } from "../script-steps";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import { type Moment, writeFilm } from "../film";
-import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, openTempo, programmerOf, pressUndo, showFader, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, programmerOf, pressUndo, showFader, showLayout, useLayout } from "../layout";
 import { linesOf, onlyLog, pressesOf } from "../session-log";
 import { afterEngine, afterFile, settled } from "../settled";
 
@@ -728,16 +729,6 @@ async function recordPosition(desk: Desk, group: string, point: Point, id: numbe
 /** The drag to the middle of the pad of `group`: half of Pan and Tilt of each of its fixtures. */
 const toHalf = (group: string): Point => ({ at: [50, 50], pose: group === BACK ? poseOf(HALF_MOVER, HALF_BALL) : poseOf(HALF_MOVER), why: `The middle of the pad of ${group} is half of Pan and Tilt` });
 
-/** Sets the tempo of the desk. At 120 a beat is 500 ms. */
-async function setTempo(page: Page, bpm = 120) {
-  await useLayout(page, "Show");
-  await openTempo(page);
-  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
-  await tempo.fill(String(bpm));
-  await tempo.press("Enter");
-  await expect(tempo).toHaveValue(String(bpm));
-}
-
 /** The desk at the tempo 120 with the XY pad of `group`, and with Cue stack 1, which holds `group` at half of its Pan and Tilt and does not run. Back is the UV wash, the Mover and the Ball, and Spot is the Mover. */
 async function deskAtHalf(page: Page, engine: string, to: string, clock: Clock, group: string): Promise<Desk> {
   const { rest } = await deskWithBack(page, engine, to, clock, ["UV wash", "Mover", "Ball"]);
@@ -1103,28 +1094,9 @@ const BEAT_MS = 500;
 const LINES = ["LED Matrix line 1", "LED Matrix line 2", "LED Matrix line 3", "LED Matrix line 4"];
 /** The columns and the rows of the picture on `LINES`, one below the other. */
 const [COLUMNS, ROWS] = [80, LINES.length];
-/** The steps of the script "Steps". Then it starts again. */
-const STEPS = 8;
 const NOT_RUNNING = "Start the cue stack to see the FX.";
 /** Each cue has the Mover at 20% below its FX: the beam Spot at 1/6 and the beam Wash at 1/14. */
 const MOVER_20: Lit = { "1/6": 51, "1/14": 51 };
-
-/** The values of the cell in the column `x` and the row `y`, each from 0: red, green, blue, and white where the light has it. */
-type Paint = (x: number, y: number) => number[];
-
-/** Red, green and blue that the script "Steps" draws in its step `step`. */
-const steps = (step: number): Paint => (x, y) => {
-  const high = 56 + 2 * ((x + 5 * y + 11 * step) % 100);
-  const low = 2 * ((x + 3 * y + 7 * step) % 20);
-  return [0, 1, 2].map((part) => (part === (y + step) % 3 ? high : low));
-};
-
-/** The same picture on lights with a white: the white takes the part that red, green and blue have together. */
-const stepsRgbw = (step: number): Paint => (x, y) => {
-  const cell = steps(step)(x, y);
-  const white = Math.min(...cell);
-  return [...cell.map((value) => value - white), white];
-};
 
 const RED: Paint = () => [255, 0, 0, 0];
 const BLUE: Paint = () => [0, 0, 255, 0];
@@ -1370,7 +1342,9 @@ test("a script draws on 4 LED Matrix lines: from the press on, each frame of a b
 // still shows the Size 100%, and another window set 50%. So the FX has the Width of this window and the Size of the other one. The other tests of FX check what each setting does at the output.
 test("each control of an FX sends one setting, and while the picture is late a change of the Width keeps the Size that another window set", { tag: ["@INTENT-ONLY"] }, async ({ page, engine, network, clock, show }) => {
   const pictures = await latePictures(page, engine);
-  await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
+  // The Mover and the Ball of Back turn, so the list Shape has the movement shapes.
+  await deskWithBack(page, engine, (await network.plug("Strip")).address, clock);
+  await record(page, show, "Mover", 20, 1);
   await recordCommands(page);
   await inOptions(page, 1, async (options) => {
     expect.soft(await sentBy(page, async () => void (await addFx(options, 1))), "Add FX names the cue and the group").toEqual([{ AddFx: { look: 1, cue: 1, group: BACK } }]);
@@ -1600,14 +1574,14 @@ test.describe("The operator has the script \"Other\", and changes its file", () 
   });
 });
 
-test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own column. The lights with no red, green and blue keep the values of the cue", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own place. The lights with no red, green and blue keep the values of the cue", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
   const desk = await deskWithBack(page, engine, (await network.plug("Strip")).address, clock);
   await setTempo(page);
   await record(page, show, "Mover", 20, 1);
   await pressStack(page, 1, false);
   await inOptions(page, 1, async (options) => void (await addScript(options, 1)));
   /**
-   * The script in the 95 columns of Back: the UV wash has column 0, the Mover 1 to 3 with its beam Wash in 3, the Ball 4 to 14 with its pixels from 5 on, and the line 15 to 94.
+   * The script in the 89 columns and 2 rows of Back: the UV wash has column 0, the Mover 1 to 3 with its beam Wash in 3, the Ball 4 to 8 with 5 pixels in each row, as its file says, and the line 9 to 88.
    * `dimmer` is the dimmer of the lights that have one, and the line has no dimmer, so its colour has the share `size`.
    */
   const inBack = (script: Paint, { dimmer, size }: { dimmer: number; size: number }): Lit => ({
@@ -1615,8 +1589,9 @@ test("a script on a group of different fixtures: the beam Wash of the Mover, the
     "1/14": dimmer,
     "1/36": dimmer,
     ...channelsWith(script, [1, 16], 1, [3, 0]),
-    ...channelsWith(script, [1, 38], 10, [5, 0]),
-    ...channelsWith(mixOf([size, script]), [2, 1], COLUMNS, [15, 0]),
+    ...channelsWith(script, [1, 38], 5, [4, 0]),
+    ...channelsWith(script, [1, 58], 5, [4, 1]),
+    ...channelsWith(mixOf([size, script]), [2, 1], COLUMNS, [9, 0]),
   });
   const expectInBack = async (wanted: Lit, why: string) => {
     const { "1/8": wheel = 0, ...lit } = changes(desk.rest, await litAt(engine));
@@ -1631,7 +1606,7 @@ test("a script on a group of different fixtures: the beam Wash of the Mover, the
     for (const step of [0, 1, 2]) {
       await path.to(step + 0.5);
       await expectInBack(inBack(stepsRgbw(step), { dimmer: 255, size: 1 }), `Back has step ${step} of the script, and the UV wash and the beam Spot do not have it`);
-      expect(await previewOf(fx), `The FX preview shows step ${step} in 1 row`).toEqual(pictureOf(stepsRgbw(step), 95, 1));
+      expect(await previewOf(fx), `The FX preview shows step ${step} in 2 rows`).toEqual(pictureOf(stepsRgbw(step), 89, 2));
     }
     await faderTo(faderOf(fx, "Size"), 50);
     await path.to(4.5);

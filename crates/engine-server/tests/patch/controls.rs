@@ -7,6 +7,7 @@ use super::{open_virtual, patch_once_read};
 use engine::Open;
 use engine_core::Universes;
 use engine_server::Virtual;
+use fixture_library::Kind;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -322,7 +323,11 @@ fn value(v: &Value) -> String {
     }
 }
 
+/// An axis in short: `none` for one that the head does not have.
 fn axis(a: &Value) -> String {
+    if a.is_null() {
+        return "none".to_string();
+    }
     format!(
         "{} {}-{} beyond {}",
         value(&a["value"]),
@@ -574,7 +579,8 @@ async fn heads_join_only_when_their_controls_and_rules_move_along() {
 }
 
 /// Expected answers, hand-worked: a pan that spins below and above its positions keeps
-/// them in `beyond`, never its travel; the degrees come from the file.
+/// them in `beyond`, never its travel; the degrees come from the file. A head with only a pan
+/// or only a tilt has a position too.
 #[tokio::test]
 async fn an_axis_keeps_its_travel_the_ranges_beyond_and_the_files_degrees() {
     let spinner = inline(
@@ -587,7 +593,30 @@ async fn an_axis_keeps_its_travel_the_ranges_beyond_and_the_files_degrees() {
         <Physical><Focus Type="Head" PanMax="360" TiltMax="270"/></Physical>"#,
         r#"<Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel>"#,
     );
-    let folder = definitions(&[], &[("spinner.qxf".into(), spinner)]);
+    // a head with only a tilt, and a bar with 1 pan for 2 heads that each tilt
+    let axes = r#"<Channel Name="Pan" Preset="PositionPan"/>
+        <Channel Name="Tilt" Preset="PositionTilt"/>
+        <Channel Name="Tilt fine" Preset="PositionTiltFine"/>
+        <Physical><Focus Type="Head" PanMax="360" TiltMax="185"/></Physical>"#;
+    let tilter = inline(
+        "Tilter",
+        axes,
+        r#"<Channel Number="0">Tilt</Channel><Channel Number="1">Tilt fine</Channel>"#,
+    );
+    let bar = inline(
+        "Bar",
+        axes,
+        r#"<Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel><Channel Number="2">Tilt</Channel>
+        <Head><Channel>1</Channel></Head><Head><Channel>2</Channel></Head>"#,
+    );
+    let folder = definitions(
+        &[],
+        &[
+            ("spinner.qxf".into(), spinner),
+            ("tilter.qxf".into(), tilter),
+            ("bar.qxf".into(), bar),
+        ],
+    );
     let mut socket = desk(folder.path()).await;
     let controls = controls_of(&mut socket, &patch_inline("Spinner")).await;
     assert_eq!(
@@ -600,6 +629,23 @@ async fn an_axis_keeps_its_travel_the_ranges_beyond_and_the_files_degrees() {
         .collect();
     assert_eq!(beyond, [("Stop", 4), ("Clockwise spin", 228)]);
     assert_eq!(position["degrees"], json!({"pan": 360, "tilt": 270}));
+    let one_axis: [(&str, &[&str]); 2] = [
+        (
+            "Tilter",
+            &["own x1 /0: Position pan none tilt 1+2 0-255 beyond 0"],
+        ),
+        (
+            "Bar",
+            &[
+                "own x1 /0: Position pan 1 0-255 beyond 0 tilt none",
+                "cell 0 x2 /1: Position pan none tilt 2 0-255 beyond 0",
+            ],
+        ),
+    ];
+    for (model, expected) in one_axis {
+        let controls = controls_of(&mut socket, &patch_inline(model)).await;
+        assert_eq!(lines(&controls), expected, "{model}");
+    }
 }
 
 /// A choice in short: its label, its byte, its band and what it does.
@@ -789,10 +835,12 @@ fn values(control: &Value) -> Vec<&Value> {
 }
 
 /// A property over every mode of the `.qxf` files in `paths`, each a file or a folder: each
-/// channel is in exactly one control and has exactly one rule, in every cell of every run. Gives
-/// the number of files and of modes that it checks, the modes that the patch refuses (file and
-/// mode), and the number of files and of modes that the library of the engine reads.
-async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) {
+/// channel is in exactly one control and has exactly one rule, in every cell of every run, and the
+/// patch accepts each mode. The strobes and speeds for Beam have no channel of a laser, and have each
+/// strobe of a dimmer or a shutter whose label says that it goes from slow to fast. Gives the number
+/// of files and of modes that it checks, and the number of files and of modes that the library of the
+/// engine reads.
+async fn sweep(paths: &[&str]) -> ((usize, usize), (usize, usize)) {
     let mut files = Vec::new();
     for path in paths {
         let path = root().join(path);
@@ -811,7 +859,8 @@ async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) 
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let folder = definitions(&names, &[]);
     let mut socket = desk(folder.path()).await;
-    let (mut checked, mut refused, mut read) = ((0, 0), Vec::new(), (0, 0));
+    let (mut checked, mut read) = ((0, 0), (0, 0));
+    let mut faults = Vec::new();
     for file in &names {
         let bytes = std::fs::read(root().join(file)).unwrap();
         let Ok(fixture) = fixture_library::parse(file, &bytes) else {
@@ -821,10 +870,8 @@ async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) 
         for mode in &fixture.modes {
             let what = format!("{file} {}", mode.name);
             let patch = patch_of(file, &mode.name, &what, 1);
-            let Ok(controls) = patched_controls(&mut socket, &patch).await else {
-                refused.push(what);
-                continue;
-            };
+            let controls = (patched_controls(&mut socket, &patch).await)
+                .unwrap_or_else(|reply| panic!("the patch refuses {what}: {reply}"));
             let mut all = Vec::new();
             for cell in cells(&controls) {
                 let mut ruled: Vec<_> = (cell["channels"].as_array().unwrap().iter())
@@ -848,6 +895,36 @@ async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) 
             all.sort_unstable();
             all.dedup();
             assert_eq!(all.len(), mode.channels.len(), "{what}");
+            let speeds = controls["Controls"]["speeds"].as_array().unwrap();
+            for (channel, number) in mode.channels.iter().zip(1..) {
+                let faders: Vec<&str> = (speeds.iter())
+                    .filter(|speed| speed["channel"] == number)
+                    .flat_map(|speed| speed["faders"].as_array().unwrap())
+                    .map(|fader| fader["label"].as_str().unwrap())
+                    .collect();
+                let name = channel.name.to_ascii_lowercase();
+                if fixture.kind == Kind::Laser || name.split(' ').any(|word| word == "laser") {
+                    if !faders.is_empty() {
+                        faults.push(format!("{what}: the laser {name} has {faders:?}"));
+                    }
+                    continue;
+                }
+                let gates = ["Intensity", "Shutter"];
+                if !(channel.declared.group.as_deref()).is_some_and(|group| gates.contains(&group))
+                {
+                    continue;
+                }
+                for range in &channel.ranges {
+                    let label = range.label.to_ascii_lowercase().replace("->", "to");
+                    let goes = ["slow to fast", "fast to slow"];
+                    if label.contains("strob")
+                        && goes.iter().any(|goes| label.contains(goes))
+                        && !faders.contains(&range.label.as_str())
+                    {
+                        faults.push(format!("{what}: {name} has no {:?}", range.label));
+                    }
+                }
+            }
             checked.1 += 1;
         }
         // The library has read the fixture by now: a patch waits for it
@@ -859,6 +936,7 @@ async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) 
             .unwrap_or_else(|| panic!("{file}: {modes}"))
             .len();
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
     send(&mut socket, &json!("Query")).await;
     let library = answer(&mut socket).await["Picture"]["library"].clone();
     read.0 = usize::try_from(
@@ -867,35 +945,31 @@ async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) 
             .unwrap_or_else(|| panic!("{library}")),
     )
     .unwrap();
-    (checked, refused, read)
+    (checked, read)
 }
 
-/// The modes of the sweep that the patch must refuse: the modes of the test definitions whose
-/// colour the patch does not support.
-const REFUSED: &[&str] = &[
-    "crates/fixture-library/tests/definitions/American-DJ-Ultra-Bar-6.qxf 6 Channels mode",
-    "crates/fixture-library/tests/definitions/American-DJ-Ultra-Bar-6.qxf 8 Channels mode",
-    "crates/fixture-library/tests/definitions/XStatic-X-240Bar-RGB.qxf 7 Channel",
-];
-
-/// The sweep over the owner's fixtures and the library's test definitions covers each file and
-/// each mode that the library of the engine reads.
+/// The sweep over the owner's fixtures, the library's test definitions, and types with a laser or
+/// with a strobe on the channel that dims covers each file and each mode that the library of the
+/// engine reads.
 #[tokio::test]
 async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
     let paths = [
         "crates/fixture-library/tests/definitions",
+        "fixtures/qlcplus/American_DJ/American-DJ-Starball-LED-DMX.qxf",
+        "fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf",
+        "fixtures/qlcplus/Eurolite/Eurolite-TMH-155.qxf",
+        "fixtures/qlcplus/JB_Systems/JB-Systems-Super-Solar-White.qxf",
+        "fixtures/qlcplus/Varytec/Varytec-Easy-Move-LED-XS-Wash.qxf",
         "fixtures/qlcplus/Cameo/Cameo-Thunderwash-600-UV.qxf",
         "fixtures/qlcplus/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
         "fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf",
         "fixtures/qlcplus/Stairville/Stairville-Hz-200-DMX.qxf",
         "fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
     ];
-    let (checked, refused, read) = sweep(&paths).await;
-    assert_eq!(refused, REFUSED, "the modes that the patch refuses");
+    let (checked, read) = sweep(&paths).await;
     assert_eq!(
-        (checked.0, checked.1 + refused.len()),
-        read,
-        "(files, modes) that the sweep checks or refuses, and that the library reads"
+        checked, read,
+        "(files, modes) that the sweep checks, and that the library reads"
     );
     assert!(read.1 > 0, "the library reads no mode");
 }

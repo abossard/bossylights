@@ -96,7 +96,7 @@ pub use library::{
     ModeSize, NamedChannel, Why, function,
 };
 pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
-pub use lowering::{speeds, with_cells, zoom};
+pub use lowering::{speeds, travel, with_cells, zoom};
 pub use programmer::{Act, Attribute, Linear, Programmer, Ring, Select, UpdateLine};
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
@@ -117,12 +117,13 @@ use engine_core::{
 };
 use measure::Summary;
 use projection::Question;
+use rig::GroupProperties;
 use rig::stage::{Body, Light};
 use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 92;
+pub const API_VERSION: u16 = 93;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -450,6 +451,9 @@ pub enum Reply<'a> {
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
         groups: &'a [Grouped<'a>],
+        /// What a value can set on each group, in the order of the groups.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        group_properties: &'a [GroupProperties<'a>],
         /// Every group master of Playback, in the order they were added (A 37).
         group_masters: &'a [GroupMaster<'a>],
         /// Every colour palette, in the order they were made.
@@ -596,6 +600,10 @@ pub enum Reply<'a> {
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.
         groups: Option<&'a [Grouped<'a>]>,
+        /// What a value can set on each group when the patch changed since the last message, else
+        /// `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        group_properties: Option<&'a [GroupProperties<'a>]>,
         /// Every group master of Playback when the patch changed since the last message,
         /// else `None`.
         group_masters: Option<&'a [GroupMaster<'a>]>,
@@ -802,8 +810,8 @@ pub enum Reply<'a> {
         speeds: &'a [SpeedChannel<'a>],
         /// The channel with its zoom, from 1 in the fixture.
         zoom: Option<u16>,
-        /// Whether the faders of a colour do something: amber and UV take no part of one.
-        mixes_colour: bool,
+        /// How far it pans and tilts: 0 on an axis that it does not have.
+        travel: Degrees,
         /// The properties that a value can set on it.
         takes: &'a [Property],
     },

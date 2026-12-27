@@ -11,6 +11,9 @@ impl Channel {
     #[must_use]
     pub fn role(&self) -> Function {
         let declared = &self.declared;
+        if declared.dimming == Dimming::Band {
+            return Function::Dimmer;
+        }
         if let Some(colour) = &declared.colour {
             return colour.clone();
         }
@@ -50,6 +53,37 @@ impl Channel {
     #[must_use]
     pub fn runs_fog(&self) -> bool {
         self.declared.dimming == Dimming::Fog
+    }
+
+    /// Whether the channel can turn a laser on, which can hurt eyes: any channel of a Laser
+    /// fixture, a name with a laser, or a range with a laser. Only the operator sets it, in
+    /// Channels. A gobo with the name Laser is a pattern.
+    #[must_use]
+    pub fn drives_a_laser(&self) -> bool {
+        // no copy of a name: a patch asks this of each of its channels
+        let names = |text: &str| {
+            text.split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.eq_ignore_ascii_case("laser") || w.eq_ignore_ascii_case("lasers"))
+        };
+        self.declared.dimming == Dimming::Laser
+            || names(&self.name)
+            || (!self.is_of_a_gobo() && self.ranges.iter().any(|r| names(&r.label)))
+    }
+
+    /// Whether the channel takes light away, so 0 is white: cyan, magenta or yellow, but not
+    /// the LED of such a colour beside red, green and blue.
+    #[must_use]
+    pub fn filters(&self) -> bool {
+        self.declared.dimming != Dimming::Led
+            && matches!(
+                self.role(),
+                Function::Cyan | Function::Magenta | Function::Yellow
+            )
+    }
+
+    /// In the Gobo group: its ranges name patterns.
+    pub(crate) fn is_of_a_gobo(&self) -> bool {
+        self.declared.pairing_group() == Some("Gobo")
     }
 
     /// Never moves unless a look or a hand sets it (`docs/design/theory.md`): fog or haze, an intensity

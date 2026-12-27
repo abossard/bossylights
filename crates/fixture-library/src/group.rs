@@ -16,7 +16,10 @@ pub(crate) fn intensity(channel: &Channel) -> Function {
         "white" => Function::White,
         "amber" => Function::Amber,
         "uv" => Function::Uv,
-        _ if !channel.runs_fog() && dimmer_name(&name) && brightness_ranges(&channel.ranges) => {
+        _ if !channel.runs_fog()
+            && (dimmer_name(&name) || (is_percent(&channel.ranges) && light_name(&name)))
+            && brightness_ranges(&channel.ranges) =>
+        {
             Function::Dimmer
         }
         _ => Function::Other("Intensity".into()),
@@ -28,21 +31,66 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty())
 }
 
+/// The name has a word for brightness, and each other word names a lamp.
 fn dimmer_name(name: &str) -> bool {
-    let mut brightness = false;
-    for word in words(name) {
-        match word {
-            "dim" | "dimmer" | "dimming" | "brightness" | "intensity" | "master" | "level" => {
-                brightness = true;
-            }
-            "a" | "b" | "bg" | "background" | "beam" | "block" | "center" | "external" | "fine"
-            | "global" | "layer" | "led" | "light" | "par" | "pixel" | "quad" | "ring" | "spot"
-            | "wash" | "bit" | "r" | "g" | "w" | "amber" | "blue" | "green" | "red" | "white"
-            | "uv" => {}
-            _ => return false,
-        }
-    }
-    brightness
+    words(name).any(brightness_word)
+        && words(name).all(|word| brightness_word(word) || lamp_word(word))
+}
+
+/// The name of a channel from 0% to 100% says of which lamp: "Pixel 1", "Strobe Dimmer". On a
+/// "Strobe" the percents are its speed.
+fn light_name(name: &str) -> bool {
+    let strobe = |word| word == "strobe";
+    words(name).any(|word| !strobe(word))
+        && words(name).all(|word| brightness_word(word) || lamp_word(word) || strobe(word))
+        && (!words(name).any(strobe) || words(name).any(brightness_word))
+}
+
+fn brightness_word(word: &str) -> bool {
+    matches!(
+        word,
+        "dim" | "dimmer" | "dimming" | "brightness" | "intensity" | "master" | "level"
+    )
+}
+
+/// One range over the full byte from 0% to 100%.
+fn is_percent(ranges: &[Range]) -> bool {
+    matches!(ranges, [range] if (range.min, range.max) == (0, u8::MAX) && range.label.trim() == "0-100%")
+}
+
+fn lamp_word(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "b"
+            | "bg"
+            | "background"
+            | "beam"
+            | "block"
+            | "center"
+            | "external"
+            | "fine"
+            | "flash"
+            | "global"
+            | "layer"
+            | "led"
+            | "light"
+            | "par"
+            | "pixel"
+            | "quad"
+            | "ring"
+            | "spot"
+            | "wash"
+            | "bit"
+            | "r"
+            | "g"
+            | "w"
+            | "amber"
+            | "blue"
+            | "green"
+            | "red"
+            | "white"
+            | "uv"
+    )
 }
 
 fn brightness_ranges(ranges: &[Range]) -> bool {

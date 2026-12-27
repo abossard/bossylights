@@ -348,6 +348,18 @@ struct Group {
     cells: Vec<GridCell>,
 }
 
+/// The lights of the heads of a fixture, and the layout that has a place for each one.
+type Heads = (LightRun, Option<fixture_library::Layout>);
+
+/// The pixels of a member of a group: `columns` and `rows` of them, the lights of `run` row by row after
+/// the first `own` ones, which are no pixels.
+struct Pixels {
+    columns: u16,
+    rows: u16,
+    run: LightRun,
+    own: u16,
+}
+
 impl Group {
     /// A list: a grid of one row, its members in their order.
     fn list(name: String, members: Vec<Member>) -> Self {
@@ -492,6 +504,15 @@ struct Entry {
     lamps: Lamps,
 }
 
+/// What a value can set on a group, as the picture shows it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GroupProperties<'a> {
+    pub group: &'a str,
+    /// Each one that a light of a fixture in the group shows.
+    pub properties: Vec<Property>,
+}
+
 /// A fixture that gives light.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LitFixture<'a> {
@@ -499,6 +520,10 @@ pub struct LitFixture<'a> {
     /// Its channels that Blackout takes to their dark as its file says, each with this dark. They
     /// are the same when the fixture is excluded from Blackout. Counted from 0 over the full space.
     pub channels: Vec<(u32, u8)>,
+    /// It has pixels: an LED strip or a panel.
+    pub pixels: bool,
+    /// The show excludes it from Blackout.
+    pub excluded: bool,
 }
 
 /// A fixture as a show file keeps it: its number and its lights as they were.
@@ -1440,7 +1465,7 @@ impl Patch {
             .map_or(1, |highest| highest.saturating_add(1))
     }
 
-    /// `Unsupported` when a light of `runs` cannot show `value`.
+    /// `Unsupported` when a light of `runs` cannot show `value`, and no other one can.
     pub fn supports(&self, runs: &[LightRun], value: Value) -> Result<(), Refusal> {
         supports(&self.writers, runs, &value.light())
     }
@@ -1656,8 +1681,7 @@ impl Patch {
                 continue;
             };
             let group = self.group(fx.group.as_str())?;
-            let (columns, cells) = self.cells(group)?;
-            let mut white = false;
+            let (mut grid, cells) = self.cells(group)?;
             for &(light, cell) in &cells {
                 let index = LightNumber::new(light, self.lights).ok_or(Refusal::NoSuchLight)?;
                 let Some(fields) = self
@@ -1666,7 +1690,7 @@ impl Patch {
                 else {
                     continue;
                 };
-                white |= fields.has_white();
+                grid.white |= fields.has_white();
                 let at = *places.entry(light).or_insert_with(|| {
                     lights.push(Steps::of(light));
                     lights.len() - 1
@@ -1690,12 +1714,6 @@ impl Patch {
                     }
                 }
             }
-            let grid = Cells {
-                columns: u16::try_from(columns).map_err(|_| Refusal::WorkLimit)?,
-                rows: group.rows,
-                white,
-                lights: Box::default(),
-            };
             grids.push(Some((grid, cells)));
         }
         Ok((grids, lights))
@@ -1888,32 +1906,88 @@ impl Patch {
         Ok((grids.collect(), all))
     }
 
-    /// The columns of the picture that a script draws for `group`, and the cell of each light, an
-    /// index, from 0 and row by row. A fixture with n lights has n columns of the picture, a column
-    /// of the grid is as wide as its widest fixture, and an empty column of the grid is 1 wide.
-    fn cells(&self, group: &Group) -> Result<(usize, Vec<(u16, usize)>), Refusal> {
+    /// The picture that a script draws for `group` with no light yet, and the cell of each light, an
+    /// index, from 0 and row by row. A column of the grid is as wide as its widest member and
+    /// a row as high as its highest one. An empty column or row is 1 cell.
+    fn cells(&self, group: &Group) -> Result<GroupCells, Refusal> {
         let members = (group.members.iter().zip(&group.cells))
-            .map(|(member, cell)| Ok((self.member(*member)?, *cell)))
+            .map(|(member, cell)| Ok((self.pixels(*member)?, *cell)))
             .collect::<Result<Vec<_>, Refusal>>()?;
-        let widths = (1..=group.columns).map(|column| {
-            let there = members.iter().filter(|(_, cell)| cell.0 == column);
-            there.map(|(run, _)| run.count()).max().unwrap_or(1)
-        });
-        // the first column of the picture for each column of the grid, then the end
-        let starts: Vec<usize> = core::iter::once(0)
-            .chain(widths.scan(0, |end, width| {
-                *end += usize::from(width);
+        // the first cell of each place on 1 side of the grid, then the end
+        let starts = |places: u16, of: fn(&(Pixels, GridCell)) -> (u16, u16)| {
+            let sizes = (1..=places).map(|place| {
+                let there = members.iter().map(of).filter(|(at, _)| *at == place);
+                usize::from(there.map(|(_, size)| size).max().unwrap_or(1))
+            });
+            let ends = sizes.scan(0, |end, size| {
+                *end += size;
                 Some(*end)
-            }))
-            .collect();
-        let columns = starts.last().copied().unwrap_or_default();
-        let cells = members.iter().flat_map(|(run, cell)| {
-            let start = starts.get(usize::from(cell.0).saturating_sub(1)).copied();
-            let row = usize::from(cell.1).saturating_sub(1);
-            let first = row * columns + start.unwrap_or_default();
-            (run.first().index()..run.first().index() + run.count()).zip(first..)
+            });
+            core::iter::once(0).chain(ends).collect::<Vec<usize>>()
+        };
+        let left = starts(group.columns, |(pixels, cell)| (cell.0, pixels.columns));
+        let top = starts(group.rows, |(pixels, cell)| (cell.1, pixels.rows));
+        let start = |starts: &[usize], place: u16| {
+            let at = usize::from(place).saturating_sub(1);
+            starts.get(at).copied().unwrap_or_default()
+        };
+        let columns = start(&left, group.columns + 1);
+        let cells = members.iter().flat_map(|(pixels, cell)| {
+            let (x, y) = (start(&left, cell.0), start(&top, cell.1));
+            let wide = usize::from(pixels.columns).max(1);
+            let run = pixels.run.first().index()..pixels.run.first().index() + pixels.run.count();
+            run.enumerate().map(move |(at, light)| {
+                let at = at.saturating_sub(pixels.own.into());
+                (light, (y + at / wide) * columns + x + at % wide)
+            })
         });
-        Ok((columns, cells.collect()))
+        let grid = Cells {
+            columns: u16::try_from(columns).map_err(|_| Refusal::WorkLimit)?,
+            rows: u16::try_from(start(&top, group.rows + 1)).map_err(|_| Refusal::WorkLimit)?,
+            white: false,
+            lights: Box::default(),
+        };
+        Ok((grid, cells.collect()))
+    }
+
+    /// The pixels of `member` in a picture. The heads of a fixture are its pixels, row by row, or in 1
+    /// row with no layout. Its own light is no pixel: it shares the first one, for the brightness of
+    /// its shared dimmer. A light, and a fixture with no heads, is 1 pixel.
+    fn pixels(&self, member: Member) -> Result<Pixels, Refusal> {
+        let run = self.member(member)?;
+        let heads = match member {
+            Member::Fixture { fixture } => self.heads(fixture)?,
+            Member::Light { .. } => None,
+        };
+        let (columns, rows, own) = heads.map_or((run.count(), 1, 0), |(heads, layout)| {
+            let (columns, rows) = layout.map_or((heads.count(), 1), |it| (it.width, it.height));
+            (columns, rows, run.count() - heads.count())
+        });
+        Ok(Pixels {
+            columns,
+            rows,
+            run,
+            own,
+        })
+    }
+
+    /// The lights of the heads of the fixture `fixture` without its own light, and their layout when it
+    /// has a place for each head. `None` for a fixture with no heads.
+    fn heads(&self, fixture: u16) -> Result<Option<Heads>, Refusal> {
+        let mode = &self.entry(fixture)?.mode;
+        let run = self.member(Member::Fixture { fixture })?;
+        let heads = || {
+            let count = u16::try_from(mode.pixels.len()).ok();
+            let count = count.filter(|&count| count != 0)?;
+            let fits = |layout: &fixture_library::Layout| {
+                u32::from(count) <= u32::from(layout.width) * u32::from(layout.height)
+            };
+            let layout = mode.layout.filter(fits);
+            let first = run.first().index() + run.count().checked_sub(count)?;
+            let first = LightNumber::new(first, Lights::MOST)?;
+            Some((LightRun::new(first, count, Lights::MOST)?, layout))
+        };
+        Ok(heads())
     }
 
     /// The lights of `members` in their order, with repeated lights once.
@@ -2345,6 +2419,8 @@ impl Patch {
                 .filter(|channel| channel.follows.has(Follows::BLACKOUT))
                 .map(|channel| (channel.at, channel.dark))
                 .collect(),
+            pixels: !entry.mode.pixels.is_empty(),
+            excluded: entry.options.exclude_blackout,
         })
     }
 
@@ -2494,10 +2570,45 @@ impl Patch {
         Ok(shown_by(&self.entry(fixture)?.fields))
     }
 
-    /// Whether the fixture `fixture` mixes a colour, or a part of one.
-    pub fn mixes_colour(&self, fixture: u16) -> Result<bool, Refusal> {
-        let fields = &self.entry(fixture)?.fields;
-        Ok(fields.iter().any(LightFields::takes_colour))
+    /// The lights of the fixture `fixture` that a value of `property` can change, counted from 1.
+    pub fn lights_with(&self, fixture: u16, property: Property) -> Result<Vec<u16>, Refusal> {
+        let entry = self.entry(fixture)?;
+        let lights = (entry.first.index() + 1..).zip(&entry.fields);
+        let lights = lights.filter(|(_, fields)| fields.shows(property));
+        Ok(lights.map(|(light, _)| light).collect())
+    }
+
+    /// The position `at` of the fixture `from` in the same degrees on the fixture `to`, as a position
+    /// palette gives it to another type: the end of the travel when it does not go so far.
+    pub fn turned(&self, at: Position, from: u16, to: u16) -> Result<Position, Refusal> {
+        let travel = |fixture| Ok(travel_of(&self.entry(fixture)?.mode));
+        Ok(turned(at, travel(from)?, travel(to)?))
+    }
+
+    /// What a value can set on each group, in the order of the groups.
+    pub fn group_properties(&self) -> Vec<GroupProperties<'_>> {
+        let entry = |member: &Member| match *member {
+            Member::Fixture { fixture } => self.entry(fixture).ok(),
+            Member::Light { light } => {
+                let entry = self.fixtures.iter().find(|e| e.has(light));
+                entry.map(AsRef::as_ref)
+            }
+        };
+        let properties = |group: &Group| {
+            let own: Vec<&Entry> = group.members.iter().filter_map(entry).collect();
+            let shows = |property: &Property| {
+                let mut fields = own.iter().flat_map(|entry| &entry.fields);
+                fields.any(|light| light.shows(*property))
+            };
+            Property::ALL.into_iter().filter(shows).collect()
+        };
+        self.groups
+            .iter()
+            .map(|group| GroupProperties {
+                group: &group.name,
+                properties: properties(group),
+            })
+            .collect()
     }
 
     /// Every group, in the order they were made, as the picture shows it.

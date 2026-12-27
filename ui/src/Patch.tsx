@@ -153,7 +153,7 @@ function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): A
 /**
  * The options of one fixture, with its name and its address as the title. A change goes to the engine at once. `refused` gets the reason when the engine refuses it, else an empty text.
  * A press on a mode of its fixture type changes its mode (A 227). The first press on "Change fixture type" shows `type`, the type and the mode that are selected in the library, and the attributes that it takes no value of. The second press changes the fixture to it (A 228).
- * The home value of each channel is its value at rest. A fixture with pan and tilt also has their limits in degrees.
+ * The home value of each channel is its value at rest. Pan and tilt also have their limits in degrees, on a fixture that has them.
  */
 function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType & { mode: string }) | undefined; refused: (reason: string) => void }) {
   const controls = createControls(props.engine, () => props.fixture);
@@ -186,6 +186,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     const kept = new Set(next.takes.map(attributeOf));
     return [...new Set(now.Controls.takes.map(attributeOf))].filter((attribute) => !kept.has(attribute));
   };
+  const travel = () => travelOf(reply());
   const set = (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => void send({ SetOption: { fixture: props.fixture.fixture, option } });
   return (
     <Stack label={`Options of ${props.fixture.name}`} title={`${props.fixture.name}, ${props.fixture.universe}/${props.fixture.address}`} opens>
@@ -202,21 +203,17 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
         <Picker kind="segments" label="Dimmer curve" options={named(Object.values(CURVES))} picked={CURVES[props.fixture.options.dimmer_curve]} onPick={(name) => set({ DimmerCurve: name === CURVES.SquareLaw ? "SquareLaw" : "Linear" })} />
         <Field kind="text" label="Maximum intensity" value={String(props.fixture.options.maximum_intensity)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, 100)} onText={(typed) => set({ MaximumIntensity: Number(typed) })} />
       </Row>
-      <Show when={travelOf(reply())}>
-        {(travel) => (
-          <For each={["pan", "tilt"] as const}>
-            {(axis) => {
-              const limits = () => limitsOf(props.fixture, axis, travel());
-              return (
-                <Row>
-                  <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set(axis === "pan" ? { MinimumPan: Number(typed) } : { MinimumTilt: Number(typed) })} />
-                  <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set(axis === "pan" ? { MaximumPan: Number(typed) } : { MaximumTilt: Number(typed) })} />
-                </Row>
-              );
-            }}
-          </For>
-        )}
-      </Show>
+      <For each={(["pan", "tilt"] as const).filter((axis) => travel()[axis] > 0)}>
+        {(axis) => {
+          const limits = () => limitsOf(props.fixture, axis, travel());
+          return (
+            <Row>
+              <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set(axis === "pan" ? { MinimumPan: Number(typed) } : { MinimumTilt: Number(typed) })} />
+              <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set(axis === "pan" ? { MaximumPan: Number(typed) } : { MaximumTilt: Number(typed) })} />
+            </Row>
+          );
+        }}
+      </For>
       <Row>
         <For each={restsOf(reply())}>
           {(rest) => (

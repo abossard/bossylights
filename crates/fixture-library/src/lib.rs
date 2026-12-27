@@ -55,5 +55,6 @@ pub use model::{
     Byte, Channel, Degrees, Direction, Does, Fixture, Function, Hertz, Kind, Layout, LeftOut, Mode,
     Pace, Problem, Range, Refused, Rgb, Turn, Warning,
 };
+pub use open::Band;
 pub use read::{MOST_BYTES, parse};
 pub use search::search;

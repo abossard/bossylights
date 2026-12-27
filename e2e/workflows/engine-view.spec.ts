@@ -1465,7 +1465,7 @@ const chaseOf = (look: number, light: number, count: number) => stackOf(look, ..
 const FIXTURES = 100;
 const CUE_STACKS = 250;
 
-/** The show `rig` with the 4 cue stacks. A large show also has more fixtures, up to FIXTURES, on the free channels of universe 1, and more cue stacks, up to CUE_STACKS: these are 1000 cues. The group Pars has these fixtures. */
+/** The show `rig` with the 4 cue stacks. A large show also has more fixtures, up to FIXTURES, on the free channels of universe 1, and more cue stacks, up to CUE_STACKS: these are 1000 cues. The group Pars has these fixtures, and the group Rig before it has each fixture: a light shows in its smallest group (RIG-VARIETY). */
 function sizedShow(rig: { patch: Array<{ fixture: number; mode: string }> }, large: boolean) {
   const { mode } = rig.patch.find(({ fixture }) => fixture === 3)!;
   const [channels, address, light] = [4, 88, 338];
@@ -1476,7 +1476,7 @@ function sizedShow(rig: { patch: Array<{ fixture: number; mode: string }> }, lar
   return {
     ...rig,
     patch: [...rig.patch, ...pars],
-    groups: large ? [{ name: "Pars", members: pars.map(({ fixture }) => ({ Fixture: { fixture } })) }] : [],
+    groups: large ? [["Rig", [...rig.patch, ...pars]] as const, ["Pars", pars] as const].map(([name, members]) => ({ name, members: members.map(({ fixture }) => ({ Fixture: { fixture } })) })) : [],
     looks: stacks,
   };
 }
@@ -1498,6 +1498,7 @@ async function largePicture({ view, graph, button }: Shown, engine: string, cloc
   await expectStacks(PLAYING.length);
   await expect(part("Pars")).toHaveText(new RegExp(`^Pars\\s*${pars} lights$`));
   await expect(part("Par"), "a light of a group shows as the group").toHaveCount(0);
+  await expect(part("Rig"), "a light of 2 groups shows as the smaller one").toHaveText(new RegExp(`^Rig\\s*${LIGHTS.length} lights$`));
   const still = await placesOf(playing);
   expect(await send(engine, { StartLook: { look: PLAYING.length + 1 } })).toMatchObject({ Started: { play: {} } });
   await clock.advance(SPAN_MS);

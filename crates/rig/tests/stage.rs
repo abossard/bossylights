@@ -33,6 +33,7 @@ const AS_IT_IS: fn(&mut Mode) = |_| {};
 
 #[test]
 fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
+    const EASY: &str = "../../../../fixtures/qlcplus/Varytec/Varytec-Easy-Move-LED-XS-Wash.qxf";
     const BALL: &str = "Stairville-Beam-Ball-100-Quad-LED.qxf";
     const BAR: &str = "XStatic-X-240Bar-RGB.qxf";
     const MISTRAL: &str = "Ayrton-Mistral.qxf";
@@ -175,6 +176,42 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (Lamp, None, &[Size, Beam]),
             (vec![204; 3], Some(80), None),
             aimed((0., 0.), 25., 0, 0),
+        ),
+        // A dimmer from 8 (100%) to 134 (0%) that also closes, flashes and opens outside its band. Its file marks no strobe, so the flash stands still.
+        (
+            (EASY, "12 channels", AS_IT_IS),
+            &[(5, 8), (6, 255)],
+            (Mover, None, &[Size, Beam]),
+            (vec![255, 0, 0], Some(100), None),
+            aimed((-270., -135.), 12., 0, 0),
+        ),
+        (
+            (EASY, "12 channels", AS_IT_IS),
+            &[(5, 134), (6, 255)],
+            (Mover, None, &[Size, Beam]),
+            (vec![0; 3], Some(0), None),
+            aimed((-270., -135.), 12., 0, 0),
+        ),
+        (
+            (EASY, "12 channels", AS_IT_IS),
+            &[(5, 3), (6, 255)],
+            (Mover, None, &[Size, Beam]),
+            (vec![0; 3], Some(0), None),
+            aimed((-270., -135.), 12., 0, 0),
+        ),
+        (
+            (EASY, "12 channels", AS_IT_IS),
+            &[(5, 239), (6, 255)],
+            (Mover, None, &[Size, Beam]),
+            (vec![255, 0, 0], Some(100), None),
+            aimed((-270., -135.), 12., 0, 0),
+        ),
+        (
+            (EASY, "12 channels", AS_IT_IS),
+            &[(5, 240), (6, 255)],
+            (Mover, None, &[Size, Beam]),
+            (vec![255, 0, 0], Some(100), None),
+            aimed((-270., -135.), 12., 0, 0),
         ),
         // A strobe with no ranges stands still at 0.
         (

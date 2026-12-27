@@ -1,7 +1,7 @@
 // The planted faults of the checks of Doctor (DOCTOR): one row for each line `breaks` of a check in `doctor/`.
 // Each fault is a real one of the show file, the engine or a fake device, or a lamp that the person sees and the desk does not.
 import { readFileSync } from "node:fs";
-import { lateBy } from "./api";
+import { lateBy, send } from "./api";
 import { stack, toggle } from "./cue-stacks";
 import { ALL, placesOf, USB_GONE, USB_SERIAL } from "./devices";
 import { expect, GARAGE } from "./engine";
@@ -81,10 +81,10 @@ export async function pressWash({ page, engine, clock, devices, frames }: Rig, l
 /** `count` presses, of which the last `late` come late to the strips. */
 export const pressesWith = (count: number, late: number) => Array.from({ length: count }, (_, at) => at >= count - late);
 
-const garage = JSON.parse(readFileSync(GARAGE, "utf8")) as { patch: Array<{ name: string; at: { universe: number; address: number } }> };
+export const garage = JSON.parse(readFileSync(GARAGE, "utf8")) as { patch: Array<{ name: string; at: { universe: number; address: number } }> };
 
 /** The show has the addresses of 2 LED strips the wrong way round. */
-const swapped = (one: string, two: string) => {
+export const swapped = (one: string, two: string) => {
   const at = (name: string) => garage.patch.find((fixture) => fixture.name === name)!.at;
   return { patch: garage.patch.map((fixture) => (fixture.name === one ? { ...fixture, at: at(two) } : fixture.name === two ? { ...fixture, at: at(one) } : fixture)) };
 };
@@ -98,8 +98,10 @@ export const FAULTS: Record<string, Fault> = {
   "fixture-not-in-blackout": {
     check: "blackout",
     // Each light is on before Blackout: a light that Doctor did not see gives Not known, also after Good enough.
-    extra: { looks: ALL, execute: placesOf(2), patch: garage.patch.map((fixture) => (fixture.name === "UV wash" ? { ...fixture, options: { exclude_blackout: true } } : fixture)) },
+    // Doctor has no Blackout check for a light that the show excludes, so the operator excludes the UV wash while the check runs.
+    extra: { looks: ALL, execute: placesOf(2) },
     ready: ({ page }) => toggle(page, 2, true),
+    before: { step: /^Press Blackout\.$/, act: ({ engine }) => send(engine, { SetOption: { fixture: 3, option: { ExcludeBlackout: true } } }) },
     finds: { "Not zero": /UV wash.* still gets light from the desk/ },
     // The operator can exclude a light on purpose.
     then: { press: /^Good enough\b/, result: "Good enough" },

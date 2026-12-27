@@ -220,21 +220,23 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
         .into_iter()
         .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos));
         for (property, _) in held_properties.filter(|(_, held)| *held) {
+            // A group can hold a value for a light that cannot take it: that is no value of it.
+            let Some(at) = picture.patch.channel_of(held.light, property) else {
+                continue;
+            };
             sources.push(UpdateSource {
                 held: HeldValue::Light {
                     light: held.light,
                     property,
                 },
-                cue: (picture.patch.channel_of(held.light, property)).and_then(|at| {
-                    shown.below(at, |cue| {
-                        let values = picture.patch.shown_values_at(cue, held.light)?;
-                        let palette = match property {
-                            Property::Colour => values.colour_palette,
-                            Property::Position => values.position_palette,
-                            Property::Intensity | Property::Zoom | Property::Gobo(_) => None,
-                        };
-                        (values.has(property)).then(|| palettes.name(property, palette))
-                    })
+                cue: shown.below(at, |cue| {
+                    let values = picture.patch.shown_values_at(cue, held.light)?;
+                    let palette = match property {
+                        Property::Colour => values.colour_palette,
+                        Property::Position => values.position_palette,
+                        Property::Intensity | Property::Zoom | Property::Gobo(_) => None,
+                    };
+                    (values.has(property)).then(|| palettes.name(property, palette))
                 }),
             });
         }

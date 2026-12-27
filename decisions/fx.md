@@ -43,6 +43,7 @@ These decisions are for features that open items build or name. The standing rul
 - The FX preview shows the picture of the script at its full level. The Size and the fades act on the output only. (D3, FX-PREVIEW)
 - A light with a colour wheel and with no red, green and blue gets no value from a script: it keeps the values of its cue. (D3, from Q18)
 - An empty column in the grid of a group is 1 column of the picture of a script, so a gap between fixtures stays a gap, as in the fixture group of QLC+. (D3, FX-2D)
+- In the picture of a script, a fixture with a layout of heads has the columns and the rows of this layout. A fixture with heads and no layout is 1 row of its heads. The own light of a fixture with heads has no cell of its own. A script with Brightness gives its shared dimmer the brightness of the first cell. A row of the grid is as high as its highest fixture. (D3, RIG-VARIETY)
 - A script does not change a channel that has a channel value of its cue. This holds for each layer. (D3, FX-2D, FX-LAYERS)
 - Only a script has the settings of a layer. One colour always covers the layers below it, and a movement joins nothing. (D3, FX-LAYERS)
 - A layer joins in 16 bits as a HUE matrix of the QLC+ fork: Normal covers, Mask is the value below times the value of the layer, Add stops at 100% and Subtract at 0%. The Size of the layer is its part. (D3, FX-LAYERS)

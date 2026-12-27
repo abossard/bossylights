@@ -72,7 +72,7 @@ A second window, a controller and Learn make the same requests, and one owner in
 | After each edit of an agent | `check.mjs --hook`: a new second place in the changed file, with the name of the owner | 0.3 s |
 | `npm run test:checks` | The same against `design/baseline.json`, which has the text of each old place. An old place can go or move, and a new one cannot come in | 0.3 s |
 | `npm run test:tools` | The planted faults, and each tool on a small project of another kind | 20 s |
-| Review | What no tool sees: a rule with new words in a second place, a second answer made from 2 answers, an `if` around one request, an object that is copied field by field, a flag with a new name, a default value that the window makes, a new state that the window must show, a wrong owner. A design finding of a review is repaired in its package or becomes a line in the plan | |
+| Review | What no tool sees: a rule with new words in a second place, a second answer made from 2 answers, an `if` around one request, an object that is copied field by field, a flag with a new name, a default value that the window makes, a new state that the window must show, a wrong owner, a rule that takes the first, the only or a fixed number of fixtures, outputs, groups or heads. A design finding of a review is repaired in its package or becomes a line in the plan | |
 | A change that must keep each frame | `npm run compare -- OLD NEW`: the same presses on 2 engines, each frame byte by byte, each answer and each LED. A package that changes an answer on purpose says so in its result | 30 s |
 | Merge | `check.mjs --numbers BASE` for the progress page | 0.4 s |
 

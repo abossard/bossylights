@@ -1055,10 +1055,12 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
     type Case = (&'static str, Flags, Vec<(By, u8, Fade)>, u8, usize);
 
     let light = Flags::FADE.with(Flags::HIGHEST).with(Flags::INTENSITY);
+    // a dimmer that strobes above 127: a strobe stays as set, and it jumps (RIG-VARIETY)
+    let strobes = light.within([0, 127]);
     let colour = Flags::FADE;
     let on = |by, value| (by, value, NO_FADE);
     let [first, second] = [First(WholeSong), Second(WholeSong)];
-    let cases: [Case; 13] = [
+    let cases: [Case; 15] = [
         (
             "the higher light of the first show",
             light,
@@ -1113,6 +1115,20 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
             light,
             vec![on(first, 50), (second, 200, HALF)],
             100,
+            1,
+        ),
+        (
+            "a strobe of the first show under the dimmer of the second show",
+            strobes,
+            vec![on(first, 200), on(second, 100)],
+            200,
+            0,
+        ),
+        (
+            "a strobe in a Fade in of the second show jumps",
+            strobes,
+            vec![on(first, 50), (second, 200, HALF)],
+            200,
             1,
         ),
         (

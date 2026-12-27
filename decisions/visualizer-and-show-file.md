@@ -46,7 +46,7 @@ These decisions are for features that open items build or name. The standing rul
 - The engine decodes the light of each fixture from the bytes that go out, and the window asks for it only while a view shows light. No other part reads which channel gives light. (D3, VISUALIZER-LIVE)
 - A shutter or a strobe at a closed value is dark, and its intensity is 0%. (D3, VISUALIZER-LIVE)
 - What the file of a fixture does not say is an estimate: its size, its beam (12 degrees for a mover, 25 for another fixture, 8 to 50 with zoom), its travel (540 and 270 degrees) and its flash (1 to 20 Hz). A strobe with no steps does not flash at 0. (D3, VISUALIZER-LIVE)
-- A channel with the word laser in its name or in a step gives no light. (D3, VISUALIZER-LIVE)
+- A channel of a laser gives no light: any channel of a fixture of the type Laser, or a channel with the word laser in its name or in a step. A gobo with the name Laser is a pattern. (D3, VISUALIZER-LIVE, RIG-VARIETY)
 - A head with one colour only, such as a lamp with one White channel, gives light. The window showed no light for it before. (D3, VISUALIZER-LIVE)
 - A fixture that moves is a mover, also with a grid, and it keeps the columns of its grid. (D3, VISUALIZER-LIVE)
 - A gobo that turns with no hertz in its file goes from 1 turn in 20 seconds to 1 turn each second, and a prism with no number of facets has 3. (D3, VISUALIZER-LIVE)

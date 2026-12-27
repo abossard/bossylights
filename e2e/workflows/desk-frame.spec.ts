@@ -4611,7 +4611,8 @@ const PARTS_ROWS: PartsRow[] = [
     ],
     why: "a press on a fixture, on a group and on a cell of its grid moves no control, a refused Store group changes no DMX value, and a lower Intensity lowers the Mover until Release",
     async work({ page, view, engine, strip, where, back, plays, refused, refuseNext }) {
-      expect(await send(engine, { SetGroup: { name: "Stage", members: [{ Fixture: { fixture: 1 } }, { Fixture: { fixture: 2 } }] } })).toBe("Accepted");
+      // The Mover and the UV wash each have an intensity, so the fader stays when a press on a cell takes the Mover out of the selection.
+      expect(await send(engine, { SetGroup: { name: "Stage", members: [{ Fixture: { fixture: 1 } }, { Fixture: { fixture: 3 } }] } })).toBe("Accepted");
       const fixtures = VIEWS["Fixture selection"](page);
       const [stage, grid, move] = [buttonIn(fixtures, "Stage"), view.getByRole("grid", { name: "Stage", exact: true }), buttonIn(view, "Move fixture")];
       await expect(stage).toBeVisible();
@@ -5062,6 +5063,8 @@ const radiosIn = (content: Locator, name: string) => content.getByRole("radiogro
 const textIn = (content: Locator, name: string) => content.getByRole("textbox", { name, exact: true });
 
 /** The groups of the show, and the groups with a group master: "Control in this cell" has a button for each one. */
+/** The Mover and the Ball. Only a group with one of them has an XY pad, and the group of the UV wash has no colour palettes (RIG-VARIETY). */
+const TURNS = [1, 4];
 const OPTIONS_GROUPS = GROUPS.filter(({ name }) => name !== "Haze");
 const GROUP_MASTERS = ["Matrix", "Movers", "All"];
 
@@ -5090,7 +5093,7 @@ const OPTIONS_ROWS: OptionsRow[] = [
     content: "Control in this cell",
     opens: (page) => [freeCell(page)],
     closes: freeCell,
-    shows: (content) => ["Tap tempo", ...GROUP_MASTERS.map((name) => `Group master of ${name}`), ...OPTIONS_GROUPS.map(({ name }) => `XY pad of ${name}`), ...["Matrix", "Movers", "Washes and UV"].map((name) => `Colour palettes of ${name}`)].map((name) => buttonIn(content, name)),
+    shows: (content) => ["Tap tempo", ...GROUP_MASTERS.map((name) => `Group master of ${name}`), ...OPTIONS_GROUPS.filter(({ fixtures }) => fixtures.some((fixture) => TURNS.includes(fixture))).map(({ name }) => `XY pad of ${name}`), ...OPTIONS_GROUPS.filter(({ name }) => name !== "Washes and UV").map(({ name }) => `Colour palettes of ${name}`)].map((name) => buttonIn(content, name)),
   },
   {
     content: "Used by Cue stack 1",

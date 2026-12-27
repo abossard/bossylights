@@ -360,9 +360,14 @@ impl LightFields {
         let intensity = match self.dimmerless {
             Some(_) => intensity,
             None => take(Part::Intensity).map(|(at, take)| {
-                amount(at, word(at), take.sense, |part| {
+                let part = amount(at, word(at), take.sense, |part| {
                     take.laid(self.dimming.intensity(part))
-                })
+                });
+                match take.scale {
+                    // an open shutter is at 100%, and not at the least intensity that opens it
+                    Scale::Opens if part > 0 => u16::MAX,
+                    Scale::Opens | Scale::Whole | Scale::ByIntensity => part,
+                }
             }),
         };
         // a colour that the intensity of the light scales, as `Take::value` scales it
@@ -371,7 +376,9 @@ impl LightFields {
             take(of).map(|(at, take)| {
                 let scaled = |part| match (take.scale, by) {
                     (Scale::ByIntensity, Some(by)) => times(part, by),
-                    (Scale::ByIntensity, None) | (Scale::Whole, Some(_) | None) => part,
+                    (Scale::ByIntensity, None) | (Scale::Whole | Scale::Opens, Some(_) | None) => {
+                        part
+                    }
                 };
                 (
                     amount(at, word(at), take.sense, |part| take.laid(scaled(part))),

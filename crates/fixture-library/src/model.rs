@@ -303,6 +303,12 @@ pub(crate) enum Dimming {
     /// A Smoke or Hazer channel with steps, or without an emitter in its head or beam
     /// section (in its mode when it has neither). A dimmer preset here controls fog.
     Fog,
+    /// It dims and strobes, and it is the dimmer of a mode with no other one.
+    Band,
+    /// Any channel of a Laser fixture: it can turn the laser on.
+    Laser,
+    /// A cyan, magenta or yellow LED beside red, green and blue: it adds light.
+    Led,
 }
 
 impl Dimming {

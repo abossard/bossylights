@@ -52,13 +52,8 @@ export const createControls = (engine: Engine, fixture: Accessor<Patched | undef
 /** The cells of a Controls reply: the own channels of the fixture, then its heads. */
 export const cellsOf = (reply: Reply | undefined): Cell[] => (typeof reply === "object" && "Controls" in reply ? reply.Controls.cells : []);
 
-/** Whether the faders of a colour do something on a fixture, from its Controls reply. */
-export const mixesColour = (reply: Reply | undefined): boolean => typeof reply === "object" && "Controls" in reply && reply.Controls.mixes_colour;
-
-/** The travel in degrees of a fixture with pan and tilt, from its Controls reply. A fixture type with no travel in degrees has none. */
-export const travelOf = (reply: Reply | undefined): Degrees | undefined => {
-  for (const control of cellsOf(reply).flatMap((cell) => cell.controls)) if ("Position" in control && control.Position.degrees) return control.Position.degrees;
-};
+/** The travel in degrees of a fixture, from its Controls reply: 0 on an axis that it does not have. */
+export const travelOf = (reply: Reply | undefined): Degrees => (typeof reply === "object" && "Controls" in reply ? reply.Controls.travel : { pan: 0, tilt: 0 });
 
 /** The channel that sets the zoom of a fixture, from its Controls reply. */
 export const zoomOf = (reply: Reply | undefined): ChannelRule | undefined =>

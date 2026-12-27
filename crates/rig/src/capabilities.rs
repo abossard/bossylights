@@ -3,22 +3,23 @@
 //!
 //! | Channel of a light | Binding |
 //! |---|---|
-//! | a colour wheel, and the light mixes colour (hybrid) | fixed at its bypass: the colour is mixed. No bypass: refused, a static white over an added mix (RGB, white) among them |
-//! | a colour wheel, nothing mixes | picks each colour of the light's wheels: its own slot, else its neutral slot. Neither: refused |
+//! | a colour wheel, and the light mixes colour (hybrid) | fixed at its bypass: the colour is mixed. No bypass: the range that names open, else its default, else 0. A static white over an added mix (RGB, white) is no bypass |
+//! | a colour wheel, nothing mixes | picks each colour of the light's wheels: its own slot, else its neutral slot, else its rest |
 //! | a gobo wheel, one of the first three | picks each gobo of the wheel and open, slot 1 first. Each wheel is its own property |
 //! | a fourth gobo wheel | its default: no mode of the QLC+ library has one |
 //!
 //! | Word | Is |
 //! |---|---|
-//! | colour wheel | a colour channel with at least one static colour (`ColorMacro`) |
+//! | colour wheel | a colour channel with at least one static colour (`ColorMacro`, or a range without a preset that only names a colour) |
 //! | gobo wheel | a gobo channel with at least one gobo that does not shake: a gobo preset, or a range without a preset named "Gobo" and a number |
 //! | open gobo | a range without a preset named open, no gobo, open gobo, gobo open or "open - gobo selection" |
 //! | neutral slot | white, or a range without a preset named open, white, no function, no colour or off. It shows white |
 //! | bypass | a range without a preset that is neutral, or starts the channel and names the mix (RGB, CMY, mix) and no effect (random, cycle, fast, slow, speed, sound, music), or names the channels the light mixes with ("Channel 11-14"). Or the range at 0, whatever its preset, that turns the macro off (off, none, nothing, no function, not functional, inactive), never one that names black, blackout or the LEDs, two things ("OFF/Color") or a slot ("Color 1 (off)"). Else, when the light mixes only cyan, magenta and yellow, its white slot: open. Over red, green, blue or white a static white is a fixed white that overrides the mix |
 //! | slot byte | the lower midpoint of its range: 20 to 29 is 24 |
 //!
-//! A colour wheel shows the slot of the nearest colour of the wheel (Q13, A 20). A light
-//! refuses a gobo when it has a wheel for it but no slot that shows it. A light without a
+//! A colour wheel shows the slot of the nearest colour of the wheel (Q13, A 20). A gobo
+//! that no wheel of the lights shows is refused. Beside a light that shows it, a wheel with no such
+//! slot stays as it is. A light without a
 //! wheel or mixing for a property lets the value through: it has nothing to show it with.
 
 use crate::Unfit;
@@ -43,9 +44,18 @@ pub(crate) struct Wheels {
 }
 
 impl Wheels {
-    /// The wheels of a light with these channels, each with its index in the mode.
-    pub(crate) fn of(channels: &[(usize, &fixture_library::Channel)]) -> Self {
-        let coarse = || channels.iter().filter(|(_, c)| c.byte == Byte::Coarse);
+    /// The wheels of a light with these channels, each with its index in the mode. `beside` are
+    /// the channels that mix its colour: its own, or all of the mode for the light of the
+    /// fixture itself, so a macro over the heads does not cover their mix.
+    pub(crate) fn of(
+        channels: &[(usize, &fixture_library::Channel)],
+        beside: &[(usize, &fixture_library::Channel)],
+    ) -> Self {
+        let sets = |(_, c): &&(usize, &fixture_library::Channel)| {
+            c.byte == Byte::Coarse && !c.drives_a_laser()
+        };
+        let coarse = || channels.iter().filter(sets);
+        let beside = || beside.iter().filter(sets);
         let mut colours: Vec<Rgb> = Vec::new();
         for (_, channel) in coarse().filter(|(_, c)| is_colour_wheel(c)) {
             for (colour, _) in colour_slots(channel) {
@@ -55,11 +65,11 @@ impl Wheels {
             }
         }
         Self {
-            mixers: coarse()
+            mixers: beside()
                 .filter(|(_, c)| mixes(&c.role()))
                 .map(|&(index, _)| index)
                 .collect(),
-            adds: coarse().any(|(_, c)| adds(&c.role())),
+            adds: beside().any(|(_, c)| adds(&c.role())),
             colours,
             gobos: coarse()
                 .filter(|(_, c)| is_gobo_wheel(c))
@@ -73,7 +83,6 @@ impl Wheels {
     pub(crate) fn rest(&self, channel: &fixture_library::Channel) -> Option<u8> {
         (is_colour_wheel(channel) && !self.mixers.is_empty())
             .then(|| bypass(channel, self.adds, &self.mixers))
-            .flatten()
     }
 
     /// The writers of the coarse channel `index` of the mode, at `at`, when it is a wheel
@@ -84,38 +93,26 @@ impl Wheels {
         channel: &fixture_library::Channel,
         light: LightNumber,
         at: Channel,
+        unheld: u8,
     ) -> Option<Result<Vec<Writer>, Unfit>> {
-        let unheld = channel.default.unwrap_or(0);
         if is_colour_wheel(channel) {
-            let refused = Unfit::Refused(unsupported(
-                light.index().saturating_add(1),
-                Property::Colour,
-            ));
             if !self.mixers.is_empty() {
-                return Some(
-                    bypass(channel, self.adds, &self.mixers)
-                        .map(|value| vec![Writer::Fixed { at, value }])
-                        .ok_or(refused),
-                );
+                return Some(Ok(vec![Writer::Fixed { at, value: unheld }]));
             }
             let own = colour_slots(channel);
-            let neutral = neutral(channel);
+            let neutral = neutral(channel).unwrap_or(unheld);
             let slots = self
                 .colours
                 .iter()
-                .map(|&colour| {
-                    own.iter()
+                .map(|&colour| Writer::ColourSlot {
+                    colour,
+                    value: own
+                        .iter()
                         .find(|(slot, _)| *slot == colour)
-                        .map(|&(_, value)| value)
-                        .or(neutral)
-                        .map(|value| Writer::ColourSlot { colour, value })
+                        .map_or(neutral, |&(_, value)| value),
                 })
-                .collect::<Option<Vec<_>>>();
-            return Some(
-                slots
-                    .ok_or(refused)
-                    .and_then(|slots| picks(light, at, unheld, slots)),
-            );
+                .collect();
+            return Some(picks(light, at, unheld, slots));
         }
         let wheel = self.gobos.iter().position(|&gobo| gobo == index)?;
         let wheel = u8::try_from(wheel + 1).ok().and_then(Wheel::new)?;
@@ -159,8 +156,9 @@ fn picks(
     Ok(writers)
 }
 
-/// Whether every light of `runs` can show `values`: `Unsupported` names the first light
-/// and property that cannot. `writers` are the writers of the whole patch.
+/// Whether a light of `runs` can show each property of `values`, or none has a wheel for it. Else
+/// `Unsupported` names the first light and property that cannot: a light that cannot beside one that
+/// can stays as it is. `writers` are the writers of the whole patch.
 pub fn supports(writers: &[Writer], runs: &[LightRun], values: &Light) -> Result<(), Refusal> {
     /// What a light's writers say of one property: bound by a wheel, shown.
     #[derive(Clone, Copy, Default)]
@@ -194,11 +192,13 @@ pub fn supports(writers: &[Writer], runs: &[LightRun], values: &Light) -> Result
             note(light, property, true, pick(slots, values).is_some());
         }
     }
+    let shown =
+        |of: Property| (seen.values()).any(|(property, seen)| *property == of && seen.shown);
     match seen
-        .into_iter()
-        .find(|&(_, (property, seen))| values.has(property) && seen.wheel && !seen.shown)
+        .iter()
+        .find(|(_, (property, seen))| values.has(*property) && seen.wheel && !shown(*property))
     {
-        Some(((light, _), (property, _))) => Err(unsupported(light.saturating_add(1), property)),
+        Some(((light, _), (property, _))) => Err(unsupported(light.saturating_add(1), *property)),
         None => Ok(()),
     }
 }
@@ -235,6 +235,7 @@ fn mixes(function: &Function) -> bool {
 fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {
     channel.byte == Byte::Coarse
         && channel.role() == Function::ColorWheel
+        && !channel.drives_a_laser()
         && channel.ranges.iter().any(|r| static_colour(r).is_some())
 }
 
@@ -278,6 +279,7 @@ pub fn gobos<'a>(
 fn is_gobo_wheel(channel: &fixture_library::Channel) -> bool {
     channel.byte == Byte::Coarse
         && channel.role() == Function::Gobo
+        && !channel.drives_a_laser()
         && channel.ranges.iter().any(is_static_gobo)
 }
 
@@ -341,19 +343,23 @@ fn neutral(channel: &fixture_library::Channel) -> Option<u8> {
 /// The byte where a hybrid's colour wheel lets the mix of `mixers` through: a range
 /// without a preset that is neutral or lets the mix through, or the range at 0 that turns
 /// the macro off. Else its neutral slot, unless the light `adds` light to mix: then a static
-/// white is a fixed white over the mix, and none.
-fn bypass(channel: &fixture_library::Channel, adds: bool, mixers: &[usize]) -> Option<u8> {
-    channel
-        .ranges
-        .iter()
-        .find(|range| {
-            is_neutral(range)
-                || lets_the_mix_through(range)
-                || names_the_mix(range, mixers)
-                || turns_the_macro_off(range)
-        })
+/// white is a fixed white over the mix. Else the range that names open, else its rest.
+fn bypass(channel: &fixture_library::Channel, adds: bool, mixers: &[usize]) -> u8 {
+    let through = channel.ranges.iter().find(|range| {
+        is_neutral(range)
+            || lets_the_mix_through(range)
+            || names_the_mix(range, mixers)
+            || turns_the_macro_off(range)
+    });
+    let open = || {
+        let names_open = |range: &&Range| range.words().iter().any(|word| word == "open");
+        channel.ranges.iter().find(names_open)
+    };
+    through
         .map(slot_byte)
         .or_else(|| neutral(channel).filter(|_| !adds))
+        .or_else(|| open().map(slot_byte))
+        .unwrap_or_else(|| channel.at_rest())
 }
 
 /// The range at 0 of a colour macro, whatever its preset (white, black or none), when its
@@ -427,16 +433,37 @@ const WHITE: Rgb = Rgb {
     blue: u16::MAX,
 };
 
-/// The colour of a range that shows one colour, at full 16 bits.
+/// The colours of the slots that a file only names.
+const NAMED: [(&str, [u8; 3]); 14] = [
+    ("white", [255, 255, 255]),
+    ("red", [255, 0, 0]),
+    ("orange", [255, 128, 0]),
+    ("amber", [255, 191, 0]),
+    ("yellow", [255, 255, 0]),
+    ("green", [0, 255, 0]),
+    ("cyan", [0, 255, 255]),
+    ("light blue", [128, 192, 255]),
+    ("blue", [0, 0, 255]),
+    ("dark blue", [0, 0, 139]),
+    ("violet", [143, 0, 255]),
+    ("purple", [128, 0, 255]),
+    ("magenta", [255, 0, 255]),
+    ("pink", [255, 105, 180]),
+];
+
+/// The colour of a range that shows one colour, at full 16 bits: from its preset, else from its
+/// name.
 fn static_colour(range: &Range) -> Option<Rgb> {
-    let Some(Does::Color(rgb)) = range.does else {
-        return None;
-    };
-    Some(Rgb {
-        red: u16::from(rgb.red) * 257,
-        green: u16::from(rgb.green) * 257,
-        blue: u16::from(rgb.blue) * 257,
-    })
+    let [red, green, blue] = match range.does {
+        Some(Does::Color(rgb)) => [rgb.red, rgb.green, rgb.blue],
+        Some(_) => return None,
+        None => {
+            let name = range.words().join(" ");
+            NAMED.iter().find(|(known, _)| *known == name)?.1
+        }
+    }
+    .map(|part| u16::from(part) * 257);
+    Some(Rgb { red, green, blue })
 }
 
 /// A range without a preset whose name says the wheel lets white through.

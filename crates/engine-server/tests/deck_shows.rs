@@ -4,13 +4,15 @@
 use beat_input::{Replay, SideSongs, VirtualDj};
 use engine::Engine;
 use engine_core::{
-    ChannelNumbers, Color, Command, OtherEnd, PhaseCell, Pixels, SongScope, Target, Text, Universes,
+    ChannelNumbers, Color, Command, OtherEnd, PhaseCell, Pixels, Press, SongScope, Target, Text,
+    Universes,
 };
 use looks::SongMaps;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Cue stack 1 is linked to this song: light 1 is red.
+/// Cue stack 1 is linked to this song: light 1 is red. The GigBAR 2 is white at full, and its cue also has
+/// 2 channel values of the operator: [`STROBE`] and [`RED_LASER`].
 const A: [u8; 32] = [1; 32];
 /// Cue stack 2 is linked to this song: light 2 is red.
 const B: [u8; 32] = [2; 32];
@@ -18,6 +20,14 @@ const B: [u8; 32] = [2; 32];
 const C: [u8; 32] = [3; 32];
 /// No track is on the deck.
 const NONE: [u8; 32] = [0; 32];
+
+const GIG_BAR: &[u8] = include_bytes!("../../../fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
+/// The channel that dims from 0 to 127 and strobes above, with a strobe.
+const STROBE: (u16, u8) = (15, 200);
+/// The channel of the red laser, with its "On".
+const RED_LASER: (u16, u8) = (17, 30);
+/// The channel of the green laser: only a colour, an intensity and the value at rest go to it.
+const GREEN_LASER: u16 = 18;
 
 #[derive(Clone, Copy, Debug)]
 enum Does {
@@ -29,8 +39,9 @@ enum Does {
     /// The song opens, and VirtualDJ does not know it yet.
     OpenFirst([u8; 32]),
     Perform(bool),
+    Blackout(bool),
 }
-use Does::{Crossfader, Deck, LinkLost, Open, OpenFirst, Perform};
+use Does::{Blackout, Crossfader, Deck, LinkLost, Open, OpenFirst, Perform};
 
 fn path(song: [u8; 32]) -> String {
     format!("/{}.mp3", song[0])
@@ -61,7 +72,9 @@ fn deck(number: u8, song: [u8; 32], plays: bool) -> String {
 }
 
 /// Each case starts with PERFORM off, the song C open and no deck. Each step has the DMX values of
-/// the shows A and B after it, and the open song follows a deck that has it.
+/// the shows A and B after it, and the open song follows a deck that has it. The strobe and the laser
+/// that the operator set in the show A stay as set while it gives light, also at a level below full, and
+/// no colour and no intensity turns the other laser on (RIG-VARIETY).
 #[test]
 fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
     type Step<'a> = (&'a [Does], [u8; 2]);
@@ -71,7 +84,20 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
         Deck(2, B, true),
         Perform(true),
     ];
-    let cases: [(&str, OtherEnd, &[Step<'_>]); 7] = [
+    let cases: [(&str, OtherEnd, &[Step<'_>]); 8] = [
+        (
+            "a show between the ends of the crossfader has a part of its light, and Blackout makes it dark",
+            OtherEnd::Reveal,
+            &[
+                (&both_play, [255, 255]),
+                (&[Crossfader(0.75)], [128, 255]),
+                (&[Crossfader(0.95)], [26, 255]),
+                (&[Blackout(true)], [0, 0]),
+                (&[Blackout(false)], [26, 255]),
+                (&[Crossfader(1.0)], [0, 255]),
+                (&[Crossfader(0.25)], [255, 128]),
+            ],
+        ),
         (
             "a song that goes to the other side keeps its Playhead, and a new song has not run yet",
             OtherEnd::Stay,
@@ -157,6 +183,8 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
             ],
         ),
     ];
+    let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
+    let text = |of| Text::new(of).unwrap();
     for (case, other_end, steps) in cases {
         let (mut engine, mut sender, wakes) =
             Engine::start_virtual(Universes::ONE, Box::new(outputs::open)).unwrap();
@@ -180,8 +208,45 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 },
             })
             .unwrap();
+        let gig_bar = Command::Patch {
+            name: text("GigBAR"),
+            maker: text("Chauvet"),
+            model: text("GigBAR 2"),
+            mode: text("11-channel"),
+            at: ChannelNumbers {
+                universe: 1,
+                address: 11,
+            },
+        };
+        sender.begin(gig_bar, &library).unwrap();
         for (song, number) in [(A, 1), (B, 2)] {
             sender.open_song(song, SongMaps::default()).unwrap();
+            if song == A {
+                let target = Target::Fixture { fixture: 2 };
+                let set = |(address, value)| Command::SetChannel {
+                    channel: ChannelNumbers {
+                        universe: 1,
+                        address,
+                    },
+                    value,
+                };
+                for command in [
+                    Command::SetColour {
+                        target,
+                        red: u16::MAX,
+                        green: u16::MAX,
+                        blue: u16::MAX,
+                    },
+                    Command::SetIntensity {
+                        target,
+                        intensity: u16::MAX,
+                    },
+                    set(STROBE),
+                    set(RED_LASER),
+                ] {
+                    sender.send(command).unwrap();
+                }
+            }
             for command in [
                 Command::SetColour {
                     target: Target::Light { light: number },
@@ -225,6 +290,15 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                         open = song;
                         continue;
                     }
+                    Blackout(on) => {
+                        sender
+                            .send(Command::Blackout {
+                                on,
+                                press: Press::Flash,
+                            })
+                            .unwrap();
+                        continue;
+                    }
                     Perform(on) => {
                         sender.perform_song(on).unwrap();
                         performs = on;
@@ -252,6 +326,12 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 [picture.sent(1, 1), picture.sent(1, 4)],
                 *lit,
                 "{case}: the shows A and B after {does:?}"
+            );
+            let set = |(_, value): (u16, u8)| if lit[0] > 0 { value } else { 0 };
+            assert_eq!(
+                [STROBE.0, RED_LASER.0, GREEN_LASER].map(|address| picture.sent(1, address)),
+                [set(STROBE), set(RED_LASER), 0],
+                "{case}: the strobe and the 2 lasers after {does:?}"
             );
             let follows = picture.performance().playhead().followed();
             let has_it = |deck: u8| decks[usize::from(deck) - 1] == open;

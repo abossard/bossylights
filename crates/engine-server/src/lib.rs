@@ -103,7 +103,7 @@ use measure::Summary;
 use programmer::{Change, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
-use rig::Patch;
+use rig::{GroupProperties, Patch};
 use song_facts::{SelectedGrids, SongFacts};
 use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
@@ -2951,14 +2951,13 @@ fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
 fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
     let controls = || {
         let takes = patch.properties_of(fixture)?;
-        let mixes_colour = patch.mixes_colour(fixture)?;
         wire::with_cells(patch, fixture, |cells| {
             json(&Reply::Controls {
                 fixture,
                 cells,
                 speeds: &wire::speeds(cells),
                 zoom: wire::zoom(cells).map(|(channel, _)| channel),
-                mixes_colour,
+                travel: wire::travel(cells),
                 takes: &takes,
             })
         })
@@ -3357,8 +3356,8 @@ struct Taken {
 
 /// The programmer takes what `change` makes of the selection and of the values that it holds, in one
 /// turn: so 2 fast hands lose no value, and all targets have it in one frame. The next press on a
-/// fixture then starts a new selection. The first refusal when no target takes it, and then the
-/// selection stays. `kind` is the kind of the commands.
+/// fixture then starts a new selection. The first refusal when no target takes a value, or when a
+/// command is refused, and then the selection stays. `kind` is the kind of the commands.
 async fn hold(
     api: &Api,
     kind: Kind,
@@ -3379,13 +3378,8 @@ async fn hold(
         match &change {
             Change::Values(values) => sender.hold(values)?,
             Change::Commands(commands) => {
-                let taken = commands.iter().map(|command| {
-                    let begun = sender.begin_as(hand, *command, shelf.fixtures());
-                    begun.map(|_| ())
-                });
-                let taken: Vec<_> = taken.collect();
-                if !taken.iter().any(Result::is_ok) {
-                    taken.into_iter().collect::<Result<(), _>>()?;
+                for command in commands {
+                    sender.begin_as(hand, *command, shelf.fixtures())?;
                 }
             }
         }
@@ -3958,6 +3952,7 @@ fn picture(
         virtualdj: virtualdj(now, songs),
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
+        group_properties: &now.patch.group_properties(),
         group_masters: &now
             .patch
             .group_masters(&now.snapshot.performance().group_masters),
@@ -4069,6 +4064,7 @@ fn changed(
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
+    let group_properties: Option<Vec<GroupProperties>> = new.then(|| now.patch.group_properties());
     let levels = now.snapshot.performance().group_masters;
     let group_masters: Option<Vec<GroupMaster>> = (new
         || last.snapshot.performance().group_masters != levels)
@@ -4131,6 +4127,7 @@ fn changed(
             .filter(|virtualdj| *virtualdj != self::virtualdj(last, &last.finds.songs.0)),
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
+        group_properties: group_properties.as_deref(),
         group_masters: group_masters.as_deref(),
         palettes: palettes.as_deref(),
         position_palettes: position_palettes.as_deref(),

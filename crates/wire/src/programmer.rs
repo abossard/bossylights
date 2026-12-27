@@ -101,7 +101,7 @@ pub enum Act {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
-    /// The held colour of the first selected fixture becomes the colour palette `name`.
+    /// The held colour of the first selected fixture with a colour becomes the colour palette `name`.
     StoreColour {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -198,11 +198,17 @@ pub struct Programmer<'a> {
     pub group: Option<Text>,
     /// Whether the selection got a value: the next press on a fixture starts a new selection.
     pub applied: bool,
-    /// The selected fixtures with the maker, the model and the mode of the first one. The value
-    /// of a channel goes to them.
+    /// The selected fixtures with the maker, the model and the mode of the one that `shows`, else of
+    /// the first one. The value of a channel goes to them.
     pub alike: &'a [u16],
     /// The first channel of the page of the attribute Channels, from 1 in the fixture.
     pub channel: u16,
+    /// The first selected fixture that has the attribute: the view Programmer shows its controls.
+    /// `None` when no selected fixture has the attribute.
+    pub shows: Option<u16>,
+    /// The light, from 1, whose values the faders of Intensity, Colour and Position show: the first
+    /// selected light of the fixture that `shows` which has the attribute. `None` for the others.
+    pub light: Option<u16>,
     /// What the last change on the MIDI controller set. Each press ends it.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub ring: &'a [Ring],

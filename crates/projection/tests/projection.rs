@@ -5,8 +5,11 @@
 #![deny(warnings)]
 
 use engine_core::record::{Part, PartKind, Record, What};
-use engine_core::{Outcome, OutputNumber, Rate, RunNumbers};
-use projection::check::Checks;
+use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, RunNumbers};
+use projection::check::{
+    Checks, Entry, Event, Expects, Fact, Judged, Now, Outcome as Ended, Results, Run, Seen,
+    Standing, Turn, Verdict, judge,
+};
 use projection::{
     Answer, Fixture, Frame, Graph, Output, Projection, Question, Rules, Show, Took, Trace, Traces,
     Way, is_only_traced,
@@ -333,5 +336,209 @@ fn a_check_with_two_lines_that_a_merge_joined_is_not_there_and_its_second_line_h
             panic!("{line}: {:?}", checks.errors);
         };
         assert!(error.starts_with("cable.check, line 3: "), "{error}");
+    }
+}
+
+/// Where `run` is, and the lights that Doctor lights there.
+fn at(run: &Run) -> (String, Vec<String>) {
+    let now = match run.now() {
+        Some(Now::Permit) => "Permit".to_owned(),
+        Some(Now::Do { .. }) => "Do".to_owned(),
+        Some(Now::Ask { ask, .. }) => format!("Ask {}", ask.name),
+        None => "Ended".to_owned(),
+    };
+    (
+        now,
+        run.lights().into_iter().map(|(name, _)| name).collect(),
+    )
+}
+
+/// The colour of each of `lights`, as a picture of Doctor names it.
+fn colours(lights: &[(String, Light)]) -> Vec<&'static str> {
+    let word = |light: &Light| {
+        let Rgb { red, green, blue } = light.colour.unwrap();
+        match (red > 0, green > 0, blue > 0) {
+            (true, true, true) => "White",
+            (true, false, false) => "Red",
+            (false, true, false) => "Green",
+            (false, false, true) => "Blue",
+            _ => "another colour",
+        }
+    };
+    lights.iter().map(|(_, light)| word(light)).collect()
+}
+
+/// The parts with a fault of each rule.
+fn faults_in(judged: &Judged) -> Vec<(String, Vec<String>)> {
+    let rules = judged.rules.iter().map(|rule| {
+        let parts = rule.parts.iter();
+        let parts = parts.filter(|part| part.standing == Standing::Fault);
+        (
+            rule.name.clone(),
+            parts.map(|part| part.part.clone()).collect(),
+        )
+    });
+    rules.collect()
+}
+
+/// An event that no step of the check of the strips waits for.
+fn light_comes() -> Event {
+    Event {
+        seen: Seen::Light,
+        facts: Vec::new(),
+        silent: Default::default(),
+    }
+}
+
+// RIG-VARIETY: 4 strips at a time are more steps, and each answer is a fact of the strips of its step.
+#[test]
+fn doctor_lights_4_strips_at_a_time_and_judges_each_strip_from_the_answers_of_its_turn() {
+    let file = |name: &str, text: &str| (name.to_owned(), text.to_owned());
+    let checks = Checks::parse(&[
+        file("limits.rules", include_str!("../../../doctor/limits.rules")),
+        file(
+            "strips-order.check",
+            include_str!("../../../doctor/strips-order.check"),
+        ),
+    ]);
+    assert_eq!(checks.errors, [] as [String; 0]);
+    let check = checks.get("strips-order").unwrap();
+    let strips: Vec<String> = (1..=6).map(|strip| format!("Strip {strip}")).collect();
+    let (first, second) = (strips[..4].to_vec(), strips[4..].to_vec());
+    let expects = Expects {
+        lights: strips.clone(),
+        ..Expects::default()
+    };
+    // With the chance 0, Picture 1 is the right one.
+    let mut run = Run::start(check, &[], expects, 0);
+    let is = |run: &Run, now: &str, lights: &[String]| {
+        assert_eq!(at(run), (now.to_owned(), lights.to_vec()));
+    };
+
+    // Permit: no light. No answer, no event and no end of the light changes it.
+    run.choose("Picture 1");
+    run.slide(30);
+    run.hear(light_comes());
+    run.dark();
+    is(&run, "Permit", &[]);
+
+    run.permit();
+    is(&run, "Ask order", &first);
+    let pictures = [
+        vec!["Red", "Green", "Blue", "White"],
+        vec!["Green", "Blue", "White", "Red"],
+    ];
+    assert_eq!(run.pictures(), pictures);
+    assert_eq!(colours(&run.lights()), pictures[0]);
+    // Ask: a second permit, the answer of another question and an event change nothing.
+    run.permit();
+    run.slide(30);
+    run.hear(light_comes());
+    run.nothing(false);
+    run.never();
+    is(&run, "Ask order", &first);
+    // The light ends: the same step waits for the permit.
+    run.dark();
+    is(&run, "Permit", &[]);
+    run.permit();
+    is(&run, "Ask order", &first);
+
+    // The first turn gets a wrong order, and the second turn gets light that is too bright.
+    run.choose("None of them");
+    is(&run, "Ask bright", &first);
+    run.slide(30);
+    is(&run, "Ask order", &second);
+    let right = colours(&run.lights());
+    assert_eq!(
+        run.pictures()[0],
+        right,
+        "the picture of the strips of this turn"
+    );
+    assert_eq!(run.pictures()[1].len(), 2);
+    run.choose("Picture 1");
+    is(&run, "Ask bright", &second);
+    run.slide(45);
+    is(&run, "Ended", &[]);
+    // Ended: nothing changes it.
+    run.permit();
+    run.dark();
+    run.choose("Picture 1");
+    run.slide(30);
+    is(&run, "Ended", &[]);
+
+    let mut results = Results::default();
+    let entry = Entry::Ended {
+        check: "strips-order".to_owned(),
+        at: 0,
+        outcome: run.ended().unwrap().clone(),
+        build: None,
+    };
+    results.add(&checks, entry);
+    let judged = judge(check, results.get("strips-order").unwrap(), &checks.limits);
+    let faults_of = [
+        ("Wrong order".to_owned(), first),
+        ("Not as bright".to_owned(), second),
+    ];
+    assert_eq!(faults_in(&judged), faults_of);
+    assert_eq!(judged.missing, [] as [String; 0]);
+    assert_eq!(judged.verdict, Verdict::NotRight);
+}
+
+// RIG-VARIETY: the memory of the operator is of 1 adapter. A run with the operator asks for each one.
+#[test]
+fn an_answer_from_memory_about_1_adapter_keeps_the_facts_of_the_other_one() {
+    let file = |name: &str, text: &str| (name.to_owned(), text.to_owned());
+    let checks = Checks::parse(&[
+        file("limits.rules", include_str!("../../../doctor/limits.rules")),
+        file(
+            "adapter-cable.check",
+            include_str!("../../../doctor/adapter-cable.check"),
+        ),
+    ]);
+    assert_eq!(checks.errors, [] as [String; 0]);
+    let check = checks.get("adapter-cable").unwrap();
+    let mut results = Results::default();
+    // Each run: the time of its memory, how long each adapter was away, and the adapters that are late then.
+    type OfRun<'a> = (Option<u64>, &'a [(&'a str, f64)], &'a [&'a str]);
+    let runs: [OfRun; 5] = [
+        (
+            None,
+            &[("Adapter 1", 1.0), ("Adapter 2", 9.0)],
+            &["Adapter 2"],
+        ),
+        (Some(1), &[("Adapter 1", 1.5)], &["Adapter 2"]),
+        (Some(2), &[("Adapter 1", 9.0)], &["Adapter 1", "Adapter 2"]),
+        (Some(3), &[("Adapter 2", 1.0)], &["Adapter 1"]),
+        // The show has only Adapter 2 now.
+        (None, &[("Adapter 2", 1.0)], &[]),
+    ];
+    for (at, (memory, away, late)) in (0..).zip(runs) {
+        let turn = |&(adapter, _): &(&str, f64)| Turn {
+            it: Some(adapter.to_owned()),
+            lights: Vec::new(),
+        };
+        let facts = away.iter();
+        let facts = facts.map(|&(adapter, time)| Fact::measured("back", adapter, time));
+        let outcome = Ended {
+            facts: facts.collect(),
+            expects: Expects {
+                outputs: away.iter().map(turn).collect(),
+                ..Expects::default()
+            },
+            memory,
+            ..Ended::default()
+        };
+        let entry = Entry::Ended {
+            check: "adapter-cable".to_owned(),
+            at,
+            outcome,
+            build: None,
+        };
+        results.add(&checks, entry);
+        let judged = judge(check, results.get("adapter-cable").unwrap(), &checks.limits);
+        let faults = faults_in(&judged).into_iter();
+        let mut faults: Vec<String> = faults.flat_map(|(_, parts)| parts).collect();
+        faults.sort();
+        assert_eq!(faults, late, "after run {at}");
     }
 }

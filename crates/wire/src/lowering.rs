@@ -60,6 +60,27 @@ pub fn zoom(cells: &[Cell]) -> Option<(u16, Band)> {
     Some((number_of(zoom.channel, cells)?, zoom.travel))
 }
 
+/// How far a fixture pans and tilts, from its `cells`: 0 on an axis that it does not have, and that its
+/// file gives no degrees for.
+pub fn travel(cells: &[Cell]) -> Degrees {
+    let controls = cells.iter().flat_map(|cell| &cell.controls);
+    let none = Degrees { pan: 0, tilt: 0 };
+    controls.fold(none, |all, control| {
+        let Control::Position {
+            pan,
+            tilt,
+            degrees: Some(degrees),
+        } = control
+        else {
+            return all;
+        };
+        Degrees {
+            pan: pan.as_ref().map_or(all.pan, |_| degrees.pan),
+            tilt: tilt.as_ref().map_or(all.tilt, |_| degrees.tilt),
+        }
+    })
+}
+
 /// The number of the channel at `at` in the fixture with the cells `cells`, from 1.
 fn number_of(at: ChannelNumbers, cells: &[Cell]) -> Option<u16> {
     let first = cells.iter().filter_map(lowest).map(rig::flat).min()?;
@@ -68,7 +89,7 @@ fn number_of(at: ChannelNumbers, cells: &[Cell]) -> Option<u16> {
 
 /// The channels of a fixture with strobes or speeds, from its `cells`. A strobe is here also when
 /// only a hand moves its channel (a guarded channel), and another speed is not. An effect channel
-/// is only in FX and Channels.
+/// is only in FX and Channels, and a channel that can turn a laser on only in Channels.
 pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
     let speed = |cell: &Cell<'a>, control: &Control<'a>| {
         let (Control::Level { label, value, .. } | Control::Choice { label, value, .. }) = control
@@ -76,11 +97,17 @@ pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
             return None;
         };
         let (ControlValue::Byte { channel: at } | ControlValue::Word { coarse: at, .. }) = *value;
-        let rule = cell.channels.iter().find(|rule| rule.channel == at)?;
+        let rule = cell.channels.iter().find(|rule| rule.channel == at);
+        let rule = rule.filter(|rule| !rule.laser)?;
+        // On these channels a label that gives a range from slow to fast is of a strobe.
+        let flashes = matches!(
+            rule.function,
+            ChannelFunction::Dimmer | ChannelFunction::Shutter | ChannelFunction::Strobe
+        );
         let faders = match control {
             Control::Level { does, guarded, .. } => {
-                let flashes = matches!(does, ChannelFunction::Strobe | ChannelFunction::Shutter);
-                let speed = flashes || (*does == ChannelFunction::Speed && !guarded);
+                let strobe = matches!(does, ChannelFunction::Strobe | ChannelFunction::Shutter);
+                let speed = strobe || (*does == ChannelFunction::Speed && !guarded);
                 let band = rule.travel;
                 speed
                     .then_some(SpeedFader { label, band })
@@ -91,7 +118,11 @@ pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
                 guarded, choices, ..
             } if rule.function != ChannelFunction::Effect => {
                 let speed = |item: &ChoiceItem<'a>| {
-                    let strobe = matches!(item.does, Some(Does::Strobe { .. }));
+                    let strobe = match item.does {
+                        Some(Does::Strobe { .. }) => true,
+                        None => flashes,
+                        Some(_) => false,
+                    };
                     let band = item.band.filter(|_| strobe || !guarded)?;
                     Some(SpeedFader {
                         label: item.label,
@@ -167,15 +198,36 @@ fn cells<'a>(mode: &'a Mode, roles: &'a [Function], lowered: &'a Lowered) -> Opt
                     .entry(compound.head)
                     .or_default()
                     .push(Control::Position {
-                        pan: pan_axis,
-                        tilt: tilt_axis,
-                        degrees: degrees.map(|d| Degrees {
-                            pan: d.pan,
-                            tilt: d.tilt,
-                        }),
+                        pan: Some(pan_axis),
+                        tilt: Some(tilt_axis),
+                        degrees: degrees.map(travel_in_degrees),
                     });
             }
         }
+    }
+    for info in infos
+        .iter()
+        .filter(|info| channels::has_position(info.channel))
+    {
+        let field = field(info);
+        let own = controls.entry(info.cell).or_default();
+        if own.iter().any(|c| matches!(c, Control::Position { .. })) {
+            continue; // the first axis of a head gives its position
+        }
+        let Some(axis) = axis(&field, &by_at, &slots) else {
+            continue;
+        };
+        take(field, &mut used);
+        let (pan, tilt) = if *info.role == Function::Pan {
+            (Some(axis), None)
+        } else {
+            (None, Some(axis))
+        };
+        own.push(Control::Position {
+            pan,
+            tilt,
+            degrees: mode.degrees.map(travel_in_degrees),
+        });
     }
     for compound in &lowered.compounds {
         let fields: Vec<Field> = match &compound.shape {
@@ -242,10 +294,7 @@ fn cells<'a>(mode: &'a Mode, roles: &'a [Function], lowered: &'a Lowered) -> Opt
         if used.contains(&at) || fines.contains(&at) {
             continue;
         }
-        let field = match info.pair {
-            Some(fine) => Field::Word(Pair { coarse: at, fine }),
-            None => Field::Byte(at),
-        };
+        let field = field(info);
         let Some(value) = value(field, &by_at) else {
             continue;
         };
@@ -392,8 +441,8 @@ fn moved_control<'a>(control: &Control<'a>, by: u16) -> Control<'a> {
                 .collect(),
         },
         Control::Position { pan, tilt, degrees } => Control::Position {
-            pan: axis(pan),
-            tilt: axis(tilt),
+            pan: pan.as_ref().map(axis),
+            tilt: tilt.as_ref().map(axis),
             degrees: *degrees,
         },
         Control::Choice {
@@ -520,6 +569,7 @@ fn rule<'a>(info: &Info<'a>, by_at: &BTreeMap<u32, Info<'a>>) -> ChannelRule<'a>
                 label: &range.label,
             })
             .collect(),
+        laser: info.channel.drives_a_laser(),
     }
 }
 
@@ -533,6 +583,21 @@ fn value(field: Field, by_at: &BTreeMap<u32, Info>) -> Option<ControlValue> {
             fine: by_at.get(&pair.fine)?.at,
         },
     })
+}
+
+/// The coarse channel `info` with its fine one, when it has one.
+fn field(info: &Info) -> Field {
+    let coarse = info.config.at;
+    info.pair.map_or(Field::Byte(coarse), |fine| {
+        Field::Word(Pair { coarse, fine })
+    })
+}
+
+fn travel_in_degrees(degrees: fixture_library::Degrees) -> Degrees {
+    Degrees {
+        pan: degrees.pan,
+        tilt: degrees.tilt,
+    }
 }
 
 fn coarse(field: Field) -> u32 {

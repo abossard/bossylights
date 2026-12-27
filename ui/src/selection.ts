@@ -11,7 +11,7 @@ export type Attribute = Programmed["attribute"];
 
 /**
  * The fixtures that the values of the programmer go to, in the order of selection. `group` names the group when its button selected them.
- * `alike` has the fixtures with the type and the mode of the first one: the value of a channel goes to them.
+ * `shows` is the first one that has the attribute, and `alike` has the fixtures with its type and its mode: the value of a channel goes to them.
  */
 export type Selection = Omit<Programmed, "attribute">;
 
@@ -25,12 +25,17 @@ export function fixturesOf(group: Grouped, patch: readonly Patched[]): number[] 
   return [...new Set(fixtures)];
 }
 
+/** The selected fixture whose controls the Programmer shows: the first one that has the attribute. */
+export const shownOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.shows);
+
 /** The first selected fixture, when the patch has it. */
 export const firstOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.fixtures[0]);
 
 /** Why a control is off while no fixture is selected. */
 export const UNSELECTED = "Select a fixture";
 export const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined ? UNSELECTED : undefined);
+/** The fixture whose channels the view Channels shows: the first one, because a channel number means another channel in another mode (decisions/layout.md). */
+const ofChannels = (engine: Engine, selection: Selection) => firstOf(engine, selection);
 /** Tells the engine what the hand did. It gives the reason of a refusal, or an empty text. */
 export const program = async (engine: Engine, act: Act): Promise<string> => commandError(await engine.program(act)) ?? "";
 
@@ -74,7 +79,7 @@ export function createProgrammer(engine: Engine): ProgrammerState {
   const using: ProgrammerState["using"] = createSignal<"off" | "on" | PaletteOf>("off");
   /** The picks are for one selection, and for the type and the mode of its first fixture. After a change of these, no channel is selected. */
   const of = createMemo(() => {
-    const first = firstOf(engine, programmed());
+    const first = ofChannels(engine, programmed());
     return JSON.stringify([programmed().fixtures, first?.maker, first?.model, first?.mode]);
   });
   const [stored, store] = createSignal<{ of?: string; channels: number[] }>({ channels: [] });

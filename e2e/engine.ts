@@ -74,15 +74,19 @@ type Device = { name: string; plugged: boolean };
 
 /**
  * The fake device of `kind` (`ddp.ts`, `widget.ts`), or undefined when a DDP output sends to an address that is not
- * a device of `network`. A DMX USB Pro is the adapter of that number in the folder `adapters`.
+ * a device of `network`. A DMX USB Pro is the adapter of that number in the folder `adapters`. `serials` keeps the serial number that an output
+ * had first, because the engine keeps that adapter: when another adapter is pulled, the numbers in the folder change.
  */
-function deviceOf(kind: OutputKind, adapters: string, network: Network): Device | undefined {
+function deviceOf(kind: OutputKind, adapters: string, network: Network, serials = new Map<string, string>(), output = 0): Device | undefined {
   if ("Ddp" in kind) {
     const name = network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
     return name === undefined ? undefined : { name, plugged: network.plugged().includes(name) };
   }
-  const serial = readdirSync(adapters).sort()[kind.DmxUsbPro.adapter - 1];
-  return serial === undefined ? { name: `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged`, plugged: false } : { name: `usb-pro ${serial}`, plugged: true };
+  const key = `${output}:${kind.DmxUsbPro.adapter}`;
+  const listed = readdirSync(adapters).sort();
+  const serial = serials.get(key) ?? listed[kind.DmxUsbPro.adapter - 1];
+  if (serial !== undefined) serials.set(key, serial);
+  return serial === undefined || !listed.includes(serial) ? { name: `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged`, plugged: false } : { name: `usb-pro ${serial}`, plugged: true };
 }
 
 /** For each device in the frame log `log`: the count of its frames. */
@@ -122,6 +126,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   /** For each device: how many of its frames have their engine time, or came from another engine. */
   const timed = new Map(before);
   const counted = frameCounter(log);
+  const serials = new Map<string, string>();
   const run = async (ms: number, gone?: string) => {
     const reply = await waited("answer", () => fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) }));
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
@@ -130,7 +135,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     const sent = new Map<string, { plugged: boolean; outputs: number[]; times: number[] }>();
     for (const { output, kind, times } of outputs) {
       if (kind === null) throw new Error(`output ${output} got ${times.length} frames, but it has no device`);
-      const device = deviceOf(kind, adapters, network);
+      const device = deviceOf(kind, adapters, network, serials, output);
       if (device === undefined) continue;
       const to = sent.get(device.name) ?? { plugged: device.plugged, outputs: [], times: [] };
       sent.set(device.name, { plugged: device.plugged, outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });
@@ -285,6 +290,7 @@ export const test = base.extend<
     os2lName: string;
     show: string;
     songData: string | undefined;
+    library: string | undefined;
     engineRules: string | undefined;
     sessionLogs: string | undefined;
     environment: Record<string, string> | undefined;
@@ -386,6 +392,8 @@ export const test = base.extend<
   },
   /** The folder that each engine of the test reads the song data below (`--song-data`, SONG-DATA). By default it has none. */
   songData: async ({}, use) => use(undefined),
+  /** The folder of the fixture library. By default the engine reads the definitions of the tests. */
+  library: async ({}, use) => use(undefined),
   /** The own file of the rules of the view Engine. By default the engine has none. */
   engineRules: async ({}, use) => use(undefined),
   /** The folder of the session logs. By default the engine has none. */
@@ -403,10 +411,10 @@ export const test = base.extend<
   /** The largest file that the disk takes from the engine, in KiB. By default the disk has no such limit. */
   largestFile: [undefined, { option: true }],
   /** This test's engine. `pid` is the process id of the engine that runs now. `end` ends it by force, as after a crash. After that or after the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile }, use, testInfo) => {
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData, library, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile }, use, testInfo) => {
     // The project `theatre` runs each test with the tag @BOTH-RIGS. Without the `test` of `rigs.ts` it would pass on the garage rig a second time.
     if (testInfo.project.name === "theatre") expect(basename(show), "A test with the tag @BOTH-RIGS takes `test` from e2e/rigs.ts, so its engine opens the theatre rig").toBe("theatre.bossylights");
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile });
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, fixtures: library, midi: midi.folder, midiProfiles, songData, engineRules, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile });
     let running = await launch();
     const { address } = running;
     await use({

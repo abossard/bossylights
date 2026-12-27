@@ -14,7 +14,9 @@
 //!
 //! | Function | Follows | Dark | Change |
 //! |---|---|---|---|
-//! | dimmer | master and blackout | 0 when rising, first Closed byte when falling, else the top of its travel | fade |
+//! | any that [drives a laser](Channel::drives_a_laser) | master and blackout | its dark value, which is its rest too | jump |
+//! | dimmer | master and blackout | the end of its band at 0% | fade in [the values that dim](Channel::dims_over), else jump: a strobe stays as set until its level is 0 |
+//! | shutter in a mode with no dimmer and no emitter | master and blackout | the first range that is closed or says dark | jump |
 //! | red, green, blue, white, amber, UV, lime, indigo | master and blackout, none when a dimmer carries it | 0 | fade |
 //! | cyan, magenta, yellow | master and blackout, none when a dimmer carries it | 255 | fade |
 //! | shutter | blackout, none without a range marked closed | the first byte of that range | jump |
@@ -31,12 +33,13 @@
 //!   emitter, or is plain in a mode with neither and an emitter. Otherwise it controls fog.
 //! - A coarse dimmer carries the emitters in every head that lists it. A dimmer listed in
 //!   no head carries the other emitters, including emitters listed in no head.
-//! - A falling dimmer's dark word is the first Closed byte with a low byte of 0, or the
-//!   high end of its travel with a low byte of 255 when it has no Closed range.
+//! - The dark word of a dimmer is the 0% end of its band, also with a Closed range: one value
+//!   for rest, 0%, Grand Master 0% and Blackout. Rising: a low byte of 0, falling: 255.
 //! - `travel`: a mixed pan or tilt is positional only over one proved interval. For
 //!   other controls the first running range gives the bounds, else the whole byte.
-//! - `rest`: the value that lets light out for a shutter or strobe, the bypass for a colour
-//!   wheel over a colour mix, else the default, else 0. Ties: latest wins.
+//! - `rest`: dark for a dimmer, a laser and each channel that is the brightness of its light,
+//!   the bypass for a colour wheel over a colour mix, else [`Channel::at_rest`]. Ties: latest
+//!   wins.
 //! - Fines claim coarses in three passes: `ActsOn`, matching preset, then adjacency.
 //!   Each pass uses channel order. Both bytes must share heads, colour and fog status.
 //!   A coarse can be claimed once. A wheel selector alone cannot pair with an index alone.
@@ -125,6 +128,9 @@ pub struct Config {
     /// Where it goes when what it follows is at 0, and the zero of its brightness.
     pub dark: u8,
     pub change: Change,
+    /// The lowest and the highest value that fade and follow a level, as
+    /// [`Channel::dims_over`] says. Each other value jumps and stays as set.
+    pub fades: [u8; 2],
     pub ties: Ties,
     pub follows: Follows,
     /// Where a normalised value lands, for [`to_native`].
@@ -255,17 +261,25 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     let mut own: BTreeMap<usize, (Config, u16)> = BTreeMap::new();
     let mut compounds = Vec::new();
     let mut by_head = Vec::new();
+    let every: Vec<(usize, &Channel)> = mode.channels.iter().enumerate().collect();
     for (head, group) in &groups {
+        // the macro of a fixture stays off when its heads mix the colour
+        let beside = if head.is_none() { &every } else { group };
         let head = head.and_then(|head| u16::try_from(head).ok());
         let mut choices = Vec::new();
-        for (&(index, channel), rest) in group.iter().zip(rests(group)) {
+        for (&(index, channel), rest) in group.iter().zip(rests(group, beside)) {
             if joined.contains_key(&index) {
                 continue;
             }
             let role = channel.role();
             let axis =
                 matches!(role, Function::Pan | Function::Tilt).then(|| axis::classify(channel));
-            let (change, slots) = ranges::controls(channel, &role, axis, change(&role));
+            let (mut change, slots) = ranges::controls(channel, &role, axis, change(&role));
+            let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
+            let is_shutter = carry == Carry::Intensity && !is_colour(&role);
+            if channel.drives_a_laser() || is_shutter {
+                change = Change::Jump;
+            }
             if !slots.is_empty() {
                 choices.push(Compound {
                     head,
@@ -281,7 +295,6 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     .unwrap_or_else(|| Travel::full(channel.direction)),
                 None => travel(channel),
             };
-            let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
             let (follows, dark) = rule(channel, &role, carry, travel);
             let [dark_coarse, _] = dark.to_be_bytes();
             let config = Config {
@@ -292,11 +305,14 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     .map(|target| at(usize::from(target))),
                 rest: if carry == Carry::RestsOpen {
                     travel.high
+                } else if rests_dark(channel, &role, follows) {
+                    dark_coarse
                 } else {
                     rest
                 },
                 dark: dark_coarse,
                 change,
+                fades: channel.dims_over(),
                 ties: Ties::Latest,
                 follows,
                 travel,
@@ -306,11 +322,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
         let first_of = |function: &Function| {
             group
                 .iter()
-                .find(|(_, c)| {
-                    c.byte == Byte::Coarse
-                        && c.role() == *function
-                        && axis::classify(c).travel().is_some()
-                })
+                .find(|(_, c)| c.role() == *function && has_position(c))
                 .map(|&(index, _)| field(index))
         };
         if let (Some(pan), Some(tilt)) = (first_of(&Function::Pan), first_of(&Function::Tilt)) {
@@ -343,6 +355,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
 
     let mut channels = Vec::with_capacity(count);
     for (index, channel) in mode.channels.iter().enumerate() {
+        let laser = channel.drives_a_laser();
         let config = match joined
             .get(&index)
             .and_then(|&coarse| Some((coarse, own.get(&coarse)?)))
@@ -351,14 +364,25 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                 let [_, dark_fine] = dark.to_be_bytes();
                 // a shared dimmer that rests open rests at the end of its word
                 let open = carried.get(of) == Some(&Carry::RestsOpen);
+                let dark = mode
+                    .channels
+                    .get(of)
+                    .is_some_and(|c| rests_dark(c, &c.role(), coarse.follows))
+                    .then_some(dark_fine);
                 Config {
                     at: at(index),
-                    rest: if open {
+                    rest: if laser {
+                        channel.dark_of_a_laser()
+                    } else if open {
                         u8::MAX
                     } else {
-                        channel.default.unwrap_or(0)
+                        dark.or(channel.default).unwrap_or(0)
                     },
-                    dark: dark_fine,
+                    dark: if laser {
+                        channel.dark_of_a_laser()
+                    } else {
+                        dark_fine
+                    },
                     acts_on: channel
                         .declared
                         .acts_on
@@ -402,17 +426,15 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     })
 }
 
-/// The rest byte of each channel of a head.
-fn rests(group: &[(usize, &Channel)]) -> Vec<u8> {
-    let wheels = Wheels::of(group);
+/// The rest byte of each channel of a head that is not the brightness of its light. `beside`
+/// are the channels that mix the colour of the head ([`Wheels::of`]).
+fn rests(group: &[(usize, &Channel)], beside: &[(usize, &Channel)]) -> Vec<u8> {
+    let wheels = Wheels::of(group, beside);
     group
         .iter()
-        .map(|&(_, c)| {
-            let rest = match c.byte {
-                Byte::Coarse => c.open().or_else(|| wheels.rest(c)),
-                Byte::Fine => None,
-            };
-            rest.or(c.default).unwrap_or(0)
+        .map(|&(_, c)| match c.byte {
+            Byte::Coarse => wheels.rest(c).unwrap_or_else(|| c.at_rest()),
+            Byte::Fine => c.default.unwrap_or(0),
         })
         .collect()
 }
@@ -678,8 +700,13 @@ pub(crate) enum Carry {
     /// keeps its value and follows Blackout (owner, 2026-11-21, #251).
     SharedBesideHeads,
     /// The shared dimmer beside head dimmers when nothing in no head shines on its own
-    /// ([`rests_open`]): it rests open, takes no intensity and follows Blackout (#395).
+    /// ([`rests_open`]): it rests open, takes no intensity and follows Blackout (#395). Also a
+    /// white, an amber or a UV beside a dimmer when nothing in the mode mixes a colour: no
+    /// colour sets it, so it rests at full and the dimmer makes the light dark.
     RestsOpen,
+    /// The channel is the intensity: a white, an amber or a UV with no dimmer when nothing in
+    /// the mode mixes a colour, or a shutter in a mode with no dimmer and no emitter.
+    Intensity,
 }
 
 /// Per channel, what carries it. A coarse dimmer in a head carries that head. A dimmer in
@@ -689,7 +716,61 @@ pub(crate) enum Carry {
 /// emitter in a head without a dimmer of its own follows itself. There the shared dimmer
 /// rests open when [`rests_open`] says so.
 pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
-    let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
+    let mut carried = dimmed_by(channels, pixels);
+    let lamps = || channels.iter().filter(|c| !c.drives_a_laser());
+    let has = |of: fn(&Function) -> bool| lamps().any(|c| of(&c.role()));
+    let (mixes, emits) = (has(sets_a_colour), has(is_colour));
+    let dims = has(|role| *role == Function::Dimmer);
+    for (channel, carry) in channels.iter().zip(&mut carried) {
+        // a colour with steps is a channel of programs
+        let emitter = is_colour(&channel.role()) && channel.is_plain();
+        if channel.drives_a_laser() {
+            continue;
+        } else if emitter && !mixes {
+            *carry = if *carry == Carry::Lit {
+                Carry::Intensity
+            } else {
+                Carry::RestsOpen
+            };
+        } else if !emits && !dims && closes(channel).is_some() {
+            *carry = Carry::Intensity;
+        }
+    }
+    carried
+}
+
+/// The dark and the open value of a shutter that can do both.
+pub(crate) fn closes(channel: &Channel) -> Option<(u8, u8)> {
+    if channel.byte == Byte::Fine || channel.runs_fog() {
+        return None;
+    }
+    channel
+        .dark()
+        .zip(channel.open())
+        .filter(|(dark, open)| dark != open)
+}
+
+/// Whether a colour sets a channel that does this.
+fn sets_a_colour(function: &Function) -> bool {
+    matches!(
+        function,
+        Function::Red
+            | Function::Green
+            | Function::Blue
+            | Function::Cyan
+            | Function::Magenta
+            | Function::Yellow
+            | Function::Hue
+            | Function::Saturation
+            | Function::Lightness
+            | Function::Value
+    )
+}
+
+/// Per channel, the dimmer that carries it, if any.
+fn dimmed_by(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
+    let dimmer =
+        |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer && !c.drives_a_laser();
     let mut carried = vec![Carry::Lit; channels.len()];
     for head in pixels {
         if head
@@ -790,27 +871,31 @@ fn rests_open(channels: &[Channel], pixels: &[Vec<u16>], shared: &[usize]) -> bo
 /// What a channel follows and its dark word. A joined fine inherits its coarse rule.
 /// Of the unpaired fines only a declared emitter carries light on its own.
 fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Follows, u16) {
+    if channel.drives_a_laser() {
+        return (BOTH, u16::from_be_bytes([channel.dark_of_a_laser(), 0]));
+    }
     if channel.byte == Byte::Fine && !is_colour(role) {
         return (Follows::NONE, 0);
     }
+    if carry == Carry::Intensity
+        && let Some((dark, _)) = closes(channel)
+    {
+        return (BOTH, u16::from_be_bytes([dark, 0]));
+    }
     let unless_carried = match carry {
-        Carry::Lit => BOTH,
+        Carry::Lit | Carry::Intensity => BOTH,
         Carry::Carried | Carry::SharedBesideHeads | Carry::RestsOpen => Follows::NONE,
     };
     let dimmer = match carry {
         Carry::SharedBesideHeads | Carry::RestsOpen => Follows::BLACKOUT,
-        Carry::Lit | Carry::Carried => BOTH,
+        Carry::Lit | Carry::Carried | Carry::Intensity => BOTH,
     };
     match role {
         Function::Dimmer => (
             dimmer,
             match travel.sense {
-                Sense::Rising => 0,
-                Sense::Falling => u16::from_be_bytes(
-                    channel
-                        .closed()
-                        .map_or([travel.high, u8::MAX], |closed| [closed, 0]),
-                ),
+                Sense::Rising => u16::from_be_bytes([travel.low, 0]),
+                Sense::Falling => u16::from_be_bytes([travel.high, u8::MAX]),
             },
         ),
         Function::Red
@@ -822,10 +907,14 @@ fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Fo
         | Function::Lime
         | Function::Indigo
         | Function::Value => (unless_carried, 0),
-        Function::Cyan | Function::Magenta | Function::Yellow => (unless_carried, u16::MAX),
-        Function::Shutter => channel.closed().map_or((Follows::NONE, 0), |closed| {
-            (Follows::BLACKOUT, u16::from_be_bytes([closed, 0]))
-        }),
+        Function::Cyan | Function::Magenta | Function::Yellow => {
+            (unless_carried, if channel.filters() { u16::MAX } else { 0 })
+        }
+        Function::Shutter | Function::Strobe | Function::Other(_) => {
+            channel.dark().map_or((Follows::NONE, 0), |dark| {
+                (Follows::BLACKOUT, u16::from_be_bytes([dark, 0]))
+            })
+        }
         Function::Hue
         | Function::Saturation
         | Function::Lightness
@@ -838,14 +927,20 @@ fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Fo
         | Function::Frost
         | Function::Gobo
         | Function::ColorWheel
-        | Function::Strobe
         | Function::Prism
         | Function::Speed
         | Function::Effect
         | Function::Control
-        | Function::NoFunction
-        | Function::Other(_) => (Follows::NONE, 0),
+        | Function::NoFunction => (Follows::NONE, 0),
     }
+}
+
+/// Whether nothing comes out of the channel at rest: a laser, a dimmer, and each channel that is
+/// the brightness of its light. A filter rests as its file says.
+fn rests_dark(channel: &Channel, role: &Function, follows: Follows) -> bool {
+    channel.drives_a_laser()
+        || (*role == Function::Dimmer && channel.byte == Byte::Coarse)
+        || (follows.has(Follows::MASTER) && !channel.filters())
 }
 
 /// Whether a channel that does this fades or jumps.
@@ -887,8 +982,16 @@ fn change(function: &Function) -> Change {
     }
 }
 
-/// The first range that says which way it runs, else every byte the way the channel runs.
+/// The band that dims for a dimmer, else the first range that says which way it runs, else every
+/// byte the way the channel runs.
 pub(super) fn travel(channel: &Channel) -> Travel {
+    if let Some(band) = channel.band() {
+        return Travel {
+            low: band.low,
+            high: band.high,
+            sense: sense(Some(band.direction)),
+        };
+    }
     channel
         .ranges
         .iter()
@@ -1036,6 +1139,14 @@ pub const fn rgbw_to_rgb([red, green, blue, white]: [u16; 4]) -> [u16; 3] {
         green.saturating_add(white),
         blue.saturating_add(white),
     ]
+}
+
+/// Whether `channel` is a pan or a tilt that goes to a position: no fine channel, and not one that
+/// only turns without an end.
+pub fn has_position(channel: &Channel) -> bool {
+    matches!(channel.role(), Function::Pan | Function::Tilt)
+        && channel.byte == Byte::Coarse
+        && axis::classify(channel).travel().is_some()
 }
 
 /// `at` degrees of a pan or tilt that runs `of` degrees as a word, rounded half up. `None`

@@ -13,7 +13,7 @@
 //! The rules of a check and its result are calculations (`projection::check`). The task has no
 //! timer: a picture or an act of the operator wakes it.
 
-use crate::doctor_watch::{Named, Watch, kind_name, output_of, outputs, rig};
+use crate::doctor_watch::{Named, Watch, kind_name, outputs, outputs_of, rig};
 use crate::doctor_work::{Listener, MISSES, listeners, outcome};
 use crate::record_live::name_of;
 use crate::rules_file::replace;
@@ -25,7 +25,7 @@ use engine_core::{Light, Playback, Refusal, SavedLook};
 use projection::Question;
 use projection::check::{
     Ask, Check, Checks, ENGINE, Entry, Event, Fact, Form, Judged, JudgedPart, Kept, Mark, Memory,
-    Moment, Now, Permit, Results, Run, Seen, Shows, Standing, Takes, Verdict, judge,
+    Moment, Now, Permit, Results, Run, Seen, Standing, Step, Takes, Verdict, judge,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -126,7 +126,8 @@ struct Active {
     run: Run,
     /// `None` when the operator answers from his memory: then the run has its events.
     watch: Option<Watch>,
-    it: Option<Named>,
+    /// The outputs of the check, by number.
+    its: Vec<Named>,
     /// The cue stack that gives the light of the check.
     stack: String,
     /// The lights that Doctor lights since the operator permitted it, each with its values. `None`
@@ -134,6 +135,15 @@ struct Active {
     lights: Option<Vec<(String, Light)>>,
     /// Why Doctor can have no light, while the run waits for the permission.
     waits: Option<DoctorWaits>,
+}
+
+impl Active {
+    /// The output of the step that the run is at.
+    fn it(&self) -> Option<Named> {
+        let name = self.run.it()?;
+        let mut its = self.its.iter().copied();
+        its.find(|output| output.name() == name)
+    }
 }
 
 /// A part that the show of tonight plays with, in the state that the view Engine gives it.
@@ -404,11 +414,13 @@ impl Doctor {
             && self.asks.is_none()
             && let Some(mut active) = self.active.take()
         {
+            let (turn, it) = (active.run.it().map(str::to_owned), active.it());
             if let Some(watch) = &mut active.watch {
-                for mut event in watch.see(picture, &api.sends) {
+                for mut event in watch.see(picture, &api.sends, turn.as_deref()) {
                     news = true;
                     let check = self.checks.get(&active.check);
-                    add_missed(api, picture, check, active.it, watch.lost_at(), &mut event).await;
+                    let lost_at = watch.lost_at(turn.as_deref());
+                    add_missed(api, picture, check, it, lost_at, &mut event).await;
                     active.run.hear(event);
                 }
             }
@@ -529,12 +541,20 @@ impl Doctor {
             return true;
         };
         self.asks = None;
-        let Active { check, run, it, .. } = active;
+        let Active {
+            check, run, its, ..
+        } = active;
         // Nothing has to say why: with a full queue the front keeps the place of this end.
         let _ = api.at_front(Sender::end_doctor).await;
         if active.watch.is_some() {
             self.open.retain(|(open, _)| *open != check);
-            self.open.push((check.clone(), it));
+            // A check with no output has 1 thing that it can leave open.
+            let mut its: Vec<_> = its.into_iter().map(Some).collect();
+            if its.is_empty() {
+                its.push(None);
+            }
+            let left = its.into_iter().map(|it| (check.clone(), it));
+            self.open.extend(left);
         }
         let outcome = run.ended().cloned().unwrap_or_default();
         let written = self.ended(check, outcome).await;
@@ -669,11 +689,14 @@ impl Doctor {
                 let memory = self.results.left(&check).ok_or(Refusal::NotACommand)?;
                 if self.active.is_none() {
                     self.asks = None;
+                    // The memory is of 1 output.
+                    let mut its = outputs_of(picture, found);
+                    its.retain(|output| memory.it() == Some(&output.name()));
                     self.active = Some(Active {
                         run: Run::remember(found, memory.clone()),
                         check,
                         watch: None,
-                        it: (found.on.as_ref()).and_then(|on| output_of(picture, on)),
+                        its,
                         stack: String::new(),
                         lights: None,
                         waits: None,
@@ -734,8 +757,8 @@ impl Doctor {
         let Some(check) = self.checks.get(id) else {
             return;
         };
-        let it = (check.on.as_ref()).and_then(|on| output_of(picture, on));
-        let watch = Watch::new(picture, &api.sends, it);
+        let its = outputs_of(picture, check);
+        let watch = Watch::new(picture, &api.sends, check, &its);
         let expects = watch.expects(picture);
         let unseen = self.unseen(picture, check);
         let mut wanted: Vec<&str> = (expects.lights.iter().map(String::as_str))
@@ -751,7 +774,7 @@ impl Doctor {
             run: Run::start(check, watch.has().as_slice(), expects, now_ms()),
             check: id.to_owned(),
             watch: Some(watch),
-            it,
+            its,
             stack,
             lights: None,
             waits: None,
@@ -942,8 +965,9 @@ impl Doctor {
     /// The names of the lights that nobody saw in `check`: a question of it has no answer for them.
     fn unseen<'a>(&self, picture: &'a Picture, check: &Check) -> Vec<&'a str> {
         let kept = self.results.get(&check.id);
-        let lights = picture.patch.lit_fixtures().map(|fixture| fixture.name);
-        lights
+        let fixtures = picture.patch.lit_fixtures();
+        let of = fixtures.filter(|light| check.takes_light(light.pixels, light.excluded));
+        of.map(|fixture| fixture.name)
             .filter(|light| !self.saw(check, kept, light))
             .collect()
     }
@@ -1123,10 +1147,10 @@ impl Doctor {
             };
         }
         let now = |active: &Active| {
-            let Active { run, stack, it, .. } = active;
+            let Active { run, stack, .. } = active;
             let check = self.checks.get(&active.check)?;
-            let it = it_name(check, *it);
-            let count = run.pictured(Shows::It).len();
+            let it = it_name(check, active.it());
+            let count = run.count();
             let named = |text: &str| fill(text, stack, &it).replace("{count}", &count.to_string());
             let step = DoctorStep {
                 name: check.name.clone(),
@@ -1191,7 +1215,6 @@ impl Doctor {
         picture: &Picture,
     ) -> DoctorCheck {
         let kept = self.results.get(&check.id);
-        let it = (check.on.as_ref()).and_then(|on| output_of(picture, on));
         // With light on, the check does not ask for light.
         let lit = self
             .last
@@ -1218,6 +1241,19 @@ impl Doctor {
             None if check.ask.is_some() && result.is_some() => None,
             None => self.due(check).map(ToOwned::to_owned),
         };
+        let its = outputs_of(picture, check);
+        // A step that names the output is there for each output of the check.
+        let names_it = |step: &Step| step.does.contains("{it}");
+        let turns = if steps.clone().any(names_it) {
+            its.len().max(1)
+        } else {
+            1
+        };
+        let steps = (0..turns).flat_map(|at| {
+            let it = it_name(check, its.get(at).copied());
+            let own = steps.clone().filter(move |step| step.is_in_turn(at));
+            own.map(move |step| fill(&step.does, "a cue stack", &it))
+        });
         DoctorCheck {
             id: check.id.clone(),
             name: check.name.clone(),
@@ -1230,9 +1266,7 @@ impl Doctor {
             },
             news,
             time: check.time.clone(),
-            does: permits
-                .chain(steps.map(|step| fill(&step.does, "a cue stack", &it_name(check, it))))
-                .collect(),
+            does: permits.chain(steps).collect(),
             can: format!("{plays} {}", can(check)),
             away: away(check, picture),
             result,
@@ -1329,11 +1363,17 @@ async fn missed(
         .collect()
 }
 
-/// The output that `check` needs and that does not run.
+/// The output that `check` needs and that is not there: one that lost its device, or the first one
+/// when none runs.
 fn away(check: &Check, picture: &Picture) -> Option<String> {
-    let output = output_of(picture, check.on.as_ref()?);
-    let runs = output.is_some_and(|output| output.runs(picture));
-    (!runs).then(|| it_name(check, output))
+    check.on.as_ref()?;
+    let outputs = outputs_of(picture, check);
+    // An output that was just added has no frame yet, so it does not run, and it is not lost.
+    let lost = outputs.iter().find(|output| output.lost(picture));
+    if lost.is_none() && outputs.iter().any(|output| output.runs(picture)) {
+        return None;
+    }
+    Some(it_name(check, lost.or(outputs.first()).copied()))
 }
 
 /// The name of the output of `check`: `output`, or the name of its kind when the show has none.

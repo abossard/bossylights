@@ -220,6 +220,18 @@ export default {
       instead: "Give no reason: each control of the kit asks the desk (inDesk). A control that needs no engine is `local`.",
       shapes: [{ language: "ts", files: VIEWS, any: ["$READY ? undefined : ENGINE_GONE", "$GONE ? ENGINE_GONE : $OTHER"] }],
     },
+    {
+      id: "shows-attribute",
+      question: "Which selected fixture shows an attribute?",
+      owner: "crates/engine-server/src/programmer.rs#first_with",
+      instead: "Read `programmer.shows` of the picture, in a window with shownOf. A rig has fixtures of many types, so the first one is no measure of the others.",
+      // Only the view Channels takes the first one (decisions/layout.md), and `unselected` asks if there is one.
+      allowed: ["ui/src/selection.ts#unselected", "ui/src/selection.ts#ofChannels"],
+      shapes: [
+        { language: "ts", files: VIEWS, any: ["firstOf($ENGINE, $SELECTION)"] },
+        { language: "rust", files: SERVER, any: ["$SELECTION.fixtures.first()"] },
+      ],
+    },
   ],
   // What facts.mjs reads for a study.
   facts: {

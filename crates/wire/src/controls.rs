@@ -28,9 +28,10 @@ pub struct Cell<'a> {
 pub enum Control<'a> {
     /// Each part a role and its channel, never a fixed set: two whites are two parts.
     Colour { parts: Vec<ColourPart<'a>> },
+    /// A head can have only one of the two axes.
     Position {
-        pan: Axis<'a>,
-        tilt: Axis<'a>,
+        pan: Option<Axis<'a>>,
+        tilt: Option<Axis<'a>>,
         degrees: Option<Degrees>,
     },
     /// The named ranges of one channel, with its fine byte when it has one.
@@ -237,6 +238,10 @@ pub struct ChannelRule<'a> {
         ts(type = "Array<{ low: number, high: number, label: string }>")
     )]
     pub ranges: Vec<ChannelRange<'a>>,
+    /// Whether it can turn a laser on: then it has no fader in Beam. Not in the answer.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub laser: bool,
 }
 
 /// What a channel does from the value `low` to the value `high`.

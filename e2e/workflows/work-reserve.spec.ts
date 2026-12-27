@@ -74,7 +74,7 @@ const stacksIn = (colour: Colour): Lit => ({
  * 128 at the dimmers of the Mover, the UV wash and the Ball. The Strobe and the LED Matrix have no dimmer, so the intensity of 50% scales the red: 128 (A 19).
  * Red 100% gives 255 on the Wash of the Mover and on the 10 LEDs of the Ball, and the colour wheel goes to red, 18 at 1/8.
  * The Mover is at the end of its pan and its tilt: 255 at 1/1 to 1/4. The Ball gets the same degrees: pan 540° is the end of its pan, 255 at 1/31 and 1/32,
- * and tilt 190° gives 191 and 255 at 1/33 and 1/34.
+ * and tilt 190° of its 360°, which are the words 0 to 49151, gives 101 and 85 at 1/33 and 1/34 (RIG-VARIETY).
  */
 const PROGRAMMED: Lit = {
   "1/1": 255,
@@ -88,8 +88,8 @@ const PROGRAMMED: Lit = {
   "1/27": 128,
   "1/31": 255,
   "1/32": 255,
-  "1/33": 191,
-  "1/34": 255,
+  "1/33": 101,
+  "1/34": 85,
   "1/36": 128,
   ...ball(1, 255),
   "1/81": 128,

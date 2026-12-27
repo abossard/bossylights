@@ -8,6 +8,8 @@ import settings from "./catalog.mjs";
 import { messageOf, misses } from "./check.mjs";
 
 const PLANTED = [
+  ["shows-attribute", "ui/src/Turns.tsx", `const turns = () => firstOf(props.engine, selection())?.channels;`],
+  ["shows-attribute", "crates/engine-server/src/turns.rs", `fn turns(selection: &Selection) -> Option<u16> { selection.fixtures.first().copied() }`],
   ["play-state", "crates/engine-server/src/strip.rs", `struct Strip { look: u16, paused: bool }`],
   ["play-state", "crates/engine-server/src/strips.rs", `struct Strips { is_fading: [bool; 8] }`],
   ["play-state", "crates/engine-server/src/stops.rs", `struct Stops { stopping: std::collections::HashSet<u16> }`],
@@ -61,6 +63,10 @@ const PLANTED = [
 const RIGHT = [
   ["ui/src/picture.ts", `const isPress = (press: unknown): press is Press => VALUES.Press.some((each) => each === press);\nconst isOff = (input: InputView) => input.state === "Off" || input.level === 0;`],
   ["ui/src/Execute.tsx", `const SPEEDS = VALUES.Speed;\nconst SHOWN = ["Next", "Selected"];`],
+  // Why a control is off while no fixture is selected: it takes no attribute from the first one.
+  ["ui/src/selection.ts", `export const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined ? UNSELECTED : undefined);`],
+  ["ui/src/Shown.tsx", `const shown = () => shownOf(props.engine, selection());`],
+  ["crates/engine-server/src/alike.rs", `fn step(selection: &Selection) -> Option<u16> { selection.alike.first().copied() }`],
   ["ui/src/stay.ts", `const MOST_FAILURES = 4;`],
   ["ui/src/Switch.tsx", `const lock = () => void engine.command({ LockExecute: { on: !locked() } });`],
   ["ui/src/Good.tsx", `const press = () => void send([{ PressButton: { look } }]);\nconst shown = (play: Play) => (play.waits ? "Waits" : "");\nconst size = (size: number) => send({ SetFxSize: { look, cue, at, size } });\nconst texts = { ...typed() };\nconst rename = (name: string) => { if (name === shown()) return; send({ SetName: { look, name } }); };`],

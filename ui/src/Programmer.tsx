@@ -2,13 +2,13 @@ import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Sw
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
 import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
-import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, intensityOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
+import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, intensityOf, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./lights";
 import { holdsValue, type RecordOption } from "./picture";
 import { pageNames } from "./mapping";
 import { backToFull, inputTarget, playOf, stopStack } from "./PlaybackControls";
 import { commandError } from "./refusals";
-import { firstOf, fixtureOf, hasRing, PALETTE_KINDS, paletteOff, pressPalette, program, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
+import { fixtureOf, hasRing, PALETTE_KINDS, paletteOff, pressPalette, program, shownOf, unselected, UNSELECTED, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
 import { Button, Cell, Cells, Confirm as SecondPress, Fader, Field, List, ListRow, LivePicture, LivePictures, named, Note, offWith, PaletteButton, Picker, Row, Stack, View as Frame, XY } from "./kit/index";
 
 /** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
@@ -44,8 +44,8 @@ const NO_COLOUR = "The programmer holds no colour";
 /** The degrees of a 16-bit word on a travel of `of` degrees. */
 const degreesOf = (word: number, of: number): number => Math.round((word * of) / 65535);
 
-/** What the Programmer says about an attribute that the first selected fixture does not have. */
-const MISSING: Partial<Record<Attribute, string>> = { Colour: "This fixture has no red, green and blue", Position: "This fixture has no pan and tilt", Beam: "This fixture has no zoom, no strobe, no speed and no gobo", FX: "This fixture has no FX" };
+/** What the Programmer says about an attribute that no selected fixture has. */
+const MISSING: Partial<Record<Attribute, string>> = { Intensity: "This fixture has no intensity", Colour: "This fixture has no red, green and blue", Position: "This fixture has no pan and tilt", Beam: "This fixture has no zoom, no strobe, no speed and no gobo", FX: "This fixture has no FX" };
 
 /**
  * A Used by list (A 30, A 62): one line for each cue for which `refers` is true, with its cue stack and the cue, in the order of the cue stacks and of their cues.
@@ -195,13 +195,13 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
  * |-----------|--------------------------------------------------------------------------------------------------------------------------|
  * | Intensity | its fader in percent                                                                                                     |
  * | Colour    | Red, Green and Blue in percent, and the colour palettes                                                                  |
- * | Position  | Pan and Tilt in degrees, the XY pad, and the position palettes                                                           |
+ * | Position  | Pan and Tilt in degrees, the XY pad when the fixture has both, and the position palettes                                 |
  * | Beam      | Zoom, each strobe and each speed in percent, and the gobos of each gobo wheel                                            |
  * | FX        | the effect channels with their DMX values                                                                                |
  * | Channels  | a fader for each channel with its DMX value, and the tools for the selected channels                                     |
  * | Palettes  | the palettes of both kinds, and "Store". While "Used by" is pressed, a press on a palette shows its list and does not apply it |
  *
- * The controls follow the first selected fixture. Each fader shows the value that the engine holds for it, and its thumb is pink while the programmer holds that value, also at 0.
+ * The controls follow the first selected fixture that has the attribute, as the engine says. Each fader shows the value that the engine holds for it, and its thumb is pink while the programmer holds that value, also at 0.
  * With each attribute the view shows the groups, Record, Update and Release with the 2D preview beside them, Fade and the Record option. "Store group" keeps the selection as a group with the name in "Group name". A store that works clears the name, and on a name in use the store button says what it replaces (STORE-REPLACES).
  * The grid of the group that the operator pressed last shows. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Rename group" and "Remove group" are at the grid, and "Rename palette" and "Remove palette" are in the Used by list. Each cue that uses a removed group or palette keeps its values (GROUP-REMOVE, PALETTE-REMOVE).
  * Fade is a time in seconds: each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release", which is also in the bar, lets go in the same time.
@@ -244,7 +244,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = createMemo(() => props.engine.picture()?.palettes ?? []);
   const positionPalettes = createMemo(() => props.engine.picture()?.position_palettes ?? []);
-  const fixture = () => firstOf(props.engine, selection());
+  const fixture = () => shownOf(props.engine, selection());
   const off = () => unselected(props.engine, selection());
   const storeOff = () => off() ?? (name() === "" ? UNNAMED_GROUP : undefined);
   const unnamed = () => (paletteName() === "" ? UNNAMED_PALETTE : undefined);
@@ -275,10 +275,10 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     return group && fixtureToMove(group, selection().fixtures);
   };
   const moveOff = () => (moving() === undefined ? NOT_ONE : freeCell() === undefined ? NO_FREE_CELL : undefined);
-  /** What the programmer holds for the first light of the first selected fixture: the light that the faders show. A value that it does not hold is null. */
-  const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first);
+  /** What the programmer holds for the light that the faders show. A value that it does not hold is null. */
+  const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === selection().light);
   const first = createMemo(() => fixture()?.fixture);
-  /** The faders forget the value that they sent when the engine goes, and when another fixture is the first selected one. */
+  /** The faders forget the value that they sent when the engine goes, and when another fixture shows. */
   const session = createMemo(() => {
     first();
     return props.engine.ready() ? Symbol() : undefined;
@@ -305,7 +305,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   /** The zoom has no value in the picture of the engine: the fader reads it at the output. */
   const zoom = inputTarget<number>({ engine: props.engine, session });
   const setZoom = (percent: number) => move(zoom, percent, { Set: { Zoom: intensityOf(percent) } });
-  /** What the programmer holds for the lights of the first selected fixture. */
+  /** What the programmer holds for the lights of the fixture that shows. */
   const heldLights = (): HeldLight[] => {
     const shown = fixture();
     return shown === undefined ? [] : (props.engine.picture()?.lights ?? []).filter(({ light }) => light >= shown.first && light < shown.first + shown.lights);
@@ -463,7 +463,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       </For>
     </Row>
   );
-  /** The controls of an attribute when the first selected fixture has it, else the text that says that it does not. */
+  /** The controls of an attribute when a selected fixture has it, else the text that says that none has it. */
   const Has = (own: { when: boolean; children: JSX.Element }) => (
     <Show when={own.when} fallback={<Note>{off() ?? (controls.loading ? "" : MISSING[attribute()])}</Note>}>
       {own.children}
@@ -532,12 +532,14 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       <Switch>
         <Match when={attribute() === "Intensity"}>
           <Row>
-            <Fader label="Intensity" ring={hasRing(props.programmer, "Intensity")} most={100} value={shown()} held={holds("intensity")} {...offWith(off())} holds={[UNSELECTED]} onChange={setIntensity} />
+            <Has when={chosen() || off() !== undefined}>
+              <Fader label="Intensity" ring={hasRing(props.programmer, "Intensity")} most={100} value={shown()} held={holds("intensity")} {...offWith(off())} holds={[UNSELECTED]} onChange={setIntensity} />
+            </Has>
           </Row>
         </Match>
         <Match when={attribute() === "Colour"}>
           <Row>
-            <Has when={chosen() && mixesColour(controls())}>
+            <Has when={chosen()}>
               <Fader label="Red" ring={hasRing(props.programmer, "Red")} most={100} held={holds("colour")} value={percentOf(shownColour().red)} onChange={(percent) => mix("Red", percent)} />
               <Fader label="Green" ring={hasRing(props.programmer, "Green")} most={100} held={holds("colour")} value={percentOf(shownColour().green)} onChange={(percent) => mix("Green", percent)} />
               <Fader label="Blue" ring={hasRing(props.programmer, "Blue")} most={100} held={holds("colour")} value={percentOf(shownColour().blue)} onChange={(percent) => mix("Blue", percent)} />
@@ -549,16 +551,17 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         </Match>
         <Match when={attribute() === "Position"}>
           <Row>
-            <Has when={chosen() && travelOf(controls()) !== undefined}>
-              <Show when={travelOf(controls())}>
-                {(travel) => (
-                  <>
-                    <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={travel().pan} held={holds("position")} value={degreesOf(shownPosition().pan, travel().pan)} onChange={(degrees) => turn("Pan", wordOf(degrees, travel().pan))} />
-                    <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={travel().tilt} held={holds("position")} value={degreesOf(shownPosition().tilt, travel().tilt)} onChange={(degrees) => turn("Tilt", wordOf(degrees, travel().tilt))} />
-                  </>
-                )}
+            <Has when={chosen() && controls() !== undefined}>
+              <Show when={travelOf(controls()).pan}>
+                {(most) => <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={most()} held={holds("position")} value={degreesOf(shownPosition().pan, most())} onChange={(degrees) => turn("Pan", wordOf(degrees, most()))} />}
               </Show>
-              <XY label="XY pad" across={percentOf(shownPosition().pan)} up={percentOf(shownPosition().tilt)} held={holds("position")} onChange={(across, up) => setPosition({ pan: wordOf(across, 100), tilt: wordOf(up, 100) })} />
+              <Show when={travelOf(controls()).tilt}>
+                {(most) => <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={most()} held={holds("position")} value={degreesOf(shownPosition().tilt, most())} onChange={(degrees) => turn("Tilt", wordOf(degrees, most()))} />}
+              </Show>
+              {/* A fixture type with no travel in degrees has only the pad. */}
+              <Show when={(travelOf(controls()).pan > 0) === (travelOf(controls()).tilt > 0)}>
+                <XY label="XY pad" across={percentOf(shownPosition().pan)} up={percentOf(shownPosition().tilt)} held={holds("position")} onChange={(across, up) => setPosition({ pan: wordOf(across, 100), tilt: wordOf(up, 100) })} />
+              </Show>
             </Has>
             <Stack>
               <PositionPalettes />
@@ -567,7 +570,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         </Match>
         <Match when={attribute() === "Beam"}>
           <Row>
-            <Has when={chosen() && (zoomRule() !== undefined || speeds().length > 0 || wheels().length > 0)}>
+            <Has when={chosen()}>
               <Show when={zoomRule()}>
                 {(rule) => <Fader label="Zoom" ring={hasRing(props.programmer, "Zoom")} most={100} held={heldLights().some((light) => light.zoom)} value={zoom.read(percentIn(byteOf(rule().channel), rule().travel))} onChange={setZoom} />}
               </Show>
@@ -587,8 +590,8 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
           </Row>
         </Match>
         <Match when={attribute() === "FX"}>
-          <Has when={chosen() && effects().length > 0}>
-            {/* The effect channels of the first selected fixture, each with the DMX value at the output. */}
+          <Has when={chosen()}>
+            {/* The effect channels of the fixture that shows, each with the DMX value at the output. */}
             <List label="FX">
               <For each={effects()}>{(rule) => <ListRow name={rule.name} readings={[String(byteOf(rule.channel))]} />}</For>
             </List>

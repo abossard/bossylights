@@ -2,13 +2,24 @@
 // It answers a question from the last frame that each fake device got, as a person answers from the light. It never reads the check, its rules or the values that the desk says.
 import type { Locator, Page } from "@playwright/test";
 import { stack } from "./cue-stacks";
-import { DMX_LIGHTS, LIGHTS, plugAgain, USB_GONE } from "./devices";
+import { DMX_LIGHTS, LIGHTS, plugAgain } from "./devices";
 import type { DdpDevice } from "./ddp";
 import { type Clock, expect, type Frames } from "./engine";
 import { barOf, useLayout } from "./layout";
 import type { Widget } from "./widget";
 
-export type Rig = { page: Page; engine: string; clock: Clock; adapters: string; devices: { strips: DdpDevice; usb: Widget }; frames: Frames };
+export type Rig = {
+  page: Page;
+  engine: string;
+  clock: Clock;
+  adapters: string;
+  devices: { strips: DdpDevice; usb: Widget };
+  frames: Frames;
+  /** Each other DMX USB Pro, by its name in the desk. */
+  others?: Record<string, Widget>;
+  /** Where each LED strip hangs, from the top to the bottom: its DDP device, and its universe there from 1. By default the 4 LED Matrix lines. */
+  strips?: Array<[device: string, line: number]>;
+};
 
 /** What is wrong in the room or at the desk while the person works. */
 export type Trouble = {
@@ -16,8 +27,8 @@ export type Trouble = {
   lamp?: (light: string, glows: boolean, cut: boolean) => boolean;
   /** What happens before the person does the step whose Do text fits `step`. */
   before?: { step: RegExp; act: (rig: Rig) => Promise<unknown> };
-  /** The adapter that the person puts in again. By default it has no fault. A `silent` one never answers the desk. */
-  plug?: (rig: Rig) => Promise<{ usb: Widget; silent: boolean }>;
+  /** The adapter that the person puts in again in place of `adapter`. By default it has no fault. A `silent` one never answers the desk. */
+  plug?: (rig: Rig, adapter: string) => Promise<{ usb: Widget; silent: boolean } | undefined>;
   /** The light in percent that the person sees at strips that shine with `percent`. By default he sees what the strip got. */
   bright?: (percent: number) => number;
   /** The person presses the answer of a picture 2 times, faster than the next picture of the desk. */
@@ -110,32 +121,52 @@ export function doctorIn(page: Page) {
 export function personAt(rig: Rig, trouble: Trouble = {}) {
   const { page, clock, devices, frames } = rig;
   const doctor = doctorIn(page);
-  let usb = devices.usb;
+  /** Each DMX USB Pro now, by its name in the desk. */
+  const widgets: Record<string, Widget> = { "DMX USB Pro": devices.usb, ...rig.others };
+  const usb = () => widgets["DMX USB Pro"];
+  /** The adapter whose cable the person pulled last. */
+  let out = "DMX USB Pro";
   let gone: string | undefined;
+  /** The adapter that he put in again never answers. */
+  let silent = false;
   let cut = false;
+  /** For each question about the strips: the places of those that gave light, from the top, such as "1 2 3 4". */
+  const shown: string[] = [];
   let remembered: Record<string, boolean> = {};
   /** The last frame of the device `name`. */
   const lastOf = (name: string) => frames().filter(({ device }) => device === name).at(-1)?.channels ?? [];
 
+  /** What the person sees of each LED strip, from the top to the bottom. */
+  const strips = () => (rig.strips ?? [1, 2, 3, 4].map((line): [string, number] => [devices.strips.name, line])).map(([device, line]) => stripIn(lastOf(device), line));
+  /** The strips that give light now, and the places of these in `shown`. */
+  const litStrips = () => {
+    const lit = strips().flatMap((strip, at) => (strip.percent > 0 ? [{ ...strip, place: at + 1 }] : []));
+    shown.push(lit.map(({ place }) => place).join(" "));
+    return lit;
+  };
+
   /** Which lights glow now: the last frame of the device, which a lamp holds when no new frame comes. */
   const looks = () => {
-    const [dmx, strips] = [lastOf(usb.name), lastOf(devices.strips.name)];
+    const [dmx, matrix] = [lastOf(usb().name), lastOf(devices.strips.name)];
     return Object.fromEntries(
       LIGHTS.map((light) => {
         const span = CHANNELS[light];
-        const channels = DMX_LIGHTS.includes(light) ? dmx : strips;
+        const channels = DMX_LIGHTS.includes(light) ? dmx : matrix;
         const glows = span !== undefined && channels.slice(span[0] - 1, span[0] - 1 + span[1]).some((value, at) => value > 0 && span[0] + at !== MACRO);
         return [light, trouble.lamp?.(light, glows, cut) ?? glows];
       }),
     );
   };
 
-  /** The USB cable comes out, and the person remembers the lights before it. */
-  const pullOut = async () => {
+  /** The USB cable of `adapter` comes out, and the person remembers the lights before it. */
+  const pullOut = async (adapter = "DMX USB Pro") => {
     remembered = looks();
-    await usb.unplug();
-    [gone, cut] = [USB_GONE, true];
+    await widgets[adapter].unplug();
+    // The clock names an adapter that is not plugged in by its number.
+    [out, gone, cut] = [adapter, `${adapter === "DMX USB Pro" ? "DMX USB Pro 1" : adapter}, not plugged`, true];
   };
+  /** The person puts the cable of the adapter `out` in again, with no fault. */
+  const plugBack = () => plugAgain(rig, widgets[out].name.slice("usb-pro ".length));
 
   /** What a person does for each Do text. */
   const HANDS: Array<[RegExp, (control: string) => Promise<unknown>]> = [
@@ -149,11 +180,12 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
     }],
     [/^Press Blackout\.$/, () => pressBlackout(page, true)],
     [/^Press Blackout again\.$/, () => pressBlackout(page, false)],
-    [/^Pull the USB cable\b.*\.$/, () => pullOut()],
+    [/^Pull the USB cable of (DMX USB Pro(?: \d)?) out of the Mac\.$/, (adapter) => pullOut(adapter)],
     [/^Put the USB cable in again\.$/, async () => {
-      const back = (await trouble.plug?.(rig)) ?? { usb: await plugAgain(rig), silent: false };
-      usb = back.usb;
-      gone = back.silent ? usb.name : undefined;
+      const back = (await trouble.plug?.(rig, out)) ?? { usb: await plugBack(), silent: false };
+      widgets[out] = back.usb;
+      silent = back.silent;
+      gone = silent ? back.usb.name : undefined;
     }],
   ];
 
@@ -165,17 +197,19 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       return press(question, kept ? /kept their light$/i : /went dark$/i);
     }
     if (text.startsWith("Which picture")) {
-      const strips = [1, 2, 3, 4].map((line) => stripIn(lastOf(devices.strips.name), line).colour).join(", ");
+      const lit = litStrips();
+      expect(lit.length, "at most 4 strips give light at a time").toBeLessThanOrEqual(4);
+      const colours = lit.map(({ colour }) => colour).join(", ");
       for (const name of ["Picture 1", "Picture 2"]) {
         const picture = question.getByRole("button", { name: new RegExp(`\\b${name}$`) });
         const shows = await picture.getByRole("img").getAttribute("aria-label");
-        expect(shows, `${name} says its colours from the top to the bottom`).toMatch(/^(?:(?:Red|Green|Blue|White)(?:, |$)){4}$/);
-        if (shows === strips) return picture.click();
+        expect(shows, `${name} says its colours from the top to the bottom`).toMatch(/^(?:(?:Red|Green|Blue|White)(?:, |$)){1,4}$/);
+        if (shows === colours) return picture.click();
       }
       return press(question, "None of them");
     }
     if (text.startsWith("Move the slider")) {
-      const { percent } = stripIn(lastOf(devices.strips.name), 1);
+      const percent = litStrips()[0]?.percent ?? 0;
       const slider = question.getByRole("slider");
       await slider.press("Home");
       for (let at = 1; at <= (trouble.bright?.(percent) ?? percent); at++) await slider.press("ArrowUp");
@@ -201,6 +235,7 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
   const person = {
     doctor,
     looks,
+    shown,
     /** The time goes on by some frames, in the engine and in the page. */
     frames: () => clock.advance(FRAMES_MS, gone),
     /** The text beside Do. */
@@ -213,7 +248,7 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       if (!hand) throw new Error(`the person does not know what to do: ${text}`);
       await hand[1](hand[0].exec(text)?.[1] ?? "");
       await person.frames();
-      if (gone === usb.name) return;
+      if (silent) return;
       await expect(doctor.does.filter({ hasText: text }), `the desk saw: ${text}`).toHaveCount(0);
     },
     /** The person answers from the lights now, or from `seen`, the lights of a moment that he remembers. */
@@ -236,7 +271,7 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
       const steps: string[] = [];
       for (;;) {
         await expect(doctor.does.or(doctor.question).or(doctor.result)).not.toHaveCount(0);
-        if ((await doctor.result.count()) > 0 || gone === usb.name) return steps;
+        if ((await doctor.result.count()) > 0 || silent) return steps;
         if ((await doctor.question.count()) > 0) {
           // A step with no event has its question at once: the person looks at the lights first.
           if ((await doctor.does.count()) > 0) await person.frames();
@@ -254,9 +289,9 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
     },
     /** The adapter of the check is well again. */
     plugIn: async () => {
-      if (gone === usb.name) await usb.unplug();
-      usb = await plugAgain(rig);
-      gone = undefined;
+      if (silent) await widgets[out].unplug();
+      widgets[out] = await plugBack();
+      [gone, silent] = [undefined, false];
       await person.frames();
     },
   };

@@ -185,18 +185,19 @@ fn a_lights_value_becomes_words_on_its_fields() {
             ],
             mac_moves.into(),
         ),
-        // a mover without a dimmer: its two whites show the shared half, scaled
+        // a mover with only whites and no dimmer: the whites are its intensity, and a colour does
+        // not change them
         (
             ("Elation-EVC-MH.qxf", "12-CH"),
             0,
             evc,
-            [none; 3],
+            ["43=0 44=0", "43=128 44=128", "43=255 44=255"],
             [
                 both(evc_moves, "43=0 44=0"),
-                both(evc_moves, "43=64 44=64"),
                 both(evc_moves, "43=128 44=128"),
+                both(evc_moves, "43=255 44=255"),
             ],
-            both(evc_moves, "43=128 44=128"),
+            evc_moves.into(),
         ),
         // wheels pick their slot's byte: red is 7, gobo 1/3 is 24. Pan and tilt pair
         // channels 3 and 12, 4 and 13

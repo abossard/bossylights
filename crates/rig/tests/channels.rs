@@ -345,16 +345,16 @@ fn each_channel_gets_rules_from_its_declared_role() {
         // subtractive: dark is full, the dimmer of the second head carries its cyan
         (&cmy, 0, "rest 0, dark 255, fade, master and blackout"),
         (&cmy, 4, "rest 0, dark 255, fade, none"),
-        // a reverse dimmer is dark at the top, its fine byte too
+        // a reverse dimmer is dark at the top and rests there, its fine byte too
         (
             &reverse,
             0,
-            "rest 0, dark 255, fade, master and blackout, runs 255 to 0",
+            "rest 255, dark 255, fade, master and blackout, runs 255 to 0",
         ),
         (
             &reverse,
             1,
-            "rest 0, dark 255, fade, master and blackout, runs 255 to 0",
+            "rest 255, dark 255, fade, master and blackout, runs 255 to 0",
         ),
         (&two_heads, 1, "rest 0, dark 0, fade, none"),
         (&two_heads, 4, "rest 0, dark 0, fade, master and blackout"),
@@ -472,7 +472,7 @@ fn a_shared_dimmer_beside_head_dimmers_rests_open_only_when_nothing_else_can_shi
         (
             "a master that falls",
             beside(reversed, group("Shutter")),
-            "rest 0, dark 255, fade, blackout, runs 255 to 0",
+            "rest 255, dark 255, fade, blackout, runs 255 to 0",
         ),
     ];
     for (row, mode, expected) in cases {
@@ -1012,10 +1012,11 @@ fn dark_is_a_word_split_across_the_pair() {
         }
     };
     let cases = [
-        (dimmer(20, 200, Direction::Down, Some(240)), [240, 0]),
-        (dimmer(0, 254, Direction::Down, Some(255)), [255, 0]),
+        // dark is the 0% end of the band, also beside a Closed range
+        (dimmer(20, 200, Direction::Down, Some(240)), [200, 255]),
+        (dimmer(0, 254, Direction::Down, Some(255)), [254, 255]),
         (dimmer(0, 200, Direction::Down, None), [200, 255]),
-        (dimmer(20, 200, Direction::Up, Some(240)), [0, 0]),
+        (dimmer(20, 200, Direction::Up, Some(240)), [20, 0]),
         (channel("IntensityCyan"), [255, 255]),
     ];
     for (coarse, [high, low]) in cases {

@@ -20,6 +20,7 @@
 //!
 //! | Channel | Writer |
 //! |---|---|
+//! | any that [drives a laser](fixture_library::Channel::drives_a_laser) | fixed: its dark value. Only Channels sets it |
 //! | dimmer | intensity; none on a Smoke or Hazer channel that runs fog ([`runs_fog`](fixture_library::Channel::runs_fog)) |
 //! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when no dimmer carries it |
 //! | white | the part red, green and blue share, times intensity when no dimmer carries it |
@@ -28,10 +29,12 @@
 //! | a colour or gobo wheel | the slot of the colour or gobo the light holds (`capabilities.rs`) |
 //! | a fine byte | joins the first coarse channel of the light that does the same and has no fine byte yet |
 //! | shutter, strobe | fixed: the value that lets light out |
+//! | white, amber or UV when nothing in the mode mixes a colour | intensity, or fixed at full beside a dimmer |
+//! | a shutter in a mode with no dimmer and no emitter | intensity: closed at 0%, else open |
 //! | anything else | fixed: its default, else 0 |
 //!
-//! A writer that takes from a light writes its channel's default (else 0) while nothing
-//! holds the part it takes.
+//! A writer that takes from a light writes the rest of its channel while nothing holds the
+//! part it takes.
 //!
 //! Every channel of the mode is written by one writer. A channel two heads name is the
 //! fixture's own (a shared dimmer, a strobe): the fixture's light writes it, so no two
@@ -59,8 +62,8 @@ pub mod writer;
 pub use capabilities::{gobos, supports};
 pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
-    Axis, Cells, Given, GroupHold, LayerLight, LayerLights, LayerStep, Limit, LitFixture,
-    PaletteNumbers, Patch, PatchEffect, Placed, Swing, Unplaced, Whole, properties_in,
+    Axis, Cells, Given, GroupHold, GroupProperties, LayerLight, LayerLights, LayerStep, Limit,
+    LitFixture, PaletteNumbers, Patch, PatchEffect, Placed, Swing, Unplaced, Whole, properties_in,
 };
 pub use table::{FieldPlan, Targets, Words};
 
@@ -162,11 +165,14 @@ pub fn compile(
             .find(|pair| pair.coarse == at)
             .map_or(Field::Byte(at), |&pair| Field::Word(pair))
     };
+    let rest = |index: usize| lowered.channels.get(index).map_or(0, |config| config.rest);
+    let every: Vec<_> = mode.channels.iter().enumerate().collect();
     let mut writers: Vec<(usize, Writer)> = Vec::new();
     let mut fields = Vec::with_capacity(needs);
     for ((channels, carries), number) in of_light.iter().zip(&carries).zip(&numbers) {
         let has = Has::of(channels.iter().map(|(_, c)| *c));
-        let wheels = Wheels::of(channels);
+        let own = has_own(mode) && *number == first;
+        let wheels = Wheels::of(channels, if own { &every } else { channels });
         // the writers of each channel: none yet for a fine byte
         let bound: Vec<Vec<Writer>> = channels
             .iter()
@@ -174,9 +180,9 @@ pub fn compile(
             .map(
                 |(&(index, channel), &carry)| match (channel.byte, places.get(index)) {
                     (Byte::Coarse, Some(&place)) => wheels
-                        .bind(index, channel, *number, place)
+                        .bind(index, channel, *number, place, rest(index))
                         .unwrap_or_else(|| {
-                            Ok(coarse(channel, has, carry, *number, place)
+                            Ok(coarse(channel, has, carry, *number, place, rest(index))
                                 .into_iter()
                                 .collect())
                         }),
@@ -209,11 +215,11 @@ pub fn compile(
         let (Some(coarse), Some(fine)) = (index_of(pair.coarse), index_of(pair.fine)) else {
             continue;
         };
-        let (Some(&place), Some(channel)) = (places.get(fine), mode.channels.get(fine)) else {
+        let Some(&place) = places.get(fine) else {
             continue;
         };
         let first = writers.iter_mut().find(|(index, _)| *index == coarse);
-        join(first.map(|(_, writer)| writer), place, channel.default);
+        join(first.map(|(_, writer)| writer), place, rest(fine));
     }
     // in channel order, a wheel's slots right after it (the sort is stable)
     writers.sort_by_key(|&(index, _)| index);
@@ -237,7 +243,7 @@ fn configured(lowered: &channels::Lowered) -> Vec<Configured> {
         .iter()
         .map(|c| {
             let fade = match c.change {
-                channels::Change::Fade => Flags::FADE,
+                channels::Change::Fade => Flags::FADE.within(c.fades),
                 channels::Change::Jump => Flags::NONE,
             };
             let pair = if paired(c.at) {
@@ -383,14 +389,14 @@ fn pixel_grid(name: String, width: u16, height: u16, color: Color) -> Mode {
     }
 }
 
-/// Adds `fine`, its default `default`, to a writer that takes a light into one byte.
+/// Adds `fine`, its rest `rest`, to a writer that takes a light into one byte.
 /// False for any other.
-fn join(writer: Option<&mut Writer>, fine: Channel, default: Option<u8>) -> bool {
+fn join(writer: Option<&mut Writer>, fine: Channel, rest: u8) -> bool {
     match writer {
         Some(Writer::Takes { at, unheld, .. }) => match *at {
             Place::Byte(coarse) => {
                 *at = Place::Pair { coarse, fine };
-                *unheld |= u16::from(default.unwrap_or(0));
+                *unheld |= u16::from(rest);
                 true
             }
             Place::Pair { .. } => false,
@@ -462,7 +468,7 @@ impl Has {
             dimmer: false,
             white: false,
         };
-        for channel in channels.filter(|c| c.byte == Byte::Coarse) {
+        for channel in channels.filter(|c| c.byte == Byte::Coarse && !c.drives_a_laser()) {
             let function = channel.role();
             has.dimmer |= function == Function::Dimmer;
             has.white |= function == Function::White;
@@ -478,12 +484,13 @@ fn coarse(
     carry: Carry,
     light: LightNumber,
     place: Channel,
+    rest: u8,
 ) -> Option<Writer> {
     take(channel, has, carry).map(|take| Writer::Takes {
         light,
         take,
         at: Place::Byte(place),
-        unheld: u16::from(channel.default.unwrap_or(0)) << 8,
+        unheld: u16::from(rest) << 8,
     })
 }
 
@@ -491,6 +498,9 @@ fn coarse(
 /// Its colour is scaled by intensity only when nothing carries its light: one dimming
 /// for each light path (#395).
 fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Take> {
+    if channel.drives_a_laser() {
+        return None;
+    }
     let scale = match (carry, has.dimmer) {
         (Carry::Lit, false) => Scale::ByIntensity,
         // A colour on a light with a dimmer of its own stays whole: that dimmer takes the
@@ -498,6 +508,24 @@ fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Ta
         (Carry::Lit, true) | (Carry::Carried | Carry::SharedBesideHeads, _) => Scale::Whole,
         // a shared dimmer that rests open takes nothing
         (Carry::RestsOpen, _) => return None,
+        (Carry::Intensity, _) => {
+            return Some(match channels::closes(channel) {
+                Some((dark, open)) => Take {
+                    scale: Scale::Opens,
+                    sense: if dark < open {
+                        Sense::Rising
+                    } else {
+                        Sense::Falling
+                    },
+                    travel: Travel {
+                        low: dark.min(open),
+                        high: dark.max(open),
+                    },
+                    ..Take::INTENSITY
+                },
+                None => Take::INTENSITY,
+            });
+        }
     };
     let primary = |of| Take {
         of,
@@ -545,6 +573,8 @@ fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Ta
             sense: Sense::Rising,
             travel: Travel::FULL,
         },
+        // an LED of such a colour stays at 0, as an amber does
+        Function::Cyan | Function::Magenta | Function::Yellow if !channel.filters() => return None,
         Function::Cyan => filter(Part::Red),
         Function::Magenta => filter(Part::Green),
         Function::Yellow => filter(Part::Blue),

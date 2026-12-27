@@ -23,16 +23,15 @@ const ADDRESS = 24;
 // because the Strobe is at 1/81 to 1/87: the desk adds none and names the Strobe. At 1/88 it adds Dimmer 1 to Dimmer 4, and the address moves to the next free place each time.
 // Dimmer 3 at full gives 255 at 1/90 and changes no other channel. The operator changes its name to Left in the Fixture options, and each view shows the name.
 // 2 more dimmers get the names Dimmer 5 and Dimmer 6: the numbers go on after the highest one in use.
-// When the desk refuses a press for its address, its universe or its mode, the text says what to do, and nothing changes.
+// When the desk refuses a press for its address or its universe, the text says what to do, and nothing changes.
 const NAME = "Dimmer";
 /** The first address of the 4 dimmers. Dimmer 3 is at 1/90. */
 const ROW = 88;
 const THIRD = ROW + 2;
 
-/** Presses on Add fixture that the desk refuses, and what the text says. A PAR has one DMX line, so it cannot go from 6/510 to 7/2. The mode of the wash has a colour wheel that the desk cannot set. */
+/** Presses on Add fixture that the desk refuses, and what the text says. A PAR has one DMX line, so it cannot go from 6/510 to 7/2. */
 const REFUSED = [
   { type: { maker: "MARQ", model: "Colormax Par64", mode: "5-Channel" }, universe: 6, address: 510, says: "Select another address" },
-  { type: { maker: "Stairville", model: "MH-100 Beam 36x3 LED", mode: "14-Ch Mode" }, universe: 6, address: 1, says: "Select another mode" },
 ];
 
 /** Each channel from universe 1 that is not 0. */

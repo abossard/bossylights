@@ -5,15 +5,20 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
-use engine_core::{Field, Follows, Levels, Property, Refusal, Universes};
+use engine_core::{
+    BlackoutHold, ChannelNumbers, ChannelSet, Channels, EngineCommand, Fade, FadeStart, Field,
+    Follows, Grabs, Levels, Light as Value, LightNumber, Lights, PlayId, Priority, PriorityLevel,
+    Progress, Property, Refusal, Rgb, State, Universes, When, frame, update,
+};
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
 use rig::channels::{Lowered, Shape, lower};
 use rig::stage::Form;
 use rig::writer::{Part, Place, Scale, Take, Writer};
-use rig::{Unfit, compile};
+use rig::{Rigged, Unfit, compile};
 use std::collections::BTreeMap;
 use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::{env, fs, io};
 
 /// QXF files of the pinned QLC+ library. A smaller `QLCPLUS_FIXTURES` corpus is refused.
@@ -315,6 +320,7 @@ enum Light {
     Dimmer,
     Emitter,
     Shutter,
+    Laser,
     Independent,
 }
 
@@ -383,6 +389,9 @@ fn charted_dimmer(c: &Channel) -> bool {
 /// a pump) and it shares a head with an emitter, or the mode has no heads and has emitters.
 /// On a dimmer pack every group-only Intensity channel is a dimmer.
 fn light(c: &Channel, kind: &Kind, dims_emitters: bool) -> Light {
+    if of_a_laser(c, kind) {
+        return Light::Laser;
+    }
     if colour(c).is_some() {
         return Light::Emitter;
     }
@@ -838,11 +847,30 @@ fn check_mode(file: &str, mode: &Mode, kind: &Kind, result: &Lowered) -> Vec<Str
         owner[fine] = Some(coarse);
     }
 
-    let roles: Vec<_> = channels
+    let mut roles: Vec<_> = channels
         .iter()
         .enumerate()
         .map(|(i, c)| light(c, kind, emitter_in(mode, &heads, i)))
         .collect();
+    // With no dimmer, the first channel that dims and strobes is the dimmer. Any other channel
+    // that can make the light dark closes in Blackout, also when its file marks no closed range.
+    let fogs = matches!(kind, Kind::Smoke | Kind::Hazer);
+    if !fogs {
+        let gates = Lamp::of(mode, kind).gates;
+        if !roles.contains(&Light::Dimmer)
+            && let Some(&(index, _)) = gates.iter().find(|&&(_, dims)| dims)
+        {
+            roles[index] = Light::Dimmer;
+        }
+        for (index, _) in gates {
+            if roles[index] == Light::Independent {
+                roles[index] = Light::Shutter;
+            }
+        }
+    }
+    // With no dimmer and no mix, a shutter is the intensity.
+    let shutter_is_the_intensity =
+        !fogs && !roles.contains(&Light::Dimmer) && !roles.contains(&Light::Emitter);
     let dimmers: Vec<_> = channels
         .iter()
         .enumerate()
@@ -860,9 +888,10 @@ fn check_mode(file: &str, mode: &Mode, kind: &Kind, result: &Lowered) -> Vec<Str
     };
     let expected_mask = |i: usize| match roles[i] {
         Light::Dimmer if heads[i].is_empty() && head_dimmers => Follows::BLACKOUT.bits(),
-        Light::Dimmer => both,
+        Light::Dimmer | Light::Laser => both,
         Light::Emitter if carried(i) => 0,
         Light::Emitter => both,
+        Light::Shutter if shutter_is_the_intensity => both,
         Light::Shutter => Follows::BLACKOUT.bits(),
         Light::Independent => 0,
     };
@@ -1550,9 +1579,11 @@ fn light_paths(mode: &Mode) -> Result<(Vec<(usize, bool)>, bool), Unfit> {
             | Writer::GoboSlot { .. } => None,
         })
         .collect();
+    // a white, an amber or a UV that is the intensity is the light, and no dimmer of another one
+    let is_emitter = |index: usize| colour(&mode.channels[index]).is_some();
     let dimmers: Vec<usize> = takes
         .iter()
-        .filter(|(_, take)| take.of == Part::Intensity)
+        .filter(|&&(index, take)| take.of == Part::Intensity && !is_emitter(index))
         .map(|&(index, _)| index)
         .collect();
     let shared = usize::from(dimmers.iter().any(|&index| in_none(index)));
@@ -1563,8 +1594,14 @@ fn light_paths(mode: &Mode) -> Result<(Vec<(usize, bool)>, bool), Unfit> {
     });
     let emitters: Vec<(usize, bool)> = takes
         .iter()
-        .filter(|(_, take)| matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared))
-        .map(|&(index, take)| (index, take.scale == Scale::ByIntensity))
+        .filter(|&&(index, take)| {
+            matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared)
+                || (take.of == Part::Intensity && is_emitter(index))
+        })
+        .map(|&(index, take)| {
+            let scales = take.scale == Scale::ByIntensity || take.of == Part::Intensity;
+            (index, scales)
+        })
         .collect();
     let loose: Vec<(usize, bool)> = emitters
         .iter()
@@ -1629,8 +1666,11 @@ const KEEP_TODAY: &[&str] = &[
     "GLP-Impression-X4-Bar-10.qxf / High-Resolution (Extended)",
     "Martin-MAC-Aura_XIP.qxf / Extended",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 3 Function With L2 Fx",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Basic Function - Artnet DMX",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Basic Function - Artnet+DMX (Dmx)",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet DMX",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet+DMX (Dmx)",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Expert - K Advanced 4 - Artnet/KlingNet + DMX (Dmx)",
     "Robe-Robin-Tetra-1.qxf / 1-Wash",
     "Robe-Robin-Tetra-1.qxf / 2-Pattern",
     "Robe-Spiider.qxf / (1) 3-zones [RGBW]",
@@ -1657,16 +1697,10 @@ const FROM_CELLS: &[&str] = &[
 
 /// The modes of the shelf with a light path that is not dark at rest, as on main before
 /// #395 part 3: the file gives an emitter or a dimmer a default above dark.
-const LIT_AT_REST: &[&str] = &[
-    "Both-Lighting-BO-TUBE192.qxf / 40 Channel",
-    "Both-Lighting-BO-TUBE192.qxf / 80 Channel",
-    "Both-Lighting-BO-TUBE192.qxf / 160 Channel",
-    "Chauvet-GigBAR-Flex.qxf / 20 Channel",
-    "Eurolite-LED-Twin-Scan-Bar.qxf / 14 Channel",
-];
+const LIT_AT_REST: &[&str] = &[];
 
 /// The modes of the shelf with cells that the rig refuses and that the test judges.
-const REFUSED: &[&str] = &["Martin-MAC-Aura.qxf / Extended"];
+const REFUSED: &[&str] = &[];
 
 /// One dimming for each light path (#395): in every mode of the shelf with cells, each
 /// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
@@ -1732,5 +1766,801 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
         read,
         paths.len(),
         "files of the shelf that the library does not read"
+    );
+}
+
+/// Every mode of the shelf with the name of its file and the type of its fixture.
+fn shelf_modes() -> Vec<(String, Kind, Mode)> {
+    let mut paths = Vec::new();
+    for maker in
+        fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus")).unwrap()
+    {
+        let maker = maker.unwrap().path();
+        if maker.is_dir() {
+            qxf_files(&maker, &mut paths).unwrap();
+        }
+    }
+    paths.sort();
+    paths
+        .iter()
+        .flat_map(|path| {
+            let file = path.file_name().unwrap().display().to_string();
+            let fixture = parse(&file, &fs::read(path).unwrap()).unwrap();
+            let kind = fixture.kind;
+            fixture
+                .modes
+                .into_iter()
+                .map(move |mode| (format!("{file} / {}", mode.name), kind.clone(), mode))
+        })
+        .collect()
+}
+
+fn on_the_desk(mode: &Mode) -> Result<Rigged, Unfit> {
+    compile(
+        mode,
+        common::at(1),
+        LightNumber::new(0, Lights::MOST).unwrap(),
+        Universes::new(8).unwrap(),
+        Lights::MOST,
+    )
+}
+
+/// The desk with one mode: it plays `value` on each light, holds the raw channels `raw`, and
+/// has the Grand Master at `master`.
+struct Desk<'a> {
+    rigged: &'a Rigged,
+    all: &'a mut Channels,
+}
+
+impl<'a> Desk<'a> {
+    fn new(rigged: &'a Rigged, all: &'a mut Channels) -> Self {
+        all.configure(&[], &rigged.configured);
+        Self { rigged, all }
+    }
+
+    /// The bytes that go out on the channels of the mode, in channel order.
+    fn sends(
+        &mut self,
+        value: Option<&Value>,
+        raw: &[(usize, u8)],
+        commands: &[EngineCommand],
+    ) -> Vec<u8> {
+        const NO_FADE: Fade = Fade {
+            from: FadeStart::Below,
+            to_below: false,
+            fade_in: Progress {
+                elapsed: Duration::ZERO,
+                time: Duration::ZERO,
+            },
+            fade_out: None,
+        };
+        let (mut levels, mut holds) = (vec![Levels::ZERO; 8], vec![ChannelSet::NONE; 8]);
+        let mut grabs = Box::new(Grabs::NONE);
+        let play = EngineCommand::Start {
+            play: PlayId::new(0, 1).unwrap(),
+            look: 1,
+            priority: PriorityLevel::Normal,
+            when: When::Now,
+            at_once: false,
+            level: u8::MAX,
+        };
+        let held = raw.iter().map(|&(index, value)| EngineCommand::SetChannel {
+            channel: numbers(index).check(Universes::new(8).unwrap()).unwrap(),
+            value,
+        });
+        let state = [play]
+            .into_iter()
+            .chain(held)
+            .chain(commands.iter().copied())
+            .fold(State::new(Priority::RealTime), |state, command| {
+                update(state, &mut levels, &mut holds, &mut grabs, command)
+            });
+        let patched = (
+            self.rigged.configured.as_slice(),
+            self.rigged.followers.as_slice(),
+            [].as_slice(),
+        );
+        frame(
+            &state,
+            &grabs,
+            (&levels, &holds),
+            patched,
+            self.all,
+            |out| {
+                for fields in self.rigged.fields.iter().filter(|_| value.is_some()) {
+                    for (field, word) in fields.offers(value.unwrap()) {
+                        out.play(0, field, word, NO_FADE);
+                    }
+                }
+            },
+        );
+        (0..self.rigged.configured.len())
+            .map(|index| self.all.values()[index / 512].0[index % 512])
+            .collect()
+    }
+}
+
+impl Drop for Desk<'_> {
+    fn drop(&mut self) {
+        self.all.configure(&self.rigged.configured, &[]);
+    }
+}
+
+fn numbers(index: usize) -> ChannelNumbers {
+    ChannelNumbers {
+        universe: u16::try_from(index / 512 + 1).unwrap(),
+        address: u16::try_from(index % 512 + 1).unwrap(),
+    }
+}
+
+const BLACKOUT: EngineCommand = EngineCommand::Blackout {
+    hold: BlackoutHold {
+        latched: true,
+        holders: 0,
+    },
+};
+
+fn master(level: u8) -> EngineCommand {
+    EngineCommand::Master { level }
+}
+
+fn shows(intensity: u16, [red, green, blue]: [u16; 3]) -> Value {
+    Value {
+        intensity: Some(intensity),
+        colour: Some(Rgb { red, green, blue }),
+        ..Value::default()
+    }
+}
+
+/// The words of a name or a label, in lower case.
+fn words_of(text: &str) -> Vec<String> {
+    text.to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// The channel is about a laser: any channel of a fixture of the type Laser, a name with a
+/// laser, or a range with a laser. A gobo with the name Laser is a pattern.
+fn of_a_laser(c: &Channel, kind: &Kind) -> bool {
+    let names = |text: &str| words_of(text).iter().any(|w| w == "laser" || w == "lasers");
+    *kind == Kind::Laser
+        || names(&c.name)
+        || (group(c) != Some("Gobo") && c.ranges.iter().any(|range| names(&range.label)))
+}
+
+/// The preset or the label of a range says that no light comes out of it.
+fn is_dark(range: &fixture_library::Range) -> bool {
+    const DARK: [&str; 3] = ["blackout", "close", "closed"];
+    const LAMPS: [&str; 8] = [
+        "lamp", "lamps", "led", "leds", "light", "lights", "laser", "lasers",
+    ];
+    let words = words_of(&range.label);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let off = words
+        .iter()
+        .zip(1..)
+        .any(|(word, next)| match (word, &words[next..]) {
+            (&"black", ["out", ..]) => true,
+            (lamp, ["off", ..] | ["is" | "are", "off", ..]) => LAMPS.contains(lamp),
+            _ => false,
+        });
+    // "Dark blue" is a colour
+    range.does == Some(Does::Closed)
+        || words == ["dark"]
+        || (!words.contains(&"open") && (off || words.iter().any(|word| DARK.contains(word))))
+}
+
+/// Where a laser is dark: the start of the first range that says so, else 255 for a channel
+/// that takes light away, else 0. Never the default of the file. "Lamp OFF" is a command to the
+/// lamp of the fixture, and "Closed half circle" is a pattern: they say nothing of the laser.
+fn dark_laser(c: &Channel) -> u8 {
+    let takes_away = matches!(
+        colour(c),
+        Some(Function::Cyan | Function::Magenta | Function::Yellow)
+    );
+    let of_the_lamp = |label: &str| words_of(label).iter().any(|word| word == "lamp");
+    c.ranges
+        .iter()
+        .filter(|range| group(c) != Some("Gobo") && !of_the_lamp(&range.label))
+        .find(|range| is_dark(range))
+        .map_or(if takes_away { 255 } else { 0 }, |range| range.min)
+}
+
+/// A laser can hurt eyes. So only the operator turns it on, with a value of Channels: at rest,
+/// with each colour and intensity, each channel of a laser is at its dark value. The Grand Master
+/// at 50% leaves the value of the operator, the Grand Master at 0% and Blackout make it dark.
+#[test]
+fn only_the_operator_turns_a_laser_on() {
+    let mut all = Box::new(Channels::NEW);
+    let (mut modes, mut faults) = (0, Vec::new());
+    for (name, kind, mode) in shelf_modes() {
+        let lasers: Vec<usize> = (0..mode.channels.len())
+            .filter(|&index| of_a_laser(&mode.channels[index], &kind))
+            .collect();
+        if lasers.is_empty() {
+            continue;
+        }
+        // a mode that the patch refuses sends nothing
+        let Ok(rigged) = on_the_desk(&mode) else {
+            continue;
+        };
+        modes += 1;
+        let mut desk = Desk::new(&rigged, &mut all);
+        let dark: Vec<(usize, u8)> = lasers
+            .iter()
+            .map(|&index| (index, dark_laser(&mode.channels[index])))
+            .collect();
+        // a value of the operator that is not the dark one
+        let on: Vec<(usize, u8)> = dark
+            .iter()
+            .map(|&(index, value)| {
+                (
+                    index,
+                    if value < 128 {
+                        value + 100
+                    } else {
+                        value - 100
+                    },
+                )
+            })
+            .collect();
+        const FULL: u16 = u16::MAX;
+        let colours = [
+            [FULL; 3],
+            [FULL, 0, 0],
+            [0, FULL, 0],
+            [0, 0, FULL],
+            [0, 0, 0],
+        ];
+        let mut check = |case: &str, sent: &[u8], expected: &[(usize, u8)]| {
+            for &(index, value) in expected {
+                if sent[index] != value {
+                    let channel = &mode.channels[index].name;
+                    faults.push(format!(
+                        "{name}: {channel} is {} and not {value}, {case}",
+                        sent[index]
+                    ));
+                }
+            }
+        };
+        check("at rest", &desk.sends(None, &[], &[]), &dark);
+        check("in Blackout", &desk.sends(None, &[], &[BLACKOUT]), &dark);
+        for colour in colours {
+            for intensity in [FULL, 0] {
+                let sent = desk.sends(Some(&shows(intensity, colour)), &[], &[]);
+                check(
+                    &format!("intensity {intensity}, colour {colour:?}"),
+                    &sent,
+                    &dark,
+                );
+            }
+        }
+        check("set in Channels", &desk.sends(None, &on, &[]), &on);
+        let half = desk.sends(None, &on, &[master(128)]);
+        check("set in Channels, Grand Master 50%", &half, &on);
+        let none = desk.sends(None, &on, &[master(0)]);
+        check("set in Channels, Grand Master 0%", &none, &dark);
+        let blackout = desk.sends(None, &on, &[BLACKOUT]);
+        check("set in Channels, Blackout", &blackout, &dark);
+    }
+    assert!(modes > 100, "{modes} modes with a laser");
+    assert!(
+        faults.is_empty(),
+        "{} faults in {modes} modes:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
+
+/// What one value of a channel lets out, as the preset and the label of its range say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Glow {
+    Dark,
+    Part,
+    Full,
+    /// A strobe, a pulse or a program: no steady light.
+    Flash,
+}
+
+/// The percent at both ends of a range that dims: "0-100%", "100% -> 0%", "Dimmer 20%".
+/// `None` when the label names no brightness.
+fn band(c: &Channel, range: &fixture_library::Range) -> Option<(u32, u32)> {
+    const DIMS: [&str; 5] = ["dimmer", "dimming", "intensity", "brightness", "output"];
+    let words = words_of(&range.label);
+    let dims = words.iter().any(|word| DIMS.contains(&word.as_str()));
+    let alone =
+        c.ranges.len() == 1 && matches!(stem(c), Some("IntensityDimmer" | "IntensityMasterDimmer"));
+    if !dims && !alone && !range.label.contains('%') {
+        return None;
+    }
+    let numbers: Vec<u32> = words
+        .iter()
+        .filter_map(|word| word.parse().ok())
+        .filter(|&number| number <= 100)
+        .collect();
+    Some(match (numbers.as_slice(), &range.does) {
+        // the end of a band from 0% is its full light, also "0-90%"
+        ([.., 0 | 1, _], _) => (0, 100),
+        ([.., _, 0 | 1], _) => (100, 0),
+        ([.., first, last], _) if range.label.contains('%') => (*first, *last),
+        ([only], _) if range.label.contains('%') => (*only, *only),
+        (_, Some(Does::Runs(fixture_library::Direction::Down))) => (100, 0),
+        _ => (0, 100),
+    })
+}
+
+fn glow(c: &Channel, value: u8) -> Glow {
+    const FLASHES: [&str; 11] = [
+        "pulse", "random", "ramp", "flash", "sound", "music", "auto", "program", "hz", "speed",
+        "time",
+    ];
+    let at = |percent: u32| match percent {
+        0 => Glow::Dark,
+        100 => Glow::Full,
+        _ => Glow::Part,
+    };
+    let Some(range) = c.ranges.iter().find(|r| (r.min..=r.max).contains(&value)) else {
+        return if c.ranges.is_empty() {
+            at(u32::from(value) * 100 / 255)
+        } else {
+            Glow::Full
+        };
+    };
+    let words = words_of(&range.label);
+    // "Strobe Dimmer" is the brightness of a layer, and no strobe
+    let flashes = words != ["strobe", "dimmer"]
+        && words
+            .iter()
+            .any(|word| word.starts_with("strob") || FLASHES.contains(&word.as_str()));
+    let steady = words
+        .iter()
+        .any(|word| ["no", "off", "open", "without"].contains(&word.as_str()));
+    // "No function" or "Off" below the 0% of a dimmer gives no light either
+    let below_0 = || {
+        let nothing = matches!(
+            words.iter().map(String::as_str).collect::<Vec<_>>()[..],
+            ["off" | "nothing" | "none"] | ["no", "function" | "effect"]
+        );
+        let dims = c
+            .ranges
+            .iter()
+            .find(|r| r.min > range.max && band(c, r) == Some((0, 100)));
+        nothing
+            && group(c) == Some("Intensity")
+            && dims.is_some_and(|r| glow(c, r.min) == Glow::Dark)
+    };
+    // "Dimmer 0-100%" with the preset ShutterOpen dims all the same
+    let dims = || range.label.contains('%') && band(c, range).is_some_and(|(a, b)| a != b);
+    if is_dark(range) || range.does == Some(Does::LampOff) || below_0() {
+        Glow::Dark
+    } else if (range.does == Some(Does::Open) && !dims()) || words == ["full", "intensity"] {
+        Glow::Full
+    } else if matches!(range.does, Some(Does::Strobe(_))) || (flashes && !steady) {
+        Glow::Flash
+    } else if let Some((first, last)) = band(c, range) {
+        let (way, width) = (
+            u32::from(value - range.min),
+            u32::from(range.max - range.min).max(1),
+        );
+        at((first * (width - way.min(width)) + last * way) / width)
+    } else {
+        Glow::Full
+    }
+}
+
+/// The channels of a mode that make its light, as its file says.
+struct Lamp<'a> {
+    mode: &'a Mode,
+    kind: &'a Kind,
+    /// A channel that can make the light dark and let it out: a dimmer, a shutter, or both on one
+    /// channel. `true` when it dims. Beside a dimmer with a preset, only such a dimmer dims.
+    gates: Vec<(usize, bool)>,
+    /// A colour, white, amber or UV that adds light. None beside filters: there a white lamp
+    /// gives the light, and an amber or an indigo is an extra lamp.
+    emitters: Vec<usize>,
+}
+
+impl<'a> Lamp<'a> {
+    fn of(mode: &'a Mode, kind: &'a Kind) -> Self {
+        let coarse = || {
+            let light = |c: &Channel| c.byte == Byte::Coarse && !of_a_laser(c, kind);
+            let channels = mode.channels.iter().enumerate();
+            channels.filter(move |(_, c)| light(c))
+        };
+        let gate = |(index, c): (usize, &Channel)| {
+            let dimmer = matches!(stem(c), Some("IntensityDimmer" | "IntensityMasterDimmer"));
+            let ranges = matches!(group(c), Some("Intensity" | "Shutter"))
+                && stem(c).is_none()
+                && !c.ranges.is_empty();
+            // the time of a fade, a mode, or the command that lights the lamp
+            let names = |word: &str| words_of(&c.name).iter().any(|w| w == word);
+            let is_command =
+                !dimmer && (names("time") || names("mode") || (names("lamp") && !names("dimmer")));
+            if non_light_name(c) || is_command || colour(c).is_some() || !(dimmer || ranges) {
+                return None;
+            }
+            let glows: Vec<Glow> = (0..=u8::MAX).map(|value| glow(c, value)).collect();
+            (glows.contains(&Glow::Dark) && glows.contains(&Glow::Full))
+                .then(|| (index, glows.contains(&Glow::Part)))
+        };
+        let has = |of: [Function; 3]| {
+            of.map(|of| coarse().any(|(_, c)| colour(c) == Some(of.clone())))
+                .iter()
+                .filter(|&&has| has)
+                .count()
+        };
+        let added = has([Function::Red, Function::Green, Function::Blue]);
+        let taken = has([Function::Cyan, Function::Magenta, Function::Yellow]);
+        // one or two of them beside red, green and blue are LEDs: the yellow of the Both Lighting
+        // BO-TUBE192, the cyan of the ETC Lustr. All three are filters.
+        let is_led = added == 3 && taken < 3;
+        let takes_away = |c: &Channel| {
+            let filter = matches!(
+                colour(c),
+                Some(Function::Cyan | Function::Magenta | Function::Yellow)
+            );
+            filter && !is_led
+        };
+        let filters = added == 0 && taken > 0;
+        let adds = |c: &Channel| !filters && colour(c).is_some() && !takes_away(c);
+        let mut gates: Vec<(usize, bool)> = coarse().filter_map(gate).collect();
+        let is_dimmer = |index: usize| {
+            matches!(
+                stem(&mode.channels[index]),
+                Some("IntensityDimmer" | "IntensityMasterDimmer")
+            )
+        };
+        if gates.iter().any(|&(index, _)| is_dimmer(index)) {
+            for (index, dims) in &mut gates {
+                *dims = is_dimmer(*index);
+            }
+        }
+        Self {
+            mode,
+            kind,
+            gates,
+            emitters: coarse().filter(|(_, c)| adds(c)).map(|(i, _)| i).collect(),
+        }
+    }
+
+    /// The file has a way to make the light dark: an emitter, a dimmer or a shutter.
+    fn can_go_dark(&self) -> bool {
+        !self.gates.is_empty() || !self.emitters.is_empty()
+    }
+
+    /// The mode has a colour wheel or a gobo wheel. A mode with none, no dimmer, no shutter and
+    /// no emitter has only programs, and no light of the desk.
+    fn has_a_wheel(&self) -> bool {
+        self.mode.channels.iter().any(|c| {
+            !of_a_laser(c, self.kind)
+                && match group(c) {
+                    Some("Gobo") => c
+                        .ranges
+                        .iter()
+                        .any(|r| matches!(r.does, Some(Does::Gobo { .. }))),
+                    Some("Colour") => c
+                        .ranges
+                        .iter()
+                        .any(|r| matches!(r.does, Some(Does::Color(_)))),
+                    _ => false,
+                }
+        })
+    }
+
+    fn glows(&self, index: usize, sent: &[u8]) -> Glow {
+        glow(&self.mode.channels[index], sent[index])
+    }
+
+    /// A shutter in cells with no emitter, beside cells that have one, is another lamp: the SMD
+    /// LEDs of the Eurolite LED Bar-8, as the White Strobe of the Chauvet GigBAR 2. The desk
+    /// leaves it dark.
+    fn is_of_another_lamp(&self, index: usize) -> bool {
+        let holds = |cell: &Vec<u16>, index: usize| cell.iter().any(|&at| usize::from(at) == index);
+        let emits = |cell: &Vec<u16>| self.emitters.iter().any(|&i| holds(cell, i));
+        let cells = &self.mode.pixels;
+        cells.iter().any(emits)
+            && cells.iter().any(|cell| holds(cell, index))
+            && !cells.iter().any(|cell| holds(cell, index) && emits(cell))
+    }
+
+    /// No light comes out: each emitter is at 0, or a shutter is closed, or each dimmer is at 0%.
+    /// A dimmer in no cell can stay open when each cell is dark on its own. A cell with no
+    /// dimmer, shutter or emitter has only lasers or a strobe: it is dark when no channel with a
+    /// dark range has left it.
+    fn is_dark(&self, sent: &[u8]) -> bool {
+        let in_cell = |index: usize, cell: &[u16]| cell.iter().any(|&at| usize::from(at) == index);
+        let cells = &self.mode.pixels;
+        let dark = |index: usize| self.glows(index, sent) == Glow::Dark;
+        let shared = || {
+            let in_none = |index: usize| !cells.iter().any(|cell| in_cell(index, cell));
+            self.gates.iter().filter(move |(index, _)| in_none(*index))
+        };
+        let off = |cell: &Vec<u16>| {
+            let own: Vec<_> = self
+                .emitters
+                .iter()
+                .filter(|&&i| in_cell(i, cell))
+                .collect();
+            let gated = self.gates.iter().any(|&(i, _)| in_cell(i, cell));
+            let can_be_dark = |i: usize| self.mode.channels[i].ranges.iter().any(is_dark);
+            self.gates.iter().any(|&(i, _)| in_cell(i, cell) && dark(i))
+                || (!own.is_empty() && own.iter().all(|&&i| sent[i] == 0))
+                || (own.is_empty()
+                    && !gated
+                    && cell
+                        .iter()
+                        .map(|&at| usize::from(at))
+                        .all(|i| !can_be_dark(i) || dark(i)))
+        };
+        (!self.emitters.is_empty() && self.emitters.iter().all(|&i| sent[i] == 0))
+            || shared().any(|&(index, dims)| !dims && dark(index))
+            || (shared().any(|&(_, dims)| dims)
+                && shared().all(|&(index, dims)| !dims || dark(index)))
+            || (!cells.is_empty() && cells.iter().all(off))
+    }
+
+    /// Why no steady light comes out at Intensity 100% and white: a channel stands in a range that
+    /// is dark while the file has another one, a dimmer or a shutter flashes, none of them is fully
+    /// open, or no emitter is on.
+    fn faults_at_full(&self, sent: &[u8]) -> Option<String> {
+        let channels = &self.mode.channels;
+        let range = |index: usize| {
+            let at = |r: &&fixture_library::Range| (r.min..=r.max).contains(&sent[index]);
+            channels[index].ranges.iter().find(at)
+        };
+        let says = |index: usize, what: &str| {
+            let label = range(index).map_or("", |range| range.label.as_str());
+            Some(format!(
+                "{} {what} {} {label:?}",
+                channels[index].name, sent[index]
+            ))
+        };
+        // "Blackout" of a program or a macro is often its "off", and each other range has a colour or
+        // a program of its own. So such a channel has to leave it only for a range that says so.
+        const THROUGH: [&str; 9] = [
+            "open", "no", "none", "nothing", "manual", "dmx", "mix", "mixing", "normal",
+        ];
+        for (index, c) in channels.iter().enumerate() {
+            let gate = matches!(group(c), Some("Intensity" | "Shutter"));
+            let other = |r: &fixture_library::Range| {
+                let through = || {
+                    words_of(&r.label)
+                        .iter()
+                        .any(|w| THROUGH.contains(&w.as_str()))
+                };
+                !is_dark(r) && glow(c, r.max) == Glow::Full && (gate || through())
+            };
+            let closed = |r: &fixture_library::Range| {
+                let closes = words_of(&r.label)
+                    .iter()
+                    .any(|w| w == "close" || w == "closed");
+                is_dark(r) && (gate || !closes)
+            };
+            if c.byte == Byte::Coarse
+                && !of_a_laser(c, self.kind)
+                && range(index).is_some_and(closed)
+                && c.ranges.iter().any(other)
+            {
+                return says(index, "is dark at");
+            }
+        }
+        let is = |wanted: Glow| {
+            let mut gates = self.gates.iter().map(|&(index, _)| index);
+            gates.find(|&index| self.glows(index, sent) == wanted)
+        };
+        if let Some(index) = is(Glow::Flash) {
+            return says(index, "flashes at");
+        }
+        let mut own = self.gates.iter().map(|&(index, _)| index);
+        let own = own.find(|&index| !self.is_of_another_lamp(index));
+        if let Some(index) = own
+            && is(Glow::Full).is_none()
+        {
+            return says(index, "is not open at");
+        }
+        (!self.emitters.is_empty() && self.emitters.iter().all(|&index| sent[index] == 0))
+            .then(|| String::from("no emitter is on"))
+    }
+}
+
+/// The modes with a wheel and no dimmer, no shutter that closes and no emitter: the desk cannot
+/// make them dark.
+const NEVER_DARK: &[&str] = &[
+    "Abstract-VR8.qxf / VR",
+    "Abstract-VR8.qxf / CE on",
+    "Abstract-VR8.qxf / CE  off",
+    "American-DJ-COB-Cannon-Wash-DW.qxf / 1 Channel",
+    "American-DJ-DJ-Spot-250.qxf / Normal",
+    "American-DJ-DJ-Spot-300.qxf / normal",
+    "American-DJ-Dotz-Flood.qxf / 1-Channel",
+    "American-DJ-Event-Bar-Q4.qxf / 12 Channel Mode",
+    "American-DJ-Flat-Par-QA12X.qxf / 1 Channel",
+    "American-DJ-Flat-Par-Tri7X.qxf / 1 Channel",
+    "American-DJ-Mega-QA-Par38.qxf / 1 Channel",
+    "American-DJ-Mega-Tri-Par.qxf / 1 Channel",
+    "American-DJ-Nucleus-LED.qxf / 18 Channel Mode",
+    "American-DJ-Nucleus-LED.qxf / 22 Channel Mode",
+    "American-DJ-Nucleus-PRO.qxf / 18 Channel Mode",
+    "American-DJ-Nucleus-PRO.qxf / 22 Channel Mode",
+    "American-DJ-VBar.qxf / 1 Channel Mode",
+    "American-DJ-WiFly-PAR-QA5.qxf / 1 channel",
+    "Cameo-CLM-PAR-COB-1.qxf / 4-channel",
+    "Cameo-CLMPAR3.qxf / 4 Channel 2",
+    "Cameo-LED-MultiPAR-CLM-PAR-COB1.qxf / 4 Channel",
+    "Cameo-Multi-PAR-3.qxf / 4*-Channel",
+    "Chauvet-4Play.qxf / Mode 1",
+    "Chauvet-6-Spot.qxf / Standard",
+    "Chauvet-COLORrail-IRC2.qxf / 2 Channel",
+    "Chauvet-Cubix-2.0.qxf / 7 channels",
+    "Chauvet-Derby-X.qxf / Standard",
+    "Chauvet-Kinta-FX.qxf / 9 Channel",
+    "Chauvet-Mini-Kinta-IRC.qxf / 4-Channel",
+    "Chauvet-MiniSphere-3.qxf / DMX",
+    "Chauvet-Omega-I-DMX-155.qxf / Default",
+    "Chauvet-RotoSphere-LED.qxf / 4 Channel",
+    "Chauvet-Swarm-4-FX.qxf / 12 Channel",
+    "Chauvet-Trident.qxf / 3 Channel",
+    "Clay-Paky-Mini-Scan-150.qxf / Normal",
+    "Clay-Paky-Mini-Scan-300.qxf / Normal",
+    "Contest-MiniCube-6TCb.qxf / 2-channel mode",
+    "Contest-SFX-HO150QC.qxf / 1 Channel",
+    "Contest-irLED64-18x10FIVE.qxf / 2 Channel (CHC2)",
+    "Eliminator-Lighting-Stealth-Beam.qxf / 5 Channel",
+    "Eliminator-Lighting-Stealth-Wash-Zoom.qxf / 5 Channel",
+    "Equinox-Photon.qxf / 14 Channel",
+    "Eurolite-LED-B-40-Beam.qxf / 4 channel",
+    "Eurolite-LED-D-400-RGBAW-3W-DMX.qxf / Default",
+    "Eurolite-LED-FE-1500.qxf / 9-channel",
+    "Eurolite-LED-FE-700.qxf / 3 Channel",
+    "Eurolite-LED-FE-800.qxf / 4 Channel",
+    "Eurolite-LED-KLS-2500.qxf / 4 Channel",
+    "Eurolite-LED-SCY-100-RGBW-DMX.qxf / Default",
+    "Eurolite-LED-SLS-603.qxf / 4-Channel",
+    "Eurolite-LED-TMH-9.qxf / 4 channel",
+    "Fun-Generation-LED-Diamond-Dome.qxf / 4 Channel - RGBW",
+    "Fun-Generation-SePar-Quad-UV.qxf / 2 Channel",
+    "Futurelight-CF-200.qxf / Mode 1",
+    "Futurelight-CY-200.qxf / Mode 1",
+    "Ghost-Venum-12W-RGBW.qxf / 5 Channel",
+    "Ibiza-PAR-LED-712IR.qxf / 4 Channel",
+    "Involight-AX470.qxf / Normal",
+    "Involight-COBBAR815.qxf / 2 channel",
+    "Involight-LED-PAR-180.qxf / 1 Channel",
+    "Involight-SBL3000.qxf / 2 channel (d-P.5)",
+    "JB-Systems-The-WinnerII.qxf / Mode 1",
+    "Lanta-Fireball-P64s.qxf / DMX Mode 1 [1C] Preset Colours",
+    "Ledj-58-7Q5-RGBW.qxf / 2 Channel",
+    "Ledj-59-7Q5-RGBA.qxf / 2 Channel",
+    "Ledj-59-7Q5-RGBW.qxf / 2 Channel",
+    "Mac-Mah-FLAT-PAR-7x12W-6in1.qxf / 4 Channel",
+    "Martin-RoboColor-III.qxf / Mode 1",
+    "Martin-RoboColor-III.qxf / Mode 2",
+    "Nicols-Movelight.qxf / Auto",
+    "Pulse-LEDBAR-320.qxf / Mode 5 (d-P5)",
+    "Robe-ClubScan-150CT.qxf / 8bit",
+    "Robe-DJ-Scan-150-XT.qxf / Default",
+    "Shehds-3000mW-RGB-Laser.qxf / 25 Channel",
+    "Shehds-3000mW-RGB-Laser.qxf / 25 Channel enhanced",
+    "Showtec-Blade-Runner.qxf / 2 Channels",
+    "Showtec-Compact-Par-18-MKII.qxf / 1 Channel",
+    "Showtec-Compact-Par-18-Tri-MKII.qxf / 1 Channel",
+    "Showtec-Cyclone-4.qxf / 4 Channel",
+    "Showtec-LED-Light-Bar-8.qxf / d-P5",
+    "Showtec-Starforce-LED.qxf / 4 Channel",
+    "Showtec-Sunraise-LED.qxf / 4-channel",
+    "Showtec-XB-Wave.qxf / 4 Channels",
+    "Showtec-ZIPP-LED-DMX.qxf / Mode1",
+    "Stairville-CLB2.4-CompactLED.qxf / 2 Channel",
+    "Stairville-CLB4-RGB-Compact-LED-Bar-4.qxf / 2 Channel",
+    "Stairville-Mobile-Color.qxf / Default",
+    "Stairville-Stage-Quad-LED-Bundle-RGB-WW.qxf / 2 Channel",
+    "Varytec-LED-Derby-ST.qxf / 4 Channel",
+    "Varytec-Razor-Derby.qxf / 9 Channel",
+    "Varytec-Typhoon-True-Kid-720Z-RGBW-IP65.qxf / 2 Channel",
+    "Velleman-Beam-Driver-250.qxf / VDP250MH7",
+    "Venue-Scanner-4.qxf / 4 channel",
+    "XStatic-X-240Bar-RGB.qxf / 2 Channel",
+    "beamZ-BAC406.qxf / 4 Channel",
+    "beamZ-BT310-LED-FlatPAR.qxf / 4 Channel",
+    "beamZ-Radical-II.qxf / Default",
+    "iSolution-5-Series.qxf / iMove 5S",
+];
+
+/// The modes that the test cannot judge, because the file does not say enough or is wrong.
+const UNCLEAR: &[&str] = &[
+    // the dimmer is "Off" and "On, Dim -> Bright"
+    "Blizzard-Lighting-Puck-Fab5.qxf / 3 Channel",
+    "Blizzard-Lighting-Puck-Fab5.qxf / 12 Channel",
+    "Blizzard-Lighting-Puck-RGBAW.qxf / 3 Channel",
+    "Blizzard-Lighting-Puck-RGBAW.qxf / 12 Channel",
+    // the heads name the wrong dimmers
+    "American-DJ-Event-Bar-LED.qxf / 14 Channel Mode",
+    // a shutter that is closed at "No function"
+    "Chauvet-Maverick-MK3-Profile-CX.qxf / 38 Channel",
+    "Chauvet-Maverick-MK3-Profile-CX.qxf / 54 Channel",
+    // a second dimmer that needs a program, and the colour Red on the channel of the programs
+    "Chauvet-FXpar9.qxf / 22 Channel",
+    "Chauvet-FXpar9.qxf / 2 Channel",
+];
+
+/// Each lamp of the shelf, judged by the bytes that go out and by the presets and the labels of
+/// its file: the patch takes it, it is dark at rest, at Intensity 0% and in Blackout, and it gives
+/// light at Intensity 100% with white. A strobe that the operator sets on its dimmer or shutter
+/// stays as set at the Grand Master 50%, and its "Open" does not become a strobe.
+/// [`NEVER_DARK`] and [`UNCLEAR`] can only get shorter.
+#[test]
+fn every_lamp_of_the_shelf_goes_dark_and_gives_light() {
+    let mut all = Box::new(Channels::NEW);
+    let (mut lamps, mut never, mut faults) = (0, Vec::new(), Vec::new());
+    for (name, kind, mode) in shelf_modes() {
+        let Ok(rigged) = on_the_desk(&mode) else {
+            faults.push(format!("{name}: the patch refuses it"));
+            continue;
+        };
+        let lamp = Lamp::of(&mode, &kind);
+        let no_lamp = matches!(kind, Kind::Smoke | Kind::Hazer | Kind::Fan | Kind::Laser);
+        if no_lamp
+            || UNCLEAR.contains(&name.as_str())
+            || !(lamp.can_go_dark() || lamp.has_a_wheel())
+        {
+            continue;
+        }
+        lamps += 1;
+        let mut desk = Desk::new(&rigged, &mut all);
+        const FULL: u16 = u16::MAX;
+        if !lamp.can_go_dark() {
+            never.push(name);
+            continue;
+        }
+        let white = shows(FULL, [FULL; 3]);
+        let full = desk.sends(Some(&white), &[], &[]);
+        if let Some(why) = lamp.faults_at_full(&full) {
+            faults.push(format!("{name}: at 100% {why}"));
+        }
+        let cases = [
+            ("at rest", desk.sends(None, &[], &[])),
+            ("at 0%", desk.sends(Some(&shows(0, [FULL; 3])), &[], &[])),
+            ("in Blackout", desk.sends(Some(&white), &[], &[BLACKOUT])),
+        ];
+        for (case, sent) in cases {
+            if !lamp.is_dark(&sent) {
+                let gates = lamp.gates.iter().map(|&(index, _)| index);
+                let on: Vec<String> = gates
+                    .chain(lamp.emitters.iter().copied())
+                    .filter(|&index| lamp.glows(index, &sent) != Glow::Dark)
+                    .map(|index| format!("{} {}", mode.channels[index].name, sent[index]))
+                    .collect();
+                faults.push(format!("{name}: gives light {case}: {}", on.join(", ")));
+            }
+        }
+        for &(index, _) in &lamp.gates {
+            let c = &mode.channels[index];
+            for value in c.ranges.iter().map(|range| range.max) {
+                let is = glow(c, value);
+                if !matches!(is, Glow::Flash | Glow::Full) {
+                    continue;
+                }
+                let at = |sent: Vec<u8>| sent[index];
+                let half = at(desk.sends(None, &[(index, value)], &[master(128)]));
+                if (is == Glow::Flash && half != value)
+                    || glow(c, half) != is && glow(c, half) == Glow::Flash
+                {
+                    faults.push(format!(
+                        "{name}: {} {value} is {half} at the Grand Master 50%",
+                        c.name
+                    ));
+                }
+            }
+        }
+    }
+    assert!(lamps > 4000, "{lamps} modes with a lamp");
+    assert_eq!(never, NEVER_DARK);
+    assert!(
+        faults.is_empty(),
+        "{} faults in {lamps} modes:\n{}",
+        faults.len(),
+        faults.join("\n")
     );
 }

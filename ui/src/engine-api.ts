@@ -181,6 +181,14 @@ patch: Array<Patched>,
  */
 groups: Array<Grouped>, 
 /**
+ * What a value can set on each group, in the order of the groups.
+ */
+group_properties: Array<{ group: string, 
+/**
+ * Each one that a light of a fixture in the group shows.
+ */
+properties: Array<Property>, }>, 
+/**
  * Every group master of Playback, in the order they were added (A 37).
  */
 group_masters: Array<GroupMaster>, 
@@ -998,14 +1006,24 @@ group: string | null,
  */
 applied: boolean, 
 /**
- * The selected fixtures with the maker, the model and the mode of the first one. The value
- * of a channel goes to them.
+ * The selected fixtures with the maker, the model and the mode of the one that `shows`, else of
+ * the first one. The value of a channel goes to them.
  */
 alike: Array<number>, 
 /**
  * The first channel of the page of the attribute Channels, from 1 in the fixture.
  */
 channel: number, 
+/**
+ * The first selected fixture that has the attribute: the view Programmer shows its controls.
+ * `None` when no selected fixture has the attribute.
+ */
+shows: number | null, 
+/**
+ * The light, from 1, whose values the faders of Intensity, Colour and Position show: the first
+ * selected light of the fixture that `shows` which has the attribute. `None` for the others.
+ */
+light: number | null, 
 /**
  * What the last change on the MIDI controller set. Each press ends it.
  */
@@ -1210,6 +1228,15 @@ patch: Array<Patched> | null,
  * Every group when the patch changed since the last message, else `None`.
  */
 groups: Array<Grouped> | null, 
+/**
+ * What a value can set on each group when the patch changed since the last message, else
+ * `None`.
+ */
+group_properties: Array<{ group: string, 
+/**
+ * Each one that a light of a fixture in the group shows.
+ */
+properties: Array<Property>, }> | null, 
 /**
  * Every group master of Playback when the patch changed since the last message,
  * else `None`.
@@ -2046,14 +2073,24 @@ group: string | null,
  */
 applied: boolean, 
 /**
- * The selected fixtures with the maker, the model and the mode of the first one. The value
- * of a channel goes to them.
+ * The selected fixtures with the maker, the model and the mode of the one that `shows`, else of
+ * the first one. The value of a channel goes to them.
  */
 alike: Array<number>, 
 /**
  * The first channel of the page of the attribute Channels, from 1 in the fixture.
  */
 channel: number, 
+/**
+ * The first selected fixture that has the attribute: the view Programmer shows its controls.
+ * `None` when no selected fixture has the attribute.
+ */
+shows: number | null, 
+/**
+ * The light, from 1, whose values the faders of Intensity, Colour and Position show: the first
+ * selected light of the fixture that `shows` which has the attribute. `None` for the others.
+ */
+light: number | null, 
 /**
  * What the last change on the MIDI controller set. Each press ends it.
  */
@@ -2393,9 +2430,9 @@ speeds: Array<{ name: string, channel: number, faders: Array<{ label: string, ba
  */
 zoom: number | null, 
 /**
- * Whether the faders of a colour do something: amber and UV take no part of one.
+ * How far it pans and tilts: 0 on an axis that it does not have.
  */
-mixes_colour: boolean, 
+travel: Degrees, 
 /**
  * The properties that a value can set on it.
  */
@@ -2677,7 +2714,7 @@ export type Asked = "Maker" | "Model";
 
 export type Cell = { cell: number | null, count: number, stride: number, controls: Array<Control>, channels: Array<ChannelRule>, };
 
-export type Control = { "Colour": { parts: Array<ColourPart>, } } | { "Position": { pan: Axis, tilt: Axis, degrees: Degrees | null, } } | { "Choice": { label: string, value: ControlValue, guarded: boolean, choices: Array<ChoiceItem>, } } | { "Level": { label: string, does: ChannelFunction, value: ControlValue, guarded: boolean, } };
+export type Control = { "Colour": { parts: Array<ColourPart>, } } | { "Position": { pan: Axis | null, tilt: Axis | null, degrees: Degrees | null, } } | { "Choice": { label: string, value: ControlValue, guarded: boolean, choices: Array<ChoiceItem>, } } | { "Level": { label: string, does: ChannelFunction, value: ControlValue, guarded: boolean, } };
 
 export type ColourPart = { role: ChannelFunction, label: string, value: ControlValue, };
 
@@ -3002,7 +3039,7 @@ facets: number,
  */
 flash: number, };
 
-export const API_VERSION = 92;
+export const API_VERSION = 93;
 
 export const CLOSE_STOPPED = 1001;
 

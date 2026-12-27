@@ -790,6 +790,35 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   await playEach();
 });
 
+// RIG-VARIETY: a group can have a light that cannot take a value. The UV wash has no colour and no pan, so Update names no colour and no position for it.
+for (const { value, member, fader, first, then } of [
+  { value: "a colour", member: 5, fader: ["Red", "Blue"], first: "End", then: "End" },
+  { value: "a position", member: 1, fader: ["Tilt", "Tilt"], first: "End", then: "Home" },
+]) {
+  test(`hold ${value} on a group with the UV wash, which cannot take it, and press Update: the list has only the line of the cue, and no value that no cue controls`, { tag: ["@UPDATE-CUE", "@RIG-VARIETY"] }, async ({ page, engine: ENGINE }) => {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetGroup: { name: "Front", members: [member, 3].map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
+    await useLayout(page, "Programmer");
+    const programmer = programmerOf(page);
+    const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: "Front", exact: true });
+    const move = async (name: string, key: string) => {
+      await toggle(front, true);
+      await showFader(page, name);
+      const slider = programmer.getByRole("slider", { name, exact: true });
+      await slider.press(key);
+      await expect(slider).toHaveAttribute("aria-valuenow", key === "Home" ? "0" : (await slider.getAttribute("aria-valuemax"))!);
+    };
+    await move(fader[0], first);
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(front, "the new cue stack has the value, and the selection is gone").toHaveAttribute("aria-pressed", "false");
+    await move(fader[1], then);
+    await programmer.getByRole("button", { name: "Update", exact: true }).click();
+    const list = programmer.getByRole("region", { name: "Update", exact: true });
+    await expect(list.getByRole("listitem")).toHaveText(["Cue stack 1, Cue 1"]);
+  });
+}
+
 // DESIGN-DEBT: Update names the cue that gives the light, as the mixer decides it. Cue stack 1 holds the UV wash at 100% and is near the end of its Fade out of 10 s, and Cue stack 2 runs at 50%.
 // The output sends the 50% of Cue stack 2, so Update puts the value of the programmer into its cue. Cue stack 1 keeps its 100%.
 const FADE_OUT = 10;

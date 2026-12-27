@@ -7,6 +7,7 @@ use crate::model::{
     Byte, Channel, Declared, Degrees, Dimming, Fixture, Kind, Layout, LeftOut, Mode, Problem,
     Range, Refused, Warning,
 };
+use crate::open::{set_dimmer, set_leds};
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -398,6 +399,7 @@ fn mode<'a>(
     Ok((mode, warnings))
 }
 
+/// Each channel of a dimmer pack dims, and each channel of a laser drives the laser.
 /// On fog fixtures a plain dimmer controls light when its head declares an emitter.
 /// A headless mode supplies the emitter declaration for all its channels.
 fn set_dimming(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
@@ -407,7 +409,15 @@ fn set_dimming(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
         }
         return;
     }
+    if *kind == Kind::Laser {
+        for channel in channels {
+            channel.declared.dimming = Dimming::Laser;
+        }
+        return;
+    }
     if !matches!(kind, Kind::Smoke | Kind::Hazer) {
+        set_dimmer(channels);
+        set_leds(channels);
         return;
     }
     let emits = |channel: &Channel| channel.declared.emitter_colour().is_some();

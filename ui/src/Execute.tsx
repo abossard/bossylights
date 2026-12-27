@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, on, Show, untrack, 
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import { JOIN_HIDES, LIMITS, VALUES } from "./engine-api";
-import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Reading as Clock, Reply, Speed, StackTiming } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Property, Reading as Clock, Reply, Speed, StackTiming } from "./engine-api";
 import { inputTarget, masterLevel, masterPercent, playOf } from "./PlaybackControls";
 import { commandError, WORDS } from "./refusals";
 import { giveStack, type PhaseTool } from "./Phases";
@@ -145,6 +145,9 @@ const SCRIPT = "Script";
 const MOVE_FIELDS: ReadonlyArray<[field: "width" | "height" | "turn" | "spread", label: string, most: number, changeTo: (value: number) => FxChange]> = [
   ["width", "Width", 720, (Width) => ({ Width })], ["height", "Height", 720, (Height) => ({ Height })], ["turn", "Turn", 360, (Turn) => ({ Turn })], ["spread", "Spread", 100, (Spread) => ({ Spread })],
 ];
+
+/** The names of the groups with a light that can take `property`: only these have the controls of it. */
+const groupsWith = (engine: Engine, property: Property) => (engine.picture()?.group_properties ?? []).filter((each) => each.properties.includes(property)).map((each) => each.group);
 
 /** Why Layer down and Layer up are off. */
 const LOWEST_LAYER = "This is the lowest layer";
@@ -331,6 +334,8 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
   const move = () => { const { kind } = props.fx; return "Move" in kind ? kind.Move : undefined; };
   const script = () => { const { kind } = props.fx; return "Script" in kind ? kind.Script : undefined; };
   const shapeName = () => (script() ? SCRIPT : Object.keys(SHAPES).find((name) => SHAPES[name] === move()?.shape) ?? ONE_COLOUR);
+  /** The movement shapes are for a group with a light that turns. The list still says the shape that the FX has. */
+  const movements = () => (groupsWith(props.engine, "Position").includes(props.fx.group) ? Object.keys(SHAPES) : []);
   const inFolder = () => [...(props.scripts ?? [])].find(([, { file }]) => file === script()?.file);
   const scriptName = () => inFolder()?.[0] ?? script()?.file ?? "";
   const reply = createLiveReply(props.engine, () => (script() ? props.at : undefined), props.engine.fxPicture);
@@ -370,7 +375,7 @@ function FxControls(props: { engine: Engine; session: Accessor<symbol | undefine
   return (
     <Stack group title={`FX ${props.at.at}`} opens={props.opens}>
       <Note>{props.fx.group}</Note>
-      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...Object.keys(SHAPES), SCRIPT])} picked={shapeName()} onPick={pickShape} />
+      <Picker kind="list" label="Shape" options={named([ONE_COLOUR, ...movements(), SCRIPT])} picked={shapeName()} onPick={pickShape} />
       <Show when={colour()}>
         {(held) => <Picker kind="list" label="Colour" options={named(Object.keys(COLOURS))} picked={fxColourName(held())} onPick={pickColour} />}
       </Show>
@@ -1301,11 +1306,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         {(group) => <Button label={masterName(group)} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
                       </For>
                       <Button label="Tap tempo" onPress={() => void putControl(cell(), "TapTempo")} />
-                      <For each={props.engine.picture()?.groups ?? []}>
-                        {(group) => <Button label={`XY pad of ${group.name}`} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
+                      <For each={groupsWith(props.engine, "Position")}>
+                        {(group) => <Button label={`XY pad of ${group}`} onPress={() => void putControl(cell(), { XyPad: { group } })} />}
                       </For>
-                      <For each={props.engine.picture()?.groups ?? []}>
-                        {(group) => <Button label={`Colour palettes of ${group.name}`} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
+                      <For each={groupsWith(props.engine, "Colour")}>
+                        {(group) => <Button label={`Colour palettes of ${group}`} onPress={() => void putControl(cell(), { ColourPalettes: { group } })} />}
                       </For>
                       <For each={stacks().map((stack) => stack.look)}>
                         {(look) => <Button label={speedName(look)} onPress={() => void putControl(cell(), { Speed: { look } })} />}

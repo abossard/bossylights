@@ -154,6 +154,33 @@ pub struct Step {
     /// What to try when nothing changed.
     pub tries: Option<String>,
     pub ask: Option<Ask>,
+    /// What it is about in a run.
+    pub turn: Turn,
+}
+
+/// What the steps of a run are about: an output of the check, and lights there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Turn {
+    pub it: Option<String>,
+    pub lights: Vec<String>,
+}
+
+impl Step {
+    /// Whether a run has it in the turn `at`, from 0. What a cue stack gave in the first turn is
+    /// still there.
+    pub fn is_in_turn(&self, at: usize) -> bool {
+        at == 0 || !self.until.is_some_and(Seen::is_of_cue_stack)
+    }
+
+    /// The parts that an answer to its question is about: each strip that it lights, else its
+    /// output.
+    fn about(&self) -> Vec<&str> {
+        if self.light.is_some_and(Shine::of_strips) {
+            self.turn.lights.iter().map(String::as_str).collect()
+        } else {
+            vec![self.turn.it.as_deref().unwrap_or_default()]
+        }
+    }
 }
 
 /// What Doctor lights in a step.
@@ -167,6 +194,13 @@ pub enum Shine {
     Dim(u8),
 }
 
+impl Shine {
+    /// Whether it gives each light its own colour or brightness, as a check of LED strips does.
+    fn of_strips(self) -> bool {
+        matches!(self, Self::Order | Self::Dim(_))
+    }
+}
+
 /// The colours of the lights of [`Shine::Order`], from the first light on, and then again.
 const COLOURS: [(&str, Rgb); 4] = [
     ("Red", colour(u16::MAX, 0, 0)),
@@ -177,6 +211,22 @@ const COLOURS: [(&str, Rgb); 4] = [
 
 const fn colour(red: u16, green: u16, blue: u16) -> Rgb {
     Rgb { red, green, blue }
+}
+
+/// The turns of a check of LED strips: the strips of each output, as many at a time as there are
+/// colours.
+fn in_colours(turns: Vec<Turn>) -> Vec<Turn> {
+    let strips = |turn: &Turn| {
+        let it = turn.it.clone();
+        let some = turn.lights.chunks(COLOURS.len()).map(<[String]>::to_vec);
+        some.map(move |lights| Turn {
+            it: it.clone(),
+            lights,
+        })
+        .collect::<Vec<_>>()
+    };
+    let all: Vec<_> = turns.iter().flat_map(strips).collect();
+    if all.is_empty() { turns } else { all }
 }
 
 /// A question that only a person can answer.
@@ -595,6 +645,7 @@ impl Check {
                 never: None,
                 tries: None,
                 ask: None,
+                turn: Turn::default(),
             }),
             "look" => self.steps.last_mut()?.look = quoted(rest)?,
             "light" => self.steps.last_mut()?.light = Some(shine(rest)?),
@@ -628,6 +679,19 @@ impl Check {
     /// What is new for the operator in it.
     pub fn news(&self) -> &str {
         self.asks.last().map_or("", |(_, new)| new)
+    }
+
+    /// Whether it lights the lights as LED strips.
+    fn lights_strips(&self) -> bool {
+        let mut shines = self.steps.iter().filter_map(|step| step.light);
+        shines.any(Shine::of_strips)
+    }
+
+    /// Whether a light with these properties is one of the check. The check of the strips takes only
+    /// a light with pixels, and a check of Blackout none that the show excludes from Blackout.
+    pub fn takes_light(&self, pixels: bool, excluded: bool) -> bool {
+        let blackout = |step: &Step| matches!(step.until, Some(Seen::Blackout(_)));
+        (pixels || !self.lights_strips()) && !(excluded && self.steps.iter().any(blackout))
     }
 
     /// Whether the desk decides it alone, with no step and no question.
@@ -667,7 +731,7 @@ impl Check {
             let mut lights = outcome.expects.rig.keys();
             lights.any(|light| answered(light) && moved(light))
         } else {
-            outcome.expects.it.as_ref().is_some_and(moved)
+            outcome.expects.at(Place::It).into_iter().any(moved)
         };
         if changed {
             return Some("Patch changed");
@@ -836,15 +900,20 @@ impl Limits {
 /// The parts that a run must have facts of.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Expects {
-    /// The output of the check.
+    /// The first output of the check. A run that ends with `never` names the one that did not come
+    /// back.
     pub it: Option<String>,
     pub lights: Vec<String>,
-    /// Each output that is not `it`.
+    /// Each output that is not the one of a turn.
     pub others: Vec<String>,
     /// The way of each light and each output: its channels and its device. Another way makes an
     /// answer old.
     #[serde(default)]
     pub rig: BTreeMap<String, String>,
+    /// Each output of the check with its lights: the run takes one after the other. Empty for a
+    /// check with no output.
+    #[serde(default)]
+    pub outputs: Vec<Turn>,
 }
 
 impl Expects {
@@ -852,7 +921,8 @@ impl Expects {
     fn at(&self, place: Place) -> Vec<&String> {
         match place {
             Place::Light => self.lights.iter().collect(),
-            Place::It => self.it.iter().collect(),
+            Place::It if self.outputs.is_empty() => self.it.iter().collect(),
+            Place::It => self.outputs.iter().filter_map(|t| t.it.as_ref()).collect(),
             Place::Other | Place::Output => self.others.iter().collect(),
             Place::Engine | Place::Need => Vec::new(),
         }
@@ -925,7 +995,9 @@ impl Memory {
         }
         let mut memory = before?.clone();
         let next = check.remembered().nth(memory.events.len())?;
-        (next.until == Some(event.seen)).then(|| memory.events.push(event))?;
+        // The next event of a memory is of the same output.
+        let same = next.until == Some(event.seen) && expects.it == memory.expects.it;
+        same.then(|| memory.events.push(event))?;
         Some(memory)
     }
 
@@ -934,9 +1006,14 @@ impl Memory {
         self.events.len() == check.remembered().count()
     }
 
+    /// The output that it is of.
+    pub fn it(&self) -> Option<&str> {
+        self.expects.it.as_deref()
+    }
+
     /// What came first, in words.
     pub fn in_words(&self) -> String {
-        let it = self.expects.it.as_deref().unwrap_or_default();
+        let it = self.it().unwrap_or_default();
         let first = self.events.first();
         first.map_or_else(String::new, |event| event.seen.in_words(it))
     }
@@ -1002,11 +1079,16 @@ impl Run {
     pub fn start(check: &Check, has: &[Seen], expects: Expects, chance: u64) -> Self {
         let steps = check.steps.iter();
         let steps = steps.filter(|step| !step.until.is_some_and(|until| has.contains(&until)));
+        let whole = Turn {
+            it: expects.it.clone(),
+            lights: expects.lights.clone(),
+        };
         let steps: Vec<_> = if check.each_light {
             let of = |light: &String| {
-                let part = Some(light.clone());
+                let (part, turn) = (Some(light.clone()), whole.clone());
                 steps.clone().cloned().map(move |step| Step {
                     part: part.clone(),
+                    turn: turn.clone(),
                     ..step
                 })
             };
@@ -1015,7 +1097,21 @@ impl Run {
                 .flat_map(of)
                 .collect()
         } else {
-            steps.cloned().collect()
+            let mut turns = expects.outputs.clone();
+            if turns.is_empty() {
+                turns.push(whole);
+            }
+            if check.lights_strips() {
+                turns = in_colours(turns);
+            }
+            let of = |(at, turn): (usize, Turn)| {
+                let own = steps.clone().filter(move |step| step.is_in_turn(at));
+                own.cloned().map(move |step| Step {
+                    turn: turn.clone(),
+                    ..step
+                })
+            };
+            turns.into_iter().enumerate().flat_map(of).collect()
         };
         let mut run = Self {
             steps,
@@ -1073,7 +1169,7 @@ impl Run {
             colour: Some(colour),
             ..Light::DARK
         };
-        let all = self.outcome.expects.lights.iter().cloned();
+        let all = step.turn.lights.iter().cloned();
         match shine {
             Shine::It => {
                 let it = step.part.iter().cloned();
@@ -1096,9 +1192,20 @@ impl Run {
         [0, 1].map(|picture| {
             let from = usize::from(picture != self.right);
             let colours = COLOURS.iter().cycle().skip(from);
-            let lights = self.outcome.expects.lights.iter();
+            let step = self.steps.get(self.at);
+            let lights = step.into_iter().flat_map(|step| &step.turn.lights);
             lights.zip(colours).map(|(_, (word, _))| *word).collect()
         })
+    }
+
+    /// How many lights the run takes, over all its turns.
+    pub fn count(&self) -> usize {
+        self.outcome.expects.lights.len()
+    }
+
+    /// The output of the step that the run is at.
+    pub fn it(&self) -> Option<&str> {
+        self.steps.get(self.at)?.turn.it.as_deref()
     }
 
     /// The run of `check` with the events of `memory`: only its questions wait for the operator.
@@ -1164,8 +1271,10 @@ impl Run {
                 .iter()
                 .any(|fact| fact.name == LEVEL && fact.part == *light)
         };
-        let lights = self.outcome.expects.lights.iter().map(String::as_str);
+        let step = self.steps.get(self.at);
+        let lights = step.into_iter().flat_map(|step| &step.turn.lights);
         lights
+            .map(String::as_str)
             .filter(|light| shows != Shows::Lit || gave(light))
             .collect()
     }
@@ -1200,7 +1309,12 @@ impl Run {
 
     /// The next step. An event from the time of the question can end it at once.
     fn forward(&mut self) {
+        let before = self.steps.get(self.at).map(|step| &step.turn.it);
         self.at += 1;
+        // What the desk saw was of the output of the turn before.
+        if before != self.steps.get(self.at).map(|step| &step.turn.it) {
+            self.kept.clear();
+        }
         self.heard.clear();
         self.phase = self.first();
         self.replay();
@@ -1216,7 +1330,7 @@ impl Run {
     /// The operator selects the answer `word`. An answer that the question does not have changes
     /// nothing.
     pub fn choose(&mut self, word: &str) {
-        let Some(Now::Ask { ask, .. }) = self.now() else {
+        let Some(Now::Ask { step, ask }) = self.now() else {
             return;
         };
         let answer = match &ask.form {
@@ -1234,9 +1348,10 @@ impl Run {
             Form::Picture { .. } | Form::Slider => None,
         };
         if let Some(word) = answer {
-            let it = self.outcome.expects.it.as_deref().unwrap_or_default();
-            let fact = Fact::answered(&ask.name, it, word);
-            self.outcome.facts.push(fact);
+            let parts = step.about().into_iter();
+            let facts = parts.map(|part| Fact::answered(&ask.name, part, word));
+            let facts: Vec<_> = facts.collect();
+            self.outcome.facts.extend(facts);
             self.forward();
         }
     }
@@ -1291,10 +1406,11 @@ impl Run {
         let (Form::Slider, Some(Shine::Dim(sent))) = (&ask.form, step.light) else {
             return;
         };
-        let it = self.outcome.expects.it.as_deref().unwrap_or_default();
         let far = Value::Number(f64::from(percent.abs_diff(sent)));
-        let fact = Fact::said(&ask.name, it, far);
-        self.outcome.facts.push(fact);
+        let parts = step.about().into_iter();
+        let facts = parts.map(|part| Fact::said(&ask.name, part, far.clone()));
+        let facts: Vec<_> = facts.collect();
+        self.outcome.facts.extend(facts);
         self.forward();
     }
 
@@ -1315,7 +1431,7 @@ impl Run {
 
     /// What the desk waits for and did not see.
     pub fn not_seen(&self) -> Option<String> {
-        let it = self.outcome.expects.it.as_deref().unwrap_or_default();
+        let it = self.it().unwrap_or_default();
         let until = self.steps.get(self.at)?.until?.in_words(it);
         Some(format!("The desk did not see: {until}."))
     }
@@ -1327,6 +1443,7 @@ impl Run {
             return;
         };
         if step.never.is_some() {
+            self.outcome.expects.it = step.turn.it.clone();
             self.outcome.never = true;
         } else {
             self.outcome.missing.extend(self.not_seen());
@@ -1486,12 +1603,17 @@ impl Results {
 }
 
 /// The facts of a new run of `check` after those `before`. A run with no fact says nothing new.
-/// With `by_light` each light keeps its newest facts.
+/// With `by_light` each light keeps its newest facts. A run from the memory of the operator is of 1
+/// output, so the other outputs of the check keep theirs.
 fn merged(check: Option<&Check>, mut before: Kept, mut new: Kept) -> Kept {
     if new.outcome.facts.is_empty() && !new.outcome.never {
         return before;
     }
-    if let Some(check) = check.filter(|check| check.by_light) {
+    let (memory, own) = (new.outcome.memory, &new.outcome.expects.outputs);
+    let not_asked = |turn: &&Turn| memory.is_some() && own.iter().all(|own| own.it != turn.it);
+    let others = before.outcome.expects.outputs.iter().filter(not_asked);
+    let others: Vec<Turn> = others.cloned().collect();
+    if let Some(check) = check.filter(|check| check.by_light || !others.is_empty()) {
         let has = |part: &str, name: Option<&str>| {
             let mut facts = new.outcome.facts.iter();
             facts.any(|fact| fact.part == part && name.is_none_or(|name| fact.name == name))
@@ -1506,6 +1628,7 @@ fn merged(check: Option<&Check>, mut before: Kept, mut new: Kept) -> Kept {
         old.facts.append(&mut new.outcome.facts);
         new.outcome.facts = core::mem::take(&mut old.facts);
         new.outcome.expects.rig.append(&mut old.expects.rig);
+        new.outcome.expects.outputs.extend(others);
     }
     new
 }

@@ -1,7 +1,8 @@
 check adapter-cable "Cable of the DMX adapter"
 for RIG-CHECK asks lights wrong "First try with the real adapter"
 for OUTPUT-WAIT robot "The desk opens the adapter again alone"
-tests 33f777
+for RIG-VARIETY asks lights "Doctor checks each DMX USB Pro, one after the other"
+tests 8236e6
 on output dmx-usb-pro
 when rehearsal memory
 takes connection

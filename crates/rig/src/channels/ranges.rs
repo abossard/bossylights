@@ -83,7 +83,8 @@ fn sense(direction: Direction) -> Sense {
 }
 
 /// Group-only haze, fan and frost controls can label their entire travel in percent.
-/// An untyped range on a prism or shutter must actually name a change in speed.
+/// An untyped range on a prism, a shutter or a dimmer that strobes must actually name a change in
+/// speed.
 fn label_sense(channel: &Channel, role: &Function, range: &Range) -> Option<Sense> {
     let name = channel.name.trim();
     let amount = [
@@ -101,6 +102,7 @@ fn label_sense(channel: &Channel, role: &Function, range: &Range) -> Option<Sens
         && !matches!(
             role,
             Function::Prism
+                | Function::Dimmer
                 | Function::Shutter
                 | Function::Strobe
                 | Function::Speed

@@ -458,27 +458,48 @@ impl Follows {
 
 /// How a channel moves: bit 0 fades (else jumps), bit 1 highest wins (else latest),
 /// bit 2 is one byte of a 16-bit pair, bit 3 carries the intensity of its light: the
-/// fader of a cue stack scales it (A 45). Bits 4 to 7 are zero.
+/// fader of a cue stack scales it (A 45). Bits 4 to 7 are zero. After the bits, the lowest and
+/// the highest value of the band that fades: a value outside it, such as a strobe on the channel
+/// of a dimmer, jumps and stays as set until its level is 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Flags(pub(crate) u8);
+pub struct Flags(u8, [u8; 2]);
 
 impl Flags {
     /// Jumps, latest wins, no pair.
-    pub const NONE: Self = Self(0);
-    pub const FADE: Self = Self(1);
-    pub const HIGHEST: Self = Self(1 << 1);
-    pub const PAIR: Self = Self(1 << 2);
-    pub const INTENSITY: Self = Self(1 << 3);
+    pub const NONE: Self = Self::bit(0);
+    pub const FADE: Self = Self::bit(1);
+    pub const HIGHEST: Self = Self::bit(1 << 1);
+    pub const PAIR: Self = Self::bit(1 << 2);
+    pub const INTENSITY: Self = Self::bit(1 << 3);
 
-    /// These flags and `other`'s.
+    const fn bit(bit: u8) -> Self {
+        Self(bit, [0, u8::MAX])
+    }
+
+    /// These flags and `other`'s, with the band of these.
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self(self.0 | other.0, self.1)
+    }
+
+    /// These flags where only the values from `low` to `high` fade.
+    #[must_use]
+    pub const fn within(self, [low, high]: [u8; 2]) -> Self {
+        Self(self.0, [low, high])
     }
 
     /// Whether it fades between values, else jumps.
     pub const fn fades(self) -> bool {
         self.0 & Self::FADE.0 != 0
+    }
+
+    /// Whether the value `word` fades and follows a level, else it jumps: a byte, or with `wide`
+    /// the word of a pair, whose coarse byte says it.
+    pub(crate) const fn fades_at(self, word: u16, wide: bool) -> bool {
+        let [high, low] = word.to_be_bytes();
+        let byte = if wide { high } else { low };
+        let [least, most] = self.1;
+        self.fades() && least <= byte && byte <= most
     }
 
     pub(crate) const fn highest(self) -> bool {
@@ -599,8 +620,8 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
     }
 }
 
-/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 14 bytes
-/// each and 4 more for each channel, as a struct of arrays: a pass touches only the arrays
+/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 12 bytes
+/// each and 8 more for each channel, as a struct of arrays: a pass touches only the arrays
 /// it needs. Made once, before the tick starts; the frame writes `value` and `source`, the
 /// patch the others (owner decision q1, `docs/design/channel-model.md`).
 ///
@@ -612,11 +633,13 @@ pub struct Channels {
     /// The byte that goes out. Kept as rows of a universe while outputs take rows. The
     /// rows after the universes hold the intensities.
     pub(crate) value: [Levels; ROWS],
-    /// What shows when nothing plays.
-    pub(crate) rest: [u8; SPACE],
-    /// Where a follower goes when its modifiers are at 0.
-    pub(crate) dark: [u8; SPACE],
-    pub(crate) flags: [Flags; SPACE],
+    /// What shows when nothing plays: 0 for an intensity.
+    rest: [u8; CHANNELS],
+    /// Where a follower goes when its modifiers are at 0: 0 for an intensity.
+    pub(crate) dark: [u8; CHANNELS],
+    /// The bits of [`Flags`], and the band of each channel: an intensity fades over all values.
+    flags: [u8; SPACE],
+    bands: [[u8; 2]; CHANNELS],
     pub(crate) follows: [Follows; SPACE],
     pub(crate) source: [SourceTag; SPACE],
     /// `value` without the pictures of the scripts (FX-LAYERS).
@@ -781,9 +804,10 @@ impl Channels {
     /// Under Blackout, a raw hold on a channel that no light uses goes dark.
     pub const NEW: Self = Self {
         value: [Levels::ZERO; ROWS],
-        rest: [0; SPACE],
-        dark: [0; SPACE],
-        flags: [Flags::NONE; SPACE],
+        rest: [0; CHANNELS],
+        dark: [0; CHANNELS],
+        flags: [Flags::NONE.0; SPACE],
+        bands: [Flags::NONE.1; CHANNELS],
         follows: [Follows::BLACKOUT; SPACE],
         source: [SourceTag::REST; SPACE],
         plain: [Levels::ZERO; ROWS],
@@ -856,14 +880,23 @@ impl Channels {
     }
 
     fn set(&mut self, at: usize, c: Configured) {
-        if let (Some(r), Some(d), Some(f), Some(w)) = (
+        if let (Some(f), Some(w)) = (self.flags.get_mut(at), self.follows.get_mut(at)) {
+            (*f, *w) = (c.flags.0, c.follows);
+        }
+        if let (Some(r), Some(d), Some(b)) = (
             self.rest.get_mut(at),
             self.dark.get_mut(at),
-            self.flags.get_mut(at),
-            self.follows.get_mut(at),
+            self.bands.get_mut(at),
         ) {
-            (*r, *d, *f, *w) = (c.rest, c.dark, c.flags, c.follows);
+            (*r, *d, *b) = (c.rest, c.dark, c.flags.1);
         }
+    }
+
+    /// How `at` moves, counted from 0 over the space.
+    pub(crate) fn flags(&self, at: usize) -> Option<Flags> {
+        let bits = *self.flags.get(at)?;
+        let band = self.bands.get(at).copied().unwrap_or(Flags::NONE.1);
+        Some(Flags(bits, band))
     }
 
     /// The colour channels of `old` no longer follow the intensity of a light; each of
@@ -1031,7 +1064,7 @@ impl Channels {
                 }
             }
             None => {
-                let fades = self.flags.get(at).is_some_and(|flags| flags.fades());
+                let fades = self.flags(at).is_some_and(Flags::fades);
                 scale(value, dark, fades, level_scale(play, item))
             }
         }
@@ -1062,7 +1095,7 @@ impl Channels {
             .filter_map(|at| usize::try_from(at).ok())
         {
             if let Some(flags) = self.flags.get_mut(at) {
-                *flags = flags.with(Flags::HIGHEST);
+                *flags |= Flags::HIGHEST.0;
             }
         }
     }
@@ -1074,14 +1107,14 @@ impl Channels {
         let held = held(&self.raw);
         let ats = patched.iter().filter_map(|c| usize::try_from(c.at).ok());
         for at in ats.chain(held) {
-            if let (Some(value), Some(plain), Some(rest), Some(source), Some(pictured)) = (
+            let rest = self.rest.get(at).copied().unwrap_or(0);
+            if let (Some(value), Some(plain), Some(source), Some(pictured)) = (
                 byte(&mut self.value, at),
                 byte(&mut self.plain, at),
-                self.rest.get(at),
                 self.source.get_mut(at),
                 self.pictured.get_mut(at),
             ) {
-                (*value, *plain) = (*rest, *rest);
+                (*value, *plain) = (rest, rest);
                 (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
             }
         }
@@ -1183,7 +1216,7 @@ impl Channels {
             ) else {
                 continue;
             };
-            let (Some(&follows), Some(&flags)) = (self.follows.get(coarse), self.flags.get(coarse))
+            let (Some(&follows), Some(flags)) = (self.follows.get(coarse), self.flags(coarse))
             else {
                 continue;
             };
@@ -1195,7 +1228,7 @@ impl Channels {
                 dark
             } else {
                 let value = self.value_word(coarse, fine);
-                scale(value, dark, flags.fades(), *by)
+                scale(value, dark, flags.fades_at(value, fine.is_some()), *by)
             };
             self.put(coarse, fine, out);
         }

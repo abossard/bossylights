@@ -7,7 +7,7 @@
 //! ```
 
 use crate::Picture;
-use crate::doctor_watch::{Named, Watch, output_of, outputs};
+use crate::doctor_watch::{Named, Watch, outputs, outputs_of};
 use engine::Sends;
 use engine_core::record::{Part, number};
 use projection::Worked;
@@ -25,22 +25,21 @@ pub(crate) struct Listener {
     pub watch: Watch,
 }
 
-/// A listener for each check that keeps something for the memory of the operator, when the show has
-/// its output.
+/// A listener for each check that keeps something for the memory of the operator. A check on an
+/// output has one for each output of its kind, and none when the show has no such output.
 pub(crate) fn listeners(checks: &Checks, picture: &Picture, sends: &Sends) -> Vec<Listener> {
     let hears = |check: &&Check| check.when.contains(&Moment::Memory);
-    let listener = |check: &Check| {
-        let it = match &check.on {
-            Some(on) => Some(output_of(picture, on)?),
-            None => None,
-        };
-        Some(Listener {
+    let listeners = |check: &Check| {
+        let listener = |it: Option<Named>| Listener {
             check: check.id.clone(),
             it,
-            watch: Watch::of_normal_work(picture, sends, it),
-        })
+            watch: Watch::of_normal_work(picture, sends, check, it.as_slice()),
+        };
+        let its = outputs_of(picture, check).into_iter().map(Some);
+        let its: Vec<_> = its.chain(check.on.is_none().then_some(None)).collect();
+        its.into_iter().map(listener).collect::<Vec<_>>()
     };
-    checks.iter().filter(hears).filter_map(listener).collect()
+    checks.iter().filter(hears).flat_map(listeners).collect()
 }
 
 /// Something that a listener heard.
@@ -56,13 +55,13 @@ pub(crate) struct Heard {
 impl Listener {
     /// What is new in `picture`.
     pub(crate) fn hear(&mut self, picture: &Picture, sends: &Sends) -> Vec<Heard> {
-        let events = self.watch.see(picture, sends).into_iter();
+        let events = self.watch.see(picture, sends, None).into_iter();
         let heard = events.map(|event| Heard {
             check: self.check.clone(),
             it: self.it,
             event,
             expects: self.watch.expects(picture),
-            lost_at: self.watch.lost_at(),
+            lost_at: self.watch.lost_at(None),
         });
         heard.collect()
     }

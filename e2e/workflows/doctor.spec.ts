@@ -1,16 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send } from "../api";
 import { latePictures } from "../commands";
 import { record, stack, toggle } from "../cue-stacks";
 import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
 import { expect } from "../engine";
-import { FAULTS, pressesWith, pressWash } from "../faults";
+import { FAULTS, garage, pressesWith, pressWash, swapped } from "../faults";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, checkLayout, showLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
-import { afterFile, afterFrames, afterRequests, settled } from "../settled";
+import { afterEmitted, afterFile, afterFrames, afterRequests, settled } from "../settled";
+import { plugWidget } from "../widget";
 
 // DOCTOR (plan/open/03-0515-DOCTOR): Doctor checks the real rig with the operator. The desk decides what it can see, and asks 1 clear question for what only a person can see.
 // A robot does each check in the real UI (`person.ts`). It does the text beside Do, and answers from the frames of the fake devices. `faults.ts` has a fault for each line `breaks` of a check.
@@ -831,6 +833,105 @@ test("Doctor gives each LED strip its colour, and the operator selects the pictu
   const all = (one: string) => [one, one, one, one].join(", ");
   expect(strips).toEqual([all("dark 0"), "Red 100, Green 100, Blue 100, White 100", all("White 30"), all("dark 0")]);
   expect(changesIn(of(devices.usb.name), (channels) => JSON.stringify(lit(channels)))).toEqual([JSON.stringify(AT_REST)]);
+});
+
+// RIG-VARIETY: the check of the strips takes each DDP output, 4 strips at a time, and only the lights with pixels.
+// The garage rig with 7 strips: output 1 has the universes 2 to 6 now, with the 4 lines and line 5. Output 3 has the universes 7 and 8, with the lines 6 and 7.
+// At 6/401 output 1 also has a PAR, a light with a colour and no pixels. `universes` has the universe of each of the lines 5, 6 and 7 in Patch.
+const SEVEN_STRIPS: Array<{ name: string; extra?: object; universes?: number[]; wrong: number[] }> = [
+  { name: "a good rig gives Right", wrong: [] },
+  { name: "with the lines 1 and 4 the wrong way round in Patch, Wrong order names the 4 strips of their turn", extra: swapped("LED Matrix line 1", "LED Matrix line 4"), wrong: [1, 2, 3, 4] },
+  { name: "with the lines 6 and 7 the wrong way round in Patch, Wrong order names these 2 strips of output 3", universes: [6, 8, 7], wrong: [6, 7] },
+];
+for (const { name, extra = {}, universes = [6, 7, 8], wrong } of SEVEN_STRIPS)
+  test.describe(() => {
+    test.use({ extra });
+    test(`Doctor checks the strips of each DDP output, 4 at a time and only the lights with pixels: ${name}`, { tag: LIGHT }, async ({ rig, network }) => {
+      const { clock, engine, devices, frames } = rig;
+      await openDesk(rig);
+      const second = await network.plug("Strip");
+      for (const command of [
+        { SetOutput: { output: 1, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, universes: { first: 2, count: 5 }, rate: "60" } },
+        { SetOutput: { output: 3, kind: { Ddp: { address: second.address, color: "Rgbw" } }, universes: { first: 7, count: 2 }, rate: "60" } },
+        ...universes.map((universe, at): Command => ({ PatchStrip: { name: `LED Matrix line ${at + 5}`, pixels: 80, color: "Rgbw", at: { universe, address: 1 } } })),
+        { Patch: { name: "PAR", maker: "Cameo", model: "CLMPAR3", mode: "4 Channel", at: { universe: 6, address: 401 } } },
+      ] satisfies Command[]) expect(await send(engine, command)).not.toHaveProperty("Refused");
+      await clock.advance(SPAN_MS);
+      const from = frames().length;
+      // Where the strips hang, from the top to the bottom.
+      const strips: Array<[device: string, line: number]> = [...[1, 2, 3, 4, 5].map((line): [string, number] => [devices.strips.name, line]), [second.name, 1], [second.name, 2]];
+      const person = personAt({ ...rig, strips });
+      await person.doctor.open();
+      await person.begin(NAMES["strips-order"]);
+      await person.follow();
+      expect(person.shown, "the strips that give light at each question: the order and then the light of each turn").toEqual(["1 2 3 4", "1 2 3 4", "5", "5", "6 7", "6 7"]);
+      await person.doctor.expectResult(wrong.length > 0 ? "Not right" : "Right");
+      const order = person.doctor.result.getByRole("group", { name: "Wrong order", exact: true });
+      for (const line of wrong.length > 0 ? strips.map((_, at) => at + 1) : []) {
+        const named = expect(order, `Wrong order names line ${line}: ${wrong.includes(line)}`);
+        await (wrong.includes(line) ? named : named.not).toContainText(`LED Matrix line ${line}`);
+      }
+      await clock.advance(SPAN_MS);
+      const of = (name: string) => frames().slice(from).filter(({ device }) => device === name);
+      expect(changesIn(of(devices.strips.name), (channels) => String(channels.slice(2448, 2452))), "the PAR has no pixels and gets no light").toEqual(["0,0,0,0"]);
+      expect(changesIn(of(devices.usb.name), (channels) => JSON.stringify(lit(channels)))).toEqual([JSON.stringify(AT_REST)]);
+      expect(strips.map(([device, line]) => stripIn(of(device).at(-1)!.channels, line).colour), "each strip is dark again").toEqual(strips.map(() => "dark"));
+    });
+  });
+
+// RIG-VARIETY: a second DMX USB Pro on universe 6 with a second UV wash. Cue stack 1 lights both washes.
+const SECOND = "DMX USB Pro 2";
+const TWO_WASHES = {
+  patch: [...garage.patch, { fixture: 10, name: "UV wash 2", mode: "Cameo / Thunderwash 600 UV / 4 Channel", at: { universe: 6, address: 27 }, first: 338 }],
+  looks: stackOf(1, { ...cue(5, 1, 100), entries: [...cue(5, 1, 100).entries, ...cue(338, 1, 100).entries] }),
+  execute: placesOf(1),
+};
+for (const silent of [undefined, SECOND])
+  test.describe(() => {
+    test.use({ extra: TWO_WASHES });
+    test(`Doctor checks the cable of each DMX USB Pro, one after the other: ${silent ? `${silent} never answers after its return, and the result names it` : "2 good adapters give Right"}`, { tag: TAGS }, async ({ rig }) => {
+      const { engine, adapters } = rig;
+      const second = await plugWidget(adapters, "EN000002");
+      await openDesk(rig);
+      expect(await send(engine, { SetOutput: { output: 3, kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 6, count: 1 }, rate: "44" } })).toBe("Accepted");
+      await afterEmitted(second.messages, "message", () => second.count(3), "the desk opens the second DMX USB Pro").toBeGreaterThan(0);
+      const person = personAt({ ...rig, others: { [SECOND]: second } }, { plug: async (_, adapter) => (adapter === silent ? { usb: await plugWidget(adapters, "EN000002", { answers: false }), silent: true } : undefined) });
+      const { view, does, result, expectResult } = person.doctor;
+      await person.doctor.open();
+      await person.begin(NAMES["adapter-cable"]);
+      const steps = await person.follow();
+      expect(steps.filter((step) => step.startsWith("Pull"))).toEqual(["DMX USB Pro", SECOND].map((adapter) => `Pull the USB cable of ${adapter} out of the Mac.`));
+      if (silent) {
+        await expect(does).toHaveText("Put the USB cable in again.");
+        await press(view, "Nothing changed");
+        await expect(view.getByText(`The desk did not see: ${silent}: connected.`)).toHaveCount(1);
+        await press(view, /^End with Not right\b/);
+        await expect(result.getByRole("group", { name: "Nothing changed", exact: true })).toContainText(/DMX USB Pro 2.* did not come back/);
+      }
+      await expectResult(silent ? "Not right" : "Right");
+    });
+  });
+
+// RIG-VARIETY: a house light that the show excludes from Blackout is no part of the Blackout check.
+test.describe(() => {
+  test.use({ extra: { looks: ALL, execute: placesOf(2), patch: garage.patch.map((fixture) => (fixture.name === "UV wash" ? { ...fixture, options: { exclude_blackout: true } } : fixture)) } });
+  test("Doctor does the Blackout check for each light but the one that the show excludes from Blackout: the picture does not have it, the result is Right with no word of it, and the desk then has seen each light", { tag: TAGS }, async ({ rig }) => {
+    await openDesk(rig);
+    const person = personAt(rig);
+    const { view, question, result, expectResult } = person.doctor;
+    await person.doctor.open();
+    await person.answer();
+    await person.begin(NAMES.blackout);
+    await person.act();
+    await person.act();
+    await expect(question.locator("button[aria-pressed]")).toHaveText(LIGHTS.filter((light) => light !== "Haze" && light !== "UV wash"));
+    await person.answer({});
+    await person.follow();
+    await expectResult("Right");
+    await expect(result).not.toContainText("UV wash");
+    await press(view, "Close");
+    await expect(view.getByText(/You saw each light in Blackout\./)).toHaveCount(1);
+  });
 });
 
 test.describe(() => {

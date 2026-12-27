@@ -135,8 +135,12 @@ impl Graph {
         let fixtures = show.fixtures.iter();
         let mut lights: Vec<_> = fixtures.map(|f| (f.channels.clone(), light(f))).collect();
         lights.sort_unstable_by_key(|(channels, _)| channels.start);
+        // A light of more than 1 group shows in the smallest one, and of 2 of the same size in the
+        // first one.
+        let mut by_size: Vec<_> = (1..).zip(&show.groups).collect();
+        by_size.sort_by_key(|(_, members)| members.iter().collect::<BTreeSet<_>>().len());
         let mut groups = BTreeMap::new();
-        for (number, members) in (1..).zip(&show.groups) {
+        for (number, members) in by_size {
             let group = Part {
                 kind: PartKind::LightGroup,
                 number,

@@ -1,8 +1,8 @@
 check rig-lights "Each light is the light in Patch"
 for DOCTOR-LIGHT asks seen "Doctor lights 1 light after the other"
 for RIG-CHECK asks seen "First try with the real lights"
-tests f209d8
-same 3a9a2a "The end of the light looks as before. The test also reads that no press waits in Load."
+for RIG-VARIETY asks seen "Doctor also lights a lamp with only a shutter, white or UV, and no laser"
+tests 4d6247
 when rehearsal
 takes light
 by light

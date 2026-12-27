@@ -1,5 +1,5 @@
 //! What Doctor sees at the outputs while a check runs (DOCTOR): the light of each fixture in the
-//! bytes that its device took, Blackout, and the device of the output of the check.
+//! bytes that its device took, Blackout, and the device of each output of the check.
 //!
 //! ```text
 //! picture, last bytes of each device --> Watch --> events with their facts --> Run (check.rs)
@@ -10,8 +10,9 @@
 
 use crate::Picture;
 use engine::Sends;
-use engine_core::{ADDRESSES, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput};
-use projection::check::{Event, Expects, Fact, Seen};
+use engine_core::{ADDRESSES, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
+use projection::check::{Check, Event, Expects, Fact, Seen, Turn};
+use rig::LitFixture;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -50,6 +51,12 @@ impl Named {
         output.is_some_and(|output| output.is_running())
     }
 
+    /// Whether it lost its device.
+    pub(crate) fn lost(self, picture: &Picture) -> bool {
+        let output = picture.snapshot.output(self.number);
+        output.is_some_and(|output| matches!(output.connection(), Status::Reconnecting { .. }))
+    }
+
     /// The last bytes that its device took.
     pub(crate) fn last(self, sends: &Sends) -> Vec<u8> {
         sends.last(self.kind).unwrap_or_default()
@@ -86,9 +93,12 @@ pub(crate) fn outputs(picture: &Picture) -> impl Iterator<Item = Named> + '_ {
     })
 }
 
-/// The first output that a check names with the word `on`.
-pub(crate) fn output_of(picture: &Picture, on: &str) -> Option<Named> {
-    outputs(picture).find(|output| output.is_a(on))
+/// Each output that `check` names with the word `on`, by number: a run takes one after the other.
+/// None for a check with no output.
+pub(crate) fn outputs_of(picture: &Picture, check: &Check) -> Vec<Named> {
+    let on = check.on.as_deref();
+    let named = |output: &Named| on.is_some_and(|on| output.is_a(on));
+    outputs(picture).filter(named).collect()
 }
 
 /// The output whose device gets the channel `at`, counted from 0 over the full space, and the
@@ -200,7 +210,8 @@ struct Device {
 /// What Doctor saw last.
 pub(crate) struct Watch {
     lights: Vec<Light>,
-    device: Option<Device>,
+    /// The device of each output of the check, by number.
+    devices: Vec<Device>,
     lit: bool,
     blackout: bool,
     /// Blackout changed: the frames that each output must have before its bytes count.
@@ -208,9 +219,12 @@ pub(crate) struct Watch {
 }
 
 impl Watch {
-    /// The lights and the outputs of a check on the output `it`, or of the full rig.
-    pub(crate) fn new(picture: &Picture, sends: &Sends, it: Option<Named>) -> Self {
-        let lights = picture.patch.lit_fixtures().filter_map(|fixture| {
+    /// The lights and the devices of `check` on its outputs `its`, or of the full rig when it has
+    /// none.
+    pub(crate) fn new(picture: &Picture, sends: &Sends, check: &Check, its: &[Named]) -> Self {
+        let takes = |fixture: &LitFixture| check.takes_light(fixture.pixels, fixture.excluded);
+        let fixtures = picture.patch.lit_fixtures().filter(takes);
+        let lights = fixtures.filter_map(|fixture| {
             let places = fixture.channels.iter();
             let places: Vec<_> = places
                 .map(|&(at, dark)| (place_of(picture, at), dark))
@@ -220,7 +234,8 @@ impl Watch {
                 let (on, at) = place?;
                 (Some(on) == output).then_some((at, dark))
             });
-            (it.is_none() || output == it).then(|| Light {
+            let is_of = its.is_empty() || output.is_some_and(|output| its.contains(&output));
+            is_of.then(|| Light {
                 name: fixture.name.to_owned(),
                 output,
                 channels: channels.collect(),
@@ -230,16 +245,17 @@ impl Watch {
                 kept: None,
             })
         });
+        let device = |&output: &Named| Device {
+            output,
+            connected: output.runs(picture),
+            any_end: false,
+            adapters: picture.finds.adapters,
+            lost: None,
+            back: None,
+        };
         let mut watch = Self {
             lights: lights.collect(),
-            device: it.map(|output| Device {
-                output,
-                connected: output.runs(picture),
-                any_end: false,
-                adapters: picture.finds.adapters,
-                lost: None,
-                back: None,
-            }),
+            devices: its.iter().map(device).collect(),
             lit: false,
             blackout: picture.snapshot.blackout(),
             waits: None,
@@ -252,12 +268,17 @@ impl Watch {
     /// [`Watch::new`] for the normal work. The operator can change the lights while Blackout is on,
     /// so a light is back when it gives light again, as a light that moves. Each end of the output
     /// leaves the question what the lights did.
-    pub(crate) fn of_normal_work(picture: &Picture, sends: &Sends, it: Option<Named>) -> Self {
-        let mut watch = Self::new(picture, sends, it);
+    pub(crate) fn of_normal_work(
+        picture: &Picture,
+        sends: &Sends,
+        check: &Check,
+        its: &[Named],
+    ) -> Self {
+        let mut watch = Self::new(picture, sends, check, its);
         for light in &mut watch.lights {
             light.moves = true;
         }
-        if let Some(device) = &mut watch.device {
+        for device in &mut watch.devices {
             device.any_end = true;
         }
         watch
@@ -270,21 +291,35 @@ impl Watch {
 
     /// The parts that the check must have facts of.
     pub(crate) fn expects(&self, picture: &Picture) -> Expects {
-        let it = self.device.as_ref().map(|device| device.output);
+        let turn = |device: &Device| {
+            let own = |light: &&Light| light.output == Some(device.output);
+            let lights = self.lights.iter().filter(own);
+            Turn {
+                it: Some(device.output.name()),
+                lights: lights.map(|light| light.name.clone()).collect(),
+            }
+        };
+        let turns: Vec<Turn> = self.devices.iter().map(turn).collect();
+        // With 1 output, that one is never another one.
+        let only = |output: &Named| matches!(&self.devices[..], [only] if only.output == *output);
         Expects {
-            it: it.map(Named::name),
+            it: turns.first().and_then(|turn| turn.it.clone()),
             lights: self.lights.iter().map(|light| light.name.clone()).collect(),
-            others: (outputs(picture).filter(|output| Some(*output) != it))
+            others: (outputs(picture).filter(|output| !only(output)))
                 .filter(|output| output.runs(picture))
                 .map(Named::name)
                 .collect(),
             rig: rig(picture),
+            outputs: turns,
         }
     }
 
-    /// When the device of the output went. The engine time.
-    pub(crate) fn lost_at(&self) -> Option<Duration> {
-        self.device.as_ref()?.lost
+    /// When the device of the output `it`, by default the first one, went. The engine time.
+    pub(crate) fn lost_at(&self, it: Option<&str>) -> Option<Duration> {
+        let mut devices = self.devices.iter();
+        devices
+            .find(|device| it.is_none_or(|it| device.output.name() == it))?
+            .lost
     }
 
     fn read(&mut self, sends: &Sends) {
@@ -302,13 +337,15 @@ impl Watch {
         self.lights.iter().any(|light| light.glows(&light.now))
     }
 
-    /// What is new in `picture`.
-    pub(crate) fn see(&mut self, picture: &Picture, sends: &Sends) -> Vec<Event> {
-        let mut events: Vec<Event> = self
-            .device
-            .iter_mut()
-            .filter_map(|it| it.see(picture))
-            .collect();
+    /// What is new in `picture`. The device of another output than `it` has no event.
+    pub(crate) fn see(&mut self, picture: &Picture, sends: &Sends, it: Option<&str>) -> Vec<Event> {
+        let mut events = Vec::new();
+        for device in &mut self.devices {
+            let event = device.see(picture);
+            if it.is_none_or(|it| device.output.name() == it) {
+                events.extend(event);
+            }
+        }
         let blackout = picture.snapshot.blackout();
         if blackout == self.blackout {
             self.waits = None;

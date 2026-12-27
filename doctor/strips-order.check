@@ -1,7 +1,7 @@
 check strips-order "Order and light of the strips"
 for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then dims them"
-tests f209d8
-same 3a9a2a "The end of the light looks as before. The test also reads that no press waits in Load."
+for RIG-VARIETY asks order "Doctor lights 4 strips at a time, on each DDP output"
+tests 4d6247
 on output ddp
 when rehearsal
 takes light
@@ -18,7 +18,7 @@ look "The strips, then the square here."
 light dim 30 %
 until the answer
 ask bright slider because real-light "Move the slider until the square is as bright as the strips."
-rule Wrong order at it when order is not sent says "the strips do not have the order of Patch" open Patch
-rule Not as bright at it when bright > dim says "the strips are not as bright as the desk sends"
+rule Wrong order at light when order is not sent says "shows that the strips do not have the order of Patch" open Patch
+rule Not as bright at light when bright > dim says "shows that the strips are not as bright as the desk sends"
 breaks strips-changed-places finds Wrong order
 breaks strips-too-bright finds Not as bright

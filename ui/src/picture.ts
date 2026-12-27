@@ -78,7 +78,7 @@ export const stacksOf = (looks: readonly SavedLook[]): SavedLook[] => looks.filt
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
 /** The programmer before the first picture. */
-export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, ring: [] };
+export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, ring: [] };
 
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
@@ -199,6 +199,8 @@ export interface Picture {
   patch: Patched[];
   /** Every group, in the order they were made. */
   groups: Grouped[];
+  /** What a value can set on each group, in the order of the groups. */
+  group_properties: Extract<Reply, { Picture: unknown }>["Picture"]["group_properties"];
   /** Every group master of Playback, in the order they were added (A 37). */
   group_masters: GroupMaster[];
   /** Every colour palette, in the order they were made. */
@@ -501,7 +503,7 @@ const isRing = (value: unknown): boolean => isText(value) || isMappedLevel(value
 
 /** The three views of the programmer read the attribute, the selection, the page of Channels and the ring. */
 const isProgrammed = (programmer: unknown): boolean =>
-  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
+  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
 
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
@@ -772,6 +774,9 @@ const isGrid = (grid: unknown, members: number): boolean =>
 const isGroups = (groups: unknown): boolean =>
   Array.isArray(groups) && groups.every((group) => isObject(group) && isText(group.name) && Array.isArray(group.members) && group.members.every(isMember) && isGrid(group.grid, group.members.length));
 
+const isGroupProperties = (groups: unknown): boolean =>
+  Array.isArray(groups) && groups.every((each) => isObject(each) && isText(each.group) && Array.isArray(each.properties) && each.properties.every((property) => isText(property) || singleTag(property)));
+
 const isGroupMasters = (masters: unknown): boolean => Array.isArray(masters) && masters.every((master) => isObject(master) && isText(master.group) && isByte(master.level));
 
 /** A colour in 16-bit words. */
@@ -793,6 +798,7 @@ const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(light
 const RIG = {
   patch: isPatch,
   groups: isGroups,
+  group_properties: isGroupProperties,
   group_masters: isGroupMasters,
   palettes: isPalettes,
   position_palettes: isPositionPalettes,
@@ -838,6 +844,7 @@ const READERS: Record<Part, Place[]> = {
   "project.outputs": ["Outputs"],
   patch: ["Patch", "Programmer", "Fixture selection", "Why", "Visualizer"],
   groups: ["Programmer", "Fixture selection", "Masters", "Visualizer"],
+  group_properties: ["Execute"],
   group_masters: ["Masters"],
   palettes: ["Programmer"],
   position_palettes: ["Programmer"],
@@ -911,6 +918,7 @@ const blank = (library: Library): Picture => ({
   programmer: NOTHING_SELECTED,
   patch: [],
   groups: [],
+  group_properties: [],
   group_masters: [],
   palettes: [],
   position_palettes: [],

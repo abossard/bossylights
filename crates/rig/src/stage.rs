@@ -146,7 +146,7 @@ pub(crate) struct Lamps {
     columns: Option<u16>,
     estimates: Vec<Estimate>,
     /// The dimmers of the fixture that act on each head.
-    masters: Vec<Reach>,
+    masters: Vec<Dimmer>,
     /// The beam channels of the fixture that act on each head.
     beam: Beam,
     heads: Vec<Head>,
@@ -158,7 +158,7 @@ pub(crate) struct Lamps {
 /// The channels of a head.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Head {
-    dimmers: Vec<Reach>,
+    dimmers: Vec<Dimmer>,
     colour: Colour,
     beam: Beam,
 }
@@ -180,6 +180,13 @@ struct Beam {
     gobos: Vec<Dial<Gobo>>,
     spins: Vec<Dial<Turning>>,
     prisms: Vec<Dial<u8>>,
+}
+
+/// A dimmer on its travel, and the values beside it that let all light out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Dimmer {
+    reach: Reach,
+    whole: Option<Dial<()>>,
 }
 
 /// The values of a channel that say something.
@@ -242,7 +249,7 @@ impl Lamps {
         let coarse = |(_, channel): &(usize, &Channel)| channel.byte == Byte::Coarse;
         let mut groups: BTreeMap<Option<usize>, Vec<(usize, &Channel)>> = BTreeMap::new();
         for (channel, head) in mode.channels.iter().enumerate().zip(heads(mode)) {
-            if coarse(&channel) && !names_a_laser(channel.1) {
+            if coarse(&channel) && !channel.1.drives_a_laser() {
                 groups.entry(head).or_default().push(channel);
             }
         }
@@ -349,7 +356,7 @@ impl Lamps {
                 .copied()
                 .unwrap_or(0)
         };
-        let dim = |dimmers: &[Reach]| {
+        let dim = |dimmers: &[Dimmer]| {
             dimmers
                 .iter()
                 .fold(1., |all, dimmer| all * f64::from(dimmer.share(byte)))
@@ -458,10 +465,24 @@ impl Head {
                     .map(|&(_, mix)| (at, mix))
             };
             added.extend(mix(&ADDS));
-            taken.extend(mix(&TAKES));
+            if channel.filters() {
+                taken.extend(mix(&TAKES));
+            } else {
+                // the LED of a colour that a filter would leave
+                let led = |(at, taken): (usize, Mix)| (at, taken.map(|percent| 100 - percent));
+                added.extend(mix(&TAKES).map(led));
+            }
             let moved = |travel: Option<Travel>| travel.map(|travel| reach(at, travel));
             if role == Function::Dimmer {
-                head.dimmers.push(reach(at, channels::travel(channel)));
+                head.dimmers.push(Dimmer {
+                    reach: reach(at, channels::travel(channel)),
+                    whole: Dial::said(at, channel, |range| {
+                        channel.opens_beside_its_band(range).then_some(())
+                    }),
+                });
+                if !channel.is_plain() {
+                    beam.gates.extend(gate(at, channel, &role));
+                }
             } else if role == Function::Pan {
                 // the first one of a head
                 beam.pan = beam.pan.or(moved(axis::classify(channel).travel()));
@@ -551,6 +572,14 @@ impl Beam {
             .iter()
             .flat_map(|gate| &gate.values)
             .any(|band| matches!(band.says, Gate::Flash(Pulse { estimate: true, .. })))
+    }
+}
+
+impl Dimmer {
+    /// How much light the dimmer lets out, from 0 to 1.
+    fn share(&self, byte: impl Fn(usize) -> u8 + Copy) -> f32 {
+        let whole = self.whole.as_ref().and_then(|whole| whole.says(byte));
+        whole.map_or_else(|| self.reach.share(byte), |_| 1.)
     }
 }
 
@@ -701,14 +730,6 @@ fn degrees(mode: &Mode) -> (Option<u16>, Option<u16>) {
     mode.degrees.map_or((None, None), |degrees| {
         (said(degrees.pan), said(degrees.tilt))
     })
-}
-
-fn names_a_laser(channel: &Channel) -> bool {
-    has_word(&channel.name, "laser")
-        || channel
-            .ranges
-            .iter()
-            .any(|range| has_word(&range.label, "laser"))
 }
 
 fn has_word(text: &str, word: &str) -> bool {

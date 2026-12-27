@@ -116,9 +116,9 @@ export async function light({ page, engine, show }: { page: Page; engine: string
   await expect(red).toHaveAttribute("aria-valuenow", "100");
 }
 
-/** The operator plugs the DMX USB Pro in. It ends when the desk opened it: the desk asks for its settings (label 3). */
-export async function plugAgain({ adapters }: { adapters: string }): Promise<Widget> {
-  const back = await plugWidget(adapters, USB_SERIAL);
+/** The operator plugs a DMX USB Pro in, by default the one of output 2. It ends when the desk opened it: the desk asks for its settings (label 3). */
+export async function plugAgain({ adapters }: { adapters: string }, serial = USB_SERIAL): Promise<Widget> {
+  const back = await plugWidget(adapters, serial);
   await afterEmitted(back.messages, "message", () => back.count(3), "the desk opens the DMX USB Pro that is plugged in again").toBeGreaterThan(0);
   return back;
 }

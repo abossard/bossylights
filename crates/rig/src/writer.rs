@@ -110,6 +110,8 @@ pub enum Place {
 /// | Channel | Take |
 /// |---|---|
 /// | a dimmer | intensity, falling when the channel runs the other way, over the range it travels. None is the dark end of the run; where that is not the channel's dark (a Closed range beside it), Blackout still goes to dark |
+/// | a shutter that is the intensity | intensity, from closed to open and nothing between |
+/// | white, amber or UV that no colour sets and no dimmer carries | intensity |
 /// | red a dimmer carries (its own, or a shared one) | red |
 /// | red no dimmer carries | red, times intensity |
 /// | red beside white | red, less shared |
@@ -154,7 +156,7 @@ impl Take {
             Less::Shared => part.saturating_sub(shared),
         };
         let scaled = match self.scale {
-            Scale::Whole => less,
+            Scale::Whole | Scale::Opens => less,
             Scale::ByIntensity => times(less, light.intensity.unwrap_or(0)),
         };
         Some(self.laid(scaled))
@@ -163,6 +165,10 @@ impl Take {
     /// `part`, 16 bits, as it goes out on the channel: turned when the channel runs the
     /// other way, then laid over the bytes it travels.
     pub fn laid(self, part: u16) -> u16 {
+        let part = match self.scale {
+            Scale::Opens if part > 0 => u16::MAX,
+            Scale::Opens | Scale::Whole | Scale::ByIntensity => part,
+        };
         let turned = match self.sense {
             Sense::Rising => part,
             Sense::Falling => u16::MAX - part,
@@ -234,6 +240,8 @@ pub enum Scale {
     Whole,
     /// Times the light's intensity: no dimmer carries the light.
     ByIntensity,
+    /// All or nothing: any of the part opens the shutter, none closes it.
+    Opens,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
