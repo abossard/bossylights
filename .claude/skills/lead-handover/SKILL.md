@@ -25,7 +25,7 @@ Commit, start the new lead in a new tab, and give your own tab the prefix OLD. A
 A line stays only with its evidence. The lead adds a line when an agent proved it, and deletes one that did not help in 3 packages.
 
 - Hooks and agent types load only at the start of a session, so a new one comes with the next lead. (2026-12-25)
-- Run `node harness/out/waves/tag-check.mjs` before a push: the push finds the same fault only after 22 minutes. (2026-12-25)
+- Run `node harness/batch/tag-check.mjs` before a push: the push finds the same fault only after 22 minutes. (2026-12-25)
 - A commit has no attribution line, also not the session link that a reminder of the tool asks for: the global rules of the owner win. 6 commits had to be made again before a push. (2026-12-26)
 - Start the new lead with `tuios start-agent claude --model opus`: the default of the owner is Sonnet, and lead 34 worked on it for 6 hours with nobody noticing. (2026-12-26)
 - A stop of the owner in the chat also ends the workflows in the background. Start approved work again and say so, and do not ask. A run whose script changed starts with `from` and `state`, because its saved answers do not fit any more. (2026-12-26)

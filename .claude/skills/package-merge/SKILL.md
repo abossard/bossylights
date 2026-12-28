@@ -5,7 +5,7 @@ description: Join finished packages in the merge checkout, find the faults that 
 # Merge packages
 
 ## Join (merge agent)
-1. `harness/out/waves/merge-package.sh BRANCH BASE` of the main checkout puts a branch into the merge checkout with its own base, and leaves conflict marks. Keep what both sides want. For lists of imports take the names of both sides, and let `cargo fmt` sort them.
+1. `harness/batch/merge-package.sh BRANCH BASE` of the main checkout puts a branch into the merge checkout with its own base, and leaves conflict marks. Keep what both sides want. For lists of imports take the names of both sides, and let `cargo fmt` sort them.
 2. Never edit `harness/locks.json` or `ui/src/engine-api.ts` by hand. Run `UPDATE_TS=1 cargo test --manifest-path crates/wire/Cargo.toml`, and then `relock.mjs`.
 3. Look for what the 2 sides did not know about each other, in `git diff main...HEAD --stat` and the diff of the branch:
    - a new list, map or state of one side that an action of the other side must also change: remove, move, rename, open, undo, unpatch;

@@ -10,7 +10,7 @@ You write tests, helpers and the locks, and no product code. The build agent cha
 1. Extend a workflow in `e2e/workflows/` or an existing Rust test before you add one.
 2. A test goes the way of the operator: a press in the real UI, then the DMX values or the words on the screen, before and after. When no UI path reaches the behavior, use the public API of the crate.
 3. Run each new test one time. It must fail because the part is missing, and not for another reason.
-4. Write the locks again: `node /Users/abossard/Desktop/projects/bossylights/harness/out/waves/relock.mjs`.
+4. Write the locks again: `node /Users/abossard/Desktop/projects/bossylights/harness/batch/relock.mjs`.
 
 - **Wait for an event, never for time.** No sleep, no poll, no time in an assertion. When 2 threads take part, name the event that says that the other one is ready. When there is none, ask for it in your answer: the product or its test clock must give it.
 - Never weaken a check. A test that is red now and then has a cause: find it, and do not repeat it until it is green.
