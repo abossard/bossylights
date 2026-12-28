@@ -78,5 +78,44 @@ Use `@SMALL-REST` on each test. (D3, lead 24, 2026-12-23)
 - `@FADER-REST` Open points of ALL-FADERS (2026-12-27): Beam leaves out a strobe or a speed with the preset SlowToFast or FastToSlow (`speeds()` in `crates/wire/src/lowering.rs`), so strobes 7 to 10 of the MAC Aura and the wheel speeds of the Beam 5R, the Encore and the Pointe are only in Channels; the COLORado has no percent in Fixture selection; colour palettes show for a fixture that takes no colour; at 1280 a selected fixture can be outside the row of Fixture selection; a strobe or a speed of 1 type has no line such as "1 of 3 fixtures".
 - `@FADER-JOIN-REST` Open points of the join of ALL-FADERS (2026-12-27): when the hand lets only the amber go during the Fade of a colour palette, the new take fades it to 0 up to the end of the Fade, and live it goes to 0 at once; a long line such as "100 of 120 fixtures" below Intensity can move the controls beside it (read in the code, not tried); the number of a programmer fader with no held value is an off button with no Tab stop and no reason (D3), other than the rule in `ui/src/kit/common.ts`.
 - `@STRIPS-REST` Open points of STRIPS (2026-12-28): the owner checks in the macOS app: Full screen on the desk and in the own window, Escape, a second display, and the 3D picture in the own window; no test shows that the app refuses a window for another address; Full screen on the desk hides Blackout and the bar (D3); a colour temperature probably changes no colour in the Visualizer (read in the code, not tried); `send` in `e2e/api.ts` opens 1 connection for each command, which can use up the time of a test on a busy Mac.
+- `@CODEX-REVIEW` Codex reviewed `main` at 943e3f17 on 2026-12-28 and proved 60 faults (level 2). 24 of them are in repair: those that change the light or lose work, and that a real fixture or press reaches (owner, 2026-12-28). The others are here. The proof, the values and the repair of each one are in `harness/out/codex-review/REPORT.md`.
+  A real fixture or press reaches these:
+  - Colour search cost: The desk spends extra time on each frame of a long recording with Amber. The test showed no missed frame.
+  - Missing Zoom: A saved cue can leave the beam at its starting width. The operator also loses the Zoom fader.
+  - Intensity stops short: The garage Mover stays at 96% when the operator tries to reach full intensity with the next arrow press.
+  - Shaper called Prism: Pressing Prism can select Shaper on the fixture. The operator cannot select Frost with that control.
+  - Empty gap selects strip: A press in empty space selects a strip. The next colour change can reach that strip by mistake.
+  - Lit picture after Quit: The separate Visualizer still shows a red strip after Quit says all outputs are dark. The operator cannot use that picture to check the stage.
+  - Missing stepped Frost: The desk sends the Frost setting, but the Visualizer still shows a sharp beam.
+  - Wrong fade source: Why can name a green palette while the output still fades from red.
+  - Hidden outgoing movement: The lit Mover keeps circling during Go. Why stops naming the Circle that moves it.
+  - Brightness explanation: The red light dims when a second stack starts. Why says only the red cue controls it.
+  - Stopped Iris still listed: The desk sends the Iris pulse setting immediately after Stop. Why still lists the stopped cue that held the iris steady.
+  - Mixed frame values: The desk sends red at 50, but Why can show 100. The operator sees a different level from the one on stage.
+  - Doctor resets time: A dimmer keeps fading after Doctor. Why makes the continuing fade look like a new press.
+  - Missing flash peak: A flash can reach the stage while the history graph shows the channel dark throughout.
+  - Two bar calculations: A cue added near the end can start after the last playable bar. Its lights can miss the end of the song. Dragging it to the same point gives a different start.
+  - Wall edit lost: The room picture can show a wall at the wrong width. An edit of its height can undo the last width change. The real lights do not move.
+  - False Beam warning: The desk warns that the replacement fixture has no Beam controls. An operator can reject a usable fixture even though it still has Zoom. The warning itself changes no light.
+  - Idle release scan: When a strip changes address, the desk checks each old channel even with no active release fade. The check uses time on the output thread. The light stayed red.
+  - Grid loses distance: The Visualizer puts two fixtures in the same place when the operator asks for 1 mm between them. This changes only the picture.
+  - Strip length drift: The strip can appear shorter after the operator copies its displayed segment length. The stage output stays the same.
+  - Room without fixtures: The operator cannot see the booth or measure its place until they patch a fixture. The desk still saves the room edit.
+  - Grid column limit: The window refuses a grid size that the engine can use. Typing 2 puts the two fixtures in one row. No light output changes.
+  - Page removal count: The lights stay as they are. The warning for Remove page and the removal of a Speed control need the same change in two places. The review found no wrong count.
+  - Tempo command mapping: The review found no wrong tempo on stage. A new tempo setting needs two edits. If one is missing, a chase can run at a different tempo after Open.
+  Only a constructed case reaches these:
+  - Lost laser rules: In a test show, a change to a colour wheel left two channels on a separate laser above zero during Blackout.
+  - Laser fine byte: On a test fixture, full intensity set a laser channel to 255. Blackout left it at 255.
+  - Wrong closing frame: Quit can turn a light fully on during a change of output route. The test used a dimmer that gives full light at 0.
+  - Flash after disconnect: A delayed press can turn a light on after its window closes.
+  - Blocked release: When the desk has too many replies waiting, Flash can stay on or Blackout can keep the stage dark after release.
+  - Half applied palette: The desk can accept red and white together but light the pixel red only.
+  - Take number reuse: A new recording can overwrite another song’s take when all take numbers are in use. The other song then loses its recorded lights.
+  - Shared source number: A long song can play the earlier colour and offer the wrong stack for Update.
+  - Shared chase calculation: The desk can delay Blackout while it counts effects for a chase. Even a chase with no effects can cause the delay.
+  - Zero strip segments: The room picture can stop if a program restores a strip with no segments. The show file reader rejects that strip.
+  - Unknown control kind: A damaged picture can make an Intensity fader disappear without a warning. The operator loses the control while the engine keeps its setting.
+  - Incomplete strip picture: The Visualizer gives no warning when part of a strip picture is missing. The dimmers still respond to the Grand Master.
 - `@WHY-REST` Open points of WHY-SOURCES (2026-12-28): no person looked at the graph yet; the Load of the reader with Why open and closed in the real desk is not compared; no test has the palette of a part of a song in the list Sources.
 - `@ROOM-REST` Open points of VISUALIZER-ROOM (2026-12-27): for the owner in the macOS app: a swipe with 2 fingers, with Shift and Option, a real pinch, the light that stops, and the speed with many heads and 16 walls and booths, because the tests ran only in Chromium; the 3D picture in the layout Stage is about 160 px high at 1280 x 800; no browser test has Upright, a drag from Front and Side, or the word Various; M and R act only on fixtures; a fixture with no place of its own can get another start angle when the library gives it another form.
