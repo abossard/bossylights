@@ -7,10 +7,11 @@ import { betweenShare, canvasOf3D, drawnAs, farPlaces, litOn, pressIn, type Lit 
 import { expect } from "../engine";
 import { againOf, averagesOf, barControls, barOf, boxOf, checkLayout, expectHeldFaders, expectHeldMark, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, undoOf, useLayout } from "../layout";
 import { type Desk, NEXT_FRAMES_MS, onRig } from "../on-rig";
-import { pressBlackout } from "../person";
+import { doctorIn, press as pressButton, pressBlackout } from "../person";
 import { namesOf, type Bytes } from "../rigs";
 import { setTempo } from "../script-steps";
 import { afterFile, fitted, settled } from "../settled";
+import { expectMasters, expectSources, HOME_BELOW, pressChannel, REASON, starting } from "../why";
 
 // ALL-FADERS: the operator has a fader for each LED of a fixture. The rig is `rental`: Flat 1 at 1/110 and Flat 2 at 1/115 are Cameo FLAT PRO 7 with red, green, blue, white and amber, and no dimmer.
 // Each value is by hand: White on red, green and blue goes to the white LED, the amber LED has its own fader, and the Intensity scales each LED. No value comes from the engine.
@@ -772,6 +773,82 @@ onRig.describe("the faders of Intensity, Position and Colour", () => {
     },
   );
 });
+
+onRig.describe("Why of the parts of a colour", () => {
+  onRig.use({ walk: "rental", doctor: async ({}, use, testInfo) => use(testInfo.outputPath("doctor")) });
+  onRig.beforeEach(storeWhite);
+
+  onRig(
+    "Why has the white and the amber of a palette as 1 source: by hand, also below the light of Doctor, and then the cue with its palette. The Grand Master has the value before and after it",
+    { tag: ["@ALL-FADERS", "@WHY-SOURCES"] },
+    async ({ desk, clock }) => {
+      const { page, engine, palette } = desk;
+      const LEDS = [["White", 113], ["Amber", 114]] as const;
+      const byteOf = (address: number) => async () => (await sent(engine, 1)).bytes[address - 1];
+      /** Why of the white LED and of the amber LED of Flat 1 has `sources`, and the Grand Master leaves the byte at the output as it is. */
+      const whyHas = async (sources: Parameters<typeof expectSources>[3]) => {
+        for (const [name, address] of LEDS) {
+          await pressChannel(page, `1/${address}`);
+          await expectSources(page, clock, name, [...sources, HOME_BELOW]);
+          const byte = await byteOf(address)();
+          await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [byte, byte] }], byteOf(address));
+        }
+      };
+      await warm(desk);
+      await storePalette(desk, PALETTE);
+      await palette("Red");
+      await release(page);
+      await selectOnly(desk, FLATS);
+      const byHand = await starting(clock, () => palette(PALETTE));
+      await whyHas([{ source: "Programmer", reason: REASON.programmer.wins, started: byHand, by: "hand" }]);
+
+      // Doctor lights 1 fixture after the other, in an order of its own. Its white has no amber, so the amber LED of Flat 1 is at 0 while Doctor lights it.
+      const doctor = doctorIn(page);
+      await doctor.open();
+      await doctor.start("Each light is the light in Patch");
+      await pressButton(doctor.rehearsal, /^Yes\b/);
+      const lights = async (act: () => Promise<void>) => {
+        const from = await starting(clock, act);
+        await desk.advance(NEXT_FRAMES_MS);
+        return from;
+      };
+      let started = await lights(() => pressButton(doctor.view, /^Light \d+ lights\b/));
+      while ((await byteOf(114)()) !== 0) {
+        const place = (await doctor.place.innerText()).trim();
+        started = await lights(async () => {
+          await pressButton(doctor.question, "No light is on");
+          await expect(doctor.view.getByText(place, { exact: true })).toHaveCount(0);
+        });
+      }
+      await whyHas([
+        { source: "Doctor", reason: REASON.doctor.wins, started, by: "Doctor" },
+        { source: "Programmer", reason: REASON.doctor.loses, started: byHand, by: "hand" },
+      ]);
+      await pressButton(doctor.view, "End step");
+      await whyHas([{ source: "Programmer", reason: REASON.programmer.wins, started: byHand, by: "hand" }]);
+
+      const byCue = await starting(clock, () => record(desk, 1));
+      await whyHas([{ source: `Cue stack 1, Cue 1, Palette ${PALETTE}`, reason: REASON.only.wins, started: byCue, by: "hand" }]);
+    },
+  );
+});
+
+/** A channel with a fader: its rig, its fixture, the name of the fader, the channel, and the name in Why. The file of the fixture calls the colour temperature of a MAC Aura "Beam CTC". */
+const NAMED: [walk: string, fixture: string, fader: string, channel: string, name: string][] = [
+  ["rental", "Aura 1", "Colour temperature", "1/33", "Beam CTC, Colour temperature"],
+  ["rental", "Rivale", "Iris", "2/55", "Iris"],
+  ["hire", "Hex", "UV", "1/6", "UV"],
+];
+for (const [walk, fixture, fader, channel, name] of NAMED)
+  onRig.describe(`Why of the fader ${fader}`, () => {
+    onRig.use({ walk });
+    onRig(`Why of the channel ${channel} has the name ${name}`, { tag: ["@ALL-FADERS", "@WHY-SOURCES"] }, async ({ desk, clock }) => {
+      await selectOnly(desk, [fixture]);
+      const started = await starting(clock, () => faderTo(desk.programmer, fader, 40));
+      await pressChannel(desk.page, channel);
+      await expectSources(desk.page, clock, name, [{ source: "Programmer", reason: REASON.programmer.wins, started, by: "hand" }, HOME_BELOW]);
+    });
+  });
 
 // The screens and the light (chapter 7 of the brief). The pictures are for the review by eye, beside the ones of the simulation.
 

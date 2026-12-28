@@ -134,13 +134,13 @@ type ScriptSetting = ScriptOfFolder["properties"][number];
 type FxAt = { look: number; cue: number; at: number };
 
 /** The Shape of an FX that gives a colour and no movement. */
-const ONE_COLOUR = "One colour";
+export const ONE_COLOUR = "One colour";
 /** The Shapes of a movement FX (FX-MOVE), by their names in the list. */
-const SHAPES: Record<string, FxMove["shape"]> = {
+export const SHAPES: Record<string, FxMove["shape"]> = {
   Circle: "Circle", Eight: "Eight", Line: "Line", "Line 2": "Line2", Diamond: "Diamond", Square: "Square", "Square choppy": "SquareChoppy", "Square true": "SquareTrue", Leaf: "Leaf",
 };
 /** The Shape of an FX that draws a picture with a script (SCRIPT-FX). */
-const SCRIPT = "Script";
+export const SCRIPT = "Script";
 /** The fields of a movement, each with its label, its most (degrees, and the Spread in percent) and the change that it sends. */
 const MOVE_FIELDS: ReadonlyArray<[field: "width" | "height" | "turn" | "spread", label: string, most: number, changeTo: (value: number) => FxChange]> = [
   ["width", "Width", 720, (Width) => ({ Width })], ["height", "Height", 720, (Height) => ({ Height })], ["turn", "Turn", 360, (Turn) => ({ Turn })], ["spread", "Spread", 100, (Spread) => ({ Spread })],
@@ -197,7 +197,7 @@ function createFxRows(fx: Accessor<readonly Fx[]>) {
 
 /** What the picture of a script gives its lights, and how it joins the layers below it (FX-LAYERS). */
 const GIVES: Record<string, FxScript["gives"]> = { Colour: "Colour", Brightness: "Brightness" };
-const LAYERS: Record<string, FxScript["join"]> = { Normal: "Normal", Mask: "Mask", Add: "Add", Subtract: "Subtract" };
+export const LAYERS: Record<string, FxScript["join"]> = { Normal: "Normal", Mask: "Mask", Add: "Add", Subtract: "Subtract" };
 const BLENDS: Record<string, FxScript["mirror"]["blend"]> = { Flip: "Flip", Highest: "Max", Average: "Average", Add: "Add" };
 type OnBeat = NonNullable<FxScript["on_beat"]>;
 const CHANGES_ON_BEAT: Record<string, OnBeat["effect"] | null> = { Off: null, Mirror: "Mirror", Invert: "Invert", Blackout: "Blackout", Whiteout: "Whiteout" };

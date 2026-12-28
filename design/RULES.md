@@ -54,7 +54,9 @@ A second window, a controller and Learn make the same requests, and one owner in
 | engine `tick.rs` | When an effect comes into a frame | Whether a press is permitted |
 | engine `fx_lane.rs` | Which scripts are loaded, and which FX has which thread | Which FX can start next: `looks` says it |
 | `looks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
-| engine-server `lib.rs` | Connections, the picture, Why | A rule of a play or of Lock |
+| engine-server `lib.rs` | Connections, the picture | A rule of a play or of Lock |
+| engine-server `why.rs` | Which sources and masters Why shows | Which source wins, what a master does to a value |
+| engine-server `channel_history.rs` | The bytes of each channel in the last 60 s, and since when the programmer and Doctor have it | Which source has the channel |
 | engine-server `programmer.rs` | The selection and what a value goes to | What the mix does with a value |
 | engine-server `controller.rs`, `midi` | Which control sends which request, how an LED shows an answer | What a press means |
 | engine-server `update.rs`, `played.rs` | What Update stores, what Play again starts | Whether a play runs |

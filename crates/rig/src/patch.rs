@@ -55,7 +55,7 @@ use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
 use crate::stage::{self, Lamps};
-use crate::table::coarse;
+use crate::table::{Targets, coarse};
 use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, ControlLines, FieldPlan, LightFields, Unfit, Words, compile_with, flat, has_own,
@@ -75,11 +75,11 @@ use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Control, ControlSet,
     Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, EngineCommand, Field,
-    FixtureOptions, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell,
-    GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights, Limited,
-    Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind, PatchCommand, Patched,
-    Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook, Setting,
-    Target, Text, Universes, Value,
+    FixtureOptions, Flags, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid,
+    GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights,
+    Limited, Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind, PatchCommand,
+    Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook,
+    Setting, Target, Text, Universes, Value,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -1784,7 +1784,7 @@ impl Patch {
                     FxGives::Colour if fields.mixes_colour() => own.colours.push(step),
                     FxGives::Colour => {}
                     FxGives::Brightness => {
-                        if script.join.hides() {
+                        if fx.hides_brightness() {
                             own.intensities.clear();
                         }
                         own.intensities.push(step);
@@ -2899,6 +2899,20 @@ impl Patch {
             .filter_map(|at| usize::try_from(at).ok())
     }
 
+    /// The channels, counted from 0 over the space, that a value of `property` of the light `light`,
+    /// counted from 1, changes. A colour also changes its parts. A light with no channel for it changes
+    /// those of another light of its fixture, as in [`Self::channel_of`].
+    pub fn channels_moved(&self, light: u16, property: Property) -> impl Iterator<Item = u32> + '_ {
+        let fields = light.checked_sub(1).and_then(|index| {
+            (self.fixtures.iter()).find_map(|entry| {
+                let at = index.checked_sub(entry.first.index())?;
+                let own = entry.fields.get(usize::from(at))?;
+                (core::iter::once(own).chain(&entry.fields)).find(|light| light.shows(property))
+            })
+        });
+        (fields.into_iter()).flat_map(move |fields| fields.channels_of(property, None))
+    }
+
     /// How many controls the lights show, all together.
     pub fn controls_shown(&self) -> usize {
         (self.fixtures.iter().flat_map(|entry| &entry.fields))
@@ -2979,11 +2993,7 @@ impl Patch {
     /// value, which has priority over its other values (PROGRAMMER-CHANNELS), else the value of
     /// the light that uses the channel. `None` when it gives the channel no value.
     pub fn given(&self, cue: &Cue, at: u32) -> Option<Given> {
-        let shown = self.fixtures.iter().find_map(|entry| {
-            (entry.first.index()..)
-                .zip(&entry.fields)
-                .find_map(|(light, fields)| Some((light + 1, fields.property_on(at)?)))
-        });
+        let shown = self.shown_on(at);
         let bound = self.bind_channels(cue).ok()?;
         if bound.into_iter().any(|(held, _)| held == at) {
             return Some(Given::Channel);
@@ -3339,6 +3349,90 @@ impl Patch {
             .and_then(|free| LightNumber::new(free, self.lights))
             .ok_or(Refusal::NoLightsLeft)
     }
+
+    /// The light, counted from 1, and its property that the channel `at` shows, counted from 0 over
+    /// the space.
+    fn shown_on(&self, at: u32) -> Option<(u16, Property)> {
+        self.fixtures.iter().find_map(|entry| {
+            (entry.first.index()..)
+                .zip(&entry.fields)
+                .find_map(|(light, fields)| Some((light + 1, fields.property_on(at)?)))
+        })
+    }
+
+    /// The fields of each light.
+    pub fn targets(&self) -> Targets<'_> {
+        self.table.targets()
+    }
+
+    /// What the patch says of the channel `at`, counted from 0 over the space. A channel that no
+    /// fixture uses follows Blackout only, as the Mixer has it.
+    pub fn channel_use(&self, at: u32) -> ChannelUse<'_> {
+        let configured = |at| self.table.configured().iter().find(|each| each.at == at);
+        let has = |field: &&Field| match **field {
+            Field::Byte(byte) => byte == at,
+            Field::Word(pair) => pair.coarse == at || pair.fine == at,
+        };
+        let moves = (self.table.followers().iter().find(has)).map_or(Field::Byte(at), |f| *f);
+        let dark = |at| configured(at).map_or(0, |each| each.dark);
+        let (coarse, dark) = match moves {
+            Field::Byte(at) => (at, u16::from(dark(at))),
+            Field::Word(pair) => (
+                pair.coarse,
+                u16::from_be_bytes([dark(pair.coarse), dark(pair.fine)]),
+            ),
+        };
+        let channel =
+            (self.fixtures.iter()).find_map(|entry| entry.mode.channels.get(entry.index(at)?));
+        ChannelUse {
+            name: channel.map(|channel| channel.name.as_str()),
+            control: match self.shown_on(at) {
+                Some((_, Property::Control(control))) => {
+                    self.controls.line(control).map(|line| line.name.as_str())
+                }
+                _ => None,
+            },
+            laser: channel.is_some_and(Channel::drives_a_laser),
+            moves,
+            flags: configured(coarse).map_or(Flags::NONE, |each| each.flags),
+            follows: configured(coarse).map_or(Follows::BLACKOUT, |each| each.follows),
+            dark,
+            highest: self.table.dimmers().contains(&at),
+        }
+    }
+
+    /// Whether `word`, which goes to `field`, fades, else it jumps.
+    pub fn fades(&self, field: Field, word: u16) -> bool {
+        let (at, wide) = match field {
+            Field::Byte(at) => (at, false),
+            Field::Word(pair) => (pair.coarse, true),
+        };
+        // a byte takes the high byte of its word
+        let word = if wide { word } else { word >> 8 };
+        (self.table.configured().iter())
+            .find(|each| each.at == at)
+            .is_some_and(|each| each.flags.fades_at(word, wide))
+    }
+}
+
+/// What the patch says of 1 channel.
+#[derive(Clone, Copy, Debug)]
+pub struct ChannelUse<'a> {
+    /// Its name in the mode of its fixture. `None` for a channel that no fixture uses.
+    pub name: Option<&'a str>,
+    /// The name of the line of the fixture controls that moves it.
+    pub control: Option<&'a str>,
+    /// Whether it can turn a laser on.
+    pub laser: bool,
+    /// What the masters move as 1 value: the channel, or the pair that it is in.
+    pub moves: Field,
+    /// How the first channel of `moves` moves and what it follows.
+    pub flags: Flags,
+    pub follows: Follows,
+    /// The dark word of `moves`.
+    pub dark: u16,
+    /// Whether the highest value wins on it, else the latest.
+    pub highest: bool,
 }
 
 impl Entry {

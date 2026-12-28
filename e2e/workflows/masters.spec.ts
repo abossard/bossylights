@@ -7,6 +7,7 @@ import { litOf, type Lit } from "../delta";
 import { againOf, arranging, barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, pressUndo, programmerOf, removeAtSecondPress, renameAndTap, renameTo, selectFixture, showLayout, showMasters, useLayout } from "../layout";
 import { test, type Level, type Rig } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
+import { expectMasters, pressChannel } from "../why";
 
 const OUTPUT = 12;
 /** Stage holds the Mover and the UV wash. Front holds the UV wash and the Ball. The UV wash is in the two groups. */
@@ -227,7 +228,7 @@ const CELL_GROUP_MASTER_AGAIN: Array<{ view: View; percent: number; output: Outp
 // because the group master fills column 1, row 1. The show file that holds Cue stack 1 holds each change before it. A new engine opens a copy of that show file:
 // Masters shows the two group masters at 50%, column 1, row 1 of Execute holds the fader of Stage at 50%, and the button of Cue stack 1 gives the scaled output
 // with no move of a group master. Then the fader of Stage in Execute sets the intensity of Stage at the output again.
-test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN", "@UNDO", "@THEATRE-RIG", "@BOTH-RIGS"] }, async ({ page, engine: ENGINE, rig, show, openShow }, testInfo) => {
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again. Give the group Front a new name, remove its group master, then remove the group Stage: the group master keeps its level, and the running cue stack keeps its light", { tag: ["@UI-BASE", "@GROUP-REMOVE", "@MASTER-REMOVE", "@PROGRAMMER-FLOW", "@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER", "@DESK-STATUS", "@MASTERS-SEEN", "@UNDO", "@THEATRE-RIG", "@BOTH-RIGS", "@WHY-SOURCES"] }, async ({ page, engine: ENGINE, rig, show, openShow }, testInfo) => {
   const { head, dimmer, colour } = rig;
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -374,6 +375,18 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     // The Grand Master at 50% multiplies with them again.
     await faderTo(page, "Grand Master", 50);
     await expectOutput(AGAIN, debugAgain, rig, { mover: 64, uv: 32, ball: 64 });
+
+    // WHY-SOURCES: Why shows each master that the channel follows, with the value before and after it: the Grand Master, then the group masters by name. The last value is the byte at the output.
+    // The UV wash is in the two groups. The Mover is only in Stage. On the theatre rig its last dimmer channel is the fine byte of a pair: the masters scale the pair as 1 value.
+    for (const { channel, under, groups } of [
+      { channel: Object.keys(dimmer.full)[0], under: dimmer.under, groups: [FRONT, STAGE] },
+      { channel: Object.keys(head.full)[1], under: head.under, groups: [STAGE] },
+    ]) {
+      await pressChannel(page, channel);
+      const after = (level: Level) => under(level)[channel];
+      const halves = ([[255, 128], [128, 64], [64, 32]] as const).map(([from, half]): [number, number] => [after(from), after(half)]);
+      await expectMasters(page, ["Grand Master", ...groups.map(masterOf)].map((name, at) => ({ name, percent: 50, values: halves[at] })), async () => (await levels(AGAIN, rig)).lit[channel] ?? 0);
+    }
 
     // MASTERS-SEEN: a show that opens with Stage at 0% shows it with no press. The Mover of Cue stack 1 stays dark. A press on "Stage 0%" gives it back.
     await faderTo(page, masterOf(STAGE), 0);

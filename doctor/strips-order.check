@@ -3,6 +3,9 @@ for DOCTOR-LIGHT asks order bright "Doctor gives each strip its colour, and then
 for RIG-VARIETY asks order "Doctor lights 4 strips at a time, on each DDP output"
 tests 4d6247
 same 78d34c "A new test edits a place in the Visualizer while the light of Doctor is on. It changes no rule of this check."
+same af1856 "A new test reads Why while Doctor lights a light. It changes no light and no question of this check."
+same 3e1285 "The test that reads Why while Doctor lights a light has a Release and a new value. It changes no light and no question of this check."
+same f90b68 "The test of a place in the Visualizer and the test that reads Why came together. No line of this check changed."
 on output ddp
 when rehearsal
 takes light

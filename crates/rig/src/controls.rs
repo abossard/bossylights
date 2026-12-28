@@ -206,7 +206,7 @@ impl ControlLines {
         self.line(control)?.function()
     }
 
-    fn line(&self, control: Control) -> Option<&ControlLine> {
+    pub(crate) fn line(&self, control: Control) -> Option<&ControlLine> {
         self.lines.iter().find(|line| line.control == control)
     }
 

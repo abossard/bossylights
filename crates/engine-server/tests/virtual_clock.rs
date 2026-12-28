@@ -14,7 +14,7 @@ use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
@@ -35,6 +35,100 @@ async fn two_runs_give_equal_frames() {
     let second = run().await;
     assert!(!first.ddp.is_empty() && !first.dmx.is_empty());
     assert_eq!(first, second);
+}
+
+/// @WHY-SOURCES: the history of a channel has the lowest and the highest byte of each 250 ms, the
+/// newest last, for 60 s at most. The reader fills it while nobody asks. A time with no frame has
+/// the last byte before it, and the slots before the first frame are not in the answer.
+#[tokio::test]
+async fn the_history_of_a_channel_has_the_lowest_and_highest_byte_of_each_250_ms() {
+    let (engine, sender, clock) =
+        Virtual::start_with(Universes::ONE, common::open_virtual(None)).unwrap();
+    let address = common::serve_virtual(engine, sender, clock, None).await;
+    let mut socket = connect(address).await;
+    let [asked, late_asked] = [1, 512];
+
+    advance_to(address, 1_100).await;
+    let mut slots = vec![[0, 0]; 5];
+    assert_eq!(history(&mut socket, asked).await, (4, slots.clone()));
+
+    // 2 values in the open slot: it has both, and the 0 from before them.
+    set(&mut socket, asked, 255).await;
+    set(&mut socket, asked, 40).await;
+    set(&mut socket, late_asked, 77).await;
+    slots[4] = [0, 255];
+    for _ in 0..2 {
+        assert_eq!(history(&mut socket, asked).await, (4, slots.clone()));
+    }
+    advance_to(address, 1_600).await;
+    slots.extend([[40, 40]; 2]);
+    assert_eq!(history(&mut socket, asked).await, (6, slots.clone()));
+
+    // The next frame comes 2 s late, with a new value: the slots with no frame have the last byte.
+    late(address, 2_000).await;
+    set(&mut socket, asked, 200).await;
+    late(address, 0).await;
+    slots.extend([[40, 40]; 7]);
+    slots.push([200, 200]);
+    assert_eq!(history(&mut socket, asked).await, (14, slots));
+
+    // The first question about a channel gives its past.
+    let mut past = vec![[0, 0]; 4];
+    past.push([0, 77]);
+    past.extend([[77, 77]; 10]);
+    assert_eq!(history(&mut socket, late_asked).await, (14, past));
+
+    // After more than 60 s only the last 240 slots stay.
+    advance_to(address, 62_100).await;
+    let mut slots = vec![[40, 40]; 5];
+    slots.extend([[200, 200]; 235]);
+    assert_eq!(history(&mut socket, asked).await, (248, slots));
+
+    // No frame for more than 60 s.
+    late(address, 70_000).await;
+    set(&mut socket, asked, 10).await;
+    let mut slots = vec![[200, 200]; 239];
+    slots.push([10, 10]);
+    assert_eq!(history(&mut socket, asked).await, (528, slots));
+    send(&mut socket, &json!("Stop")).await;
+}
+
+/// The number of the slot of the newest frame, which `Why` gives, and the slots of `ChannelHistory`.
+async fn history(socket: &mut common::Socket, address: u16) -> (u64, Vec<[u8; 2]>) {
+    let channel = json!({"universe": 1, "address": address});
+    let mut replies = Vec::new();
+    for request in ["Why", "ChannelHistory"] {
+        send(socket, &json!({request: {"channel": channel}})).await;
+        let mut reply = common::answer(socket).await;
+        let reply = reply
+            .get_mut(request)
+            .unwrap_or_else(|| panic!("no answer to {request}"));
+        assert_eq!(reply["channel"], channel);
+        replies.push(reply.take());
+    }
+    let slot = replies[0]["slot"].as_u64().expect("the slot of Why");
+    let slots = serde_json::from_value(replies[1]["slots"].take()).unwrap();
+    (slot, slots)
+}
+
+/// Sets channel `address` of universe 1 by hand: it runs 1 engine frame.
+async fn set(socket: &mut common::Socket, address: u16, value: u8) {
+    let set =
+        json!({"SetChannel": {"channel": {"universe": 1, "address": address}, "value": value}});
+    assert!(taken(&command(socket, set).await));
+}
+
+/// Moves the engine time on to `to` milliseconds.
+async fn advance_to(address: SocketAddr, to: u32) {
+    let now = advance(address, 0).await["now"].as_f64().unwrap();
+    let span = Duration::from_secs_f64((f64::from(to) - now) / 1000.0);
+    advance(address, u64::try_from(span.as_millis()).unwrap()).await;
+}
+
+/// From now on each engine frame comes `by` milliseconds late.
+async fn late(address: SocketAddr, by: u32) {
+    let response = common::post(address, "/test/late", by.to_string().as_bytes()).await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
 }
 
 /// `POST /test/samples` takes whole `f32` samples and the engine time of the first one, and

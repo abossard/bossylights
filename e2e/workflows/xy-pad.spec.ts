@@ -14,6 +14,7 @@ import { type Moment, writeFilm } from "../film";
 import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, programmerOf, pressUndo, showFader, showLayout, useLayout } from "../layout";
 import { linesOf, onlyLog, pressesOf } from "../session-log";
 import { afterEngine, afterFile, settled } from "../settled";
+import { expectSources, FX_ACTS, HOME_BELOW, pressChannel, REASON, type Source, starting, type Started } from "../why";
 
 // The operator has the script "Steps" (SCRIPT-FX).
 test.use({ ownFxScripts: "e2e/fx-scripts", sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")) });
@@ -696,6 +697,10 @@ function poseOf(mover: [pan: number, tilt: number], ball: [pan: number, tilt: nu
 }
 
 /** Half of Pan and Tilt of each fixture: the position below the FX. */
+/** The line of Why for Cue 1 of Cue stack `id`, and the one for the FX `fx` of this cue. They started together, by a press at `started`. */
+const cueLine = (id: number, reason: string, started: Started): Source => ({ source: `Cue stack ${id}, Cue 1`, reason, started, by: "hand" });
+const fxLine = (id: number, fx: string, reason: string, started: Started): Source => ({ source: fx, reason, started, by: `Cue stack ${id}, Cue 1` });
+
 const HALF_MOVER: [number, number] = [32768, 32768];
 const HALF_BALL: [number, number] = [32768, 24576];
 
@@ -1028,37 +1033,48 @@ test("a movement FX fades with its cue and goes on from one cue to the next: in 
   await expectPose(desk, poseOf([34596, 36231]), "The fader at 50% halves the distance to the position of the cue");
 });
 
-test("a movement FX moves what is below it: the value at rest, a cue stack with the same priority level and a later start, but not a cue stack with a higher one and not the programmer. The limits of the fixture cut it", { tag: ["@FX-MOVE", "@FX-ITEM"] }, async ({ page, engine, network, clock, show }) => {
+test("a movement FX moves what is below it: the value at rest, a cue stack with the same priority level and a later start, but not a cue stack with a higher one and not the programmer. The limits of the fixture cut it", { tag: ["@FX-MOVE", "@FX-ITEM", "@WHY-SOURCES"] }, async ({ page, engine, network, clock, show }) => {
   const desk = await deskAtHalf(page, engine, (await network.plug("Strip")).address, clock, SPOT);
   await inOptions(page, 1, async (options) => void (await addMove(options, 1, SPOT, "Square true")));
-  await pressStack(page, 1, true);
+  const firstOn = await starting(clock, () => pressStack(page, 1, true));
   let path = await pathOf(desk);
   await path.to(0.1);
   await expectPose(desk, poseOf(MOVER_IN[1]), "The FX moves the Mover around the position of its cue");
+  // WHY-SOURCES: the FX comes after the line of its cue, which gives the position that it moves.
+  await pressChannel(page, "1/1");
+  await expectSources(page, clock, "Pan", [cueLine(1, REASON.only.wins, firstOn), fxLine(1, "FX 1, Square true", FX_ACTS, firstOn), HOME_BELOW]);
 
   // The programmer: Pan at 540°, so Tilt at 0°.
   await select(page, "Mover");
   await showFader(page, "Pan");
-  await programmerOf(page).getByRole("slider", { name: "Pan", exact: true }).press("End");
+  const heldOn = await starting(clock, () => programmerOf(page).getByRole("slider", { name: "Pan", exact: true }).press("End"));
   for (const place of [0.6, 0.85]) {
     await path.to(place);
     await expectPose(desk, poseOf([65535, 0]), "The programmer holds the position, and the FX does not move it");
   }
+  await expectSources(page, clock, "Pan", [
+    { source: "Programmer", reason: REASON.programmer.wins, started: heldOn, by: "hand" },
+    cueLine(1, REASON.programmer.loses, firstOn),
+    fxLine(1, "FX 1, Square true", REASON.programmer.loses, firstOn),
+    HOME_BELOW,
+  ]);
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await path.to(1.35);
   await expectPose(desk, poseOf(MOVER_IN[2]), "After Release the FX moves the Mover again, at its place");
 
   // Cue stack 2 starts later and holds 25% of Pan and 75% of Tilt.
-  await recordPosition(desk, SPOT, { at: [25, 75], pose: poseOf([16384, 49151]), why: "The programmer holds 25% of Pan and 75% of Tilt" }, 2);
+  const secondOn = await starting(clock, () => recordPosition(desk, SPOT, { at: [25, 75], pose: poseOf([16384, 49151]), why: "The programmer holds 25% of Pan and 75% of Tilt" }, 2));
   await path.to(3.1);
   await expectPose(desk, poseOf([20025, 56049]), "The FX moves the Mover around the position of the later start");
+  await expectSources(page, clock, "Pan", [cueLine(2, REASON.latest.wins, secondOn), cueLine(1, REASON.latest.loses, firstOn), fxLine(1, "FX 1, Square true", FX_ACTS, firstOn), HOME_BELOW]);
   await pressStack(page, 2, false);
   await inOptions(page, 2, (options) => choose(options, "Priority level", "High"));
-  await pressStack(page, 2, true);
+  const highOn = await starting(clock, () => pressStack(page, 2, true));
   for (const place of [4.1, 4.6]) {
     await path.to(place);
     await expectPose(desk, poseOf([16384, 49151]), "The FX does not move a position with a higher priority level");
   }
+  await expectSources(page, clock, "Pan", [cueLine(2, REASON.priority.wins, highOn), cueLine(1, REASON.priority.loses, firstOn), fxLine(1, "FX 1, Square true", REASON.priority.loses, firstOn), HOME_BELOW]);
   await pressStack(page, 2, false);
   await pressStack(page, 1, false);
 
@@ -1066,12 +1082,17 @@ test("a movement FX moves what is below it: the value at rest, a cue stack with 
   await record(page, show, "UV wash", 50, 3);
   await pressStack(page, 3, false);
   await inOptions(page, 3, async (options) => void (await addMove(options, 1, SPOT, "Square true")));
-  await pressStack(page, 3, true);
+  const thirdOn = await starting(clock, () => pressStack(page, 3, true));
   path = await pathOf(desk);
   for (const [place, words] of [[0.1, [3641, 6898]], [0.35, [3641, 0]], [0.6, [0, 0]], [0.85, [0, 6898]]] as Array<[number, [number, number]]>) {
     await path.to(place);
     await expectLit(desk, { ...channelsOf(poseOf(words)), "1/27": 128 }, "With no position below, the FX moves the Mover around its value at rest");
   }
+  // The cue gives Pan no value, so the FX is the source in control. The lines above the list still say its cue stack and its cue.
+  await expectSources(page, clock, "Pan", [fxLine(3, "FX 1, Square true", FX_ACTS, thirdOn), HOME_BELOW]);
+  const why = page.getByRole("region", { name: "Why", exact: true });
+  await expect(why.getByRole("term")).toHaveText(["Channel", "Fixture", "Playback", "Cue stack", "Cue"]);
+  await expect(why.getByLabel("Cue stack", { exact: true })).toHaveText("Cue stack 3");
   await pressStack(page, 3, false);
 
   // A maximum pan of 270° is the word 32768: the corners on the right are past it.
@@ -1581,7 +1602,7 @@ test.describe("The operator has the script \"Other\", and changes its file", () 
   });
 });
 
-test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own place. The lights with no red, green and blue keep the values of the cue", { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
+test("a script on a group of different fixtures: the beam Wash of the Mover, the 10 pixels of the Ball and the LED Matrix line show its cells, each in its own place. The lights with no red, green and blue keep the values of the cue. Why has no line for a dimmer value of the cue, or of a colour, below a brightness with the layer Normal", { tag: ["@FX-2D", "@FX-PREVIEW", "@WHY-SOURCES"] }, async ({ page, engine, network, clock, show }) => {
   const desk = await deskWithBack(page, engine, (await network.plug("Strip")).address, clock);
   await setTempo(page);
   await record(page, show, "Mover", 20, 1);
@@ -1619,6 +1640,38 @@ test("a script on a group of different fixtures: the beam Wash of the Mover, the
     await path.to(4.5);
     await expectInBack(inBack(stepsRgbw(4), { dimmer: 128, size: 0.5 }), "The Size 50% halves the dimmers, and the colours of the line, which has no dimmer");
   });
+  await pressStack(page, 1, false);
+
+  // WHY-SOURCES: Cue stack 2 has the line in red and the Mover at 20%, below One colour and a script that gives a brightness.
+  const programmer = programmerOf(page);
+  await useLayout(page, "Programmer");
+  await toggle(programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 1", exact: true }), true);
+  await showFader(page, "Red");
+  await faderTo(programmer.getByRole("slider", { name: "Red", exact: true }), 100);
+  await record(page, show, "Mover", 20, 2);
+  await pressStack(page, 2, false);
+  await inOptions(page, 2, async (options) => {
+    await addColour(options, 1);
+    await changeSetting(await addScript(options, 1, 2), "Gives", "Brightness");
+    await changeSetting(await fxOf(options, 1, 2), "Layer", "Mask");
+  });
+  const secondOn = await starting(clock, () => pressStack(page, 2, true));
+  const [cue, colour] = [cueLine(2, REASON.only.wins, secondOn), fxLine(2, "FX 1, One colour", FX_ACTS, secondOn)];
+  const brightness = (at: number, layer: string) => fxLine(2, `FX ${at}, Script, Layer ${layer}`, FX_ACTS, secondOn);
+  /** The sources of the dimmer of the beam Spot, and of the red of the line, which has no dimmer: the brightness changes its colour and hides no colour. */
+  const expectBoth = async (dimmer: Source[], red: Source[]) => {
+    for (const [channel, name, sources] of [["1/6", "Spot: Dimmer", dimmer], ["2/1", "Red", red]] as const) {
+      await pressChannel(page, channel);
+      await expectSources(page, clock, name, [...sources, HOME_BELOW]);
+    }
+  };
+  await expectBoth([brightness(2, "Mask"), colour], [brightness(2, "Mask"), colour]);
+  await inOptions(page, 2, async (options) => changeSetting(await fxOf(options, 1, 2), "Layer", "Normal"));
+  await expectBoth([brightness(2, "Normal")], [brightness(2, "Normal"), colour]);
+  await inOptions(page, 2, (options) => removeFx(options, 1, 1));
+  await expectBoth([brightness(1, "Normal")], [cue, brightness(1, "Normal")]);
+  await inOptions(page, 2, async (options) => changeSetting(await fxOf(options, 1), "Layer", "Mask"));
+  await expectBoth([cue, brightness(1, "Mask")], [cue, brightness(1, "Mask")]);
 });
 
 /** The settings of an FX with the script "Steps", each by the label of its control, with the value that the control shows. Follow, Shift, Gain and Lift are the settings of the script itself. */
@@ -2178,7 +2231,7 @@ function bytesOf(paint: Paint): number[] {
  */
 const cutAs = (should: number[], is: number[], cuts: 1 | 2) => is.map((value, at) => (Math.abs(value - should[at]) < cuts + 0.01 ? should[at] : value));
 
-test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each beat of the animation the output, the FX preview of each layer and the WLED simulator have the joined picture, also where the beat changes the mask. Layer down puts the mask below the colour, Remove takes it out, and Undo brings each back. After Save as and Open the layers have the same order, settings and light", { tag: ["@FX-LAYERS", "@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, wled, clock, show, reopen }, testInfo) => {
+test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each beat of the animation the output, the FX preview of each layer and the WLED simulator have the joined picture, also where the beat changes the mask. Layer down puts the mask below the colour, Remove takes it out, and Undo brings each back. After Save as and Open the layers have the same order, settings and light", { tag: ["@FX-LAYERS", "@FX-2D", "@FX-PREVIEW", "@WHY-SOURCES"] }, async ({ page, engine, network, wled, clock, show, reopen }, testInfo) => {
   test.slow();
   const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
   // A line has 80 lights in a universe of 128.
@@ -2211,7 +2264,7 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
   const start = async (on: Pick<Desk, "engine" | "clock" | "rest">) => {
     const deskBeat = async () => (await query(on.engine)).state.clock.beat;
     await on.clock.advance(Math.ceil((4.25 - ((await deskBeat()) % 4)) * BEAT_MS));
-    await pressStack(page, 1, true);
+    const started = await starting(on.clock, () => pressStack(page, 1, true));
     const path = await pathOf(on, BEAT_MS);
     /** The place in the bar where the beat changes the mask: the step of the scripts changes a short time later. */
     const maskChanges = 3 - ((await deskBeat()) % 1);
@@ -2235,6 +2288,7 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
       return bytes;
     };
     return {
+      started,
       /** The light of `layers` in the beats 0 to `beats` - 1 of the next 8 steps, and just before and after the beat that changes the mask. */
       expectBeats: async (options: Locator, layers: Settings[], why: string, beats = 5) => {
         const from = STEPS * turns++;
@@ -2278,7 +2332,7 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
   await framesToLoad(desk);
   await expectLit(desk, {}, "Before the press the output is at rest");
 
-  const { expectBeats } = await start(desk);
+  const { expectBeats, started } = await start(desk);
   await inOptions(page, 1, async (options) => {
     await expectBeats(options, ALL, "The 3 layers", STEPS);
 
@@ -2317,6 +2371,9 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
     await pressUndo(page);
     await expectLayers(options, ALL);
   });
+  // WHY-SOURCES: the cue gives the lines no value of its own, so its 3 layers are the sources, the highest one first.
+  await pressChannel(page, "2/1");
+  await expectSources(page, clock, "Red", [...["FX 3, Script, Layer Mask", "FX 2, Script, Layer Normal", "FX 1, Script, Layer Normal"].map((fx) => fxLine(1, fx, FX_ACTS, started)), HOME_BELOW]);
   await pressStack(page, 1, false);
   await expectLit(desk, {}, "After the stop the output is at rest");
 

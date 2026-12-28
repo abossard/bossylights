@@ -95,13 +95,14 @@ mod lane;
 mod life;
 mod recovery;
 mod shared;
+pub use before::ValuesBefore;
 pub use doctor_light::DoctorWaits;
 pub use lane::Route;
 use life::{EngineLife, LifeEvent, TickGuard};
 pub use life::{TickFailed, TickStatus};
 use publication::Reader;
 use shared::Shared;
-pub use snapshot::{Lateness, Origin, Snapshot};
+pub use snapshot::{ByHand, Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]
 pub use timing::{Timing, Timings};
 mod wake;
@@ -427,6 +428,11 @@ impl Engine {
     /// The wait for each active output, independent of snapshot requests.
     pub fn output_waits(&self) -> Arc<OutputWaits> {
         Arc::clone(&self.shared.waits)
+    }
+
+    /// The values of the last frame before the masters. Off the tick.
+    pub fn values_before(&self) -> ValuesBefore {
+        ValuesBefore(Arc::clone(&self.shared))
     }
 
     /// The last bytes that each open device took: the debug mode of its output. Off the tick.

@@ -122,7 +122,7 @@ impl SourceTag {
     }
 
     /// Whether it names the programmer: one of its values, or a raw hold.
-    pub(crate) fn is_programmer(self) -> bool {
+    pub fn is_programmer(self) -> bool {
         self == Self::RAW || self.is_grab()
     }
 
@@ -495,7 +495,7 @@ impl Flags {
 
     /// Whether the value `word` fades and follows a level, else it jumps: a byte, or with `wide`
     /// the word of a pair, whose coarse byte says it.
-    pub(crate) const fn fades_at(self, word: u16, wide: bool) -> bool {
+    pub const fn fades_at(self, word: u16, wide: bool) -> bool {
         let [high, low] = word.to_be_bytes();
         let byte = if wide { high } else { low };
         let [least, most] = self.1;
@@ -563,6 +563,44 @@ pub(crate) fn scale_of(follows: Follows, levels: [u8; MODIFIERS]) -> Scale {
         0 => Scale::Dark,
         _ if product == whole => Scale::Full,
         _ => Scale::Part { product, whole },
+    }
+}
+
+/// Whether Blackout is on, and `levels` without it: the levels that scale a value. Blackout is a
+/// step of its own.
+fn blackout_apart(mut levels: [u8; MODIFIERS]) -> (bool, [u8; MODIFIERS]) {
+    let blackout = levels.get(BLACKOUT) == Some(&0);
+    if let Some(level) = levels.get_mut(BLACKOUT) {
+        *level = u8::MAX;
+    }
+    (blackout, levels)
+}
+
+/// What a channel or a pair that has `value` and follows `follows` sends while the modifier slots
+/// have `levels`: the answer of 1 frame for 1 field. `wide` says that it is a pair.
+pub fn mastered(
+    (value, dark): (u16, u16),
+    (flags, wide): (Flags, bool),
+    (follows, levels): (Follows, [u8; MODIFIERS]),
+) -> u16 {
+    let (blackout, scaled) = blackout_apart(levels);
+    let by = (
+        blackout && follows.has(Follows::BLACKOUT),
+        scale_of(follows, scaled),
+    );
+    mastered_by((value, dark), (flags, wide), by)
+}
+
+/// `value`, moved to `dark` by Blackout when it is `blacked`, else as far as `by` says.
+fn mastered_by(
+    (value, dark): (u16, u16),
+    (flags, wide): (Flags, bool),
+    (blacked, by): (bool, Scale),
+) -> u16 {
+    if blacked {
+        dark
+    } else {
+        scale(value, dark, flags.fades_at(value, wide), by)
     }
 }
 
@@ -1199,8 +1237,7 @@ impl Channels {
             self.raw.sets.fill(ChannelSet::NONE);
             self.raw.any = false;
         }
-        // Blackout is on or off: 0 or 255
-        let blackout = levels.get(BLACKOUT) == Some(&0);
+        let (blackout, scaled) = blackout_apart(levels);
         let rows = self
             .value
             .iter_mut()
@@ -1240,10 +1277,6 @@ impl Channels {
         if levels == [u8::MAX; MODIFIERS] {
             return;
         }
-        let mut scaled = levels;
-        if let Some(level) = scaled.get_mut(BLACKOUT) {
-            *level = u8::MAX;
-        }
         let by = scales(scaled);
         for field in followers {
             let (coarse, fine) = match *field {
@@ -1264,12 +1297,9 @@ impl Channels {
                 continue;
             };
             let dark = word_of(&self.dark, coarse, fine);
-            let out = if blackout && follows.has(Follows::BLACKOUT) {
-                dark
-            } else {
-                let value = self.value_word(coarse, fine);
-                scale(value, dark, flags.fades_at(value, fine.is_some()), *by)
-            };
+            let blacked = blackout && follows.has(Follows::BLACKOUT);
+            let value = self.value_word(coarse, fine);
+            let out = mastered_by((value, dark), (flags, fine.is_some()), (blacked, *by));
             self.put(coarse, fine, out);
         }
     }

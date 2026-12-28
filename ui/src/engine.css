@@ -69,8 +69,10 @@
 .engine-who td[data-colour] { background: var(--c); color: var(--ink); }
 /* cue stacks take it from each other */
 .engine-who td[data-more] { background: repeating-linear-gradient(115deg, var(--c) 0 var(--sp-3), color-mix(in oklab, var(--c) 60%, var(--paper)) var(--sp-3) calc(2 * var(--sp-3))); box-shadow: inset 0 0 0 var(--rule) var(--danger); }
-.engine-spark { display: block; width: 100%; height: var(--target); background: var(--room); }
-.engine-spark path { fill: none; stroke: var(--paper); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+/* a graph on the width of its view: a line, or the area between the lowest and the highest value */
+.graph { display: block; width: 100%; height: var(--target); background: var(--room); }
+.graph path { fill: none; stroke: var(--paper); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.graph path[data-area] { fill: var(--paper); }
 
 .engine-ways, .engine-stages { font-size: var(--text-sm); font-weight: 600; }
 .engine-ways li { display: grid; grid-template-columns: calc(0.65 * var(--col)) minmax(0, 1fr) calc(0.6 * var(--col)); gap: var(--sp-2); align-items: center; padding: var(--rule) 0; }

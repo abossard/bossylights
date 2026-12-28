@@ -216,19 +216,94 @@ impl Leaf {
             + self.fx.iter().map(LeafFx::bytes).sum::<usize>()
     }
 
+    /// Its cue, with the FX `fx`.
+    fn cue(&self, fx: &[CueFx]) -> Option<Cue> {
+        Cue::new(&self.entries)?
+            .with_groups(&self.groups)?
+            .with_channels(&self.channels)?
+            .with_fx(fx)
+    }
+
+    /// What the cue does to the channel `at`, counted from 0 over the space, on `patch`.
+    fn gives(&self, patch: &Patch, at: u32) -> Gives<'_> {
+        let targets = patch.targets();
+        let owner = targets.owner(at);
+        let direct = self.direct_at(at).map(|word| (Field::Byte(at), word));
+        let word = direct.or_else(|| {
+            let (field, light, place) = owner?;
+            Some((field, self.words.word(light, place)?))
+        });
+        // a colour of a light that no dimmer carries shows its intensity too
+        let fields: Vec<Field> = owner.map_or_else(Vec::new, |(field, ..)| {
+            let dimmed = targets.dimmed().iter().find(|each| each.colour == field);
+            let intensity = dimmed.map(|each| Field::Word(Pair::intensity(each.light)));
+            [field].into_iter().chain(intensity).collect()
+        });
+        let given = |cue: Option<Cue>| cue.is_some_and(|cue| patch.given(&cue, at).is_some());
+        let mut own = word.is_some() && (self.fx.is_empty() || given(self.cue(&[])));
+        // the lowest FX whose values are there where nothing is below it
+        let mut lowest = None;
+        let mut fx: Vec<&LeafFx> = Vec::new();
+        for each in &self.fx {
+            if each.moves(&fields, targets) {
+                fx.push(each);
+                continue;
+            }
+            if direct.is_some() {
+                continue;
+            }
+            let gives = given(Cue::new(&[]).and_then(|cue| cue.with_fx(&[each.fx])));
+            let hides = if each.fx.covers() {
+                gives
+            } else {
+                each.fx.hides_brightness()
+                    && each.joins(fields.get(..1).unwrap_or_default(), targets)
+            };
+            if hides {
+                own = false;
+                fx.retain(|below| below.fx.values().is_none());
+                fx.push(each);
+            } else if each.joins(&fields, targets) {
+                fx.push(each);
+            } else if gives {
+                lowest = lowest.or(Some(each));
+            }
+        }
+        if word.is_some() && !own && fx.iter().all(|each| each.fx.values().is_none()) {
+            fx.extend(lowest);
+            fx.sort_by_key(|each| each.item.at);
+        }
+        Gives {
+            word,
+            own,
+            fx: fx
+                .into_iter()
+                .map(|each| (each.item.at, &each.fx))
+                .collect(),
+        }
+    }
+
     fn matches(&self, patch: &Patch) -> bool {
         let fx: Vec<CueFx> = self.fx.iter().map(|fx| fx.fx).collect();
-        let cue = Cue::new(&self.entries)
-            .and_then(|cue| cue.with_groups(&self.groups))
-            .and_then(|cue| cue.with_channels(&self.channels))
-            .and_then(|cue| cue.with_fx(&fx));
-        cue.is_some_and(|cue| {
+        self.cue(&fx).is_some_and(|cue| {
             patch.bind_cue(&cue).is_ok_and(|words| words == self.words)
                 && (patch.bind_channels(&cue))
                     .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
                 && LeafFx::match_all(&self.fx, &cue, patch)
         })
     }
+}
+
+/// What a cue does to 1 channel.
+#[derive(Clone, Debug, Default)]
+pub struct Gives<'a> {
+    /// The field that it gives a word, and this word: a channel value, or a value of a light with those
+    /// of the FX of the cue. `None` when it gives the channel no value.
+    pub word: Option<(Field, u16)>,
+    /// Whether a value of the cue itself is there: no FX of the cue covers it.
+    pub own: bool,
+    /// The FX of the cue that change the channel, each with its place in the cue, from the lowest layer.
+    pub fx: Vec<(usize, &'a CueFx)>,
 }
 
 /// One step of a cue stack with chase timing: the index of its cue, and the time from the
@@ -1734,6 +1809,7 @@ impl Plan {
                     at_once: false,
                     own: None,
                     values: None,
+                    split_from: &[],
                 };
                 (Some(itself), None)
             }
@@ -1868,14 +1944,43 @@ impl Plan {
     /// stack with chase timing has no cue, and a cue stack with cue timing gives the cue of
     /// its deepest row, because the time of the cue stack that it refers to is not known.
     pub fn shown_cue(&self, steps: CueSteps, since: Option<Since>) -> Option<(u16, usize)> {
+        let [shown, _] = self.showing(steps, since);
+        shown
+    }
+
+    /// The cue stack and its cue, counted from 0, whose reference shows the cue of
+    /// [`Self::shown_cue`]. `None` when the plan shows its own cue.
+    pub fn shown_by(&self, steps: CueSteps, since: Option<Since>) -> Option<(u16, usize)> {
+        let [_, by] = self.showing(steps, since);
+        by
+    }
+
+    /// The last cue of the rows of Go and Back and of the cue stacks that they refer to, and the cue
+    /// before it, which refers to it.
+    fn showing(&self, steps: CueSteps, since: Option<Since>) -> [Option<(u16, usize)>; 2] {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return [None; 2];
+        };
+        let rows = (cues.rows(self.look, steps.cues)).filter_map(|row| Some((row.look?, row.cue)));
+        let runs = (since.into_iter())
+            .flat_map(|since| cues.runs(self.look, &steps, since))
+            .map(|run| (run.look, run.shown.cue));
+        rows.chain(runs)
+            .fold([None; 2], |[last, _], shown| [Some(shown), last])
+    }
+
+    /// What the cue that the plan shows `since` its start with `steps` does to the channel `at`,
+    /// counted from 0 over the space, on `patch`. `None` when it shows no cue.
+    pub fn gives(
+        &self,
+        (steps, since): (CueSteps, Since),
+        (patch, at): (&Patch, u32),
+    ) -> Option<Gives<'_>> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };
-        let run = since.and_then(|since| cues.runs(self.look, &steps, since).last());
-        run.map(|run| (run.look, run.shown.cue)).or_else(|| {
-            let row = cues.rows(self.look, steps.cues).last()?;
-            Some((row.look?, row.cue))
-        })
+        let (leaf, ..) = cues.leaf(self.look, &steps, since)?;
+        Some(leaf.gives(patch, at))
     }
 
     /// The starts of the cues that the plan shows `since` its start with `steps`

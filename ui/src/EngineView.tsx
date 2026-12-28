@@ -414,7 +414,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
             </Index>
           </tbody>
         </table>
-        <svg class="engine-spark" viewBox="0 0 340 46" preserveAspectRatio="none" role="img" aria-label="The last 2 minutes">
+        <svg class="graph" viewBox="0 0 340 46" preserveAspectRatio="none" role="img" aria-label="The last 2 minutes">
           <path d={spark()} />
         </svg>
         <Facts items={facts()} />

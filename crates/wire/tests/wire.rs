@@ -74,6 +74,7 @@ fn limits() -> String {
         ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
         ("haze", json!([0, Room::HAZE_MOST])),
+        ("history_slots", json!(HISTORY_SLOTS)),
         (
             "layout_columns",
             json!([

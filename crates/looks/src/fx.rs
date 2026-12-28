@@ -5,8 +5,8 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use core::mem::{size_of, size_of_val};
 use engine_core::{
-    Cue, CueFx, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since, Speed,
-    TimeUnit,
+    Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since,
+    Speed, TimeUnit,
 };
 use fx_move::{Move, Shape};
 use rig::{Axis, Patch, Swing, Targets};
@@ -152,6 +152,22 @@ impl LeafFx {
             Bound::Script(drawing) => Some(drawing),
             Bound::Still | Bound::Heads(..) => None,
         }
+    }
+
+    /// Whether it is a movement that moves one of `fields`.
+    pub(crate) fn moves(&self, fields: &[Field], targets: Targets<'_>) -> bool {
+        let Bound::Heads(_, _, swings) = &self.bound else {
+            return false;
+        };
+        (swings.iter())
+            .filter_map(|swing| targets.of(swing.light).get(swing.field))
+            .any(|field| fields.contains(field))
+    }
+
+    /// Whether its picture is a layer that one of `fields` shows. A layer that another one hides is none.
+    pub(crate) fn joins(&self, fields: &[Field], targets: Targets<'_>) -> bool {
+        self.drawing()
+            .is_some_and(|drawing| drawing.layers.shows(self.item.at, fields, targets))
     }
 
     /// What it counts when it starts now, `moving` after the start of its play.

@@ -109,9 +109,19 @@ pub struct Sounding<'a> {
     pub own: Option<Own<'a>>,
     /// The values that a take holds in the programmer: `None` for each other part.
     pub values: Option<HoldName>,
+    /// The names that had these values before a split of their lights, the oldest one first.
+    pub split_from: &'a [HoldName],
 }
 
 impl Sounding<'_> {
+    /// How long its source is on: a cue stack or a cue since its start, and a value of a take in the
+    /// programmer since the take has it.
+    pub fn on_for(&self) -> Duration {
+        let held = (self.split_from.first()).or(self.values.as_ref());
+        let from = held.map_or(0, |name| name.from);
+        (self.moving.of(TimeUnit::Seconds)).saturating_sub(Duration::from_millis(u64::from(from)))
+    }
+
     /// The cues that it shows: its own, else those of its play, which has `play`.
     pub fn steps(&self, play: CueSteps) -> CueSteps {
         self.own.map_or(play, |own| own.steps)
@@ -916,6 +926,7 @@ impl Part {
                 })
             }),
             values: self.values.as_ref().map(|values| values.name),
+            split_from: (self.values.as_ref()).map_or(&[], |values| &values.split_from),
         })
     }
 

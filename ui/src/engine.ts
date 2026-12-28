@@ -55,6 +55,8 @@ export interface Engine {
   /** Where the next fixture of `channels` channels goes after `quantity` of them from `after` on. */
   nextPlace: (after: ChannelNumbers, channels: number, quantity: number) => Promise<Reply | undefined>;
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
+  /** The lowest and the highest byte of a channel in each 250 ms of the last 60 s, the newest last. */
+  channelHistory: (channel: ChannelNumbers) => Promise<Reply | undefined>;
   /** The files and the modes of the fixture library that the engine cannot read. */
   failures: () => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
@@ -333,6 +335,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     controls: (fixture) => answered({ Controls: { fixture } }),
     nextPlace: (after, channels, quantity) => answered({ NextPlace: { after, channels, quantity } }),
     why: (channel) => answered({ Why: { channel } }),
+    channelHistory: (channel) => answered({ ChannelHistory: { channel } }),
     failures: () => answered("Failures"),
     fxScripts: () => answered("FxScripts"),
     fxPicture: (fx) => answered({ FxPicture: fx }),

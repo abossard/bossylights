@@ -635,6 +635,12 @@ impl CueFx {
         }
     }
 
+    /// Whether it hides only the brightness below it on its lights: a script that gives its brightness
+    /// as Normal.
+    pub fn hides_brightness(&self) -> bool {
+        matches!(self.kind, FxKind::Script(script) if script.gives == FxGives::Brightness && script.join.hides())
+    }
+
     fn too_many(&self) -> bool {
         match self.kind {
             FxKind::Script(script) => script.colours.too_many(),

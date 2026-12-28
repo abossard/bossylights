@@ -3,7 +3,7 @@
 
 use super::{Finds, Picture, cue_of};
 use engine::Snapshot;
-use engine_core::{Cue, Hands, Lit, Play, Since, SongPart, State};
+use engine_core::{Cue, CueSteps, Hands, Lit, Play, Since, SongPart, State};
 use looks::{Looks, Plan, Sounding, TakeTime};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
@@ -65,7 +65,7 @@ impl SongPlan {
 pub(super) struct SongShow<'a> {
     play: Play,
     /// How it gives light, as [`State::lit`] says.
-    lit: Lit,
+    pub(super) lit: Lit,
     pub(super) song: [u8; 32],
     /// Whether it is the show of the open song: only that one has the hands and the take.
     open: bool,
@@ -119,7 +119,7 @@ impl<'a> SongShow<'a> {
     }
 
     /// The level that the crossfader gives the show, in percent: `None` while PERFORM is off.
-    fn level_percent(&self) -> Option<u8> {
+    pub(super) fn level_percent(&self) -> Option<u8> {
         let level = u16::from(self.lit.crossfader?);
         u8::try_from((level * 100 + 127) / 255).ok()
     }
@@ -128,6 +128,17 @@ impl<'a> SongShow<'a> {
     pub(super) fn parts(&self) -> impl Iterator<Item = (SongPart, Sounding<'_>)> {
         (self.plan.sounding_with(self.since, &self.hands))
             .filter_map(|sounding| Some((sounding.part?.on(self.lit.side), sounding)))
+    }
+
+    /// The cues of `sounding`, one of the [`Self::parts`], and the moment since its start that it
+    /// shows, as [`Plan::gives`] takes them.
+    pub(super) fn moment(&self, sounding: &Sounding<'_>) -> (CueSteps, Since) {
+        (sounding.steps(self.play.steps), sounding.since)
+    }
+
+    /// Whether `sounding`, one of the [`Self::parts`], is in its Fade out.
+    pub(super) fn ends(&self, sounding: &Sounding<'_>) -> bool {
+        sounding.fade_out.is_some() || !self.play.state.runs()
     }
 
     /// The cue that `sounding`, one of the [`Self::parts`], shows in `picture`, as [`cue_of`].

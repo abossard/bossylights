@@ -48,7 +48,7 @@ use rig::Patch;
 use rig::room::Venue;
 
 use compile::StackSource;
-pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+pub use compile::{CueMove, Gives, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};

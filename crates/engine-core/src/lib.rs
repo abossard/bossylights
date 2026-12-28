@@ -49,9 +49,9 @@ pub use clock::{
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
-    CueMix, CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, InFade,
-    Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace, stops,
-    unkept, wins,
+    CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs,
+    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace,
+    Source as MixSource, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -77,6 +77,7 @@ pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
     Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
     Limited, MAX_UNIVERSES, Pair, ROWS, RawChange, SourceTag, Universes, changes, dimmed, hold_raw,
+    mastered,
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use hands::{HandStop, Hands, Held, HoldName};
@@ -272,7 +273,7 @@ impl State {
 
     /// The level of each modifier slot: the one of the hand, and over it the one of the take of the
     /// open song (RECORD-LIVE).
-    fn levels(&self) -> [u8; MODIFIERS] {
+    pub fn levels(&self) -> [u8; MODIFIERS] {
         let mut levels = [u8::MAX; MODIFIERS];
         let [master, blackout, group_masters @ ..] = &mut levels;
         *master = self.master;

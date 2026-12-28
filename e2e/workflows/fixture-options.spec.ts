@@ -9,10 +9,13 @@ import { changes, expectShown, litOf, type Lit } from "../delta";
 import { barControls, programmerOf, setChannels, showFader, useLayout } from "../layout";
 import { showUniverse, test, type Level, type Rig } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
+import { expectMasters, expectSources, HOME_BELOW, type Master, pressChannel, REASON, starting } from "../why";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 100;
+/** The time between two tries of the page to connect again (`ui/src/engine.ts`). */
+const RETRY_MS = 1000;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: a full intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
 const SPOT = 6;
 const WASH = 14;
@@ -278,7 +281,8 @@ const GIG_BAR = { maker: "Chauvet", model: "GigBAR 2", mode: "11-channel" };
 // LASER-BLACKOUT (owner, 2026-12-27): the GigBAR 2 at 1/100 has LEDs and lasers in 1 fixture. The operator sets its LEDs to full: their shutter at 1/104 gives 127.
 // He sets the red laser at 1/106 to 30 in Channels, and gives the green laser at 1/107 the home value 30.
 // Blackout turns off each laser, also when the fixture is excluded from Blackout: only its LEDs stay on then. The exclusion from the Grand Master is another one: at 0% the lasers stay on.
-test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its LEDs and turns off each laser, and the lasers follow the Grand Master as its other option says", { tag: ["@LASER-BLACKOUT"] }, async ({ page, show, openShow }, testInfo) => {
+// WHY-SOURCES: Why has Blackout in the list Masters only for a channel that follows it, and for a laser it says the rule, also when the fixture is excluded from Blackout.
+test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its LEDs and turns off each laser, and the lasers follow the Grand Master as its other option says", { tag: ["@LASER-BLACKOUT", "@WHY-SOURCES"] }, async ({ page, show, openShow }, testInfo) => {
   const fixtures = testInfo.outputPath("fixtures");
   mkdirSync(fixtures);
   const definition = resolve("fixtures/qlcplus/Chauvet/Chauvet-GigBAR-2.qxf");
@@ -313,6 +317,15 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
     const ALL = { leds: 127, red: 30, green: 30 };
     const DARK = { leds: 0, red: 0, green: 0 };
     const LEDS = { ...DARK, leds: 127 };
+    /** What Why says about the masters of the red laser and of the LEDs. */
+    const whyMasters = async (masters: { red: Master[]; leds: Master[] }) => {
+      for (const [light, channel] of [["red", ADDRESS + 6], ["leds", ADDRESS + 4]] as const) {
+        await pressChannel(page, `1/${channel}`);
+        await expectMasters(page, masters[light], async () => (await lights())[light]);
+      }
+    };
+    const grand = (value: number): Master => ({ name: "Grand Master", percent: 100, values: [value, value] });
+    const LASER_OFF: Master = { name: "Blackout turns off each laser", values: [30, 0] };
 
     await home(await optionsOf(page, ADDRESS, GIG_BAR.model), "Green Laser", 30);
     await full(page, GIG_BAR.model);
@@ -320,8 +333,10 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
     await afterEngine(lights).toEqual(ALL);
 
     // With no option each light goes dark, and comes back.
+    await whyMasters({ red: [grand(30)], leds: [grand(127)] });
     await blackout(true);
     await afterEngine(lights).toEqual(DARK);
+    await whyMasters({ red: [grand(30), LASER_OFF], leds: [grand(127), { name: "Blackout", values: [127, 0] }] });
     await blackout(false);
     await afterEngine(lights).toEqual(ALL);
 
@@ -330,6 +345,7 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
     await afterEngine(lights).toEqual(ALL);
     await blackout(true);
     await afterEngine(lights, "Blackout, and the fixture is excluded from it").toEqual(LEDS);
+    await whyMasters({ red: [grand(30), LASER_OFF], leds: [grand(127)] });
     // The operator changes the option while Blackout is on: only the LEDs follow it.
     await exclude("Exclude from Blackout", false);
     await afterEngine(lights).toEqual(DARK);
@@ -346,6 +362,7 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
     await afterEngine(lights).toEqual(ALL);
     await blackout(true);
     await afterEngine(lights, "Blackout, and the fixture is excluded from both").toEqual(LEDS);
+    await whyMasters({ red: [LASER_OFF], leds: [] });
     await blackout(false);
     await afterEngine(lights).toEqual(ALL);
     // Excluded from the Grand Master only.
@@ -455,7 +472,7 @@ async function press(fader: Locator, key: string, degrees: number) {
 // A maximum intensity of 50% there gives 128 at 1/6 and 1/14, and the dimmer keeps 255. A press on the cell 1/100 shows the options of the dimmer again.
 // Then the desk loses its connection to the engine, and the operator presses the cell 1/1 before it comes back: with the connection, the options of the Mover have their home values and their limits.
 // At the end a second press on "Fixture options" closes them.
-test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE", "@CONTROLS-WIRE", "@PATCH-RIG", "@OPTIONS-FOLLOW"] }, async ({ page, engine: ENGINE }) => {
+test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE", "@CONTROLS-WIRE", "@PATCH-RIG", "@OPTIONS-FOLLOW", "@WHY-SOURCES"] }, async ({ page, engine: ENGINE, clock }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -533,7 +550,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(tilt).toHaveAttribute("aria-valuemax", "190");
 
     // With no limits, pan 540° and tilt 190° give 65535: 255 on the coarse and the fine channel. The home value of Pan does not apply while the programmer holds pan.
-    await press(pan, "End", 540);
+    const panOn = await starting(clock, () => press(pan, "End", 540));
     await press(tilt, "End", 190);
     await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [255, 255], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
 
@@ -552,6 +569,10 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "189");
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "160");
+    // WHY-SOURCES: the limit is no source and no master. The programmer has Pan, which follows no master.
+    await pressChannel(page, "1/1");
+    await expectSources(page, clock, "Pan", [{ source: "Programmer", reason: REASON.programmer.wins, started: panOn, by: "hand" }, HOME_BELOW]);
+    await expectMasters(page, [], async () => 0);
 
     await useLayout(page, "Patch");
     // Maximum tilt 150°: the output gives 150° = 51738: 202 at 1/3 and 26 at 1/4. Pan stays at its limit.
@@ -685,6 +706,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await moverCell.click();
     await expect(mover.getByText("Mover, 1/1", { exact: true })).toBeVisible();
     cut = false;
+    await clock.advance(RETRY_MS);
     await expect(status).toHaveText("connected");
     await expect(mover.getByLabel("Home value of Pan", { exact: true })).toHaveValue("128");
     await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("400");

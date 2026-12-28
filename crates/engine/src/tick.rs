@@ -134,8 +134,8 @@ fn song_of<'a>(state: &State, plans: &'a [Option<Version>]) -> Option<(Play, &'a
 
 /// The moment at which a play samples in a frame: the time and the beats since its start, which
 /// stay at its stop in the Fade out, the same as they go on (`moving`), and its Fade out.
-struct Moment {
-    since: Since,
+pub(crate) struct Moment {
+    pub(crate) since: Since,
     moving: Since,
     fade_out: Option<Progress>,
 }
@@ -155,7 +155,7 @@ fn fx_entry_of(slot: usize, fx_of: Option<SongPlace>) -> usize {
 impl Moment {
     /// The moment of `play`, and for a kept play the one at which it froze, `frozen`. `None` for a
     /// play that waits.
-    fn of(state: &State, play: &Play, frozen: Option<Since>) -> Option<Self> {
+    pub(crate) fn of(state: &State, play: &Play, frozen: Option<Since>) -> Option<Self> {
         let now = state.sample_since(play);
         if play.state.holds_sample() {
             return frozen.map(|since| Self {
@@ -1175,6 +1175,8 @@ impl Ticker {
                     ref channels,
                     ref plans,
                     ref sounded,
+                    ref frozen,
+                    ref doctor,
                     ..
                 } = *self;
                 // The rows of Go and Back of each play, each with the cue that Go starts next in
@@ -1204,6 +1206,8 @@ impl Ticker {
                         fx,
                         pictures: std::array::from_fn(|at| lanes.shown(at)),
                         link: *link,
+                        frozen,
+                        doctor: doctor.rows(),
                         applied: *applied,
                         revision: *revision,
                     },

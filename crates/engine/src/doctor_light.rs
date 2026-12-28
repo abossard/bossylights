@@ -99,6 +99,11 @@ impl DoctorHolds {
         self.lights = change != RawChange::Clear;
     }
 
+    /// The channels of this light with their values, while there is one.
+    pub(crate) fn rows(&self) -> Option<RawRows<'_>> {
+        self.lights.then(|| self.held.rows())
+    }
+
     /// The raw channels `raw` with this light over them.
     pub(crate) fn over<'a>(&'a mut self, raw: RawRows<'a>) -> RawRows<'a> {
         if !self.lights {

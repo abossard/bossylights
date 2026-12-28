@@ -2,10 +2,12 @@ import { createSignal, For, Index } from "solid-js";
 import type { Engine } from "./engine";
 import { blinkOf } from "./Execute";
 import { LEVEL_TEXT } from "./Phases";
-import type { SongStack } from "./picture";
 import { playOf, stopStack } from "./PlaybackControls";
 import { commandError } from "./refusals";
 import { Button, List, ListRow, Row, View } from "./kit/index";
+
+/** The deck of a show and its level in percent, in the words of Decks: each one that the show has. */
+export const deckText = (deck: number | null, level: number | null): string[] => [...(deck === null ? [] : [`Deck ${deck}`]), ...(level === null ? [] : [`Show ${level} %`])];
 
 /**
  * Running, as the Playback status window of MagicQ (A 47): one row for each cue stack that runs, from each page of Execute.
@@ -22,8 +24,6 @@ export function Running(props: { engine: Engine }) {
   const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
   const blink = (look: number) => blinkOf(playOf(props.engine, look), props.engine.picture()?.state.clock.beat ?? 0);
   const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look)?.colour;
-  /** The deck of a show and its level, in the words of Decks: each one that the show has. */
-  const deckOf = ({ deck, show_level: level }: SongStack) => [...(deck === undefined ? [] : [`Deck ${deck}`]), ...(level === undefined ? [] : [`Show ${level} %`])];
   const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (
     <View name="Running" refused={reason()} tools={<Row kind="end"><Button filled label="Release all" onPress={() => void releaseAll()} /></Row>}>
@@ -37,7 +37,7 @@ export function Running(props: { engine: Engine }) {
         <Index each={props.engine.picture()?.song_stacks ?? []}>
           {(stack) => (
             <ListRow name={nameOf(stack().look)} mark={{ own: colourOf(stack().look) }}
-              readings={[LEVEL_TEXT[stack().level], ...deckOf(stack()), `Control ${stack().control} %`, `Load ${stack().load} ${stack().load === 1 ? "value" : "values"}`]} />
+              readings={[LEVEL_TEXT[stack().level], ...deckText(stack().deck ?? null, stack().show_level ?? null), `Control ${stack().control} %`, `Load ${stack().load} ${stack().load === 1 ? "value" : "values"}`]} />
           )}
         </Index>
       </List>

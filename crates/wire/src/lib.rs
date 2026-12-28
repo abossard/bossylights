@@ -30,7 +30,8 @@
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "frames_per_second": 44, "frame_time": 1200000}}` or `{"VisualizerDrew": null}` | `"Accepted"`: the frames of the Visualizer of this window in the last second, and the mean time of one in ns. `Load` has the numbers of the last window that sent them. `null` or the end of the connection takes them away |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the free place for the next fixture after `quantity` fixtures of `channels` channels, or `null` |
-//! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
+//! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "name": ..., "sources": [...], "masters": [...], "slot": ...}}`: each source of the channel now, the one in control first, with its reason, its time and who started it, and each master with the value before and after it, or `NoSuchUniverse`, `NoSuchAddress` |
+//! | `{"ChannelHistory": {"channel": {"universe": ..., "address": ...}}}` | `{"ChannelHistory": {"channel": ..., "slots": [[0, 255], ...], "now": ...}}`: the lowest and the highest byte of the channel in each 250 ms of the last 60 s, the newest last, and its byte now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, those that `SelectGrid` takes in `all_grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
@@ -114,11 +115,11 @@ pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
-    FxFault, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project,
-    Property, Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout,
-    Text, Unopened,
+    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels,
+    LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
+    LookTiming, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
+    Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State,
+    StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use projection::Question;
@@ -277,6 +278,8 @@ pub enum Request {
     Sent { output: OutputNumber },
     /// What gives `channel` its value at the output now (M1).
     Why { channel: ChannelNumbers },
+    /// The bytes of `channel` at the output in the last 60 s (WHY-SOURCES).
+    ChannelHistory { channel: ChannelNumbers },
     /// The cue that gives each value that the programmer holds its value below the
     /// programmer: the list of Update (UPDATE-CUE).
     UpdateSources,
@@ -837,10 +840,30 @@ pub enum Reply<'a> {
         first: u16,
         bytes: &'a [u8],
     },
-    /// The answer to `Why`, from the newest frame.
+    /// The answer to `Why`, from the newest frame. `name` is the name of the channel in its fixture
+    /// type, `None` with no fixture. `sources` has the source in control first, then each other one
+    /// that gives the channel a value now, from the highest, and the home value last. `masters` has
+    /// each master that the channel follows, in the order in which the value goes through them.
+    /// `slot` is the number of the 250 ms of engine time that the frame is in: with a new number,
+    /// `ChannelHistory` has a new slot.
     Why {
         channel: ChannelNumbers,
-        origin: Origin<'a>,
+        name: Option<&'a str>,
+        /// The name of the line of the fixture controls that moves the channel.
+        control: Option<&'a str>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        sources: &'a [ChannelSource<'a>],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        masters: &'a [ChannelMaster<'a>],
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        slot: u64,
+    },
+    /// The answer to `ChannelHistory`, from the newest frame: the lowest and the highest byte in each
+    /// slot of 250 ms of the last 60 s, the newest last, and the byte `now`.
+    ChannelHistory {
+        channel: ChannelNumbers,
+        slots: &'a [[u8; 2]],
+        now: u8,
     },
     /// The answer to `UpdateSources`, from the newest frame: each value that the programmer
     /// holds, with the cue that gives the value below it, and the cues that are active. The
@@ -1003,6 +1026,114 @@ pub struct HeldChannels {
     pub count: u16,
 }
 
+/// One source of a channel, in the answer to `Why`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChannelSource<'a> {
+    /// Of an FX, the origin of its cue.
+    pub origin: Origin<'a>,
+    /// The FX of the cue that changes the value. `None` for the source itself.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub fx: Option<SourceFx>,
+    /// Of the first source, why it has control over the next one. Of each other source, what it lost
+    /// to the first one by.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub reason: Reason,
+    /// The time that it is on, in ms. `None` for the home value.
+    pub on_ms: Option<u32>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub by: Option<StartedBy>,
+}
+
+/// An FX of a cue, as a source of a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SourceFx {
+    /// Its number in the cue, from 1: a higher one is a higher layer.
+    pub number: u16,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub kind: SourceFxKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SourceFxKind {
+    /// One fixed colour.
+    Colour,
+    Move(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
+    /// A script, and how its picture joins the layers below it.
+    Script(#[cfg_attr(feature = "ts", ts(inline))] FxJoin),
+}
+
+/// What decides between 2 sources of a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Reason {
+    /// The light of Doctor is above each other source.
+    Doctor,
+    /// The programmer is above each other source.
+    Hand,
+    /// The priority levels, or a cue stack and the show of a song.
+    Priority,
+    /// The levels of the show of a song.
+    SongLevel,
+    /// The place in the take of a song.
+    Rank,
+    /// The higher value. At equal values it is the later start.
+    Highest,
+    /// The later start.
+    Latest,
+    /// The upper one of 2 shows.
+    Show,
+    /// No other source has the channel.
+    Only,
+    /// An FX that acts on the value.
+    Adds,
+    /// The home value: it is below each source.
+    Home,
+}
+
+/// Who started a source of a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum StartedBy {
+    Hand,
+    Doctor,
+    /// The song of its `origin`.
+    Song,
+    /// The cue `cue`, from 1, of the cue stack `stack`, which refers to the cue stack of the source.
+    Cue {
+        stack: u16,
+        cue: u16,
+    },
+}
+
+/// A master that a channel follows, in the answer to `Why`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChannelMaster<'a> {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub master: MasterName<'a>,
+    /// Its level, 255 is full.
+    pub level: u8,
+    /// The byte of the channel before and after it. `None` when the desk does not know them, in the
+    /// Fade of a channel value that the programmer let go.
+    pub values: Option<[u8; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum MasterName<'a> {
+    GrandMaster,
+    /// The group master of this group.
+    Group(&'a str),
+    /// Only while it is on.
+    Blackout,
+    /// Blackout on a channel that can turn a laser on: it turns off each laser, also of a fixture
+    /// that is excluded from Blackout. Only while it is on.
+    BlackoutOfLasers,
+}
+
 /// What gives a channel its value at the output now (M1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1012,6 +1143,8 @@ pub enum Origin<'a> {
     Home,
     /// A programmer value or a raw hold.
     Programmer,
+    /// The light of Doctor (DOCTOR-LIGHT).
+    Doctor,
     /// The play of cue stack `look`: its button is the playback. `cue` is the cue of the
     /// cue stack `stack` that gives the value, counted from 1. `stack` is `look`, or the cue
     /// stack that the cue of `look` refers to, also through other cue stacks. A pattern has
@@ -1030,11 +1163,18 @@ pub enum Origin<'a> {
         song: Option<&'a str>,
         #[cfg_attr(feature = "ts", ts(inline))]
         level: SongLevel,
+        /// The deck that has the song, from 1, and the level that the crossfader gives its show, in
+        /// percent: `None` while PERFORM is off.
+        deck: Option<u8>,
+        show_level: Option<u8>,
         stack: Option<u16>,
         cue: Option<u16>,
         palette: Option<&'a str>,
     },
 }
+
+/// The most slots that one `ChannelHistory` carries: 60 s.
+pub const HISTORY_SLOTS: u64 = 240;
 
 /// The most fixtures one `Found` carries.
 pub const MATCHES: usize = 50;

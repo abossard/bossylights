@@ -4,14 +4,16 @@
 //! preallocated reader box; callers receive only focused views and deltas from a
 //! `Snapshot`.
 
+use crate::grabs::RawRows;
+use crate::tick::Moment;
 use crate::{
     ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
     OutputNumber, Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, PLAYS, Play, Since,
-    SongPart, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play,
+    Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
 use looks::Preview;
 use measure::{Summary, Times};
@@ -78,6 +80,10 @@ pub(crate) struct Publication<'a> {
     pub fx: &'a [Times; Cue::FX],
     pub pictures: [Option<&'a Arc<FxPicture>>; Cue::FX],
     pub link: LinkTimes,
+    /// The moment at which the play in each slot froze ([`Snapshot::moment`]).
+    pub frozen: &'a [Option<Since>; PLAYS],
+    /// The channels of the light of Doctor, while there is one.
+    pub doctor: Option<RawRows<'a>>,
     pub applied: u64,
     pub revision: u64,
 }
@@ -99,6 +105,11 @@ pub struct Snapshot {
     fx: Box<[Times; Cue::FX]>,
     pictures: [Option<Arc<FxPicture>>; Cue::FX],
     link: LinkTimes,
+    frozen: [Option<Since>; PLAYS],
+    /// Whether Doctor has its light. Only then its values and its channels are those of the frame.
+    doctor_lights: bool,
+    doctor_held: Box<[Levels; MAX_UNIVERSES as usize]>,
+    doctor_holds: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
     applied: u64,
     revision: u64,
 }
@@ -118,6 +129,19 @@ pub enum Origin {
     Play(Play),
     /// A part of the show of the open song.
     Song(SongPart),
+}
+
+/// How the programmer has a channel in one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByHand {
+    /// It holds this channel value.
+    Channel(u8),
+    /// It has a value of a light, also in the Fade of its release.
+    Light,
+    /// A channel value goes in the Fade of its release.
+    Leaving,
+    /// Doctor has the channel, and the frame does not know whether the programmer holds a light below it.
+    Hidden,
 }
 
 /// How late an output's device was handed its frames, so far: on the output's own
@@ -145,6 +169,10 @@ impl Snapshot {
             fx: Box::new([Times::ZERO; Cue::FX]),
             pictures: [const { None }; Cue::FX],
             link: LinkTimes::ZERO,
+            frozen: [None; PLAYS],
+            doctor_lights: false,
+            doctor_held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
+            doctor_holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
             applied: 0,
             revision: 0,
         }
@@ -168,6 +196,14 @@ impl Snapshot {
         self.fx.copy_from_slice(from.fx);
         self.pictures = from.pictures.map(Option::<&_>::cloned);
         self.link = from.link;
+        self.frozen = *from.frozen;
+        self.doctor_lights = from.doctor.is_some();
+        if let Some((held, holds)) = from.doctor {
+            let rows = self.doctor_held.iter_mut().zip(&mut *self.doctor_holds);
+            for ((to, to_holds), (from, from_holds)) in rows.zip(held.iter().zip(holds)) {
+                (*to, *to_holds) = (*from, *from_holds);
+            }
+        }
         self.applied = from.applied;
         self.revision = from.revision;
     }
@@ -188,6 +224,18 @@ impl Snapshot {
     /// The time and the beats since its start at which `play` sampled in the frame.
     pub fn sample_since(&self, play: &Play) -> Since {
         self.state.sample_since(play)
+    }
+
+    /// The moment since its start whose values `play` shows in the frame: in its Fade out the one of
+    /// its stop, and for a kept play the one at which it froze. `None` while it waits.
+    pub fn moment(&self, play: &Play) -> Option<Since> {
+        let frozen = self.frozen.get(play.play.slot()).copied().flatten();
+        Moment::of(&self.state, play, frozen).map(|moment| moment.since)
+    }
+
+    /// The level of each modifier slot in the frame.
+    pub fn levels(&self) -> [u8; MODIFIERS] {
+        self.state.levels()
     }
 
     pub fn blackout(&self) -> bool {
@@ -262,6 +310,31 @@ impl Snapshot {
             Some(at) => self.intensities.get(at / 2),
         };
         self.origin_of(tag.copied().unwrap_or(SourceTag::REST))
+    }
+
+    /// The value that the light of Doctor gives the channel `at`, counted from 0 over the space, in
+    /// this wake's frame.
+    pub fn doctor(&self, at: usize) -> Option<u8> {
+        let (row, address) = (at / ADDRESSES, at % ADDRESSES);
+        let has = self.doctor_lights && self.doctor_holds.get(row)?.has(address);
+        let value = self.doctor_held.get(row)?.0.get(address)?;
+        has.then_some(*value)
+    }
+
+    /// How the programmer has the channel `at`, counted from 0 over the space, in this wake's frame.
+    pub fn by_hand(&self, at: usize) -> Option<ByHand> {
+        let tag = *self.sources.get(at)?;
+        if tag != SourceTag::RAW {
+            return tag.is_programmer().then_some(ByHand::Light);
+        }
+        let (row, address) = (at / ADDRESSES, at % ADDRESSES);
+        let held = (self.holds.get(row)).is_some_and(|holds| holds.has(address));
+        let value = (self.held.get(row)).and_then(|row| row.0.get(address));
+        Some(match value.filter(|_| held) {
+            Some(value) => ByHand::Channel(*value),
+            None if self.doctor(at).is_some() => ByHand::Hidden,
+            None => ByHand::Leaving,
+        })
     }
 
     fn origin_of(&self, tag: SourceTag) -> Origin {

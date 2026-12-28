@@ -137,7 +137,7 @@
 - When the light of Doctor ends before its step, the step waits for a new press on its button. The answers from before stay. A change of Patch ends the light too. (D3, DOCTOR)
 - The wrong picture of the order of the strips has the 4 colours moved by 1 place. (D3, DOCTOR)
 - Doctor has no tap step and takes no Space key, so Space is Blackout also in Doctor. No check asks whether the lights are on the beat of the music. (owner, 2026-12-26)
-- Why shows the light of Doctor as the programmer. (D3, DOCTOR)
+- Why shows the light of Doctor as its own source, above the programmer. (D3, WHY-SOURCES)
 - Doctor gives its light only while the Grand Master is at full, because the operator compares the light with the value that the desk sends. (D3, DOCTOR)
 - The operator can accept a light that Blackout leaves on, because he can exclude a light from Blackout on purpose. The same is true for each finding of a check with a question whose rule has no limit to change. (D3, DOCTOR)
 - PERFORM ends the permission of the rehearsal. A check that was open asks for it again after PERFORM. (D3, DOCTOR)

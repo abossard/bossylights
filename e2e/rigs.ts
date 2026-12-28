@@ -8,8 +8,8 @@ import { query, send } from "./api";
 import { litOf, type Lit } from "./delta";
 import { expect, GARAGE, test as base } from "./engine";
 
-/** A turn of a head: its travel in degrees, and the channels of its coarse byte and its fine byte. */
-type Turn = { degrees: number; coarse: string; fine: string };
+/** A turn of a head: the name of its coarse channel in its fixture type, its travel in degrees, and the channels of its coarse byte and its fine byte. */
+type Turn = { name: string; degrees: number; coarse: string; fine: string };
 
 /** The pan and tilt bytes of a fixture at the degrees of the position tests: at `drums`, the positions of the palette Drums, and at `moved`, its new positions. */
 type Aim = { drums: Lit; moved: Lit };
@@ -47,8 +47,8 @@ export type Rig = {
   free: { universe: number; address: number };
   /** A moving head with a colour wheel: the dimmer channels at 100% and at 50%, its turns, and its channels at the colours of the palette tests (A 20). */
   head: { name: string; full: Lit; half: Lit; under: (level: Level) => Lit; pan: Turn; tilt: Turn; aim: Aim; paint: { orange: Lit; green: Lit; blue: Lit } };
-  /** A fixture with a dimmer and no colour. */
-  dimmer: { name: string; full: Lit; half: Lit; under: (level: Level) => Lit };
+  /** A fixture with a dimmer and no colour. `channel` is the name of its first channel in its fixture type. */
+  dimmer: { name: string; channel: string; full: Lit; half: Lit; under: (level: Level) => Lit };
   /** A moving light that mixes its colour. `second` is a fixture of the same type, which a test adds at `free`: its values at rest, and at 60° pan and 50° tilt. */
   colour: { name: string; full: Lit; under: (level: Level) => Lit; mix: Mix; aim: Aim; second: { maker: string; model: string; mode: string; rest: Lit; aim: Lit; mix: Mix } };
   /** A light that mixes its colour and has no dimmer. */
@@ -74,14 +74,14 @@ export const RIGS = {
       full: { "1/6": 255, "1/14": 255 },
       half: { "1/6": 128, "1/14": 128 },
       under: under8("1/6", "1/14"),
-      pan: { degrees: 540, coarse: "1/1", fine: "1/2" },
-      tilt: { degrees: 190, coarse: "1/3", fine: "1/4" },
+      pan: { name: "Pan", degrees: 540, coarse: "1/1", fine: "1/2" },
+      tilt: { name: "Tilt", degrees: 190, coarse: "1/3", fine: "1/4" },
       // 500° pan and 150° tilt, and then 50° pan and 30° tilt (A 9).
       aim: { drums: { "1/1": 237, "1/2": 9, "1/3": 202, "1/4": 26 }, moved: { "1/1": 23, "1/2": 180, "1/3": 40, "1/4": 108 } },
       // The colour wheel of the Spot at 1/8, and the colour of the Wash from 1/16 on.
       paint: { orange: { "1/8": 36, "1/16": 255, "1/17": 153 }, green: { "1/8": 54, "1/17": 255 }, blue: { "1/8": 72, "1/18": 255 } },
     },
-    dimmer: { name: "UV wash", full: { "1/27": 255 }, half: { "1/27": 128 }, under: under8("1/27") },
+    dimmer: { name: "UV wash", channel: "Dimmer", full: { "1/27": 255 }, half: { "1/27": 128 }, under: under8("1/27") },
     // The 10 LEDs of the Ball have red at 1/38 and then each 4 channels. A second Beam Ball at 1/100 has its LEDs from 1/107 on.
     colour: {
       name: "Ball",
@@ -120,8 +120,8 @@ export const RIGS = {
       full: { "2/512": 255, "3/1": 255 },
       half: { "2/512": 128 },
       under: under16("2/512", "3/1"),
-      pan: { degrees: 630, coarse: "2/504", fine: "2/505" },
-      tilt: { degrees: 270, coarse: "2/506", fine: "2/507" },
+      pan: { name: "Pan Movement", degrees: 630, coarse: "2/504", fine: "2/505" },
+      tilt: { name: "Tilt Movement", degrees: 270, coarse: "2/506", fine: "2/507" },
       // The same degrees as on the garage rig, with the travel of the Front spot.
       aim: { drums: { "2/504": 203, "2/505": 44, "2/506": 142, "2/507": 56 }, moved: { "2/504": 20, "2/505": 81, "2/506": 28, "2/507": 114 } },
       // The colour wheel at 2/508, in the middle of the range of each colour.
@@ -129,6 +129,7 @@ export const RIGS = {
     },
     dimmer: {
       name: "Stalls",
+      channel: "Ch1 Dimmer",
       full: { "4/100": 255, "4/101": 255, "4/102": 255, "4/103": 255, "4/104": 255, "4/105": 255 },
       half: { "4/100": 128, "4/101": 128, "4/102": 128, "4/103": 128, "4/104": 128, "4/105": 128 },
       under: under8("4/100", "4/101", "4/102", "4/103", "4/104", "4/105"),

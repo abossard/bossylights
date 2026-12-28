@@ -19,6 +19,7 @@ import { doctorIn, keepThis, press } from "../person";
 import { linesOf, logged, logsIn, onlyLog, us } from "../session-log";
 import { afterEngine, afterFile, afterFrames, afterPicture, afterRequests, fitted, settled } from "../settled";
 import { crossfadersOf, type DeckRecording, giveOs2l, linkClosesOf, readBytes, type RecordedBytes, recordingOf, reports, type SongTime, songTimesOf, withPaths } from "../virtualdj";
+import { expectSources, FX_ACTS, HOME_ALONE, HOME_BELOW, pressChannel, REASON, type Source, starting } from "../why";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -1561,6 +1562,9 @@ async function runningHas(page: Page, shows: { look: number; deck: number | null
     if (level !== undefined) await expect(row, `the level of Cue stack ${look} in Running ${where}`).toHaveText(new RegExp(`Show ${level} %`));
   }
 }
+
+/** The line of Why for a part of the show of `song`: its level and its cue stack and cue as `part`, on for `on` ms in the time of the song. */
+const partLine = (song: string, part: string, reason: string, on: number): Source => ({ source: part, reason, on, by: song });
 
 /** The operator reads the shows of deck 1 and deck 2 in Decks and in Running, where the cue stack 1 is on deck 1 and the cue stack 2 on deck 2. A show at the level 0 is not in Running. */
 async function deskReads(page: Page, levels: (number | null)[], where: string) {
@@ -3356,7 +3360,7 @@ test.describe("the song data", () => {
     test.describe("set from the desk", () => {
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
 
-      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY @UI-EXECUTE The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
+      test("@SONG-SHOW-LOOKS @UNDO @SONG-SHOW-PHASES @SONG-SHOW-WHY @WHY-SOURCES @UI-EXECUTE The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData, frames }, testInfo) => {
         test.slow();
         const { device, songs, purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
         const phases = page.getByRole("region", { name: "Phases", exact: true });
@@ -3630,14 +3634,16 @@ test.describe("the song data", () => {
         const channelCell = (channel: string) => page.getByRole("region", { name: "Patch" }).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: channel, exact: true });
         const readout = (name: string) => openSongOf(page).getByRole("timer", { name, exact: true });
         const phaseIs = (text: string) => expect(readout("Phase"), "Open song shows the phase now and the bars to its end").toHaveText(text);
-        /** Why, in the layout Patch, gives `lines` for `channel`: a value of the show of a song has its song and a level, and no playback. */
-        const whyGives = async (channel: string, level: string, look: number, cue: number) => {
+        /** Why, in the layout Patch, gives the level, the cue stack and the cue for `channel`: a value of the show of a song has its song and a level, and no playback. The channel has the name `name` and exactly `sources`. */
+        const whyGives = async (channel: string, level: string, look: number, cue: number, name: string, sources: Source[]) => {
           await useLayout(page, "Patch");
           await channelCell(channel).click();
           for (const [label, text] of Object.entries({ Channel: channel, Song: songs[purple].title, Level: level, "Cue stack": `Cue stack ${look}`, Cue: `Cue ${cue}` })) await expect(why.getByLabel(label, { exact: true }), `the line ${label} of Why for ${channel}`).toHaveText(text);
           await expect(why.getByRole("term")).toHaveText(["Channel", "Fixture", "Song", "Level", "Cue stack", "Cue"]);
+          await expectSources(page, clock, name, [...sources, HOME_BELOW]);
           await showSong();
         };
+        const part = (level: string, look: number, cue: number, reason: string, on: number) => partLine(songs[purple].title, `${level}, Cue stack ${look}, Cue ${cue}`, reason, on);
         /**
          * Running lists the cue stacks `stacks` of the show of the song and no other, each with its level and its load, and with no Stop.
          * It gives the control of each one, in percent of the channels that have a source.
@@ -3669,13 +3675,22 @@ test.describe("the song data", () => {
         await jumpGives(9, dimmed(RED_DROP, 102), "at the start of the second Drop, with the hit again");
         await phaseIs("Drop, 2 bars to its end");
         share(await runsStacks([[1, "Show file", 5], [2, "This song, This phase only", 3], [3, "Hit", 3]]));
-        await whyGives("1/6", "Hit", 3, 1);
+        await whyGives("1/6", "Hit", 3, 1, "Spot: Dimmer", [part("Hit", 3, 1, REASON.songLevel.wins, 0), part("Show file", 1, 1, REASON.songLevel.loses, 0)]);
 
         // After the pass of the hit: Cue stack 2 has the red of This song, so Cue stack 1 does not have the control of each channel.
         await jumpGives(10, RED_DROP, "in the second Drop, after the pass of the hit");
         share(await runsStacks([[1, "Show file", 5], [2, "This song, This phase only", 3]]));
-        await whyGives("1/16", "This song, This phase only", 2, 1);
-        await whyGives("1/6", "Show file", 1, 1);
+        await whyGives("1/16", "This song, This phase only", 2, 1, "Red", [part("This song, This phase only", 2, 1, REASON.only.wins, 1000)]);
+        await whyGives("1/6", "Show file", 1, 1, "Spot: Dimmer", [part("Show file", 1, 1, REASON.only.wins, 1000)]);
+        // The operator also starts Cue stack 2 in Execute: it has priority over the show of the song, whose cue stack stays in the list.
+        const byHand = await starting(clock, () => stack(2).click());
+        await outputIs(RED_DROP, "in the second Drop, with Cue stack 2 also in Execute");
+        await pressChannel(page, "1/16");
+        await expectSources(page, clock, "Red", [{ source: "Cue stack 2, Cue 1", reason: REASON.priority.wins, started: byHand, by: "hand" }, part("This song, This phase only", 2, 1, REASON.priority.loses, 1000), HOME_BELOW]);
+        await showSong();
+        await stack(2).click();
+        await expect(stack(2)).toHaveAttribute("aria-pressed", "false");
+        await outputIs(RED_DROP, "in the second Drop, after Cue stack 2 stops in Execute");
 
         // A press changes what plays: with Instead of the show file, Cue stack 2 plays alone.
         await cell("This song, Drop").click();
@@ -3696,13 +3711,13 @@ test.describe("the song data", () => {
         // A jump changes the phase, the cue and what plays. The first Drop has no red.
         await jumpGives(4, DROP_CUE_1, "in the first Drop, with no red and no hit");
         expect(await runsStacks([[1, "Show file", 5]])).toEqual([100]);
-        await whyGives("1/6", "Show file", 1, 1);
+        await whyGives("1/6", "Show file", 1, 1, "Spot: Dimmer", [part("Show file", 1, 1, REASON.only.wins, 1000)]);
         await useLayout(page, "Patch");
         await channelCell("1/16").click();
         await expect(why.getByText("No cue stack and no programmer value controls this channel.", { exact: true })).toHaveCount(1);
         await showSong();
         await jumpGives(6, DROP_MIDDLE, "in Cue 2 of Cue stack 1");
-        await whyGives("1/6", "Show file", 1, 2);
+        await whyGives("1/6", "Show file", 1, 2, "Spot: Dimmer", [part("Show file", 1, 2, REASON.only.wins, 3000)]);
         await jumpGives(5, DROP_CUE_1, "1 bar before the end of the first Drop");
         await phaseIs("Drop, 1 bar to its end");
         await jumpGives(7, REST, "in the Breakdown");
@@ -3727,7 +3742,7 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("cues.bossylights"), [], { phases: [], groups: HEADS, song_shows: [{ song: PURPLE_HASH, cues: TIMED_CUES }] })),
     });
 
-    test("@SONG-SHOW-CUES @TIMELINE Each cue of a song plays for its length, a cue with own values above a cue stack, and cues at one time are on 2 lines of the Timeline. When the analysis or a dragged border moves a phase, its cue moves with it, and a pinned cue and a cue with no phase keep their time. The saved show file has the cues", async ({ engine, page, clock, network, songData }, testInfo) => {
+    test("@SONG-SHOW-CUES @TIMELINE @WHY-SOURCES Each cue of a song plays for its length, a cue with own values above a cue stack, and cues at one time are on 2 lines of the Timeline. When the analysis or a dragged border moves a phase, its cue moves with it, and a pinned cue and a cue with no phase keep their time. The saved show file has the cues", async ({ engine, page, clock, network, songData }, testInfo) => {
       test.slow();
       const { purple, analyse, jumpGives, openHeld, playFrom, plays } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
       const timeline = timelineOf(page);
@@ -3769,6 +3784,12 @@ test.describe("the song data", () => {
         [5600, REST, "after both cues"],
         [8200, { ...REST, ...RED }, "in the pinned cue"],
       ]);
+      // WHY-SOURCES: a cue with its own values has no cue stack. It is above the cue that plays Cue stack 1, which started 0.5 s before it.
+      const cueLine = (cue: string, reason: string, on: number) => partLine(TAG_TITLES[0], cue, reason, on);
+      await jumpGives(4, dimmed(DROP_CUE_1, 51), "where a cue with own values and a cue stack play");
+      await pressChannel(page, "1/6");
+      await expectSources(page, clock, "Spot: Dimmer", [cueLine("Cues", REASON.songLevel.wins, 0), cueLine("Cues, Cue stack 1, Cue 1", REASON.songLevel.loses, 500), HOME_BELOW]);
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
 
       // The last cue has its own values and an FX: the Mover goes along a circle around its position. The place of the song says where the Mover is, after a jump and in a run.
       const CIRCLE = 21_000;
@@ -3786,6 +3807,10 @@ test.describe("the song data", () => {
       };
       const jumped = await circleAt(CIRCLE, async () => (await litAt(engine))["1/6"] === 255);
       expect(away(jumped, { pan: 50, tilt: 30 }), "the FX moves the Mover away from the position of the cue").toBeGreaterThan(10);
+      // WHY-SOURCES: the FX of a cue of the song comes after its cue, with the time of the cue.
+      await pressChannel(page, "1/1");
+      await expectSources(page, clock, "Pan", [cueLine("Cues", REASON.only.wins, 1000), cueLine("FX 1, Circle", FX_ACTS, 1000), HOME_BELOW]);
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
       await circleAt(CIRCLE + 1000, async () => away(await degrees(), jumped) > 10);
       await circleAt(CIRCLE - 1000, async () => away(await degrees(), jumped) > 10);
       await (await playFrom(CIRCLE - 1000))(CIRCLE);
@@ -4866,7 +4891,7 @@ test.describe("the song data", () => {
 
       test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("values.bossylights"), [2, 6], VALUE_PARTS)) });
 
-      test("@TIMELINE @SONG-SHOW-CUES @SMALL-REST @TAKE-RELEASE @TAKE-SAYS-OFF The operator busks with Record live on: the palettes Red, Blue with a Fade and Side, 2 drags of Intensity, one of them in the Fade of Blue, a drag of a colour fader, Release and Release all. The take gives the same light after a jump and in a run. It has the palettes and not their colour: a changed palette Red replays its new colour, and Undo gives the old one back. A Release by the hand in a replay lets the colour of the take go up to its next palette. A second take has what the programmer holds at Play, and Record is On of the new cue stack and Release. Stop in the line New cue stack stops this cue stack in the take up to its next On. A palette of a take shows again when the hand lets a part of its lights go, live and in the new take", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+      test("@TIMELINE @SONG-SHOW-CUES @SMALL-REST @TAKE-RELEASE @TAKE-SAYS-OFF @WHY-SOURCES The operator busks with Record live on: the palettes Red, Blue with a Fade and Side, 2 drags of Intensity, one of them in the Fade of Blue, a drag of a colour fader, Release and Release all. The take gives the same light after a jump and in a run. It has the palettes and not their colour: a changed palette Red replays its new colour, and Undo gives the old one back. A Release by the hand in a replay lets the colour of the take go up to its next palette. A second take has what the programmer holds at Play, and Record is On of the new cue stack and Release. Stop in the line New cue stack stops this cue stack in the take up to its next On. A palette of a take shows again when the hand lets a part of its lights go, live and in the new take", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
         test.slow();
         const { BUSK, live, reads, fades, does, grab, purple, outputIs, jumpGives, openHeld, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, jumpsGive, replayGives, coloursOf, openAgain, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
         const programmer = programmerOf(page);
@@ -4957,6 +4982,27 @@ test.describe("the song data", () => {
         ];
         await actionsAre("Red of Heads", ACTIONS);
         await replayGives(BUSK, "the take");
+        // WHY-SOURCES: at 7 s the take has the palette Side since 6.8 s, Cue stack 2 since 5.7 s and Cue stack 6 since 1 s. The later cue stack is higher in the take, and the time of each one starts at its action.
+        const ofTake = (what: string, reason: string, on: number) => partLine(TAG_TITLES[0], what, reason, on);
+        await jumpGives(7, full({ ...RED, ...SIDE }), "in the take, after the palette Side");
+        await pressChannel(page, "1/1");
+        await expectSources(page, clock, "Pan", [ofTake("Take", REASON.only.wins, 200), HOME_BELOW]);
+        await pressChannel(page, "1/16");
+        await expectSources(page, clock, "Red", [ofTake("Take, Cue stack 2, Cue 1", REASON.take.wins, 1300), ofTake("Take, Cue stack 6, Cue 1", REASON.take.loses, 6000), HOME_BELOW]);
+        // The hand stops Cue stack 2 in Execute and so takes it from the take: it has no line. After a start it has the line of Execute, and the take has no line for it.
+        await useLayout(page, "Show");
+        await press(2, false);
+        await outputIs(full({ ...GREEN, ...SIDE }), "in the take, with Cue stack 2 stopped by the hand");
+        await pressChannel(page, "1/16");
+        await expectSources(page, clock, "Red", [ofTake("Take, Cue stack 6, Cue 1", REASON.only.wins, 6000), HOME_BELOW]);
+        await useLayout(page, "Show");
+        const byHand = await starting(clock, () => press(2, true));
+        await outputIs(full({ ...RED, ...SIDE }), "in the take, with Cue stack 2 started by the hand");
+        await pressChannel(page, "1/16");
+        await expectSources(page, clock, "Red", [{ source: "Cue stack 2, Cue 1", reason: REASON.priority.wins, started: byHand, by: "hand" }, ofTake("Take, Cue stack 6, Cue 1", REASON.priority.loses, 6000), HOME_BELOW]);
+        await useLayout(page, "Show");
+        await press(2, false);
+        await showTake();
         /** Whether the mark of Red has more of the channel `one` than of the channel `other`: 0 is red, and 1 is green. */
         const markHas = async (one: number, other: number) => (await coloursOf("Red of Heads", [1510, 1540, 1570, 1600, 1650])).some((colour) => colour[one] - colour[other] > 60);
         expect(await markHas(0, 1), "the mark of the palette Red is red").toBe(true);
@@ -5356,6 +5402,40 @@ test.describe("the song data", () => {
           [7000, DROP_CUE_1, "in the cue that moved with its phase"],
           [11_000, DROP_CUE_1, "in the copy"],
         ]);
+      });
+    });
+
+    // WHY-SOURCES with ALL-FADERS: the Strobe has red at 1/81, warm white at 1/84 and cold white at 1/85. The take gives it the palette Warm at 2 s, and the fader Warm white at 100% at 5 s.
+    test.describe("with the warm white of a fixture in a take", () => {
+      const WARM_WHITE = 9;
+      const target = { Fixture: { fixture: 5 } };
+      const parts = {
+        phases: [],
+        colour_palettes: [{ name: "Warm", colour: { red: 65535, green: 0, blue: 0 }, parts: { [WARM_WHITE]: 50 } }],
+        takes: [{
+          take: 1,
+          name: "Take 1",
+          things: [{ Palette: { kind: "Colour", name: "Warm", target } }, { Programmer: { target, property: { Control: WARM_WHITE } } }],
+          actions: [{ at: 2000, thing: 0, did: { Apply: {} } }, { at: 5000, thing: 1, did: { Values: [[0, { Control: { control: WARM_WHITE, setting: { Amount: 65535 } } }]] } }],
+        }],
+        song_shows: [{ song: PURPLE_HASH, cues: [], takes: [1], plays: 1 }],
+      };
+      test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("warm-white.bossylights"), [], parts)) });
+
+      test("Why has the take as the source of each white LED of a fixture, from the palette of the take and from the fader Warm white in the take", { tag: ["@WHY-SOURCES"] }, async ({ engine, page, clock, network, songData }, testInfo) => {
+        const { purple, openHeld, jumpGives, showSong } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
+        await openHeld(purple);
+        const whyHas = async (channel: string, name: string, on: number) => {
+          await pressChannel(page, channel);
+          await expectSources(page, clock, name, [partLine(TAG_TITLES[0], "Take", REASON.only.wins, on), HOME_BELOW]);
+        };
+        await jumpGives(4, { ...REST, "1/81": 255, "1/84": 128 }, "in the take, with the palette Warm");
+        await whyHas("1/85", "Cold white", 2000);
+        await whyHas("1/84", "Warm white", 2000);
+        await showSong();
+        await jumpGives(6, { ...REST, "1/81": 255, "1/84": 255 }, "in the take, with the fader Warm white");
+        await whyHas("1/85", "Cold white", 4000);
+        await whyHas("1/84", "Warm white", 4000);
       });
     });
 
@@ -6439,7 +6519,7 @@ test.describe("the song data", () => {
       expect(checkShows(frames(), device, from, deck.lines.slice(0, 770)), "the places of the crossfader at which the frames show the 2 shows").toEqual([0, 0.25, 0.5, 0.75, 1, 0]);
     });
 
-    test("@DECK-SHOWS @UNDO The shows of 2 decks go on while another song opens. No cue stack ends the show of its deck and Undo gives it back, PERFORM off ends both, a deck that stops or that loads a song with no link ends its show, with Stay the light of the deck that stops holds, and a show with no room starts when room gets free. Decks and Running give the level of each show as the output has it, and Why and Update name the show of each deck, also while neither song is open. The open Update list follows the crossfader and the decks. A Go in a take fades from the light of the cue before it at each place of the crossfader. Each picture with the song that opens follows the deck of that song. Doctor names each show that gave light when the operator pressed Keep this, and no other", { tag: "@STATE-DESIGN" }, async ({ engine, page, clock, frames, network }, testInfo) => {
+    test("@DECK-SHOWS @UNDO @WHY-SOURCES The shows of 2 decks go on while another song opens. No cue stack ends the show of its deck and Undo gives it back, PERFORM off ends both, a deck that stops or that loads a song with no link ends its show, with Stay the light of the deck that stops holds, and a show with no room starts when room gets free. Decks and Running give the level of each show as the output has it, and Why and Update name the show of each deck, also while neither song is open. The open Update list follows the crossfader and the decks. A Go in a take fades from the light of the cue before it at each place of the crossfader. Each picture with the song that opens follows the deck of that song. Doctor names each show that gave light when the operator pressed Keep this, and no other", { tag: "@STATE-DESIGN" }, async ({ engine, page, clock, frames, network }, testInfo) => {
       test.slow();
       const seen = openSongsSeen(page);
       const { device, purple } = await linkShows({ engine, page, clock, network }, testInfo);
@@ -6512,6 +6592,20 @@ test.describe("the song data", () => {
       const a = { song: TAG_TITLES[0], look: 1, cue: 1 };
       const b = { song: TAG_TITLES[1], look: 2, cue: 6 };
       const fixtures: Record<string, string> = { "1/6": "Mover", "1/18": "Mover", "1/27": "UV wash", "1/36": "Ball" };
+      const names: Record<string, string> = { "1/6": "Spot: Dimmer", "1/18": "Blue", "1/27": "Dimmer", "1/36": "Master Dimmer" };
+      /** WHY-SOURCES: the line for the show of deck 1 or deck 2 at the level `level` in %. The cue stack of a song link plays from the start of the song. */
+      const deckLine = (deck: 1 | 2, level: number, reason: string) => {
+        const { song, look, cue } = deck === 1 ? a : b;
+        return partLine(song, `Deck ${deck}, Show ${level} %, This song, Whole song, Cue stack ${look}, Cue ${cue}`, reason, deck === 1 ? A_AT : B_AT);
+      };
+      const { highest, show: shows, only } = REASON;
+      /** The sources of each channel. A show at the level 0 has no line. */
+      const sources: Record<number, Record<string, Source[]>> = {
+        0: { "1/27": [deckLine(1, 100, only.wins), HOME_BELOW], "1/36": [HOME_ALONE] },
+        0.25: { "1/6": [deckLine(1, 100, highest.wins), deckLine(2, 50, highest.loses), HOME_BELOW], "1/18": [deckLine(2, 50, shows.wins), deckLine(1, 100, shows.loses), HOME_BELOW] },
+        1: { "1/27": [HOME_ALONE], "1/36": [deckLine(2, 100, only.wins), HOME_BELOW] },
+        0.5: { "1/27": [deckLine(1, 100, only.wins), HOME_BELOW], "1/36": [deckLine(2, 100, only.wins), HOME_BELOW], "1/6": [deckLine(2, 100, highest.wins), deckLine(1, 100, highest.loses), HOME_BELOW] },
+      };
       const places: [crossfader: number, levels: number[], channels: Record<string, typeof a | null>][] = [
         [0, [100, 0], { "1/27": a, "1/36": null }],
         [0.25, [100, 50], { "1/6": a, "1/18": b }],
@@ -6524,7 +6618,10 @@ test.describe("the song data", () => {
         await report({ crossfader, ...bothPlaces() });
         await outputIs(showsAt(crossfader, A_AT, B_AT), where);
         await deskReads(page, levels, where);
-        for (const [channel, show] of Object.entries(channels)) await whyNames(page, channel, fixtures[channel], show, where);
+        for (const [channel, show] of Object.entries(channels)) {
+          await whyNames(page, channel, fixtures[channel], show, where);
+          await expectSources(page, clock, names[channel], sources[crossfader][channel]);
+        }
       }
 
       // Update and Add to cue find the cue of each show below the programmer, and the cues take the values.

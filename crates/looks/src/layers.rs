@@ -92,6 +92,21 @@ impl Layers {
         self.scripts.get(at)?.as_ref()
     }
 
+    /// Whether one of `fields` shows the layer of the FX `at`.
+    pub(crate) fn shows(&self, at: usize, fields: &[Field], targets: Targets<'_>) -> bool {
+        self.lights.iter().any(|light| {
+            let own = targets.of(light.light);
+            light.fields.iter().any(|LayerField { place, shows }| {
+                let steps = match shows {
+                    Shows::Colour(_) => light.colours,
+                    Shows::Intensity(_) => light.intensities,
+                };
+                own.get(*place).is_some_and(|field| fields.contains(field))
+                    && steps.iter().any(|step| step.fx == at)
+            })
+        })
+    }
+
     /// The layers of `steps` over the value `below`, from the lowest to the highest: the part of each
     /// one that shows, and the value before and after `join` puts it on.
     fn fold<'a, T: Copy + 'a>(

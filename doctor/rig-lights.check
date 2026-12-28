@@ -4,6 +4,9 @@ for RIG-CHECK asks seen "First try with the real lights"
 for RIG-VARIETY asks seen "Doctor also lights a lamp with only a shutter, white or UV, and no laser"
 tests 4d6247
 same 78d34c "A new test edits a place in the Visualizer while the light of Doctor is on. It changes no rule of this check."
+same af1856 "A new test reads Why while Doctor lights a light. It changes no light and no question of this check."
+same 3e1285 "The test that reads Why while Doctor lights a light has a Release and a new value. It changes no light and no question of this check."
+same f90b68 "The test of a place in the Visualizer and the test that reads Why came together. No line of this check changed."
 when rehearsal
 takes light
 by light

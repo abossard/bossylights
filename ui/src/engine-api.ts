@@ -21,7 +21,7 @@ text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
+frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
 /**
  * The id of the page ([`ShownPage`]).
  */
@@ -2559,11 +2559,50 @@ travel: Degrees,
 /**
  * The properties that a value can set on it.
  */
-takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "NextPlace": { at: ChannelNumbers | null, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: string | null } | null }>, active: Array<{ look: number, cue: number }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
+takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "NextPlace": { at: ChannelNumbers | null, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, name: string | null, 
+/**
+ * The name of the line of the fixture controls that moves the channel.
+ */
+control: string | null, sources: Array<{ 
+/**
+ * Of an FX, the origin of its cue.
+ */
+origin: Origin, 
+/**
+ * The FX of the cue that changes the value. `None` for the source itself.
+ */
+fx: { 
+/**
+ * Its number in the cue, from 1: a higher one is a higher layer.
+ */
+number: number, kind: "Colour" | { "Move": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Script": "Normal" | "Mask" | "Add" | "Subtract" }, } | null, 
+/**
+ * Of the first source, why it has control over the next one. Of each other source, what it lost
+ * to the first one by.
+ */
+reason: "Doctor" | "Hand" | "Priority" | "SongLevel" | "Rank" | "Highest" | "Latest" | "Show" | "Only" | "Adds" | "Home", 
+/**
+ * The time that it is on, in ms. `None` for the home value.
+ */
+on_ms: number | null, by: "Hand" | "Doctor" | "Song" | { "Cue": { stack: number, cue: number, } } | null, }>, masters: Array<{ master: "GrandMaster" | { "Group": string } | "Blackout" | "BlackoutOfLasers", 
+/**
+ * Its level, 255 is full.
+ */
+level: number, 
+/**
+ * The byte of the channel before and after it. `None` when the desk does not know them, in the
+ * Fade of a channel value that the programmer let go.
+ */
+values: [number, number] | null, }>, slot: number, } } | { "ChannelHistory": { channel: ChannelNumbers, slots: Array<[number, number]>, now: number, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: string | null } | null }>, active: Array<{ look: number, cue: number }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
-export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { song: string | null, level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", stack: number | null, cue: number | null, palette: string | null, } };
+export type Origin = "Home" | "Programmer" | "Doctor" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { song: string | null, level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", 
+/**
+ * The deck that has the song, from 1, and the level that the crossfader gives its show, in
+ * percent: `None` while PERFORM is off.
+ */
+deck: number | null, show_level: number | null, stack: number | null, cue: number | null, palette: string | null, } };
 
 export type AfterHandoff = Array<HandoffPart>;
 
@@ -3233,6 +3272,7 @@ export const LIMITS = {
   fx_speed: [0,200],
   grid_cells: 512,
   haze: [0,100],
+  history_slots: 240,
   layout_columns: [6,16],
   layout_rows: [4,12],
   report_period: [1,1000],

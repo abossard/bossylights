@@ -4,12 +4,13 @@
 //! Confirm stores.
 
 use super::song_show::SongShow;
-use super::{Picture, shown_cue};
+use super::{HeldLights, Picture, shown_cue};
 use engine::Origin;
 use engine_core::{
     ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, MemberList,
     Members, Property, Rgb, SongPart, Target, Text, Wheel,
 };
+use rig::Patch;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
 
@@ -222,6 +223,29 @@ pub(super) fn stores<Place: Ord>(
     palettes.chain(lights).chain(channels).collect()
 }
 
+/// Each property that the programmer holds of the light of `held`.
+pub(super) fn held_properties(held: HeldLight) -> impl Iterator<Item = Property> {
+    [
+        (Property::Intensity, held.intensity.is_some()),
+        (Property::Colour, held.colour.is_some()),
+        (Property::Position, held.position.is_some()),
+    ]
+    .into_iter()
+    .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos))
+    .filter_map(|(property, held)| held.then_some(property))
+    .chain(held.controls.held().iter().map(Property::Control))
+}
+
+/// Whether the programmer holds a value of a light of `held` on a channel, counted from 0 over the
+/// space. A colour also holds the channel of each of its parts.
+pub(super) fn held_lights(patch: &Patch, held: &HeldLights) -> impl Fn(usize) -> bool {
+    let channels: BTreeSet<u32> = (held.iter())
+        .flat_map(|held| held_properties(held).map(move |property| (held.light, property)))
+        .flat_map(|(light, property)| patch.channels_moved(light, property))
+        .collect();
+    move |at| u32::try_from(at).is_ok_and(|at| channels.contains(&at))
+}
+
 /// The held values of the lights.
 fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
     let palettes = PaletteNames::of(picture);
@@ -231,21 +255,10 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
         // the line of a colour comes with its parts
         let has_line = held.colour.is_some()
             && (picture.patch.channel_of(held.light, Property::Colour)).is_some();
-        let own = if has_line {
-            held.controls.without(parts)
-        } else {
-            held.controls
-        };
-        let controls = own.properties();
-        let held_properties = [
-            (Property::Intensity, held.intensity.is_some()),
-            (Property::Colour, held.colour.is_some()),
-            (Property::Position, held.position.is_some()),
-        ]
-        .into_iter()
-        .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos))
-        .chain(controls.map(|property| (property, true)));
-        for (property, _) in held_properties.filter(|(_, held)| *held) {
+        let own = held_properties(held).filter(
+            |property| !matches!(property, Property::Control(part) if has_line && parts.has(*part)),
+        );
+        for property in own {
             // A group can hold a value for a light that cannot take it: that is no value of it.
             let Some(at) = picture.patch.channel_of(held.light, property) else {
                 continue;

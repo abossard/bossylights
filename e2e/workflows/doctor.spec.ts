@@ -4,16 +4,17 @@ import { join } from "node:path";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send } from "../api";
 import { latePictures } from "../commands";
-import { record, stack, toggle } from "../cue-stacks";
+import { faderTo, record, stack, toggle } from "../cue-stacks";
 import { ALL, AT_REST, cue, DMX_LIGHTS, light, LIGHTS, lit, openDesk, placesOf, RED_LINE, type Span, stackOf, STRIPS, test as base, USB_GONE, USB_SERIAL, UV_WASH, WASH_ONLY } from "../devices";
 import { editRoom, placeXOf, typeX } from "../draws-3d";
 import { expect } from "../engine";
 import { FAULTS, garage, pressesWith, pressWash, swapped } from "../faults";
 import type { Frame } from "../frames";
-import { averagesOf, barOf, checkLayout, pressUndo, programmerOf, selectFixture, showLayout, useLayout } from "../layout";
+import { averagesOf, barControls, barOf, checkLayout, pressUndo, programmerOf, selectFixture, showFader, showLayout, useLayout } from "../layout";
 import { CHANNELS, doctorButton, doctorIn, keepThis, personAt, press, pressBlackout, type Rig, stripIn } from "../person";
 import { afterEmitted, afterFile, afterFrames, afterRequests, settled } from "../settled";
 import { plugWidget } from "../widget";
+import { expectMasters, expectSources, HOME_BELOW, pressChannel, REASON, type Source, starting } from "../why";
 
 // DOCTOR (plan/open/03-0515-DOCTOR): Doctor checks the real rig with the operator. The desk decides what it can see, and asks 1 clear question for what only a person can see.
 // A robot does each check in the real UI (`person.ts`). It does the text beside Do, and answers from the frames of the fake devices. `faults.ts` has a fault for each line `breaks` of a check.
@@ -852,6 +853,83 @@ test("The operator records a cue while Doctor lights a light: the cue has only t
   await person.frames();
   const again = await spanOf(() => clock.advance(SPAN_MS));
   expect(valuesIn(again)).toEqual({ usb: [UV_WASH], strips: [[]] });
+});
+
+/** A channel that is at 255 when Doctor lights the lamp, with its name in the fixture type. */
+const FULL_AT: Record<string, [channel: string, name: string]> = {
+  Mover: ["1/6", "Spot: Dimmer"],
+  "UV wash": ["1/27", "Dimmer"],
+  Ball: ["1/36", "Master Dimmer"],
+  Strobe: ["1/84", "Warm white"],
+  ...Object.fromEntries(STRIPS.map((strip, at) => [strip, [`${at + 2}/4`, "White"]])),
+};
+/** The lamp of the channel that the programmer holds: LED Matrix line 2, whose White it holds at 0 with the colour red. */
+const HELD = "LED Matrix line 2";
+test("While Doctor lights a light, Why has Doctor as the first source, with its value before and after the Grand Master, and the programmer below it. The time of the programmer goes on during and after the light, and starts again with a new value after a Release during the light. End step takes the line of Doctor away", { tag: [...LIGHT, "@WHY-SOURCES"] }, async ({ rig, show }) => {
+  const { page, clock } = rig;
+  let heldOn = await starting(clock, () => light({ ...rig, show }));
+  await toggle(page, 1, false);
+  await clock.advance(SPAN_MS);
+  const why = page.getByRole("region", { name: "Why", exact: true });
+  const [noteOfDoctor, noteOfProgrammer] = ["Doctor", "The programmer"].map((source) => why.getByText(`${source} gives this channel its value.`, { exact: true }));
+  const programmer = (reason: string): Source => ({ source: "Programmer", reason, started: heldOn, by: "hand" });
+  /** The last byte of the channel of `lamp` at its output. */
+  const byteOf = (lamp: string) => {
+    const [universe, address] = FULL_AT[lamp][0].split("/").map(Number);
+    const { usb, strips } = lastFrames(rig);
+    return universe === 1 ? usb[address - 1] : strips[(universe - 2) * 512 + address - 1];
+  };
+  /** While Doctor does not light the lamp, only the programmer has its channel. */
+  const onlyProgrammer = async () => {
+    const [channel, name] = FULL_AT[HELD];
+    await pressChannel(page, channel);
+    await expectSources(page, clock, name, [programmer(REASON.programmer.wins), HOME_BELOW]);
+    await expect(noteOfProgrammer).toHaveCount(1);
+    await expect(noteOfDoctor).toHaveCount(0);
+    await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [0, 0] }], async () => byteOf(HELD));
+  };
+  await onlyProgrammer();
+
+  const person = personAt(rig);
+  await person.doctor.open();
+  await person.begin(NAMES["rig-lights"]);
+  let started = await starting(clock, person.act);
+  for (let at = 1; ; at++) {
+    await clock.advance(SPAN_MS);
+    const [lamp, ...others] = LAMPS.filter((name) => byteOf(name) === 255);
+    expect(others, "Doctor lights 1 light").toEqual([]);
+    const [channel, name] = FULL_AT[lamp];
+    await pressChannel(page, channel);
+    await expectSources(page, clock, name, [
+      { source: "Doctor", reason: REASON.doctor.wins, started, by: "Doctor" },
+      ...(lamp === HELD ? [programmer(REASON.doctor.loses)] : []),
+      HOME_BELOW,
+    ]);
+    await expect(noteOfDoctor).toHaveCount(1);
+    await expect(noteOfProgrammer).toHaveCount(0);
+    await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [255, 255] }], async () => byteOf(lamp));
+    if (lamp === HELD) {
+      // Release and a new value while Doctor lights the lamp: the time of the programmer starts at the new value.
+      const doctorLine: Source = { source: "Doctor", reason: REASON.doctor.wins, started, by: "Doctor" };
+      await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+      await expectSources(page, clock, name, [doctorLine, HOME_BELOW]);
+      await clock.advance(SPAN_MS);
+      await useLayout(page, "Programmer");
+      await showFader(page, "Red");
+      heldOn = await starting(clock, () => faderTo(programmerOf(page).getByRole("slider", { name: "Red", exact: true }), 100));
+      await clock.advance(SPAN_MS);
+      await expectSources(page, clock, name, [doctorLine, programmer(REASON.doctor.loses), HOME_BELOW]);
+    }
+    if (at === LAMPS.length) break;
+    started = await starting(clock, async () => {
+      await person.answer();
+      await person.frames();
+    });
+    if (lamp === HELD) await onlyProgrammer();
+  }
+  await press(person.doctor.view, "End step");
+  await person.frames();
+  await onlyProgrammer();
 });
 
 test("Doctor gives each LED strip its colour, and the operator selects the picture with the order that he sees and moves the slider to the light that he sees: the strips get red, green, blue and white, then white at 30 percent, then no light, and the DMX USB Pro stays at rest", { tag: LIGHT }, async ({ rig }) => {

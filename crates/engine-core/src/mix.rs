@@ -45,7 +45,7 @@ use crate::channel::{
     ADDRESSES, Aside, CHANNELS, Channels, Dimmed, Field, Flags, Levels, Pair, SPACE, Scale,
     SourceTag, intensity_scale, level_scale, put_word, scale, scale_step,
 };
-use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
+use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
 use core::time::Duration;
 
@@ -277,7 +277,7 @@ impl Ranks {
 /// What the Mixer compares between two offers for one channel: level, then rank, then start, or the
 /// place of a part of the show of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Source {
+pub struct Source {
     level: OfferLevel,
     /// The rank of a part of a take, else 0.
     rank: u16,
@@ -288,10 +288,102 @@ struct Source {
     upper: bool,
 }
 
+/// What decides which of 2 sources has a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecidedBy {
+    /// The level of the offers: the programmer, a priority level, or a level of the show of a song.
+    Level,
+    /// The rank in a take.
+    Rank,
+    /// The higher value, and at equal values what comes next.
+    Highest,
+    /// The upper one of 2 shows.
+    Show,
+    /// The later start.
+    Latest,
+}
+
 impl Source {
+    /// The source of `play`, a play of a cue stack, while it sounds.
+    pub fn of_play(play: &Play) -> Option<Self> {
+        play.state.sounds().then_some(Self {
+            level: OfferLevel::CueStack(play.priority),
+            rank: 0,
+            order: play.order,
+            side: None,
+            upper: false,
+        })
+    }
+
+    /// The source of `part` of the show of a song, with its rank in a take, and whether its show is
+    /// the upper one of 2.
+    pub fn of_part(part: SongPart, rank: u16, upper: bool) -> Self {
+        Self {
+            // the rank decides between the 2 levels of a take
+            level: OfferLevel::Song(match part.of_take() {
+                Some(_) => SongLevel::Take,
+                None => part.level,
+            }),
+            rank,
+            order: u64::from(part.place),
+            side: Some(part.side),
+            upper,
+        }
+    }
+
+    /// Whether it is a part of the show of a song.
+    pub fn of_song(self) -> bool {
+        self.side.is_some()
+    }
+
+    /// Whether it is a part of a take.
+    pub fn of_take(self) -> bool {
+        self.level == OfferLevel::Song(SongLevel::Take)
+    }
+
+    /// The place of the source in a list, the highest last: a cue stack is above each show. The
+    /// brightness, which only the Mixer knows, is not in it.
+    pub fn place(self) -> impl Ord {
+        (
+            !self.of_song(),
+            self.upper,
+            self.level,
+            self.rank,
+            self.order,
+        )
+    }
+
+    /// What decides between this source and `other` on a channel, where the `highest` value wins or
+    /// not.
+    pub fn decided_by(self, other: Self, highest: bool) -> DecidedBy {
+        let other_show = self.of_other_show(other);
+        if !other_show && self.level != other.level {
+            DecidedBy::Level
+        } else if !other_show && self.rank != other.rank {
+            DecidedBy::Rank
+        } else if highest {
+            DecidedBy::Highest
+        } else if other_show {
+            DecidedBy::Show
+        } else {
+            DecidedBy::Latest
+        }
+    }
+
     /// What decides before the start of the source and before its brightness.
     const fn above(self) -> (OfferLevel, u16) {
         (self.level, self.rank)
+    }
+
+    /// Whether the value of this source stays as it is while a movement of `new` is on its channel,
+    /// where the `highest` value wins or not: a movement moves what is not above it, and on the light of
+    /// the other show no movement goes on.
+    pub fn stays_under(self, new: Self, highest: bool) -> bool {
+        if self.of_other_show(new) {
+            self.upper || highest
+        } else {
+            self.above() > new.above()
+        }
     }
 
     /// Whether the 2 sources are parts of 2 shows.
@@ -1326,14 +1418,10 @@ impl Offers<'_> {
             return;
         };
         let held = self.held(coarse);
-        // on the light of the other show no movement goes on
-        let covers = |held: Source| match held.of_other_show(new) {
-            true => held.upper || self.channels.flags(coarse).is_some_and(Flags::highest),
-            false => held.above() > new.above(),
-        };
+        let highest = self.channels.flags(coarse).is_some_and(Flags::highest);
         let now = self.channels.value_word(coarse, fine);
         let (low, high) = (taken(from.min(to), fine), taken(from.max(to), fine));
-        if held.is_some_and(covers) || !(low..=high).contains(&now) {
+        if held.is_some_and(|held| held.stays_under(new, highest)) || !(low..=high).contains(&now) {
             return;
         }
         let step = if fine.is_some() { 1.0 } else { 256.0 };
@@ -1414,30 +1502,11 @@ impl Offers<'_> {
     /// Entry `by` of the source table, while it sounds.
     fn source(&self, by: usize) -> Option<Source> {
         if let Some(part) = SongPart::at(by) {
-            return Some(Source {
-                // the rank decides between the 2 levels of a take
-                level: OfferLevel::Song(match part.of_take() {
-                    Some(_) => SongLevel::Take,
-                    None => part.level,
-                }),
-                rank: self.ranks.get(part),
-                order: u64::from(part.place),
-                side: Some(part.side),
-                upper: self.lower.is_some_and(|lower| lower != part.side),
-            });
+            let upper = self.lower.is_some_and(|lower| lower != part.side);
+            return Some(Source::of_part(part, self.ranks.get(part), upper));
         }
         match by.checked_sub(PLAYS) {
-            None => self
-                .plays
-                .at(by)
-                .filter(|play| play.state.sounds())
-                .map(|play| Source {
-                    level: OfferLevel::CueStack(play.priority),
-                    rank: 0,
-                    order: play.order,
-                    side: None,
-                    upper: false,
-                }),
+            None => self.plays.at(by).and_then(|play| Source::of_play(&play)),
             Some(entry) => self
                 .grabs
                 .0
@@ -1607,17 +1676,14 @@ fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16,
     let Some(held) = held else {
         return true;
     };
-    let other_show = new.of_other_show(held);
-    if new.above() != held.above() && !other_show {
-        return new.above() > held.above();
+    match new.decided_by(held, highest) {
+        DecidedBy::Level | DecidedBy::Rank => new.above() > held.above(),
+        DecidedBy::Highest if bright != over => bright > over,
+        DecidedBy::Highest | DecidedBy::Show | DecidedBy::Latest if new.of_other_show(held) => {
+            new.upper
+        }
+        DecidedBy::Highest | DecidedBy::Show | DecidedBy::Latest => wins(new.order, held.order),
     }
-    if highest && bright != over {
-        return bright > over;
-    }
-    if other_show {
-        return new.upper;
-    }
-    wins(new.order, held.order)
 }
 
 /// The channel of `at`, or the coarse and the fine channel of a pair, inside the space. A field is

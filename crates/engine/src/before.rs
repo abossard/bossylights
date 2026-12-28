@@ -6,11 +6,13 @@
 //! With it comes what the take of the open song has in the frame (RECORD-LIVE): the front reads it
 //! for a press, because the hand then takes the thing from the take.
 
+use crate::shared::Shared;
 use engine_core::record::SOUNDS;
 use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Field, Held, HoldName, Levels, LightNumber, MAX_LIGHTS,
     Property,
 };
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 /// Bytes in one word of [`BeforeMasters::channels`].
@@ -187,29 +189,51 @@ impl BeforeMasters {
             direct: vec![0; self.direct.len()],
             intensities: vec![0; self.intensities.len()],
         };
+        self.settled(|| {
+            let rows = before
+                .rows
+                .iter_mut()
+                .flat_map(|row| row.0.as_chunks_mut::<BYTES>().0);
+            for (bytes, word) in rows.zip(self.channels.iter()) {
+                *bytes = word.load(Ordering::Relaxed).to_ne_bytes();
+            }
+            for (value, word) in before.direct.iter_mut().zip(self.direct.iter()) {
+                *value = word.load(Ordering::Relaxed);
+            }
+            for (value, slot) in before.intensities.iter_mut().zip(self.intensities.iter()) {
+                *value = slot.load(Ordering::Relaxed);
+            }
+        });
+        before
+    }
+
+    /// What `copy` reads of 1 frame: it reads again while the tick writes.
+    fn settled<T>(&self, mut copy: impl FnMut() -> T) -> T {
         loop {
             let sequence = self.sequence.load(Ordering::Acquire);
             if sequence.is_multiple_of(2) {
-                let rows = before
-                    .rows
-                    .iter_mut()
-                    .flat_map(|row| row.0.as_chunks_mut::<BYTES>().0);
-                for (bytes, word) in rows.zip(self.channels.iter()) {
-                    *bytes = word.load(Ordering::Relaxed).to_ne_bytes();
-                }
-                for (value, word) in before.direct.iter_mut().zip(self.direct.iter()) {
-                    *value = word.load(Ordering::Relaxed);
-                }
-                for (value, slot) in before.intensities.iter_mut().zip(self.intensities.iter()) {
-                    *value = slot.load(Ordering::Relaxed);
-                }
+                let copied = copy();
                 fence(Ordering::Acquire);
                 if self.sequence.load(Ordering::Relaxed) == sequence {
-                    return before;
+                    return copied;
                 }
             }
             std::hint::spin_loop();
         }
+    }
+}
+
+/// The values before the masters, for a reader off the tick.
+#[derive(Clone)]
+pub struct ValuesBefore(pub(crate) Arc<Shared>);
+
+impl ValuesBefore {
+    /// The bytes of the channels `channels`, counted from 0 over the space, in the last frame of the
+    /// tick: what the Mixer decided before raw channels, their Fade and the masters. 0 outside the
+    /// space.
+    pub fn bytes<const N: usize>(&self, channels: [usize; N]) -> [u8; N] {
+        let before = &self.0.before_masters;
+        before.settled(|| channels.map(|at| before.byte(u32::try_from(at).unwrap_or(u32::MAX))))
     }
 }
 

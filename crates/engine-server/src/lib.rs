@@ -37,6 +37,7 @@
 
 mod arrival;
 mod awake;
+mod channel_history;
 mod clock;
 mod collector;
 mod controller;
@@ -65,6 +66,7 @@ mod song_show;
 mod songs;
 mod update;
 mod way;
+mod why;
 
 #[cfg(feature = "test-support")]
 pub use arrival::signal_arrival;
@@ -84,9 +86,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
+use channel_history::ChannelHistory;
 use engine::{
     Arrived, Base, Begun, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView, Readings,
-    Sender, Sends, Snapshot, TickStatus,
+    Sender, Sends, Snapshot, TickStatus, ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -95,7 +98,7 @@ use engine_core::{
     ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Text,
+    ReportPeriod, Rgb, SavedLook, ShowFile, Since, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
@@ -499,6 +502,8 @@ where
         connections: watch::channel(()).0,
         places: AtomicU16::new(0),
         pictures,
+        channel_history: ChannelHistory::new(engine.universes()),
+        values_before: engine.values_before(),
         newest_asks,
         shelf,
         test_page: test_page(),
@@ -704,6 +709,10 @@ struct Api {
     places: AtomicU16,
     /// The newest frame, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
+    /// What the reader keeps of the last 60 s of each channel, for Why.
+    channel_history: ChannelHistory,
+    /// The values of the last frame before the masters, for Why.
+    values_before: ValuesBefore,
     /// Asks the reader to look now ([`Api::newest`]).
     newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
     /// The fixture library, once it is read.
@@ -1275,6 +1284,12 @@ impl Front {
         ))
     }
 
+    /// The moment that `snapshot` was taken under, `None` when it is not known yet.
+    fn moment(&mut self, snapshot: &Snapshot) -> Option<&Moment> {
+        self.receive();
+        under(&mut self.kept, snapshot.applied(), snapshot.revision())
+    }
+
     /// Keeps each moment that the front made since the last call.
     fn receive(&mut self) {
         while let Ok(moment) = self.moments.try_recv() {
@@ -1303,13 +1318,9 @@ impl Reading {
     )]
     pub(crate) fn take(&mut self) -> Option<Project> {
         let snapshot = self.engine.latest();
-        self.front.receive();
-        under(
-            &mut self.front.kept,
-            snapshot.applied(),
-            snapshot.revision(),
-        )
-        .map(|moment| moment.project.at(snapshot))
+        let moment = self.front.moment(snapshot);
+        self.api.channel_history.fill(snapshot, moment);
+        moment.map(|moment| moment.project.at(snapshot))
     }
 
     /// [`Reading::take`], then publishes the picture when its frame or the finds changed, as
@@ -1320,6 +1331,8 @@ impl Reading {
             return;
         }
         let snapshot = self.engine.latest();
+        let moment = self.front.moment(snapshot);
+        self.api.channel_history.fill(snapshot, moment);
         let last = Arc::clone(&self.painted.borrow());
         let changed = snapshot.frame() != last.snapshot.frame()
             || Finds::of(&self.front.shelf, &self.front.found) != last.finds;
@@ -1789,6 +1802,9 @@ enum Later {
     Why {
         channel: ChannelNumbers,
     },
+    ChannelHistory {
+        channel: ChannelNumbers,
+    },
     UpdateSources,
     FxPicture(FxItem),
     Bodies,
@@ -2252,6 +2268,7 @@ async fn take(
         }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
+        Request::ChannelHistory { channel } => Slot::Later(Later::ChannelHistory { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts, None),
@@ -2852,7 +2869,11 @@ async fn answer(
         }
         Later::Why { channel } => {
             let now = api.newest().await;
-            why(&now, channel)
+            why::why(&now, (&api.channel_history, &api.values_before), channel)
+        }
+        Later::ChannelHistory { channel } => {
+            let now = api.newest().await;
+            why::past(&now, &api.channel_history, channel)
         }
         Later::UpdateSources => {
             let now = api.newest().await;
@@ -2865,67 +2886,16 @@ async fn answer(
     }
 }
 
-/// The answer to `Why`: what gives `channel` its value in the picture's frame. A play
-/// names its cue stack, whose button plays, and apart from it the cue stack of the cue that
-/// gives the value, that cue, and the palette that the cue refers to for the channel.
-fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
-    let origin = match picture.snapshot.origin(channel) {
-        Ok(engine::Origin::Home) => wire::Origin::Home,
-        Ok(engine::Origin::Programmer) => wire::Origin::Programmer,
-        Ok(engine::Origin::Play(play)) => {
-            let look = play.stack()?;
-            let shown = shown_cue(picture, &play);
-            wire::Origin::CueStack {
-                look,
-                stack: shown.map_or(look, |(stack, _, _)| stack),
-                cue: shown.map(|(_, number, _)| number),
-                palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
-            }
-        }
-        Ok(engine::Origin::Song(part)) => return song_why(picture, part, channel),
-        Err(reason) => return json(&Reply::Refused { reason }),
-    };
-    json(&Reply::Why { channel, origin })
-}
-
-/// The answer to `Why` for a value of the show of a song: the song, the level of its part, and the
-/// cue stack, the cue and the palette that give the value. No playback plays it.
-fn song_why(picture: &Picture, part: SongPart, channel: ChannelNumbers) -> Option<String> {
-    let shows = SongShow::in_picture(picture);
-    let sounding = shows.iter().find_map(|show| {
-        let (_, sounding) = show.parts().find(|(each, _)| *each == part)?;
-        Some((show.song, sounding, show.cue(picture, &sounding)))
-    });
-    let song = sounding.and_then(|(hash, ..)| songs::in_list(&picture.finds.songs.0, &hash));
-    let shown = sounding.and_then(|(.., cue)| cue);
-    let origin = wire::Origin::Song {
-        song: song.map(|(_, song)| song.title.as_str()),
-        level: part.level,
-        stack: shown
-            .map(|(stack, _, _)| stack)
-            .or_else(|| sounding.and_then(|(_, now, _)| now.plan.look())),
-        cue: shown.map(|(_, number, _)| number),
-        palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
-    };
-    json(&Reply::Why { channel, origin })
-}
-
 /// The cue that `play` shows in the picture's frame: its cue stack, its number counted from
 /// 1, and its values. It is the cue that its plan offers at the time of the frame
 /// ([`looks::Plan::shown_cue`]). A cue stack with Cue timing shows the cue of its last Go or
 /// Back (A 55). A cue stack with Chase timing shows the cue of its chase, and in its Fade out
-/// the cue at its stop, as the tick samples it. A cue that refers to a cue stack shows the
-/// cue of that cue stack (A 60). A kept play keeps a time that the picture does not have:
-/// with Chase timing it has no cue. A pattern has no cue, and the show of a song is no saved
-/// cue stack (SONG-PLAY-RUN).
+/// the cue at its stop, and a kept play the cue at the moment when it froze, as the tick samples
+/// it. A cue that refers to a cue stack shows the cue of that cue stack (A 60). A pattern has no cue,
+/// and the show of a song is no saved cue stack (SONG-PLAY-RUN).
 fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue)> {
     let plan = picture.source.upgrade()?.plan(play.stack()?).ok()?;
-    cue_of(
-        picture,
-        &plan,
-        play.steps,
-        (play.state.samples_at(picture.snapshot.sample_since(play))).map(|(values, _)| values),
-    )
+    cue_of(picture, &plan, play.steps, picture.snapshot.moment(play))
 }
 
 /// The cue that `plan` offers `since` its start with `steps`, as [`shown_cue`] gives it.

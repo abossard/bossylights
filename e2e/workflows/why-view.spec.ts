@@ -7,9 +7,10 @@ import { framePeriod, send, sent } from "../api";
 import { expectFade, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { litOf, type Lit } from "../delta";
-import { barControls, expectDeskEdge, expectHeldFaders, expectPinkText, expectRedButton, programmerOf, showAttribute, showFader, useLayout } from "../layout";
+import { barControls, expectDeskEdge, expectHeldFaders, expectPinkText, expectRedButton, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { RIGS, showUniverse, test, type Rig } from "../rigs";
 import { afterAnswered, afterEmitted, afterEngine } from "../settled";
+import { expectMasters, expectPast, expectSources, HOME_ALONE, HOME_BELOW, pressChannel, REASON, starting, type Source, type Started } from "../why";
 
 const OUTPUT = 12;
 
@@ -81,6 +82,31 @@ async function toggle(button: Locator, pressed: boolean) {
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
+
+/** Sets the Grand Master in the bar to `percent`: End, then PageDown in steps of 10. */
+async function grandMasterTo(page: Page, percent: number) {
+  const fader = (await barControls(page)).getByRole("slider", { name: "Grand Master", exact: true });
+  await fader.focus();
+  await fader.press("End");
+  for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
+}
+
+/** Presses Blackout in the bar and checks that it is then `on`. */
+async function blackout(page: Page, on: boolean) {
+  const button = (await barControls(page)).getByRole("button", { name: /^Blackout/ });
+  await button.click();
+  await expect(button).toHaveAccessibleName(on ? "Blackout on" : "Blackout");
+}
+
+/** The line of Why for Cue 1 of Cue stack `stack`, which the operator started by hand at `started`. */
+const stackLine = (stack: number, reason: string, started: Started, cue = 1): Source => ({ source: `Cue stack ${stack}, Cue ${cue}`, reason, started, by: "hand" });
+/** The line of Why for the programmer, which holds the channel from `started` on. */
+const programmerLine = (started: Started): Source => ({ source: "Programmer", reason: REASON.programmer.wins, started, by: "hand" });
+/** A time of more than 12 s: each source that stays gets it on its time. */
+const LATER = 12_100;
+/** Longer than the time of the graph in Why, and longer than one part of it, 250 ms: the graph asks for its values once in each part. */
+const [GRAPH_TIME, GRAPH_PART] = [60_500, 300];
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
@@ -158,6 +184,9 @@ async function degreesTo(fader: Locator, to: number) {
 // The Why view is for one channel, not for one fixture: the Mover gets its intensity from the Normal cue stack while the High cue stack has control of the UV wash.
 // The playback is the button in its cell of Execute (A 22). The operator moves the button of Cue stack 2 to column 3, row 2 (A 23), and Cue stack 3 then gets
 // the free cell column 2, row 1, so the Why view must name the real cell of the button.
+// WHY-SOURCES: below these lines the view has the list "Sources": each source that can give the channel its value now, with the one in control first, then the home value. Each line has the source, why it wins or loses,
+// how long it is on, and "By hand". A new value of the programmer on a channel that it holds does not start its time again. The list "Masters" has each master that the channel follows, with the value before and after it:
+// the last value is the byte at the DMX output.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md. The glossary has each word of the Why view, so it gets no new term.
 // (A 28) A press on a cell of a fixture on the universe grid also selects the channel of that cell, because the grid has one cell for each channel.
 // The view "Why" shows the selected channel: the region "Why". The view has the lines "Channel", "Fixture",
@@ -182,7 +211,7 @@ async function degreesTo(fader: Locator, to: number) {
 // "Cue stack 5, Cue 1", in the order of the cue stacks. The programmer is not in the list. The list follows the show live. Press "Used by" again to close it.
 // (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
 // its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE", "@PROGRAMMER-PINK", "@THEATRE-RIG", "@BOTH-RIGS"] }, async ({ page, engine: ENGINE, rig }) => {
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE", "@PROGRAMMER-PINK", "@THEATRE-RIG", "@BOTH-RIGS", "@WHY-SOURCES"] }, async ({ page, engine: ENGINE, rig, clock }) => {
   const { head, dimmer, bare, universes } = rig;
   const { REST, UV_HALF, ALL_FULL, HIGH_OVER_NORMAL, STROBE_HALF, STROBE_FULL, STROBE_ORANGE, MOVER_DRUMS, DRUMS_ORANGE } = litsOf(rig);
   // The channels that the test presses: on the garage rig 1/27, the second dimmer channel 1/14 of the Mover, and red and green of the Strobe at 1/81 and 1/82.
@@ -218,7 +247,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     const why = page.getByRole("region", { name: "Why", exact: true });
 
     // Record the UV wash at 50%: Cue stack 1, with its button on column 1, row 1 (A 22). It runs, and the output sends 128 at 1/27.
-    await recordCue(page, ENGINE, debug, [dimmer.name], "Intensity", 50, UV_HALF, universes);
+    const firstOn = await starting(clock, () => recordCue(page, ENGINE, debug, [dimmer.name], "Intensity", 50, UV_HALF, universes));
     const first = buttonOf("Cue stack 1");
     await useLayout(page, "Show");
     await expect(cellOf(1, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
@@ -242,13 +271,20 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(why).toHaveCount(1);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
     await expectOutput(ENGINE, debug, UV_HALF, universes);
+    // WHY-SOURCES: Cue stack 1 is the only source above the home value. The Grand Master at 100% changes nothing.
+    const uvByte = async () => (await litAt(ENGINE, universes)).lit[uvChannel] ?? 0;
+    await expectSources(page, clock, dimmer.channel, [stackLine(1, REASON.only.wins, firstOn), HOME_BELOW]);
+    await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [128, 128] }], uvByte);
+    // At the first press the graph has the past of the channel: 0 at rest, the fader at 100%, and now 50%.
+    await expectPast(page, clock, { lowest: 0, highest: 255, now: 128 });
     // PROGRAMMER-PINK: the lines of a cue stack are not pink.
     await useLayout(page, "Patch");
     await expectPinkText(why.getByLabel("Cue stack", { exact: true }), false, "the line Cue stack of Why");
 
     // Record the UV wash and the Mover at full: Cue stack 2, with its button on column 2, row 1. Cue stack 1 still runs, so two cue stacks set 1/27.
     // Cue stack 2 started last with the higher intensity, so it has control (Q24, M17): 255 at 1/27, 1/6 and 1/14. The Why view follows the output (A 28).
-    await recordCue(page, ENGINE, debug, [dimmer.name, head.name], "Intensity", 100, ALL_FULL, universes);
+    await clock.advance(LATER);
+    const secondOn = await starting(clock, () => recordCue(page, ENGINE, debug, [dimmer.name, head.name], "Intensity", 100, ALL_FULL, universes));
     const second = buttonOf("Cue stack 2");
     await useLayout(page, "Show");
     await expect(cellOf(2, 1).getByRole("button", { name: /^Cue stack 2\b/ })).toHaveCount(1);
@@ -257,17 +293,50 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, ALL_FULL, universes);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
 
+    // WHY-SOURCES: Cue stack 2 has the highest value, so it is first. 12 s later each of the 2 cue stacks has 12 s more.
+    for (const later of [0, LATER]) {
+      if (later > 0) await clock.advance(later);
+      await expectSources(page, clock, dimmer.channel, [stackLine(2, REASON.highest.wins, secondOn), stackLine(1, REASON.highest.loses, firstOn), HOME_BELOW]);
+    }
+    // The graph has the last 12 s at full. A press on a channel of the Mover shows the graph of that channel at once, with its past.
+    const full = { lowest: 255, highest: 255 };
+    await expectPast(page, clock, { lowest: 0, highest: 255, now: 255 }, full);
+    await pressChannel(page, washChannel);
+    await expectPast(page, clock, { lowest: 0, highest: 255, now: 255 }, full);
+    await pressChannel(page, uvChannel);
+    // The Grand Master at 50%, then Blackout: each has the value before and after it, and the last value is the byte at the output.
+    await grandMasterTo(page, 50);
+    await expectOutput(ENGINE, debug, { ...REST, ...head.under(128), ...dimmer.under(128) }, universes);
+    await expectMasters(page, [{ name: "Grand Master", percent: 50, values: [255, 128] }], uvByte);
+    await blackout(page, true);
+    await expectOutput(ENGINE, debug, rig.dark, universes);
+    await expectMasters(page, [{ name: "Grand Master", percent: 50, values: [255, 128] }, { name: "Blackout", values: [128, 0] }], uvByte);
+    await blackout(page, false);
+    await grandMasterTo(page, 100);
+    await expectOutput(ENGINE, debug, ALL_FULL, universes);
+    await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [255, 255] }], uvByte);
+
+    // After more than 60 s at full, the graph has no other value.
+    await clock.advance(GRAPH_TIME);
+    await expectPast(page, clock, { ...full, now: 255 });
+
     // Stop Cue stack 2: Cue stack 1 gets control of 1/27 again, 128. The Why view names Cue stack 1 with no new press on Why.
     await useLayout(page, "Show");
     await toggle(second, false);
     await expectOutput(ENGINE, debug, UV_HALF, universes);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
+    await expectSources(page, clock, dimmer.channel, [stackLine(1, REASON.only.wins, firstOn), HOME_BELOW]);
 
     // Start Cue stack 2 again: it is the latest with the higher intensity, 255 at 1/27. The Why view names Cue stack 2.
     await useLayout(page, "Show");
-    await toggle(second, true);
+    const secondAgain = await starting(clock, () => toggle(second, true));
     await expectOutput(ENGINE, debug, ALL_FULL, universes);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
+    await expectSources(page, clock, dimmer.channel, [stackLine(2, REASON.highest.wins, secondAgain), stackLine(1, REASON.highest.loses, firstOn), HOME_BELOW]);
+    // The graph has the short time at 50% between the 2 presses.
+    await clock.advance(GRAPH_PART);
+    const dip = { lowest: 128, highest: 255 };
+    await expectPast(page, clock, { ...dip, now: 255 }, dip);
 
     // Stop both cue stacks: the output is at rest.
     await useLayout(page, "Show");
@@ -280,6 +349,13 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
     await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(0);
     await expectPinkText(why.getByText(HOME_LINE, { exact: true }), false, "the home line of Why");
+    // WHY-SOURCES: only the home value stays. A channel with no fixture also has it, with no name and no masters.
+    await expectSources(page, clock, dimmer.channel, [HOME_ALONE]);
+    await pressChannel(page, `${rig.free.universe}/${rig.free.address}`);
+    await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
+    await expectSources(page, clock, undefined, [HOME_ALONE]);
+    await expectMasters(page, [], uvByte);
+    await pressChannel(page, uvChannel);
 
     // Press Move, the button of Cue stack 2, and the free cell on column 3, row 2 (A 23): the button goes there, and column 2, row 1 is free.
     const move = execute.getByRole("button", { name: "Move", exact: true });
@@ -309,16 +385,17 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Start the High cue stack, Cue stack 1: 128 at 1/27. The Why view names Cue stack 1.
     await useLayout(page, "Show");
-    await toggle(first, true);
+    const highOn = await starting(clock, () => toggle(first, true));
     await expectOutput(ENGINE, debug, UV_HALF, universes);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
 
     // Start the Normal cue stack, Cue stack 2, after it. Its intensity is higher and it started last, but the High cue stack has control of the UV wash (M15):
     // 128 at 1/27. The Why view still names Cue stack 1.
     await useLayout(page, "Show");
-    await toggle(second, true);
+    const normalOn = await starting(clock, () => toggle(second, true));
     await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL, universes);
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
+    await expectSources(page, clock, dimmer.channel, [stackLine(1, REASON.priority.wins, highOn), stackLine(2, REASON.priority.loses, normalOn), HOME_BELOW]);
 
     // Press the cell 1/14, the dimmer of the Wash of the Mover: the Why view shows that channel (A 28). Only the Normal cue stack sets the Mover, so it names
     // Cue stack 2 on its new cell, column 3, row 2. The press does not change the output.
@@ -339,7 +416,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Record the Strobe at Red 100%: Cue stack 4, on the next free cell, column 3, row 1. Cue stack 3 still runs, so two cue stacks set 1/81.
     // Cue stack 4 is the latest, so it has control of the colour (Q24, M17): 255 at 1/81.
-    await recordCue(page, ENGINE, debug, [bare.name], "Red", 100, STROBE_FULL, universes);
+    const fourthOn = await starting(clock, () => recordCue(page, ENGINE, debug, [bare.name], "Red", 100, STROBE_FULL, universes));
     const fourth = buttonOf("Cue stack 4");
     await useLayout(page, "Show");
     await expect(cellOf(3, 1).getByRole("button", { name: /^Cue stack 4\b/ })).toHaveCount(1);
@@ -363,9 +440,10 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, STROBE_FULL, universes);
     await expectWhy(why, { Channel: redChannel, Fixture: bare.name, Playback: "Button in column 3, row 1", "Cue stack": "Cue stack 4", Cue: "Cue 1" });
     await useLayout(page, "Show");
-    await toggle(third, true);
+    const thirdOn = await starting(clock, () => toggle(third, true));
     await expectOutput(ENGINE, debug, STROBE_HALF, universes);
     await expectWhy(why, { Channel: redChannel, Fixture: bare.name, Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
+    await expectSources(page, clock, "Red", [stackLine(3, REASON.latest.wins, thirdOn), stackLine(4, REASON.latest.loses, fourthOn), HOME_BELOW]);
 
     // WHY-PALETTE: select the Strobe in the programmer and set Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82.
     const programmer = programmerOf(page);
@@ -373,7 +451,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     const strobe = fixtures.getByRole("button", { name: bare.name, exact: true });
     await useLayout(page, "Programmer");
     await toggle(strobe, true);
-    await faderTo(programmer, "Red", 100);
+    const heldOn = await starting(clock, () => faderTo(programmer, "Red", 100));
     await faderTo(programmer, "Green", 60);
     await expectOutput(ENGINE, debug, STROBE_ORANGE, universes);
 
@@ -385,6 +463,11 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(1);
     await expect(why.getByLabel("Cue stack", { exact: true })).toHaveCount(0);
     await expectPinkText(why.getByText(PROGRAMMER_LINE, { exact: true }), true, "the programmer line of Why");
+    // WHY-SOURCES: the programmer is first, and the 2 cue stacks stay below it. 12 s later each has 12 s more.
+    const heldRed = (started: Started) => [programmerLine(started), stackLine(3, REASON.programmer.loses, thirdOn), stackLine(4, REASON.programmer.loses, fourthOn), HOME_BELOW];
+    await expectSources(page, clock, "Red", heldRed(heldOn));
+    await clock.advance(LATER);
+    await expectSources(page, clock, "Red", heldRed(heldOn));
 
     // Type the name Orange and press "Store colour palette" (A 24). Press the palette button Orange: the programmer refers to the palette. The output does not change.
     await showAttribute(page, "Palettes");
@@ -396,6 +479,8 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await orange.click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, STROBE_ORANGE, universes);
+    // WHY-SOURCES: the palette is a new value on a channel that the programmer holds: its time goes on.
+    await expectSources(page, clock, "Red", heldRed(heldOn));
 
     // PROGRAMMER-PINK: Release in the bar takes the pink away. The output is the same as before the programmer held the colour, 128 at 1/81. The thumbs are not pink,
     // and the Why view names Cue stack 3 again, with no programmer line. The palette Orange then gives the Strobe its colour again, as before.
@@ -403,17 +488,22 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, STROBE_HALF, universes);
     await expectWhy(why, { Channel: redChannel, Fixture: bare.name, Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
     await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(0);
+    await expectSources(page, clock, "Red", [stackLine(3, REASON.latest.wins, thirdOn), stackLine(4, REASON.latest.loses, fourthOn), HOME_BELOW]);
     await useLayout(page, "Programmer");
     await expectHeldFaders(page, { Intensity: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Strobe");
-    await orange.click();
+    const heldAgain = await starting(clock, () => orange.click());
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, STROBE_ORANGE, universes);
+    // WHY-SOURCES: after Release the time of the programmer starts again.
+    await expectSources(page, clock, "Red", heldRed(heldAgain));
 
     // Press Record: Cue stack 5, with its button on the next free cell, column 4, row 1. Its cue refers to the palette Orange (Q21). It is the latest, so it has control
     // of the colour of the Strobe (M17): 255 at 1/81 and 153 at 1/82. The Why view of 1/81 names Cue stack 5 and the palette Orange.
     await useLayout(page, "Programmer");
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    const fifthOn = await starting(clock, async () => {
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    });
     const fifth = buttonOf("Cue stack 5");
     await useLayout(page, "Show");
     await expect(cellOf(4, 1).getByRole("button", { name: /^Cue stack 5\b/ })).toHaveCount(1);
@@ -434,6 +524,15 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await strobeRed.click();
     await expect(strobeRed).toHaveAttribute("aria-selected", "true");
     await expectWhy(why, { Channel: redChannel, Fixture: bare.name, Playback: "Button in column 4, row 1", "Cue stack": "Cue stack 5", Cue: "Cue 1", Palette: "Orange" });
+    // WHY-SOURCES: the line of a cue stack names its palette, also while the programmer has control.
+    const withOrange = (reason: string): Source => ({ ...stackLine(5, reason, fifthOn), source: "Cue stack 5, Cue 1, Palette Orange" });
+    await expectSources(page, clock, "Red", [withOrange(REASON.latest.wins), stackLine(3, REASON.latest.loses, thirdOn), stackLine(4, REASON.latest.loses, fourthOn), HOME_BELOW]);
+    await useLayout(page, "Programmer");
+    await toggle(strobe, true);
+    const overOrange = await starting(clock, () => faderTo(programmer, "Red", 100));
+    await expectSources(page, clock, "Red", [programmerLine(overOrange), withOrange(REASON.programmer.loses), ...heldRed(overOrange).slice(1)]);
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+    await expectOutput(ENGINE, debug, STROBE_ORANGE, universes);
     await useLayout(page, "Show");
     await toggle(fifth, false);
     await expectOutput(ENGINE, debug, STROBE_HALF, universes);
@@ -460,8 +559,10 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press Record: Cue stack 6, with its button on the next free cell, column 5, row 1. Its cue refers to the palette Drums (Q21). The output does not change.
     await useLayout(page, "Programmer");
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    const sixthOn = await starting(clock, async () => {
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
+    });
     const sixth = buttonOf("Cue stack 6");
     await useLayout(page, "Show");
     await expect(cellOf(5, 1).getByRole("button", { name: /^Cue stack 6\b/ })).toHaveCount(1);
@@ -470,12 +571,15 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press the cell 1/1, the pan of the Mover, then the cell 1/3, its tilt: the Why view names Cue stack 6 and the palette Drums.
     await useLayout(page, "Patch");
-    for (const channel of [head.pan.coarse, head.tilt.coarse]) {
+    for (const { coarse: channel, name } of [head.pan, head.tilt]) {
       const cell = await channelOf(channel);
       await expect(cell).toHaveAttribute("data-fixture", head.name);
       await cell.click();
       await expect(cell).toHaveAttribute("aria-selected", "true");
       await expectWhy(why, { Channel: channel, Fixture: head.name, Playback: "Button in column 5, row 1", "Cue stack": "Cue stack 6", Cue: "Cue 1", Palette: "Drums" });
+      // WHY-SOURCES: pan and tilt follow no master.
+      await expectSources(page, clock, name, [{ ...stackLine(6, REASON.only.wins, sixthOn), source: "Cue stack 6, Cue 1, Palette Drums" }, HOME_BELOW]);
+      await expectMasters(page, [], uvByte);
     }
     await expectOutput(ENGINE, debug, MOVER_DRUMS, universes);
 
@@ -767,7 +871,12 @@ async function recordCueInto(page: Page, engine: string, debug: Locator, n: numb
 // picks Cue stack 1 in the list "Refer to cue stack": Cue 2 of Cue stack 2 refers to Cue stack 1. The operator starts Cue stack 2: Why names Cue stack 2 and Cue 1. After Go, the button of
 // Cue stack 1 stays off, and Cue stack 1 plays from cue to cue on time (A 60). In the Hold of each cue Why names the button of Cue stack 2 in column 2, row 1, Cue stack 1, its cue and its palette:
 // Cue 1 with Orange, Cue 2 with Lime, Cue 3 with no palette, and Cue 1 with Orange again.
-test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, with the Time unit Beats and Seconds, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late; record Cue stack 2 with its own Cue 1 and Cue timing, and its Cue 2 refers to Cue stack 1: after Go the Why view names the button of Cue stack 2 as the playback, and Cue stack 1, the cue of Cue stack 1 at the output and its palette, with no new press", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE", "@WHY-REFER-CUE", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+// WHY-SOURCES: the line of Cue stack 1 then says "By Cue stack 2, Cue 2", with the time since Cue stack 2 started. After that, one state after the other:
+// - With the other end Stay, Stop keeps Cue stack 1 in its Cue 2. Below Cue stack 2 on the level High it keeps its line and its cue, also when its chase would be in another cue. With Reveal its line goes.
+// - Cue stack 3 in its Fade out has a line for the dimmer of the Mover, which fades, and no line for its gobo, which went to its home value at once.
+// - A value in Channels: the masters start from this value. In the Fade of its Release the programmer keeps its line and its time, and the Grand Master shows its level with no values.
+// - A value on a channel with no fixture: it follows Blackout and not the Grand Master.
+test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, with the Time unit Beats and Seconds, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late; record Cue stack 2 with its own Cue 1 and Cue timing, and its Cue 2 refers to Cue stack 1: after Go the Why view names the button of Cue stack 2 as the playback, and Cue stack 1, the cue of Cue stack 1 at the output and its palette, with no new press", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE", "@WHY-REFER-CUE", "@TEMPO-LIVE", "@CHASE-BEATS", "@WHY-SOURCES"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   test.slow();
   // The output of OUT-DDP to a fake DDP device, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks of the frames.
   // The connection of the desk goes through a slow connection that holds no answer until the test asks for it.
@@ -1048,7 +1157,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   // Start Cue stack 2 with its button: Cue 1 with its own Red 20%. The red channel of the Strobe stays selected. The Why view names the button of Cue stack 2
   // in column 2, row 1, Cue stack 2 and Cue 1, and it has no line "Palette".
   await useLayout(page, "Show");
-  await toggle(second, true);
+  const secondOn = await starting(clock, () => toggle(second, true));
   await expect(cellTwo.getByRole("group", { name: "Active cue", exact: true })).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, RED_LOW);
   await expectWhy(why, lines("1/81", "Strobe", 1, undefined, 2));
@@ -1063,11 +1172,14 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await expect(cellTwo.getByRole("group", { name: "Active cue", exact: true })).toHaveText("Cue 2");
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await expect(second).toHaveAttribute("aria-pressed", "true");
+  /** The name of Cue `cue` of Cue stack 1 in the list of sources, with its palette. */
+  const chaseSource = (cue: number) => [`Cue stack 1, Cue ${cue}`, ...[CHASE[cue - 1].palette].flatMap((palette) => (palette ? [`Palette ${palette}`] : []))].join(", ");
   let from = await clock.now();
   for (const cue of [1, 2, 3, 1]) {
     await useLayout(page, "Patch");
     await advanceTo(from + READ_MS);
     await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette, 2, 1));
+    await expectSources(page, clock, "Red", [{ ...stackLine(1, REASON.only.wins, secondOn, cue), source: chaseSource(cue), by: "Cue stack 2, Cue 2" }, HOME_BELOW]);
     await expectOutput(ENGINE, debug, CHASE[cue - 1].lit);
     from += CHASE[cue - 1].ms;
   }
@@ -1083,4 +1195,101 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await clock.advance(FADE_OUT_MS);
   await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
   await expectOutput(ENGINE, debug, REST);
+
+  // WHY-SOURCES: with Stay, Stop in the Hold of Cue 2 keeps Cue stack 1 at the output. No control of the desk sends the other end, so the test sends it.
+  expect(await send(ENGINE, { SetOtherEnd: { other_end: "Stay" } })).toBe("Accepted");
+  await useLayout(page, "Show");
+  const keptOn = await starting(clock, () => toggle(first, true));
+  await advanceTo(keptOn.to + CHASE[0].ms + READ_MS);
+  await useLayout(page, "Show");
+  await stop.click();
+  // The chase would now be in the Hold of Cue 3, but the output keeps Cue 2.
+  await clock.advance(CHASE[1].ms);
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+  await expectSources(page, clock, "Red", [{ ...stackLine(1, REASON.only.wins, keptOn, 2), source: chaseSource(2) }, HOME_BELOW]);
+  // Cue stack 2 on the level High gives the Strobe its Red 20%, with the green at 0. 5 s later the chase of Cue stack 1 would be in another cue: its line still names Cue 2, and its time goes on.
+  await inOptionsOfStack(page, (options) => priorityLevel(options, "High"), 2);
+  await useLayout(page, "Show");
+  const highOn = await starting(clock, () => toggle(second, true));
+  const KEPT_BELOW: Lit = { ...LIME_DRUMS, ...RED_LOW };
+  delete KEPT_BELOW["1/82"];
+  for (const later of [0, 5000]) {
+    if (later > 0) await clock.advance(later);
+    await expectOutput(ENGINE, debug, KEPT_BELOW);
+    await expectSources(page, clock, "Red", [stackLine(2, REASON.priority.wins, highOn), { ...stackLine(1, REASON.priority.loses, keptOn, 2), source: chaseSource(2) }, HOME_BELOW]);
+  }
+  expect(await send(ENGINE, { SetOtherEnd: { other_end: "Reveal" } })).toBe("Accepted");
+  await expectOutput(ENGINE, debug, RED_LOW);
+  await expectSources(page, clock, "Red", [stackLine(2, REASON.only.wins, highOn), HOME_BELOW]);
+  await useLayout(page, "Show");
+  await toggle(second, false);
+  await expectOutput(ENGINE, debug, REST);
+
+  // Record Cue stack 3: the Mover at full with Gobo 3, 27 at 1/9. Its Fade out is 2 s. In the middle of its Fade out the dimmer still fades, and the gobo is at its home value.
+  await useLayout(page, "Programmer");
+  await toggle(mover, true);
+  await faderTo(programmer, "Intensity", 100);
+  await showAttribute(page, "Beam");
+  await programmer.getByRole("radiogroup", { name: "Static gobo", exact: true }).getByRole("radio", { name: "Gobo 3", exact: true }).click();
+  const MOVER_GOBO: Lit = { ...REST, ...RIGS.garage.head.full, "1/9": 27 };
+  await expectOutput(ENGINE, debug, MOVER_GOBO);
+  await useLayout(page, "Programmer");
+  const thirdOn = await starting(clock, async () => {
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+  });
+  await inOptionsOfStack(page, (options) => typeTime(options.getByLabel("Fade out", { exact: true }), FADE_OUT), 3);
+  await expectOutput(ENGINE, debug, MOVER_GOBO);
+  for (const [channel, name] of [["1/6", "Spot: Dimmer"], ["1/9", "Static gobo"]]) {
+    await selectChannel(page, channel, "Mover");
+    await expectSources(page, clock, name, [stackLine(3, REASON.only.wins, thirdOn), HOME_BELOW]);
+  }
+  await useLayout(page, "Show");
+  await toggle(execute.getByRole("grid").getByRole("button", { name: /^Cue stack 3\b/ }), false);
+  await clock.advance(FADE_OUT_MS / 2);
+  expect(Object.keys((await litAt(ENGINE)).lit), "in the Fade out the dimmers fade, and the gobo is at its home value").toEqual(["1/6", "1/14", "1/21"]);
+  await expectSources(page, clock, "Static gobo", [HOME_ALONE]);
+  await selectChannel(page, "1/6", "Mover");
+  await expectSources(page, clock, "Spot: Dimmer", [stackLine(3, REASON.only.wins, thirdOn), HOME_BELOW]);
+  await clock.advance(FADE_OUT_MS / 2 + (await framePeriod(ENGINE)));
+  await expectSources(page, clock, "Spot: Dimmer", [HOME_ALONE]);
+  await expectOutput(ENGINE, debug, REST);
+
+  // The dimmer of the UV wash at 200 in Channels, with the Grand Master at 50%: 100 at the output. In the Fade of its Release the desk does not know the value before the Grand Master.
+  const byteAt = (channel: string) => async () => (await litAt(ENGINE)).lit[channel] ?? 0;
+  const uv = fixtures.getByRole("button", { name: "UV wash", exact: true });
+  await grandMasterTo(page, 50);
+  await useLayout(page, "Programmer");
+  await toggle(uv, true);
+  const rawOn = await starting(clock, () => setChannels(page, "1", 200));
+  await expectOutput(ENGINE, debug, { ...REST, "1/27": 100 });
+  await selectChannel(page, "1/27", "UV wash");
+  await expectSources(page, clock, "Dimmer", [programmerLine(rawOn), HOME_BELOW]);
+  await expectMasters(page, [{ name: "Grand Master", percent: 50, values: [200, 100] }], byteAt("1/27"));
+  await useLayout(page, "Programmer");
+  const fade = programmer.getByRole("textbox", { name: "Fade", exact: true });
+  await typeTime(fade, FADE_OUT);
+  await release();
+  await useLayout(page, "Patch");
+  await clock.advance(FADE_OUT_MS / 2);
+  await expectSources(page, clock, "Dimmer", [programmerLine(rawOn), HOME_BELOW]);
+  await expectMasters(page, [{ name: "Grand Master", percent: 50 }], byteAt("1/27"));
+  await clock.advance(FADE_OUT_MS / 2 + (await framePeriod(ENGINE)));
+  await expectSources(page, clock, "Dimmer", [HOME_ALONE]);
+  await expectMasters(page, [{ name: "Grand Master", percent: 50, values: [0, 0] }], byteAt("1/27"));
+  await useLayout(page, "Programmer");
+  await typeTime(fade, "0");
+
+  // A value of 200 on 1/100, which has no fixture: the Grand Master at 50% does not change it, and Blackout does. The desk has no control for such a channel, so the test sends the value.
+  const free = { universe: 1, address: 100 };
+  const freeOn = await starting(clock, async () => expect(await send(ENGINE, { SetChannel: { channel: free, value: 200 } })).toBe("Accepted"));
+  await expectOutput(ENGINE, debug, { ...REST, "1/100": 200 });
+  await pressChannel(page, "1/100");
+  await expectSources(page, clock, undefined, [programmerLine(freeOn), HOME_BELOW]);
+  await expectMasters(page, [], byteAt("1/100"));
+  await blackout(page, true);
+  await expectOutput(ENGINE, debug, RIGS.garage.dark);
+  await expectMasters(page, [{ name: "Blackout", values: [200, 0] }], byteAt("1/100"));
+  await blackout(page, false);
+  await expectOutput(ENGINE, debug, { ...REST, "1/100": 200 });
 });
