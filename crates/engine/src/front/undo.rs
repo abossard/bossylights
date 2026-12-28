@@ -1,5 +1,5 @@
 //! Undo (UNDO): the last changes of the show, each as the show was before it. A change is a step
-//! when the patch, the looks or an output are other after it, so no list says which command is
+//! when the patch, the show or an output are other after it, so no list says which command is
 //! one. The desk keeps a layout before each change of it with `KeepLayout`, and these steps are in
 //! the same list. Undo takes the last step back.
 
@@ -23,8 +23,8 @@ pub(super) struct Step {
 enum Was {
     Show {
         patch: Arc<Patch>,
-        /// [`Looks::authored`].
-        looks: Box<Looks>,
+        /// [`Show::authored`].
+        show: Box<Show>,
         /// The values that the programmer held and that Record took, each as the change that
         /// holds it again.
         held: Vec<PatchEffect>,
@@ -95,7 +95,7 @@ impl Steps {
         // A step of an output has no layout. It stays the one that its opening holds.
         for step in (self.0.iter_mut()).filter(|step| step.output_command().is_none()) {
             match &mut Arc::make_mut(step).was {
-                Was::Show { looks, .. } => looks.follow_layout(from, to),
+                Was::Show { show, .. } => show.follow_layout(from, to),
                 Was::Layout(layout) => {
                     if let Some(name) = to.filter(|_| layout.name == *from) {
                         layout.name = name;
@@ -106,14 +106,14 @@ impl Steps {
         }
     }
 
-    /// Each step has the looks that `change` gives for its own, when it gives some.
-    pub(super) fn change_looks(&mut self, change: impl Fn(&Looks) -> Option<Looks>) {
+    /// Each step has the show that `change` gives for its own, when it gives some.
+    pub(super) fn change_show(&mut self, change: impl Fn(&Show) -> Option<Show>) {
         for step in &mut self.0 {
-            if let Was::Show { looks, .. } = &step.was
-                && let Some(next) = change(looks)
-                && let Was::Show { looks, .. } = &mut Arc::make_mut(step).was
+            if let Was::Show { show, .. } = &step.was
+                && let Some(next) = change(show)
+                && let Was::Show { show, .. } = &mut Arc::make_mut(step).was
             {
-                **looks = next;
+                **show = next;
             }
         }
     }
@@ -127,7 +127,7 @@ impl Steps {
 pub(super) struct Before {
     project: Project,
     patch: Arc<Patch>,
-    looks: Arc<Looks>,
+    show: Arc<Show>,
     held: Vec<PatchEffect>,
     names: Option<NameChange>,
     protected: bool,
@@ -140,7 +140,7 @@ impl Base {
     pub(super) fn undo(&self) -> Result<Prepared, Refusal> {
         let step = Arc::clone(self.step.as_ref().ok_or(Refusal::NothingToUndo)?);
         let (project, change) = match &step.was {
-            Was::Show { patch, looks, .. } => (self.project, self.back_to(patch, looks)?.into()),
+            Was::Show { patch, show, .. } => (self.project, self.back_to(patch, show)?.into()),
             Was::Layout(_) => (self.project, Change::Nothing),
             Was::Output(command) => {
                 let prepared = self.prepare(**command, &[])?;
@@ -158,11 +158,11 @@ impl Base {
         })
     }
 
-    /// The change from this show to the patch `was` and the looks `authored`.
-    fn back_to(&self, was: &Arc<Patch>, authored: &Looks) -> Result<Edit, Refusal> {
+    /// The change from this show to the patch `was` and the show `authored`.
+    fn back_to(&self, was: &Arc<Patch>, authored: &Show) -> Result<Edit, Refusal> {
         let patch = (*was != self.patch).then(|| Arc::clone(was));
-        let looks = self
-            .looks
+        let show = self
+            .show
             .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?;
         let (mut effects, mut invalid) = (Vec::new(), Vec::new());
         if let Some(patch) = &patch {
@@ -172,17 +172,17 @@ impl Base {
             invalid = self.invalid_on(patch)?;
         }
         effects.extend(
-            show::changed_settings(&self.looks, &looks)
+            show::changed_settings(&self.show, &show)
                 .into_iter()
                 .map(PatchEffect::Send),
         );
         Ok(Edit {
-            gone: (self.looks.numbers())
-                .filter(|look| looks.get(*look).is_none())
+            gone: (self.show.numbers())
+                .filter(|stack| show.get(*stack).is_none())
                 .collect(),
-            moved: self.looks.moved_to(&looks),
+            moved: self.show.moved_to(&show),
             patch,
-            looks: Some(looks),
+            show: Some(show),
             effects,
             invalid,
             ..Edit::default()
@@ -209,7 +209,7 @@ impl Sender {
         Some(Before {
             project: self.project,
             patch: Arc::clone(&self.patch),
-            looks: Arc::clone(&self.looks),
+            show: Arc::clone(&self.show),
             held: if records {
                 self.held_values()
             } else {
@@ -232,11 +232,11 @@ impl Sender {
         if let Some(back) = before.project.output_back(&self.project) {
             return self.steps.keep_output(back);
         }
-        if Arc::ptr_eq(&before.patch, &self.patch) && Arc::ptr_eq(&before.looks, &self.looks) {
+        if Arc::ptr_eq(&before.patch, &self.patch) && Arc::ptr_eq(&before.show, &self.show) {
             return;
         }
-        let looks = before.looks.authored();
-        if before.patch == self.patch && looks == self.looks.authored() {
+        let show = before.show.authored();
+        if before.patch == self.patch && show == self.show.authored() {
             return;
         }
         if let Some(last) = self.steps.0.back_mut()
@@ -253,7 +253,7 @@ impl Sender {
         self.steps.keep(Step {
             was: Was::Show {
                 patch: before.patch,
-                looks: Box::new(looks),
+                show: Box::new(show),
                 held: before.held,
                 names: before.names.into_iter().collect(),
             },
@@ -292,7 +292,7 @@ impl Sender {
         // does not run gives no light to keep.
         if let (Was::Show { held, .. }, Change::Edit(edit)) = (&step.was, &mut change)
             && edit.patch.is_none()
-            && edit.gone.iter().all(|look| self.runs(*look).is_some())
+            && edit.gone.iter().all(|stack| self.runs(*stack).is_some())
         {
             // a channel that is held now, or that a value of the programmer drives, has a newer value
             let driven = self.driven(&self.grabs.again(), None).collect();

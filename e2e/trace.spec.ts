@@ -22,7 +22,7 @@ import { openTrace } from "./trace";
 const universe = 4;
 const address = 321;
 const output = 13;
-/** Record gives the first cue stack the look number 1. */
+/** Record gives the first cue stack the number 1. */
 const look = 1;
 
 async function accepted(engine: string, command: Command) {
@@ -114,7 +114,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await afterEmitted(udp, "message", () => bytes).toEqual([255, 0, 0]);
-    const plays = (await query(engine)).state.plays.filter((play) => play.look === look);
+    const plays = (await query(engine)).state.plays.filter((play) => play.stack === look);
     expect(plays).toHaveLength(1);
     const pressed = plays[0].play;
     const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} priority=Normal `);

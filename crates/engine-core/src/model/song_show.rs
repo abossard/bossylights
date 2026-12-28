@@ -72,14 +72,14 @@ pub enum PhaseCell {
 /// open song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseEdit {
-    /// The cue stack `look` comes into the cell, `alone` in place of each other one.
+    /// The cue stack `stack` comes into the cell, `alone` in place of each other one.
     Put {
         cell: PhaseCell,
-        look: u16,
+        stack: u16,
         alone: bool,
     },
-    /// The cue stack `look` leaves the cell.
-    Remove { cell: PhaseCell, look: u16 },
+    /// The cue stack `stack` leaves the cell.
+    Remove { cell: PhaseCell, stack: u16 },
     /// No hit plays at the start of the phases `of` of this song.
     NoHit { of: SongScope, on: bool },
     /// The cue stacks of the show file do not play in the phases `of` of this song.
@@ -140,8 +140,8 @@ pub enum TakeEdit {
     /// The first point of a line stays.
     RemovePoint { action: u16, point: u16 },
     /// The actions of the cue stack `thing` of the take, which is not in the show, are for the cue
-    /// stack `look`.
-    Give { thing: u16, look: u16 },
+    /// stack `stack`.
+    Give { thing: u16, stack: u16 },
 }
 
 /// One edit of the cues of the open song (SONG-CUES). A cue has its number in the list of the song,
@@ -156,12 +156,12 @@ pub enum TakeEdit {
     reason = "no heap in a client's command: the numbers travel in place"
 )]
 pub enum SongCueEdit {
-    /// Each cue stack of `looks` gets a cue at the bar that starts nearest to the Playhead, up to
+    /// Each cue stack of `stacks` gets a cue at the bar that starts nearest to the Playhead, up to
     /// the end of the phase there. In no phase it lasts 4 bars, and in a song with no bars it starts
     /// at the Playhead.
     Add {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
-        looks: StackRuns,
+        stacks: StackRuns,
     },
     /// The cue plays from `start` to `end`, and belongs to the phase at `start`. `NotACommand` when
     /// it would have no length.

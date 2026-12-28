@@ -186,7 +186,7 @@ const MOVES: Array<{ to: number; dimmer: number }> = [
 const orangeAt = (dimmer: number): Lit => ({ ...ORANGE_LOW, "1/6": dimmer, "1/14": dimmer });
 
 /** The commands that the desk had in the past for a start, a level and a stop. A fader command replaces them (FADER-GESTURE). */
-const PLAY_COMMANDS = ["StartLook", "SetPlayLevel", "StopLook"];
+const PLAY_COMMANDS = ["StartStack", "SetPlayLevel", "StopPlay"];
 
 /**
  * FADER-GESTURE: `commands` are the commands that the page sent for `moves` moves of a fader. Each move sends one command, and it is the same fader command

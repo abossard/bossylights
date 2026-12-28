@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::array;
 use core::mem::{size_of, size_of_val};
 use engine_core::{Cue, Field, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb};
-use rig::{Cells, LayerField, LayerLight, LayerLights, LayerStep, Patch, Shows, Targets};
+use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Patch, Shows, Targets};
 
 const BLACK: Rgb = Rgb {
     red: 0,
@@ -97,30 +97,30 @@ impl Layers {
         self.lights.iter().any(|light| {
             let own = targets.of(light.light);
             light.fields.iter().any(|LayerField { place, shows }| {
-                let steps = match shows {
+                let layers = match shows {
                     Shows::Colour(_) => light.colours,
                     Shows::Intensity(_) => light.intensities,
                 };
                 own.get(*place).is_some_and(|field| fields.contains(field))
-                    && steps.iter().any(|step| step.fx == at)
+                    && layers.iter().any(|layer| layer.fx == at)
             })
         })
     }
 
-    /// The layers of `steps` over the value `below`, from the lowest to the highest: the part of each
+    /// The layers of `layers` over the value `below`, from the lowest to the highest: the part of each
     /// one that shows, and the value before and after `join` puts it on.
     fn fold<'a, T: Copy + 'a>(
         &'a self,
-        steps: &'a [LayerStep],
+        layers: &'a [FxLayer],
         below: T,
         pictures: &'a Pictures<'_>,
         join: fn(&Layer, T, [u8; 3]) -> T,
     ) -> impl Iterator<Item = (InFade<f64>, T, T)> + 'a {
-        steps.iter().scan(below, move |value, step| {
-            let (cells, part) = pictures.get(step.fx).copied().unwrap_or_default();
-            let cell = cells.get(step.cell).copied().unwrap_or_default();
+        layers.iter().scan(below, move |value, layer| {
+            let (cells, part) = pictures.get(layer.fx).copied().unwrap_or_default();
+            let cell = cells.get(layer.cell).copied().unwrap_or_default();
             let before = *value;
-            *value = join(self.script(step.fx)?, before, cell);
+            *value = join(self.script(layer.fx)?, before, cell);
             Some((part, before, *value))
         })
     }
@@ -209,7 +209,7 @@ impl Layers {
         let below = light.intensity;
         let levels = self.fold(light.intensities, below, pictures, Layer::intensity);
         let most = (light.intensities.iter())
-            .filter_map(|step| self.script(step.fx))
+            .filter_map(|layer| self.script(layer.fx))
             .fold(below, Layer::most);
         let colour = match levels.last() {
             Some((.., level)) => [red, green, blue].map(|part| {

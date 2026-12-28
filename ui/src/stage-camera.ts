@@ -59,7 +59,7 @@ export interface Extent {
 
 export const roomExtent = ({ sides: [left, right, back, front], height }: RoomPicture["size"]): Extent => ({ least: [left / 1000, 0, back / 1000], most: [right / 1000, height / 1000, front / 1000] });
 
-/** The look with these angles in which `box` just fits in a picture that is `aspect` times as wide as it is high. */
+/** The cue stack with these angles in which `box` just fits in a picture that is `aspect` times as wide as it is high. */
 export function framed({ least, most }: Extent, angles: Pick<Look, "around" | "up">, aspect: number): Look {
   const { right, top, out } = axesOf(angles);
   const target: Three = [(least[0] + most[0]) / 2, (least[1] + most[1]) / 2, (least[2] + most[2]) / 2];

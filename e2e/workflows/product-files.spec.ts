@@ -68,11 +68,11 @@ const textOf = (source: string, name: string): string => {
   return source.slice(source.lastIndexOf("\n\n", at) + 2, source.indexOf("\n}\n", at) + 2);
 };
 
-/** The terms that `LOOKS_ROOM` adds to the rows of the looks: the constants of its definition, except the count of looks and the room of a row. */
+/** The terms that `CUES_ROOM` adds to the rows of the cues: the constants of its definition, except the count of cues and the room of a row. */
 const roomTerms = (lib: string): string[] => {
-  const start = lib.indexOf("pub const LOOKS_ROOM");
-  const definition = start < 0 ? "" : lib.slice(start, lib.indexOf(";", start)).replace("pub const LOOKS_ROOM", "");
-  return [...new Set(definition.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])].filter((name) => !["LOOKS", "ROW_MOST"].includes(name));
+  const start = lib.indexOf("pub const CUES_ROOM");
+  const definition = start < 0 ? "" : lib.slice(start, lib.indexOf(";", start)).replace("pub const CUES_ROOM", "");
+  return [...new Set(definition.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])].filter((name) => !["CUES", "ROW_MOST"].includes(name));
 };
 
 /** The public constants of the crate that the code of a test uses, without a comment. */
@@ -110,19 +110,19 @@ test("the burst example gives no count of queue places: from its workload module
   expect.soft(source.match(/\b(?:226|227|256)\b/)?.[0], "the burst test gives 226, 227 and 256 as numbers").toBeUndefined();
 });
 
-test("the room of a row is `LOOKS_ROOM` less one sum: `LOOKS_ROOM` adds one public constant, and the test of a cue row names it and no other room", { tag: ["@SHOW-FILE-DELTA"] }, () => {
+test("the room of a row is `CUES_ROOM` less one sum: `CUES_ROOM` adds one public constant, and the test of a cue row names it and no other room", { tag: ["@SHOW-FILE-DELTA"] }, () => {
   // A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new: the Default Fade out and the layouts were not in the list.
   const lib = readFileSync(SHOW_LIB, "utf8");
   const row = textOf(readFileSync(ROWS_TESTS, "utf8"), ROW_TEST);
   expect(row, `${ROWS_TESTS} has the test ${ROW_TEST}`).not.toBe("");
   const terms = roomTerms(lib);
-  expect.soft(terms.length, `${SHOW_LIB}: LOOKS_ROOM adds ${terms.join(", ")}. It must add one constant, the sum of the rooms that are not rows of looks`).toBe(1);
-  const named = publicConstantsIn(lib, row).filter((name) => name !== "LOOKS_ROOM");
+  expect.soft(terms.length, `${SHOW_LIB}: CUES_ROOM adds ${terms.join(", ")}. It must add one constant, the sum of the rooms that are not rows of cues`).toBe(1);
+  const named = publicConstantsIn(lib, row).filter((name) => name !== "CUES_ROOM");
   expect.soft(named, `${ROW_TEST} names ${named.join(", ")}. It must name the one sum of the rooms: ${terms.join(", ")}`).toEqual(terms);
   expect.soft(lib, `${SHOW_LIB} makes the sum public: \`pub const ${terms[0] ?? ""}\``).toMatch(new RegExp(`pub const ${terms[0] ?? "NO_SUM"}\\b`));
 });
 
-test("the `src` files of `engine-server` name each item at the crate that defines it, and `looks` is a direct dependency of `engine-server`", { tag: ["@ONE-PATH-USERS"] }, () => {
+test("the `src` files of `engine-server` name each item at the crate that defines it, and `cue-stacks` is a direct dependency of `engine-server`", { tag: ["@ONE-PATH-USERS"] }, () => {
   // A crate that only re-exports an item (`pub use`) does not define it: no `pub struct`, `pub fn`, `pub const` or `pub mod` of that name is in its source.
   const folders = readdirSync(CRATES).filter((name) => existsSync(join(CRATES, name, "Cargo.toml")) && name !== "engine-server");
   const crates = new Set(folders.map((name) => name.replaceAll("-", "_")));
@@ -154,7 +154,7 @@ test("the `src` files of `engine-server` name each item at the crate that define
 
   const manifest = readFileSync(SERVER_MANIFEST, "utf8");
   const dependencies = manifest.split(/^\[dependencies\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
-  expect.soft(dependencies, `${SERVER_MANIFEST} lists \`looks\` under [dependencies]`).toMatch(/^looks\s*=/m);
+  expect.soft(dependencies, `${SERVER_MANIFEST} lists \`cue-stacks\` under [dependencies]`).toMatch(/^cue-stacks\s*=/m);
 });
 
 const SHELL = "shell";

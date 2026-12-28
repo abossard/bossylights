@@ -20,7 +20,7 @@ use engine_core::{
     Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
 use midi::{
-    Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
+    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Ports, Profile, ShiftUse, Shows,
 };
 use rig::Part;
 use serde::Serialize;
@@ -801,9 +801,9 @@ impl Plugged {
             Does::Move(_) | Does::Show { .. } => return,
         };
         let command = match action {
-            MappingAction::Stack { look } => {
-                Some(press.map_or(Command::PressButton { look }, |press| {
-                    Command::PressMapping { look, press }
+            MappingAction::Stack { stack } => {
+                Some(press.map_or(Command::PressButton { stack }, |press| {
+                    Command::PressMapping { stack, press }
                 }))
             }
             MappingAction::TapTempo => Some(Command::TapTempo),
@@ -841,7 +841,7 @@ impl Plugged {
             return;
         };
         let command = match action {
-            MappingAction::Stack { look } => Some(Command::ReleaseButton { look }),
+            MappingAction::Stack { stack } => Some(Command::ReleaseButton { stack }),
             MappingAction::Blackout => {
                 (held.press).map(|press| Command::Blackout { on: false, press })
             }
@@ -913,11 +913,11 @@ impl Plugged {
         let state = picture.snapshot.performance();
         let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
         let faces = faces(&self.profile, picture, place, self.shift);
-        let mut looks: Vec<_> = faces
+        let mut leds: Vec<_> = faces
             .iter()
             .map(|face| {
                 face.and_then(|face| {
-                    Some(Look {
+                    Some(LedPicture {
                         shows: shows(face.does, picture, place)?,
                         colour: face.colour,
                         ready: face.ready,
@@ -926,20 +926,20 @@ impl Plugged {
                 })
             })
             .collect();
-        self.guide(picture, place.page_of(picture), &faces, &mut looks);
+        self.guide(picture, place.page_of(picture), &faces, &mut leds);
         self.set(trace, |profile, at, control| {
-            profile.led(control, looks[at], first_half)
+            profile.led(control, leds[at], first_half)
         });
     }
 
-    /// Puts the guide on its column of pads in `looks`: white for the position of the fader, and
+    /// Puts the guide on its column of pads in `show`: white for the position of the fader, and
     /// its colour for the value. It ends on another page, and when the value comes to the fader.
     fn guide(
         &mut self,
         picture: &Picture,
         page: u16,
         faces: &[Option<Face>],
-        looks: &mut [Option<Look>],
+        leds: &mut [Option<LedPicture>],
     ) {
         let Some(guide) = self.guide.take().filter(|guide| guide.page == page) else {
             return;
@@ -958,18 +958,18 @@ impl Plugged {
         let [columns, rows] = self.profile.pads();
         let column = self.profile.controls[fader].place[0].min(columns);
         let row = |level: u8| rows - steps(level, rows);
-        let look = |shows, colour| Look {
+        let led = |shows, colour| LedPicture {
             shows,
             colour,
             ready: None,
             running: None,
         };
-        for (control, shown) in self.profile.controls.iter().zip(looks) {
+        for (control, shown) in self.profile.controls.iter().zip(leds) {
             if control.kind == Kind::Pad && control.place[0] == column {
                 *shown = if control.place[1] == row(value) {
-                    Some(look(Shows::Running, colour))
+                    Some(led(Shows::Running, colour))
                 } else {
-                    (control.place[1] == row(at)).then_some(look(Shows::Ready, WHITE))
+                    (control.place[1] == row(at)).then_some(led(Shows::Ready, WHITE))
                 };
             }
         }
@@ -1021,7 +1021,7 @@ fn steps(level: u8, rows: u16) -> u16 {
 /// The command that sets `level` to `to`.
 const fn level_command(level: Level, to: u8) -> Command {
     match level {
-        Level::Stack { look } => Command::SetFader { look, level: to },
+        Level::Stack { stack } => Command::SetFader { stack, level: to },
         Level::GroupMaster { group } => Command::SetGroupMaster { group, level: to },
         Level::GrandMaster => Command::SetMaster { level: to },
     }
@@ -1032,8 +1032,8 @@ const fn level_command(level: Level, to: u8) -> Command {
 fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
-        Level::Stack { look } => (runs(&state, look).map(|play| play.level))
-            .or_else(|| take_level(picture, look))
+        Level::Stack { stack } => (runs(&state, stack).map(|play| play.level))
+            .or_else(|| take_level(picture, stack))
             .unwrap_or(0),
         Level::GroupMaster { group } => {
             let slot = picture.patch.group_master_slot(group.as_str());
@@ -1173,11 +1173,11 @@ const fn running_light(led: RunningLed) -> Light {
 fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let button = picture.buttons.iter().find(|each| each.fills(page, cell));
     if let Some(button) = button {
-        let look = button.look;
+        let stack = button.stack;
         return Some(match button.playback {
-            Playback::Button => Does::Act(MappingAction::Stack { look }),
+            Playback::Button => Does::Act(MappingAction::Stack { stack }),
             Playback::Fader => Does::Show {
-                level: Level::Stack { look },
+                level: Level::Stack { stack },
                 from: first_level(button.cell.1 + button.rows - cell.1, button.rows),
             },
         });
@@ -1208,9 +1208,9 @@ fn first_level(row: u16, rows: u16) -> u8 {
 /// The topmost fader or group master of `page` with its left column on `column`.
 fn fader(picture: &Picture, page: u16, column: u16) -> Option<Level> {
     let stacks = picture.buttons.iter().filter_map(|each| {
-        let look = each.look;
+        let stack = each.stack;
         let fader = each.page == page && each.playback == Playback::Fader;
-        fader.then_some((each.cell, Level::Stack { look }))
+        fader.then_some((each.cell, Level::Stack { stack }))
     });
     let masters = picture.controls.iter().filter_map(|each| {
         let CellControl::GroupMaster { group } = each.control else {
@@ -1226,14 +1226,19 @@ fn fader(picture: &Picture, page: u16, column: u16) -> Option<Level> {
 fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
     let stack = match does {
         Does::Paint(colour) => return bytes(colour),
-        Does::Act(MappingAction::Stack { look } | MappingAction::Level(Level::Stack { look }))
+        Does::Act(
+            MappingAction::Stack { stack } | MappingAction::Level(Level::Stack { stack }),
+        )
         | Does::Show {
-            level: Level::Stack { look },
+            level: Level::Stack { stack },
             ..
-        } => Some(look),
+        } => Some(stack),
         Does::Act(_) | Does::Select(_) | Does::Record | Does::Move(_) | Does::Show { .. } => None,
     };
-    let own = picture.colours.iter().find(|each| Some(each.look) == stack);
+    let own = picture
+        .colours
+        .iter()
+        .find(|each| Some(each.stack) == stack);
     own.map_or(WHITE, |own| bytes(own.colour))
 }
 
@@ -1245,7 +1250,7 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
-        Does::Act(MappingAction::Stack { look }) => return Some(stack_shows(picture, look)),
+        Does::Act(MappingAction::Stack { stack }) => return Some(stack_shows(picture, stack)),
         Does::Act(MappingAction::TapTempo) => false,
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
@@ -1265,25 +1270,25 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     })
 }
 
-/// The play of the cue stack `look` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
-fn runs(state: &State, look: u16) -> Option<&Play> {
-    (state.active_plays()).find(|play| play.stack() == Some(look) && play.state.runs())
+/// The play of the cue stack `stack` that runs. A cue stack has one play at most ([`engine_core::PlayId::next`]).
+fn runs(state: &State, stack: u16) -> Option<&Play> {
+    (state.active_plays()).find(|play| play.stack() == Some(stack) && play.state.runs())
 }
 
-/// The level of the fader of the cue stack `look` while the take of the open song has it on.
-fn take_level(picture: &Picture, look: u16) -> Option<u8> {
+/// The level of the fader of the cue stack `stack` while the take of the open song has it on.
+fn take_level(picture: &Picture, number: u16) -> Option<u8> {
     let stacks = picture.song_stacks.iter();
     stacks
-        .filter(|stack| stack.look == look)
+        .filter(|stack| stack.stack == number)
         .find_map(|stack| stack.take)
 }
 
 /// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
 /// off. One that the take of the open song has on runs.
-fn stack_shows(picture: &Picture, look: u16) -> Shows {
-    match runs(&picture.snapshot.performance(), look) {
+fn stack_shows(picture: &Picture, stack: u16) -> Shows {
+    match runs(&picture.snapshot.performance(), stack) {
         Some(play) if play.state.waits() => Shows::Waiting,
         Some(_) => Shows::Running,
-        None => take_level(picture, look).map_or(Shows::Ready, |_| Shows::Running),
+        None => take_level(picture, stack).map_or(Shows::Ready, |_| Shows::Running),
     }
 }

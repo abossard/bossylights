@@ -97,8 +97,9 @@ impl Hand {
     /// its next start in the take.
     fn stopped(&self, old: &Action) -> bool {
         let changes = matches!(old.did, Did::Line(_) | Did::Go { .. } | Did::Back { .. });
-        let look = self.did.thing(old).and_then(Thing::look);
-        changes && (self.below.iter()).any(|run| Some(run.look) == look && run.stopped_at(old.at()))
+        let stack = self.did.thing(old).and_then(Thing::stack);
+        changes
+            && (self.below.iter()).any(|run| Some(run.stack) == stack && run.stopped_at(old.at()))
     }
 
     /// The actions of the hand in a pass that ends at `ends`, over the actions `kept` of the take. Each
@@ -127,7 +128,7 @@ impl Hand {
     fn goes_over(&self, hand: &Action) -> bool {
         let thing = self.did.thing(hand);
         let starts = |run: &TakeRun| {
-            Some(run.run.look) == thing.and_then(Thing::look) && hand.during(run.on)
+            Some(run.run.stack) == thing.and_then(Thing::stack) && hand.during(run.on)
         };
         hand.did == Did::ReleaseAll
             || thing.and_then(Thing::held).is_some()
@@ -162,7 +163,7 @@ fn hides(did: &Take, execute: &[TakeRun], (place, ends): (usize, u32)) -> Option
         (_, thing) => {
             let runs = execute
                 .iter()
-                .filter(|run| Some(run.run.look) == thing.look() && run.on <= ms(action.end()));
+                .filter(|run| Some(run.run.stack) == thing.stack() && run.on <= ms(action.end()));
             let stops = runs.map(|run| millis(run.run.stops())).max();
             stops.unwrap_or(0).max(action.end())
         }

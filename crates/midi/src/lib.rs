@@ -15,4 +15,4 @@ mod profile;
 mod stream;
 
 pub use port::{Event, Leds, Ports, Work};
-pub use profile::{Control, Function, Input, Kind, Light, Look, Profile, ShiftUse, Shows};
+pub use profile::{Control, Function, Input, Kind, LedPicture, Light, Profile, ShiftUse, Shows};

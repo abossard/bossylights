@@ -67,10 +67,11 @@ pub use api::{
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CuePosition, CueValues, Draws,
     ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
     FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
-    HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real,
-    Regions, RunningLed, SavedLook, Speed, StackRuns, StackTiming, StoredLayout, TimeUnit, View,
+    HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
+    MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
+    RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut,
+    StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
+    TimeUnit, View,
 };
 use channel::Aside;
 pub use channel::{
@@ -107,8 +108,8 @@ pub use patch::{
     PatchCommand, Patched, Pixels, PositionPalette, Target,
 };
 pub use playback::{
-    CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, PLAYS,
-    Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, StepRow, Stop, StopWay,
+    ActiveCues, ActiveRow, CHASES, CUE_STARTS, CUES, ChasePlace, CueRow, GoCue, LEVELS, Launches,
+    PLAYS, Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay,
     next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
@@ -159,7 +160,7 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub beat: Duration,
-    /// The looks playing or kept, by slot.
+    /// The show playing or kept, by slot.
     #[cfg_attr(feature = "ts", ts(type = "Array<Play>"))]
     plays: Plays,
     /// The Mixer's settings as this frame applies them.
@@ -254,7 +255,7 @@ impl State {
     /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
     /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), and the masters and
     /// Blackout as they show in the frame ([`Self::levels`]).
-    pub fn in_picture<I: IntoIterator<Item = StepRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
+    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
             (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
@@ -302,9 +303,9 @@ impl State {
         &self.hands
     }
 
-    /// The state with the steps `steps` of `play`, which its plan gives.
-    pub fn with_steps(mut self, play: PlayId, steps: CueSteps) -> Self {
-        self.plays.set_steps(play, steps);
+    /// The state with the active cues `active` of `play`, which its plan gives.
+    pub fn with_active(mut self, play: PlayId, active: ActiveCues) -> Self {
+        self.plays.set_active(play, active);
         self
     }
 
@@ -936,28 +937,28 @@ pub enum Command {
         member: Member,
         cell: GridCell,
     },
-    /// Remove a saved look that no play uses. Nothing happens if there is none.
-    RemoveLook { look: u16 },
+    /// Remove a saved cue stack that no play uses. Nothing happens if there is none.
+    RemoveStack { stack: u16 },
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
     /// stack and let every direct hold go, in one change: answered `Started`
-    /// with its play. The new cue stack takes the first free look number, and its button
+    /// with its play. The new cue stack takes the first free number, and its button
     /// fills the first free cell of Execute, page by page and row by row (A 22): a cell
     /// that a button or a control fills is not free (A 33, A 138).
     Record,
     /// Store every value of the programmer as a new cue after the last cue of the cue stack
-    /// `look`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
+    /// `stack`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
-    RecordCue { look: u16 },
-    /// Take the cue `cue` out of the cue stack `look`, counted from 1 (CUE-REMOVE). The cues
+    RecordCue { stack: u16 },
+    /// Take the cue `cue` out of the cue stack `stack`, counted from 1 (CUE-REMOVE). The cues
     /// after it move up and keep their times and notes. A play of the cue stack that shows it
     /// goes to the next cue, after the last cue to Cue 1, with the Fade in of that cue. Refused
     /// with `LastCue` for the only cue, and with `Locked` while Execute is locked.
-    RemoveCue { look: u16, cue: u16 },
-    /// Put the cue `cue` of the cue stack `look` at the place `to`, both counted from 1
+    RemoveCue { stack: u16, cue: u16 },
+    /// Put the cue `cue` of the cue stack `stack` at the place `to`, both counted from 1
     /// (CUE-ORDER). A play of the cue stack goes on with the cue that it shows, at the new place
     /// of the cue, with the same light.
-    MoveCue { look: u16, cue: u16, to: u16 },
+    MoveCue { stack: u16, cue: u16, to: u16 },
     /// Set the Record option of the programmer (M7, A 126): what `Record` and `RecordCue`
     /// store from now on. The show file does not keep it.
     SetRecordOption {
@@ -965,11 +966,11 @@ pub enum Command {
         option: RecordOption,
     },
     /// Update (UPDATE-CUE): store the values of `property` that the programmer holds on the
-    /// lights `target` names into the cue `cue` of the cue stack `look`, counted from 1. A
+    /// lights `target` names into the cue `cue` of the cue stack `stack`, counted from 1. A
     /// value of the cue on those lights that the programmer does not hold stays, and so do the
     /// other cues. The programmer keeps its values, and the output does not change.
     UpdateCue {
-        look: u16,
+        stack: u16,
         cue: u16,
         target: Target,
         property: Property,
@@ -978,7 +979,7 @@ pub enum Command {
     /// `channels` of the fixture `fixture` become channel values of the cue (UPDATE-ADD). A
     /// channel value replaces what the cue held on that channel.
     UpdateCueChannels {
-        look: u16,
+        stack: u16,
         cue: u16,
         fixture: u16,
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
@@ -991,22 +992,22 @@ pub enum Command {
     /// does: the change stays the last one until then. Refused with `NothingToUndo` when no change is kept, and with
     /// `Locked` while Execute is locked for a change that Lock protects.
     Undo,
-    /// Add a cue after the last cue of the cue stack `look` that refers to the cue stack
+    /// Add a cue after the last cue of the cue stack `stack` that refers to the cue stack
     /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
-    /// Refused with `LookCycle` when the cue makes a loop of references (A 61). The cue
+    /// Refused with `StackCycle` when the cue makes a loop of references (A 61). The cue
     /// stack does not start or stop.
-    ReferCue { look: u16, to: u16 },
-    /// Put the button of the cue stack `look` on `cell` of `page`. The button keeps its
+    ReferCue { stack: u16, to: u16 },
+    /// Put the button of the cue stack `stack` on `cell` of `page`. The button keeps its
     /// size, and the cells that it fills are free.
     MoveButton {
-        look: u16,
+        stack: u16,
         page: u16,
         cell: GridCell,
     },
-    /// Give the button of the cue stack `look` a size of `columns` by `rows` cells: `None`
+    /// Give the button of the cue stack `stack` a size of `columns` by `rows` cells: `None`
     /// keeps the number it has. The button keeps its page and its cell.
     SetButtonSize {
-        look: u16,
+        stack: u16,
         columns: Option<u16>,
         rows: Option<u16>,
     },
@@ -1029,7 +1030,7 @@ pub enum Command {
     /// Remove the page `page` of Execute with the cue stacks and the controls on it
     /// (CELL-REMOVE): each play of these cue stacks ends in the same frame, and the pages after
     /// it move up by one. Refused with `OutsideGrid` when Execute has no such page, with
-    /// `LastPage` for the only page, and with `LookInUse` when a cue of a cue stack on another
+    /// `LastPage` for the only page, and with `StackInUse` when a cue of a cue stack on another
     /// page refers to a cue stack of the page.
     RemovePage { page: u16 },
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
@@ -1037,7 +1038,7 @@ pub enum Command {
     /// (A 140), and so have the XY pad and the colour palettes of a group (A 143, A 145) and the
     /// speed of a cue stack (CELL-SPEED): a control that has a cell leaves it. Refused with
     /// `NoSuchGroup` when the group of a group master has no group master or the group of an XY
-    /// pad or of colour palettes does not exist, with `NoSuchLook` for the speed of a cue stack
+    /// pad or of colour palettes does not exist, with `NoSuchStack` for the speed of a cue stack
     /// that does not exist, and with `TooManyXyPads` or `TooManyColourPalettes` past the limit of
     /// the kind ([`CellControl::limit`]).
     PutControl {
@@ -1049,121 +1050,121 @@ pub enum Command {
     /// Take the control on `cell` of `page` off its cell (CELL-REMOVE): the cell is free, and the
     /// output stays the same. A group master stays in Masters. A cell with no control stays free.
     RemoveControl { page: u16, cell: GridCell },
-    /// Set what a press on the button of the cue stack `look` does.
-    SetButtonPress { look: u16, press: Press },
-    /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
-    SetHeldPress { look: u16, held: HeldPress },
-    /// Set the control of the cue stack `look` in Execute: a button or a fader (Q33, A 44).
-    SetPlayback { look: u16, playback: Playback },
-    /// Set when a press on the button of the cue stack `look` starts it: at once, or on
+    /// Set what a press on the button of the cue stack `stack` does.
+    SetButtonPress { stack: u16, press: Press },
+    /// Set how a held press on the button of the cue stack `stack` plays it (M23, A 42).
+    SetHeldPress { stack: u16, held: HeldPress },
+    /// Set the control of the cue stack `stack` in Execute: a button or a fader (Q33, A 44).
+    SetPlayback { stack: u16, playback: Playback },
+    /// Set when a press on the button of the cue stack `stack` starts it: at once, or on
     /// the next beat or bar of the tempo (M10, A 134).
-    SetButtonStart { look: u16, start: When },
+    SetButtonStart { stack: u16, start: When },
     /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
     /// does not change: Move button, Set button size, Add page, Put control, Set button
     /// press, Set held press, Set playback and Set button start are refused. Record still puts a new button. The show file does not keep the lock.
     LockExecute { on: bool },
-    /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
-    SetPriorityLevel { look: u16, priority: PriorityLevel },
-    /// Set the Fade in of the cue `cue` of the cue stack `look` to `seconds` (M9): Cue 1 is
+    /// Set the priority level of the saved cue stack `stack` (M16). Its plays take it at once.
+    SetPriorityLevel { stack: u16, priority: PriorityLevel },
+    /// Set the Fade in of the cue `cue` of the cue stack `stack` to `seconds` (M9): Cue 1 is
     /// `cue` 1. A play of it that runs takes the new time at once.
-    SetFadeIn { look: u16, cue: u16, seconds: Real },
-    /// Set the Hold of the cue `cue` of the cue stack `look` to `seconds` (Q19, A 49): Cue 1
+    SetFadeIn { stack: u16, cue: u16, seconds: Real },
+    /// Set the Hold of the cue `cue` of the cue stack `stack` to `seconds` (Q19, A 49): Cue 1
     /// is `cue` 1. A play of it that runs takes the new time at once.
-    SetHold { look: u16, cue: u16, seconds: Real },
-    /// Add an FX of the group `group` to the cue `cue` of the cue stack `look` (FX-ITEM). It is the
+    SetHold { stack: u16, cue: u16, seconds: Real },
+    /// Add an FX of the group `group` to the cue `cue` of the cue stack `stack` (FX-ITEM). It is the
     /// last one of the cue, and it has the first settings of the engine: a Circle at the Speed 100%
     /// and the Size 100%. A cue that refers to a cue stack takes none. Refused with `NoFreeFx` when
     /// more than 8 FX then run.
     AddFx {
-        look: u16,
+        stack: u16,
         cue: u16,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
-    /// Change one setting of the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM): the FX
+    /// Change one setting of the FX `at` of the cue `cue` of the cue stack `stack` (FX-ITEM): the FX
     /// count from 1. The other settings stay. Refused when the FX has no such setting.
     SetFx {
-        look: u16,
+        stack: u16,
         cue: u16,
         at: u16,
         #[cfg_attr(feature = "ts", ts(inline))]
         change: FxChange,
     },
-    /// Remove the FX `at` of the cue `cue` of the cue stack `look` (FX-ITEM). Each FX after it
+    /// Remove the FX `at` of the cue `cue` of the cue stack `stack` (FX-ITEM). Each FX after it
     /// moves 1 number down.
-    RemoveFx { look: u16, cue: u16, at: u16 },
-    /// Move the FX `at` of the cue `cue` of the cue stack `look` to the place `to` (FX-LAYERS): FX 1
+    RemoveFx { stack: u16, cue: u16, at: u16 },
+    /// Move the FX `at` of the cue `cue` of the cue stack `stack` to the place `to` (FX-LAYERS): FX 1
     /// is the lowest layer. The others keep their order.
     MoveFx {
-        look: u16,
+        stack: u16,
         cue: u16,
         at: u16,
         to: u16,
     },
-    /// Set the note of the cue `cue` of the cue stack `look` to `note` (A 57): Cue 1 is
+    /// Set the note of the cue `cue` of the cue stack `stack` to `note` (A 57): Cue 1 is
     /// `cue` 1. An empty `note` is valid.
     SetNote {
-        look: u16,
+        stack: u16,
         cue: u16,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         note: Text,
     },
-    /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
+    /// Set the Fade out of the cue stack `stack` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
-    SetFadeOut { look: u16, seconds: Real },
-    /// Put the cue stack `look` in the solo group `group` (Q28, A 48). An empty `group`
+    SetFadeOut { stack: u16, seconds: Real },
+    /// Put the cue stack `stack` in the solo group `group` (Q28, A 48). An empty `group`
     /// puts it in no solo group. When a cue stack of a solo group starts, each other cue
     /// stack of the group stops with its Fade out.
     SetSoloGroup {
-        look: u16,
+        stack: u16,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
-    /// Set the name of the cue stack `look` to `name` (STACK-NAME, A 151): each cue of it takes
+    /// Set the name of the cue stack `stack` to `name` (STACK-NAME, A 151): each cue of it takes
     /// the name, and a play of it does not change. Refused with `InvalidStackName` when `name`
-    /// is empty, or when another look has it (A 152).
+    /// is empty, or when another cue stack has it (A 152).
     SetName {
-        look: u16,
+        stack: u16,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
-    /// Set the timing of the cue stack `look` to `timing` (M3, A 54). The cue stack does not
+    /// Set the timing of the cue stack `stack` to `timing` (M3, A 54). The cue stack does not
     /// start or stop, and each cue keeps its Fade in and its Hold.
-    SetTiming { look: u16, timing: StackTiming },
-    /// Set the order of the cue stack `look` with chase timing to `order` (Q19, A 52). A play
+    SetTiming { stack: u16, timing: StackTiming },
+    /// Set the order of the cue stack `stack` with chase timing to `order` (Q19, A 52). A play
     /// of it that runs takes the new order at once.
-    SetChaseOrder { look: u16, order: ChaseOrder },
-    /// Set the Speed of the cue stack `look` to `speed` (STACK-SPEED, Q30, A 132): at Half the
+    SetChaseOrder { stack: u16, order: ChaseOrder },
+    /// Set the Speed of the cue stack `stack` to `speed` (STACK-SPEED, Q30, A 132): at Half the
     /// Fade in and the Hold of each cue take twice as long, at Double half as long. Each cue
     /// keeps the times that the operator typed. A play of it that runs takes the new Speed at
     /// once and goes on from its place in the cue, so no value jumps (CELL-SPEED).
-    SetSpeed { look: u16, speed: Speed },
-    /// Set the Time unit of the cue stack `look` to `unit` (CHASE-BEATS, Q17): the Fade in and
+    SetSpeed { stack: u16, speed: Speed },
+    /// Set the Time unit of the cue stack `stack` to `unit` (CHASE-BEATS, Q17): the Fade in and
     /// the Hold of each cue count seconds or beats of the desk. Each cue keeps the numbers that
     /// the operator typed. A play of it that runs takes the new unit at once.
     SetTimeUnit {
-        look: u16,
+        stack: u16,
         #[cfg_attr(feature = "ts", ts(inline))]
         unit: TimeUnit,
     },
-    /// Put the cue stack `look` into the cell of the view Phases (SONG-SHOW), `alone` in place
+    /// Put the cue stack `stack` into the cell of the view Phases (SONG-SHOW), `alone` in place
     /// of each other cue stack of the cell. A cell of This song is for the open song: refused
     /// with `NotACommand` while no song is open.
     PutPhaseStack {
         #[cfg_attr(feature = "ts", ts(inline))]
         cell: PhaseCell,
-        look: u16,
+        stack: u16,
         alone: bool,
     },
     /// Set the Song link of the song at place `song` of the Song list, open or not (DECK-SHOWS):
-    /// `look` is the one cue stack of This song for the Whole song, and `None` takes each one
+    /// `stack` is the one cue stack of This song for the Whole song, and `None` takes each one
     /// away. Refused with `NotACommand` when the list has no song there.
-    LinkSong { song: u32, look: Option<u16> },
-    /// Take the cue stack `look` out of the cell of the view Phases.
+    LinkSong { song: u32, stack: Option<u16> },
+    /// Take the cue stack `stack` out of the cell of the view Phases.
     RemovePhaseStack {
         #[cfg_attr(feature = "ts", ts(inline))]
         cell: PhaseCell,
-        look: u16,
+        stack: u16,
     },
     /// No hit in this song: no hit plays at the start of the phases `of` of the open song while
     /// `on`.
@@ -1220,10 +1221,10 @@ pub enum Command {
     /// The open song plays the take `take`, which is one of its takes, or no take (RECORD-LIVE).
     /// Refused with `NotACommand` while no song is open.
     ChooseTake { take: Option<u16> },
-    /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
+    /// Set the colour of the cue stack `stack` to `colour`, or to the colour of its Cue 1 when
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
-    SetStackColour { look: u16, colour: Option<Rgb> },
+    SetStackColour { stack: u16, colour: Option<Rgb> },
     /// Give each fixture of `members` a place of its own in the room of the Visualizer
     /// (VISUALIZER-ROOM): the output does not change. Refused with `EmptyGroup` for no members, and
     /// with `OutsideTheRoom` when a coordinate would be over its limit: then no fixture moves.
@@ -1303,28 +1304,28 @@ pub enum Command {
         control: Text,
         shift: bool,
     },
-    /// The press on the button of the cue stack `look` goes down, and the connection holds
+    /// The press on the button of the cue stack `stack` goes down, and the connection holds
     /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
     /// button give what it does ([`Press::down`]): answered `Started` with its play when it
     /// starts the cue stack. A press of 350 ms or more is a long press, on the clock of the
     /// engine (A 35, A 42).
-    PressButton { look: u16 },
+    PressButton { stack: u16 },
     /// As `PressButton`, with `press` in place of the setting "Press" of the button: the press
     /// on a control of the MIDI controller with a mapping (Q37).
-    PressMapping { look: u16, press: Press },
-    /// The press on the button of the cue stack `look` that this connection holds comes up
+    PressMapping { stack: u16, press: Press },
+    /// The press on the button of the cue stack `stack` that this connection holds comes up
     /// ([`Press::up`]). Nothing happens when it holds no press on that button.
-    ReleaseButton { look: u16 },
-    /// The fader of the cue stack `look` moves to `level`, 255 full (A 45). At 0 the cue stack
+    ReleaseButton { stack: u16 },
+    /// The fader of the cue stack `stack` moves to `level`, 255 full (A 45). At 0 the cue stack
     /// stops with its Fade out, and nothing happens when it does not run. Above 0 a cue stack
     /// that runs offers `level` of its intensity and keeps its start order. A cue stack that
     /// does not run, also one in its Fade out, starts as the latest start with `level`:
     /// answered `Started` with its play (A 40).
-    SetFader { look: u16, level: u8 },
-    /// Play a saved look at its priority level: answered `Started` with its play. The look
+    SetFader { stack: u16, level: u8 },
+    /// Play a saved cue stack at its priority level: answered `Started` with its play. The cue stack
     /// playing or kept already starts afresh, as the latest start.
-    StartLook {
-        look: u16,
+    StartStack {
+        stack: u16,
         /// At once when not given, or on the next beat or bar of the grid: then the
         /// play waits, and plays from the frame of that crossing.
         #[serde(default)]
@@ -1345,35 +1346,35 @@ pub enum Command {
     /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
     /// is not there is a harmless no-op.
     SetPlayLevel { play: PlayId, level: u8 },
-    /// Start the next cue of the cue stack `look` with cue timing, after the last cue Cue 1,
+    /// Start the next cue of the cue stack `stack` with cue timing, after the last cue Cue 1,
     /// from the next frame with the Fade in of the cue (A 55, A 56). Its play becomes the
     /// latest (M17). A cue stack that does not run, also one in its Fade out, starts with
     /// Cue 1 as the latest start: answered `Started` with its play (A 40). A cue stack with
     /// chase timing, or a play that is kept, is a harmless no-op.
-    Go { look: u16 },
+    Go { stack: u16 },
     /// Start the cue before of a play of a cue stack with cue timing, before Cue 1 the last
     /// cue, from the next frame with the Fade in of the cue (A 55, A 56). The play keeps its
     /// start order. A play that is not there, does not play, or has chase timing is a
     /// harmless no-op.
     Back { play: PlayId },
-    /// Go in the row of Go and Back at `level` of a play (A 147): the cue stack `look`, which
+    /// Go in the row of Go and Back at `level` of a play (A 147): the cue stack `stack`, which
     /// a cue of the play refers to at this level, starts its next cue, after the last cue
     /// Cue 1, from the next frame with the Fade in of the cue (A 55, A 56). Each row below it
     /// starts again with Cue 1 (A 60). The play becomes the latest (M17). Level 0 is the row
     /// of the cue stack of the play. A play that does not play, a row that does not step
-    /// `look`, or a cue stack with chase timing is a harmless no-op.
-    GoRow { play: PlayId, level: u8, look: u16 },
-    /// Back in the row of Go and Back at `level` of a play (A 147): the cue stack `look`
+    /// `stack`, or a cue stack with chase timing is a harmless no-op.
+    GoRow { play: PlayId, level: u8, stack: u16 },
+    /// Back in the row of Go and Back at `level` of a play (A 147): the cue stack `stack`
     /// starts the cue before, before Cue 1 the last cue, as Go in the row does. The play
     /// keeps its start order.
-    BackRow { play: PlayId, level: u8, look: u16 },
+    BackRow { play: PlayId, level: u8, stack: u16 },
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
-    StopLook { play: PlayId },
-    /// Stop the cue stack `look`, as `StopLook` stops the play that runs. One that only the take of the
+    StopPlay { play: PlayId },
+    /// Stop the cue stack `stack`, as `StopPlay` stops the play that runs. One that only the take of the
     /// open song has on stops there with its Fade out, up to its next start in the take. In its Fade
     /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
-    StopStack { look: u16 },
+    StopStack { stack: u16 },
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
@@ -1473,7 +1474,7 @@ impl Command {
             | Self::SetColourPalette { .. }
             | Self::StoreColourPalette { .. }
             | Self::SetPositionPalette { .. }
-            | Self::RemoveLook { .. }
+            | Self::RemoveStack { .. }
             | Self::Record
             | Self::RecordCue { .. }
             | Self::RemoveCue { .. }
@@ -1575,13 +1576,13 @@ impl Command {
             | Self::PressMapping { .. }
             | Self::ReleaseButton { .. }
             | Self::SetFader { .. }
-            | Self::StartLook { .. }
+            | Self::StartStack { .. }
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
             | Self::Back { .. }
             | Self::GoRow { .. }
             | Self::BackRow { .. }
-            | Self::StopLook { .. }
+            | Self::StopPlay { .. }
             | Self::StopStack { .. }
             | Self::ReleaseHold { .. }
             | Self::TapTempo => Kind::Free,
@@ -1671,19 +1672,19 @@ pub enum EngineCommand {
     /// The grab changes of one press arrive with this command, each a [`EngineCommand::Grab`]
     /// the tick applies in order, all in one frame.
     Grabs,
-    /// `play` of `look` starts at `priority` in its slot, in place of the play there. Its
+    /// `play` of `stack` starts at `priority` in its slot, in place of the play there. Its
     /// plan arrives with this command and takes the place of the slot's plan.
     Start {
         play: PlayId,
-        look: u16,
+        stack: u16,
         priority: PriorityLevel,
         when: When,
         at_once: bool,
         level: u8,
     },
-    /// Every play of `look` takes the priority level `priority`.
+    /// Every play of `stack` takes the priority level `priority`.
     Priority {
-        look: u16,
+        stack: u16,
         priority: PriorityLevel,
     },
     /// The Mixer's settings from this frame on. The kept plays they no longer keep end;
@@ -1924,14 +1925,14 @@ impl State {
             }
             EngineCommand::Start {
                 play,
-                look,
+                stack,
                 priority,
                 when,
                 at_once,
                 level,
             } => {
                 self.plays.start(
-                    (play, look, priority),
+                    (play, stack, priority),
                     (when, at_once, level),
                     &self.clock,
                     self.now,
@@ -1939,7 +1940,7 @@ impl State {
                 );
                 self.order = next;
             }
-            EngineCommand::Priority { look, priority } => self.plays.prioritise(look, priority),
+            EngineCommand::Priority { stack, priority } => self.plays.prioritise(stack, priority),
             EngineCommand::Rules { rules } => {
                 self.rules = rules;
                 self.plays.release_where(|play| unkept(play.state, rules));

@@ -9,18 +9,18 @@ const at = (frame, text) => `${T} frame=${frame} ${text}`;
 const running = { universes: { first: 4, count: 1 }, rate: "30", status: "Running", counters: { accepted: 10, dropped: 0, failed: 0, off_beat: 0 } };
 const ddp = { Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 4, count: 1 } } };
 const pixel = { fixture: 3, name: "Pixel", maker: "", model: "", mode: "", universe: 4, address: 1, channels: 3 };
-const red = { look: 13, name: "Red", step: { target: { Fixture: { fixture: 3 } }, values: { intensity: 65535 } } };
-const play = { play: { slot: 0, generation: 2 }, look: 13, priority: "Normal", waits: false, start: 0 };
+const red = { stack: 13, name: "Red", step: { target: { Fixture: { fixture: 3 } }, values: { intensity: 65535 } } };
+const play = { play: { slot: 0, generation: 2 }, stack: 13, priority: "Normal", waits: false, start: 0 };
 // The wire sends every one of the 16 output slots, `null` where there is none.
 const slots = () => Array(16).fill(null);
 const state = (frame) => ({ frame, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: slots(), plays: [] });
 const picture = (edit = () => {}) => {
-  const m = { state: state(100), project: { outputs: slots() }, patch: [], groups: [], looks: [], show: "None", universes: [[0, 0, 0, 0], [0, 0]], lights: [] };
+  const m = { state: state(100), project: { outputs: slots() }, patch: [], groups: [], cues: [], show: "None", universes: [[0, 0, 0, 0], [0, 0]], lights: [] };
   edit(m);
   return { Picture: m };
 };
 const changed = (edit = () => {}) => {
-  const m = { state: state(101), project: { outputs: slots() }, patch: null, groups: null, looks: null, show: "None", channels: [], lights: [] };
+  const m = { state: state(101), project: { outputs: slots() }, patch: null, groups: null, cues: null, show: "None", channels: [], lights: [] };
   edit(m);
   return { Changed: m };
 };
@@ -85,10 +85,10 @@ const lineCases = [
   ["X3", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = [{ ...pixel, address: 7 }]; }), ['patch 3 name="Pixel" at=u4/7']],
   ["X3, renamed", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = [{ ...pixel, name: "Strip" }]; }), ['patch 3 name="Strip" at=u4/1']],
   ["X3, other universe", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = [{ ...pixel, universe: 2 }]; }), ['patch 3 name="Pixel" at=u2/1']],
-  ["X, K, G: null keeps the last", picture((m) => { m.patch = [pixel]; m.looks = [red]; m.groups = [{ name: "Front", members: [] }]; }), changed(), []],
-  ["K1", picture(), changed((m) => { m.looks = [red]; }), ['look 13 saved name="Red"']],
-  ["K2", picture((m) => { m.looks = [red]; }), changed((m) => { m.looks = []; }), ['look 13 removed name="Red"']],
-  ["K3", picture((m) => { m.looks = [red]; }), changed((m) => { m.looks = [{ ...red, name: "Deep red" }]; }), ['look 13 changed name="Deep red"']],
+  ["X, K, G: null keeps the last", picture((m) => { m.patch = [pixel]; m.cues = [red]; m.groups = [{ name: "Front", members: [] }]; }), changed(), []],
+  ["K1", picture(), changed((m) => { m.cues = [red]; }), ['look 13 saved name="Red"']],
+  ["K2", picture((m) => { m.cues = [red]; }), changed((m) => { m.cues = []; }), ['look 13 removed name="Red"']],
+  ["K3", picture((m) => { m.cues = [red]; }), changed((m) => { m.cues = [{ ...red, name: "Deep red" }]; }), ['look 13 changed name="Deep red"']],
   ["G", picture(), changed((m) => { m.groups = [{ name: "Front", members: [] }, { name: "Back", members: [] }]; }), ['groups 2 names="Front","Back"']],
   ["G, the same", picture((m) => { m.groups = [{ name: "Front", members: [] }]; }), changed((m) => { m.groups = [{ name: "Front", members: [] }]; }), []],
   ["F", picture(), changed((m) => { m.show = { LeftAlone: { why: { Broken: { line: 3, column: 9 } } } }; }), ["show LeftAlone(why=Broken(line=3,column=9))"]],
@@ -112,7 +112,7 @@ const lineCases = [
     m.project.outputs[12] = ddp;
     m.show = "Kept";
     m.groups = [{ name: "Front", members: [] }];
-    m.looks = [red];
+    m.cues = [red];
     m.patch = [pixel];
     m.state.master = 9;
     m.state.blackout_hold = { latched: true, holders: 0 };
@@ -140,7 +140,7 @@ test("row S: a picture lists what is already there", () => {
   const start = picture((m) => {
     m.state.plays = [play];
     m.patch = [pixel];
-    m.looks = [red];
+    m.cues = [red];
     m.project.outputs[12] = ddp;
     m.state.outputs[12] = running;
     m.universes = [[0, 0, 0, 0], [0, 7]];

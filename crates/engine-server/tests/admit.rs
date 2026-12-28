@@ -2,7 +2,7 @@
 //! (`docs/history/looks-slice-3.md`, "Prepare an edit" and "Admit"). A press is admitted
 //! while another client's edit is still being prepared. A refused admission, for a stale
 //! base, a full queue, an edit the project refuses or a change of the layout prepared
-//! before Lock, keeps the project, the patch and the looks (what the show file saves) and
+//! before Lock, keeps the project, the patch and the show (what the show file saves) and
 //! the next DMX frame. The tick is stepped, so a held tick takes no command and a full
 //! queue stays full. Over `/api`, a press needs no thread of the blocking pool, and an
 //! edit admitted after `Stop` is refused.
@@ -104,12 +104,12 @@ impl Drop for Front {
 struct Kept {
     project: engine_core::Project,
     patch: usize,
-    looks: usize,
+    show: usize,
     sent: u64,
 }
 
 impl Front {
-    /// A PAR at 1:1 in its mode RGB Dimmer, its dimmer at full, look 1 red playing, look 2
+    /// A PAR at 1:1 in its mode RGB Dimmer, its dimmer at full, cue stack 1 red playing, cue stack 2
     /// green saved. The tick held.
     fn start() -> (Self, PlayId) {
         let heard = Heard::default();
@@ -146,15 +146,15 @@ impl Front {
             intensity: u16::MAX,
         };
         front.begin(full).unwrap();
-        let Ok(Begun::Started { play }) = front.begin(Command::StartLook {
-            look: 1,
+        let Ok(Begun::Started { play }) = front.begin(Command::StartStack {
+            stack: 1,
             when: engine_core::When::Now,
             at_once: false,
             level: u8::MAX,
         }) else {
-            panic!("look 1 plays");
+            panic!("cue stack 1 plays");
         };
-        assert_eq!(front.frame(), [255, 0, 0], "look 1 plays red");
+        assert_eq!(front.frame(), [255, 0, 0], "cue stack 1 plays red");
         (front, play)
     }
 
@@ -191,18 +191,18 @@ impl Front {
         Kept {
             project: self.sender.project(),
             patch: Arc::as_ptr(&self.sender.patch()) as usize,
-            looks: Arc::as_ptr(&self.sender.looks()) as usize,
+            show: Arc::as_ptr(&self.sender.show()) as usize,
             sent: self.sender.sent(),
         }
     }
 
-    /// Takes every play slot left with red cue stacks, looks 3 and on: the frame stays red.
+    /// Takes every play slot left with red cue stacks, cue stacks 3 and on: the frame stays red.
     fn fill_plays(&mut self) {
-        for look in 3..3 + PLAYS as u16 - 1 {
+        for stack in 3..3 + PLAYS as u16 - 1 {
             let started = record(&mut self.sender, &self.library, 1, RED);
             assert!(
                 matches!(started, Ok(Begun::Started { .. })),
-                "look {look} plays"
+                "cue stack {stack} plays"
             );
         }
     }
@@ -244,7 +244,7 @@ type Case = (
 );
 
 #[test]
-fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
+fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
     let rename = || Command::Rename {
         fixture: 1,
         name: text("renamed"),
@@ -270,9 +270,9 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::Stale],
         ),
         (
-            "a start over new looks",
-            |_| Command::StartLook {
-                look: 2,
+            "a start over new cue stacks",
+            |_| Command::StartStack {
+                stack: 2,
                 when: engine_core::When::Now,
                 at_once: false,
                 level: u8::MAX,
@@ -281,7 +281,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::Stale],
         ),
         (
-            "a move over new looks",
+            "a move over new cue stacks",
             |_| Command::Move {
                 fixture: 1,
                 at: ChannelNumbers {
@@ -307,8 +307,8 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         ),
         (
             "a start",
-            |_| Command::StartLook {
-                look: 2,
+            |_| Command::StartStack {
+                stack: 2,
                 when: engine_core::When::Now,
                 at_once: false,
                 level: u8::MAX,
@@ -323,16 +323,16 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::QueueFull],
         ),
         (
-            "removing a playing look",
-            |_| Command::RemoveLook { look: 1 },
+            "removing a playing cue stack",
+            |_| Command::RemoveStack { stack: 1 },
             Before::Full,
             &[Refusal::QueueFull],
         ),
         // every play slot taken
         (
-            "a start of another look",
-            |_| Command::StartLook {
-                look: 2,
+            "a start of another cue stack",
+            |_| Command::StartStack {
+                stack: 2,
                 when: engine_core::When::Now,
                 at_once: false,
                 level: u8::MAX,
@@ -341,13 +341,13 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::PlayFull],
         ),
         // refused edits
-        // Lock is not in the looks (LOCK-LIVE): a move of a button or a removal of a cue stack
+        // Lock is not in the show (LOCK-LIVE): a move of a button or a removal of a cue stack
         // (LOCK-REMOVE) prepared before another client's Lock is refused all the same. Over
         // `/api` a stale base prepares again and gets `Locked`.
         (
             "a move of a button prepared before Lock",
             |_| Command::MoveButton {
-                look: 1,
+                stack: 1,
                 page: 1,
                 cell: GridCell(3, 2),
             },
@@ -356,7 +356,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         ),
         (
             "a removal prepared before Lock",
-            |_| Command::RemoveLook { look: 1 },
+            |_| Command::RemoveStack { stack: 1 },
             Before::Admitted(lock),
             &[Refusal::Stale, Refusal::Locked],
         ),
@@ -393,7 +393,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         assert_eq!(
             front.kept(),
             kept,
-            "{name}: the project, patch and looks stay"
+            "{name}: the project, patch and cue stacks stay"
         );
         assert_eq!(
             front.frame(),
@@ -440,12 +440,12 @@ type Then = (&'static str, fn(&mut Front, PlayId), [u8; 3]);
 fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_queue() {
     let cases: [Then; 2] = [
         (
-            "a release frees a slot for look 2",
+            "a release frees a slot for cue stack 2",
             |front, play| {
                 let release = front.begin(Command::ReleaseHold { play });
                 assert!(matches!(release, Ok(Begun::Queued)));
-                let started = front.begin(Command::StartLook {
-                    look: 2,
+                let started = front.begin(Command::StartStack {
+                    stack: 2,
                     when: engine_core::When::Now,
                     at_once: false,
                     level: u8::MAX,
@@ -455,16 +455,16 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
             [0, 255, 0],
         ),
         (
-            "a fresh start of look 1 takes its own slot",
+            "a fresh start of cue stack 1 takes its own slot",
             |front, play| {
-                let started = front.begin(Command::StartLook {
-                    look: 1,
+                let started = front.begin(Command::StartStack {
+                    stack: 1,
                     when: engine_core::When::Now,
                     at_once: false,
                     level: u8::MAX,
                 });
                 let Ok(Begun::Started { play: again }) = started else {
-                    panic!("look 1 starts again: {:?}", started.err());
+                    panic!("cue stack 1 starts again: {:?}", started.err());
                 };
                 assert_eq!(again.slot(), play.slot());
             },
@@ -490,8 +490,8 @@ fn one_blocking_thread() -> tokio::runtime::Runtime {
 }
 
 /// A served engine on a stepped clock, its tick held, the frames of its fake DMX USB Pro
-/// in `heard`. A PAR at 1:1 held at full, look 3 blue playing, then look 1 red playing as
-/// `play`, look 2 green saved.
+/// in `heard`. A PAR at 1:1 held at full, cue stack 3 blue playing, then cue stack 1 red playing as
+/// `play`, cue stack 2 green saved.
 struct Served {
     socket: Socket,
     wakes: Wakes,
@@ -538,18 +538,18 @@ impl Served {
             intensity: u16::MAX,
         };
         sender.begin(full, &library).unwrap();
-        // look 3 blue plays under look 1 red, the later start
-        let start = |look| Command::StartLook {
-            look,
+        // cue stack 3 blue plays under cue stack 1 red, the later start
+        let start = |stack| Command::StartStack {
+            stack,
             when: engine_core::When::Now,
             at_once: false,
             level: u8::MAX,
         };
         let Ok(Begun::Started { .. }) = sender.begin(start(3), &library) else {
-            panic!("look 3 plays");
+            panic!("cue stack 3 plays");
         };
         let Ok(Begun::Started { play }) = sender.begin(start(1), &library) else {
-            panic!("look 1 plays");
+            panic!("cue stack 1 plays");
         };
         // served while the clock runs: the server's first picture needs a wake
         let socket = connect(serve(engine, sender, None).await).await;
@@ -565,7 +565,7 @@ impl Served {
         served.count_frames();
         // wake_at never goes back, so zero keeps the clock at the last free wake.
         served.settle(Duration::ZERO);
-        assert_eq!(served.first_frame(), [255, 0, 0], "look 1 plays red");
+        assert_eq!(served.first_frame(), [255, 0, 0], "cue stack 1 plays red");
         served
     }
 
@@ -820,13 +820,13 @@ fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_i
             [91, 0, 0],
         ),
         (
-            "a start of look 2",
-            |_| json!({"StartLook": {"look": 2}}),
+            "a start of cue stack 2",
+            |_| json!({"StartStack": {"stack": 2}}),
             "Started",
             [0, 255, 0],
         ),
         (
-            "a release of look 1",
+            "a release of cue stack 1",
             |play| json!({"ReleaseHold": {"play": play}}),
             "Accepted",
             [0, 0, 255],
@@ -974,7 +974,7 @@ async fn recorded(desk: &mut Socket, cues: &[[u8; 3]]) {
         assert!(taken(&command(desk, colour(1, max(*cue))).await));
         let record = match at {
             0 => json!("Record"),
-            _ => json!({"RecordCue": {"look": 1}}),
+            _ => json!({"RecordCue": {"stack": 1}}),
         };
         let reply = command(desk, record).await;
         assert!(reply.get("Refused").is_none(), "{reply}");
@@ -996,13 +996,13 @@ fn reply_of(refused: Option<&str>) -> Value {
 /// went, so the change is refused. Go gives the cues at the output.
 #[test]
 fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place() {
-    let remove = |cue| json!({"RemoveCue": {"look": 1, "cue": cue}});
-    let to = |cue, to| json!({"MoveCue": {"look": 1, "cue": cue, "to": to}});
+    let remove = |cue| json!({"RemoveCue": {"stack": 1, "cue": cue}});
+    let to = |cue, to| json!({"MoveCue": {"stack": 1, "cue": cue, "to": to}});
     let light = json!({"Light": {"light": 1}});
-    let update = json!({"UpdateCue": {"look": 1, "cue": 1, "property": "Colour",
+    let update = json!({"UpdateCue": {"stack": 1, "cue": 1, "property": "Colour",
         "target": light}});
     let group = json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
-    let record = json!({"RecordCue": {"look": 1}});
+    let record = json!({"RecordCue": {"stack": 1}});
     let [red, green, blue, white] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3]];
     let three = [red, green, blue];
     let twins = [red, red, blue];
@@ -1061,9 +1061,9 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
         (
             "the cue stack is gone, remove red",
             three,
-            json!({"RemoveLook": {"look": 1}}),
+            json!({"RemoveStack": {"stack": 1}}),
             remove(1),
-            Some("NoSuchLook"),
+            Some("NoSuchStack"),
             vec![],
         ),
         (
@@ -1097,15 +1097,15 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
         ("red is gone, Update red", update),
         (
             "red is gone, Fade in of red",
-            json!({"SetFadeIn": {"look": 1, "cue": 1, "seconds": 5}}),
+            json!({"SetFadeIn": {"stack": 1, "cue": 1, "seconds": 5}}),
         ),
         (
             "red is gone, Hold of red",
-            json!({"SetHold": {"look": 1, "cue": 1, "seconds": 5}}),
+            json!({"SetHold": {"stack": 1, "cue": 1, "seconds": 5}}),
         ),
         (
             "red is gone, note of red",
-            json!({"SetNote": {"look": 1, "cue": 1, "note": "red"}}),
+            json!({"SetNote": {"stack": 1, "cue": 1, "note": "red"}}),
         ),
     ];
     let after = [green, blue];
@@ -1118,7 +1118,7 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
         runtime.block_on(async {
             let (address, mut desk) = pixels(2).await;
             recorded(&mut desk, &before).await;
-            let timing = json!({"SetTiming": {"look": 1, "timing": "Cue"}});
+            let timing = json!({"SetTiming": {"stack": 1, "timing": "Cue"}});
             assert_eq!(command(&mut desk, timing).await, "Accepted");
 
             let pool = busy().await;
@@ -1127,18 +1127,18 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
             let replies = [answer(&mut one).await, answer(&mut two).await];
 
             assert!(taken(&command(&mut desk, json!("ReleaseAll")).await));
-            let start = command(&mut desk, json!({"StartLook": {"look": 1}})).await;
+            let start = command(&mut desk, json!({"StartStack": {"stack": 1}})).await;
             assert_eq!(
                 start.get("Refused").is_some(),
                 cues.is_empty(),
                 "{case}: {start}"
             );
-            let count = picture(&mut desk).await["looks"].as_array().unwrap().len();
+            let count = picture(&mut desk).await["cues"].as_array().unwrap().len();
             let mut plays = Vec::new();
             for _ in 0..count {
                 common::advance(address, 100).await;
                 plays.push(sent::<3>(&mut desk).await);
-                let go = json!({"Go": {"look": 1}});
+                let go = json!({"Go": {"stack": 1}});
                 assert_eq!(command(&mut desk, go).await, "Accepted");
             }
             if replies[0].get("Refused").is_some()
@@ -1160,11 +1160,11 @@ fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place()
 /// that the operator saw, or it is refused and changes no other FX.
 #[test]
 fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() {
-    let remove = |at| json!({"RemoveFx": {"look": 1, "cue": 1, "at": at}});
-    let to = |at, to| json!({"MoveFx": {"look": 1, "cue": 1, "at": at, "to": to}});
-    let size = |cue, at, size: u8| json!({"SetFx": {"look": 1, "cue": cue, "at": at, "change": {"Size": size}}});
-    let add = |cue| json!({"AddFx": {"look": 1, "cue": cue, "group": "LEDs"}});
-    let remove_cue = json!({"RemoveCue": {"look": 1, "cue": 1}});
+    let remove = |at| json!({"RemoveFx": {"stack": 1, "cue": 1, "at": at}});
+    let to = |at, to| json!({"MoveFx": {"stack": 1, "cue": 1, "at": at, "to": to}});
+    let size = |cue, at, size: u8| json!({"SetFx": {"stack": 1, "cue": cue, "at": at, "change": {"Size": size}}});
+    let add = |cue| json!({"AddFx": {"stack": 1, "cue": cue, "group": "LEDs"}});
+    let remove_cue = json!({"RemoveCue": {"stack": 1, "cue": 1}});
     let stale = Some("Stale");
     let three = [10, 20, 30];
     let twins = [10, 10, 30];
@@ -1282,14 +1282,14 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
             drop(pool);
             let replies = [answer(&mut one).await, answer(&mut two).await];
 
-            let looks = picture(&mut desk).await["looks"].take();
-            let sizes = |look: &Value| {
-                let layers = look["cue"]["fx"].as_array().unwrap().iter();
+            let cues = picture(&mut desk).await["cues"].take();
+            let sizes = |stack: &Value| {
+                let layers = stack["cue"]["fx"].as_array().unwrap().iter();
                 layers
                     .map(|fx| fx["size"].as_u64().unwrap() as u8)
                     .collect()
             };
-            let has: Vec<Vec<u8>> = looks.as_array().unwrap().iter().map(sizes).collect();
+            let has: Vec<Vec<u8>> = cues.as_array().unwrap().iter().map(sizes).collect();
             if replies != [json!("Accepted"), reply_of(refused)] || has != after {
                 wrong.push(format!(
                     "{case}: {replies:?}, the sizes {has:?}, not {after:?}"
@@ -1320,16 +1320,16 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
     }
     let [red, green] = [[u16::MAX, 0, 0], [0, u16::MAX, 0]];
     let group = json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
-    let gone = json!({"RemoveLook": {"look": 2}});
-    let first_cue = json!({"RemoveCue": {"look": 2, "cue": 1}});
+    let gone = json!({"RemoveStack": {"stack": 2}});
+    let first_cue = json!({"RemoveCue": {"stack": 2, "cue": 1}});
     let let_go = json!({"ReleaseColour": {"target": {"Light": {"light": 2}}}});
     // (the edit of the other client, when, why Confirm is refused). With `TooManyEntries` the cue of cue
     // stack 2 is full, and Confirm stores 1 more light into it.
     let cases = [
         (group.clone(), At::Before, None),
         (group.clone(), At::Between, None),
-        (gone.clone(), At::Before, Some("NoSuchLook")),
-        (gone, At::Between, Some("NoSuchLook")),
+        (gone.clone(), At::Before, Some("NoSuchStack")),
+        (gone, At::Between, Some("NoSuchStack")),
         (first_cue, At::Between, Some("Stale")),
         (let_go, At::Before, Some("EmptyProgrammer")),
         (group, At::Before, Some("TooManyEntries")),
@@ -1351,7 +1351,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
                 edits.extend([json!("Record"), colour(1 + ENTRIES + 1, BLUE)]);
             } else {
                 edits.extend([colour(2, green), json!("Record")]);
-                edits.extend([colour(2, red), json!({"RecordCue": {"look": 2}})]);
+                edits.extend([colour(2, red), json!({"RecordCue": {"stack": 2}})]);
                 edits.push(colour(2, BLUE));
             }
             edits.push(colour(1, BLUE));
@@ -1364,7 +1364,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
             assert_eq!(sources.as_array().unwrap().len(), 2, "{case}: {sources}");
             let confirm = json!({"Program": {"step": 101, "act": {"Confirm": {
                 "lines": [{"sources": sources, "palette": true}],
-                "cue": full.then(|| json!({"look": 2, "cue": 1}))}}}});
+                "cue": full.then(|| json!({"stack": 2, "cue": 1}))}}}});
             let mut before = picture(&mut desk).await;
             let [other, reply] = if at == At::Before {
                 let other = command(&mut connect(address).await, meanwhile).await;
@@ -1381,7 +1381,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
             let after = picture(&mut desk).await;
             // between, the cues also have the edit of the other client
             let stays = after["palettes"] == before["palettes"]
-                && (at == At::Between || after["looks"] == before["looks"]);
+                && (at == At::Between || after["cues"] == before["cues"]);
             let release = json!({"Release": {"target": null, "fade": 0}});
             assert_eq!(command(&mut desk, release).await, "Accepted", "{case}");
             let released = sent::<6>(&mut desk).await;

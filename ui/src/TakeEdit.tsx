@@ -164,7 +164,7 @@ export function TakeTools(props: ToolProps) {
     const take = props.hand.take();
     const place = take?.actions[props.hand.places()[0]]?.thing;
     const thing = place === undefined ? undefined : take?.things[place];
-    return typeof thing === "object" && "Stack" in thing && thing.Stack.look === undefined ? place : undefined;
+    return typeof thing === "object" && "Stack" in thing && thing.Stack.stack === undefined ? place : undefined;
   });
   const giving = () => props.mode[0]()?.tool === "take";
   const endGiving = () => {

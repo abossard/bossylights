@@ -87,6 +87,7 @@ use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use channel_history::ChannelHistory;
+use cue_stacks::{PhaseMap, Plan, Show, Take, TakeTime};
 use engine::{
     Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView,
     Readings, Sender, Sends, Snapshot, TickStatus, ValuesBefore,
@@ -94,14 +95,13 @@ use engine::{
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, CueSteps,
-    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedLook, ShowFile, Since, Status, StoredLayout, Text,
+    ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue,
+    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping, OutputNumber, Patched,
+    Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod, Rgb,
+    SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour, StackFadeOut,
+    StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout, Text,
 };
 use library::Shelf;
-use looks::{Looks, PhaseMap, Plan, Take, TakeTime};
 use measure::Summary;
 use programmer::{Change, Now, Programmer};
 use projection::Question;
@@ -203,10 +203,10 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Gives the sources the choices of the operator that the show `looks` keeps.
-    fn follow(&self, looks: &Looks) {
-        self.input.choose(looks.audio_input());
-        self.virtualdj.report_every(looks.vdj_report_period());
+    /// Gives the sources the choices of the operator that the show `show` keeps.
+    fn follow(&self, show: &Show) {
+        self.input.choose(show.audio_input());
+        self.virtualdj.report_every(show.vdj_report_period());
     }
 }
 
@@ -375,7 +375,7 @@ where
     };
     let again = played.is_some();
     let (questions, asked) = mpsc::unbounded_channel();
-    let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
+    let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.show())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
     engine.draw_with(&fx_draw::load_from(
         fx_scripts.clone(),
@@ -437,7 +437,7 @@ where
         keeper_stop.clone(),
     );
     let first = Moment::of(&sender, show_id);
-    found.sources.follow(&first.looks);
+    found.sources.follow(&first.show);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let (mut ticking, asks) = clock.map(|clock| clock.parts(&sources)).unzip();
     let fresh = match &mut ticking {
@@ -660,7 +660,7 @@ struct Api {
     /// The front after each change, in the order of the changes: the reader pairs each
     /// snapshot with the one it was taken under.
     moments: mpsc::UnboundedSender<Moment>,
-    /// The front's patch and looks after the last command, for the show file.
+    /// The front's patch and cue stacks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
     saves: show::Saves,
     /// Disk state is live even between lighting frames. The keeper owns it.
@@ -756,17 +756,17 @@ struct Picture {
     recorded: Option<u16>,
     /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
     waits_for_cue: Option<CueStart>,
-    looks: Arc<[SavedLook]>,
+    cues: Arc<[SavedCue]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
     pages: Arc<[ShownPage]>,
-    priorities: Arc<[LookPriority]>,
-    fade_outs: Arc<[LookFadeOut]>,
-    solo_groups: Arc<[LookSoloGroup]>,
-    chase_orders: Arc<[LookChaseOrder]>,
-    timings: Arc<[LookTiming]>,
-    speeds: Arc<[LookSpeed]>,
-    time_units: Arc<[LookTimeUnit]>,
+    priorities: Arc<[StackPriority]>,
+    fade_outs: Arc<[StackFadeOut]>,
+    solo_groups: Arc<[StackSoloGroup]>,
+    chase_orders: Arc<[StackChaseOrder]>,
+    timings: Arc<[SavedTiming]>,
+    speeds: Arc<[StackSpeed]>,
+    time_units: Arc<[StackTimeUnit]>,
     /// The cue stacks of the phases of the show file and of This song of each song: the open
     /// song can change with no new revision ([`phase_stacks_of`]).
     phase_rows: Arc<PhaseRows>,
@@ -779,7 +779,7 @@ struct Picture {
     /// The take that the open song plays, and all of its takes.
     take: Option<Arc<Take>>,
     takes: Vec<NamedTake>,
-    colours: Arc<[LookColour]>,
+    colours: Arc<[StackColour]>,
     default_fade_out: Real,
     audio_input: Option<Text>,
     report_period: ReportPeriod,
@@ -793,7 +793,7 @@ struct Picture {
     selected_grids: Arc<SelectedGrids>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
-    source: Weak<Looks>,
+    source: Weak<Show>,
     /// What the grabs hold, in light order.
     held: Arc<HeldLights>,
     /// The controls of the attribute that shows in the programmer (ALL-FADERS).
@@ -815,17 +815,17 @@ impl Picture {
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
         let programmer_controls = (finds.place.programmer()).controls(&moment.patch, held, shown);
-        let source = Arc::downgrade(&moment.looks);
+        let source = Arc::downgrade(&moment.show);
         let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
             .map_or_else(
                 || {
-                    let cues = song_cues_of(&moment.looks, &finds.facts);
-                    let selected = (moment.looks.song_shows())
+                    let cues = song_cues_of(&moment.show, &finds.facts);
+                    let selected = (moment.show.song_shows())
                         .filter_map(|(song, show)| Some((*song, show.grid?)))
                         .collect();
-                    let phases = finds.facts.corrected(&moment.looks);
+                    let phases = finds.facts.corrected(&moment.show);
                     (cues, phases, Arc::new(selected))
                 },
                 |last| {
@@ -834,14 +834,14 @@ impl Picture {
                     (Arc::clone(&last.song_cues), phases, selected)
                 },
             );
-        let song_plans = SongPlan::all(&snapshot, &moment.looks, &finds, last);
+        let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
         let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
         let deck_levels = SongShow::deck_levels(&snapshot, &song_plans);
         let open_song = snapshot.performance().playhead().song();
-        let take = open_song.and_then(|song| moment.looks.take(&song).cloned());
+        let take = open_song.and_then(|song| moment.show.take(&song).cloned());
         let takes = open_song.map_or_else(Vec::new, |song| {
-            let plays = moment.looks.playing_take(&song);
-            (moment.looks.takes_of(&song))
+            let plays = moment.show.playing_take(&song);
+            (moment.show.takes_of(&song))
                 .map(|(number, take)| NamedTake {
                     take: number,
                     name: take.name,
@@ -871,83 +871,79 @@ impl Picture {
             undo: moment.undo,
             recorded: moment.recorded,
             waits_for_cue: moment.waits_for_cue,
-            looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
+            cues: Arc::clone(moment.rows.get_or_init(|| moment.show.all().into())),
             buttons: Arc::clone(
                 moment
                     .buttons
-                    .get_or_init(|| moment.looks.buttons().collect()),
+                    .get_or_init(|| moment.show.buttons().collect()),
             ),
             controls: Arc::clone(
                 moment
                     .controls
-                    .get_or_init(|| moment.looks.controls().collect()),
+                    .get_or_init(|| moment.show.controls().collect()),
             ),
             pages: Arc::clone(moment.pages.get_or_init(|| {
-                let pages = moment.looks.pages_with_ids();
+                let pages = moment.show.pages_with_ids();
                 pages.map(|(id, page)| ShownPage { page, id }).collect()
             })),
-            default_fade_out: moment.looks.default_fade_out(),
-            audio_input: moment.looks.audio_input(),
-            report_period: moment.looks.vdj_report_period(),
+            default_fade_out: moment.show.default_fade_out(),
+            audio_input: moment.show.audio_input(),
+            report_period: moment.show.vdj_report_period(),
             priorities: Arc::clone(
                 moment
                     .priorities
-                    .get_or_init(|| moment.looks.priorities().collect()),
+                    .get_or_init(|| moment.show.priorities().collect()),
             ),
             fade_outs: Arc::clone(
                 moment
                     .fade_outs
-                    .get_or_init(|| moment.looks.fade_outs().collect()),
+                    .get_or_init(|| moment.show.fade_outs().collect()),
             ),
             solo_groups: Arc::clone(
                 moment
                     .solo_groups
-                    .get_or_init(|| moment.looks.solo_groups().collect()),
+                    .get_or_init(|| moment.show.solo_groups().collect()),
             ),
             chase_orders: Arc::clone(
                 moment
                     .chase_orders
-                    .get_or_init(|| moment.looks.chase_orders().collect()),
+                    .get_or_init(|| moment.show.chase_orders().collect()),
             ),
             timings: Arc::clone(
                 moment
                     .timings
-                    .get_or_init(|| moment.looks.timings().collect()),
+                    .get_or_init(|| moment.show.timings().collect()),
             ),
-            speeds: Arc::clone(
-                moment
-                    .speeds
-                    .get_or_init(|| moment.looks.speeds().collect()),
-            ),
+            speeds: Arc::clone(moment.speeds.get_or_init(|| moment.show.speeds().collect())),
             time_units: Arc::clone(
                 moment
                     .time_units
-                    .get_or_init(|| moment.looks.time_units().collect()),
+                    .get_or_init(|| moment.show.time_units().collect()),
             ),
             phase_rows: Arc::clone(
                 moment
                     .phase_rows
-                    .get_or_init(|| Arc::new(PhaseRows::of(&moment.looks))),
+                    .get_or_init(|| Arc::new(PhaseRows::of(&moment.show))),
             ),
             colours: Arc::clone(
                 moment
                     .colours
-                    .get_or_init(|| moment.looks.colours(&moment.patch).collect()),
+                    .get_or_init(|| moment.show.colours(&moment.patch).collect()),
             ),
             layouts: Arc::clone(
                 moment
                     .layouts
-                    .get_or_init(|| moment.looks.layouts().collect()),
+                    .get_or_init(|| moment.show.layouts().collect()),
             ),
             room: Arc::clone(
                 moment
                     .room
-                    .get_or_init(|| Arc::new(RoomPicture::of(moment.looks.venue(), &moment.patch))),
+                    .get_or_init(|| Arc::new(RoomPicture::of(moment.show.venue(), &moment.patch))),
             ),
             mappings: Arc::clone(
                 moment
                     .mappings
-                    .get_or_init(|| moment.looks.mappings().collect()),
+                    .get_or_init(|| moment.show.mappings().collect()),
             ),
             song_cues,
             song_phases,
@@ -1031,7 +1027,7 @@ impl Finds {
     fn play_again(&self) -> Vec<u16> {
         self.offer
             .as_ref()
-            .map_or_else(Vec::new, |offer| offer.looks())
+            .map_or_else(Vec::new, |offer| offer.stacks())
     }
 }
 
@@ -1086,26 +1082,26 @@ struct Moment {
     revision: u64,
     project: ProjectView,
     patch: Arc<Patch>,
-    looks: Arc<Looks>,
+    show: Arc<Show>,
     /// Whether Undo has a change to take back.
     undo: bool,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
     waits_for_cue: Option<CueStart>,
     /// Materialize one plan-free copy for all pictures taken under this revision.
-    rows: OnceLock<Arc<[SavedLook]>>,
+    rows: OnceLock<Arc<[SavedCue]>>,
     buttons: OnceLock<Arc<[Button]>>,
     controls: OnceLock<Arc<[ExecuteControl]>>,
     pages: OnceLock<Arc<[ShownPage]>>,
-    priorities: OnceLock<Arc<[LookPriority]>>,
-    fade_outs: OnceLock<Arc<[LookFadeOut]>>,
-    solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
-    chase_orders: OnceLock<Arc<[LookChaseOrder]>>,
-    timings: OnceLock<Arc<[LookTiming]>>,
-    speeds: OnceLock<Arc<[LookSpeed]>>,
-    time_units: OnceLock<Arc<[LookTimeUnit]>>,
+    priorities: OnceLock<Arc<[StackPriority]>>,
+    fade_outs: OnceLock<Arc<[StackFadeOut]>>,
+    solo_groups: OnceLock<Arc<[StackSoloGroup]>>,
+    chase_orders: OnceLock<Arc<[StackChaseOrder]>>,
+    timings: OnceLock<Arc<[SavedTiming]>>,
+    speeds: OnceLock<Arc<[StackSpeed]>>,
+    time_units: OnceLock<Arc<[StackTimeUnit]>>,
     phase_rows: OnceLock<Arc<PhaseRows>>,
-    colours: OnceLock<Arc<[LookColour]>>,
+    colours: OnceLock<Arc<[StackColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     room: OnceLock<Arc<RoomPicture>>,
     mappings: OnceLock<Arc<[Mapping]>>,
@@ -1232,7 +1228,7 @@ impl Moment {
             revision: sender.revision(),
             project: sender.project_for_snapshot(),
             patch: sender.patch(),
-            looks: sender.looks(),
+            show: sender.show(),
             undo: sender.can_undo(),
             recorded: sender.recorded(),
             waits_for_cue: sender.waits_for_cue(),
@@ -1291,7 +1287,7 @@ impl Front {
     fn picture(&mut self, snapshot: &Snapshot, last: &Picture) -> Option<Picture> {
         self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
-        self.found.sources.follow(&moment.looks);
+        self.found.sources.follow(&moment.show);
         Some(Picture::of(
             snapshot.clone(),
             moment,
@@ -2289,9 +2285,9 @@ async fn take(
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts, None),
-        Request::FxPicture { look, cue, at } => match (cue.checked_sub(1), at.checked_sub(1)) {
+        Request::FxPicture { stack, cue, at } => match (cue.checked_sub(1), at.checked_sub(1)) {
             (Some(cue), Some(at)) => Slot::Later(Later::FxPicture(FxItem {
-                look: Some(look),
+                stack: Some(stack),
                 cue: cue.into(),
                 at: at.into(),
             })),
@@ -2662,16 +2658,16 @@ struct PhaseRows {
 }
 
 impl PhaseRows {
-    fn of(looks: &Looks) -> Self {
+    fn of(show: &Show) -> Self {
         Self {
-            show: (looks.phases())
+            show: (show.phases())
                 .map(|(label, stacks)| LabelStacks {
                     label,
                     cue_stacks: stacks.cue_stacks.clone(),
                     hit: stacks.hit.clone(),
                 })
                 .collect(),
-            songs: (looks.song_shows())
+            songs: (show.song_shows())
                 .map(|(song, show)| {
                     let rows = (show.stacks.iter()).map(|(of, stacks)| ScopeStacks {
                         of: *of,
@@ -2700,20 +2696,20 @@ fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
 /// The cues of each song that has them, as the picture shows them, each at the time at which it
 /// plays with the data of `facts`. A song can also have a show with cue stacks for its phases
 /// only: it has no row here.
-fn song_cues_of(looks: &Looks, facts: &SongFacts) -> Arc<[SongCues]> {
-    looks
+fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
+    whole
         .song_shows()
         .filter(|(_, show)| !show.cues.is_empty())
         .map(|(song, show)| SongCues {
             song: AudioHash(*song),
-            cues: (looks
+            cues: (whole
                 .song_cues(song, facts.phases_of(song, show.grid))
                 .into_iter())
             .map(|(cue, each)| CueTime {
                 cue,
                 time: each.time,
                 length: each.length,
-                look: each.cue.refers_to(),
+                stack: each.cue.refers_to(),
                 note: each.cue.note(),
                 phase: each.phase,
                 pinned: each.pinned,
@@ -2908,29 +2904,29 @@ async fn answer(
 
 /// The cue that `play` shows in the picture's frame: its cue stack, its number counted from
 /// 1, and its values. It is the cue that its plan offers at the time of the frame
-/// ([`looks::Plan::shown_cue`]). A cue stack with Cue timing shows the cue of its last Go or
+/// ([`cue_stacks::Plan::shown_cue`]). A cue stack with Cue timing shows the cue of its last Go or
 /// Back (A 55). A cue stack with Chase timing shows the cue of its chase, and in its Fade out
 /// the cue at its stop, and a kept play the cue at the moment when it froze, as the tick samples
-/// it. A cue that refers to a cue stack shows the cue of that cue stack (A 60). A pattern has no cue,
-/// and the show of a song is no saved cue stack (SONG-PLAY-RUN).
+/// it. A cue that refers to a cue stack shows the cue of that cue stack (A 60).
+/// The show of a song is no saved cue stack (SONG-PLAY-RUN).
 fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue)> {
     let plan = picture.source.upgrade()?.plan(play.stack()?).ok()?;
-    cue_of(picture, &plan, play.steps, picture.snapshot.moment(play))
+    cue_of(picture, &plan, play.active, picture.snapshot.moment(play))
 }
 
-/// The cue that `plan` offers `since` its start with `steps`, as [`shown_cue`] gives it.
+/// The cue that `plan` offers `since` its start with `active`, as [`shown_cue`] gives it.
 fn cue_of<'a>(
     picture: &'a Picture,
     plan: &Plan,
-    steps: CueSteps,
+    active: ActiveCues,
     since: Option<Since>,
 ) -> Option<(u16, u16, &'a Cue)> {
-    let (stack, at) = plan.shown_cue(steps, since)?;
+    let (stack, at) = plan.shown_cue(active, since)?;
     let number = u16::try_from(at).ok()?.checked_add(1)?;
     picture
-        .looks
+        .cues
         .iter()
-        .filter(|saved| saved.look == stack)
+        .filter(|saved| saved.stack == stack)
         .nth(at)
         .map(|saved| (stack, number, &saved.cue))
 }
@@ -3161,7 +3157,7 @@ impl Drop for Waits<'_> {
 }
 
 /// Even an edit which shares all its plans needs a place in snapshot history.
-const REVISION_BYTES: usize = looks::PLAN_BYTES.div_ceil(engine::QUEUE);
+const REVISION_BYTES: usize = cue_stacks::PLAN_BYTES.div_ceil(engine::QUEUE);
 
 // One revision pays for a moment holding all lights: 16,384 x 15 bytes and the moment.
 const _: () = assert!(
@@ -3187,7 +3183,7 @@ fn revision_bytes(patch: &Patch) -> usize {
 /// the spare.
 fn history() -> (Arc<Semaphore>, Arc<Semaphore>) {
     (
-        Arc::new(Semaphore::new(looks::PLAN_BYTES - REVISION_BYTES)),
+        Arc::new(Semaphore::new(cue_stacks::PLAN_BYTES - REVISION_BYTES)),
         Arc::new(Semaphore::new(REVISION_BYTES)),
     )
 }
@@ -3237,7 +3233,7 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 /// Sends `command` to the front, with the library as it is read so far. A press is
 /// prepared and admitted under the front at once: no thread hop between it and the next
 /// frame. An edit ([`Kind::Edit`]) is prepared on a thread of the blocking pool,
-/// without the front (a patch measures its show file, a look compiles), and admitted
+/// without the front (a patch measures its show file, a cue stack compiles), and admitted
 /// under it: every other client is answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
 async fn send(
@@ -3576,7 +3572,7 @@ async fn edit(
             }
             tokio::time::sleep(engine_core::BEAT).await;
         };
-        let same = |command| base.looks().names_as_in(saw.looks(), command);
+        let same = |command| base.show().names_as_in(saw.show(), command);
         if !commands.iter().all(same) {
             return Edited::Refused(Refusal::Stale);
         }
@@ -3739,7 +3735,7 @@ impl Api {
     /// it, before another change: each moment is one the engine was in, paid by
     /// `credit` until a snapshot passes it. A press that changes what the grabs hold is a
     /// moment of its own ([`Press`]): its held lights are up to one per light. The show file
-    /// hears only of a change of the patch or the looks: a refusal or a press saves
+    /// hears only of a change of the patch or the show: a refusal or a press saves
     /// nothing. `None` once the engine stops ([`Api::stopping`]): nothing changes then,
     /// so no change comes after the last save.
     async fn changing<T>(
@@ -4041,7 +4037,7 @@ fn song_link<'a>(now: &'a Picture, song: Option<&[u8; 32]>) -> Option<&'a [u16]>
     let whole = rows
         .iter()
         .find(|row| row.of == engine_core::SongScope::Whole)?;
-    Some(whole.cue_stacks.as_slice()).filter(|looks| !looks.is_empty())
+    Some(whole.cue_stacks.as_slice()).filter(|show| !show.is_empty())
 }
 
 fn deck<'a>(
@@ -4094,7 +4090,7 @@ fn picture(
             .group_masters(&now.snapshot.performance().group_masters),
         palettes: &now.patch.palettes(),
         position_palettes: &now.patch.position_palettes(),
-        looks: &now.looks,
+        cues: &now.cues,
         buttons: &now.buttons,
         controls: &now.controls,
         pages: &now.pages,
@@ -4204,29 +4200,29 @@ fn changed(
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
     let position_palettes: Option<Vec<PositionPalette>> =
         new.then(|| now.patch.position_palettes());
-    let new_looks = !Weak::ptr_eq(&last.source, &now.source);
-    let looks = new_looks.then_some(now.looks.as_ref());
-    let buttons = new_looks.then_some(now.buttons.as_ref());
-    let controls = new_looks.then_some(now.controls.as_ref());
-    let pages = new_looks.then_some(now.pages.as_ref());
+    let new_show = !Weak::ptr_eq(&last.source, &now.source);
+    let cues = new_show.then_some(now.cues.as_ref());
+    let buttons = new_show.then_some(now.buttons.as_ref());
+    let controls = new_show.then_some(now.controls.as_ref());
+    let pages = new_show.then_some(now.pages.as_ref());
     let lock = now.snapshot.performance().locked;
     let locked = (last.snapshot.performance().locked != lock).then_some(lock);
     let option = now.snapshot.performance().record_option;
     let record_option = (last.snapshot.performance().record_option != option).then_some(option);
-    let priorities = new_looks.then_some(now.priorities.as_ref());
-    let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
-    let solo_groups = new_looks.then_some(now.solo_groups.as_ref());
-    let chase_orders = new_looks.then_some(now.chase_orders.as_ref());
-    let timings = new_looks.then_some(now.timings.as_ref());
-    let speeds = new_looks.then_some(now.speeds.as_ref());
-    let time_units = new_looks.then_some(now.time_units.as_ref());
+    let priorities = new_show.then_some(now.priorities.as_ref());
+    let fade_outs = new_show.then_some(now.fade_outs.as_ref());
+    let solo_groups = new_show.then_some(now.solo_groups.as_ref());
+    let chase_orders = new_show.then_some(now.chase_orders.as_ref());
+    let timings = new_show.then_some(now.timings.as_ref());
+    let speeds = new_show.then_some(now.speeds.as_ref());
+    let time_units = new_show.then_some(now.time_units.as_ref());
     // also news when another song opens
     let phase_stacks = Some(phase_stacks_of(now)).filter(|stacks| *stacks != phase_stacks_of(last));
     let song_stacks = (last.song_stacks != now.song_stacks).then_some(now.song_stacks.as_slice());
-    let colours = new_looks.then_some(now.colours.as_ref());
-    let default_fade_out = new_looks.then_some(now.default_fade_out);
-    let layouts = new_looks.then_some(now.layouts.as_ref());
-    let mappings = new_looks.then_some(now.mappings.as_ref());
+    let colours = new_show.then_some(now.colours.as_ref());
+    let default_fade_out = new_show.then_some(now.default_fade_out);
+    let layouts = new_show.then_some(now.layouts.as_ref());
+    let mappings = new_show.then_some(now.mappings.as_ref());
     // Most frames have the same list, so its content counts only when it was made again.
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
@@ -4265,7 +4261,7 @@ fn changed(
         group_masters: group_masters.as_deref(),
         palettes: palettes.as_deref(),
         position_palettes: position_palettes.as_deref(),
-        looks,
+        cues,
         buttons,
         controls,
         pages,

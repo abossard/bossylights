@@ -52,11 +52,11 @@ fn play(slot: usize) -> PlayId {
     PlayId::new(slot, 1).unwrap()
 }
 
-/// A play of `look` 7 in `slot` at Normal, launched as `when` says.
+/// A play of `stack` 7 in `slot` at Normal, launched as `when` says.
 fn start(slot: usize, when: When) -> EngineCommand {
     EngineCommand::Start {
         play: play(slot),
-        look: 7,
+        stack: 7,
         priority: PriorityLevel::Normal,
         when,
         at_once: false,
@@ -767,7 +767,7 @@ fn a_shift_moves_the_value_below_it() {
             .zip(priorities)
             .map(|(slot, priority)| EngineCommand::Start {
                 play: play(slot),
-                look: 7,
+                stack: 7,
                 priority,
                 when: When::Now,
                 at_once: false,
@@ -992,7 +992,7 @@ fn a_picture_moves_the_word_of_its_own_play() {
             .zip(priorities)
             .map(|(slot, priority)| EngineCommand::Start {
                 play: play(slot),
-                look: 7,
+                stack: 7,
                 priority,
                 when: When::Now,
                 at_once: false,
@@ -1176,7 +1176,7 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
     };
     let stack = EngineCommand::Start {
         play: play(0),
-        look: 7,
+        stack: 7,
         priority: PriorityLevel::Low,
         when: When::Now,
         at_once: false,

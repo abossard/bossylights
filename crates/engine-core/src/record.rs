@@ -252,7 +252,7 @@ impl Act {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sound {
     pub entry: u16,
-    pub look: u16,
+    pub stack: u16,
 }
 
 /// A part of the engine or of the show: the number of an output, of a cue stack, of the place of an
@@ -288,10 +288,10 @@ impl Part {
         }
     }
 
-    pub const fn cue_stack(look: u16) -> Self {
+    pub const fn cue_stack(stack: u16) -> Self {
         Self {
             kind: PartKind::CueStack,
-            number: look,
+            number: stack,
         }
     }
 }
@@ -501,7 +501,7 @@ impl Told {
     pub const NOTHING: Self = Self {
         revision: None,
         outputs: [Condition::Absent; MAX_OUTPUTS],
-        sounds: [Sound { entry: 0, look: 0 }; SOUNDS],
+        sounds: [Sound { entry: 0, stack: 0 }; SOUNDS],
         count: 0,
         plays: [SourceTag::REST; CHANNELS],
         sources: [SourceTag::REST; CHANNELS],

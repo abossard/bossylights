@@ -1663,7 +1663,7 @@ const moverCue = (values: object, times: { fade_in?: number; hold: number }, mor
 /** The Strobe has no dimmer. Its cue has an intensity and a channel value for its Red (1/81), and an intensity does not change a channel value. */
 const STROBE = { entries: [{ light: 17, count: 1, values: { intensity: 40 } }], channels: [{ fixture: 5, channel: 1, count: 1, value: 200 }] };
 
-/** The cue stacks of the show file, by look, each with its cues. */
+/** The cue stacks of the show file, by number, each with its cues. */
 const PHASE_LOOKS = [
   // Cue stack 1, for each Drop: the Mover at 100% in 2 positions, and the Strobe. Cue 2 starts 2 s after Cue 1 and goes to its position in a Fade in of 2 s.
   { look: 1, cue: moverCue({ intensity: 100, position: { pan: 50, tilt: 30 } }, { hold: 2 }, STROBE) },
@@ -2359,7 +2359,7 @@ test.describe("the song data", () => {
       };
       // Each phase keeps its time, so the show goes on: Cue 2 of Cue stack 1 still starts 2 s after the start of the Drop, and the hit does not play again.
       const second = 9000 + MIDDLE - DROP_START;
-      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 2, alone: false } })).toBe("Accepted");
       await outputIs({ ...DROP_CUE_1, ...RED }, "with Cue stack 2 in each Drop too");
       const runThrough = await playFrom(10_000);
       await runThrough(10_500);
@@ -2471,7 +2471,7 @@ test.describe("the song data", () => {
       await outputIs(inDrop, "after Release all and Play");
 
       // The operator removes Cue stack 1: the show of the song goes on without it at once.
-      expect(await send(engine, { RemoveLook: { look: 1 } })).toBe("Accepted");
+      expect(await send(engine, { RemoveStack: { stack: 1 } })).toBe("Accepted");
       await outputIs({ ...REST, ...RED }, "after Cue stack 1 is removed");
     });
 
@@ -3250,7 +3250,7 @@ test.describe("the song data", () => {
       await discard.click();
       await draftIs(false, "with no correction");
       await expect(phasesOf(page)).toHaveText(uncorrected);
-      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Outro", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Outro", hit: false } }, stack: 2, alone: false } })).toBe("Accepted");
       const redOutro = { ...REST, ...RED };
       await jumpGives(14, redOutro, "in the Outro");
       await jumpGives(4, DROP_CUE_1, "in the first Drop");
@@ -3270,7 +3270,7 @@ test.describe("the song data", () => {
       await row.getByRole("separator", { name: /^Border at the start of Drop 2\b/ }).press("ArrowRight");
       await expect(phasesOf(page)).toHaveText(["Intro, bar 1, confidence 91 %", "Drop, bar 2, corrected in Bossylights", "Breakdown, bar 4, corrected in Bossylights", "Drop, bar 6, corrected in Bossylights", "Outro, bar 7, confidence 90 %"]);
       // An edit that is no correction comes before the Save. Its Undo after the Save brings no draft back, so the marks come with the next analysis.
-      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 2, alone: false } })).toBe("Accepted");
       await outputIs({ ...DROP_CUE_1, ...RED }, "with Cue stack 2 for each Drop");
       await save.click();
       await draftIs(false, "after the Save of 3 corrections");
@@ -5305,7 +5305,7 @@ test.describe("the song data", () => {
         await showSong();
         await pressTransport(page, "Pause");
         // The cue stack of a phase plays there, and Stop takes only the one of a take.
-        expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 7, alone: false } })).toBe("Accepted");
+        expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 7, alone: false } })).toBe("Accepted");
         await jumpGives(5, inStack[1], "in the Drop with Cue stack 7");
         await useLayout(page, "Programmer");
         await expect(stop).toHaveAccessibleDescription("The song plays the cue stack");
@@ -6504,8 +6504,8 @@ test.describe("the song data", () => {
       await expect(songLink(1)).toHaveText(twin(2));
 
       // No song is at the place 2 of the Song list, and the show has no Cue stack 9.
-      for (const [song, look, reason] of [[2, 1, "NotACommand"], [cola, 9, "NoSuchLook"]] as const) {
-        expect(await send(engine, { LinkSong: { song, look } }), `Song link of the song ${song} with the cue stack ${look}`).toEqual({ Refused: { reason } });
+      for (const [song, look, reason] of [[2, 1, "NotACommand"], [cola, 9, "NoSuchStack"]] as const) {
+        expect(await send(engine, { LinkSong: { song, stack: look } }), `Song link of the song ${song} with the cue stack ${look}`).toEqual({ Refused: { reason } });
       }
 
       const saved = testInfo.outputPath("linked.bossylights");
@@ -6718,7 +6718,7 @@ test.describe("the song data", () => {
       await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(2);
       const leds = await network.plug("Lines");
       expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: "60" } })).toBe("Accepted");
-      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 2, alone: false } })).toBe("Accepted");
+      expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 2, alone: false } })).toBe("Accepted");
       const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
       expect(await log("Traces")).toBe("Accepted");
       await deck.sendTo(deck.lines.length);
@@ -7251,7 +7251,7 @@ test.describe("the song data", () => {
       // Each show that has no room starts when cue stacks end, with no other press and no new song.
       await pressPerform(page, false);
       const started = [];
-      for (const look of FILLERS) started.push(await send(engine, { StartLook: { look } }));
+      for (const look of FILLERS) started.push(await send(engine, { StartStack: { stack: look } }));
       const plays = started.map((reply) => (reply as { Started: { play: PlayId } }).Started.play);
       await pressPerform(page, true);
       await report({ "deck 1 play": "on", ...bothPlaces() });
@@ -7259,7 +7259,7 @@ test.describe("the song data", () => {
       for (const deck of [1, 2]) await expect(noRoom(deck), `deck ${deck} while 31 cue stacks play`).toBeVisible();
       await ownLightsAre(REST, "while no show of a deck has room");
       await decksSayLevels(page, [null, null], "while no show of a deck has room");
-      for (const play of plays.slice(0, 4)) expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+      for (const play of plays.slice(0, 4)) expect(await send(engine, { StopPlay: { play } })).toBe("Accepted");
       await report(bothPlaces());
       await ownLightsAre(showsAt(0.5, A_AT, B_AT), "after 4 cue stacks end");
       for (const deck of [1, 2]) await expect(noRoom(deck), `deck ${deck} after 4 cue stacks end`).toHaveCount(0);

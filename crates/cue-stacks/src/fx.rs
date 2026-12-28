@@ -100,17 +100,17 @@ impl Bound {
 }
 
 impl LeafFx {
-    /// The FX of `cue`, the cue `at` of the cue stack `look`, which has the Speed `speed`.
+    /// The FX of `cue`, the cue `at` of the cue stack `stack`, which has the Speed `speed`.
     pub(crate) fn bind(
         cue: &Cue,
-        (look, at): (Option<u16>, usize),
+        (stack, at): (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
     ) -> Result<Box<[Self]>, Refusal> {
         let layers = Arc::new(Layers::bind(cue, patch)?);
         let bound = cue.fx().iter().enumerate().map(|(number, fx)| {
             let item = FxItem {
-                look,
+                stack,
                 cue: at,
                 at: number,
             };
@@ -127,8 +127,8 @@ impl LeafFx {
     /// Whether `all`, the FX of `cue`, still do the same to the same lights on `patch`.
     pub(crate) fn match_all(all: &[Self], cue: &Cue, patch: &Patch) -> bool {
         all.first().is_none_or(|first| {
-            let FxItem { look, cue: at, .. } = first.item;
-            Self::bind(cue, (look, at), first.speed, patch).is_ok_and(|fx| *fx == *all)
+            let FxItem { stack, cue: at, .. } = first.item;
+            Self::bind(cue, (stack, at), first.speed, patch).is_ok_and(|fx| *fx == *all)
         })
     }
 

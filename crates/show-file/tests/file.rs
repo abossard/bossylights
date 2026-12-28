@@ -1,14 +1,14 @@
 //! The show file: a patch written and read back is the same patch; a file that fails a
 //! check of the commands is not read; one change of a fixture is one line.
 
+use cue_stacks::Show;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Control, ControlValue, Controls, Cue,
     CueChannels, CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Light, Lights, Member,
     Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal, ReportPeriod, Rgb,
-    SavedLook, Setting, StoredLayout, TempoSource, Text, Universes, Unopened, Wheel,
+    SavedCue, Setting, StoredLayout, TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
-use looks::Looks;
 use rig::{Patch, Whole};
 use serde_json::Value;
 use std::num::NonZeroU8;
@@ -114,22 +114,22 @@ fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
         .0
         .unwrap();
     let mut project: serde_json::Value =
-        serde_json::from_str(&show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
+        serde_json::from_str(&show_file::write(&patch, &Show::new(), &[]).unwrap()).unwrap();
     let mut rows = vec![serde_json::json!({
         "look": 1, "name": "red",
         "cue": {"entries": [
             {"light": 1, "count": 2972, "values": {"colour": {"red": 100, "green": 0, "blue": 0}}}
         ]}
     })];
-    rows.extend((2..=403).map(|look| {
+    rows.extend((2..=403).map(|stack| {
         serde_json::json!({
-            "look": look, "name": format!("refers {look}"), "cue": {"entries": [], "refers_to": 1}
+            "look": stack, "name": format!("refers {stack}"), "cue": {"entries": [], "refers_to": 1}
         })
     }));
     project["looks"] = serde_json::Value::Array(rows);
 
-    let (_, looks, _) = show_file::read(&project.to_string(), &empty).unwrap();
-    assert_eq!(looks.all().len(), 403);
+    let (_, show, _) = show_file::read(&project.to_string(), &empty).unwrap();
+    assert_eq!(show.all().len(), 403);
 }
 
 /// A command and the library it is sent with.
@@ -702,14 +702,14 @@ fn par_with_a_longer_name(extra: usize) -> Patch {
 #[test]
 fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
     let most = show_file::MOST_BYTES;
-    // the looks of the file: none, the line of Start on audio beats, and the line of the BPM
+    // the show of the file: none, the line of Start on audio beats, and the line of the BPM
     // range
-    for looks in [
-        Looks::new(),
-        Looks::new().with_start_on_audio(true),
-        Looks::new().with_bpm_range(BpmRange::From100To200),
+    for show in [
+        Show::new(),
+        Show::new().with_start_on_audio(true),
+        Show::new().with_bpm_range(BpmRange::From100To200),
     ] {
-        let write = |patch: &Patch| show_file::write(patch, &looks, &[]);
+        let write = |patch: &Patch| show_file::write(patch, &show, &[]);
         let short = write(&par_with_a_longer_name(0)).unwrap().len();
         let at_most = par_with_a_longer_name(most - short);
         let file = write(&at_most).unwrap();
@@ -740,7 +740,7 @@ fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
 
 #[test]
 fn a_patch_kept_in_its_file_refuses_the_command_that_would_take_the_file_over_the_most() {
-    // the patch leaves the room every look may take
+    // the patch leaves the room every cue stack may take
     let most = show_file::LIMIT.most;
     let short = write(&par_with_a_longer_name(0)).unwrap().len();
     let none = write(&empty()).unwrap().len();
@@ -875,7 +875,7 @@ fn show_of(fixture: &Fixture) -> Value {
 /// The show that opens from `saved` with `library`, and its file.
 fn opened_with(saved: &Value, library: &[Fixture]) -> Result<(Patch, Value), Unopened> {
     let shown = show_file::read_with_masters(&saved.to_string(), &empty(), library)?;
-    let file = show_file::write(&shown.patch, &shown.looks, &shown.outputs).unwrap();
+    let file = show_file::write(&shown.patch, &shown.show, &shown.outputs).unwrap();
     Ok((shown.patch, serde_json::from_str(&file).unwrap()))
 }
 
@@ -1102,25 +1102,25 @@ fn a_show_that_does_not_open_says_why_its_saved_data_does_not() {
     }
 }
 
-/// The text of `patch` with no looks.
+/// The text of `patch` with no cue stacks.
 fn write(patch: &Patch) -> Option<String> {
-    show_file::write(patch, &Looks::new(), &[])
+    show_file::write(patch, &Show::new(), &[])
 }
 
-/// The patch of `text`; its looks are tested in `looks.rs`.
+/// The patch of `text`; its cue stacks are tested in `cue_stacks.rs`.
 fn read(text: &str, empty: &Patch) -> Result<Patch, Unopened> {
     show_file::read(text, empty).map(|(patch, ..)| patch)
 }
 
 /// A cue of `values` on light 1.
-fn saved(look: u16, values: Light) -> SavedLook {
+fn saved(stack: u16, values: Light) -> SavedCue {
     let entry = CueEntry {
         light: 1,
         count: 1,
         values: CueValues::of(&values, 0, 0).unwrap(),
     };
-    SavedLook {
-        look,
+    SavedCue {
+        stack,
         name: text("red"),
         cue: Cue::new(&[entry]).unwrap(),
     }
@@ -1135,8 +1135,25 @@ const RED: Light = Light {
     ..Light::DARK
 };
 
+/// The file is of the build of 2026-12-28. It has each key that names a cue stack or an FX: the
+/// names of the code change, and the keys and the bytes of a show stay. The settings `look` and
+/// `stack` are names that the script of an operator has: they are no key of the desk.
 #[test]
-fn looks_written_and_read_back_are_the_same_looks() {
+fn an_old_show_that_is_saved_again_is_equal_byte_for_byte() {
+    let old = include_str!("old_show.bossylights");
+    let shown = show_file::read_with_masters(old, &empty(), &[]).unwrap();
+    let again = show_file::write_with_masters(
+        &shown.patch,
+        &shown.show,
+        &shown.outputs,
+        &shown.group_masters,
+        &shown.songs,
+    );
+    assert_eq!(again.as_deref(), Some(old));
+}
+
+#[test]
+fn a_show_written_and_read_back_is_the_same_show() {
     let patch = patched(vec![lib(par("PAR 1", 1))]);
     let zero = Light {
         intensity: Some(0),
@@ -1151,7 +1168,7 @@ fn looks_written_and_read_back_are_the_same_looks() {
         controls: each_form(),
         ..Light::DARK
     };
-    // (case, looks)
+    // (case, cue stacks)
     let cases = [
         ("none", vec![]),
         ("red", vec![saved(1, RED)]),
@@ -1161,21 +1178,21 @@ fn looks_written_and_read_back_are_the_same_looks() {
         ("two", vec![saved(9, RED), saved(1, zero)]),
     ];
     for (case, all) in cases {
-        let looks = all
+        let show = all
             .iter()
-            .try_fold(Looks::new(), |looks, saved| looks.put(*saved, &patch))
+            .try_fold(Show::new(), |show, saved| show.put(*saved, &patch))
             .unwrap();
-        let file = show_file::write(&patch, &looks, &[]).unwrap();
+        let file = show_file::write(&patch, &show, &[]).unwrap();
         let (_, read, _) = show_file::read(&file, &empty()).unwrap();
-        // The file leaves out the options that are the default, so `read` and `looks` differ in
-        // them. The rows and the plan of each look give the output.
-        assert_eq!(read.all(), looks.all(), "{case}: rows");
-        for row in looks.all() {
+        // The file leaves out the options that are the default, so `read` and `show` differ in
+        // them. The rows and the plan of each cue stack give the output.
+        assert_eq!(read.all(), show.all(), "{case}: rows");
+        for row in show.all() {
             assert_eq!(
-                read.plan(row.look),
-                looks.plan(row.look),
-                "{case}: look {}",
-                row.look
+                read.plan(row.stack),
+                show.plan(row.stack),
+                "{case}: cue stack {}",
+                row.stack
             );
         }
     }
@@ -1191,8 +1208,8 @@ fn the_zoom_of_an_old_show_is_a_control() {
         controls: controls(|number| (number == 18).then_some(half)),
         ..Light::DARK
     };
-    let looks = Looks::new().put(saved(1, light), &patch).unwrap();
-    let file = show_file::write(&patch, &looks, &[]).unwrap();
+    let show = Show::new().put(saved(1, light), &patch).unwrap();
+    let file = show_file::write(&patch, &show, &[]).unwrap();
     let mut old: serde_json::Value = serde_json::from_str(&file).unwrap();
     let values = &mut old["looks"][0]["cue"]["entries"][0]["values"];
     let zoom = values["controls"]["18"].take();
@@ -1200,7 +1217,7 @@ fn the_zoom_of_an_old_show_is_a_control() {
     values.as_object_mut().unwrap().remove("controls");
     values["zoom"] = zoom;
     let (rig, read, outputs) = show_file::read(&old.to_string(), &empty()).unwrap();
-    assert_eq!(read.all(), looks.all());
+    assert_eq!(read.all(), show.all());
     assert_eq!(show_file::write(&rig, &read, &outputs), Some(file));
 
     let control = Control::new(18).unwrap();
@@ -1221,15 +1238,15 @@ fn the_zoom_of_an_old_show_is_a_control() {
 }
 
 #[test]
-fn a_look_the_patch_refuses_is_not_read() {
+fn a_cue_the_patch_refuses_is_not_read() {
     let patch = patched(vec![lib(par("PAR 1", 1))]);
-    let looks = Looks::new().put(saved(1, RED), &patch).unwrap();
-    let file = show_file::write(&patch, &looks, &[]).unwrap();
+    let show = Show::new().put(saved(1, RED), &patch).unwrap();
+    let file = show_file::write(&patch, &show, &[]).unwrap();
     let refused = |reason| Err(Unopened::Refused { reason });
     let row = r#"{"look":1,"name":"red","cue":{"entries":[{"light":1,"count":1"#;
     assert!(file.contains(row), "{file}");
     let whole = file.lines().find(|line| line.contains(row)).unwrap().trim();
-    // (case, the look's line becomes, why the file is not read)
+    // (case, the cue stack's line becomes, why the file is not read)
     let cases = [
         (
             "a light with no fixture",
@@ -1239,7 +1256,7 @@ fn a_look_the_patch_refuses_is_not_read() {
         (
             "two of one number that are not the cues of one cue stack",
             format!("{whole},\n    {}", row.replace("\"red\"", "\"blue\"")),
-            Err(Unopened::LookTaken { look: 1 }),
+            Err(Unopened::StackTaken { stack: 1 }),
         ),
     ];
     for (case, to, why) in cases {
@@ -1249,7 +1266,7 @@ fn a_look_the_patch_refuses_is_not_read() {
 }
 
 /// Row B1 of plan #507: beside a patch at its most, every output number with the longest
-/// line fits in the file, and the looks keep their room. B2: the patch may still edit to its limit.
+/// line fits in the file, and the cue stacks keep their room. B2: the patch may still edit to its limit.
 #[test]
 fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
     use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, RunNumbers};
@@ -1265,21 +1282,21 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
             count: 64,
         },
     };
-    let most = show_file::MOST_BYTES - show_file::LOOKS_ROOM - show_file::OUTPUTS_ROOM;
+    let most = show_file::MOST_BYTES - show_file::CUES_ROOM - show_file::OUTPUTS_ROOM;
     assert_eq!(show_file::LIMIT.most, most, "reserved output room");
     let short = write(&par_with_a_longer_name(0)).unwrap().len();
     let patch = par_with_a_longer_name(most - short);
     let outputs: Vec<_> = (1..=u8::try_from(MAX_OUTPUTS).unwrap())
         .map(longest)
         .collect();
-    let file = show_file::write(&patch, &Looks::new(), &outputs).unwrap();
-    assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+    let file = show_file::write(&patch, &Show::new(), &outputs).unwrap();
+    assert!(file.len() <= show_file::MOST_BYTES - show_file::CUES_ROOM);
     let (_, _, read) = show_file::read(&file, &empty()).unwrap();
     assert_eq!(read, outputs);
 
     let below = par_with_a_longer_name(most - short - 1);
-    let file = show_file::write(&below, &Looks::new(), &outputs).unwrap();
-    let (below, looks, read) = show_file::read(&file, &empty()).unwrap();
+    let file = show_file::write(&below, &Show::new(), &outputs).unwrap();
+    let (below, show, read) = show_file::read(&file, &empty()).unwrap();
     let below = below.kept_in(show_file::LIMIT);
     for (name, expected) in [
         ("PAR 12", Ok(most)),
@@ -1299,8 +1316,8 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
         );
         let saved = result.map(|(patch, _)| {
             let patch = patch.unwrap();
-            let file = show_file::write(&patch, &looks, &read).unwrap();
-            assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+            let file = show_file::write(&patch, &show, &read).unwrap();
+            assert!(file.len() <= show_file::MOST_BYTES - show_file::CUES_ROOM);
             let (opened, _, kept) = show_file::read(&file, &empty()).unwrap();
             assert_same_patch(&opened.kept_in(show_file::LIMIT), &patch);
             assert_eq!(kept, outputs);
@@ -1329,7 +1346,7 @@ fn a_file_one_byte_over_the_most_is_not_read() {
     // (case, the outputs of the file)
     for (case, outputs) in [("no output", vec![]), ("two outputs", vec![ddp(1), ddp(2)])] {
         let write =
-            |extra| show_file::write(&par_with_a_longer_name(extra), &Looks::new(), &outputs);
+            |extra| show_file::write(&par_with_a_longer_name(extra), &Show::new(), &outputs);
         let short = write(0).unwrap().len();
         let at_most = write(most - short).unwrap();
         assert_eq!(at_most.len(), most, "{case}");
@@ -1352,7 +1369,7 @@ fn a_file_one_byte_over_the_most_is_not_read() {
 #[test]
 fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
     let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
-    let first = Looks::new();
+    let first = Show::new();
     let longest = first
         .with_default_fade_out(real(429496.7295))
         .with_tempo(Bpm::new(300).unwrap())
@@ -1362,7 +1379,7 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         .with_bpm_range(BpmRange::From100To200)
         .with_audio_input(Some(text(&"\u{1}".repeat(Text::MOST))))
         .with_vdj_report_period(ReportPeriod::new(1000).unwrap());
-    let bytes = |looks: &Looks| show_file::write(&empty(), looks, &[]).unwrap().len();
+    let bytes = |show: &Show| show_file::write(&empty(), show, &[]).unwrap().len();
     let settings = bytes(&longest) - bytes(&first);
     let lists = show_file::RULES_MOST
         + show_file::EXECUTE_ROOM
@@ -1440,11 +1457,11 @@ fn the_most_layouts_with_each_view_fit_their_room() {
         })
         .collect();
     assert_eq!(layouts.len(), StoredLayout::ROOM);
-    let bare = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    let bare = show_file::write(&empty(), &Show::new(), &[]).unwrap();
     let mut file: serde_json::Value = serde_json::from_str(&bare).unwrap();
     file["layouts"] = layouts.clone().into();
-    let (patch, looks, _) = show_file::read(&file.to_string(), &empty()).unwrap();
-    let written = show_file::write(&patch, &looks, &[]).unwrap();
+    let (patch, show, _) = show_file::read(&file.to_string(), &empty()).unwrap();
+    let written = show_file::write(&patch, &show, &[]).unwrap();
     let again: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(again["layouts"], serde_json::Value::from(layouts));
     assert!(written.len() - bare.len() <= show_file::LAYOUTS_ROOM);
@@ -1504,9 +1521,9 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
     let hazy = json!({"haze": 60});
     for (case, room) in [("full", &full), ("garage", &garage), ("only haze", &hazy)] {
         let (places, strips) = (json!([place]), json!([strip]));
-        let (patch, looks, _) =
+        let (patch, show, _) =
             open(&[("room", room), ("places", &places), ("strips", &strips)]).expect(case);
-        let text = show_file::write(&patch, &looks, &[]).unwrap();
+        let text = show_file::write(&patch, &show, &[]).unwrap();
         let again: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(again["places"], places, "{case}");
         assert_eq!(again["strips"], strips, "{case}");
@@ -1518,7 +1535,7 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         }
         assert_eq!(
             show_file::read(&text, &empty())
-                .map(|(patch, looks, _)| { show_file::write(&patch, &looks, &[]).unwrap() }),
+                .map(|(patch, show, _)| { show_file::write(&patch, &show, &[]).unwrap() }),
             Ok(text),
             "{case}: the second save is the first one"
         );
@@ -1604,7 +1621,7 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
 }
 
 #[test]
-fn the_longest_look_fits_its_room() {
+fn the_longest_cue_fits_its_room() {
     let escaped = "\u{1}".repeat(Text::MOST);
     // Each value has four decimals and the most whole digits that a light can show.
     let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
@@ -1645,13 +1662,13 @@ fn the_longest_look_fits_its_room() {
         .and_then(|cue| cue.with_groups(&[group; Cue::GROUPS]))
         .and_then(|cue| cue.with_channels(&[channel; Cue::MOST]))
         .unwrap();
-    let longest = SavedLook {
-        look: u16::MAX,
+    let longest = SavedCue {
+        stack: u16::MAX,
         name: text(&escaped),
         cue,
     };
     let line = serde_json::to_string(&longest).unwrap();
-    assert!(line.len() <= show_file::LOOK_MOST, "{}", line.len());
+    assert!(line.len() <= show_file::CUE_MOST, "{}", line.len());
 }
 
 #[test]
@@ -1660,9 +1677,9 @@ fn the_mixer_settings_are_saved_and_read_back() {
         other_end: OtherEnd::Stay,
     };
     for rules in [MixRules::default(), changed] {
-        let file = show_file::write(&empty(), &Looks::new().with_rules(rules), &[]).unwrap();
-        let (_, looks, _) = show_file::read(&file, &empty()).unwrap();
-        assert_eq!(looks.rules(), rules);
+        let file = show_file::write(&empty(), &Show::new().with_rules(rules), &[]).unwrap();
+        let (_, show, _) = show_file::read(&file, &empty()).unwrap();
+        assert_eq!(show.rules(), rules);
     }
 }
 
@@ -1672,7 +1689,7 @@ fn the_mixer_settings_are_saved_and_read_back() {
 fn the_audio_input_and_the_report_period_are_saved_and_read_back() {
     let start = ReportPeriod::default();
     assert_eq!(start.ms(), 10);
-    let first = Looks::new();
+    let first = Show::new();
     assert_eq!(
         (first.audio_input(), first.vdj_report_period()),
         (None, start)
@@ -1692,10 +1709,10 @@ fn the_audio_input_and_the_report_period_are_saved_and_read_back() {
         ),
     ];
     for (input, period, lines) in cases {
-        let looks = Looks::new()
+        let show = Show::new()
             .with_audio_input(input)
             .with_vdj_report_period(period);
-        let file = show_file::write(&empty(), &looks, &[]).unwrap();
+        let file = show_file::write(&empty(), &show, &[]).unwrap();
         let written: Vec<&str> = file
             .lines()
             .map(|line| line.trim().trim_end_matches(','))
@@ -1731,7 +1748,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     };
     let patch = empty();
     let levels = [u8::MAX; engine_core::GROUP_MASTERS];
-    let file = show_file::write_with_masters(&patch, &Looks::new(), &[], &levels, &[song]).unwrap();
+    let file = show_file::write_with_masters(&patch, &Show::new(), &[], &levels, &[song]).unwrap();
     let mut show: serde_json::Value = serde_json::from_str(&file).unwrap();
     let row = show["songs"][0].as_object().unwrap();
     assert!(!row.contains_key("grids"));
@@ -1785,7 +1802,7 @@ fn a_file_keeps_its_outputs_each_number_once() {
             2,
         ),
     ];
-    let file = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    let file = show_file::write(&empty(), &Show::new(), &[]).unwrap();
     let key = file
         .lines()
         .position(|line| line.starts_with("  \"outputs\""))
@@ -1860,7 +1877,7 @@ fn a_file_keeps_its_outputs_each_number_once() {
         });
         assert_eq!(read, expected, "{row}");
         if let Ok(outputs) = read {
-            let again = show_file::write(&empty(), &Looks::new(), &outputs).unwrap();
+            let again = show_file::write(&empty(), &Show::new(), &outputs).unwrap();
             assert_eq!(again, text, "{row}: written again");
         }
     }
@@ -1870,7 +1887,7 @@ fn a_file_keeps_its_outputs_each_number_once() {
 /// its last line (serde names a missing key at the closing brace).
 #[test]
 fn a_file_without_one_of_its_keys_is_broken() {
-    let file = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    let file = show_file::write(&empty(), &Show::new(), &[]).unwrap();
     for key in ["patch", "groups", "looks", "rules", "modes", "outputs"] {
         let start = file.find(&format!("  \"{key}\"")).unwrap();
         let end = start + file[start..].find('\n').unwrap() + 1;
@@ -1976,8 +1993,8 @@ fn word_and_rest(text: &str) -> (&str, &str) {
     )
 }
 
-/// True when an `assert_eq!` or an `assert_ne!` in `text` compares the whole `read` with the whole `looks`.
-fn compares_the_whole_looks(text: &str) -> bool {
+/// True when an `assert_eq!` or an `assert_ne!` in `text` compares the whole `read` with the whole `show`.
+fn compares_the_whole_show(text: &str) -> bool {
     text.match_indices("assert_").any(|(at, _)| {
         let rest = &text[at + "assert_".len()..];
         let Some(rest) = rest
@@ -1991,7 +2008,7 @@ fn compares_the_whole_looks(text: &str) -> bool {
             return false;
         };
         let (second, _) = word_and_rest(rest.trim_start());
-        ["read", "looks"].contains(&first) && ["read", "looks"].contains(&second)
+        ["read", "show"].contains(&first) && ["read", "show"].contains(&second)
     })
 }
 
@@ -2011,20 +2028,20 @@ fn gives_a_place_as_a_number(text: &str) -> bool {
     })
 }
 
-/// The looks that the writer leaves out because they are the default (the options of a cue stack) are not a difference.
-/// So the test compares the plan of each look, and it compares no whole `Looks` value. It keeps its 5 cases.
+/// The show that the writer leaves out because they are the default (the options of a cue stack) are not a difference.
+/// So the test compares the plan of each cue stack, and it compares no whole `Show` value. It keeps its 5 cases.
 #[test]
-fn the_looks_read_back_are_compared_by_the_plan_of_each_look() {
-    const NAME: &str = "looks_written_and_read_back_are_the_same_looks";
+fn the_cue_stacks_read_back_are_compared_by_the_plan_of_each_cue_stack() {
+    const NAME: &str = "a_show_written_and_read_back_is_the_same_show";
     let text = text_of(&source("tests/file.rs"), NAME);
     assert!(!text.is_empty(), "tests/file.rs has the test {NAME}");
     assert!(
-        !compares_the_whole_looks(&text),
-        "{NAME} compares the whole looks read with the whole looks written: their private options differ for the default cue stack options"
+        !compares_the_whole_show(&text),
+        "{NAME} compares the whole cue stacks read with the whole cue stacks written: their private options differ for the default cue stack options"
     );
     assert!(
         text.contains(".plan("),
-        "{NAME} compares the plan of each look"
+        "{NAME} compares the plan of each cue stack"
     );
     for case in ["none", "red", "zero and black", "a rest", "two"] {
         assert!(

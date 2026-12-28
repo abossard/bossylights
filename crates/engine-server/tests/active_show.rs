@@ -458,7 +458,7 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
         assert_eq!(answer(&mut desk).await, "Accepted", "{request}");
     }
     let before = picture(&mut desk).await;
-    let add = json!({"EditSongCues": {"edit": {"Add": {"looks": [[1, 1]]}}}});
+    let add = json!({"EditSongCues": {"edit": {"Add": {"stacks": [[1, 1]]}}}});
     assert_eq!(command(&mut desk, add).await, "Accepted");
     let added = picture(&mut desk).await;
     let cues = added["song_cues"][0]["cues"].as_array().unwrap();

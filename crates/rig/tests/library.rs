@@ -1840,7 +1840,7 @@ impl<'a> Desk<'a> {
         let mut grabs = Box::new(Grabs::NONE);
         let play = EngineCommand::Start {
             play: PlayId::new(0, 1).unwrap(),
-            look: 1,
+            stack: 1,
             priority: PriorityLevel::Normal,
             when: When::Now,
             at_once: false,

@@ -16,9 +16,9 @@
 //! that they leave.
 
 use crate::{Api, Edited, Picture, Turn, admit};
+use cue_stacks::{Deed, Pass};
 use engine::{Arrived, Done, Hand, What};
 use engine_core::{BLACKOUT, GROUP_MASTER, MASTER, NameChange, Play, Playhead, Refusal, Text};
-use looks::{Deed, Pass};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -243,9 +243,9 @@ impl Recorder {
         };
         let new = |stack: u16, play: &Play| {
             after.iter().any(|done| {
-                let on = matches!(done.what, What::Did(Deed::On { look, .. }) if look == stack);
+                let on = matches!(done.what, What::Did(Deed::On { stack: number, .. }) if number == stack);
                 let level =
-                    matches!(done.what, What::Did(Deed::Level { look, .. }) if look == stack);
+                    matches!(done.what, What::Did(Deed::Level { stack: number, .. }) if number == stack);
                 // a fader can start it too
                 on || level && play.begun > from
             })
@@ -265,9 +265,17 @@ impl Recorder {
         let pass = (Pass::starting(at, on).in_song(phases)).with_masters(at, masters_of(picture));
         self.run = Some(Run { song, pass });
         self.begun = Some(at);
-        for (look, play) in plays {
-            let (level, cues) = (play.level, play.steps.cues);
-            self.press(at, Deed::Shows { look, level, cues }, picture);
+        for (number, play) in plays {
+            let (level, cues) = (play.level, play.active.cues);
+            self.press(
+                at,
+                Deed::Shows {
+                    stack: number,
+                    level,
+                    cues,
+                },
+                picture,
+            );
         }
     }
 
@@ -281,7 +289,7 @@ impl Recorder {
 
     fn press(&mut self, at: Duration, deed: Deed, picture: &Picture) {
         if let Some(run) = &mut self.run {
-            run.pass.press(at, deed, |look| name_of(picture, look));
+            run.pass.press(at, deed, |stack| name_of(picture, stack));
         }
     }
 
@@ -323,10 +331,10 @@ fn masters_of(picture: &Picture) -> Vec<Deed> {
     grand.into_iter().chain(blackout).chain(groups).collect()
 }
 
-/// The name of the cue stack `look` in `picture`.
-pub(crate) fn name_of(picture: &Picture, look: u16) -> Text {
-    (picture.looks.iter())
-        .find(|saved| saved.look == look)
+/// The name of the cue stack `stack` in `picture`.
+pub(crate) fn name_of(picture: &Picture, stack: u16) -> Text {
+    (picture.cues.iter())
+        .find(|saved| saved.stack == stack)
         .map_or_else(Text::default, |saved| saved.name)
 }
 
@@ -545,7 +553,7 @@ async fn store(
             if !api.running() {
                 // The front admits nothing more, so the pass goes straight to the last save.
                 api.patch.send_modify(|kept| {
-                    let take = kept.looks().take_for(&song, last);
+                    let take = kept.show().take_for(&song, last);
                     while let Err(reason) = kept.record(song, take, &pass, refused.is_none()) {
                         if refused.replace(reason).is_some() {
                             return;
@@ -557,7 +565,7 @@ async fn store(
             }
             front.publisher.sender.base()
         };
-        let take = base.looks().take_for(&song, last);
+        let take = base.show().take_for(&song, last);
         let plays = refused.is_none();
         let by = (takes.hand, Some(takes.step));
         let arrived = Arrived {

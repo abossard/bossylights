@@ -1,8 +1,8 @@
 //! The field table: the one place a light becomes channels on the tick (#250). A light is
 //! an index; the table gives its fields, and which of them fade. Plans and grabs carry
 //! words per field of a light, never an address, so a Move swaps the table and every
-//! playing look and grab follows its fixture. The interim step from a light index to
-//! channels, until looks name fixtures (#253).
+//! playing cue stack and grab follows its fixture. The interim step from a light index to
+//! channels, until cue stacks name fixtures (#253).
 //!
 //! ```text
 //! light index --FieldPlan--> its fields (a channel, or a pair as one word), fade or jump

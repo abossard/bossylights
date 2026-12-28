@@ -10,13 +10,13 @@
 
 mod mock;
 
+use cue_stacks::{PhaseMap, SongMaps};
 use engine::{Arrived, Begun, Records, Sender};
 use engine_core::record::{Act, Part, PartKind, Record, Sound, What, nanos};
 use engine_core::{
     ChannelNumbers, Color, Command, EngineCommand, Follow, Heard, PhaseCell, PhaseChange,
     PhaseLabel, PlayId, Report, SelectedGrid, SourceTag, Target, Text, Universes,
 };
-use looks::{PhaseMap, SongMaps};
 use std::time::Duration;
 
 /// More wakes than the ring has room for: each wake writes `Sent` and `Frame`.
@@ -141,7 +141,7 @@ fn play_song(sender: &mut Sender) {
     let cell = PhaseCell::Show { label, hit: false };
     let stack = Command::PutPhaseStack {
         cell,
-        look: 1,
+        stack: 1,
         alone: false,
     };
     sender.send(stack).unwrap();
@@ -282,7 +282,10 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
         let [(sound, true)] = plays(&taken)[..] else {
             panic!("one cue stack starts: {taken:?}");
         };
-        assert_eq!(sound.look, 1, "the cue stack, also in the show of the song");
+        assert_eq!(
+            sound.stack, 1,
+            "the cue stack, also in the show of the song"
+        );
         let tag = SourceTag::of(sound.entry.into()).unwrap();
         assert_eq!(red_went(&taken), [(SourceTag::REST, tag)]);
         assert_eq!(took(&taken), parts);
@@ -304,7 +307,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
             },
         };
         let (ends, parts) = play.map_or((correction, parts), |play| {
-            (Command::StopLook { play }, vec![])
+            (Command::StopPlay { play }, vec![])
         });
         let sent = sender.sent();
         let ago = Duration::from_micros(1500);

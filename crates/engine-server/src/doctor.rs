@@ -21,7 +21,7 @@ use crate::songs::in_list;
 use crate::{Api, DoctorFolders, Picture, engine_view};
 use engine::{DoctorWaits, Hand, Sender};
 use engine_core::record::{Condition, Need, Part, PartKind};
-use engine_core::{Light, Playback, Refusal, SavedLook};
+use engine_core::{Light, Playback, Refusal, SavedCue};
 use projection::Question;
 use projection::check::{
     Ask, Check, Checks, ENGINE, Entry, Event, Fact, Form, Judged, JudgedPart, Kept, Mark, Memory,
@@ -204,7 +204,7 @@ impl Plays {
     /// Its name in `picture`, with `the` as the first word of the show of a song.
     fn name(self, picture: &Picture, the: &str) -> String {
         match self {
-            Self::Stack(look) => name_of(picture, look).as_str().to_owned(),
+            Self::Stack(stack) => name_of(picture, stack).as_str().to_owned(),
             Self::Song(song) => in_list(&picture.finds.songs.0, &song).map_or_else(
                 || format!("{the} show of a song"),
                 |(_, song)| format!("{the} show of {}", song.title.as_str()),
@@ -222,7 +222,7 @@ struct Last {
     project: engine_core::Project,
     /// The way of each light and each output, from the patch and the project.
     rig: Arc<BTreeMap<String, String>>,
-    looks: Arc<[SavedLook]>,
+    cues: Arc<[SavedCue]>,
     /// The state of each input that the show uses, and of each output.
     inputs: engine_view::Inputs,
     outputs: Vec<(Named, Condition)>,
@@ -266,7 +266,7 @@ impl Last {
             patch: Arc::clone(&picture.patch),
             project: picture.project,
             rig,
-            looks: Arc::clone(&picture.looks),
+            cues: Arc::clone(&picture.cues),
             parts: Self::parts(picture, &outputs, &inputs),
             outputs,
             inputs,
@@ -300,7 +300,7 @@ impl Last {
             && self.blackout == other.blackout
             && self.plays == other.plays
             && Arc::ptr_eq(&self.rig, &other.rig)
-            && Arc::ptr_eq(&self.looks, &other.looks)
+            && Arc::ptr_eq(&self.cues, &other.cues)
     }
 }
 
@@ -1387,8 +1387,8 @@ fn it_name(check: &Check, output: Option<Named>) -> String {
 /// The cue stack with a button whose first cue lights the most of `lights`.
 fn stack_for(picture: &Picture, lights: &[&str]) -> String {
     let buttons = picture.buttons.iter();
-    let lit = |look: u16| {
-        let mut rows = picture.looks.iter().filter(|saved| saved.look == look);
+    let lit = |stack: u16| {
+        let mut rows = picture.cues.iter().filter(|saved| saved.stack == stack);
         rows.next().map_or(0, |saved| {
             let by = picture.patch.lit_by(&saved.cue);
             lights.iter().filter(|light| by.contains(**light)).count()
@@ -1396,14 +1396,14 @@ fn stack_for(picture: &Picture, lights: &[&str]) -> String {
     };
     let stacks = buttons
         .filter(|button| button.playback == Playback::Button)
-        .map(|button| (lit(button.look), button.look));
+        .map(|button| (lit(button.stack), button.stack));
     // Of 2 with the same number of lights, the first one.
     let most = stacks
         .filter(|&(lights, _)| lights > 0)
-        .max_by_key(|&(lights, look)| (lights, std::cmp::Reverse(look)));
+        .max_by_key(|&(lights, stack)| (lights, std::cmp::Reverse(stack)));
     most.map_or_else(
         || "a cue stack".to_owned(),
-        |(_, look)| name_of(picture, look).as_str().to_owned(),
+        |(_, stack)| name_of(picture, stack).as_str().to_owned(),
     )
 }
 

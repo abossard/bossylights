@@ -13,7 +13,7 @@ export interface PickOption {
   learn?: string;
   /** Something behind it has trouble: a red mark. */
   marked?: boolean;
-  /** What it looks like, drawn above its name: a gobo, a slot of a colour wheel (`Disc`), an effect (`Preview`), a model. Pictures show it, cards and segments too where it is given. */
+  /** What it looks like, drawn above its name: a gobo, a slot of a colour wheel (`Disc`), an FX (`Preview`), a model. Pictures show it, cards and segments too where it is given. */
   picture?: () => JSX.Element;
 }
 
@@ -29,7 +29,7 @@ export function Disc(props: { colours: readonly string[] }) {
  * | tabs     | all visible, the picked one a paper slab    | the workspaces, pages of a surface       |
  * | segments | one outlined group, the picked one filled   | two to five short words                  |
  * | cards    | each a box with a name and a line           | options that need a line of explanation  |
- * | pictures | each a drawing with its name under it       | things known by their look: gobos, the slots of a colour wheel, effects |
+ * | pictures | each a drawing with its name under it       | things known by their look: gobos, the slots of a colour wheel, FX      |
  * | list     | the picked one alone, the others open below | many options, or little room             |
  *
  * Tabs that do not fit in a line scroll sideways, the picked one stays in view. `after` puts one action behind them. Tabs that are the content of a view fill its width as a grid.

@@ -15,7 +15,7 @@
 //! A border is always on a bar of the song. The corrections are in ms, so each keeps its time when
 //! the data gives the song other bars, and it goes to the nearest one.
 
-use crate::{Looks, SongShow};
+use crate::{Show, SongShow};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -323,13 +323,13 @@ impl PhaseMap {
     }
 }
 
-impl Looks {
+impl Show {
     /// The beat grid that the operator selected for the song with the audio hash `song`.
     pub fn selected_grid(&self, song: &[u8; 32]) -> Option<SelectedGrid> {
         self.song_shows.get(song)?.grid
     }
 
-    /// These looks with the grid `grid` selected for the song, whose data gives `maps`. A cue of a
+    /// This show with the grid `grid` selected for the song, whose data gives `maps`. A cue of a
     /// phase keeps its place in the phase, so it moves with it, and the corrections keep their times.
     /// Refused with `NotACommand` when the song has no such grid.
     pub fn with_selected_grid(
@@ -359,7 +359,7 @@ impl Looks {
         data.corrected(self.corrections_of(song, data))
     }
 
-    /// These looks with the change `change` of the phases of the song with the audio hash `song`,
+    /// This show with the change `change` of the phases of the song with the audio hash `song`,
     /// whose data gives the phases `data`. The cues of the song and the cue stacks of This phase
     /// only follow their phases.
     pub fn with_phase_change(
@@ -374,7 +374,7 @@ impl Looks {
         Ok(self.with_corrections(song, data, draft, SongShow::follow_phases))
     }
 
-    /// These looks with the saved corrections of the song in place of its draft: Discard. As after
+    /// This show with the saved corrections of the song in place of its draft: Discard. As after
     /// each change of the phases, what belongs to a phase follows it, and a saved phase that is gone
     /// comes back with its cue stacks.
     #[must_use]
@@ -413,7 +413,7 @@ impl Looks {
         is_more(&phases, &data.saved_phases()).then_some(phases)
     }
 
-    /// These looks without each draft that Save wrote: the saved corrections in `maps`, the data of
+    /// This show without each draft that Save wrote: the saved corrections in `maps`, the data of
     /// the song, say all that it says, on each grid. `None` when there is no such draft. No phase
     /// changes.
     pub fn without_saved_drafts<'a>(
@@ -437,7 +437,7 @@ impl Looks {
         next
     }
 
-    /// These looks, which a step of Undo has, after a Save of the song in the looks `saved`. They keep
+    /// This show, which a step of Undo has, after a Save of the song in the show `saved`. They keep
     /// their phases as a draft of this Save, also when they left them to the data: `data` has the
     /// corrections from before it.
     #[must_use]

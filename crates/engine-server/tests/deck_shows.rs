@@ -2,12 +2,12 @@
 //! The time stands still until the test lets a frame through.
 
 use beat_input::{Replay, SideSongs, VirtualDj};
+use cue_stacks::SongMaps;
 use engine::Engine;
 use engine_core::{
     ChannelNumbers, Color, Command, OtherEnd, PhaseCell, Pixels, Press, SongScope, Target, Text,
     Universes,
 };
-use looks::SongMaps;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -261,7 +261,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                         of: SongScope::Whole,
                         hit: false,
                     },
-                    look: number,
+                    stack: number,
                     alone: false,
                 },
             ] {

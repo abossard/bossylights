@@ -106,7 +106,7 @@ fn song_of(song: &DeckSong, list: &[Song], hashes: &Hashes) -> Result<[u8; 32], 
 /// Looks at the files of the decks of `virtualdj` for each song of `songs`. A file that comes
 /// later is found at the next look.
 ///
-/// VirtualDJ sends the values of a new song in more than one piece, so a look can see the path
+/// VirtualDJ sends the values of a new song in more than one piece, so a cue stack can see the path
 /// of one song with the BPM of another. A grid counts only when 2 looks in a row have it. With
 /// a Report period above [`LOOK_EVERY`], 2 looks can still fall between the same pieces.
 pub(crate) fn watch(

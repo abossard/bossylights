@@ -25,8 +25,8 @@ const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one
 
 const cueName = (cue: number): string => `Cue ${cue}`;
 
-/** The name of the cue stack `look`, or nothing when the show has it no more. */
-const stackName = (picture: Picture, look: number): string[] => picture.looks.filter((each) => each.look === look).slice(0, 1).map(({ name }) => name);
+/** The name of the cue stack `stack`, or nothing when the show has it no more. */
+const stackName = (picture: Picture, stack: number): string[] => picture.cues.filter((each) => each.stack === stack).slice(0, 1).map(({ name }) => name);
 
 /** A cue stack and its cue in 1 text, for example "Cue stack 2, Cue 1". */
 const cueText = (picture: Picture, stack: number | null, cue: number | null): string => [...(stack === null ? [] : stackName(picture, stack)), ...(cue === null ? [] : [cueName(cue)])].join(", ");
@@ -41,7 +41,7 @@ const linesOf = (picture: Picture, channel: ChannelNumbers, origin: Origin): Lin
   const lines: Line[] = [{ label: "Channel", value: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", value: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
   const { stack: shown, cue, palette } = "Song" in origin ? origin.Song : origin.CueStack;
-  const button = "Song" in origin ? undefined : picture.buttons.find((each) => each.look === origin.CueStack.look);
+  const button = "Song" in origin ? undefined : picture.buttons.find((each) => each.stack === origin.CueStack.playing_stack);
   return [
     ...lines,
     ...("Song" in origin && origin.Song.song !== null ? [{ label: "Song", value: origin.Song.song }] : []),

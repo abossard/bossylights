@@ -1430,8 +1430,8 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await expect(cueButton(only, 1, "Remove"), "Remove is off for the last cue").toHaveAttribute("aria-disabled", "true");
   await expect(cueButton(only, 1, "Remove"), "Remove says why it is off").toHaveAccessibleDescription("Use Remove in Execute for the full cue stack.");
   await toggle(optionsButton(page), false);
-  const { look } = (await query(current.desk.engine)).looks.find(({ name }) => name === "Cue stack 1")!;
-  expect(await send(current.desk.engine, { RemoveCue: { look, cue: 1 } }), "the engine refuses the removal of the last cue").toEqual({ Refused: { reason: "LastCue" } });
+  const { stack: look } = (await query(current.desk.engine)).cues.find(({ name }) => name === "Cue stack 1")!;
+  expect(await send(current.desk.engine, { RemoveCue: { stack: look, cue: 1 } }), "the engine refuses the removal of the last cue").toEqual({ Refused: { reason: "LastCue" } });
 
   // CELL-SPEED: open the copy with the 3 cues. Record Cue stack 3 and Cue stack 4 and put the speed of each in a cell. Cue stack 3 plays the other cue stacks, one inside the other, and the operator presses Half for each. Then the operator changes the cues of each while they play.
   await openAgain("nested.bossylights", { "Time unit": "Beats" }, notedCues([0, 1, 2]), three);

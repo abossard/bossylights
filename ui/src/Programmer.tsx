@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type Accessor, type JSX } from "solid-js";
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Act, Engine } from "./engine";
-import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedLook, View } from "./engine-api";
+import type { ChannelNumbers, Command, Cue, Grid, GridCell, Grouped, HeldLight, Patched, Position, Reply, Rgb, SavedCue, View } from "./engine-api";
 import { cellsOf, channelsOf, createControls, createLiveReply, goboWheelsOf, outputByte, speedsOf, travelOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./lights";
 import { holdsValue, type RecordOption } from "./picture";
@@ -63,17 +63,17 @@ const MISSING: Partial<Record<Attribute, string>> = { Intensity: "This fixture h
 
 /**
  * A Used by list (A 30, A 62): one line for each cue for which `refers` is true, with its cue stack and the cue, in the order of the cue stacks and of their cues.
- * The n-th row of a look is Cue n.
+ * The n-th row of a cue stack is Cue n.
  */
-export const usedBy = (looks: readonly SavedLook[], refers: (cue: Cue) => boolean): string[] =>
-  looks.flatMap((look, at) => ("cue" in look && refers(look.cue) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
+export const usedBy = (cues: readonly SavedCue[], refers: (cue: Cue) => boolean): string[] =>
+  cues.flatMap((stack, at) => ("cue" in stack && refers(stack.cue) ? [`${stack.name}, Cue ${at - cues.findIndex((each) => each.stack === stack.stack) + 1}`] : []));
 
 /** The cues that use the palette `number` of its kind, as Used by lists them. The palettes of each kind count apart (Q21). */
-const paletteUses = (looks: readonly SavedLook[], kind: PaletteOf["kind"], number: number): string[] =>
-  usedBy(looks, (cue) => [...cue.entries, ...(cue.groups ?? [])].some((entry) => entry.values[kind] === number));
+const paletteUses = (cues: readonly SavedCue[], kind: PaletteOf["kind"], number: number): string[] =>
+  usedBy(cues, (cue) => [...cue.entries, ...(cue.groups ?? [])].some((entry) => entry.values[kind] === number));
 
 /** The cues with a group entry for the group `name`. */
-const groupUses = (looks: readonly SavedLook[], name: string): string[] => usedBy(looks, (cue) => [...(cue.groups ?? []), ...(cue.fx ?? [])].some((entry) => entry.group === name));
+const groupUses = (cues: readonly SavedCue[], name: string): string[] => usedBy(cues, (cue) => [...(cue.groups ?? []), ...(cue.fx ?? [])].some((entry) => entry.group === name));
 
 /** How many cues a Used by list has, as the first press on a Remove says it. */
 export const usesText = (uses: string[]): string => (uses.length === 0 ? "No cue uses it" : uses.length === 1 ? "1 cue uses it" : `${uses.length} cues use it`);
@@ -101,24 +101,24 @@ function NameField(props: { label: string; name: string; rename: (to: string) =>
 }
 
 /** The line of the new cue stack: its name in the field Name, its page and its place in Execute, and Stop (RECORD-RESULT). */
-function NewStack(props: { engine: Engine; look: number; refused: (why: string) => void }) {
-  const name = () => props.engine.picture()?.looks.find((each) => each.look === props.look)?.name ?? "";
+function NewStack(props: { engine: Engine; stack: number; refused: (why: string) => void }) {
+  const name = () => props.engine.picture()?.cues.find((each) => each.stack === props.stack)?.name ?? "";
   const place = () => {
-    const button = props.engine.picture()?.buttons.find((each) => each.look === props.look);
+    const button = props.engine.picture()?.buttons.find((each) => each.stack === props.stack);
     return button && `${pageNames(props.engine.picture()?.pages ?? [])[button.page - 1]}, ${cellName(button.cell).toLowerCase()}`;
   };
   /** Why Stop is off. The hand can take a cue stack from the take of the open song, but not from a phase, a cue or another deck. */
   const why = () => {
-    if (stackLevel(props.engine, props.look) !== undefined) return undefined;
-    const plays = props.engine.picture()?.song_stacks?.some((each) => each.look === props.look);
+    if (stackLevel(props.engine, props.stack) !== undefined) return undefined;
+    const plays = props.engine.picture()?.song_stacks?.some((each) => each.stack === props.stack);
     return plays ? "The song plays the cue stack" : "The cue stack is off";
   };
   return (
     <Stack group label="New cue stack">
       <span>{place()}</span>
       <Row>
-        <NameField label="Name" name={name()} rename={async (to) => commandError(await props.engine.command({ SetName: { look: props.look, name: to } }))} refused={props.refused} />
-        <Button label="Stop" {...offWith(why())} onPress={() => void stopStack(props.engine, props.look).then(props.refused)} />
+        <NameField label="Name" name={name()} rename={async (to) => commandError(await props.engine.command({ SetName: { stack: props.stack, name: to } }))} refused={props.refused} />
+        <Button label="Stop" {...offWith(why())} onPress={() => void stopStack(props.engine, props.stack).then(props.refused)} />
       </Row>
     </Stack>
   );
@@ -154,16 +154,16 @@ const sourceFixture = ({ held }: Source, patch: readonly Patched[]): string | un
  * and one for each cue that controls the other held values, with its cue stack and the cue (A 119). In the order of the cue stacks and of their cues.
  * The last line has the values that no cue controls, with their fixtures (UPDATE-ADD).
  */
-export function updateLines(sources: readonly Source[], looks: readonly SavedLook[], patch: readonly Patched[]): UpdateLine[] {
+export function updateLines(sources: readonly Source[], cues: readonly SavedCue[], patch: readonly Patched[]): UpdateLine[] {
   const lines = new Map<string, UpdateLine>();
   for (const source of sources) {
     const { cue, held } = source;
     if (cue === null) continue;
-    const name = looks.find((look) => look.look === cue.look)?.name;
+    const name = cues.find((stack) => stack.stack === cue.stack)?.name;
     if (name === undefined) continue;
     const palette = cue.palette ?? undefined;
     // a colour palette and a position palette can have the same name
-    const key = JSON.stringify([cue.look, cue.cue, palette && "Light" in held && held.Light.property, palette]);
+    const key = JSON.stringify([cue.stack, cue.cue, palette && "Light" in held && held.Light.property, palette]);
     const where = `${name}, Cue ${cue.cue}`;
     const line = lines.get(key) ?? { key, text: palette === undefined ? where : `${palette}, ${where}`, palette, sources: [] };
     line.sources.push(source);
@@ -271,18 +271,18 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   /** With no held colour a store would store black (STORE-REPLACES). */
   const storeColourOff = () => off() ?? (holds("colour") ? undefined : NO_COLOUR) ?? unnamed();
   const storePositionOff = () => off() ?? unnamed();
-  const looks = createMemo(() => props.engine.picture()?.looks ?? []);
+  const cues = createMemo(() => props.engine.picture()?.cues ?? []);
   const storeGroupName = () => {
     const typed = name();
-    return storeName("Store group", typed, groups().some((group) => group.name === typed) ? groupUses(looks(), typed) : undefined);
+    return storeName("Store group", typed, groups().some((group) => group.name === typed) ? groupUses(cues(), typed) : undefined);
   };
   const storePaletteName = (label: string, kind: PaletteOf["kind"]) => {
     const typed = paletteName();
     const at = (kind === "colour_palette" ? palettes() : positionPalettes()).findIndex((each) => each.name === typed);
-    return storeName(label, typed, at < 0 ? undefined : paletteUses(looks(), kind, at + 1));
+    return storeName(label, typed, at < 0 ? undefined : paletteUses(cues(), kind, at + 1));
   };
   /** What the first press on Remove group says: the cues that use the group, and its group master, which goes with it. */
-  const goesWithGroup = (group: string) => [usesText(groupUses(looks(), group)), backToFull(group, props.engine.picture()) ?? []].flat().join(". ");
+  const goesWithGroup = (group: string) => [usesText(groupUses(cues(), group)), backToFull(group, props.engine.picture()) ?? []].flat().join(". ");
   const gridGroup = () => groups().find((group) => group.name === gridName());
   /** The selected cell while it is free on the grid of the shown group. */
   const freeCell = () => {
@@ -444,7 +444,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     if (typeof open !== "object") return undefined;
     const kinds = open.kind === "colour_palette" ? palettes() : positionPalettes();
     const at = kinds.findIndex((each) => each.name === open.name);
-    return at < 0 ? undefined : { ...open, lines: paletteUses(looks(), open.kind, at + 1) };
+    return at < 0 ? undefined : { ...open, lines: paletteUses(cues(), open.kind, at + 1) };
   };
   /** The new name that the operator gave a group or a palette, until the picture has it. Then `follow` puts it in the place of this window that still keeps the old name, so that the grid and the list stay. The engine does this for the selection. */
   const [renamed, setRenamed] = createSignal<{ of: () => readonly { name: string }[]; from: string; to: string; follow: () => void }>();
@@ -491,11 +491,11 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     if (option === undefined) return;
     setReason(commandError(await props.engine.command({ SetRecordOption: { option } })) ?? "");
   };
-  const updateLinesNow = () => updateLines(updating()?.sources ?? [], looks(), patch());
+  const updateLinesNow = () => updateLines(updating()?.sources ?? [], cues(), patch());
   /** The active cues of the Update list, each with its name. */
   const activeCues = () =>
     (updating()?.active ?? []).flatMap((at) => {
-      const name = looks().find((look) => look.look === at.look)?.name;
+      const name = cues().find((stack) => stack.stack === at.stack)?.name;
       return name === undefined ? [] : [{ name: `${name}, Cue ${at.cue}`, at }];
     });
   const addTo = () => activeCues().find((each) => each.name === addName())?.at;
@@ -570,7 +570,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       </Row>
       <Picker kind="segments" label="Record option" options={named(Object.values(RECORD_OPTIONS))} picked={RECORD_OPTIONS[props.engine.picture()?.record_option ?? "ChangedAttributes"]} onPick={(name) => void setRecordOption(name)} />
       <Show when={props.engine.picture()?.recorded} keyed>
-        {(look) => <NewStack engine={props.engine} look={look} refused={setReason} />}
+        {(stack) => <NewStack engine={props.engine} stack={stack} refused={setReason} />}
       </Show>
       <Show when={updating()}>
         <Stack label="Update">

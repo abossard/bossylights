@@ -58,9 +58,9 @@ pub enum Thing {
     /// A cue stack, also its fader, Go and Back.
     Stack {
         /// The number of the cue stack: `None` when it is not in the show.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(alias = "look", default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
-        look: Option<u16>,
+        stack: Option<u16>,
         /// The name that it had last.
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -96,8 +96,8 @@ impl Thing {
     /// Whether `other` is this thing. A cue stack that is not in the show is no other one.
     fn is(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Stack { look, .. }, Self::Stack { look: other, .. }) => {
-                look.is_some() && look == other
+            (Self::Stack { stack, .. }, Self::Stack { stack: other, .. }) => {
+                stack.is_some() && stack == other
             }
             _ => self == other,
         }
@@ -265,44 +265,44 @@ pub enum Deed {
     /// `holds` after the press the release of the button stops the cue stack: `None` when it does
     /// not.
     On {
-        look: u16,
+        stack: u16,
         full: Option<Duration>,
         holds: Option<Duration>,
     },
     /// The release of the press that started the cue stack does not stop it. The Fade in ends at its
     /// own end.
     Tap {
-        look: u16,
+        stack: u16,
     },
     /// The release of the button stopped the cue stack.
     Up {
-        look: u16,
+        stack: u16,
         at_once: bool,
     },
     /// The cue stack stopped.
     Off {
-        look: u16,
+        stack: u16,
         at_once: bool,
     },
     /// The cue stack started with this level of its fader, and with these cues of its rows of Go
     /// and Back. It comes after the On.
     Shows {
-        look: u16,
+        stack: u16,
         level: u8,
         cues: [u16; LEVELS],
     },
     /// The fader of the cue stack. It starts the cue stack, and 0 stops it.
     Level {
-        look: u16,
+        stack: u16,
         level: u8,
     },
     /// Go in a row of a cue stack that runs.
     Go {
-        look: u16,
+        stack: u16,
         row: u8,
     },
     Back {
-        look: u16,
+        stack: u16,
         row: u8,
     },
     Master {
@@ -348,15 +348,15 @@ impl Deed {
         group: impl Fn(u16) -> Option<Text>,
     ) -> Option<Option<u8>> {
         match self {
-            Self::On { look, .. } if look != of => {
+            Self::On { stack, .. } if stack != of => {
                 // a start stops the others of its solo group
-                let same = group(of).is_some() && group(of) == group(look);
+                let same = group(of).is_some() && group(of) == group(stack);
                 same.then_some(Some(0))
             }
             Self::On { .. } => Some(None),
-            Self::Go { look, .. } | Self::Back { look, .. } if look == of => Some(None),
-            Self::Off { look, at_once } if look == of => Some((!at_once).then_some(0)),
-            Self::Level { look, level } if look == of => Some((!runs).then_some(level)),
+            Self::Go { stack, .. } | Self::Back { stack, .. } if stack == of => Some(None),
+            Self::Off { stack, at_once } if stack == of => Some((!at_once).then_some(0)),
+            Self::Level { stack, level } if stack == of => Some((!runs).then_some(level)),
             Self::Go { .. }
             | Self::Back { .. }
             | Self::Off { .. }
@@ -422,12 +422,12 @@ impl Pass {
     /// already.
     pub fn starting(at: Duration, on: impl IntoIterator<Item = (u16, Text, Duration)>) -> Self {
         let mut pass = Self::default();
-        for (look, name, age) in on {
+        for (number, name, age) in on {
             let on = Start {
                 age: millis(age),
                 ..Start::default()
             };
-            pass.push(at, stack(look, name), Did::On(on));
+            pass.push(at, stack(number, name), Did::On(on));
         }
         pass
     }
@@ -484,51 +484,51 @@ impl Pass {
     }
 
     fn add(&mut self, at: Duration, deed: Deed, name: &impl Fn(u16) -> Text) {
-        let named = |look| stack(look, name(look));
+        let named = |number| stack(number, name(number));
         match deed {
-            Deed::On { look, full, holds } => {
-                self.let_go(look);
+            Deed::On { stack, full, holds } => {
+                self.let_go(stack);
                 let on = Start {
                     full: full.map(millis),
                     ..Start::default()
                 };
-                let place = self.push(at, named(look), Did::On(on));
+                let place = self.push(at, named(stack), Did::On(on));
                 if let Some(holds) = holds {
-                    self.down.push((look, place, millis(at + holds)));
+                    self.down.push((stack, place, millis(at + holds)));
                 }
             }
-            Deed::Tap { look } => {
-                let place = self.let_go(look);
+            Deed::Tap { stack } => {
+                let place = self.let_go(stack);
                 if let Some(on) = place.and_then(|place| self.start(place)) {
                     on.full = None;
                 }
             }
-            Deed::Up { look, at_once } => match self.let_go(look) {
+            Deed::Up { stack, at_once } => match self.let_go(stack) {
                 Some(place) => self.hold(place, at, at_once),
                 None => {
-                    self.push(at, named(look), Did::Off { at_once });
+                    self.push(at, named(stack), Did::Off { at_once });
                 }
             },
-            Deed::Off { look, at_once } => {
-                self.let_go(look);
-                self.push(at, named(look), Did::Off { at_once });
+            Deed::Off { stack, at_once } => {
+                self.let_go(stack);
+                self.push(at, named(stack), Did::Off { at_once });
             }
-            Deed::Shows { look, level, cues } => {
+            Deed::Shows { stack, level, cues } => {
                 let on = (self.actions.iter()).rposition(|action| {
                     let of = self.things.get(usize::from(action.thing));
-                    of.is_some_and(|of| of.is(&named(look)))
+                    of.is_some_and(|of| of.is(&named(stack)))
                 });
                 if let Some(on) = on.and_then(|on| self.start(on)) {
                     on.level = (level < u8::MAX).then_some(level);
                     on.cues = cues;
                 }
             }
-            Deed::Level { look, level } => self.level(at, named(look), level),
-            Deed::Go { look, row } => {
-                self.push(at, named(look), Did::Go { row });
+            Deed::Level { stack, level } => self.level(at, named(stack), level),
+            Deed::Go { stack, row } => {
+                self.push(at, named(stack), Did::Go { row });
             }
-            Deed::Back { look, row } => {
-                self.push(at, named(look), Did::Back { row });
+            Deed::Back { stack, row } => {
+                self.push(at, named(stack), Did::Back { row });
             }
             Deed::Master { level } => self.level(at, Thing::GrandMaster, level),
             Deed::GroupMaster { group, level } => {
@@ -657,9 +657,9 @@ impl Pass {
         }
     }
 
-    /// The place of the On whose button is down for `look`: the button counts no more.
-    fn let_go(&mut self, look: u16) -> Option<usize> {
-        let at = (self.down.iter()).position(|(down, ..)| *down == look)?;
+    /// The place of the On whose button is down for `stack`: the button counts no more.
+    fn let_go(&mut self, stack: u16) -> Option<usize> {
+        let at = (self.down.iter()).position(|(down, ..)| *down == stack)?;
         Some(self.down.swap_remove(at).1)
     }
 
@@ -677,9 +677,9 @@ impl Pass {
     }
 }
 
-const fn stack(look: u16, name: Text) -> Thing {
-    let look = Some(look);
-    Thing::Stack { look, name }
+const fn stack(stack: u16, name: Text) -> Thing {
+    let stack = Some(stack);
+    Thing::Stack { stack, name }
 }
 
 /// The place of `thing` in `things`, where it comes last when it is new. A cue stack takes the name
@@ -775,22 +775,22 @@ impl Take {
         self.things.get(usize::from(action.thing))
     }
 
-    /// The place of the cue stack `look` in the things of the take.
-    pub(crate) fn place_of_look(&self, look: u16) -> Option<u16> {
-        let place = (self.things.iter()).position(|thing| thing.look() == Some(look))?;
+    /// The place of the cue stack `stack` in the things of the take.
+    pub(crate) fn place_of_stack(&self, stack: u16) -> Option<u16> {
+        let place = (self.things.iter()).position(|thing| thing.stack() == Some(stack))?;
         u16::try_from(place).ok()
     }
 
     /// The cue stacks of the take that are in the show.
-    pub(crate) fn looks(&self) -> impl Iterator<Item = u16> {
-        self.things.iter().filter_map(Thing::look)
+    pub(crate) fn stacks(&self) -> impl Iterator<Item = u16> {
+        self.things.iter().filter_map(Thing::stack)
     }
 
     /// The cue stacks `gone` leave the show: each keeps its actions and its last name of `name`.
     pub(crate) fn remove(&mut self, gone: &[u16], last: impl Fn(u16) -> Option<Text>) {
         for thing in &mut self.things {
-            if let Thing::Stack { look, name } = thing
-                && let Some(left) = look.take_if(|look| gone.contains(look))
+            if let Thing::Stack { stack, name } = thing
+                && let Some(left) = stack.take_if(|stack| gone.contains(stack))
             {
                 *name = last(left).unwrap_or(*name);
             }
@@ -838,9 +838,9 @@ impl Thing {
     }
 
     /// The number of the cue stack in the show.
-    pub(crate) const fn look(&self) -> Option<u16> {
+    pub(crate) const fn stack(&self) -> Option<u16> {
         match self {
-            Self::Stack { look, .. } => *look,
+            Self::Stack { stack, .. } => *stack,
             Self::GroupMaster(_)
             | Self::GrandMaster
             | Self::Blackout

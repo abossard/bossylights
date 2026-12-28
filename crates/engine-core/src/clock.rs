@@ -1,4 +1,4 @@
-//! Playing looks follow a continuous count of elapsed beats. Waiting looks start on a
+//! Playing cue stacks follow a continuous count of elapsed beats. Waiting cue stacks start on a
 //! grid of beats and bars. A tap or a beat of a source can move the grid while elapsed
 //! beats keep counting from the same position.
 //!
@@ -33,7 +33,7 @@
 //! A selection of a range starts rule E again ([`Clock::bpm_range`]).
 //!
 //! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
-//! it at that instant and follows the internal tempo. A waiting look keeps the time of a
+//! it at that instant and follows the internal tempo. A waiting cue stack keeps the time of a
 //! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
 //! moves again). The feed list of `docs/design/tempo-feeds.md` was removed on
 //! 2026-12-09 (#673): no product path used it. It returns with #675.

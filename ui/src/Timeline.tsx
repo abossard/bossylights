@@ -127,15 +127,15 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const pickedActions = createMemo(() => actions().filter(({ place }) => place !== undefined && hand.places().includes(place)));
   const picksActions = createMemo(() => pickedActions().length > 0);
   const soloGroups = createMemo(() => props.engine.picture()?.solo_groups);
-  const groupOf = (look: number | undefined) => soloGroups()?.find((each) => each.look === look)?.group;
+  const groupOf = (stack: number | undefined) => soloGroups()?.find((each) => each.stack === stack)?.group;
   /** The number of the take of Compare. */
   const [compared, setCompared] = createSignal<number>();
   // The other take has a thing on at other times after a change of a cue stack, of the data of the song or of its grid.
-  const looks = createMemo(() => props.engine.picture()?.looks);
+  const savedCues = createMemo(() => props.engine.picture()?.cues);
   const [other] = createResource(
     () => {
       const number = compared();
-      return number !== undefined && props.engine.ready() && { number, takes: takes(), looks: looks(), data: data(), grid: grid() };
+      return number !== undefined && props.engine.ready() && { number, takes: takes(), savedCues: savedCues(), data: data(), grid: grid() };
     },
     ({ number }) => props.engine.take(props.song.hash, number).catch(() => undefined),
   );
@@ -148,7 +148,7 @@ function SongLine(props: { engine: Engine; transport: Transport; arranging: bool
   const takeRows = () => (listed() ? 1 : lanes().length);
   const show = createMemo(() => props.engine.picture()?.song_cues.find((each) => each.song === props.song.hash));
   const phases = createMemo(() => phasePlaces(data()));
-  const stackName = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? `Cue stack ${look}`;
+  const stackName = (stack: number) => props.engine.picture()?.cues.find((each) => each.stack === stack)?.name ?? `Cue stack ${stack}`;
   const names: Names = { stack: stackName, fixture: (member) => fixtureOf(member, props.engine.picture()?.patch ?? [])?.name ?? "Not in the show" };
   const songCues = createMemo(() => show()?.cues ?? [], undefined, BY_CONTENT);
   const length = createMemo(() => shownLength(props.song, Math.max(playhead(), actions().at(-1)?.at ?? 0, ...songCues().map(({ time, length }) => time + (length ?? 0)))));

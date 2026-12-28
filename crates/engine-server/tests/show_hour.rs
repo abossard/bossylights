@@ -154,8 +154,8 @@ async fn run_sound(telemetry: Telemetry) -> Second {
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     for press in [
         json!({"SetTempoSource": {"source": "Audio"}}),
-        json!({"PressButton": {"look": 3}}),
-        json!({"ReleaseButton": {"look": 3}}),
+        json!({"PressButton": {"stack": 3}}),
+        json!({"ReleaseButton": {"stack": 3}}),
     ] {
         let reply = command(&mut socket, press).await;
         assert!(taken(&reply) || reply["Started"].is_object(), "{reply}");

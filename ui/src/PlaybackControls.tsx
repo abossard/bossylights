@@ -22,15 +22,15 @@ export const masterLevel = (percent: number): number => Math.round((percent * 25
 /** The percent that a master fader shows for the byte that the engine reports. */
 export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
-/** The play of the cue stack `look` while it runs. The engine gives only the plays that run (A 40), and a cue stack has one at most. */
-export const playOf = (engine: Engine, look: number): Play | undefined => engine.picture()?.state.plays.find((play) => play.look === look);
+/** The play of the cue stack `stack` while it runs. The engine gives only the plays that run (A 40), and a cue stack has one at most. */
+export const playOf = (engine: Engine, stack: number): Play | undefined => engine.picture()?.state.plays.find((play) => play.stack === stack);
 
-/** The level of the fader of the cue stack `look`, as Execute or the take of the open song has it on (RECORD-LIVE). `undefined` while it is off. */
-export const stackLevel = (engine: Engine, look: number): number | undefined =>
-  playOf(engine, look)?.level ?? engine.picture()?.song_stacks?.find((each) => each.look === look && each.take !== null)?.take ?? undefined;
+/** The level of the fader of the cue stack `stack`, as Execute or the take of the open song has it on (RECORD-LIVE). `undefined` while it is off. */
+export const stackLevel = (engine: Engine, stack: number): number | undefined =>
+  playOf(engine, stack)?.level ?? engine.picture()?.song_stacks?.find((each) => each.stack === stack && each.take !== null)?.take ?? undefined;
 
-/** Stops the cue stack `look` with its Fade out, in Execute or in the take of the open song. It gives the reason of a refusal, or an empty text. */
-export const stopStack = async (engine: Engine, look: number): Promise<string> => commandError(await engine.command({ StopStack: { look } })) ?? "";
+/** Stops the cue stack `stack` with its Fade out, in Execute or in the take of the open song. It gives the reason of a refusal, or an empty text. */
+export const stopStack = async (engine: Engine, stack: number): Promise<string> => commandError(await engine.command({ StopStack: { stack } })) ?? "";
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 export function inputTarget<T>(props: ConnectedControl) {

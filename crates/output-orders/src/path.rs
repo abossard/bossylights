@@ -906,7 +906,7 @@ impl World {
                 let fetched = !matches!(self.opener.at, OpenerAt::WaitingForDevice { .. });
                 // Only the free thread stops a lane while the engine sends, and then the thread
                 // of the lane has nothing left to do.
-                act == Act::Looks && (never_stops || stopped)
+                act == Act::Show && (never_stops || stopped)
                     || act == Act::Ends && (gave_back || !self.sends() && no_worker) && fetched
                     || matches!(act, Act::Shows(Seen::Offered(_)))
                         && never_stops
@@ -1226,7 +1226,7 @@ impl World {
             }
             LaneAt::Looking => {
                 me.at = LaneAt::Acting;
-                say(out, who, Act::Looks, next);
+                say(out, who, Act::Show, next);
             }
             LaneAt::Acting => {
                 let duty = self.cutover.work(number);

@@ -777,6 +777,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cue-stacks"
+version = "0.0.0"
+dependencies = [
+ "engine-core",
+ "fixture-library",
+ "fx-move",
+ "rig",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1047,12 +1060,12 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "cue-stacks",
  "engine",
  "engine-core",
  "engine-slot",
  "fixture-library",
  "fx-move",
- "looks",
  "measure",
  "outputs",
  "rig",
@@ -1079,6 +1092,7 @@ dependencies = [
  "axum",
  "beat-input",
  "cpal",
+ "cue-stacks",
  "engine",
  "engine-core",
  "engine-server",
@@ -1086,7 +1100,6 @@ dependencies = [
  "futures-util",
  "fx-2d",
  "fx-script",
- "looks",
  "matrix-preview",
  "measure",
  "midi",
@@ -2336,19 +2349,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "looks"
-version = "0.0.0"
-dependencies = [
- "engine-core",
- "fixture-library",
- "fx-move",
- "rig",
- "serde",
- "serde_json",
- "ts-rs",
-]
-
-[[package]]
 name = "mach2"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2969,9 +2969,9 @@ version = "0.0.0"
 name = "output-orders"
 version = "0.0.0"
 dependencies = [
+ "cue-stacks",
  "engine-core",
  "fixture-library",
- "looks",
  "measure",
  "nix",
  "rig",
@@ -4102,9 +4102,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "show-file"
 version = "0.0.0"
 dependencies = [
+ "cue-stacks",
  "engine-core",
  "fixture-library",
- "looks",
  "rig",
  "serde",
  "serde_json",
@@ -5905,9 +5905,9 @@ dependencies = [
 name = "wire"
 version = "0.0.0"
 dependencies = [
+ "cue-stacks",
  "engine-core",
  "fixture-library",
- "looks",
  "measure",
  "projection",
  "rig",

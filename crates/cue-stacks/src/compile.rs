@@ -5,7 +5,7 @@
 //! fade from, and each word goes to the Mixer.
 
 use crate::fx::{LeafFx, place_after};
-use crate::song_show::{Show, Sounding};
+use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
 use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
@@ -15,10 +15,10 @@ use core::iter::{from_fn, once, successors};
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue, CueChannels, CueEntry,
-    CueFx, CueGroupEntry, CueSteps, CueWord, Fade, FadeStart, Field, FxFade, FxItem, FxNow,
-    FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since, Speed,
-    StackTiming, StepRow, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
+    ADDRESSES, ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
+    CueChannels, CueEntry, CueFx, CueGroupEntry, CueWord, Fade, FadeStart, Field, FxFade, FxItem,
+    FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since, Speed,
+    StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{Patch, Targets, Words};
 
@@ -117,10 +117,10 @@ impl Leaf {
         self.fx.iter().filter(|fx| fx.drawing().is_some())
     }
 
-    /// The leaf of `cue`, the cue `at` of the cue stack `look`, which has the Speed `speed`.
+    /// The leaf of `cue`, the cue `at` of the cue stack `number`, which has the Speed `speed`.
     pub fn new(
         cue: &Cue,
-        (look, at): (Option<u16>, usize),
+        (number, at): (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
@@ -131,7 +131,7 @@ impl Leaf {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
             channels: cue.channels().into(),
-            fx: LeafFx::bind(cue, (look, at), speed, patch)?,
+            fx: LeafFx::bind(cue, (number, at), speed, patch)?,
             times: Times::of(cue).at(speed),
             words: patch.bind_cue(cue)?,
             direct: patch.bind_channels(cue)?.into(),
@@ -306,38 +306,38 @@ pub struct Gives<'a> {
     pub fx: Vec<(usize, &'a CueFx)>,
 }
 
-/// One step of a cue stack with chase timing: the index of its cue, and the time from the
+/// One turn of a cue stack with chase timing: the index of its cue, and the time from the
 /// start of the round to the end of the Hold of the cue.
 #[derive(Debug, PartialEq, Eq)]
-struct Step {
+struct Turn {
     cue: usize,
     end: Duration,
 }
 
-/// The change of the cues of the cue stack `look` (CUE-REMOVE, CUE-ORDER): the cue `from`,
+/// The change of the cues of the cue stack `number` (CUE-REMOVE, CUE-ORDER): the cue `from`,
 /// counted from 0, goes to the place `to`, or it is gone when `to` is `None`. Without `from`
 /// each cue keeps its place ([`Self::in_place`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CueMove {
-    pub look: u16,
+    pub stack: u16,
     pub from: Option<usize>,
     pub to: Option<usize>,
 }
 
 impl CueMove {
-    /// Each cue of `look` keeps its place: a cue comes after the last one, or the cue stack has a
+    /// Each cue of `number` keeps its place: a cue comes after the last one, or the cue stack has a
     /// new Speed (CELL-SPEED).
-    pub const fn in_place(look: u16) -> Self {
+    pub const fn in_place(stack: u16) -> Self {
         Self {
-            look,
+            stack,
             from: None,
             to: None,
         }
     }
 
-    /// The change of the cue stack `look` from the cues `now` to the cues `next`: one cue that
+    /// The change of the cue stack `number` from the cues `now` to the cues `next`: one cue that
     /// comes, one that goes, or one that takes another place. Else each cue keeps its place.
-    pub(crate) fn between<T: PartialEq>(look: u16, now: &[T], next: &[T]) -> Self {
+    pub(crate) fn between<T: PartialEq>(stack: u16, now: &[T], next: &[T]) -> Self {
         let other = |(now, next): (&T, &T)| now != next;
         let shared = now.len().min(next.len());
         let first = now.iter().zip(next).position(other).unwrap_or(shared);
@@ -359,7 +359,7 @@ impl CueMove {
         } else {
             (None, None)
         };
-        Self { look, from, to }
+        Self { stack, from, to }
     }
 
     /// The place of the cue `cue` after the change, `None` for the cue that is gone.
@@ -372,8 +372,8 @@ impl CueMove {
     }
 }
 
-/// A random round has this number of steps for each cue: then the same steps come again.
-const RANDOM_STEPS: usize = 16;
+/// A random round has this number of turns for each cue: then the same turns come again.
+const RANDOM_CUES: usize = 16;
 
 /// What a plan needs of a saved cue stack: its cues, Cue 1 first, its order (A 52), its Speed
 /// (A 132), its timing (A 54) and its Time unit (CHASE-BEATS).
@@ -385,7 +385,7 @@ pub(crate) struct StackSource<'a> {
     pub(crate) unit: TimeUnit,
 }
 
-/// Each cue stack of the show, by look.
+/// Each cue stack of the show, by cue stack.
 pub(crate) type Stacks<'a> = dyn Fn(u16) -> Result<StackSource<'a>, Refusal> + 'a;
 
 /// When the cues of a cue stack start: with chase timing from cue to cue on time, with cue
@@ -407,13 +407,13 @@ impl From<StackTiming> for Timing {
     }
 }
 
-/// A cue of a cue stack: its own values, or the cue stack `look` that it refers to and plays
+/// A cue of a cue stack: its own values, or the cue stack `number` that it refers to and plays
 /// (M4, A 60). The plan keeps the cue stack once, in [`Cues::shared`], for all the cues that
 /// refer to it.
 #[derive(Debug, PartialEq, Eq)]
 enum Item {
     Own(Leaf),
-    Refers { times: Times, look: u16 },
+    Refers { times: Times, number: u16 },
 }
 
 /// What a cue shows at one moment: the leaf whose words show, and the fade of a later cue of
@@ -481,7 +481,7 @@ impl Shown {
 /// span, the cue that it shows, and whether this cue is in its own Fade in, which is not the
 /// Fade in of a cue that refers to the cue stack.
 struct Run<'a> {
-    look: u16,
+    number: u16,
     stack: &'a Stack,
     span: Span,
     shown: Shown,
@@ -499,7 +499,7 @@ impl Run<'_> {
 }
 
 /// A cue stack: its timing (M3, A 54), its cues, Cue 1 first, with the Fade in and the Hold
-/// that its Speed gives (A 132), the steps of one round in its order with chase timing
+/// that its Speed gives (A 132), the turns of one round in its order with chase timing
 /// (A 52), and the Fade out with which it stops after one round when it has chase timing and
 /// the order One time. With cue timing it waits for Go. The Fade in and the Hold are in its
 /// Time unit: with Beats, 1 s of them is 1 beat, as [`Since`] counts it (CHASE-BEATS).
@@ -508,19 +508,19 @@ struct Stack {
     timing: Timing,
     unit: TimeUnit,
     cues: Box<[Item]>,
-    steps: Box<[Step]>,
+    round: Box<[Turn]>,
     ends: Option<Duration>,
 }
 
 impl Stack {
-    /// The cue stack `look` with the cues, the order, the Speed, the timing and the Time unit
+    /// The cue stack `number` with the cues, the order, the Speed, the timing and the Time unit
     /// from `stacks`: with chase timing and One time it stops after one round with `fade_out`. A cue that
     /// refers to a cue stack plays that cue stack with its own timing (A 60, owner
     /// 2026-12-17): `shared` takes it, once for all the cues that refer to it. `path` holds
-    /// the cue stacks on the way to `look`: a cue that refers to one of them or to `look`
+    /// the cue stacks on the way to `number`: a cue that refers to one of them or to `number`
     /// makes a loop of references (A 61). Each cue takes its storage from `room`.
     fn compile(
-        look: u16,
+        number: u16,
         fade_out: Duration,
         stacks: &Stacks<'_>,
         patch: &Patch,
@@ -532,25 +532,25 @@ impl Stack {
             speed,
             timing,
             unit,
-        } = stacks(look)?;
-        path.push(look);
+        } = stacks(number)?;
+        path.push(number);
         let items = Self::items(
             cues,
-            (Some(look), speed),
+            (Some(number), speed),
             stacks,
             patch,
             (&mut *path, room, shared),
         )?;
         path.pop();
-        Ok(Self::new(items, look, (timing, unit), (order, fade_out)))
+        Ok(Self::new(items, number, (timing, unit), (order, fade_out)))
     }
 
-    /// The item of each cue of `cues`, the cues of the cue stack `look`, with the times that `speed`
+    /// The item of each cue of `cues`, the cues of the cue stack `number`, with the times that `speed`
     /// gives: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
     /// [`Self::compile`] says. Each item takes its storage from `room`.
     fn items<C: Borrow<Cue>>(
         cues: impl IntoIterator<Item = C>,
-        (look, speed): (Option<u16>, Speed),
+        (number, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
         (path, room, shared): (&mut Vec<u16>, &mut usize, &mut BTreeMap<u16, Self>),
@@ -560,8 +560,8 @@ impl Stack {
         for (at, cue) in cues.enumerate() {
             let cue = cue.borrow();
             let item = match cue.refers_to() {
-                None => Item::Own(Leaf::new(cue, (look, at), speed, patch)?),
-                Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
+                None => Item::Own(Leaf::new(cue, (number, at), speed, patch)?),
+                Some(to) if path.contains(&to) => return Err(Refusal::StackCycle),
                 Some(to) => {
                     if !shared.contains_key(&to) {
                         let stack = Self::compile(
@@ -575,7 +575,7 @@ impl Stack {
                     }
                     Item::Refers {
                         times: Times::of(cue).at(speed),
-                        look: to,
+                        number: to,
                     }
                 }
             };
@@ -593,7 +593,7 @@ impl Stack {
 
     fn new(
         cues: Box<[Item]>,
-        look: u16,
+        number: u16,
         (timing, unit): (StackTiming, TimeUnit),
         (order, fade_out): (ChaseOrder, Duration),
     ) -> Self {
@@ -607,18 +607,18 @@ impl Stack {
             StackTiming::Cue => ChaseOrder::Loop,
         };
         let mut end = Duration::ZERO;
-        let steps = cues_of(order, cues.len(), look)
+        let round = cues_of(order, cues.len(), number)
             .into_iter()
             .map(|cue| {
                 end = end.saturating_add(length(cue));
-                Step { cue, end }
+                Turn { cue, end }
             })
             .collect();
         Self {
             timing: timing.into(),
             unit,
             cues,
-            steps,
+            round,
             ends: (timing == StackTiming::Chase && order == ChaseOrder::OneTime)
                 .then_some(fade_out),
         }
@@ -629,18 +629,18 @@ impl Stack {
         self.cues.iter().filter_map(Item::leaf)
     }
 
-    /// What the steps, the song times and the words of the cues keep in memory.
+    /// What the turns, the song times and the words of the cues keep in memory.
     fn storage(&self) -> usize {
         let times = match &self.timing {
             Timing::Song(times) => size_of_val(times.as_ref()),
             Timing::Chase | Timing::Cue => 0,
         };
-        size_of_val(self.steps.as_ref()) + times + self.leaves().map(Leaf::bytes).sum::<usize>()
+        size_of_val(self.round.as_ref()) + times + self.leaves().map(Leaf::bytes).sum::<usize>()
     }
 
-    /// The cue of its first step.
+    /// The cue of its first turn.
     fn first_cue(&self) -> usize {
-        self.steps.first().map_or(0, |step| step.cue)
+        self.round.first().map_or(0, |turn| turn.cue)
     }
 
     /// The cue that Go starts after the cue `cue` ([`next_cue`]).
@@ -649,9 +649,9 @@ impl Stack {
         next_cue(number(cue), number(self.cues.len()))
     }
 
-    /// The time of one round: the end of its last step.
+    /// The time of one round: the end of its last turn.
     fn round(&self) -> Duration {
-        self.steps.last().map_or(Duration::ZERO, |step| step.end)
+        self.round.last().map_or(Duration::ZERO, |turn| turn.end)
     }
 
     /// Whether the cue stack waits on one cue, when no row of Go and Back steps it: with cue
@@ -662,27 +662,27 @@ impl Stack {
 
     /// Where the chase is `since` its start (A 50, A 52): the cue that shows, the cue
     /// before it, and how far the Fade in of the cue is. Each cue fades in, stays for its
-    /// Hold, and then the cue of the next step starts. After the last step the round starts
-    /// again, and One time stays on its last cue until its Fade out ends it. The first step
+    /// Hold, and then the cue of the next turn starts. After the last turn the round starts
+    /// again, and One time stays on its last cue until its Fade out ends it. The first turn
     /// has no cue before it: it fades in from the value below. A cue stack with one cue thus
     /// keeps its values.
     fn chase(&self, since: Duration) -> (usize, Option<usize>, Progress) {
-        let (rounds, at, elapsed) = self.step(since);
+        let (rounds, at, elapsed) = self.turn(since);
         let before = match at.checked_sub(1) {
-            Some(before) => self.steps.get(before),
-            None => self.steps.last().filter(|_| rounds > 0),
+            Some(before) => self.round.get(before),
+            None => self.round.last().filter(|_| rounds > 0),
         };
-        let cue = self.steps.get(at).map_or(0, |step| step.cue);
+        let cue = self.round.get(at).map_or(0, |turn| turn.cue);
         let fade_in = Progress {
             elapsed,
             time: self.fade_in(cue),
         };
-        (cue, before.map(|step| step.cue), fade_in)
+        (cue, before.map(|turn| turn.cue), fade_in)
     }
 
-    /// The step of the chase `since` its start: the rounds before it, its place in the round and
+    /// The turn of the chase `since` its start: the rounds before it, its place in the round and
     /// the time since its start.
-    fn step(&self, since: Duration) -> (u128, usize, Duration) {
+    fn turn(&self, since: Duration) -> (u128, usize, Duration) {
         let round = self.round().as_nanos();
         if round == 0 {
             return (0, 0, since);
@@ -693,10 +693,10 @@ impl Stack {
             let into = u64::try_from(since.as_nanos() % round).unwrap_or(u64::MAX);
             (since.as_nanos() / round, Duration::from_nanos(into))
         };
-        let last = self.steps.len().saturating_sub(1);
+        let last = self.round.len().saturating_sub(1);
         let at = self
-            .steps
-            .partition_point(|step| step.end <= into)
+            .round
+            .partition_point(|turn| turn.end <= into)
             .min(last);
         (rounds, at, into.saturating_sub(self.start_of(at)))
     }
@@ -707,25 +707,25 @@ impl Stack {
         let chase = self.timing == Timing::Chase && !self.waits();
         let after = move |at: usize| {
             if chase {
-                (at + 1) % self.steps.len()
+                (at + 1) % self.round.len()
             } else {
                 self.cue_after(at).into()
             }
         };
-        let at = if chase { self.step(since).1 } else { shown };
+        let at = if chase { self.turn(since).1 } else { shown };
         successors(Some(after(at)), move |at| Some(after(*at)))
             .take(self.cues.len())
             .filter_map(move |at| {
-                let cue = if chase { self.steps.get(at)?.cue } else { at };
+                let cue = if chase { self.round.get(at)?.cue } else { at };
                 self.cues.get(cue)
             })
     }
 
-    /// The time from the start of the round to the start of the step `at`.
+    /// The time from the start of the round to the start of the turn `at`.
     fn start_of(&self, at: usize) -> Duration {
         at.checked_sub(1)
-            .and_then(|before| self.steps.get(before))
-            .map_or(Duration::ZERO, |step| step.end)
+            .and_then(|before| self.round.get(before))
+            .map_or(Duration::ZERO, |turn| turn.end)
     }
 
     /// Where the cue stack goes on in `next`, this cue stack after `moved`, when it shows the cue
@@ -733,7 +733,7 @@ impl Stack {
     /// whether the cue that shows is still there. `span` is the span of the cue stack in `next`
     /// now, and `begins` is whether the cue starts a Fade in from the light now. That cue
     /// goes on at its new place, as far as it is ([`Times::same_place`]). When it is gone, the
-    /// next cue that stays starts. A cue that has more than one step takes the nearest one. A cue
+    /// next cue that stays starts. A cue that has more than one turn takes the nearest one. A cue
     /// stack that waits has no round: its place is the time after the start of its cue.
     fn place_after(
         &self,
@@ -743,24 +743,24 @@ impl Stack {
         (span, begins): (Span, bool),
     ) -> Option<(usize, ChasePlace, bool)> {
         let (at, elapsed) = if self.waits() {
-            (self.steps.iter().position(|step| step.cue == shown)?, since)
+            (self.round.iter().position(|turn| turn.cue == shown)?, since)
         } else {
-            let (_, at, elapsed) = self.step(since);
+            let (_, at, elapsed) = self.turn(since);
             (at, elapsed)
         };
         let stays = moved.place(shown);
         let cue = stays.or_else(|| {
-            let later = self.steps.iter().cycle().skip(at + 1);
+            let later = self.round.iter().cycle().skip(at + 1);
             later
-                .take(self.steps.len())
-                .find_map(|step| moved.place(step.cue))
+                .take(self.round.len())
+                .find_map(|turn| moved.place(turn.cue))
         })?;
         let (before, after) = (self.cues.get(shown)?.times(), next.cues.get(cue)?.times());
         let (start, room) = if next.waits() {
             (Duration::ZERO, Duration::MAX)
         } else {
-            let (to, _) = (next.steps.iter().enumerate())
-                .filter(|(_, step)| step.cue == cue)
+            let (to, _) = (next.round.iter().enumerate())
+                .filter(|(_, turn)| turn.cue == cue)
                 .min_by_key(|(to, _)| to.abs_diff(at))?;
             (next.start_of(to), after.length())
         };
@@ -773,7 +773,7 @@ impl Stack {
             [start; 2]
         };
         let place = ChasePlace::new(
-            (moved.look, next.unit),
+            (moved.stack, next.unit),
             [span.start, span.now],
             places,
             (next.waits().then_some(cue), begins || stays.is_none()),
@@ -795,13 +795,13 @@ impl Stack {
     /// waits stays on the cue that showed, or on the cue that started then. The
     /// show of a song is on its cue with the latest song time at or before `since`, the
     /// Playhead, and fades in from the cue before it since that song time ([`Self::song`]).
-    /// The cue stack `look` started and shows as `span` says, and after a change of its cues
-    /// in this time the chase counts on from its place in `steps` ([`CueSteps::chase`]).
-    fn at(&self, look: Option<u16>, span: Span, steps: &CueSteps) -> Option<Shown> {
-        let place = self.place(look, span.start, steps);
-        let since = self.count(look, span, steps);
+    /// The cue stack `number` started and shows as `span` says, and after a change of its cues
+    /// in this time the chase counts on from its place in `active` ([`ActiveCues::chase`]).
+    fn at(&self, number: Option<u16>, span: Span, active: &ActiveCues) -> Option<Shown> {
+        let place = self.place(number, span.start, active);
+        let since = self.count(number, span, active);
         let (cue, before, fade_in) = match &self.timing {
-            Timing::Song(times) => self.song(times, since, steps)?,
+            Timing::Song(times) => self.song(times, since, active)?,
             Timing::Chase | Timing::Cue if self.waits() => {
                 let cue = place.and_then(ChasePlace::waits_on).unwrap_or(0);
                 let fade_in = Progress {
@@ -829,23 +829,23 @@ impl Stack {
             before,
             fade_in,
             from_output,
-            span: span.cue((self.unit, fade_in.elapsed), &steps.starts),
+            span: span.cue((self.unit, fade_in.elapsed), &active.starts),
         })
     }
 
-    /// The place of this cue stack `look` that started at `start`, after a change of its cues.
+    /// The place of this cue stack `number` that started at `start`, after a change of its cues.
     fn place<'a>(
         &self,
-        look: Option<u16>,
+        number: Option<u16>,
         start: Since,
-        steps: &'a CueSteps,
+        active: &'a ActiveCues,
     ) -> Option<&'a ChasePlace> {
-        steps.chase(look, start, self.unit)
+        active.chase(number, start, self.unit)
     }
 
-    /// The count of this cue stack `look` in its Time unit in `span`.
-    fn count(&self, look: Option<u16>, span: Span, steps: &CueSteps) -> Duration {
-        self.place(look, span.start, steps).map_or_else(
+    /// The count of this cue stack `number` in its Time unit in `span`.
+    fn count(&self, number: Option<u16>, span: Span, active: &ActiveCues) -> Duration {
+        self.place(number, span.start, active).map_or_else(
             || span.now.after(span.start).of(self.unit),
             |place| place.count(span.now),
         )
@@ -860,7 +860,7 @@ impl Stack {
         &self,
         times: &[Duration],
         at: Duration,
-        steps: &CueSteps,
+        active: &ActiveCues,
     ) -> Option<(usize, Option<usize>, Progress)> {
         let cue = times.partition_point(|time| *time <= at).checked_sub(1)?;
         let start = times.get(cue)?;
@@ -868,15 +868,17 @@ impl Stack {
             elapsed: at.saturating_sub(*start),
             time: self.fade_in(cue),
         };
-        let before = cue.checked_sub(1).filter(|cue| *cue >= stays(times, steps));
+        let before = cue
+            .checked_sub(1)
+            .filter(|cue| *cue >= stays(times, active));
         Some((cue, before, fade_in))
     }
 }
 
 /// The first cue of the show of a song with the song times `times` that the hand did not let go
-/// ([`CueSteps::at`]).
-fn stays(times: &[Duration], steps: &CueSteps) -> usize {
-    steps.at.map_or(0, |gone| {
+/// ([`ActiveCues::at`]).
+fn stays(times: &[Duration], active: &ActiveCues) -> usize {
+    active.at.map_or(0, |gone| {
         let gone = gone.of(TimeUnit::Seconds);
         times.partition_point(|time| *time <= gone)
     })
@@ -887,7 +889,7 @@ fn stays(times: &[Duration], steps: &CueSteps) -> usize {
 #[derive(Clone, Copy)]
 struct Row<'a> {
     /// `None` for the show of a song, which is no saved cue stack.
-    look: Option<u16>,
+    number: Option<u16>,
     cue: usize,
     stack: &'a Stack,
 }
@@ -969,9 +971,9 @@ impl Cues {
         let last = stack.cues.len().saturating_sub(1);
         match stack.cues.get(usize::from(cue).min(last)) {
             Some(Item::Own(leaf)) => (leaf.fx.len(), !leaf.times.fade_in.is_zero()),
-            Some(Item::Refers { times, look }) => {
+            Some(Item::Refers { times, number }) => {
                 let (places, fades) =
-                    (self.stack(*look)).map_or((0, false), |inner| self.fx_at(inner, below));
+                    (self.stack(*number)).map_or((0, false), |inner| self.fx_at(inner, below));
                 (places, fades || !times.fade_in.is_zero())
             }
             None => (0, false),
@@ -985,8 +987,8 @@ impl Cues {
         for item in &stack.cues {
             let (places, times) = match item {
                 Item::Own(leaf) => (leaf.fx.len(), leaf.times),
-                Item::Refers { times, look } => {
-                    let inner = self.stack(*look);
+                Item::Refers { times, number } => {
+                    let inner = self.stack(*number);
                     (inner.map_or(0, |inner| self.fx_most(inner)), *times)
                 }
             };
@@ -1023,23 +1025,23 @@ impl Cues {
         self.stacks().map(Stack::storage).sum::<usize>()
     }
 
-    /// Whether a cue of the plan refers to the cue stack `look`, also through another cue stack.
-    fn refers_to(&self, look: u16) -> bool {
+    /// Whether a cue of the plan refers to the cue stack `number`, also through another cue stack.
+    fn refers_to(&self, number: u16) -> bool {
         self.shared
-            .binary_search_by_key(&look, |(at, _)| *at)
+            .binary_search_by_key(&number, |(at, _)| *at)
             .is_ok()
     }
 
-    /// The cue stack `look`, which a cue of the plan refers to.
-    fn stack(&self, look: u16) -> Option<&Stack> {
+    /// The cue stack `number`, which a cue of the plan refers to.
+    fn stack(&self, number: u16) -> Option<&Stack> {
         let at = self
             .shared
-            .binary_search_by_key(&look, |(at, _)| *at)
+            .binary_search_by_key(&number, |(at, _)| *at)
             .ok()?;
         self.shared.get(at).map(|(_, stack)| stack)
     }
 
-    /// The rows of Go and Back of the cue stack `look` of the plan with the cue of each row
+    /// The rows of Go and Back of the cue stack `number` of the plan with the cue of each row
     /// from `cues` (A 147): its own row when it has cue timing, then one row for each level
     /// where the cue of the row above refers to a cue stack with cue timing. A cue stack with
     /// chase timing ends the rows: it has no Go and no Back (A 54). At most one row for each
@@ -1047,44 +1049,44 @@ impl Cues {
     /// last cue.
     fn rows(
         &self,
-        look: Option<u16>,
+        number: Option<u16>,
         cues: impl IntoIterator<Item = u16>,
     ) -> impl Iterator<Item = Row<'_>> {
-        let mut next = look
-            .map(|look| (look, &self.top))
+        let mut next = number
+            .map(|number| (number, &self.top))
             .filter(|(_, top)| top.timing == Timing::Cue);
         cues.into_iter().map_while(move |cue| {
-            let (look, stack) = next?;
+            let (number, stack) = next?;
             let cue = usize::from(cue).min(stack.cues.len().saturating_sub(1));
             next = match stack.cues.get(cue) {
-                Some(Item::Refers { look, .. }) => self
-                    .stack(*look)
+                Some(Item::Refers { number, .. }) => self
+                    .stack(*number)
                     .filter(|inner| inner.timing == Timing::Cue)
-                    .map(|inner| (*look, inner)),
+                    .map(|inner| (*number, inner)),
                 Some(Item::Own(_)) | None => None,
             };
             Some(Row {
-                look: Some(look),
+                number: Some(number),
                 cue,
                 stack,
             })
         })
     }
 
-    /// The cue that the cue stack `look` of the plan shows `since` its start with `steps`.
+    /// The cue that the cue stack `number` of the plan shows `since` its start with `active`.
     /// With chase timing the cue of its chase (A 50, A 52). With cue timing the cue of its
     /// deepest row of Go and Back (A 55, A 147): it fades in since the last press, in the
     /// Fade in of the cue that the press started. A cue of a row below the row of the press
     /// starts in this Fade in, so it has no Fade in of its own (A 63).
-    fn now(&self, look: Option<u16>, steps: &CueSteps, since: Since) -> Option<Now<'_>> {
+    fn now(&self, number: Option<u16>, active: &ActiveCues, since: Since) -> Option<Now<'_>> {
         let play = Span {
             start: Since::default(),
             now: since,
         };
         if self.top.timing != Timing::Cue {
-            let shown = self.top.at(look, play, steps)?;
+            let shown = self.top.at(number, play, active)?;
             let row = Row {
-                look,
+                number,
                 cue: shown.cue,
                 stack: &self.top,
             };
@@ -1099,25 +1101,25 @@ impl Cues {
             });
         }
         let (mut pressed, mut deepest) = (None, None);
-        for (level, row) in self.rows(look, steps.cues).enumerate() {
-            if level <= usize::from(steps.row) {
+        for (level, row) in self.rows(number, active.cues).enumerate() {
+            if level <= usize::from(active.row) {
                 pressed = Some(row);
             }
             deepest = Some(row);
         }
         let (pressed, row) = (pressed?, deepest?);
         let unit = pressed.stack.unit;
-        let start = steps.at.unwrap_or(play.start);
+        let start = active.at.unwrap_or(play.start);
         let span = Span { start, ..play };
         let fade_in = Progress {
-            elapsed: pressed.stack.count(pressed.look, span, steps),
+            elapsed: pressed.stack.count(pressed.number, span, active),
             time: pressed.stack.fade_in(pressed.cue),
         };
         Some(Now {
             row,
             before: None,
             fade_in,
-            from_output: steps.at.map(|_| FromOutput {
+            from_output: active.at.map(|_| FromOutput {
                 fade_in,
                 begins: true,
             }),
@@ -1139,20 +1141,20 @@ impl Cues {
         item: &'a Item,
         span: Span,
         (covered, unit): (Duration, TimeUnit),
-        steps: &CueSteps,
+        active: &ActiveCues,
     ) -> Option<Showing<'a>> {
-        let (look, stack) = match item {
+        let (number, stack) = match item {
             Item::Own(leaf) => return Some((leaf, Later::None)),
-            Item::Refers { look, .. } => (Some(*look), self.stack(*look)?),
+            Item::Refers { number, .. } => (Some(*number), self.stack(*number)?),
         };
-        let shown = stack.at(look, span, steps)?;
+        let shown = stack.at(number, span, active)?;
         let inner = stack.cues.get(shown.cue)?;
         if let Some(covered) = shown.covered(span.start, (covered, unit)) {
-            return self.shows(inner, shown.span, (covered, unit), steps);
+            return self.shows(inner, shown.span, (covered, unit), active);
         }
         let fade_in = shown.fade_in;
         let covers = shown.span.covers(fade_in, stack.unit);
-        let (leaf, later) = self.shows(inner, shown.span, covers, steps)?;
+        let (leaf, later) = self.shows(inner, shown.span, covers, active)?;
         let fades = fade_in.elapsed < fade_in.time;
         let later = match (shown.from_output, later) {
             (Some(from), _) if fades => Later::Output(from.fade_in),
@@ -1162,7 +1164,7 @@ impl Cues {
                 let ends = (span.start, shown.span.start);
                 let earlier = (shown.before)
                     .and_then(|at| stack.cues.get(at))
-                    .and_then(|item| self.last(item, ends, stack.unit, steps));
+                    .and_then(|item| self.last(item, ends, stack.unit, active));
                 Later::Cue(earlier, fade_in)
             }
             (_, later) => later,
@@ -1175,15 +1177,15 @@ impl Cues {
     fn runs<'a>(
         &'a self,
         top: Option<u16>,
-        steps: &CueSteps,
+        active: &ActiveCues,
         since: Since,
     ) -> impl Iterator<Item = Run<'a>> {
         let refers = |stack: &Stack, cue: usize| match stack.cues.get(cue)? {
-            Item::Refers { look, .. } => Some((*look, self.stack(*look)?)),
+            Item::Refers { number, .. } => Some((*number, self.stack(*number)?)),
             Item::Own(_) => None,
         };
         let mut next = if self.top.timing == Timing::Cue {
-            self.now(top, steps, since).and_then(|now| {
+            self.now(top, active, since).and_then(|now| {
                 let inner = refers(now.row.stack, now.row.cue)?;
                 Some((inner, now.span, now.span.covers(now.fade_in, now.unit)))
             })
@@ -1192,11 +1194,11 @@ impl Cues {
                 start: Since::default(),
                 now: since,
             };
-            top.map(|look| ((look, &self.top), play, (Duration::ZERO, self.top.unit)))
+            top.map(|number| ((number, &self.top), play, (Duration::ZERO, self.top.unit)))
         };
         from_fn(move || {
-            let ((look, stack), span, covers) = next.take()?;
-            let shown = stack.at(Some(look), span, steps)?;
+            let ((number, stack), span, covers) = next.take()?;
+            let shown = stack.at(Some(number), span, active)?;
             let covered = shown.covered(span.start, covers);
             let covers = covered.map_or_else(
                 || shown.span.covers(shown.fade_in, stack.unit),
@@ -1204,7 +1206,7 @@ impl Cues {
             );
             next = refers(stack, shown.cue).map(|inner| (inner, shown.span, covers));
             Some(Run {
-                look,
+                number,
                 stack,
                 span,
                 fades: covered.is_none() && shown.fade_in.elapsed < shown.fade_in.time,
@@ -1220,20 +1222,20 @@ impl Cues {
     fn coming<'a>(
         &'a self,
         top: Option<u16>,
-        steps: &CueSteps,
+        active: &ActiveCues,
         since: Since,
     ) -> impl Iterator<Item = &'a Leaf> + use<'a> {
         let of_row = |row: Row<'a>| (row.stack, row.cue, Duration::ZERO);
-        let rows = self.rows(top, steps.cues).map(of_row);
-        let runs = (self.runs(top, steps, since))
+        let rows = self.rows(top, active.cues).map(of_row);
+        let runs = (self.runs(top, active, since))
             .filter(|run| !run.stack.waits())
             .map(|run| {
-                let count = run.stack.count(Some(run.look), run.span, steps);
+                let count = run.stack.count(Some(run.number), run.span, active);
                 (run.stack, run.shown.cue, count)
             });
         let of_song = match top {
             Some(_) => None,
-            None => self.now(top, steps, since).map(|now| of_row(now.row)),
+            None => self.now(top, active, since).map(|now| of_row(now.row)),
         };
         let mut stacks = rows.chain(runs).chain(of_song);
         let stacks: [_; LEVELS] = array::from_fn(|_| stacks.next());
@@ -1244,18 +1246,18 @@ impl Cues {
             .filter_map(|item| self.starts_with(item))
     }
 
-    /// The cues that a play of the cue stack `top` can start `since` its start with `steps`: first the
+    /// The cues that a play of the cue stack `top` can start `since` its start with `active`: first the
     /// one that it shows then when it `starts`, else those of [`Self::coming`], then each cue. When a
     /// Go starts it, only the first one: the play before the Go has the others.
     fn next<'a>(
         &'a self,
         top: Option<u16>,
-        (steps, since): (&CueSteps, Since),
+        (active, since): (&ActiveCues, Since),
         starts: bool,
     ) -> impl Iterator<Item = &'a Leaf> + use<'a> {
-        let first = starts.then(|| self.leaf(top, steps, since)).flatten();
-        let coming = (!starts).then(|| self.coming(top, steps, since));
-        let others = (!starts || steps.at.is_none()).then(|| self.leaves());
+        let first = starts.then(|| self.leaf(top, active, since)).flatten();
+        let coming = (!starts).then(|| self.coming(top, active, since));
+        let others = (!starts || active.at.is_none()).then(|| self.leaves());
         (first.map(|(leaf, ..)| leaf).into_iter())
             .chain(coming.into_iter().flatten())
             .chain(others.into_iter().flatten())
@@ -1266,8 +1268,8 @@ impl Cues {
     fn starts_with<'a>(&'a self, item: &'a Item) -> Option<&'a Leaf> {
         match item {
             Item::Own(leaf) => Some(leaf),
-            Item::Refers { look, .. } => {
-                let stack = self.stack(*look)?;
+            Item::Refers { number, .. } => {
+                let stack = self.stack(*number)?;
                 self.starts_with(stack.cues.get(stack.first_cue())?)
             }
         }
@@ -1275,13 +1277,20 @@ impl Cues {
 
     /// The cue stacks that show `since` the start of a play of the cue stack `top`, for the first
     /// levels of reference: the one of the last Go or Back, then each of [`Self::runs`].
-    fn showing(&self, top: Option<u16>, steps: &CueSteps, since: Since) -> [Option<u16>; CHASES] {
-        let pressed = (self.rows(top, steps.cues).take(usize::from(steps.row) + 1))
-            .last()
-            .and_then(|row| row.look);
-        let runs = self.runs(top, steps, since).map(|run| run.look);
-        let mut looks = pressed.into_iter().chain(runs);
-        array::from_fn(|_| looks.next())
+    fn showing(
+        &self,
+        top: Option<u16>,
+        active: &ActiveCues,
+        since: Since,
+    ) -> [Option<u16>; CHASES] {
+        let pressed = (self
+            .rows(top, active.cues)
+            .take(usize::from(active.row) + 1))
+        .last()
+        .and_then(|row| row.number);
+        let runs = self.runs(top, active, since).map(|run| run.number);
+        let mut stacks = pressed.into_iter().chain(runs);
+        array::from_fn(|_| stacks.next())
     }
 
     /// The leaf that `item` shows at the end of its Fade in and its Hold, which are in `unit`.
@@ -1292,48 +1301,48 @@ impl Cues {
         item: &'a Item,
         (start, end): (Since, Since),
         unit: TimeUnit,
-        steps: &CueSteps,
+        active: &ActiveCues,
     ) -> Option<&'a Leaf> {
-        let ended = Span { start, now: end }.cue((unit, item.times().length()), &steps.starts);
+        let ended = Span { start, now: end }.cue((unit, item.times().length()), &active.starts);
         let last = Span {
             now: end.before(unit, LAST),
             ..ended
         };
-        self.shows(item, last, (Duration::MAX, unit), steps)
+        self.shows(item, last, (Duration::MAX, unit), active)
             .map(|(leaf, _)| leaf)
     }
 
-    /// Where the cue stack `look` fades in from with `steps`, when [`Self::leaf`] gives `before` and
+    /// Where the cue stack `number` fades in from with `active`, when [`Self::leaf`] gives `before` and
     /// `fade_in`. A Fade in that is over needs no cue before it.
     fn origin<'a>(
         &'a self,
-        look: Option<u16>,
+        number: Option<u16>,
         (before, fade_in): (Before<'a>, Progress),
-        (pressed, steps): (Pressed<'a>, &CueSteps),
+        (pressed, active): (Pressed<'a>, &ActiveCues),
         at_once: bool,
     ) -> Origin<'a> {
         match (before, pressed) {
             (Before::Leaf(earlier), _) => Origin::Cue(earlier),
             (Before::Song { cue }, _) => {
-                Origin::Trail(Trail::new(self.passed(cue, steps), at_once))
+                Origin::Trail(Trail::new(self.passed(cue, active), at_once))
             }
             (Before::Output { .. }, Pressed::Output(pressed)) => Origin::Output(pressed),
             (Before::Output { .. }, Pressed::Cues(_)) if fade_in.elapsed >= fade_in.time => {
                 Origin::Cue(None)
             }
             (Before::Output { .. }, Pressed::Cues(before)) => {
-                let cues = self.trail(look, before, steps.at.unwrap_or_default());
+                let cues = self.trail(number, before, active.at.unwrap_or_default());
                 Origin::Trail(Trail::new(cues, at_once))
             }
         }
     }
 
-    /// The leaf whose values the cue stack `look` of the plan offers `since` its start with
-    /// `steps`, where they fade in from, and how far this Fade in is.
+    /// The leaf whose values the cue stack `number` of the plan offers `since` its start with
+    /// `active`, where they fade in from, and how far this Fade in is.
     fn leaf(
         &self,
-        look: Option<u16>,
-        steps: &CueSteps,
+        number: Option<u16>,
+        active: &ActiveCues,
         since: Since,
     ) -> Option<(&Leaf, Before<'_>, Progress)> {
         let Now {
@@ -1344,9 +1353,9 @@ impl Cues {
             unit,
             start,
             span,
-        } = self.now(look, steps, since)?;
+        } = self.now(number, active, since)?;
         let item = row.stack.cues.get(row.cue)?;
-        let (leaf, later) = self.shows(item, span, span.covers(fade_in, unit), steps)?;
+        let (leaf, later) = self.shows(item, span, span.covers(fade_in, unit), active)?;
         let (before, fade_in) = match (later, from_output) {
             (Later::Output(fade_in), _) => (Before::Output { lets_go: false }, fade_in),
             (Later::Cue(earlier, fade_in), _) => (Before::Leaf(earlier), fade_in),
@@ -1356,7 +1365,8 @@ impl Cues {
             }
             (Later::None, None)
                 if fade_in.elapsed < fade_in.time
-                    && (self.passed(row.cue, steps).next()).is_some_and(|last| last.part < 1.0) =>
+                    && (self.passed(row.cue, active).next())
+                        .is_some_and(|last| last.part < 1.0) =>
             {
                 (Before::Song { cue: row.cue }, fade_in)
             }
@@ -1364,7 +1374,7 @@ impl Cues {
                 let earlier = before
                     .filter(|_| fade_in.elapsed < fade_in.time)
                     .and_then(|at| row.stack.cues.get(at))
-                    .and_then(|item| self.last(item, (start, span.start), unit, steps));
+                    .and_then(|item| self.last(item, (start, span.start), unit, active));
                 (Before::Leaf(earlier), fade_in)
             }
         };
@@ -1375,12 +1385,12 @@ impl Cues {
     /// came in its Fade in when the cue after it started, back to one that came to its end, or to the
     /// first one that the hand did not let go ([`stays`]). The oldest of too many counts as at its
     /// end.
-    fn passed(&self, cue: usize, steps: &CueSteps) -> impl Iterator<Item = Showed<'_>> {
+    fn passed(&self, cue: usize, active: &ActiveCues) -> impl Iterator<Item = Showed<'_>> {
         let times: &[Duration] = match &self.top.timing {
             Timing::Song(times) => times,
             Timing::Chase | Timing::Cue => &[],
         };
-        let first = stays(times, steps);
+        let first = stays(times, active);
         let mut ended = false;
         (1..=TRAIL).map_while(move |back| {
             let at = (cue.checked_sub(back)).filter(|at| !ended && *at >= first)?;
@@ -1407,7 +1417,7 @@ impl Cues {
     /// take showed `before` up to this press, and how many of `before` they are.
     fn trail<'a>(
         &'a self,
-        look: Option<u16>,
+        number: Option<u16>,
         before: Passed<'a>,
         pressed: Since,
     ) -> impl Iterator<Item = Showed<'a>> {
@@ -1418,16 +1428,16 @@ impl Cues {
             if earlier.is_some() {
                 return earlier.take();
             }
-            let (step, level, older) = rest.split_last()?;
+            let (row, level, older) = rest.split_last()?;
             rest = older;
-            let (leaf, from, fade_in) = self.leaf(look, &CueSteps::from(*step), until)?;
+            let (leaf, from, fade_in) = self.leaf(number, &ActiveCues::from(*row), until)?;
             let showed = |leaf, part| Showed { leaf, part, level };
             let part = fade_in.part();
             match from {
                 _ if part >= 1.0 => rest = Passed::default(),
                 // the oldest of them counts as at the end of its Fade in
                 Before::Output { .. } if rest.is_empty() => return Some(showed(leaf, 1.0)),
-                Before::Output { .. } => until = step.at.unwrap_or_default(),
+                Before::Output { .. } => until = row.at.unwrap_or_default(),
                 Before::Leaf(cue) => {
                     earlier = cue.map(|cue| showed(cue, 1.0));
                     rest = Passed::default();
@@ -1440,12 +1450,12 @@ impl Cues {
     }
 
     /// The start of the cue that shows and of the cue before it, `since` the start of the play
-    /// of the cue stack `look` with `steps`, for the first levels of reference
-    /// ([`CueSteps::starts`]).
+    /// of the cue stack `number` with `active`, for the first levels of reference
+    /// ([`ActiveCues::starts`]).
     fn starts(
         &self,
-        look: Option<u16>,
-        steps: &CueSteps,
+        number: Option<u16>,
+        active: &ActiveCues,
         since: Since,
     ) -> Option<[Since; CUE_STARTS]> {
         let mut starts = [Since::default(); CUE_STARTS];
@@ -1456,7 +1466,7 @@ impl Cues {
             start,
             span,
             ..
-        } = self.now(look, steps, since)?;
+        } = self.now(number, active, since)?;
         let mut shows = Some((row.stack, row.cue, before, start, span));
         while let Some((stack, cue, before, start, span)) = shows {
             let earlier = before.and_then(|at| stack.cues.get(at)).map(|item| {
@@ -1465,15 +1475,15 @@ impl Cues {
                     now: span.start,
                 };
                 let length = (stack.unit, item.times().length());
-                ended.cue(length, &steps.starts).start
+                ended.cue(length, &active.starts).start
             });
             for (start, place) in once(span.start).chain(earlier).zip(rest.by_ref()) {
                 *place = start;
             }
             shows = match stack.cues.get(cue)? {
-                Item::Refers { look, .. } => {
-                    let stack = self.stack(*look)?;
-                    let shown = stack.at(Some(*look), span, steps)?;
+                Item::Refers { number, .. } => {
+                    let stack = self.stack(*number)?;
+                    let shown = stack.at(Some(*number), span, active)?;
                     Some((stack, shown.cue, shown.before, span.start, shown.span))
                 }
                 Item::Own(_) => None,
@@ -1565,25 +1575,25 @@ fn left<'a>(sets: &'a [ChannelSet], targets: Targets<'a>) -> impl Iterator<Item 
     })
 }
 
-/// The cue of each step of one round of a cue stack with `cues` cues in `order` (A 52).
+/// The cue of each turn of one round of a cue stack with `cues` cues in `order` (A 52).
 /// Loop and One time play Cue 1 to the last cue. Ping-pong then plays back to Cue 2, so the
 /// next round starts with Cue 1 and the first and the last cue play once at each turn.
 /// Random starts with Cue 1, and each next cue is a random cue that is not the cue before
-/// it: the last step is not Cue 1, which starts the next round. The random steps come from
-/// the number `look` of the cue stack, so a cue stack plays the same steps at each start.
-fn cues_of(order: ChaseOrder, cues: usize, look: u16) -> Vec<usize> {
+/// it: the last turn is not Cue 1, which starts the next round. The random turns come from
+/// the number `number` of the cue stack, so a cue stack plays the same turns at each start.
+fn cues_of(order: ChaseOrder, cues: usize, number: u16) -> Vec<usize> {
     match order {
         ChaseOrder::Loop | ChaseOrder::OneTime => (0..cues).collect(),
         ChaseOrder::PingPong => (0..cues).chain((1..cues.saturating_sub(1)).rev()).collect(),
         ChaseOrder::Random if cues <= 2 => (0..cues).collect(),
         ChaseOrder::Random => {
-            let mut random = Random(u64::from(look));
-            let count = cues * RANDOM_STEPS;
-            let mut steps = Vec::with_capacity(count);
+            let mut random = Random(u64::from(number));
+            let count = cues * RANDOM_CUES;
+            let mut round = Vec::with_capacity(count);
             let mut before = 0;
-            steps.push(before);
-            for step in 1..count {
-                before = if step + 1 < count {
+            round.push(before);
+            for at in 1..count {
+                before = if at + 1 < count {
                     (before + 1 + random.below(cues - 1)) % cues
                 } else {
                     // a cue from Cue 2 to the last cue that is not the cue before it
@@ -1591,9 +1601,9 @@ fn cues_of(order: ChaseOrder, cues: usize, look: u16) -> Vec<usize> {
                     let cue = 1 + random.below(cues - 1 - skips);
                     cue + usize::from(skips == 1 && cue >= before)
                 };
-                steps.push(before);
+                round.push(before);
             }
-            steps
+            round
         }
     }
 }
@@ -1617,7 +1627,7 @@ impl Random {
 enum PlanKind {
     Cues(Cues),
     /// The show of a song, which plays through its parts only ([`Plan::sounding`]).
-    Show(Show),
+    Show(ShowOfSong),
 }
 
 impl PlanKind {
@@ -1632,13 +1642,13 @@ impl PlanKind {
 /// One root and every child it reaches in a particular revision.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// `None` for the show of a song, which is no saved look.
-    look: Option<u16>,
+    /// `None` for the show of a song, which is no saved cue stack.
+    number: Option<u16>,
     kind: PlanKind,
     work: usize,
     bytes: usize,
     /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS). For the show of a song, as
-    /// [`Show::intensities_first`].
+    /// [`ShowOfSong::intensities_first`].
     direct: bool,
     /// Whether a cue of the plan has an FX.
     fx: bool,
@@ -1646,8 +1656,8 @@ pub struct Plan {
 
 impl Plan {
     /// The cue stack that the plan plays: `None` for the show of a song and for its cues.
-    pub const fn look(&self) -> Option<u16> {
-        self.look
+    pub const fn stack(&self) -> Option<u16> {
+        self.number
     }
 
     /// Whether the Mixer needs the intensities of all plays before their other values: a cue of the plan
@@ -1662,12 +1672,12 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    /// The plan of the cue stack `look` with the cues, the order, the Speed and the timing
+    /// The plan of the cue stack `number` with the cues, the order, the Speed and the timing
     /// (A 54) from `stacks`: with One time it stops after one round with `fade_out`. The plan
-    /// holds each cue stack that a cue refers to (A 60). Refused with `LookCycle` for a loop
+    /// holds each cue stack that a cue refers to (A 60). Refused with `StackCycle` for a loop
     /// of references (A 61).
     pub(crate) fn cues(
-        look: u16,
+        number: u16,
         fade_out: Duration,
         stacks: &Stacks<'_>,
         patch: &Patch,
@@ -1676,13 +1686,13 @@ impl Plan {
         let mut left = room;
         let mut shared = BTreeMap::new();
         let top = Stack::compile(
-            look,
+            number,
             fade_out,
             stacks,
             patch,
             (&mut Vec::new(), &mut left, &mut shared),
         )?;
-        Self::of_cues(Some(look), Cues::new(top, shared), room)
+        Self::of_cues(Some(number), Cues::new(top, shared), room)
     }
 
     /// The plan of the show of a song (SONG-PLAY-RUN, A 168): `cues`, each with its song time,
@@ -1690,8 +1700,8 @@ impl Plan {
     /// the Playhead, its sample time, and nothing before the first song time. A cue replaces the
     /// cue before it: it fades in from it in its Fade in, from as far as that one came, and a
     /// channel that it does not hold goes to the value below (Q20). A cue of this plan holds its own values: a cue that refers
-    /// to a cue stack is refused with `NoSuchLook`, because the show of a song plays it with the
-    /// plan of that look.
+    /// to a cue stack is refused with `NoSuchStack`, because the show of a song plays it with the
+    /// plan of that cue stack.
     pub(crate) fn song<C: Borrow<Cue>>(
         cues: impl Iterator<Item = (Duration, C)>,
         patch: &Patch,
@@ -1706,7 +1716,7 @@ impl Plan {
                 cue
             }),
             (None, Speed::Normal),
-            &|_| Err(Refusal::NoSuchLook),
+            &|_| Err(Refusal::NoSuchStack),
             patch,
             (&mut Vec::new(), &mut left, &mut shared),
         )?;
@@ -1714,14 +1724,14 @@ impl Plan {
             timing: Timing::Song(times.into()),
             unit: TimeUnit::Seconds,
             cues: items,
-            steps: Box::default(),
+            round: Box::default(),
             ends: None,
         };
         Self::of_cues(None, Cues::new(top, shared), room)
     }
 
     /// The plan of `cues`, when its storage fits `room`.
-    fn of_cues(look: Option<u16>, cues: Cues, room: usize) -> Result<Self, Refusal> {
+    fn of_cues(number: Option<u16>, cues: Cues, room: usize) -> Result<Self, Refusal> {
         let most = cues.leaves().map(Leaf::visits).max().unwrap_or(0);
         let visits = match cues.top.timing {
             Timing::Chase | Timing::Song(_) => most,
@@ -1738,11 +1748,11 @@ impl Plan {
         if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
-        Ok(Self::new(look, kind, sample_work(visits, 1)?))
+        Ok(Self::new(number, kind, sample_work(visits, 1)?))
     }
 
     /// The plan of the show of a song.
-    pub(crate) fn show(show: Show) -> Self {
+    pub(crate) fn show(show: ShowOfSong) -> Self {
         let work = show.work();
         Self::new(None, PlanKind::Show(show), work)
     }
@@ -1763,7 +1773,7 @@ impl Plan {
         self
     }
 
-    fn new(look: Option<u16>, kind: PlanKind, work: usize) -> Self {
+    fn new(number: Option<u16>, kind: PlanKind, work: usize) -> Self {
         let bytes = size_of::<Self>() + kind.storage();
         let direct = match &kind {
             PlanKind::Cues(cues) => cues.leaves().any(|leaf| !leaf.direct.is_empty()),
@@ -1772,7 +1782,7 @@ impl Plan {
         let fx =
             matches!(&kind, PlanKind::Cues(cues) if cues.leaves().any(|leaf| !leaf.fx.is_empty()));
         Self {
-            look,
+            number,
             kind,
             work,
             bytes,
@@ -1860,12 +1870,12 @@ impl Plan {
         cues: [u16; LEVELS],
         (row, back): (u8, bool),
     ) -> Option<[u16; LEVELS]> {
-        let steps = CueSteps {
+        let active = ActiveCues {
             cues,
-            ..CueSteps::default()
+            ..ActiveCues::default()
         };
-        let look = self.rows(steps).nth(usize::from(row))?.look;
-        let row = (row, self.cue_steps(look)?);
+        let number = self.rows(active).nth(usize::from(row))?.stack;
+        let row = (row, self.go_cues(number)?);
         if back {
             rows_after_back(cues, row)
         } else {
@@ -1873,63 +1883,63 @@ impl Plan {
         }
     }
 
-    /// The place in `steps` of the first cue that the cue at `shows` fades from in a take.
-    pub(crate) fn fades_from(&self, steps: &[Rows], shows: usize) -> usize {
+    /// The place in `rows` of the first cue that the cue at `shows` fades from in a take.
+    pub(crate) fn fades_from(&self, rows: &[Rows], shows: usize) -> usize {
         let first = shows.saturating_sub(TRAIL);
-        let (PlanKind::Cues(cues), Some(at)) = (&self.kind, steps.get(shows).and_then(|s| s.at))
+        let (PlanKind::Cues(cues), Some(at)) = (&self.kind, rows.get(shows).and_then(|s| s.at))
         else {
             return shows;
         };
-        let steps = steps.get(first..=shows).unwrap_or_default();
+        let rows = rows.get(first..=shows).unwrap_or_default();
         // which cues they are does not depend on the fader
-        let before = Passed::new(steps, |_| u8::MAX);
-        shows - (cues.trail(self.look, before, at).count()).min(shows - first)
+        let before = Passed::new(rows, |_| u8::MAX);
+        shows - (cues.trail(self.number, before, at).count()).min(shows - first)
     }
 
     /// A frozen play retains its original linked IDs even when the saved graph changes.
-    pub fn uses(&self, look: u16) -> bool {
-        self.look == Some(look)
+    pub fn uses(&self, number: u16) -> bool {
+        self.number == Some(number)
             || match &self.kind {
-                PlanKind::Cues(cues) => cues.refers_to(look),
-                PlanKind::Show(show) => show.plans().any(|plan| plan.uses(look)),
+                PlanKind::Cues(cues) => cues.refers_to(number),
+                PlanKind::Show(show) => show.plans().any(|plan| plan.uses(number)),
             }
     }
 
-    /// The number of cues that Go and Back step through in the row of the cue stack `look`
+    /// The number of cues that Go and Back step through in the row of the cue stack `number`
     /// (A 55, A 147): the cue stack of the plan, or a cue stack that a cue of the plan refers
     /// to, with cue timing. `None` for a cue stack with chase timing, and for a cue stack
     /// that the plan does not hold.
-    pub fn cue_steps(&self, look: u16) -> Option<u16> {
+    pub fn go_cues(&self, number: u16) -> Option<u16> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };
-        self.stack(cues, look)
+        self.stack_of(cues, number)
             .filter(|stack| stack.timing == Timing::Cue)
             .and_then(|stack| u16::try_from(stack.cues.len()).ok())
     }
 
-    /// The cue stack `look` of `cues`, the cue stacks of the plan.
-    fn stack<'a>(&self, cues: &'a Cues, look: u16) -> Option<&'a Stack> {
-        if Some(look) == self.look {
+    /// The cue stack `number` of `cues`, the cue stacks of the plan.
+    fn stack_of<'a>(&self, cues: &'a Cues, number: u16) -> Option<&'a Stack> {
+        if Some(number) == self.number {
             Some(&cues.top)
         } else {
-            cues.stack(look)
+            cues.stack(number)
         }
     }
 
-    /// The rows of Go and Back of a play of the plan with `steps` (A 147, [`Cues::rows`]):
+    /// The rows of Go and Back of a play of the plan with `active` (A 147, [`Cues::rows`]):
     /// each with its cue stack, its cue and the cue that Go starts next in it, after the last
     /// cue Cue 1 (A 56, A 146). A cue stack with chase timing has none.
-    pub fn rows(&self, steps: CueSteps) -> impl Iterator<Item = StepRow> + '_ {
+    pub fn rows(&self, active: ActiveCues) -> impl Iterator<Item = ActiveRow> + '_ {
         let cues = match &self.kind {
             PlanKind::Cues(cues) => Some(cues),
             PlanKind::Show(_) => None,
         };
         cues.into_iter()
-            .flat_map(move |cues| cues.rows(self.look, steps.cues))
+            .flat_map(move |cues| cues.rows(self.number, active.cues))
             .filter_map(|row| {
-                Some(StepRow {
-                    look: row.look?,
+                Some(ActiveRow {
+                    stack: row.number?,
                     cue: u16::try_from(row.cue).unwrap_or(u16::MAX),
                     next: Some(row.stack.cue_after(row.cue)),
                 })
@@ -1937,98 +1947,99 @@ impl Plan {
     }
 
     /// The cue stack and its cue, counted from 0, whose values [`Self::offer`] offers `since`
-    /// the start of the cue stack with `steps` ([`Cues::now`]): with chase timing the cue of
+    /// the start of the cue stack with `active` ([`Cues::now`]): with chase timing the cue of
     /// the chase at that time (A 50, A 52), with cue timing the cue of its deepest row of Go
     /// and Back (A 55, A 147). When that cue refers to a cue stack, the cue that this cue
     /// stack shows ([`Cues::runs`]). `since` is `None` when the time is not known: then a cue
     /// stack with chase timing has no cue, and a cue stack with cue timing gives the cue of
     /// its deepest row, because the time of the cue stack that it refers to is not known.
-    pub fn shown_cue(&self, steps: CueSteps, since: Option<Since>) -> Option<(u16, usize)> {
-        let [shown, _] = self.showing(steps, since);
+    pub fn shown_cue(&self, active: ActiveCues, since: Option<Since>) -> Option<(u16, usize)> {
+        let [shown, _] = self.showing(active, since);
         shown
     }
 
     /// The cue stack and its cue, counted from 0, whose reference shows the cue of
     /// [`Self::shown_cue`]. `None` when the plan shows its own cue.
-    pub fn shown_by(&self, steps: CueSteps, since: Option<Since>) -> Option<(u16, usize)> {
-        let [_, by] = self.showing(steps, since);
+    pub fn shown_by(&self, active: ActiveCues, since: Option<Since>) -> Option<(u16, usize)> {
+        let [_, by] = self.showing(active, since);
         by
     }
 
     /// The last cue of the rows of Go and Back and of the cue stacks that they refer to, and the cue
     /// before it, which refers to it.
-    fn showing(&self, steps: CueSteps, since: Option<Since>) -> [Option<(u16, usize)>; 2] {
+    fn showing(&self, active: ActiveCues, since: Option<Since>) -> [Option<(u16, usize)>; 2] {
         let PlanKind::Cues(cues) = &self.kind else {
             return [None; 2];
         };
-        let rows = (cues.rows(self.look, steps.cues)).filter_map(|row| Some((row.look?, row.cue)));
+        let rows =
+            (cues.rows(self.number, active.cues)).filter_map(|row| Some((row.number?, row.cue)));
         let runs = (since.into_iter())
-            .flat_map(|since| cues.runs(self.look, &steps, since))
-            .map(|run| (run.look, run.shown.cue));
+            .flat_map(|since| cues.runs(self.number, &active, since))
+            .map(|run| (run.number, run.shown.cue));
         rows.chain(runs)
             .fold([None; 2], |[last, _], shown| [Some(shown), last])
     }
 
-    /// What the cue that the plan shows `since` its start with `steps` does to the channel `at`,
+    /// What the cue that the plan shows `since` its start with `active` does to the channel `at`,
     /// counted from 0 over the space, on `patch`. `None` when it shows no cue.
     pub fn gives(
         &self,
-        (steps, since): (CueSteps, Since),
+        (active, since): (ActiveCues, Since),
         (patch, at): (&Patch, u32),
     ) -> Option<Gives<'_>> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };
-        let (leaf, ..) = cues.leaf(self.look, &steps, since)?;
+        let (leaf, ..) = cues.leaf(self.number, &active, since)?;
         Some(leaf.gives(patch, at))
     }
 
-    /// The starts of the cues that the plan shows `since` its start with `steps`
-    /// ([`CueSteps::starts`]). `None` when each cue stack of the plan has the same Time unit:
+    /// The starts of the cues that the plan shows `since` its start with `active`
+    /// ([`ActiveCues::starts`]). `None` when each cue stack of the plan has the same Time unit:
     /// then no cue reads the count of the other unit.
-    pub fn cue_starts(&self, steps: CueSteps, since: Since) -> Option<[Since; CUE_STARTS]> {
+    pub fn cue_starts(&self, active: ActiveCues, since: Since) -> Option<[Since; CUE_STARTS]> {
         match &self.kind {
-            PlanKind::Cues(cues) if cues.mixed => cues.starts(self.look, &steps, since),
+            PlanKind::Cues(cues) if cues.mixed => cues.starts(self.number, &active, since),
             PlanKind::Cues(_) | PlanKind::Show(_) => None,
         }
     }
 
-    /// The steps of a play that shows `steps`, when `next` takes the place of this plan after the
+    /// The active cues of a play that shows `active`, when `next` takes the place of this plan after the
     /// change `moved` of the cues of a cue stack (CUE-REMOVE, CUE-ORDER), and whether the cue then
     /// fades from the output of the last frame. The cue that shows stays the active cue at its new
     /// place, also in a cue stack that a cue refers to. When it is gone, the next cue starts, after
     /// the last cue Cue 1, as after Go. A new Speed keeps each cue at its place too (CELL-SPEED).
     /// `moment` is the last frame and now, since the start of the play, and `None` for a play that
     /// waits for its Start.
-    pub fn steps_after(
+    pub fn active_after(
         &self,
         moved: CueMove,
         next: &Self,
-        mut steps: CueSteps,
+        mut active: ActiveCues,
         moment: Option<(Since, Since)>,
-    ) -> (CueSteps, bool) {
+    ) -> (ActiveCues, bool) {
         let (PlanKind::Cues(cues), PlanKind::Cues(after)) = (&self.kind, &next.kind) else {
-            return (steps, false);
+            return (active, false);
         };
-        let before = steps;
+        let before = active;
         let shows = moment
-            .map(|(lit, _)| cues.showing(self.look, &before, lit))
+            .map(|(lit, _)| cues.showing(self.number, &before, lit))
             .unwrap_or_default();
-        let mut rows = (0..).zip(cues.rows(self.look, steps.cues));
-        if let Some((level, row)) = rows.find(|(_, row)| row.look == Some(moved.look)) {
+        let mut rows = (0..).zip(cues.rows(self.number, active.cues));
+        if let Some((level, row)) = rows.find(|(_, row)| row.number == Some(moved.stack)) {
             let span = Span {
-                start: steps.at.unwrap_or_default(),
+                start: active.at.unwrap_or_default(),
                 now: moment.map_or_else(Since::default, |(_, now)| now),
             };
-            let since = row.stack.count(row.look, span, &steps);
+            let since = row.stack.count(row.number, span, &active);
             let showed = (row.cue, since, Duration::ZERO);
             let Some((cue, place, stays)) = next
-                .stack(after, moved.look)
+                .stack_of(after, moved.stack)
                 .and_then(|stack| (row.stack).place_after(moved, stack, showed, (span, false)))
             else {
-                return (steps, false);
+                return (active, false);
             };
-            let mut each = steps.cues.iter_mut().skip(usize::from(level));
+            let mut each = active.cues.iter_mut().skip(usize::from(level));
             if let Some(shows) = each.next() {
                 *shows = u16::try_from(cue).unwrap_or(u16::MAX);
             }
@@ -2036,42 +2047,42 @@ impl Plan {
                 each.for_each(|below| *below = 0);
             }
             return match moment {
-                None => (steps, false),
-                Some(_) if stays => (steps.with_chase(place, &shows), false),
+                None => (active, false),
+                Some(_) if stays => (active.with_chase(place, &shows), false),
                 Some((_, now)) => {
-                    steps.row = level;
-                    steps.at = Some(now);
-                    (steps, true)
+                    active.row = level;
+                    active.at = Some(now);
+                    (active, true)
                 }
             };
         }
         let Some((lit, now)) = moment else {
-            return (steps, false);
+            return (active, false);
         };
         let mut fades = false;
-        for run in cues.runs(self.look, &before, lit) {
-            let after_now = |steps: &CueSteps| {
-                (after.runs(next.look, steps, now))
-                    .find(|new| new.look == run.look)
+        for run in cues.runs(self.number, &before, lit) {
+            let after_now = |active: &ActiveCues| {
+                (after.runs(next.number, active, now))
+                    .find(|new| new.number == run.number)
                     .map(|new| (new.span.start, new.fades))
             };
-            let start = after_now(&steps).map_or(run.span.start, |(start, _)| start);
+            let start = after_now(&active).map_or(run.span.start, |(start, _)| start);
             let unit = run.stack.unit;
             // a cue that fades in from the light of the changed cue stack keeps this light, and so
             // does a cue stack whose cue has another start at the new Speed
-            let moved = if run.look == moved.look {
+            let moved = if run.number == moved.stack {
                 moved
             } else if run.fades_from_reference() || start.of(unit) != run.span.start.of(unit) {
-                CueMove::in_place(run.look)
+                CueMove::in_place(run.number)
             } else {
                 continue;
             };
             let showed = (
                 run.shown.cue,
-                run.stack.count(Some(run.look), run.span, &steps),
+                run.stack.count(Some(run.number), run.span, &active),
                 now.after(lit).of(unit),
             );
-            let Some(stack) = next.stack(after, run.look) else {
+            let Some(stack) = next.stack_of(after, run.number) else {
                 continue;
             };
             let begins = run.fades || run.shown.from_output.is_some_and(|from| from.begins);
@@ -2080,14 +2091,14 @@ impl Plan {
             else {
                 continue;
             };
-            steps = steps.with_chase(place, &shows);
+            active = active.with_chase(place, &shows);
             if !stays {
-                return (steps, true);
+                return (active, true);
             }
-            fades |= begins || after_now(&steps).is_some_and(|(_, fades)| fades);
-            steps.starts = next.cue_starts(steps, now).unwrap_or(steps.starts);
+            fades |= begins || after_now(&active).is_some_and(|(_, fades)| fades);
+            active.starts = next.cue_starts(active, now).unwrap_or(active.starts);
         }
-        (steps, fades)
+        (active, fades)
     }
 
     /// The song time of the cue that shows at the Playhead `at`, in the plan of the cues of a song
@@ -2132,9 +2143,9 @@ impl Plan {
     }
 
     /// The Fade out with which a cue stack with the order One time stops `since` the start of a
-    /// play with `steps`, when its round is done: after the Hold of its last cue (A 52). `None`
+    /// play with `active`, when its round is done: after the Hold of its last cue (A 52). `None`
     /// while it plays.
-    pub fn ended(&self, steps: &CueSteps, since: impl Into<Since>) -> Option<Duration> {
+    pub fn ended(&self, active: &ActiveCues, since: impl Into<Since>) -> Option<Duration> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };
@@ -2142,7 +2153,7 @@ impl Plan {
             start: Since::default(),
             now: since.into(),
         };
-        (cues.top.ends).filter(|_| cues.top.count(self.look, span, steps) >= cues.top.round())
+        (cues.top.ends).filter(|_| cues.top.count(self.number, span, active) >= cues.top.round())
     }
 
     /// The places of FX that a play of the plan takes while its rows of Go and Back show the
@@ -2192,7 +2203,7 @@ impl Plan {
     /// Each word the plan offers `since` its start on its field, through
     /// `targets`: `emit` takes it and how far its fade is, with no Fade out. A cue stack
     /// with chase timing offers the cue that shows `since` its start ([`Stack::chase`]), and
-    /// one with cue timing the cue of the deepest row of `steps` ([`Cues::now`]); with
+    /// one with cue timing the cue of the deepest row of `active` ([`Cues::now`]); with
     /// `at_once` a cue has no Fade in from the value below.
     /// Whether it offered anything: a sample with nothing has nothing to keep. Allocates
     /// nothing.
@@ -2218,8 +2229,8 @@ impl Plan {
     pub fn offer<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
-        (steps, pressed, unclaimed): (
-            impl Into<CueSteps>,
+        (active, pressed, unclaimed): (
+            impl Into<ActiveCues>,
             impl Into<Pressed<'a>>,
             &mut [ChannelSet],
         ),
@@ -2234,8 +2245,8 @@ impl Plan {
         };
         match &self.kind {
             PlanKind::Cues(cues) => {
-                let steps = steps.into();
-                let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps, since) else {
+                let active = active.into();
+                let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since) else {
                     return false;
                 };
                 if let Before::Leaf(earlier) = before
@@ -2252,9 +2263,9 @@ impl Plan {
                     && fade_in.elapsed < fade_in.time
                     && !at_once;
                 let origin = cues.origin(
-                    self.look,
+                    self.number,
                     (before, fade_in),
-                    (pressed.into(), &steps),
+                    (pressed.into(), &active),
                     at_once,
                 );
                 if leaves {
@@ -2299,7 +2310,7 @@ impl Plan {
     pub fn offer_channels<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
-        (steps, pressed, targets): (impl Into<CueSteps>, impl Into<Pressed<'a>>, Targets<'_>),
+        (active, pressed, targets): (impl Into<ActiveCues>, impl Into<Pressed<'a>>, Targets<'_>),
         mut emit: impl FnMut(u32, u8, Fade),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
@@ -2308,14 +2319,14 @@ impl Plan {
         if !self.direct {
             return;
         }
-        let steps = steps.into();
-        let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps, since.into()) else {
+        let active = active.into();
+        let Some((leaf, before, fade_in)) = cues.leaf(self.number, &active, since.into()) else {
             return;
         };
         let origin = cues.origin(
-            self.look,
+            self.number,
             (before, fade_in),
-            (pressed.into(), &steps),
+            (pressed.into(), &active),
             at_once,
         );
         for &(at, value) in &leaf.direct {
@@ -2334,13 +2345,13 @@ impl Plan {
         &'a self,
         (places, entry): (&mut FxPlaces, usize),
         (since, moving, at_once): (Since, Since, bool),
-        (steps, pressed): (&CueSteps, impl Into<Pressed<'a>>),
+        (active, pressed): (&ActiveCues, impl Into<Pressed<'a>>),
         mut emit: impl FnMut(&'a LeafFx, FxNow),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
             return;
         };
-        let shows = (self.fx).then(|| cues.leaf(self.look, steps, since));
+        let shows = (self.fx).then(|| cues.leaf(self.number, active, since));
         let Some((leaf, before, fade_in)) = shows.flatten() else {
             return;
         };
@@ -2352,9 +2363,9 @@ impl Plan {
             }
         };
         let origin = cues.origin(
-            self.look,
+            self.number,
             (before, fade_in),
-            (pressed.into(), steps),
+            (pressed.into(), active),
             at_once,
         );
         let (from, earlier) = match origin {
@@ -2393,7 +2404,7 @@ impl Plan {
         }
     }
 
-    /// The FX with a script that a play of the plan can start next, `since` its start with `steps`,
+    /// The FX with a script that a play of the plan can start next, `since` its start with `active`,
     /// each with what sounds of the plan when it starts. Its place is the number of the cues that
     /// come before its cue: those of the show of a song that start in a later part come after the
     /// parts before it, and a part in its Fade out starts no cue. The FX of a cue that shows are not
@@ -2401,17 +2412,17 @@ impl Plan {
     /// once. The hand has what `hands` say of the take of the song. Allocates nothing.
     pub fn fx_next<'a>(
         &'a self,
-        steps: &CueSteps,
+        active: &ActiveCues,
         since: Since,
         hands: &'a Hands,
     ) -> impl Iterator<Item = (usize, Sounding<'a>, &'a LeafFx)> + use<'a> {
-        let steps = *steps;
+        let active = *active;
         let mut shown = self
             .sounding_with(since, hands)
             .filter_map(move |sounding| {
                 let Sounding { plan, since, .. } = sounding;
                 let (leaf, ..) =
-                    (plan.with_fx()?).leaf(plan.look, &sounding.steps(steps), since)?;
+                    (plan.with_fx()?).leaf(plan.number, &sounding.active(active), since)?;
                 leaf.scripts().next()?;
                 Some((sounding.fx_of, leaf))
             });
@@ -2434,8 +2445,10 @@ impl Plan {
         now.chain(later)
             .flat_map(move |(before, sounding, starts)| {
                 let Sounding { plan, since, .. } = sounding;
-                let at = (&sounding.steps(steps), since);
-                let cues = plan.with_fx().map(|cues| cues.next(plan.look, at, starts));
+                let at = (&sounding.active(active), since);
+                let cues = plan
+                    .with_fx()
+                    .map(|cues| cues.next(plan.number, at, starts));
                 (cues.into_iter().flatten())
                     .filter(move |cue| !shows(&sounding, cue))
                     .enumerate()
@@ -2472,7 +2485,7 @@ impl Plan {
     /// after the change `moved` of the cues of a cue stack, or after a change of the FX of a cue: it
     /// goes on there with its own count. `None` for an FX that is gone. Allocates nothing.
     pub fn fx_after(&self, item: FxItem, moved: Option<CueMove>, next: &Self) -> Option<FxItem> {
-        let cue = match moved.filter(|moved| item.look == Some(moved.look)) {
+        let cue = match moved.filter(|moved| item.stack == Some(moved.stack)) {
             Some(moved) => moved.place(item.cue)?,
             None => item.cue,
         };
@@ -2489,8 +2502,8 @@ impl Plan {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };
-        let stack = match item.look {
-            Some(look) => self.stack(cues, look)?,
+        let stack = match item.stack {
+            Some(number) => self.stack_of(cues, number)?,
             None => &cues.top,
         };
         match stack.cues.get(item.cue)? {

@@ -207,7 +207,7 @@ impl Seen {
             patch: Arc::clone(&picture.patch),
             project: picture.project,
             source: picture.source.clone(),
-            looks: Arc::clone(&picture.looks),
+            cues: Arc::clone(&picture.cues),
             time_units: Arc::clone(&picture.time_units),
             inputs: lines,
         };

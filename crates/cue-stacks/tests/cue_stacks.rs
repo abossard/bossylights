@@ -1,7 +1,7 @@
-//! The saved look graph through the public API of the crate.
+//! The saved cue stack graph through the public API of the crate.
 
+use cue_stacks::{CueMove, Plan, Show, WORK_LIMIT, play_work};
 use engine_core::*;
-use looks::{CueMove, Looks, Plan, WORK_LIMIT, play_work};
 use rig::{Patch, Whole};
 use std::num::NonZeroU16;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ fn patch() -> Patch {
 
 /// Cue stack 1 with two cues, and cue stack 2 with its own Cue 1 and a Cue 2 that refers to
 /// cue stack 1, in the Order `order` and the timing `timing` of cue stack 1.
-fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
+fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
     let percent = Real::of(u16::MAX, 100).unwrap();
     let cue = |colour: CueColour| {
         Cue::new(&[CueEntry {
@@ -60,13 +60,13 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
         green: none,
         blue: percent,
     });
-    let saved = |look, cue| SavedLook {
-        look,
+    let saved = |stack, cue| SavedCue {
+        stack,
         name: Text::new("stack").unwrap(),
         cue,
     };
     let patch = patch();
-    Looks::new()
+    Show::new()
         .put(saved(1, red), &patch)
         .unwrap()
         .record_cue(1, blue, &patch)
@@ -84,37 +84,33 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
 #[test]
 fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
     let patch = patch();
-    assert!(!Looks::new().start_on_audio(), "a new desk");
-    assert_eq!(
-        Looks::new().bpm_range(),
-        BpmRange::From72To144,
-        "a new desk"
-    );
+    assert!(!Show::new().start_on_audio(), "a new desk");
+    assert_eq!(Show::new().bpm_range(), BpmRange::From72To144, "a new desk");
     for (on, range) in [
         (false, BpmRange::From72To144),
         (true, BpmRange::From100To200),
     ] {
-        let looks = Looks::new().with_start_on_audio(on).with_bpm_range(range);
-        assert_eq!(looks.start_on_audio(), on, "set to {on}");
-        assert_eq!(looks.bpm_range(), range, "set to {range:?}");
-        let restored = Looks::restore(
-            looks.all(),
-            looks.rules(),
+        let show = Show::new().with_start_on_audio(on).with_bpm_range(range);
+        assert_eq!(show.start_on_audio(), on, "set to {on}");
+        assert_eq!(show.bpm_range(), range, "set to {range:?}");
+        let restored = Show::restore(
+            show.all(),
+            show.rules(),
             [],
             [],
-            looks.execute_pages(),
-            [],
-            [],
-            [],
+            show.execute_pages(),
             [],
             [],
             [],
-            looks.default_fade_out(),
-            looks.tempo(),
-            looks.tempo_source(),
-            looks.beat_offset(),
-            looks.start_on_audio(),
-            looks.layouts(),
+            [],
+            [],
+            [],
+            show.default_fade_out(),
+            show.tempo(),
+            show.tempo_source(),
+            show.beat_offset(),
+            show.start_on_audio(),
+            show.layouts(),
             &patch,
         )
         .unwrap();
@@ -124,20 +120,20 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
 
 #[test]
 fn a_note_does_not_compile_the_plans_again() {
-    let looks = stacks(ChaseOrder::OneTime, StackTiming::Chase);
+    let show = stacks(ChaseOrder::OneTime, StackTiming::Chase);
     let verse = Text::new("Verse").unwrap();
     // A cue with its own values, in the cue stack that is referred to, in the cue stack that
     // refers to it, and the cue that refers.
     for at in [(1, 1), (1, 2), (2, 1), (2, 2)] {
-        let next = looks.note(at, verse).unwrap();
-        assert_ne!(next.all(), looks.all(), "{at:?}");
-        for look in [1, 2] {
+        let next = show.note(at, verse).unwrap();
+        assert_ne!(next.all(), show.all(), "{at:?}");
+        for stack in [1, 2] {
             assert!(
-                Arc::ptr_eq(&looks.plan(look).unwrap(), &next.plan(look).unwrap()),
-                "{at:?} {look}"
+                Arc::ptr_eq(&show.plan(stack).unwrap(), &next.plan(stack).unwrap()),
+                "{at:?} {stack}"
             );
         }
-        assert_eq!(looks.replaced_bytes(&next), 0, "{at:?}");
+        assert_eq!(show.replaced_bytes(&next), 0, "{at:?}");
     }
 }
 
@@ -155,45 +151,42 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
         (ChaseOrder::OneTime, StackTiming::Chase),
     ] {
         let case = format!("{order:?} {timing:?}");
-        let looks = stacks(order, timing);
-        let kept = |next: &Looks| {
+        let show = stacks(order, timing);
+        let kept = |next: &Show| {
             [1, 2]
                 .into_iter()
-                .all(|look| Arc::ptr_eq(&looks.plan(look).unwrap(), &next.plan(look).unwrap()))
+                .all(|stack| Arc::ptr_eq(&show.plan(stack).unwrap(), &next.plan(stack).unwrap()))
         };
         if order == ChaseOrder::OneTime {
             // The plan compiles against the patch: a patch with no light refuses it.
             assert_eq!(
-                looks.with_fade_out(1, seconds, &none).err(),
+                show.with_fade_out(1, seconds, &none).err(),
                 Some(Refusal::NoSuchLight),
                 "{case}"
             );
-            let next = looks.with_fade_out(1, seconds, &patch).unwrap();
+            let next = show.with_fade_out(1, seconds, &patch).unwrap();
             assert_eq!(next.fade_out(1), seconds, "{case}");
             // Only a play that stops by itself holds the Fade out.
             if timing == StackTiming::Chase {
-                assert!(!Arc::ptr_eq(
-                    &looks.plan(1).unwrap(),
-                    &next.plan(1).unwrap()
-                ));
-                assert!(looks.replaced_bytes(&next) > 0, "{case}");
+                assert!(!Arc::ptr_eq(&show.plan(1).unwrap(), &next.plan(1).unwrap()));
+                assert!(show.replaced_bytes(&next) > 0, "{case}");
                 assert_eq!(
                     next.plan(1)
                         .unwrap()
-                        .ended(&CueSteps::default(), Duration::MAX),
+                        .ended(&ActiveCues::default(), Duration::MAX),
                     Some(seconds.duration()),
                     "{case}"
                 );
             } else {
                 assert!(kept(&next), "{case}");
-                assert_eq!(looks.replaced_bytes(&next), 0, "{case}");
+                assert_eq!(show.replaced_bytes(&next), 0, "{case}");
             }
         } else {
             // The plans do not compile: the patch with no light does not refuse it.
-            let next = looks.with_fade_out(1, seconds, &none).unwrap();
+            let next = show.with_fade_out(1, seconds, &none).unwrap();
             assert_eq!(next.fade_out(1), seconds, "{case}");
             assert!(kept(&next), "{case}");
-            assert_eq!(looks.replaced_bytes(&next), 0, "{case}");
+            assert_eq!(show.replaced_bytes(&next), 0, "{case}");
         }
     }
 }
@@ -244,9 +237,9 @@ fn red(light: u16, count: u16, word: u16) -> CueEntry {
     }
 }
 
-fn cue_stack(look: u16, entries: &[CueEntry]) -> SavedLook {
-    SavedLook {
-        look,
+fn cue_stack(stack: u16, entries: &[CueEntry]) -> SavedCue {
+    SavedCue {
+        stack,
         name: Text::new("stack").unwrap(),
         cue: Cue::new(entries).unwrap(),
     }
@@ -261,20 +254,20 @@ fn bytes_with_references(
     patch: &Patch,
 ) -> (usize, Vec<(usize, bool)>) {
     let each: Vec<CueEntry> = (1..=colours).map(|n| red(n, 1, 1000 * n)).collect();
-    let mut looks = Looks::new()
+    let mut show = Show::new()
         .put(cue_stack(1, &each), patch)
         .unwrap()
         .put(cue_stack(2, &[red(colours + 1, 1, 1000)]), patch)
         .unwrap()
         .with_timing(2, timing, patch)
         .unwrap();
-    let child = looks.plan(1).unwrap().bytes();
+    let child = show.plan(1).unwrap().bytes();
     let mut plans = vec![];
     for each in 0..=refers {
-        let plan = looks.plan(2).unwrap();
+        let plan = show.plan(2).unwrap();
         plans.push((plan.bytes(), plan.uses(1)));
         if each < refers {
-            looks = looks.refer(2, 1, patch).unwrap();
+            show = show.refer(2, 1, patch).unwrap();
         }
     }
     (child, plans)
@@ -315,7 +308,7 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
     // has the work limit
     let many = WORK_LIMIT / play_work(lights.into()) + 1;
     let wide = [red(1, lights, 65535)];
-    let base = Looks::new()
+    let base = Show::new()
         .put(cue_stack(1, &wide), &patch)
         .unwrap()
         .put(cue_stack(2, &[red(1, 1, 65535)]), &patch)
@@ -336,8 +329,8 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
     let steps: Vec<usize> = each.windows(2).map(|pair| pair[1].1 - pair[0].1).collect();
     assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
     // cues with their own lights count each, so the limit stays
-    let own = (1..=many).try_fold(base, |looks, _| {
-        looks.record_cue(2, Cue::new(&wide).unwrap(), &patch)
+    let own = (1..=many).try_fold(base, |show, _| {
+        show.record_cue(2, Cue::new(&wide).unwrap(), &patch)
     });
     assert_eq!(own.err(), Some(Refusal::WorkLimit));
 }
@@ -345,7 +338,7 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
 #[test]
 fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
     let (lights, patch) = (320, strips(2, 160));
-    let mut looks = Looks::new()
+    let mut show = Show::new()
         .put(cue_stack(1, &[red(1, lights, 65535)]), &patch)
         .unwrap()
         .with_timing(1, StackTiming::Cue, &patch)
@@ -353,23 +346,23 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
     // cue stack 8 has 2^7 ways to the lights of cue stack 1
     let mut sizes = vec![(
         1,
-        looks.plan(1).unwrap().work(),
-        looks.plan(1).unwrap().bytes(),
+        show.plan(1).unwrap().work(),
+        show.plan(1).unwrap().bytes(),
     )];
-    for look in 2..=8 {
-        looks = looks
-            .put(cue_stack(look, &[red(1, 1, 65535)]), &patch)
+    for stack in 2..=8 {
+        show = show
+            .put(cue_stack(stack, &[red(1, 1, 65535)]), &patch)
             .unwrap()
-            .with_timing(look, StackTiming::Cue, &patch)
+            .with_timing(stack, StackTiming::Cue, &patch)
             .unwrap()
-            .refer(look, look - 1, &patch)
+            .refer(stack, stack - 1, &patch)
             .unwrap()
-            .refer(look, look - 1, &patch)
+            .refer(stack, stack - 1, &patch)
             .unwrap();
-        let plan = looks.plan(look).unwrap();
-        assert!(plan.uses(1), "cue stack {look}");
-        assert!(plan.bindings_match(&patch), "cue stack {look}");
-        sizes.push((look, plan.work(), plan.bytes()));
+        let plan = show.plan(stack).unwrap();
+        assert!(plan.uses(1), "cue stack {stack}");
+        assert!(plan.bindings_match(&patch), "cue stack {stack}");
+        sizes.push((stack, plan.work(), plan.bytes()));
     }
     // each cue stack more adds the same work and the same bytes
     for index in [1, 2] {
@@ -389,7 +382,7 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
             "{index}: {steps:?}"
         );
     }
-    assert!(!looks.plan(1).unwrap().uses(8));
+    assert!(!show.plan(1).unwrap().uses(8));
 }
 
 /// A play keeps the place of 8 cue stacks at a change of their Speed (CELL-SPEED). Cue 1 of the
@@ -400,13 +393,13 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
 #[test]
 fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     let patch = patch();
-    let refers = |look, to| SavedLook {
-        look,
+    let refers = |stack, to| SavedCue {
+        stack,
         name: Text::new("refers").unwrap(),
         cue: Cue::refers(to),
     };
     let (waiting, first, second) = (red(1, 1, 300), red(1, 1, 100), red(1, 1, 200));
-    let mut looks = Looks::new()
+    let mut show = Show::new()
         .put(cue_stack(2, &[waiting]), &patch)
         .unwrap()
         .put(cue_stack(9, &[first]), &patch)
@@ -415,10 +408,10 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         .unwrap()
         .record_cue(9, Cue::new(&[red(1, 1, 400)]).unwrap(), &patch)
         .unwrap();
-    for look in (3..9).rev() {
-        looks = looks.put(refers(look, look + 1), &patch).unwrap();
+    for stack in (3..9).rev() {
+        show = show.put(refers(stack, stack + 1), &patch).unwrap();
     }
-    looks = looks
+    show = show
         .put(refers(1, 2), &patch)
         .unwrap()
         .refer(1, 3, &patch)
@@ -427,7 +420,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     // after 2 s, and then the cue stacks 3 to 9 start. Cue 1 and Cue 2 of the cue stack 9 have 0.75 s
     // each, and its Speed changes in the middle of Cue 2.
     let quarters = |quarters: u16| Real::of(u16::MAX / 400 * quarters, 100).unwrap();
-    let holds = (2..9).map(|look| (look, 1, quarters(400)));
+    let holds = (2..9).map(|stack| (stack, 1, quarters(400)));
     let holds = holds.chain([
         (1, 1, quarters(32)),
         (1, 2, quarters(400)),
@@ -435,19 +428,19 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         (9, 2, quarters(3)),
         (9, 3, quarters(400)),
     ]);
-    for (look, cue, hold) in holds {
-        looks = looks.hold((look, cue), hold, &patch).unwrap();
+    for (stack, cue, hold) in holds {
+        show = show.hold((stack, cue), hold, &patch).unwrap();
     }
-    for look in 1..=9 {
-        looks = looks.with_timing(look, StackTiming::Chase, &patch).unwrap();
+    for stack in 1..=9 {
+        show = show.with_timing(stack, StackTiming::Chase, &patch).unwrap();
     }
     let mut table = patch.prepare();
     let (_, targets) = table.parts();
-    let shown = |plan: &Plan, steps: CueSteps, since: Duration| {
+    let shown = |plan: &Plan, active: ActiveCues, since: Duration| {
         let mut words = vec![];
         plan.offer(
             (since, true),
-            (steps, &AtPress::NONE, &mut [ChannelSet::NONE; 1]),
+            (active, &AtPress::NONE, &mut [ChannelSet::NONE; 1]),
             targets,
             |field, word, _| words.push((field, word)),
         );
@@ -460,28 +453,28 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         words
     };
     let (waiting, second) = (light(waiting), light(second));
-    let mut steps = CueSteps::default();
+    let mut active = ActiveCues::default();
     let changes = [(1, 2, &waiting), (2, 3, &waiting)];
-    for (look, at, light) in changes
+    for (stack, at, light) in changes
         .into_iter()
-        .chain((3..=9).map(|look| (look, 15, &second)))
+        .chain((3..=9).map(|stack| (stack, 15, &second)))
     {
-        let next = looks.with_speed(look, Speed::Half, &patch).unwrap();
-        let (plan, half) = (looks.plan(1).unwrap(), next.plan(1).unwrap());
+        let next = show.with_speed(stack, Speed::Half, &patch).unwrap();
+        let (plan, half) = (show.plan(1).unwrap(), next.plan(1).unwrap());
         let since = Duration::from_secs(at);
         assert_eq!(
-            &shown(&plan, steps, since),
+            &shown(&plan, active, since),
             light,
-            "before the change of {look}"
+            "before the change of {stack}"
         );
         let moment = Some((since.into(), since.into()));
-        (steps, _) = plan.steps_after(CueMove::in_place(look), &half, steps, moment);
+        (active, _) = plan.active_after(CueMove::in_place(stack), &half, active, moment);
         assert_eq!(
-            &shown(&half, steps, since),
+            &shown(&half, active, since),
             light,
-            "after the change of {look}"
+            "after the change of {stack}"
         );
-        looks = next;
+        show = next;
     }
 }
 
@@ -570,7 +563,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         [mover(None), red(5, 1, 65535)],
     ];
     let second = Real::of(u16::MAX, 1).unwrap();
-    let mut looks = Looks::new()
+    let mut show = Show::new()
         .put(cue_stack(1, &cues[0]), &patch)
         .unwrap()
         .record_cue(1, Cue::new(&cues[1]).unwrap(), &patch)
@@ -580,9 +573,9 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         .with_timing(1, StackTiming::Cue, &patch)
         .unwrap();
     for cue in 1..=3 {
-        looks = looks.fade_in((1, cue), second, &patch).unwrap();
+        show = show.fade_in((1, cue), second, &patch).unwrap();
     }
-    let plan = looks.plan(1).unwrap();
+    let plan = show.plan(1).unwrap();
     let mut table = patch.prepare();
     let (patched, targets) = table.parts();
     // the words of each cue on its fields, and of light 4, which no cue holds
@@ -616,7 +609,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         let (mut raw, mut holds) = ([Levels::ZERO; 1], [ChannelSet::NONE; 1]);
         let start = EngineCommand::Start {
             play: PlayId::new(0, 1).unwrap(),
-            look: 1,
+            stack: 1,
             priority: PriorityLevel::Normal,
             when: When::Now,
             at_once: false,
@@ -632,7 +625,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         // the play shows the cue before, with no Fade in, and it wins the channels of light 4
         let mut unclaimed = [ChannelSet::NONE; 1];
         let mut shown = vec![];
-        let showing = CueStep {
+        let showing = GoCue {
             cue: u16::try_from(before).unwrap(),
             at: None,
         };
@@ -663,7 +656,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         let mut at = AtPress::NONE;
         at.take(0, &pressed, pressed.values());
         // 500 ms after the press, in the Fade in of the cue
-        let step = CueStep {
+        let step = GoCue {
             cue: u16::try_from(to).unwrap(),
             at: Some(Duration::ZERO),
         };

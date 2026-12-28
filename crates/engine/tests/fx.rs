@@ -11,6 +11,7 @@
 )]
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
+use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls,
@@ -21,7 +22,6 @@ use engine_core::{
     StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
-use looks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver};
@@ -150,10 +150,10 @@ fn to_all(value: Value) -> Command {
     Command::SetProperty { target, value }
 }
 
-/// Gives the FX `at` of the cue `cue` of the cue stack `look` this setting.
-fn set((look, cue, at): (u16, u16, u16), change: FxChange) -> Command {
+/// Gives the FX `at` of the cue `cue` of the cue stack `stack` this setting.
+fn set((stack, cue, at): (u16, u16, u16), change: FxChange) -> Command {
     Command::SetFx {
-        look,
+        stack,
         cue,
         at,
         change,
@@ -165,7 +165,7 @@ fn put(shape: FxShape) -> Vec<Command> {
     put_at((1, 1, 1), shape)
 }
 
-/// As [`put`], as the FX `at` of the cue `cue` of the cue stack `look`: the next one of the cue.
+/// As [`put`], as the FX `at` of the cue `cue` of the cue stack `stack`: the next one of the cue.
 fn put_at(place: (u16, u16, u16), shape: FxShape) -> Vec<Command> {
     let changes = [
         FxChange::Shape(shape),
@@ -181,9 +181,9 @@ fn put_at(place: (u16, u16, u16), shape: FxShape) -> Vec<Command> {
 
 /// Adds the FX `at` of the cue, which is the next one, and gives it `changes`.
 fn add(place: (u16, u16, u16), changes: impl IntoIterator<Item = FxChange>) -> Vec<Command> {
-    let (look, cue, _) = place;
+    let (stack, cue, _) = place;
     let add = Command::AddFx {
-        look,
+        stack,
         cue,
         group: text("all"),
     };
@@ -307,8 +307,8 @@ enum By {
 }
 
 /// Plays a song that has 2 beats of Intro, then 8 beats of Drop, in which `by` has the cue stack
-/// `look`, then 4 beats of Outro. There is a bar at beat 2 and at beat 6.
-fn play_drop(sender: &mut Sender, by: By, look: u16) {
+/// `stack`, then 4 beats of Outro. There is a bar at beat 2 and at beat 6.
+fn play_drop(sender: &mut Sender, by: By, stack: u16) {
     let drop = 2 * BEAT..10 * BEAT;
     let phases = PhaseMap {
         phases: vec![
@@ -327,15 +327,15 @@ fn play_drop(sender: &mut Sender, by: By, look: u16) {
             let at_once = true;
             let (full, holds) = (None, None);
             let pass = pass_of([
-                (beat * BEAT, Deed::On { look, full, holds }),
-                (drop.end, Deed::Off { look, at_once }),
+                (beat * BEAT, Deed::On { stack, full, holds }),
+                (drop.end, Deed::Off { stack, at_once }),
             ]);
             let take = sender.base().prepare_take(SONG, 1, &pass, true);
             sender.admit(take).unwrap();
         }
         By::Cue => {
-            let looks = StackRuns::new(&[(look, look)]).unwrap();
-            let edit = SongCueEdit::Add { looks };
+            let stacks = StackRuns::new(&[(stack, stack)]).unwrap();
+            let edit = SongCueEdit::Add { stacks };
             let base = sender.base().at_playhead(drop.start);
             let cue = base.prepare(Command::EditSongCues { edit }, &[]).unwrap();
             sender.admit(cue).unwrap();
@@ -347,7 +347,7 @@ fn play_drop(sender: &mut Sender, by: By, look: u16) {
             };
             let command = Command::PutPhaseStack {
                 cell,
-                look,
+                stack,
                 alone: false,
             };
             sender.send(command).unwrap();
@@ -424,8 +424,8 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
         Command::Record,
         Command::Record,
         Command::Record,
-        Command::RecordCue { look: 1 },
-        Command::RecordCue { look: 3 },
+        Command::RecordCue { stack: 1 },
+        Command::RecordCue { stack: 3 },
     ] {
         sender.send(middle).unwrap();
         sender.send(record).unwrap();
@@ -433,33 +433,35 @@ fn a_go_in_a_row_that_went_away_takes_no_place() {
     sender.send(Command::ReleaseAll).unwrap();
     // Cue 1 and Cue 2 of Cue stack 2 refer to Cue stack 3 and to Cue stack 1
     for to in [3, 1] {
-        sender.send(Command::ReferCue { look: 2, to }).unwrap();
+        sender.send(Command::ReferCue { stack: 2, to }).unwrap();
     }
-    sender.send(Command::RemoveCue { look: 2, cue: 1 }).unwrap();
-    for look in 1..=4 {
+    sender
+        .send(Command::RemoveCue { stack: 2, cue: 1 })
+        .unwrap();
+    for stack in 1..=4 {
         let timing = StackTiming::Cue;
-        sender.send(Command::SetTiming { look, timing }).unwrap();
+        sender.send(Command::SetTiming { stack, timing }).unwrap();
     }
     let shape = FxShape::Circle;
     for at in 1..=8 {
         send_all(&mut sender, put_at((1, 2, at), shape));
     }
     send_all(&mut sender, put_at((4, 1, 1), shape));
-    let Begun::Started { play } = sender.begin(Command::Go { look: 2 }, &[]).unwrap() else {
+    let Begun::Started { play } = sender.begin(Command::Go { stack: 2 }, &[]).unwrap() else {
         panic!("Go starts Cue stack 2");
     };
     engine.latest();
     wakes.wake().unwrap();
-    let row_of = |look| Command::GoRow {
+    let row_of = |stack| Command::GoRow {
         play,
         level: 1,
-        look,
+        stack,
     };
-    sender.send(Command::Go { look: 2 }).unwrap();
+    sender.send(Command::Go { stack: 2 }).unwrap();
     sender.send(row_of(3)).unwrap();
     engine.latest();
     wakes.wake().unwrap();
-    assert_eq!(sender.send(Command::Go { look: 4 }), Ok(()));
+    assert_eq!(sender.send(Command::Go { stack: 4 }), Ok(()));
     // 1 FX runs, and Cue 2 of Cue stack 1 has 8
     let full = Err(Unsent::Refused(Refusal::NoFreeFx));
     assert_eq!(sender.send(row_of(1)), full);
@@ -478,7 +480,7 @@ fn a_cue_stack_in_its_fade_out_keeps_the_places_of_the_fx_of_a_cue_that_goes() {
             tilt: 0x8000,
         }),
     };
-    for record in [Command::RecordCue { look: 1 }, Command::Record] {
+    for record in [Command::RecordCue { stack: 1 }, Command::Record] {
         sender.send(middle).unwrap();
         sender.send(record).unwrap();
     }
@@ -488,33 +490,37 @@ fn a_cue_stack_in_its_fade_out_keeps_the_places_of_the_fx_of_a_cue_that_goes() {
     }
     send_all(&mut sender, put_at((2, 1, 1), FxShape::Circle));
     let timing = StackTiming::Cue;
-    sender.send(Command::SetTiming { look: 2, timing }).unwrap();
+    sender
+        .send(Command::SetTiming { stack: 2, timing })
+        .unwrap();
     let seconds = real(10);
     sender
-        .send(Command::SetFadeOut { look: 1, seconds })
+        .send(Command::SetFadeOut { stack: 1, seconds })
         .unwrap();
     let play = start(&mut sender, 1);
     let ms = Duration::from_millis;
     frame_at(&mut engine, &wakes, ms(1_000));
-    sender.send(Command::StopLook { play }).unwrap();
+    sender.send(Command::StopPlay { play }).unwrap();
     frame_at(&mut engine, &wakes, ms(2_000));
 
     let full = Err(Unsent::Refused(Refusal::NoFreeFx));
-    assert_eq!(sender.send(Command::Go { look: 2 }), full);
-    sender.send(Command::RemoveCue { look: 1, cue: 1 }).unwrap();
-    assert_eq!(sender.send(Command::Go { look: 2 }), full);
+    assert_eq!(sender.send(Command::Go { stack: 2 }), full);
+    sender
+        .send(Command::RemoveCue { stack: 1, cue: 1 })
+        .unwrap();
+    assert_eq!(sender.send(Command::Go { stack: 2 }), full);
     frame_at(&mut engine, &wakes, ms(13_000));
-    assert_eq!(sender.send(Command::Go { look: 2 }), Ok(()));
+    assert_eq!(sender.send(Command::Go { stack: 2 }), Ok(()));
     wakes.run();
 }
 
-/// Adds the script `file` as the FX 1 of the cue `cue` of the cue stack `look`.
-fn put_script((look, cue): (u16, u16), file: &str) -> Vec<Command> {
-    put_script_at((look, cue, 1), file)
+/// Adds the script `file` as the FX 1 of the cue `cue` of the cue stack `stack`.
+fn put_script((stack, cue): (u16, u16), file: &str) -> Vec<Command> {
+    put_script_at((stack, cue, 1), file)
 }
 
 /// Adds the script `file`, with the White Rgb, as the FX `at` of the cue `cue` of the cue stack
-/// `look`.
+/// `stack`.
 fn put_script_at(place: (u16, u16, u16), file: &str) -> Vec<Command> {
     let changes = [FxChange::Script(text(file)), FxChange::White(FxWhite::Rgb)];
     add(place, changes)
@@ -603,10 +609,10 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
     ] {
         let (mut engine, mut sender, wakes) = movers();
         put_tells(&mut engine, &mut sender, None);
-        for look in 2..=LAST {
+        for stack in 2..=LAST {
             let desk = (&mut engine, &mut sender, &wakes);
-            put_chase(desk, look.into(), look..=look);
-            send_all(&mut sender, put_script((look.into(), 1), "test.js"));
+            put_chase(desk, stack.into(), stack..=stack);
+            send_all(&mut sender, put_script((stack.into(), 1), "test.js"));
         }
         let of = LAST.into();
         send_all(&mut sender, put_at((of, 1, 2), FxShape::Eight));
@@ -621,7 +627,7 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
         };
         let same = Command::PutPhaseStack {
             cell,
-            look: of,
+            stack: of,
             alone: false,
         };
         sender.send(same).unwrap();
@@ -689,7 +695,7 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
             "{by:?}: at the start of the Outro"
         );
         let item = FxItem {
-            look: Some(of),
+            stack: Some(of),
             cue: 0,
             at: 0,
         };
@@ -713,8 +719,8 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     let cue_with = |white| {
         let white = set((1, 1, 1), FxChange::White(white));
         sender.send(white).unwrap();
-        let looks = sender.looks();
-        let Some(cue) = looks.rows().next().map(|row| row.cue) else {
+        let show = sender.show();
+        let Some(cue) = show.rows().next().map(|row| row.cue) else {
             panic!("Cue stack 1 has a cue");
         };
         cue
@@ -742,7 +748,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
         (song, show)
     });
     let patch = sender.patch();
-    let looks = sender.looks().with_song_shows(shows, &patch).unwrap();
+    let show = sender.show().with_song_shows(shows, &patch).unwrap();
     wakes.run();
     drop((sender, engine));
 
@@ -751,7 +757,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     wakes.hold().unwrap();
     draw_tells(&mut engine, None);
     let mut decks = engine.follows().unwrap();
-    sender.open(Vec::new(), (*patch).clone(), looks).unwrap();
+    sender.open(Vec::new(), (*patch).clone(), show).unwrap();
     let mut run = |song| {
         sender.open_song(song, SongMaps::default()).unwrap();
         sender.play_song().unwrap();
@@ -887,7 +893,7 @@ fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
     let last = engine.latest();
     assert_eq!(last.sent(1, 3), 2, "the script drew the newest frame");
     let item = FxItem {
-        look: Some(1),
+        stack: Some(1),
         cue: 0,
         at: 0,
     };
@@ -1015,7 +1021,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
     };
     let seconds = |count| Real::of(u16::MAX, count).unwrap();
     let fade_in = |cue| Command::SetFadeIn {
-        look: STACK,
+        stack: STACK,
         cue,
         seconds: seconds(2),
     };
@@ -1035,11 +1041,11 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         position(both, 0x4000, 0x4000),
         Command::Record,
         position(both, 0x8000, 0x8000),
-        Command::RecordCue { look: STACK },
+        Command::RecordCue { stack: STACK },
         intensity(80),
         position(both, 0xa000, 0x6000),
         zoom,
-        Command::RecordCue { look: STACK },
+        Command::RecordCue { stack: STACK },
     ];
     let mut fx = put_at((STACK, 2, 1), FxShape::Circle);
     fx.extend(put_script_at((STACK, 2, 2), "test.js"));
@@ -1048,11 +1054,11 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         fade_in(2),
         fade_in(3),
         Command::SetFadeOut {
-            look: STACK,
+            stack: STACK,
             seconds: seconds(1),
         },
         Command::SetTiming {
-            look: STACK,
+            stack: STACK,
             timing: StackTiming::Cue,
         },
         palette("Red", u16::MAX, 0),
@@ -1089,12 +1095,12 @@ fn busk(
             for (_, press) in does.iter().filter(|(when, _)| *when == at * 100) {
                 channels_at(engine, wakes, time);
                 let command = match press {
-                    Does::Go => Command::Go { look: STACK },
+                    Does::Go => Command::Go { stack: STACK },
                     Does::Back => Command::Back {
                         play: play.unwrap(),
                     },
                     Does::Fader(level) => Command::SetFader {
-                        look: STACK,
+                        stack: STACK,
                         level: *level,
                     },
                     Does::Sends(command) => **command,
@@ -1589,10 +1595,10 @@ fn record_bar(sender: &mut Sender) {
         blue: u16::MAX,
     };
     let strobes = vec![white, bar_at(100), of_bar(STROBE), of_bar(RED_LASER)];
-    for (look, values) in [(STROBES, strobes), (DIMS, vec![white, bar_at(50)])] {
+    for (stack, values) in [(STROBES, strobes), (DIMS, vec![white, bar_at(50)])] {
         send_all(sender, values);
         sender.send(Command::Record).unwrap();
-        assert_eq!(sender.recorded(), Some(look));
+        assert_eq!(sender.recorded(), Some(stack));
         let fade = Real::default();
         let target = None;
         sender.send(Command::Release { target, fade }).unwrap();
@@ -1602,10 +1608,10 @@ fn record_bar(sender: &mut Sender) {
 
 /// Records the cue stacks from [`HIGH_RED`] to [`CIRCLE`]. The programmer holds nothing.
 fn record_levels(sender: &mut Sender) {
-    let of = |look, percent, [red, green, blue]: [u16; 3]| {
+    let of = |stack, percent, [red, green, blue]: [u16; 3]| {
         let colour = Value::Colour(Rgb { red, green, blue });
         let intensity = Value::Intensity(u16::MAX / 100 * percent);
-        (look, vec![to_all(colour), to_all(intensity)])
+        (stack, vec![to_all(colour), to_all(intensity)])
     };
     let heads = [2, 3].map(|fixture| Command::SetProperty {
         target: Target::Fixture { fixture },
@@ -1622,26 +1628,26 @@ fn record_levels(sender: &mut Sender) {
         of(SOLO[1], 80, [0, u16::MAX, u16::MAX]),
         (CIRCLE, heads.to_vec()),
     ];
-    for (look, values) in stacks {
+    for (stack, values) in stacks {
         send_all(sender, values);
         sender.send(Command::Record).unwrap();
-        assert_eq!(sender.recorded(), Some(look));
+        assert_eq!(sender.recorded(), Some(stack));
         let fade = Real::default();
         let target = None;
         sender.send(Command::Release { target, fade }).unwrap();
         sender.send(Command::ReleaseAll).unwrap();
     }
-    let solo = [HIGH_RED, SOLO[0], SOLO[1]].map(|look| Command::SetSoloGroup {
-        look,
+    let solo = [HIGH_RED, SOLO[0], SOLO[1]].map(|stack| Command::SetSoloGroup {
+        stack,
         group: text("solo"),
     });
     let rest = [
         Command::SetPriorityLevel {
-            look: HIGH_RED,
+            stack: HIGH_RED,
             priority: PriorityLevel::High,
         },
         Command::SetFadeOut {
-            look: BLUE,
+            stack: BLUE,
             seconds: Real::of(u16::MAX, 1).unwrap(),
         },
     ];
@@ -1675,21 +1681,21 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             fade: Real::default(),
         })
     };
-    let down = |look| sends(Command::PressButton { look });
-    let up = |look| sends(Command::ReleaseButton { look });
+    let down = |stack| sends(Command::PressButton { stack });
+    let up = |stack| sends(Command::ReleaseButton { stack });
     let release_all = || sends(Command::ReleaseAll);
-    let on = |look| {
-        sends(Command::StartLook {
-            look,
+    let on = |stack| {
+        sends(Command::StartStack {
+            stack,
             when: When::Now,
             at_once: false,
             level: u8::MAX,
         })
     };
-    let level = |look, level| sends(Command::SetFader { look, level });
-    let off = |look| level(look, 0);
+    let level = |stack, level| sends(Command::SetFader { stack, level });
+    let off = |stack| level(stack, 0);
     let bar = Target::Fixture { fixture: 4 };
-    let stop = |look| sends(Command::StopStack { look });
+    let stop = |stack| sends(Command::StopStack { stack });
     let pixel = |light| Target::Light { light };
     let clear = |target| {
         sends(Command::Release {
@@ -2391,10 +2397,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         record_levels(&mut sender);
         record_bar(&mut sender);
         patch_flat(&mut sender);
-        for look in [1, STACK] {
+        for stack in [1, STACK] {
             let press = Press::Flash;
             sender
-                .send(Command::SetButtonPress { look, press })
+                .send(Command::SetButtonPress { stack, press })
                 .unwrap();
         }
         sender.open_song(SONG, no_phases()).unwrap();
@@ -2510,17 +2516,17 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
         (OtherEnd::Stay, When::Bar),
     ] {
         let of_play: [fn(PlayId) -> Command; 2] = [
-            |play| Command::StopLook { play },
-            |_| Command::StopStack { look: BLUE },
+            |play| Command::StopPlay { play },
+            |_| Command::StopStack { stack: BLUE },
         ];
-        let [by_play, by_look] = of_play.map(|command| {
+        let [by_play, by_stack] = of_play.map(|command| {
             let (mut engine, mut sender, wakes) = movers();
             record_3_cues(&mut engine, &mut sender);
             record_levels(&mut sender);
             sender.send(Command::SetOtherEnd { other_end }).unwrap();
             let begun = wakes.wake().unwrap();
-            let start = Command::StartLook {
-                look: BLUE,
+            let start = Command::StartStack {
+                stack: BLUE,
                 when,
                 at_once: false,
                 level: u8::MAX,
@@ -2536,8 +2542,8 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
             (light, said)
         });
         let case = format!("{other_end:?}, {when:?}");
-        assert_eq!(wrong(&by_play.0, &by_look.0), [], "{case}");
-        assert_eq!(by_look.1, by_play.1, "{case}");
+        assert_eq!(wrong(&by_play.0, &by_stack.0), [], "{case}");
+        assert_eq!(by_stack.1, by_play.1, "{case}");
     }
 
     for (by, on_deck) in [
@@ -2546,7 +2552,7 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
         (By::TakeFrom(2), true),
     ] {
         let case = format!("{by:?}, on the other deck: {on_deck}");
-        let stop = sends(Command::StopStack { look: BLUE });
+        let stop = sends(Command::StopStack { stack: BLUE });
         let [alone, stopped] = [vec![], vec![(2_000, stop)]].map(|does| {
             let (mut engine, mut sender, wakes) = movers();
             record_3_cues(&mut engine, &mut sender);
@@ -2615,7 +2621,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     let mut now = wakes.wake().unwrap() + Duration::from_secs(1);
     play_from(&mut sender, &wakes, now);
     let start = now;
-    let go = Command::Go { look: STACK };
+    let go = Command::Go { stack: STACK };
     for command in [go, zoom(first), colour(u16::MAX, 0), zoom(second)] {
         now += Duration::from_secs(1);
         channels_at(&mut engine, &wakes, now);
@@ -2693,20 +2699,20 @@ fn an_edit_of_a_take_with_no_room_for_its_fx_changes_nothing() {
     for command in [middle, Command::Record, Command::ReleaseAll] {
         sender.send(command).unwrap();
     }
-    for look in [1, 2] {
+    for stack in [1, 2] {
         for at in 1..=5 {
-            send_all(&mut sender, put_at((look, 1, at), FxShape::Circle));
+            send_all(&mut sender, put_at((stack, 1, at), FxShape::Circle));
         }
     }
     sender.open_song(SONG, no_phases()).unwrap();
     let ms = Duration::from_millis;
-    let on = |look| Deed::On {
-        look,
+    let on = |stack| Deed::On {
+        stack,
         full: None,
         holds: None,
     };
-    let off = |look| Deed::Off {
-        look,
+    let off = |stack| Deed::Off {
+        stack,
         at_once: false,
     };
     let mut pass = Pass::starting(Duration::ZERO, []);
@@ -2822,11 +2828,11 @@ fn put_scripts(engine: &mut Engine, count: u8) -> (Arc<Scripts>, Vec<Receiver<()
     (scripts, draws)
 }
 
-/// The new cue stack `look` is a chase of cues of [`HOLD`], and does not run: 1 cue for each of
+/// The new cue stack `stack` is a chase of cues of [`HOLD`], and does not run: 1 cue for each of
 /// `marks`, which it has as the zoom of the first Mistral. The cues have no script.
 fn put_chase(
     (engine, sender, wakes): (&mut Engine, &mut Sender, &Wakes),
-    look: u16,
+    stack: u16,
     marks: RangeInclusive<u8>,
 ) {
     for (cue, mark) in (1..).zip(marks) {
@@ -2837,10 +2843,10 @@ fn put_chase(
         };
         let record = match cue {
             1 => Command::Record,
-            _ => Command::RecordCue { look },
+            _ => Command::RecordCue { stack },
         };
         let hold = Command::SetHold {
-            look,
+            stack,
             cue,
             seconds: Real::of(u16::MAX / 5, 1).unwrap(),
         };
@@ -2860,16 +2866,16 @@ fn load(engine: &mut Engine, wakes: &Wakes) {
     }
 }
 
-/// Starts the cue stack `look`.
-fn start(sender: &mut Sender, look: u16) -> PlayId {
-    let start = Command::StartLook {
-        look,
+/// Starts the cue stack `stack`.
+fn start(sender: &mut Sender, stack: u16) -> PlayId {
+    let start = Command::StartStack {
+        stack,
         when: When::Now,
         at_once: false,
         level: u8::MAX,
     };
     let Begun::Started { play } = sender.begin(start, &[]).unwrap() else {
-        panic!("Cue stack {look} starts");
+        panic!("Cue stack {stack} starts");
     };
     play
 }
@@ -2941,12 +2947,12 @@ fn each_cue_of_40_scripts_starts_with_its_picture_and_the_engine_loads_a_part_of
     let round: Vec<_> = (1..=CUES).map(|cue| [cue; 2]).collect();
     assert_eq!(shown, round.repeat(2), "the chase");
 
-    let (look, timing) = (2, StackTiming::Cue);
+    let (stack, timing) = (2, StackTiming::Cue);
     sender.send(Command::ReleaseAll).unwrap();
-    sender.send(Command::SetTiming { look, timing }).unwrap();
+    sender.send(Command::SetTiming { stack, timing }).unwrap();
     let (full, holds) = (None, None);
-    let on = (BEAT, Deed::On { look, full, holds });
-    let goes = (1..CUES).map(|cue| (BEAT + HOLD * u32::from(cue), Deed::Go { look, row: 0 }));
+    let on = (BEAT, Deed::On { stack, full, holds });
+    let goes = (1..CUES).map(|cue| (BEAT + HOLD * u32::from(cue), Deed::Go { stack, row: 0 }));
     sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
     let take = sender.base().prepare_take(SONG, 1, &pass, true);
@@ -2973,20 +2979,20 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
     let (_scripts, _draws) = put_scripts(&mut engine, CUES + 4);
     // Cue stack 3 is a chase of 2 cues. Cue 1 of Cue stack 4 and of Cue stack 5 has a script, and
     // Cue 2 refers to Cue stack 2 and to Cue stack 3.
-    for (look, marks) in [(2, 1..=CUES), (3, 41..=42), (4, 43..=43), (5, 44..=44)] {
+    for (stack, marks) in [(2, 1..=CUES), (3, 41..=42), (4, 43..=43), (5, 44..=44)] {
         let desk = (&mut engine, &mut sender, &wakes);
-        put_chase(desk, look, marks.clone());
+        put_chase(desk, stack, marks.clone());
         for (cue, mark) in (1..).zip(marks) {
-            send_all(&mut sender, put_script_of((look, cue), mark));
+            send_all(&mut sender, put_script_of((stack, cue), mark));
         }
     }
-    for (look, to) in [(4, 2), (5, 3)] {
-        sender.send(Command::ReferCue { look, to }).unwrap();
+    for (stack, to) in [(4, 2), (5, 3)] {
+        sender.send(Command::ReferCue { stack, to }).unwrap();
         let timing = StackTiming::Cue;
-        sender.send(Command::SetTiming { look, timing }).unwrap();
+        sender.send(Command::SetTiming { stack, timing }).unwrap();
     }
     let seconds = real(10);
-    let fade_out = Command::SetFadeOut { look: 2, seconds };
+    let fade_out = Command::SetFadeOut { stack: 2, seconds };
     sender.send(fade_out).unwrap();
     let mut run = |time| {
         changes_in(&wakes, time, || {
@@ -3005,7 +3011,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
         run(HOLD);
         let play = start(&mut sender, 2);
         run(cues_of(1));
-        sender.send(Command::StopLook { play }).unwrap();
+        sender.send(Command::StopPlay { play }).unwrap();
         run(cues_of(1));
         start(&mut sender, 3);
         shown.push((case, run(cues_of(2))));
@@ -3020,7 +3026,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
 
     run(HOLD);
     let of_4 = [1, 2, 1].map(|cues| {
-        sender.send(Command::Go { look: 4 }).unwrap();
+        sender.send(Command::Go { stack: 4 }).unwrap();
         run(cues_of(cues))
     });
     shown.push(("after a cue that refers to Cue stack 2", of_4.concat()));
@@ -3028,7 +3034,7 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
 
     run(HOLD);
     let of_5 = [1, 1].map(|cues| {
-        sender.send(Command::Go { look: 5 }).unwrap();
+        sender.send(Command::Go { stack: 5 }).unwrap();
         run(cues_of(cues))
     });
     start(&mut sender, 3);
@@ -3038,18 +3044,18 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
 
     sender.send(Command::ReleaseAll).unwrap();
 
-    let (look, timing) = (2, StackTiming::Cue);
-    sender.send(Command::SetTiming { look, timing }).unwrap();
+    let (stack, timing) = (2, StackTiming::Cue);
+    sender.send(Command::SetTiming { stack, timing }).unwrap();
     let (full, holds) = (None, None);
-    let on = (HOLD, Deed::On { look, full, holds });
-    let goes = (1..CUES).map(|cue| (BEAT * u32::from(cue), Deed::Go { look, row: 0 }));
+    let on = (HOLD, Deed::On { stack, full, holds });
+    let goes = (1..CUES).map(|cue| (BEAT * u32::from(cue), Deed::Go { stack, row: 0 }));
     sender.open_song(SONG, no_phases()).unwrap();
     let pass = pass_of([on].into_iter().chain(goes));
     let take = sender.base().prepare_take(SONG, 1, &pass, true);
     sender.admit(take).unwrap();
     sender.play_song().unwrap();
     run(2 * HOLD);
-    sender.send(Command::SetFader { look, level: 0 }).unwrap();
+    sender.send(Command::SetFader { stack, level: 0 }).unwrap();
     run(HOLD);
     start(&mut sender, 3);
     let case = "after the hand took Cue stack 2 from a take";
@@ -3170,10 +3176,10 @@ fn one_colour(rgb: [u8; 3], size: u8) -> Layer {
     ]
 }
 
-/// Adds `layers` to the cue `cue` of the cue stack `look`, which has no FX: the first one is the lowest.
-fn put_layers(sender: &mut Sender, (look, cue): (u16, u16), layers: &[Layer]) {
+/// Adds `layers` to the cue `cue` of the cue stack `stack`, which has no FX: the first one is the lowest.
+fn put_layers(sender: &mut Sender, (stack, cue): (u16, u16), layers: &[Layer]) {
     for (at, layer) in (1..).zip(layers) {
-        send_all(sender, add((look, cue, at), layer.iter().copied()));
+        send_all(sender, add((stack, cue, at), layer.iter().copied()));
     }
 }
 
@@ -3497,14 +3503,14 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
             same(400, 1000),
         ),
     ];
-    for (case, first, second, look, layers, lights) in cases {
+    for (case, first, second, stack, layers, lights) in cases {
         let (mut engine, mut sender, wakes) = movers_with(&first);
         draw_still(&mut engine);
         if !second.is_empty() {
             send_all(&mut sender, second.into_iter().map(to_all).collect());
             sender.send(Command::Record).unwrap();
         }
-        put_layers(&mut sender, (look, 1), &layers);
+        put_layers(&mut sender, (stack, 1), &layers);
         load(&mut engine, &wakes);
         assert_lit(&mut engine, lights, 0, case);
         wakes.run();
@@ -3651,7 +3657,7 @@ fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
         let heads = [404, 416].map(|red| [0, 1, 2].map(|at| frame.sent(1, red + at)));
         for _ in layers {
             let remove = Command::RemoveFx {
-                look: 1,
+                stack: 1,
                 cue: 1,
                 at: 1,
             };
@@ -3733,14 +3739,14 @@ fn a_go_from_layers_fades_from_the_light_that_they_join() {
         send_all(&mut sender, [&second, direct].concat());
         let timing = StackTiming::Cue;
         let fade_in = |cue| Command::SetFadeIn {
-            look: 1,
+            stack: 1,
             cue,
             seconds: Real::of(u16::MAX, 1).unwrap(),
         };
         for command in [
-            Command::RecordCue { look: 1 },
+            Command::RecordCue { stack: 1 },
             Command::ReleaseAll,
-            Command::SetTiming { look: 1, timing },
+            Command::SetTiming { stack: 1, timing },
             fade_in(2),
         ] {
             sender.send(command).unwrap();
@@ -3753,7 +3759,7 @@ fn a_go_from_layers_fades_from_the_light_that_they_join() {
         let (_, first) = lit(&mut engine);
         let end = [[1000, 0, 100, 240]; 2];
         for (command, from, to) in [
-            (Command::Go { look: 1 }, *before, end),
+            (Command::Go { stack: 1 }, *before, end),
             (Command::Back { play }, end, *before),
         ] {
             let case = format!("{case}: {command:?}");
@@ -3794,13 +3800,13 @@ fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
     ];
     put_layers(&mut sender, (1, 1), &layers);
     let of = |at, to| Command::MoveFx {
-        look: 1,
+        stack: 1,
         cue: 1,
         at,
         to,
     };
     let remove = Command::RemoveFx {
-        look: 1,
+        stack: 1,
         cue: 1,
         at: 1,
     };
@@ -3858,7 +3864,7 @@ fn a_move_keeps_the_step_of_each_script() {
             let frame = engine.latest();
             [0, 1, 2].map(|at| {
                 let item = FxItem {
-                    look: Some(1),
+                    stack: Some(1),
                     cue: 0,
                     at,
                 };
@@ -3868,9 +3874,9 @@ fn a_move_keeps_the_step_of_each_script() {
         };
         let before = drawn();
         assert_eq!(before.map(|(file, _)| file), files.map(text));
-        let (look, cue) = (1, 1);
+        let (stack, cue) = (1, 1);
         for (command, order) in [
-            (Command::MoveFx { look, cue, at, to }, order),
+            (Command::MoveFx { stack, cue, at, to }, order),
             (Command::Undo, [0, 1, 2]),
         ] {
             sender.send(command).unwrap();
@@ -3896,8 +3902,8 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
         blue: u16::MAX,
     }));
     send_all(&mut sender, vec![white, Command::Record]);
-    for look in [1, 2] {
-        send_all(&mut sender, put_script((look, 1), "test.js"));
+    for stack in [1, 2] {
+        send_all(&mut sender, put_script((stack, 1), "test.js"));
     }
     let target = None;
     let fade = Real::default();
@@ -3907,10 +3913,10 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
     );
     sender.open_song(SONG, no_phases()).unwrap();
     // Take 1 has only the start at 1.5 s, and Take 2 has one of the other cue stack before it
-    for (take, at, look) in [(1, 1_500, 1), (2, 500, 2)] {
+    for (take, at, stack) in [(1, 1_500, 1), (2, 500, 2)] {
         let (full, holds) = (None, None);
         let at = Duration::from_millis(at);
-        let mut pass = pass_of([(at, Deed::On { look, full, holds })]);
+        let mut pass = pass_of([(at, Deed::On { stack, full, holds })]);
         pass.end(at + Duration::from_millis(100));
         let take = (sender.base()).prepare_take(SONG, take, &pass, true);
         sender.admit(take).unwrap();
@@ -3962,8 +3968,8 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
     // over Take 1, the hand has the other cue stack on from 1 s, in a pass that ends at 2.5 s
     let take = Some(1);
     sender.send(Command::ChooseTake { take }).unwrap();
-    let (look, full, holds) = (2, None, None);
-    let mut pass = pass_of([(Duration::from_secs(1), Deed::On { look, full, holds })]);
+    let (stack, full, holds) = (2, None, None);
+    let mut pass = pass_of([(Duration::from_secs(1), Deed::On { stack, full, holds })]);
     pass.end(Duration::from_millis(2_500));
     let take = (sender.base()).prepare_take(SONG, 3, &pass, true);
     sender.admit(take).unwrap();

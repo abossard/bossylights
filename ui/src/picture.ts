@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
@@ -75,8 +75,8 @@ export function collectorSays({ choice, collector, answers }: SessionLog): strin
 export type VirtualDj = Extract<Reply, { Picture: unknown }>["Picture"]["virtualdj"];
 export type Deck = NonNullable<VirtualDj["mixer"]>["decks"][number];
 
-/** Each cue stack of `looks`, one time, in the order of the show. A cue stack has one row of `looks` for each of its cues. */
-export const stacksOf = (looks: readonly SavedLook[]): SavedLook[] => looks.filter((each, at) => "cue" in each && looks.findIndex((other) => other.look === each.look) === at);
+/** Each cue stack of `cues`, one time, in the order of the show. A cue stack has one row of `cues` for each of its cues. */
+export const stacksOf = (cues: readonly SavedCue[]): SavedCue[] => cues.filter((each, at) => "cue" in each && cues.findIndex((other) => other.stack === each.stack) === at);
 
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
@@ -84,9 +84,9 @@ export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["progra
 export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, coloured: 0, controls: [], ring: [] };
 
 /** The Speed of one saved cue stack (A 132). */
-export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
+export type StackSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 /** The Time unit of one saved cue stack (CHASE-BEATS). */
-export type LookTimeUnit = Extract<Reply, { Picture: unknown }>["Picture"]["time_units"][number];
+export type StackTimeUnit = Extract<Reply, { Picture: unknown }>["Picture"]["time_units"][number];
 
 /** The cue stacks of the phases: of the show file, and of This song for the open song (SONG-SHOW). */
 export type PhaseStacks = Extract<Reply, { Picture: unknown }>["Picture"]["phase_stacks"];
@@ -95,7 +95,7 @@ export type PhaseStacks = Extract<Reply, { Picture: unknown }>["Picture"]["phase
 export type SongStack = Extract<Reply, { Picture: unknown }>["Picture"]["song_stacks"][number];
 
 /** The colour of one saved cue stack that has one (A 242): `set` when the operator chose it, else it comes from Cue 1. */
-export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
+export type StackColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
 
 /** A control in a cell of Execute that is not a cue stack, on its page and its cell (A 138). */
 export type ExecuteControl = Extract<Reply, { Picture: unknown }>["Picture"]["controls"][number];
@@ -143,7 +143,7 @@ export interface Picture {
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
   frame: Levels[];
-  looks: SavedLook[];
+  cues: SavedCue[];
   /** The page, the cell and the size of each button in Execute. */
   buttons: Button[];
   /** The page, the cell and the group master of each control in a cell of Execute that is not a cue stack (A 138). */
@@ -156,24 +156,24 @@ export interface Picture {
   undo: boolean;
   /** The cue stack that the last Record made, until the programmer holds a value again (RECORD-RESULT). */
   recorded: number | null;
-  /** The priority level of each saved look. */
-  priorities: LookPriority[];
-  /** The Fade out of each saved look, in seconds. */
-  fade_outs: LookFadeOut[];
-  /** The solo group of each saved look in a solo group (A 48). */
-  solo_groups: LookSoloGroup[];
+  /** The priority level of each saved cue stack. */
+  priorities: StackPriority[];
+  /** The Fade out of each saved cue stack, in seconds. */
+  fade_outs: StackFadeOut[];
+  /** The solo group of each saved cue stack in a solo group (A 48). */
+  solo_groups: StackSoloGroup[];
   /** The order of each saved cue stack (A 52). */
-  chase_orders: LookChaseOrder[];
+  chase_orders: StackChaseOrder[];
   /** The timing of each saved cue stack (A 54). */
-  timings: LookTiming[];
+  timings: SavedTiming[];
   /** The Speed of each saved cue stack (A 132). */
-  speeds: LookSpeed[];
+  speeds: StackSpeed[];
   /** The Time unit of each saved cue stack (CHASE-BEATS). */
-  time_units: LookTimeUnit[];
+  time_units: StackTimeUnit[];
   /** The cue stacks of the phases (SONG-SHOW). */
   phase_stacks: PhaseStacks;
   /** The colour of each saved cue stack that has one (A 242). */
-  colours: LookColour[];
+  colours: StackColour[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
@@ -287,12 +287,12 @@ const isCue = (cue: unknown): boolean =>
   isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && (cue.fx === undefined || (Array.isArray(cue.fx) && cue.fx.every(isFx))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
 
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
-function isLook(look: unknown): boolean {
-  if (!isObject(look) || !Number.isSafeInteger(look.look) || typeof look.name !== "string") return false;
-  return "cue" in look && isCue(look.cue);
+function isSavedCue(stack: unknown): boolean {
+  if (!isObject(stack) || !Number.isSafeInteger(stack.stack) || typeof stack.name !== "string") return false;
+  return "cue" in stack && isCue(stack.cue);
 }
 
-const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every(isLook);
+const areSavedCues = (cues: unknown): boolean => Array.isArray(cues) && cues.every(isSavedCue);
 
 /** A whole number from 1. */
 const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
@@ -315,9 +315,9 @@ const isPlayback = (playback: unknown): boolean => isOneOf(VALUES.Playback, play
 
 const isStart = (start: unknown): boolean => isOneOf(VALUES.When, start);
 
-/** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, its settings "Press", "Held press" and "Start", and its choice "Playback". */
+/** Execute reads the cue stack of each button, its page, its cell (column and row), its size in columns and rows, its settings "Press", "Held press" and "Start", and its choice "Playback". */
 const isButton = (button: unknown): boolean =>
-  isObject(button) && Number.isSafeInteger(button.look) && isPage(button.page) && Array.isArray(button.cell) && button.cell.length === 2 && button.cell.every(Number.isSafeInteger) &&
+  isObject(button) && Number.isSafeInteger(button.stack) && isPage(button.page) && Array.isArray(button.cell) && button.cell.length === 2 && button.cell.every(Number.isSafeInteger) &&
   Number.isSafeInteger(button.columns) && Number.isSafeInteger(button.rows) && isPress(button.press) && isHeld(button.held) && isPlayback(button.playback) && isStart(button.start);
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
@@ -326,7 +326,7 @@ const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && butto
 const isControl = (control: unknown): boolean =>
   isObject(control) && isPage(control.page) && Array.isArray(control.cell) && control.cell.length === 2 && control.cell.every(Number.isSafeInteger) &&
   (control.control === "TapTempo" || (singleTag(control.control) && ([control.control.GroupMaster, control.control.XyPad, control.control.ColourPalettes].some((kind) => isObject(kind) && typeof kind.group === "string") ||
-    (isObject(control.control.Speed) && Number.isSafeInteger(control.control.Speed.look)))));
+    (isObject(control.control.Speed) && Number.isSafeInteger(control.control.Speed.stack)))));
 
 const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
 
@@ -334,44 +334,44 @@ const isLevel = (level: unknown): boolean => isOneOf(VALUES.PriorityLevel, level
 
 /** The options of a cue stack read its priority level. */
 const isPriorities = (priorities: unknown): boolean =>
-  Array.isArray(priorities) && priorities.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isLevel(each.priority));
+  Array.isArray(priorities) && priorities.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isLevel(each.priority));
 
 /** The options of a cue stack read its Fade out in seconds. */
 const isFadeOuts = (fadeOuts: unknown): boolean =>
-  Array.isArray(fadeOuts) && fadeOuts.every((each) => isObject(each) && Number.isSafeInteger(each.look) && typeof each.seconds === "number");
+  Array.isArray(fadeOuts) && fadeOuts.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && typeof each.seconds === "number");
 
 /** The options of a cue stack read the name of its solo group. */
 const isSoloGroups = (groups: unknown): boolean =>
-  Array.isArray(groups) && groups.every((each) => isObject(each) && Number.isSafeInteger(each.look) && typeof each.group === "string");
+  Array.isArray(groups) && groups.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && typeof each.group === "string");
 
 /** The options of a cue stack read its order. */
 const isChaseOrders = (orders: unknown): boolean =>
-  Array.isArray(orders) && orders.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.ChaseOrder, each.order));
+  Array.isArray(orders) && orders.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isOneOf(VALUES.ChaseOrder, each.order));
 
 /** The options of a cue stack read its timing. */
 const isTimings = (timings: unknown): boolean =>
-  Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.StackTiming, each.timing));
+  Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isOneOf(VALUES.StackTiming, each.timing));
 
 /** The options of a cue stack read its Speed. */
 const isSpeeds = (speeds: unknown): boolean =>
-  Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.Speed, each.speed));
+  Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isOneOf(VALUES.Speed, each.speed));
 
 /** The options of a cue stack read its Time unit. */
 const isTimeUnits = (units: unknown): boolean =>
-  Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isOneOf(VALUES.TimeUnit, each.unit));
+  Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isOneOf(VALUES.TimeUnit, each.unit));
 
 /** The view Phases shows the cue stacks of each list, and a press there reads them. */
 const isPhaseStacks = (stacks: unknown): boolean => {
-  const looks = (list: unknown): boolean => Array.isArray(list) && list.every((look) => Number.isSafeInteger(look));
-  const rows = (list: unknown, row: (each: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every((each) => isObject(each) && looks(each.cue_stacks) && row(each));
+  const stackNumbers = (list: unknown): boolean => Array.isArray(list) && list.every((stack) => Number.isSafeInteger(stack));
+  const rows = (list: unknown, row: (each: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every((each) => isObject(each) && stackNumbers(each.cue_stacks) && row(each));
   return isObject(stacks) &&
-    rows(stacks.show, (each) => typeof each.label === "string" && looks(each.hit)) &&
-    rows(stacks.song, (each) => (each.of === "Whole" || isObject(each.of)) && (each.hit === null || looks(each.hit)) && typeof each.instead === "boolean");
+    rows(stacks.show, (each) => typeof each.label === "string" && stackNumbers(each.hit)) &&
+    rows(stacks.song, (each) => (each.of === "Whole" || isObject(each.of)) && (each.hit === null || stackNumbers(each.hit)) && typeof each.instead === "boolean");
 };
 
 /** Execute and Running read the colour of a cue stack, and its options read whether the operator chose it. */
 const isColours = (colours: unknown): boolean =>
-  Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isRgb(each.colour) && typeof each.set === "boolean");
+  Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isRgb(each.colour) && typeof each.set === "boolean");
 
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
@@ -453,7 +453,7 @@ const isDone = (action: unknown): action is Record<string, unknown> =>
   isObject(action) && unsigned(action.at, 0xffff_ffff) && (action.did === "Release all" || action.did === "Release" || (isObject(action.did) && Object.entries(action.did).every(([word, values]) => (word === "Line" ? isLine(values) : word === "Values" ? isValues(values) : isObject(values)))));
 const isThing = (thing: unknown): boolean =>
   ["All", "Blackout", "Grand Master"].includes(thing as string) ||
-  (isObject(thing) && (typeof thing.GroupMaster === "string" || isObject(thing.Programmer) || (isObject(thing.Palette) && isText(thing.Palette.name) && isObject(thing.Palette.target)) || (isObject(thing.Stack) && typeof thing.Stack.name === "string" && (thing.Stack.look === undefined || number16(thing.Stack.look)))));
+  (isObject(thing) && (typeof thing.GroupMaster === "string" || isObject(thing.Programmer) || (isObject(thing.Palette) && isText(thing.Palette.name) && isObject(thing.Palette.target)) || (isObject(thing.Stack) && typeof thing.Stack.name === "string" && (thing.Stack.stack === undefined || number16(thing.Stack.stack)))));
 const isTake = (take: unknown): boolean => {
   if (!isObject(take) || !Array.isArray(take.things) || !Array.isArray(take.actions)) return false;
   const { things, actions } = take;
@@ -502,13 +502,13 @@ const isVirtualDj = (virtualdj: unknown): boolean =>
 
 /** The level of a mapping: Grand Master, or the cue stack or the group of its fader. */
 const isMappedLevel = (level: unknown): boolean =>
-  level === "GrandMaster" || (isObject(level) && ((isObject(level.Stack) && number16(level.Stack.look)) || (isObject(level.GroupMaster) && isText(level.GroupMaster.group))));
+  level === "GrandMaster" || (isObject(level) && ((isObject(level.Stack) && number16(level.Stack.stack)) || (isObject(level.GroupMaster) && isText(level.GroupMaster.group))));
 
 /** The function of a mapping: its name, or its name with the layout, the page, the cue stack or the level. */
 const isMappingAction = (action: unknown): boolean => {
   if (!isObject(action)) return action === "Blackout" || action === "TapTempo";
   const { Layout, Page, Stack, Level } = action;
-  return (isObject(Layout) && isText(Layout.name)) || (isObject(Page) && number16(Page.page)) || (isObject(Stack) && number16(Stack.look)) || isMappedLevel(Level);
+  return (isObject(Layout) && isText(Layout.name)) || (isObject(Page) && number16(Page.page)) || (isObject(Stack) && number16(Stack.stack)) || isMappedLevel(Level);
 };
 
 /** Learn shows each mapping with its settings. */
@@ -546,7 +546,7 @@ const isDoctor = (doctor: unknown): boolean =>
 
 /** The Timeline shows each cue of the show of a song at its time, for its length, with its cue stack or its note, its phase and Pin. */
 const isSongCues = (shows: unknown): boolean =>
-  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.look === null || number16(cue.look)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
+  Array.isArray(shows) && shows.every((show) => isObject(show) && typeof show.song === "string" && Array.isArray(show.cues) && show.cues.every((cue) => isObject(cue) && unsigned(cue.cue, 0xffff) && unsigned(cue.time, 0xffff_ffff) && (cue.length === null || unsigned(cue.length, 0xffff_ffff)) && (cue.stack === null || number16(cue.stack)) && typeof cue.note === "string" && (cue.phase === null || (isObject(cue.phase) && typeof cue.phase.label === "string" && number16(cue.phase.number))) && typeof cue.pinned === "boolean"));
 
 /** The corrected phases of a song take the place of the phases of its data. */
 const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.song === "string" && Array.isArray(song.phases));
@@ -558,12 +558,12 @@ const isSongData = (data: unknown): boolean => typeof data === "string" || (isOb
 const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff) && isSongData(song.data) && Array.isArray(song.all_grids));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
-const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.look) && positive(row.cue) && (row.next === null || positive(row.next));
+const isActiveRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.stack) && positive(row.cue) && (row.next === null || positive(row.next));
 
 /** The fader of a cue stack reads the level of its play. The cell of a cue stack with Cue timing reads the rows of Go and Back of its play (A 147). */
 const isPlay = (play: unknown): boolean =>
-  isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
-  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isStepRow) &&
+  isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.stack) &&
+  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isActiveRow) &&
   typeof play.waits === "boolean";
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
@@ -642,7 +642,7 @@ export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
   return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;
 }
 
-/** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */
+/** The file reader reports line, column and size as u32, and fixture and numbers as u16. */
 function isUnopened(why: unknown): boolean {
   if (why === "CannotRead") return true;
   if (!singleTag(why)) return false;
@@ -652,7 +652,7 @@ function isUnopened(why: unknown): boolean {
   switch (tag) {
     case "Broken": return unsigned(fields.line, 0xffff_ffff) && unsigned(fields.column, 0xffff_ffff);
     case "Taken": return unsigned(fields.fixture, 0xffff);
-    case "LookTaken": return unsigned(fields.look, 0xffff);
+    case "StackTaken": return unsigned(fields.stack, 0xffff);
     case "TooBig": return unsigned(fields.most, 0xffff_ffff);
     case "Refused": {
       // The notice summarizes the refusal.
@@ -830,7 +830,7 @@ const RIG = {
   group_masters: isGroupMasters,
   palettes: isPalettes,
   position_palettes: isPositionPalettes,
-  looks: isLooks,
+  cues: areSavedCues,
   layouts: isLayouts,
   room: isRoom,
   mappings: isMappings,
@@ -880,7 +880,7 @@ const READERS: Record<Part, Place[]> = {
   position_palettes: ["Programmer"],
   lights: ["Programmer", "Fixture selection"],
   held_channels: ["Programmer", "Fixture selection"],
-  looks: ["Execute", "Running", "Programmer", "Why"],
+  cues: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
   room: ["Visualizer"],
   mappings: [],
@@ -921,7 +921,7 @@ const blank = (library: Library): Picture => ({
   library,
   universes: [],
   frame: [],
-  looks: [],
+  cues: [],
   buttons: [],
   controls: [],
   pages: [[8, 8, 1]],
@@ -1022,7 +1022,7 @@ function readRecorded(picture: Picture, recorded: unknown, whole: boolean): { re
 }
 
 const isSongStack = (stack: unknown): boolean =>
-  isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.look) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load) &&
+  isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.stack) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load) &&
   (stack.take === null || between(stack.take, 0, 255)) &&
   (stack.deck === undefined || Number.isSafeInteger(stack.deck)) &&
   (stack.show_level === undefined || between(stack.show_level, 0, 100));
@@ -1077,7 +1077,7 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
-  if ("LookTaken" in why) return `More than one cue stack uses number ${why.LookTaken.look}.`;
+  if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
   if ("Refused" in why) return `The ${by} could not apply the settings in this show.`;
   return `The show file exceeds the size limit of ${why.TooBig.most.toLocaleString("en-US")} bytes.`;
 }

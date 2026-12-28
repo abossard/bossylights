@@ -21,9 +21,9 @@ import { waited } from "../waits";
 // BEAT-CLICK-TRACK (FR5, DP5): the crate `beat-input` gives the clock the beats of the sound that the engine hears, with the tempo source Audio.
 // In virtual time no audio device is open. The test gives the engine the samples of the sound click_120 by engine time (`e2e/click-track.ts`): a kick on each beat of 120 beats a minute.
 // The operator records a cue stack, gives its button the Start Beat, and saves the show. Two new engines open copies of that show. In each of them the operator types the tempo 60,
-// selects the tempo source Audio, the test gives the samples, and the operator presses the button a quarter beat after a click. The look starts in the DMX frame on the next click.
+// selects the tempo source Audio, the test gives the samples, and the operator presses the button a quarter beat after a click. The cue stack starts in the DMX frame on the next click.
 // Each kick event of the analysis is a beat of the source Audio, and its time is the end of its block less the delay of the kick (61.15 ms). The kick events of click_120 come 3 or 4 blocks
-// (50 or 67 ms) after their click, so the time of each beat is 11 ms before its click or 6 ms after it, and the look starts in 35 ms of the click (AUDIO-LOCK).
+// (50 or 67 ms) after their click, so the time of each beat is 11 ms before its click or 6 ms after it, and the cue stack starts in 35 ms of the click (AUDIO-LOCK).
 // Without the delay the time of each beat would be 50 ms or more after its click. The DMX frames of the 2 runs are equal.
 // The route `POST /test/samples?time=<ms>` takes the bytes of the samples (A 159, `decisions/beat-audio-and-song.md`; `e2e/click-track.ts`).
 //
@@ -42,7 +42,7 @@ import { waited } from "../waits";
 // The recording has beat messages and `subscribed` messages and no song message, so the test adds a song message with the tempo of the master deck at each line where that tempo changes.
 // The operator records a cue stack with the UV wash, types the tempo 60 and selects VirtualDJ. The tempo stays 60 until the bytes come. The tempo of the first song message, 125.996948, is then the tempo of the clock.
 // The first beat message has bpm 126 and change: the grid has a beat at its stamp, and the tempo is 126, not the 127.66 of the time between the first 2 beats. At the change of track (pos 1) and at the change of tempo (pos 54, bpm 135.84)
-// the operator gives the button Start Beat: the DMX frame of the look is on the next beat of the grid, or on the beat with change if it comes first. Then Start Bar: the look waits through the beat before the bar and starts on the beat
+// the operator gives the button Start Beat: the DMX frame of the cue stack is on the next beat of the grid, or on the beat with change if it comes first. Then Start Bar: the cue stack waits through the beat before the bar and starts on the beat
 // with pos 4 and pos 56, the next multiple of 4. The test checks the frames of the output (debug mode and the frame log) and the tempo of the clock, as the test VDJ-BEATS of `exec-grid.spec.ts` does for the debug route `POST /test/beats`.
 // With the real-time clock a second test checks the service. The port and the name come from the flags `--os2l <address>` and `--os2l-name <name>` of the engine: the desk keeps port 9996 and the name Bossylights,
 // and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. That VirtualDJ does not find the engine of a test (`e2e/local-only/dns-sd`). The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,

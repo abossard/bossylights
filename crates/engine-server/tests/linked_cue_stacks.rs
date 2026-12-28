@@ -26,10 +26,10 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
-async fn start(socket: &mut Socket, look: u16) -> Value {
-    let started = command(socket, json!({"StartLook": {"look": look}})).await;
+async fn start(socket: &mut Socket, stack: u16) -> Value {
+    let started = command(socket, json!({"StartStack": {"stack": stack}})).await;
     let play = &started["Started"]["play"];
-    assert!(play.is_object(), "look {look}: {started}");
+    assert!(play.is_object(), "cue stack {stack}: {started}");
     play.clone()
 }
 
@@ -95,19 +95,19 @@ async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
+async fn refused_starts_keep_the_authored_show_the_play_and_its_dmx() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     start(&mut socket, 1).await;
     shows(&wakes, &heard, zero, RED).await;
     let before = picture_at(&mut socket, &wakes, zero).await;
-    assert_eq!(before["looks"].as_array().unwrap().len(), 1);
+    assert_eq!(before["cues"].as_array().unwrap().len(), 1);
     assert_eq!(before["state"]["plays"].as_array().unwrap().len(), 1);
 
     let cases = [
-        ("NoSuchLook", json!({"StartLook":{"look":2}})),
-        ("NotACommand", json!({"StartLook":{"look":1,"level":256}})),
+        ("NoSuchStack", json!({"StartStack":{"stack":2}})),
+        ("NotACommand", json!({"StartStack":{"stack":1,"level":256}})),
     ];
     for (i, (reason, edit)) in cases.into_iter().enumerate() {
         let reply = command(&mut socket, edit).await;
@@ -115,7 +115,7 @@ async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
         let at = zero + Duration::from_secs(i as u64 + 1);
         shows(&wakes, &heard, at, RED).await;
         let after = picture_at(&mut socket, &wakes, at).await;
-        assert_eq!(after["looks"], before["looks"], "case {i}");
+        assert_eq!(after["cues"], before["cues"], "case {i}");
         assert_eq!(
             after["state"]["plays"], before["state"]["plays"],
             "case {i}"
@@ -137,7 +137,7 @@ async fn a_rule_change_reclaims_a_play_kept_earlier_in_the_same_wake() {
     for (index, priority) in [(0, "Low"), (1, "Normal")] {
         let from = zero + Duration::from_secs(2 * index);
         accepted(&mut socket, rules("Stay")).await;
-        let level = json!({"SetPriorityLevel": {"look":1, "priority":priority}});
+        let level = json!({"SetPriorityLevel": {"stack":1, "priority":priority}});
         accepted(&mut socket, level).await;
         let old = start(&mut socket, 1).await;
         shows(&wakes, &heard, from, RED).await;
@@ -146,7 +146,7 @@ async fn a_rule_change_reclaims_a_play_kept_earlier_in_the_same_wake() {
         // and the old rules keep it. The edit in this wake releases that sample.
         let end = from + Duration::from_secs(1);
         wakes.set_time(end);
-        accepted(&mut socket, json!({"StopLook": {"play":old}})).await;
+        accepted(&mut socket, json!({"StopPlay": {"play":old}})).await;
         accepted(&mut socket, rules("Reveal")).await;
         shows(&wakes, &heard, end, [0, 0, 0]).await;
 
@@ -167,11 +167,15 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, BLUE).await;
     // Cue stack 1 gets the cue of cue stack 2 as its Cue 2. The edit makes it Cue 1.
-    accepted(&mut socket, json!({"ReferCue": {"look":1, "to":2}})).await;
+    accepted(&mut socket, json!({"ReferCue": {"stack":1, "to":2}})).await;
 
     wakes.set_time(zero);
     let old = start(&mut socket, 1).await;
-    accepted(&mut socket, json!({"MoveCue": {"look":1, "cue":2, "to":1}})).await;
+    accepted(
+        &mut socket,
+        json!({"MoveCue": {"stack":1, "cue":2, "to":1}}),
+    )
+    .await;
     let next = start(&mut socket, 1).await;
     assert_eq!(old["slot"], next["slot"]);
     assert_ne!(old["generation"], next["generation"]);
@@ -195,7 +199,7 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, BLUE).await;
-    let rename = |name: &str| json!({"SetName": {"look":2, "name":name}});
+    let rename = |name: &str| json!({"SetName": {"stack":2, "name":name}});
     let playing = start(&mut socket, 1).await;
     shows(&wakes, &heard, zero, RED).await;
     picture_at(&mut socket, &wakes, zero).await;

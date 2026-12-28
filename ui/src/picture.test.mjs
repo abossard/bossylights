@@ -16,18 +16,18 @@ const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", colo
 const move = { shape: "Line2", width: 60, height: 40, turn: 0, spread: 100 };
 const movement = { group: "Back", kind: { Move: move }, speed: 200, size: 50 };
 const script = { file: "steps.js", colours: [{ red: 100, green: 0, blue: 0 }], settings: { orientation: "Vertical" }, turn: "Quarter", mirror: { horizontal: true, vertical: false, blend: "Max" }, on_beat: { effect: "Invert", selection: "Walk", along: "Rows" }, white: "Rgbw" };
-const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [], fx: [movement, { ...movement, kind: { Colour: { red: 100, green: 0, blue: 0 } } }, { ...movement, kind: { Script: script } }], fade_in: 0, hold: 1, note: "" } }];
+const saved = [{ stack: 2, name: "Cue stack 2", cue: { entries: [], fx: [movement, { ...movement, kind: { Colour: { red: 100, green: 0, blue: 0 } } }, { ...movement, kind: { Script: script } }], fade_in: 0, hold: 1, note: "" } }];
 const programmer = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], ring: [], channel: 1 };
 // VirtualDJ with 1 deck. A value that VirtualDJ did not send is null.
 const deck = { loaded: true, playing: false, master: true, song: { InList: { song: 0 } }, title: "Jamming", artist: null, length: 406, bpm: 126, elapsed: 64000, remains: 342000, beat: 64 };
 const virtualdj = { report_period: 10, mixer: { crossfader: 0.5, decks: [deck] } };
 /** VirtualDJ with `cueStacks` as the Song link of the song of its deck. */
 const linked = (cueStacks) => ({ ...virtualdj, mixer: { crossfader: 0.5, decks: [{ ...deck, link: cueStacks }] } });
-const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" }], controls: [{ page: 1, cell: [2, 1], control: { GroupMaster: { group: "Front" } } }], pages: [[8, 8, 1]], locked: false, undo: false, recorded: null, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], speeds: [{ look: 2, speed: "Double" }], time_units: [{ look: 2, unit: "Beats" }], phase_stacks: { show: [], song: [] }, colours: [{ look: 2, colour: { red: 65535, green: 0, blue: 0 }, set: false }], default_fade_out: 0, layouts: [], room: { size: { sides: [-2000, 2000, -1000, 3000], height: 4000 }, haze: 0, things: [], rows: [{ group: "Front", fixtures: [1] }], places: [{ fixture: 1, at: [0, 0, 0], turn: [0, 0, 0], own: false }], shapes: [] }, mappings: [], song_cues: [], song_phases: [], songs: [], open_song: { song: null, playhead: 0, runs: false }, record_live: { on: false, take: null, refused: null, tail: [] }, controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null }, session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false }, doctor: null, virtualdj, programmer, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_properties: [], group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx, link }, adapters: 0, visualizer_window: false, ddp: [], audio_input: input, unread: [] };
+const picture = { show: "Kept", cues: saved, buttons: [{ stack: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" }], controls: [{ page: 1, cell: [2, 1], control: { GroupMaster: { group: "Front" } } }], pages: [[8, 8, 1]], locked: false, undo: false, recorded: null, priorities: [{ stack: 2, priority: "Normal" }], fade_outs: [{ stack: 2, seconds: 0 }], solo_groups: [{ stack: 2, group: "Front" }], chase_orders: [{ stack: 2, order: "PingPong" }], timings: [{ stack: 2, timing: "Cue" }], speeds: [{ stack: 2, speed: "Double" }], time_units: [{ stack: 2, unit: "Beats" }], phase_stacks: { show: [], song: [] }, colours: [{ stack: 2, colour: { red: 65535, green: 0, blue: 0 }, set: false }], default_fade_out: 0, layouts: [], room: { size: { sides: [-2000, 2000, -1000, 3000], height: 4000 }, haze: 0, things: [], rows: [{ group: "Front", fixtures: [1] }], places: [{ fixture: 1, at: [0, 0, 0], turn: [0, 0, 0], own: false }], shapes: [] }, mappings: [], song_cues: [], song_phases: [], songs: [], open_song: { song: null, playhead: 0, runs: false }, record_live: { on: false, take: null, refused: null, tail: [] }, controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null }, session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false }, doctor: null, virtualdj, programmer, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_properties: [], group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx, link }, adapters: 0, visualizer_window: false, ddp: [], audio_input: input, unread: [] };
 // A Changed reply with no new part of Execute.
 const sameExecute = { buttons: null, controls: null, pages: null, locked: null, undo: null, priorities: null, fade_outs: null, solo_groups: null, chase_orders: null, timings: null, speeds: null, time_units: null, phase_stacks: null, colours: null, default_fade_out: null };
 // A Changed reply with no new part of the rig and the programmer.
-const sameRig = { patch: null, groups: null, group_masters: null, group_properties: null, palettes: null, position_palettes: null, looks: null, layouts: null, room: null, mappings: null, song_cues: null, song_phases: null, songs: null, open_song: null, record_live: null, controller: null, session_log: null, doctor: null, virtualdj: null, programmer: null, lights: [], held_channels: null, record_option: null, load: null };
+const sameRig = { patch: null, groups: null, group_masters: null, group_properties: null, palettes: null, position_palettes: null, cues: null, layouts: null, room: null, mappings: null, song_cues: null, song_phases: null, songs: null, open_song: null, record_live: null, controller: null, session_log: null, doctor: null, virtualdj: null, programmer: null, lights: [], held_channels: null, record_option: null, load: null };
 
 // [picture before, reply, picture after]
 const table = [
@@ -43,7 +43,7 @@ const table = [
   [
     picture,
     { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], ...sameRig, adapters: 2, visualizer_window: true, ddp: ["127.0.0.1:4048"], audio_input: lostInput, ...sameExecute } },
-    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, undo: picture.undo, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 2, visualizer_window: true, ddp: ["127.0.0.1:4048"], audio_input: lostInput, unread: [] },
+    { cues: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, undo: picture.undo, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 2, visualizer_window: true, ddp: ["127.0.0.1:4048"], audio_input: lostInput, unread: [] },
   ],
   [
     picture,
@@ -61,7 +61,7 @@ const table = [
         ...sameExecute,
       },
     },
-    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, undo: picture.undo, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 0, visualizer_window: true, ddp: [], audio_input: input, unread: [] },
+    { cues: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, undo: picture.undo, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 0, visualizer_window: true, ddp: [], audio_input: input, unread: [] },
   ],
   // The load of the parts comes with the other state of the desk. A bad load keeps the last one and is unread.
   [
@@ -77,7 +77,7 @@ const table = [
   // A Picture whose ring is not a list keeps the programmer of the last picture.
   [picture, { Picture: { ...picture, programmer: { ...programmer, ring: "Red" } } }, { ...picture, unread: ["programmer"] }],
   // A bad colour of a cue stack: the desk keeps the last colours, and the part is unread.
-  [picture, { Picture: { ...picture, colours: [{ look: 2, colour: { red: 65536, green: 0, blue: 0 }, set: true }] } }, { ...picture, unread: ["colours"] }],
+  [picture, { Picture: { ...picture, colours: [{ stack: 2, colour: { red: 65536, green: 0, blue: 0 }, set: true }] } }, { ...picture, unread: ["colours"] }],
   // A bad list of the cue stacks of the phases: the desk keeps the last one, and the part is unread.
   [picture, { Picture: { ...picture, phase_stacks: { show: 1, song: [] } } }, { ...picture, unread: ["phase_stacks"] }],
   // A bad list of the corrected phases: the desk keeps the last one, and the part is unread.
@@ -95,12 +95,12 @@ for (const [before, reply, after] of table) {
   test(`receive ${JSON.stringify(reply)}`, () => assert.deepEqual(receive(before, reply), after));
 }
 
-// A null delta means the library of looks did not change. Removing its last look sends [].
+// A null delta means the library of cue stacks did not change. Removing its last cue stack sends [].
 for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name: "Blue" }], [{ ...saved[0], name: "Blue" }]]]) {
-  test(`saved looks after delta ${JSON.stringify(change)}`, () => {
-    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], ...sameRig, looks: change, adapters: 0, visualizer_window: false, ddp: [], audio_input: input, ...sameExecute } });
-    assert.deepEqual(next.looks, expected);
-    if (change === null) assert.equal(next.looks, saved);
+  test(`saved cues after delta ${JSON.stringify(change)}`, () => {
+    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], ...sameRig, cues: change, adapters: 0, visualizer_window: false, ddp: [], audio_input: input, ...sameExecute } });
+    assert.deepEqual(next.cues, expected);
+    if (change === null) assert.equal(next.cues, saved);
   });
 }
 
@@ -122,7 +122,7 @@ for (const [channels, expected] of merges) {
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
 // A Picture or a Changed reply with a bad part is read: `receive` marks the part as unread (FR10.1, A 113).
-const parts = { show: "Kept", looks: [], buttons: [], controls: [], pages: [[8, 8, 1]], locked: false, undo: false, recorded: null, priorities: [], fade_outs: [], solo_groups: [], group_properties: [], chase_orders: [], timings: [], speeds: [], time_units: [], phase_stacks: { show: [], song: [] }, colours: [], default_fade_out: 0, layouts: [], room: picture.room, mappings: [], song_cues: [], song_phases: [], songs: [], open_song: { song: null, playhead: 0, runs: false }, record_live: { on: false, take: null, refused: null, tail: [] }, controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null }, session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false }, doctor: null, virtualdj, programmer, state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], group_properties: [], group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx, link }, adapters: 0, visualizer_window: false, ddp: [], audio_input: input };
+const parts = { show: "Kept", cues: [], buttons: [], controls: [], pages: [[8, 8, 1]], locked: false, undo: false, recorded: null, priorities: [], fade_outs: [], solo_groups: [], group_properties: [], chase_orders: [], timings: [], speeds: [], time_units: [], phase_stacks: { show: [], song: [] }, colours: [], default_fade_out: 0, layouts: [], room: picture.room, mappings: [], song_cues: [], song_phases: [], songs: [], open_song: { song: null, playhead: 0, runs: false }, record_live: { on: false, take: null, refused: null, tail: [] }, controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null }, session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false }, doctor: null, virtualdj, programmer, state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], group_properties: [], group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx, link }, adapters: 0, visualizer_window: false, ddp: [], audio_input: input };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
   [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],
@@ -130,16 +130,16 @@ const texts = [
   [JSON.stringify({ SaveFailed: null }), false],
   [JSON.stringify({ Started: { play: { slot: 1, generation: 9 } } }), true],
   [JSON.stringify({ Started: { play: { slot: 1 } } }), false],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: saved } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", cue: {} }] } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", pattern: {} }] } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], cues: saved } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], cues: [{ stack: 1, name: "Incomplete", cue: {} }] } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], cues: [{ stack: 1, name: "Incomplete", pattern: {} }] } }), true],
   ['"Accepted"', true],
   ['{"Refused":{"reason":"QueueFull"}}', true],
   [JSON.stringify({ Picture: { ...parts, universes: [] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [] } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: null } }), true],
-  [JSON.stringify({ Changed: { ...parts, channels: [], looks: null } }), true],
-  [JSON.stringify({ Changed: { ...parts, channels: [], looks: ["Blue"] } }), true], // a bad part of the rig: the looks are an unread part
+  [JSON.stringify({ Picture: { ...parts, universes: [], cues: null } }), true],
+  [JSON.stringify({ Changed: { ...parts, channels: [], cues: null } }), true],
+  [JSON.stringify({ Changed: { ...parts, channels: [], cues: ["Blue"] } }), true], // a bad part of the rig: the cue stacks are an unread part
   [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), blackout_hold: {} } } }), true],
   [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), plays: [null] } } }), true],
   ["null", false],
@@ -179,9 +179,9 @@ const unopened = [
   ["CannotRead", "The engine could not read the show file."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
   [{ Taken: { fixture: 12 } }, "Fixture 12 repeats a fixture or light number."],
-  [{ LookTaken: { look: 7 } }, "More than one cue stack uses number 7."],
+  [{ StackTaken: { stack: 7 } }, "More than one cue stack uses number 7."],
   [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
-  [{ Refused: { reason: { LookInUse: { look: 7 } } } }, "The engine could not apply the settings in this show."],
+  [{ Refused: { reason: { StackInUse: { stack: 7 } } } }, "The engine could not apply the settings in this show."],
   [{ TooBig: { most: 67_108_864 } }, "The show file exceeds the size limit of 67,108,864 bytes."],
 ];
 const saves = [
@@ -193,7 +193,7 @@ const saves = [
 for (const [show, trouble] of saves) {
   test(`both subscription messages carry the show file state ${JSON.stringify(show)}`, () => {
     const full = decode(JSON.stringify({ Picture: { ...picture, show } }));
-    const delta = decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } }));
+    const delta = decode(JSON.stringify({ Changed: { ...parts, show, cues: null, channels: [] } }));
     assert.deepEqual(receive(undefined, full).show, show);
     assert.deepEqual(receive(picture, delta).show, show);
     assert.equal(showTrouble(show), trouble);
@@ -203,10 +203,10 @@ const badReasons = [
   null, "", "Missing", {}, [], { CannotRead: {} }, { Other: {} },
   { Broken: null }, { Broken: { line: 3 } }, { Broken: { line: "3", column: 6 } },
   { Broken: { line: 3, column: -1 } }, { Broken: { line: 1.25, column: 6 } }, { Newer: { version: 99 } }, { Older: { version: 3 } },
-  { Taken: { fixture: 65_536 } }, { LookTaken: { look: -1 } }, { TooBig: { most: Number.MAX_SAFE_INTEGER + 1 } },
+  { Taken: { fixture: 65_536 } }, { StackTaken: { stack: -1 } }, { TooBig: { most: Number.MAX_SAFE_INTEGER + 1 } },
   { Refused: {} }, { Refused: { reason: null } }, { Refused: { reason: "" } },
-  { Refused: { reason: { LookInUse: 1 } } }, { Refused: { reason: { Foo: {}, Bar: {} } } },
-  { Taken: { fixture: 1 }, LookTaken: { look: 2 } },
+  { Refused: { reason: { StackInUse: 1 } } }, { Refused: { reason: { Foo: {}, Bar: {} } } },
+  { Taken: { fixture: 1 }, StackTaken: { stack: 2 } },
 ];
 for (const show of [
   undefined, null, "Saved", {}, { LeftAlone: null }, { LeftAlone: {} },
@@ -216,7 +216,7 @@ for (const show of [
   test(`marks the show as unread, in a first picture and in a change, with an unreadable show state ${JSON.stringify(show)}`, () => {
     const first = receive(undefined, decode(JSON.stringify({ Picture: { ...picture, show } })));
     assert.deepEqual([first.show, first.unread], [undefined, ["show"]]);
-    const changed = decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } }));
+    const changed = decode(JSON.stringify({ Changed: { ...parts, show, cues: null, channels: [] } }));
     assert.deepEqual([receive(picture, changed)?.show, receive(picture, changed)?.unread], [picture.show, ["show"]]);
   });
 }

@@ -20,23 +20,23 @@ export const deckText = (deck: number | null, level: number | null): string[] =>
 export function Running(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
   /** The cue stacks that run. `For` keeps the row of each cue stack that stays, so a new picture keeps its Stop button. */
-  const looks = () => props.engine.picture()?.state.plays.map((play) => play.look) ?? [];
-  const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
-  const blink = (look: number) => blinkOf(playOf(props.engine, look), props.engine.picture()?.state.clock.beat ?? 0);
-  const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look)?.colour;
+  const cues = () => props.engine.picture()?.state.plays.map((play) => play.stack) ?? [];
+  const nameOf = (stack: number) => props.engine.picture()?.cues.find((each) => each.stack === stack)?.name ?? "";
+  const blink = (stack: number) => blinkOf(playOf(props.engine, stack), props.engine.picture()?.state.clock.beat ?? 0);
+  const colourOf = (stack: number) => props.engine.picture()?.colours.find((each) => each.stack === stack)?.colour;
   const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (
     <View name="Running" refused={reason()} tools={<Row kind="end"><Button filled label="Release all" onPress={() => void releaseAll()} /></Row>}>
       <List label="Running" empty="No cue stack runs.">
-        <For each={looks()}>
-          {(look) => (
-            <ListRow name={nameOf(look)} mark={{ own: colourOf(look), blink: blink(look) }} readings={blink(look) === undefined ? [] : ["Waits"]}
-              actions={<Button label="Stop" onPress={() => void stopStack(props.engine, look).then(setReason)} />} />
+        <For each={cues()}>
+          {(stack) => (
+            <ListRow name={nameOf(stack)} mark={{ own: colourOf(stack), blink: blink(stack) }} readings={blink(stack) === undefined ? [] : ["Waits"]}
+              actions={<Button label="Stop" onPress={() => void stopStack(props.engine, stack).then(setReason)} />} />
           )}
         </For>
         <Index each={props.engine.picture()?.song_stacks ?? []}>
           {(stack) => (
-            <ListRow name={nameOf(stack().look)} mark={{ own: colourOf(stack().look) }}
+            <ListRow name={nameOf(stack().stack)} mark={{ own: colourOf(stack().stack) }}
               readings={[LEVEL_TEXT[stack().level], ...deckText(stack().deck ?? null, stack().show_level ?? null), `Control ${stack().control} %`, `Load ${stack().load} ${stack().load === 1 ? "value" : "values"}`]} />
           )}
         </Index>

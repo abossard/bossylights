@@ -27,7 +27,7 @@ struct Channel {
 #[derive(Clone, Default)]
 struct Source {
     /// Its cue stack, while it gives values.
-    look: Option<u16>,
+    stack: Option<u16>,
     /// The channels that it has while the programmer does not hold them.
     has: usize,
     /// Those that the programmer holds.
@@ -38,7 +38,7 @@ impl Control {
     /// A cue stack starts or ends to give values.
     pub(crate) fn play(&mut self, sound: Sound, on: bool) {
         let source = self.sources.entry(sound.entry.into()).or_default();
-        source.look = on.then_some(sound.look);
+        source.stack = on.then_some(sound.stack);
         self.sources.retain(|_, source| source.counts());
     }
 
@@ -98,14 +98,14 @@ impl Control {
 
     /// The cue stacks that give values now.
     pub(crate) fn running(&self) -> impl Iterator<Item = Part> {
-        let looks = self.sources.values().filter_map(|source| source.look);
-        looks.map(Part::cue_stack)
+        let stacks = self.sources.values().filter_map(|source| source.stack);
+        stacks.map(Part::cue_stack)
     }
 
     /// The cue stack with the tag `tag`. `None` for one that ended.
     pub(crate) fn cue_stack(&self, tag: SourceTag) -> Option<Part> {
         let source = self.sources.get(&tag.entry()?)?;
-        source.look.map(Part::cue_stack)
+        source.stack.map(Part::cue_stack)
     }
 
     /// For each cue stack, the part of its channels that the programmer does not hold, in percent.
@@ -115,7 +115,7 @@ impl Control {
         running.filter_map(|source| {
             let free = source.has.saturating_sub(source.held);
             let share = 100.0 * free as f64 / source.has as f64;
-            Some((Part::cue_stack(source.look?), share))
+            Some((Part::cue_stack(source.stack?), share))
         })
     }
 
@@ -143,6 +143,6 @@ impl Channel {
 
 impl Source {
     fn counts(&self) -> bool {
-        self.look.is_some() || self.has > 0
+        self.stack.is_some() || self.has > 0
     }
 }

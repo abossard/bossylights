@@ -396,7 +396,7 @@ async function pick(part: Locator, list: Parameters<typeof listOf>[1], name: str
 }
 
 /** The FX 1 of Cue 1 of Cue stack 1, as a command names it. */
-const FX_1 = { look: 1, cue: 1, at: 1 };
+const FX_1 = { stack: 1, cue: 1, at: 1 };
 
 const faderOf = (fx: Locator, name: "Size" | "Speed") => fx.getByRole("slider", { name, exact: true });
 
@@ -1348,7 +1348,7 @@ test("a script draws on 4 LED Matrix lines: from the press on, each frame of a b
   // The Shape "Script" waits for the list of the scripts, here LIST_MS. In the session log this press has the time from the press on, as each other press.
   const LIST_MS = 40;
   const log = (choice: "Off" | "Traces") => request(again.engine, { SessionLog: { Choice: choice } });
-  expect(await send(again.engine, { RemoveFx: { look: 1, cue: 1, at: 1 } })).toBe("Accepted");
+  expect(await send(again.engine, { RemoveFx: { stack: 1, cue: 1, at: 1 } })).toBe("Accepted");
   expect(await log("Traces")).toBe("Accepted");
   const late = await holdScripts(page, again.engine);
   await page.reload();
@@ -1375,7 +1375,7 @@ test("each control of an FX sends one setting, and while the picture is late a c
   await record(page, show, "Mover", 20, 1);
   await recordCommands(page);
   await inOptions(page, 1, async (options) => {
-    expect.soft(await sentBy(page, async () => void (await addFx(options, 1))), "Add FX names the cue and the group").toEqual([{ AddFx: { look: 1, cue: 1, group: BACK } }]);
+    expect.soft(await sentBy(page, async () => void (await addFx(options, 1))), "Add FX names the cue and the group").toEqual([{ AddFx: { stack: 1, cue: 1, group: BACK } }]);
     const fx = await fxOf(options, 1);
     const one = async (hand: () => Promise<unknown>, change: unknown) =>
       expect.soft(await sentBy(page, async () => void (await hand())), `${JSON.stringify(change)} is one setting`).toEqual([{ SetFx: { ...FX_1, change } }]);
@@ -1447,8 +1447,8 @@ test("a script fades with its cue: from a cue of one colour and back, below anot
   const { fixture } = (await query(engine)).patch.find(({ name }) => name === "Mover")!;
   for (let cue = 3; cue <= 12; cue++) {
     await send(engine, { SetProperty: { target: { Fixture: { fixture } }, value: { Intensity: 0.2 * 65535 } } });
-    expect(await send(engine, { RecordCue: { look: 1 } }), `Cue ${cue}`).toBe("Accepted");
-    await addFxOf(engine, BACK, { look: 1, cue, at: 1 }, { Script: "steps.js" });
+    expect(await send(engine, { RecordCue: { stack: 1 } }), `Cue ${cue}`).toBe("Accepted");
+    await addFxOf(engine, BACK, { stack: 1, cue, at: 1 }, { Script: "steps.js" });
   }
   await record(page, show, "Mover", 20, 2);
   await pressStack(page, 2, false);
@@ -2112,7 +2112,7 @@ test("8 scripts run at the same time in 1 cue: each FX says its load below its F
     await clock.advance(4 * BEAT_MS);
     await settled(page);
     const one = await loadOf(await fxOf(options, 1), 1);
-    for (let at = 2; at <= 8; at++) await addFxOf(engine, BACK, { look: 1, cue: 1, at }, { Script: "huerainbow.js" });
+    for (let at = 2; at <= 8; at++) await addFxOf(engine, BACK, { stack: 1, cue: 1, at }, { Script: "huerainbow.js" });
     const each = Array.from({ length: 8 }, (_, at) => at + 1);
     const loads = async () => {
       await settled(page);
@@ -2172,7 +2172,7 @@ test("each script of the script folder runs from the desk: with the sound of the
       const pictures = new Set<string>();
       for (let frame = 1; frame <= 6; frame++) {
         await clock.advance(period);
-        const reply = await request(engine, { FxPicture: { look: 1, cue: 1, at: 1 } });
+        const reply = await request(engine, { FxPicture: { stack: 1, cue: 1, at: 1 } });
         const shown = typeof reply === "object" && "FxPicture" in reply ? reply.FxPicture : null;
         expect(shown?.fault, `${file} has no fault in its frame ${frame}`).toBeNull();
         expect({ columns: shown!.columns, light: shown!.cells, white: shown!.white.flatMap((white) => [white, white, white]) }, `${file}: the FX preview is the DDP frame ${frame}`).toEqual(lights());

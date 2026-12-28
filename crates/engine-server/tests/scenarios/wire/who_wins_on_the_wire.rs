@@ -1,12 +1,12 @@
 //! M3 T3 end to end over the API: who wins, read on a fake DMX USB Pro. Two Generic RGB
 //! PARs: PAR 1 at 1:1 in mode RGB, PAR 2 at 1:4 in mode RGB Dimmer (its dimmer at 1:7
 //! takes a brightness; PAR 1 has none, so a brightness alone offers nothing there).
-//! A Low look plays blue on both at full; a Normal look green and a High look red on PAR 1
+//! A Low cue stack plays blue on both at full; a Normal cue stack green and a High cue stack red on PAR 1
 //! only. PAR 1 shows the highest priority level, PAR 2 stays blue. Each release reveals the
 //! level under it. Then each control on its own: explicit zero, blackout, `ReleaseChannels`,
 //! `ReleaseAll`, the highest intensity, `Stay` and `Reveal`, stopped holds after a
-//! settings edit, and a direct grab over a playing High look. A pad switched off under
-//! `Reveal` shows what is under it; a hand stays above every look until released, whatever
+//! settings edit, and a direct grab over a playing High cue stack. A pad switched off under
+//! `Reveal` shows what is under it; a hand stays above every cue stack until released, whatever
 //! the settings (#416).
 
 use crate::test_text::{PLAY_KEYS, PLAYING};
@@ -66,13 +66,16 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
-/// Sets look `look` to `priority` and starts it: its play.
-async fn start(socket: &mut Socket, look: u16, priority: &str) -> Value {
-    let level = json!({"SetPriorityLevel": {"look": look, "priority": priority}});
+/// Sets cue stack `stack` to `priority` and starts it: its play.
+async fn start(socket: &mut Socket, stack: u16, priority: &str) -> Value {
+    let level = json!({"SetPriorityLevel": {"stack": stack, "priority": priority}});
     accepted(socket, level).await;
-    let started = command(socket, json!({"StartLook": {"look": look}})).await;
+    let started = command(socket, json!({"StartStack": {"stack": stack}})).await;
     let play = started["Started"]["play"].clone();
-    assert!(play.is_object(), "look {look} at {priority}: {started}");
+    assert!(
+        play.is_object(),
+        "cue stack {stack} at {priority}: {started}"
+    );
     play
 }
 
@@ -115,7 +118,7 @@ fn set(target: &Value, value: Value) -> Value {
 }
 
 /// Holds each of `values` on `target` in the programmer and records them as a cue: the
-/// next free look. Ends the play that Record starts.
+/// next free cue stack. Ends the play that Record starts.
 async fn cue(socket: &mut Socket, target: &Value, values: &[Value]) {
     for value in values {
         grab(socket, set(target, value.clone())).await;
@@ -189,7 +192,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     // a pad switched off with nothing under it: PAR 1 at its rest in the next frames
     let pad = start(s, 3, "High").await;
     until_dmx(&wire, RED, DARK).await;
-    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    accepted(s, json!({"StopPlay": {"play": pad}})).await;
     until_dmx(&wire, DARK, DARK).await;
     until_picture(s, "/state/plays", &json!([])).await;
 
@@ -204,9 +207,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
         s,
         "/state/plays",
         &json!([
-            {"play": low, "look": 1, "priority": "Low", "waits": false},
-            {"play": normal, "look": 2, "priority": "Normal", "waits": false},
-            {"play": high, "look": 3, "priority": "High", "waits": false},
+            {"play": low, "stack": 1, "priority": "Low", "waits": false},
+            {"play": normal, "stack": 2, "priority": "Normal", "waits": false},
+            {"play": high, "stack": 3, "priority": "High", "waits": false},
         ]),
     )
     .await;
@@ -269,7 +272,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 255).await;
     // Reveal: a stopped play leaves nothing
-    accepted(s, json!({"StopLook": {"play": dark}})).await;
+    accepted(s, json!({"StopPlay": {"play": dark}})).await;
     until_dimmer(&wire, 255).await;
     until_dmx(&wire, BLUE, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": full}})).await;
@@ -277,25 +280,25 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     accepted(s, rules("Stay")).await;
     let normal = start(s, 2, "Normal").await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": normal}})).await;
+    accepted(s, json!({"StopPlay": {"play": normal}})).await;
     then_shows(s, &wire, GREEN).await;
-    until_picture(s, "/state/plays/1/look", &json!(2)).await;
+    until_picture(s, "/state/plays/1/stack", &json!(2)).await;
     accepted(s, rules("Reveal")).await;
     until_dmx(&wire, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "waits": false}]);
+    let alone = json!([{"play": low, "stack": 1, "priority": "Low", "waits": false}]);
     until_picture(s, "/state/plays", &alone).await;
 
     // a pad switched off under Reveal shows what is under it: red High over the Low blue
     let pad = start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    accepted(s, json!({"StopPlay": {"play": pad}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
     until_picture(s, "/state/plays", &alone).await;
     // a pad's One time cue stack that reaches its own end leaves nothing too: red over
     // the Low blue for its Hold, then blue, and the pad is off in the picture
-    let order = |order| json!({"SetChaseOrder": {"look": 3, "order": order}});
+    let order = |order| json!({"SetChaseOrder": {"stack": 3, "order": order}});
     accepted(s, order("OneTime")).await;
-    let started = command(s, json!({"StartLook": {"look": 3}})).await;
+    let started = command(s, json!({"StartStack": {"stack": 3}})).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&wire, RED, BLUE).await;
     until_dmx(&wire, BLUE, BLUE).await;
@@ -306,12 +309,12 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&wire, RED, BLUE).await;
     let green = start(s, 2, "High").await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": green}})).await;
+    accepted(s, json!({"StopPlay": {"play": green}})).await;
     until_dmx(&wire, RED, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": red}})).await;
+    accepted(s, json!({"StopPlay": {"play": red}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
 
-    // a direct grab over a playing High look, released: the look shows again
+    // a direct grab over a playing High cue stack, released: the cue stack shows again
     let high = start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
     grab(
@@ -340,7 +343,7 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     let low = start(s, 1, "Low").await;
     until_dmx(&wire, BLUE, BLUE).await;
 
-    // a grab stays above a High look started later
+    // a grab stays above a High cue stack started later
     grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&wire, GREEN, BLUE).await;
     let high = start(s, 3, "High").await;
@@ -371,11 +374,11 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     let pad = start(s, 5, "High").await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
-    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    accepted(s, json!({"StopPlay": {"play": pad}})).await;
     until_dimmer(&wire, 200).await;
     then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 200).await;
-    // the hand released: the look's value again
+    // the hand released: the cue stack's value again
     accepted(
         s,
         json!({"ReleaseProperty": {"target": par(2), "property": "Intensity"}}),
@@ -383,7 +386,7 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     .await;
     until_dimmer(&wire, 255).await;
 
-    // a grab over a still-playing High look stays until released
+    // a grab over a still-playing High cue stack stays until released
     let high = start(s, 3, "High").await;
     until_dmx(&wire, RED, BLUE).await;
     grab(s, set(&par(1), colour(GREEN))).await;
@@ -400,11 +403,11 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     accepted(s, rules("Reveal")).await;
     until_picture(s, "/state/rules/other_end", &json!("Reveal")).await;
     until_dmx(&wire, RED, RED).await;
-    // ReleaseProperty: the direct holds of that property go, the High look stays
+    // ReleaseProperty: the direct holds of that property go, the High cue stack stays
     let release = |property| json!({"ReleaseProperty": {"target": both, "property": property}});
     accepted(s, release("Colour")).await;
     until_dmx(&wire, RED, BLUE).await;
-    // a brightness alone: PAR 2's dimmer takes it, and on PAR 1, which has no dimmer, it scales the red of the High look to dark
+    // a brightness alone: PAR 2's dimmer takes it, and on PAR 1, which has no dimmer, it scales the red of the High cue stack to dark
     grab(s, set(&both, json!({"Intensity": 0}))).await;
     until_dimmer(&wire, 0).await;
     until_dmx(&wire, DARK, BLUE).await;
@@ -414,18 +417,18 @@ async fn a_grab_holds_until_its_release_on_dmx() {
     accepted(s, release("Intensity")).await; // nothing held: a no-op
     accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&wire, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "waits": false}]);
+    let alone = json!([{"play": low, "stack": 1, "priority": "Low", "waits": false}]);
     until_picture(s, "/state/plays", &alone).await;
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
 }
 
-/// A play test checks the look, the priority and the state of a play. It compares no
+/// A play test checks the cue stack, the priority and the state of a play. It compares no
 /// level, cue or start, because the action changes none of them, and it still checks that
 /// a play plays and does not wait.
 #[test]
-fn the_priority_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
+fn the_priority_test_checks_the_cue_stack_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
  {
     let source = include_str!("who_wins_on_the_wire.rs");
     assert!(

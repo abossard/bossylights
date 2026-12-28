@@ -21,8 +21,8 @@ const BYTES: usize = 8;
 const BITS: usize = 64;
 
 /// The cue stacks and the values that a take has in one frame at most: each visits a light or more,
-/// and a play books its frame twice ([`looks::play_work`]).
-pub(crate) const TAKE: usize = looks::WORK_LIMIT / 2;
+/// and a play books its frame twice ([`cue_stacks::play_work`]).
+pub(crate) const TAKE: usize = cue_stacks::WORK_LIMIT / 2;
 
 /// The values that the Mixer decided before the modifiers, as the tick writes them.
 pub(crate) struct BeforeMasters {
@@ -58,7 +58,7 @@ const _: () = assert!(Property::ALL.len() as u64 <= PROPERTIES + 1);
 /// the lowest 32 bits, then their light, their property and their number.
 fn code(thing: Held) -> u64 {
     match thing {
-        Held::Stack(look) => u64::from(look),
+        Held::Stack(stack) => u64::from(stack),
         Held::Modifier(slot) => MODIFIER | slot as u64,
         Held::Values(HoldName {
             property,
@@ -86,8 +86,8 @@ fn thing_of(code: u64) -> Option<Held> {
             among: (code >> AMONG) as u8,
         }))
     } else {
-        let look = u16::try_from(code).ok()?;
-        (look > 0).then_some(Held::Stack(look))
+        let stack = u16::try_from(code).ok()?;
+        (stack > 0).then_some(Held::Stack(stack))
     }
 }
 

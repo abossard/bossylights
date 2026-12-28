@@ -4,11 +4,11 @@
 
 use crate::{Cue, Progress, SOURCES};
 
-/// An FX of a plan: the FX `at` of the cue `cue` of the cue stack `look`, each counted from 0.
-/// `look` is `None` for a cue of the show of a song.
+/// An FX of a plan: the FX `at` of the cue `cue` of the cue stack `stack`, each counted from 0.
+/// `stack` is `None` for a cue of the show of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FxItem {
-    pub look: Option<u16>,
+    pub stack: Option<u16>,
     pub cue: usize,
     pub at: usize,
 }

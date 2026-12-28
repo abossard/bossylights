@@ -399,7 +399,7 @@ const chaseAt = (tempo_source: "Audio" | "VirtualDJ") => ({
   looks: stackOf(2, ...[100, 0].map((red) => ({ ...cue(STROBE_LIGHT, 1, 100, 0, { colour: { red, green: 0, blue: 0 } }), fade_in: 0.5 }))),
   time_units: [{ look: 2, unit: "Beats" }],
 });
-const startChase = async ({ engine }: Desk) => expect(await send(engine, { StartLook: { look: 2 } })).toMatchObject({ Started: { play: {} } });
+const startChase = async ({ engine }: Desk) => expect(await send(engine, { StartStack: { stack: 2 } })).toMatchObject({ Started: { play: {} } });
 /** One frame of the DMX USB Pro at 44 frames a second, rounded up to 0.001 ms: the engine counts its frames in whole ns, so 22 of them are 16 ns less than a beat. */
 const USB_FRAME_MS = Math.ceil(1_000_000 / 44) / 1000;
 /** The chase makes one pass on each beat of the source, to one frame of the DMX USB Pro and to `off` ms, and LED Matrix line 2 stays red. */
@@ -854,7 +854,7 @@ test.describe(() => {
   test("Nobody asks for 2 minutes and the ring is full: both outputs get the same frames as with questions, the view Engine names the lost records, and the next faults have the correct cause, also a cue stack that started before the loss", { tag: ["@ENGINE-VIEW", "@ENGINE-RECORDS", "@ENGINE-PROJECTION", "@ENGINE-GRAPH"] }, async ({ page, engine, clock, devices, spanOf }) => {
     const STEPS = 12;
     const steady = [[6, 153], [14, 153], ...AT_REST];
-    expect(await send(engine, { StartLook: { look: 3 } })).toMatchObject({ Started: { play: {} } });
+    expect(await send(engine, { StartStack: { stack: 3 } })).toMatchObject({ Started: { play: {} } });
     await clock.advance(SPAN_MS);
     const reads: number[] = [];
     const asked = await spanOf(async () => {
@@ -1124,7 +1124,7 @@ withLogs.describe(() => {
     const white = { red: 100, green: 100, blue: 100 };
     const each = [[{ Colour: white }], [{ Script: "huesinglecolor.js" }, { ScriptColour: { at: 1, colour: white } }]];
     for (const [n, changes] of each.entries()) {
-      await addFxOf(engine, SONG.title, { look: 1, cue: 1, at: n + 1 }, ...changes);
+      await addFxOf(engine, SONG.title, { stack: 1, cue: 1, at: n + 1 }, ...changes);
       await clock.advance(SPAN_MS);
     }
 
@@ -1141,7 +1141,7 @@ withLogs.describe(() => {
     const traces = await pressTwice();
     sameAsOff(metrics);
     sameAsOff(traces);
-    expect(await send(engine, { SetName: { look: 1, name: SONG_STACK } })).toBe("Accepted");
+    expect(await send(engine, { SetName: { stack: 1, name: SONG_STACK } })).toBe("Accepted");
     // A window tells the time from its press in whole µs. The operator opens the song on the page.
     expect(await request(engine, { Pressed: { ago: 1500, request: { Send: { command: { SetMaster: { level: 255 } } } } } })).toBe("Accepted");
     await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
@@ -1190,7 +1190,7 @@ withLogs.describe(() => {
     expect(inFile.slice(-2), "then it has the press in the bar and the press on Remove FX").toEqual([{ at: expect.any(Number), act: "Group master", from: "window", play: null }, { at: expect.any(Number), act: "Cue stack", from: "window", play: { kind: "cuestack", number: 1 } }]);
     const heard = (message: number[]) => lines.flatMap(({ midi }) => midi?.MidiIn ?? []).filter((line) => String(line.message) === String(message)).map((line) => ({ ...line, at: logged(line.at) }));
     const press = [0x90, pad, 0x7f];
-    expect(heard(press), "the message of the pad has the time of its press").toEqual([{ at: traces.started.at, message: press, control: "Pad 1, 1", commands: [{ PressButton: { look: 1 } }], frame: expect.any(Number) }]);
+    expect(heard(press), "the message of the pad has the time of its press").toEqual([{ at: traces.started.at, message: press, control: "Pad 1, 1", commands: [{ PressButton: { stack: 1 } }], frame: expect.any(Number) }]);
     const move = [0xb0, 0x31, 64];
     expect(heard(move), "the message of the fader has the level, and not the name of the group").toEqual([{ at: expect.any(Number), message: move, control: "Fader 2", commands: [{ SetGroupMaster: { group: null, level: 129 } }], frame: expect.any(Number) }]);
 
@@ -1391,7 +1391,7 @@ withLogs.describe("with a disk that gets full", () => {
   withLogs.use({ clockMode: "real", largestFile: LARGEST, extra: MOVER });
   withLogs("The disk refuses the file while the session log runs: the choice goes to Off by itself, the tab says why, the collector gets nothing more, and both outputs send the same values. When the disk has room again, the operator starts the log again", { tag: ["@ENGINE-VIEW", "@SESSION-LOG", "@SMALL-REST", "@SESSION-LOG-DISK"] }, async ({ page, engine, sessionLogs, collector, show, midi, devices, frames, spanOf }) => {
     const folder = sessionLogs!;
-    expect(await send(engine, { StartLook: { look: 2 } })).toMatchObject({ Started: { play: {} } });
+    expect(await send(engine, { StartStack: { stack: 2 } })).toMatchObject({ Started: { play: {} } });
     await light({ page, engine, show });
     const shown = await showEngine(page);
     const controller = await midi.plug();
@@ -1500,7 +1500,7 @@ async function largePicture({ view, graph, button }: Shown, engine: string, cloc
   await expect(part("Par"), "a light of a group shows as the group").toHaveCount(0);
   await expect(part("Rig"), "a light of 2 groups shows as the smaller one").toHaveText(new RegExp(`^Rig\\s*${LIGHTS.length} lights$`));
   const still = await placesOf(playing);
-  expect(await send(engine, { StartLook: { look: PLAYING.length + 1 } })).toMatchObject({ Started: { play: {} } });
+  expect(await send(engine, { StartStack: { stack: PLAYING.length + 1 } })).toMatchObject({ Started: { play: {} } });
   await clock.advance(SPAN_MS);
   await expectStacks(PLAYING.length + 1);
   expect(await placesOf(playing), "nothing moves when a cue stack starts").toEqual(still);
@@ -1528,7 +1528,7 @@ test("A show with 100 fixtures and 1000 cues against the garage rig, with the sa
     writeFileSync(file, JSON.stringify(show));
     const { engine, clock } = await reopen(file);
     await open?.(engine);
-    for (let look = 1; look <= PLAYING.length; look += 1) expect(await send(engine, { StartLook: { look } })).toMatchObject({ Started: { play: {} } });
+    for (let look = 1; look <= PLAYING.length; look += 1) expect(await send(engine, { StartStack: { stack: look } })).toMatchObject({ Started: { play: {} } });
     await clock.advance(SPAN_MS);
     const from = await clock.now();
     const first = frames().length;
@@ -1578,7 +1578,7 @@ test.describe("with the real-time clock", () => {
     /** In each 100 frames of the DMX USB Pro the engine writes about 8000 records: one for each cue stack in each engine frame. */
     const FRAMES = 500;
     const DMX = 6;
-    for (let look = 1; look <= STACKS; look += 1) expect(await send(engine, { StartLook: { look } })).toMatchObject({ Started: { play: {} } });
+    for (let look = 1; look <= STACKS; look += 1) expect(await send(engine, { StartStack: { stack: look } })).toMatchObject({ Started: { play: {} } });
     const windows = new WebSocket(`ws://${engine}/api`);
     windows.onopen = () => windows.send('"Subscribe"');
     windows.onmessage = ({ data }) => {

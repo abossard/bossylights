@@ -82,7 +82,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
       case "tempo": return "Tempo";
       case "playhead": return "Playhead";
       case "programmer": return "Programmer";
-      case "cuestack": return picture?.looks.find(({ look }) => look === number)?.name ?? `Cue stack ${number}`;
+      case "cuestack": return picture?.cues.find(({ stack }) => stack === number)?.name ?? `Cue stack ${number}`;
       case "song": return "Song";
       case "fx": return `FX ${number}`;
       case "frame": return "Engine frame";

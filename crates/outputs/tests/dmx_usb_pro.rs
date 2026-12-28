@@ -280,10 +280,10 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
     let (mut fake_find, mut fake) = Fake::new(true);
     let (entered, in_find) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
-    let mut looks = 0;
+    let mut show = 0;
     let find: Find = Box::new(move || {
-        looks += 1;
-        match looks {
+        show += 1;
+        match show {
             1 => return Err(io::ErrorKind::NotFound.into()),
             2 => {
                 let _ = entered.send(());

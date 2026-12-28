@@ -10,12 +10,12 @@ use crate::{
     ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
     OutputNumber, Priority, Refusal, State, Universes,
 };
+use cue_stacks::Preview;
 use engine_core::health::HealthSample;
 use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play,
     Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
-use looks::Preview;
 use measure::{Summary, Times};
 use std::array;
 use std::sync::Arc;

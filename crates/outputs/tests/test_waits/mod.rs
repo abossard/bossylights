@@ -264,7 +264,7 @@ fn deadlines(code: &str) -> Vec<String> {
     found
 }
 
-/// A wait of 2 s or more. A time of 1 s is the time of the simulated clock: `health.rs` and `sequence_admission.rs`.
+/// A wait of 2 s or more. A time of 1 s is the time of the simulated clock: `health.rs` and `cue_stack_admission.rs`.
 fn long_waits(code: &str) -> Vec<String> {
     let call = "Duration::from_secs(";
     find_all(code, call)

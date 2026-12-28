@@ -8,11 +8,11 @@ import { Status, type StatusProps } from "./Status.tsx";
 /**
  * | kind  | is                                            | used for                                   |
  * |-------|-----------------------------------------------|--------------------------------------------|
- * | row   | one line of a list, 44 px                     | a song, a look, a light, an output         |
- * | tile  | a box in a picture, a small word for what it is | what a look is made of, a module         |
+ * | row   | one line of a list, 44 px                     | a song, a cue stack, a light, an output         |
+ * | tile  | a box in a picture, a small word for what it is | what a cue stack is made of, a module         |
  * | cell  | one square of a grid with its reading         | a channel of a universe                    |
  * | entry | one line of a menu                            | the menu bar item and its menu             |
- * | chip  | a thing in a place, with a cross to take it out | a look on a section, a group on a look   |
+ * | chip  | a thing in a place, with a cross to take it out | a cue stack on a section, a group on a cue stack   |
  * | strip | a full line of statuses                       | the Now strip                              |
  */
 export type ItemKind = "row" | "tile" | "cell" | "entry" | "chip" | "strip";

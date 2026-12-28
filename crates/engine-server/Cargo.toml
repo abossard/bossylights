@@ -28,7 +28,7 @@ required-features = ["test-support"]
 beat-input = { path = "../beat-input" } # the beats of the sound that the engine hears
 engine = { path = "../engine" }
 engine-core = { path = "../engine-core" }
-looks = { path = "../looks" }
+cue-stacks = { path = "../cue-stacks" }
 measure = { path = "../measure" } # the `Summary` that the audio hash reports as its load
 midi = { path = "../midi" } # the presses and the LEDs of the MIDI controller
 outputs = { path = "../outputs" } # the adapters and the DDP devices that output setup lists
@@ -54,7 +54,7 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync",
 tungstenite = { version = "0.29.0", default-features = false } # the error of a read on axum's WebSocket: a message above the limit (#550)
 
 [features]
-# Hooks for this crate's own tests: which looks' edits reached the blocking pool,
+# Hooks for this crate's own tests: which edits of the show reached the blocking pool,
 # and `serve_waiting` with another listener and limits for HTTP connections and
 # WebSocket replies at Stop (#591, #589). An edit turn and a show write that a test
 # holds, and a signal when bytes of a client arrive.

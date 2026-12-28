@@ -1,5 +1,5 @@
 //! M3 T5 (#169) end to end over the API: launch on a beat or bar, read on a fake DMX USB
-//! Pro. One Generic RGB PAR at 1:1 plays red; looks start green or blue on the grid. The
+//! Pro. One Generic RGB PAR at 1:1 plays red; cue stacks start green or blue on the grid. The
 //! production tick runs on a clock the test sets wake by wake (`Wakes::wake_at`), so a
 //! tap or a request is sent at an exact time: at the time of the last wake.
 //!
@@ -28,7 +28,7 @@ const BLUE: [u8; 3] = [0, 0, 255];
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A served engine on a stepped clock with the PAR, the fake adapter at 44 Hz, and
-/// looks 1 red, 2 green, 3 blue on the PAR. Times are in ms from `zero`.
+/// cue stacks 1 red, 2 green, 3 blue on the PAR. Times are in ms from `zero`.
 struct Desk {
     _turn: tokio::sync::MutexGuard<'static, ()>,
     socket: Socket,
@@ -98,7 +98,7 @@ impl Desk {
             "mode": "RGB", "at": {"universe": 1, "address": 1},
         }});
         while command(s, patch.clone()).await != json!({"Patched": {"fixture": 1}}) {}
-        // looks 1, 2 and 3
+        // cue stacks 1, 2 and 3
         for colour in [RED, GREEN, BLUE] {
             saved_cue(s, colour).await;
         }
@@ -230,12 +230,12 @@ impl Desk {
         accepted(&mut self.socket, sent).await;
     }
 
-    /// Starts look `look` `when`: its play.
-    async fn start(&mut self, look: u16, when: &str) -> Value {
-        let sent = json!({"StartLook": {"look": look, "when": when}});
+    /// Starts cue stack `stack` `when`: its play.
+    async fn start(&mut self, stack: u16, when: &str) -> Value {
+        let sent = json!({"StartStack": {"stack": stack, "when": when}});
         let started = command(&mut self.socket, sent).await;
         let play = started["Started"]["play"].clone();
-        assert!(play.is_object(), "look {look} {when}: {started}");
+        assert!(play.is_object(), "cue stack {stack} {when}: {started}");
         play
     }
 
@@ -254,13 +254,13 @@ async fn accepted(socket: &mut Socket, sent: Value) {
 }
 
 /// The beats a play has run in a picture.
-fn own_beat(state: &Value, look: u64) -> f64 {
+fn own_beat(state: &Value, stack: u64) -> f64 {
     let play = state["plays"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|play| play["look"] == look)
-        .unwrap_or_else(|| panic!("no play of look {look}: {state}"));
+        .find(|play| play["stack"] == stack)
+        .unwrap_or_else(|| panic!("no play of cue stack {stack}: {state}"));
     state["clock"]["elapsed"].as_f64().unwrap() - play["start"].as_f64().unwrap()
 }
 
@@ -383,7 +383,7 @@ async fn a_bar_waits_two_crossings_in_one_wake_start_in_order_and_a_tap_moves_on
             .as_array()
             .unwrap()
             .iter()
-            .filter(|play| play["look"] == 2)
+            .filter(|play| play["stack"] == 2)
             .map(|play| {
                 (
                     play["play"].clone(),
@@ -424,7 +424,7 @@ async fn two_taps_drained_in_one_wake_count_at_the_times_they_were_sent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     let mut desk = Desk::new().await;
-    // red at once on a tapped beat at 0, and 31 more looks on the PAR
+    // red at once on a tapped beat at 0, and 31 more cue stacks on the PAR
     desk.at(0).await;
     desk.start(1, "Now").await;
     desk.send(json!("TapTempo")).await;
@@ -437,15 +437,15 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     desk.send(json!({"SetOtherEnd": {"other_end": "Stay"}}))
         .await;
     desk.at(100).await;
-    for &look in &waiting {
-        let sent = json!({"StartLook": {"look": look, "when": "Bar"}});
+    for &stack in &waiting {
+        let sent = json!({"StartStack": {"stack": stack, "when": "Bar"}});
         let play = command(&mut desk.socket, sent).await["Started"]["play"].clone();
-        assert!(play.is_object(), "look {look}");
-        desk.send(json!({"StopLook": {"play": play}})).await;
+        assert!(play.is_object(), "cue stack {stack}");
+        desk.send(json!({"StopPlay": {"play": play}})).await;
     }
     let full = command(
         &mut desk.socket,
-        json!({"StartLook": {"look": 2, "when": "Now"}}),
+        json!({"StartStack": {"stack": 2, "when": "Now"}}),
     )
     .await;
     assert_eq!(
@@ -453,16 +453,16 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
         json!({"Refused": {"reason": "PlayFull"}}),
         "before the wake"
     );
-    // a wake cancels them: gone from the picture, their slots and looks free
+    // a wake cancels them: gone from the picture, their slots and cue stacks free
     let state = desk.picture(120).await;
     let plays: Vec<_> = state["plays"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|play| play["look"].clone())
+        .map(|play| play["stack"].clone())
         .collect();
     assert_eq!(plays, [json!(1)], "{state}");
-    desk.send(json!({"RemoveLook": {"look": 4}})).await;
+    desk.send(json!({"RemoveStack": {"stack": 4}})).await;
     desk.start(2, "Now").await;
     assert_eq!(desk.shows(140).await, GREEN);
     // and none launches on the bar

@@ -152,7 +152,7 @@ async fn dmx_at_1(address: SocketAddr, heard: &Heard, after: usize, expected: [u
 
 /// Expected answers: Who wins, rules 1 to 3, and Generic RGB in mode `Dimmer RGB`.
 #[tokio::test]
-async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
+async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_cue_stack_wins() {
     let heard = Heard::default();
     let (served, mut socket) = patch(
         open_virtual(Some(Arc::clone(&heard))),
@@ -177,7 +177,7 @@ async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
 
     until_patched(&mut socket).await;
     let mut after = 0;
-    for (look, byte, out) in [(1, 192_u8, 192), (2, 64, 192)] {
+    for (stack, byte, out) in [(1, 192_u8, 192), (2, 64, 192)] {
         let level = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}},
             "intensity": u16::from(byte) * 257}});
         let recorded = record(&mut socket, &[level]).await;
@@ -188,7 +188,7 @@ async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
             "Accepted",
             "{recorded}"
         );
-        let start = command(&mut socket, json!({"StartLook": {"look": look}})).await;
+        let start = command(&mut socket, json!({"StartStack": {"stack": stack}})).await;
         assert!(start["Started"]["play"].is_object(), "{start}");
         after = dmx_at_1(served, &heard, after, [out, 0, 0, 0]).await;
     }

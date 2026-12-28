@@ -2,7 +2,7 @@
 import type { Mapping, MappingAction, Reply } from "./engine-api";
 
 /** What the desk reads to name a function: the name of each cue stack and of each page. */
-type Names = Pick<Extract<Reply, { Picture: unknown }>["Picture"], "looks" | "pages">;
+type Names = Pick<Extract<Reply, { Picture: unknown }>["Picture"], "cues" | "pages">;
 
 /** What a control on the screen gives to Learn, as the text that the kit keeps on it. */
 export const learnText = (action: MappingAction): string => JSON.stringify(action);
@@ -29,7 +29,7 @@ export const pageNumber = (page: number): string => `Page ${page}`;
 export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , name], at) => name ?? pageNumber(at + 1));
 
 /** The name of the function, as its control on the screen has it. */
-export function actionName(action: MappingAction, { looks, pages }: Names): string {
+export function actionName(action: MappingAction, { cues, pages }: Names): string {
   if (action === "Blackout") return "Blackout";
   if (action === "TapTempo") return "Tap";
   if ("Layout" in action) return action.Layout.name;
@@ -37,7 +37,7 @@ export function actionName(action: MappingAction, { looks, pages }: Names): stri
   const of = "Level" in action ? action.Level : action;
   if (of === "GrandMaster") return "Grand Master";
   if ("GroupMaster" in of) return masterName(of.GroupMaster.group);
-  return looks.find((each) => each.look === of.Stack.look)?.name ?? "";
+  return cues.find((each) => each.stack === of.Stack.stack)?.name ?? "";
 }
 
 /** The name of a mapping, for example "Blackout on Shift and Below 1". */

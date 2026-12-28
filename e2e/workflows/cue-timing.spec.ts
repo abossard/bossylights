@@ -497,7 +497,7 @@ const GO_FADE_OUT_MS = 2000;
 const NO_FADE_OUT = "0";
 
 /** The command that the desk had in the past for a Go on a stopped cue stack. A Go command replaces it (GO-STARTS-STACK). */
-const START_COMMAND = "StartLook";
+const START_COMMAND = "StartStack";
 
 /**
  * GO-STARTS-STACK: `commands` are the commands that the page sent for `presses` presses on Go. Each press sends one command, and it is the same command for a stopped cue stack,

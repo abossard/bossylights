@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { differences } from "./differences.mjs";
 
-const run = () => ({ frames: [0, 1, 2].map((n) => Buffer.alloc(1024, n)), times: [0, 25, 50], leds: [1, 2], answers: [["PlaySong", "Done"], [{ StopLook: { play: 1 } }, "Done"]], parts: [{ part: "the show", frame: 0 }, { part: "a tap", frame: 2 }] });
+const run = () => ({ frames: [0, 1, 2].map((n) => Buffer.alloc(1024, n)), times: [0, 25, 50], leds: [1, 2], answers: [["PlaySong", "Done"], [{ StopPlay: { play: 1 } }, "Done"]], parts: [{ part: "the show", frame: 0 }, { part: "a tap", frame: 2 }] });
 const changed = (change) => { const now = run(); change(now); return now; };
 
 // [what, the new engine, the line that the lead reads]
@@ -16,7 +16,7 @@ const cases = [
   ["the time of a frame", changed(({ times }) => { times[1] = 26; }), ["frame 1 (the show): time 25 ms, now 26 ms"]],
   ["a missing frame", changed(({ frames, times }) => { frames.pop(); times.pop(); }), ["3 frames of the old engine, 2 of the new one"]],
   ["an LED", changed(({ leds }) => { leds[1] = 3; }), ["the LEDs differ"]],
-  ["an answer", changed(({ answers }) => { answers[1][1] = { Refused: { reason: "Locked" } }; }), ['answer 1 differs: [{"StopLook":{"play":1}},"Done"] now [{"StopLook":{"play":1}},{"Refused":{"reason":"Locked"}}]']],
+  ["an answer", changed(({ answers }) => { answers[1][1] = { Refused: { reason: "Locked" } }; }), ['answer 1 differs: [{"StopPlay":{"play":1}},"Done"] now [{"StopPlay":{"play":1}},{"Refused":{"reason":"Locked"}}]']],
   ["the old and the new form of a request", changed(({ answers }) => { answers[0][0] = { ReplaySong: {} }; }), []],
 ];
 

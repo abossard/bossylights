@@ -87,7 +87,7 @@ impl Desk {
     }
 
     /// Holds each of `sets` in the programmer and records them as a cue: the next free
-    /// look. Ends the play that Record starts.
+    /// cue stack. Ends the play that Record starts.
     async fn cue(&mut self, sets: &[Value]) {
         for set in sets {
             let reply = command(&mut self.client, set.clone()).await;
@@ -112,28 +112,28 @@ impl Desk {
         );
         self.accepted(json!({"SetGroup":{"name":"row","members":[fixture()]}}))
             .await;
-        // Record names each cue stack by its look number: 1 blue, then its Cue 2 red, each with
+        // Record names each cue stack by its number: 1 blue, then its Cue 2 red, each with
         // a Fade in of 2 beats and no Hold. 2 green, then its Cue 2 amber: each holds half a
         // second, one time
         let set =
             |colour| json!({"SetProperty":{"target":fixture(),"value":{"Colour":wide(colour)}}});
-        for (look, first, second, fade, hold) in
+        for (stack, first, second, fade, hold) in
             [(1, BLUE, RED, 2.0, 0.0), (2, GREEN, AMBER, 0.0, 0.5)]
         {
             self.cue(&[set(first)]).await;
             let reply = command(&mut self.client, set(second)).await;
             assert!(reply["Grabbed"]["grab"].is_object(), "{reply}");
-            self.accepted(json!({"RecordCue":{"look":look}})).await;
+            self.accepted(json!({"RecordCue":{"stack":stack}})).await;
             for cue in [1, 2] {
-                self.accepted(json!({"SetFadeIn":{"look":look,"cue":cue,"seconds":fade}}))
+                self.accepted(json!({"SetFadeIn":{"stack":stack,"cue":cue,"seconds":fade}}))
                     .await;
-                self.accepted(json!({"SetHold":{"look":look,"cue":cue,"seconds":hold}}))
+                self.accepted(json!({"SetHold":{"stack":stack,"cue":cue,"seconds":hold}}))
                     .await;
             }
         }
-        self.accepted(json!({"SetTimeUnit":{"look":1,"unit":"Beats"}}))
+        self.accepted(json!({"SetTimeUnit":{"stack":1,"unit":"Beats"}}))
             .await;
-        self.accepted(json!({"SetChaseOrder":{"look":2,"order":"OneTime"}}))
+        self.accepted(json!({"SetChaseOrder":{"stack":2,"order":"OneTime"}}))
             .await;
         self.accepted(json!({"SetOtherEnd":rules()})).await;
     }
@@ -147,9 +147,9 @@ impl Desk {
         assert_eq!(picture["lights"], json!([]));
         assert_eq!(picture["universes"], json!([vec![0; 512]]));
         assert_eq!(picture["state"]["rules"], rules());
-        let looks = picture["looks"].as_array().unwrap();
+        let saved = picture["cues"].as_array().unwrap();
         let named = |name: &str| -> Vec<&Value> {
-            looks.iter().filter(|row| row["name"] == name).collect()
+            saved.iter().filter(|row| row["name"] == name).collect()
         };
         // The colour of each entry of a cue, in percent (M5).
         let colours = |cue: &Value| -> Vec<Value> {
@@ -163,7 +163,7 @@ impl Desk {
         let blue = json!({"red":0, "green":0, "blue":100});
         let green = json!({"red":0, "green":100, "blue":0});
         let amber = json!({"red":100, "green":50.196, "blue":0});
-        let units = json!([{"look":1,"unit":"Beats"}, {"look":2,"unit":"Seconds"}]);
+        let units = json!([{"stack":1,"unit":"Beats"}, {"stack":2,"unit":"Seconds"}]);
         assert_eq!(picture["time_units"], units);
         let [beats, chase] = [
             ("Cue stack 1", [blue, red], 2.0, 0.0),
@@ -173,12 +173,12 @@ impl Desk {
             let cues = named(name);
             assert_eq!(cues.len(), 2, "{name}");
             for (cue, colour) in cues.iter().zip(shown) {
-                assert_eq!(cue["look"], cues[0]["look"]);
+                assert_eq!(cue["stack"], cues[0]["stack"]);
                 assert_eq!(cue["cue"]["fade_in"], fade);
                 assert_eq!(cue["cue"]["hold"], hold);
                 assert_eq!(colours(cue), [colour]);
             }
-            cues[0]["look"].clone()
+            cues[0]["stack"].clone()
         });
         (beats, chase)
     }
@@ -315,8 +315,8 @@ impl Desk {
         let full = json!({"SetIntensity":{"target":fixture(),"intensity":65535}});
         assert!(command(&mut self.client, full).await["Grabbed"]["grab"].is_object());
         self.wakes.set_time(self.launch);
-        for look in [beats, chase] {
-            let start = json!({"StartLook":{"look":look}});
+        for stack in [beats, chase] {
+            let start = json!({"StartStack":{"stack":stack}});
             assert!(command(&mut self.client, start).await["Started"]["play"].is_object());
         }
         block_in_place(|| self.wakes.wake_at(self.launch)).unwrap();
@@ -371,7 +371,7 @@ impl Desk {
                 let plays = picture["state"]["plays"].as_array().unwrap();
                 assert_eq!(plays.len(), 1);
                 assert_eq!(plays[0]["priority"], "Normal");
-                assert_eq!(plays[0]["look"], 1);
+                assert_eq!(plays[0]["stack"], 1);
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
             }

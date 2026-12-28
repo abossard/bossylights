@@ -263,7 +263,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   createEffect(() => page[1](keptPage(page[0](), pages(), engine.ready())));
   /** The number of the page that shows. */
   const pageNow = createMemo(() => shownPage(page[0](), pages()));
-  /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
+  /** The layouts that the operator stored. The list changes only when the show change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
   /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72, A 86). */
   const [edited, setEdited] = createSignal<StoredLayout>();

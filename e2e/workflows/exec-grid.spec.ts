@@ -152,7 +152,7 @@ async function showPage(pages: Locator, name: string) {
 
 /** What the show has for Execute, the groups and Learn: the cue stacks with their cells and options, the other cells, the pages, the groups and the mappings. */
 async function executeOf(engine: string) {
-  const { looks, buttons, controls, pages, priorities, fade_outs, solo_groups, chase_orders, timings, speeds, time_units, groups, group_masters, mappings } = await query(engine);
+  const { cues: looks, buttons, controls, pages, priorities, fade_outs, solo_groups, chase_orders, timings, speeds, time_units, groups, group_masters, mappings } = await query(engine);
   return { looks, buttons, controls, pages, priorities, fade_outs, solo_groups, chase_orders, timings, speeds, time_units, groups, group_masters, mappings };
 }
 
@@ -834,7 +834,7 @@ async function expectFader(grid: Locator, engine: string, debug: Locator) {
 type Changed = Extract<Reply, { Changed: unknown }>["Changed"];
 
 /** The fields of `Changed` that hold a part of the show only when it changed since the last message, else null. */
-const PARTS = ["patch", "groups", "group_masters", "palettes", "position_palettes", "looks", "buttons", "pages", "locked", "priorities", "fade_outs", "solo_groups", "chase_orders", "timings", "default_fade_out", "layouts"] as const;
+const PARTS = ["patch", "groups", "group_masters", "palettes", "position_palettes", "cues", "buttons", "pages", "locked", "priorities", "fade_outs", "solo_groups", "chase_orders", "timings", "default_fade_out", "layouts"] as const;
 
 /** Subscribes to the engine at `engine`, as the UI does. `changes` gets each `Changed` that comes after the first picture. */
 async function subscribe(engine: string) {
@@ -895,7 +895,7 @@ test("the list Control in this cell offers the XY pad and the colour palettes on
   await free.click();
   await expect(list).toHaveCount(0);
 
-  for (const [at, group] of ["Washes", "Mixed"].entries()) await addFxOf(engine, group, { look: 1, cue: 1, at: at + 1 });
+  for (const [at, group] of ["Washes", "Mixed"].entries()) await addFxOf(engine, group, { stack: 1, cue: 1, at: at + 1 });
   await inOptions(page, 1, async (options) => {
     await options.getByRole("button", { name: /^FX\b/ }).click();
     const part = options.getByRole("region", { name: "FX of Cue 1", exact: true });
@@ -1029,9 +1029,9 @@ for (const locked of LOCKS) {
 
       // LOCK-REMOVE: the engine refuses the removal of Cue stack 1, and of its cue, from another client too.
       if (locked.control === "Remove") {
-        const { look } = (await query(ENGINE)).looks.find(({ name }) => name === "Cue stack 1")!;
-        expect(await send(ENGINE, { RemoveLook: { look } }), "the engine refuses the removal from another client while Lock is on").toEqual({ Refused: { reason: "Locked" } });
-        expect(await send(ENGINE, { RemoveCue: { look, cue: 1 } }), "the engine refuses the removal of a cue from another client while Lock is on").toEqual({ Refused: { reason: "Locked" } });
+        const { stack: look } = (await query(ENGINE)).cues.find(({ name }) => name === "Cue stack 1")!;
+        expect(await send(ENGINE, { RemoveStack: { stack: look } }), "the engine refuses the removal from another client while Lock is on").toEqual({ Refused: { reason: "Locked" } });
+        expect(await send(ENGINE, { RemoveCue: { stack: look, cue: 1 } }), "the engine refuses the removal of a cue from another client while Lock is on").toEqual({ Refused: { reason: "Locked" } });
       }
 
       // In the options the fields show 1 column and 1 row, the button keeps Hybrid and At once, and Cue stack 1 keeps its button. Close the options.
@@ -1093,7 +1093,7 @@ for (const locked of LOCKS) {
       if (locked.playback === "Fader") await expectFader(grid, ENGINE, debug);
       else if (locked.control === "Remove") {
         await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(0);
-        expect((await query(ENGINE)).looks, "the show has no cue stack").toEqual([]);
+        expect((await query(ENGINE)).cues, "the show has no cue stack").toEqual([]);
         await expectOutput(ENGINE, debug, REST);
       } else await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
     } finally {
@@ -2409,15 +2409,15 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await toggle(execute.getByRole("button", { name: named("Cue stack 2") }), false);
   await expectOutput(AGAIN, debugAgain, REST);
   await recordCue(page, AGAIN, debugAgain, "Mover", 50, MOVER_HALF);
-  const { looks } = await query(AGAIN);
-  const [look1, look2, look3] = [1, 2, 3].map((n) => looks.find(({ name }) => name === `Cue stack ${n}`)!.look);
+  const { cues: looks } = await query(AGAIN);
+  const [look1, look2, look3] = [1, 2, 3].map((n) => looks.find(({ name }) => name === `Cue stack ${n}`)!.stack);
   for (const command of [
     { SetPageSize: { page: 3, columns: 9, rows: 8 } },
-    { MoveButton: { look: look3, page: 3, cell: [9, 2] } },
+    { MoveButton: { stack: look3, page: 3, cell: [9, 2] } },
     { PutControl: { page: 3, cell: [1, 1], control: "TapTempo" } },
-    { PutControl: { page: 3, cell: [2, 1], control: { Speed: { look: look2 } } } },
-    { ReferCue: { look: look2, to: look1 } },
-    { SetPriorityLevel: { look: look1, priority: "High" } },
+    { PutControl: { page: 3, cell: [2, 1], control: { Speed: { stack: look2 } } } },
+    { ReferCue: { stack: look2, to: look1 } },
+    { SetPriorityLevel: { stack: look1, priority: "High" } },
   ] satisfies Command[]) expect(await send(AGAIN, command)).toBe("Accepted");
 
   // Cue stack 1 and Cue stack 3 play. In the Page options of Strobes the second press on Remove page is at the place of the first, and a press on another place cancels it, also a press on the tab of Page 3.
@@ -2444,7 +2444,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
 
   // Cue stack 2 moves to Strobes. Now 2 cue stacks go with the page, and 2 controls: the speed of Cue stack 1 on Strobes and the speed of Cue stack 2 on Page 3. Cue stack 1 stops, and Cue stack 3 plays on.
   // Page 3 is now Page 2, with 9 columns, Cue stack 3 and Tap on their cells.
-  expect(await send(AGAIN, { MoveButton: { look: look2, page: 2, cell: [2, 1] } })).toBe("Accepted");
+  expect(await send(AGAIN, { MoveButton: { stack: look2, page: 2, cell: [2, 1] } })).toBe("Accepted");
   await expect(cellOf(grid, 2, 1).getByRole("button", { name: named("Cue stack 2") })).toHaveCount(1);
   const removeStrobes = async () => {
     await removeWith(STROBES, "2 cue stacks and 2 controls go with it");
@@ -2514,7 +2514,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugLeft = await debugOf(page, device.address);
   await expectPages(pages, [MOVERS], MOVERS);
-  expect((await query(LEFT)).looks.map(({ name }) => name), "the show has only Cue stack 3").toEqual(["Cue stack 3"]);
+  expect((await query(LEFT)).cues.map(({ name }) => name), "the show has only Cue stack 3").toEqual(["Cue stack 3"]);
   await playsThird(LEFT, debugLeft);
 });
 
@@ -3420,10 +3420,10 @@ async function openForController(page: Page, engine: string, network: Network, u
   await putTapTempo(page, 3, 1);
   await execute.getByRole("button", { name: "Add page", exact: true }).click();
   await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
-  const [red, plain] = (await query(engine)).buttons.map(({ look }) => look);
+  const [red, plain] = (await query(engine)).buttons.map(({ stack: look }) => look);
   const accepted = async (command: Command) => expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
-  await accepted({ MoveButton: { look: plain, page: 2, cell: [1, 1] } });
-  await accepted({ SetButtonSize: { look: red, columns: 2, rows: null } });
+  await accepted({ MoveButton: { stack: plain, page: 2, cell: [1, 1] } });
+  await accepted({ SetButtonSize: { stack: red, columns: 2, rows: null } });
   await showPage(pages, "Page 1");
   await expectCells(grid, [[1, 1, "Cue stack 1"], [3, 1, "Tap"]]);
   await expectOutput(engine, debug, REST);
@@ -3529,15 +3529,15 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   await accepted({ SetGroup: { name: "Mover", members: [{ Fixture: { fixture } }] } });
   await accepted({ PutControl: { page: 1, cell: [5, 5], control: { XyPad: { group: "Mover" } } } });
   await accepted({ PutControl: { page: 1, cell: [1, 8], control: { ColourPalettes: { group: "Mover" } } } });
-  await accepted({ PutControl: { page: 1, cell: [5, 8], control: { Speed: { look: red } } } });
-  await accepted({ SetPlayback: { look: red, playback: "Fader" } });
+  await accepted({ PutControl: { page: 1, cell: [5, 8], control: { Speed: { stack: red } } } });
+  await accepted({ SetPlayback: { stack: red, playback: "Fader" } });
   await expectLeds(controller, { [tap]: WHITE_OFF, [rightKey(1)]: "on" }, "Cue stack 1 has a fader");
   for (const pad of [first, padAt(5, 5), padAt(1, 8), padAt(5, 8)]) controller.tap(pad);
   controller.tap(rightKey(2));
   await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows after the presses on the fader, the XY pad, the colour palettes and the speed");
   await expectOutput(engine, debug, REST);
   controller.tap(rightKey(1));
-  await accepted({ SetPlayback: { look: red, playback: "Button" } });
+  await accepted({ SetPlayback: { stack: red, playback: "Button" } });
   await expectLeds(controller, page1(RED_OFF), "Cue stack 1 has a button again");
 
   // Layout: the screen shows the layout Outputs, which has no Execute. The button 2 at the right shows Page 2 on the pads, and the pad plays Cue stack 2. The layout Show then has Page 2.
@@ -3672,8 +3672,8 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   await expectOutput(engine, debug, REST);
 
   // Two pads: Cue stack 1 has Flash and starts at once. The release of the first pad keeps it, and Page 2 shows. The release of the second pad ends it, and it does not press the pad of Page 2.
-  for (const look of [red, plain]) await accepted({ SetButtonPress: { look, press: "Flash" } });
-  await accepted({ SetButtonStart: { look: red, start: "Now" } });
+  for (const look of [red, plain]) await accepted({ SetButtonPress: { stack: look, press: "Flash" } });
+  await accepted({ SetButtonStart: { stack: red, start: "Now" } });
   await onController(engine, 1, () => controller.press(first));
   await expectHeld(engine, MOVER_RED);
   controller.press(second);
@@ -3688,7 +3688,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
 
   // Cable: the pad of Cue stack 1 and Blackout are held on the controller, and another desk holds Cue stack 2. The cable goes: only Cue stack 2 stays at the output.
   const other = await connect(engine);
-  expect(await send(other, { PressButton: { look: plain } })).toHaveProperty("Started");
+  expect(await send(other, { PressButton: { stack: plain } })).toHaveProperty("Started");
   await expectHeld(engine, UV_FULL);
   await onController(engine, 1, () => controller.press(first));
   await expectHeld(engine, { ...MOVER_RED, ...UV_FULL });
@@ -3728,9 +3728,9 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
     await accepted({ AddGroupMaster: { group } });
     await accepted({ PutControl: { page: 3, cell, control: { GroupMaster: { group } } } });
   }
-  await accepted({ MoveButton: { look: red, page: 3, cell: [1, 1] } });
-  await accepted({ SetButtonSize: { look: red, columns: null, rows: 4 } });
-  await accepted({ SetPlayback: { look: red, playback: "Fader" } });
+  await accepted({ MoveButton: { stack: red, page: 3, cell: [1, 1] } });
+  await accepted({ SetButtonSize: { stack: red, columns: null, rows: 4 } });
+  await accepted({ SetPlayback: { stack: red, playback: "Fader" } });
   /** The LEDs of Page 3 with the lower `rows` rows of the fader of Cue stack 1 on. The guide is on column 1 in place of the page. */
   const page3 = (rows: number, guide?: Record<number, string>) => ({
     ...Object.fromEntries((guide === undefined ? [1, 2] : [2]).flatMap((column) => [4, 3, 2, 1].slice(0, rows).map((row) => [padAt(column, row), RED_RUNS]))),
@@ -3784,7 +3784,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
 
   // The fader 2 has no fader with its left column on column 2: it does nothing. The fader 1 goes up to 100%.
   again.move(2, 0, 127);
-  await expectTraced(() => again.move(1, 127), "b0307f", "Fader 1", `SetFader(look=${red},level=255)`, page3(4), MOVER_RED);
+  await expectTraced(() => again.move(1, 127), "b0307f", "Fader 1", `SetFader(stack=${red},level=255)`, page3(4), MOVER_RED);
   again.move(1, 64);
   await expectLeds(again, page3(2), "the fader 1 has Cue stack 1 at 50% again");
   await expectOutput(engine, debug, moverAt(129));
@@ -3836,7 +3836,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   again.tap(rightKey(2));
   await expectLeds(again, page2(WHITE_OFF), "Page 2 shows while Cue stack 1 is at 100%");
   again.move(1, 20);
-  await expectTraced(() => again.press(first), "90387f", "Pad 1, 1", `PressButton(look=${plain})`, page2(WHITE_RUNS), { ...MOVER_RED, ...UV_FULL });
+  await expectTraced(() => again.press(first), "90387f", "Pad 1, 1", `PressButton(stack=${plain})`, page2(WHITE_RUNS), { ...MOVER_RED, ...UV_FULL });
   again.release(first);
   await expectLeds(again, page2(WHITE_OFF), "Cue stack 2 is off on Page 2");
   await expectOutput(engine, debug, MOVER_RED);
@@ -3907,9 +3907,9 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   await expectOutput(engine, debug, REST);
 
   // Cue stack 1 gets its button on Page 1 again.
-  await accepted({ SetPlayback: { look: red, playback: "Button" } });
-  await accepted({ SetButtonSize: { look: red, columns: null, rows: 1 } });
-  await accepted({ MoveButton: { look: red, page: 1, cell: [1, 1] } });
+  await accepted({ SetPlayback: { stack: red, playback: "Button" } });
+  await accepted({ SetButtonSize: { stack: red, columns: null, rows: 1 } });
+  await accepted({ MoveButton: { stack: red, page: 1, cell: [1, 1] } });
 
   // The engine stops with Page 2 on the screen: each LED is off.
   last.tap(rightKey(2));
@@ -3972,7 +3972,7 @@ test("hold a Flash button on the screen while the controller shows another page:
     };
   });
   const { mover, pages, red, plain, accepted } = await openForController(page, engine, network);
-  await accepted({ SetButtonPress: { look: red, press: "Flash" } });
+  await accepted({ SetButtonPress: { stack: red, press: "Flash" } });
   const controller = await midi.plug();
   await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
   const first = padAt(1, 1);
@@ -3998,7 +3998,7 @@ test("hold a Flash button on the screen while the controller shows another page:
     { has: "nothing", cell: [2, 2], letsGo: () => page.mouse.up() },
   ] as const;
   for (const { has, cell, letsGo } of cases) {
-    await accepted({ MoveButton: { look: plain, page: 2, cell: [...cell] } });
+    await accepted({ MoveButton: { stack: plain, page: 2, cell: [...cell] } });
     await holdOnScreen(mover);
     await expectHeld(engine, MOVER_RED);
     controller.tap(rightKey(2));
@@ -4020,7 +4020,7 @@ test("hold a Flash button on the screen while the controller shows another page:
 // - The USB cable goes: the controller lets go only its own hold. It also holds Blackout, which goes at the same moment.
 test("hold a Flash cue stack with the screen and with a pad, or in 2 windows: the light stays on until the last control lets go, also when the first one is the controller that loses its cable", { tag: ["@APC-MINI"] }, async ({ page, engine, network, midi }) => {
   const { mover, red, accepted } = await openForController(page, engine, network);
-  await accepted({ SetButtonPress: { look: red, press: "Flash" } });
+  await accepted({ SetButtonPress: { stack: red, press: "Flash" } });
   const controller = await midi.plug();
   await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
   const first = padAt(1, 1);
@@ -4139,7 +4139,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await accepted({ SetGroup: { name: "UV", members: [{ Fixture: { fixture: uvWash } }] } });
   await accepted({ AddGroupMaster: { group: "UV" } });
   await accepted({ PutControl: { page: 2, cell: [3, 1], control: { GroupMaster: { group: "UV" } } } });
-  await accepted({ SetPlayback: { look: plain, playback: "Fader" } });
+  await accepted({ SetPlayback: { stack: plain, playback: "Fader" } });
 
   const [bar, tools, region] = [barOf(page), toolsOf(page), learnOf(page)];
   const learn = tools.getByRole("button", { name: "Learn", exact: true });
@@ -4265,12 +4265,12 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
 
   // The cue stack gets the colour Green: the pads with the inherited colour follow it. From the function gives this colour to the pad 5, 5 too.
   const [GREEN_RUNS, green] = ["21 at 100%", { red: 0, green: 65535, blue: 0 }];
-  await accepted({ SetStackColour: { look: red, colour: green } });
+  await accepted({ SetStackColour: { stack: red, colour: green } });
   await expectLeds(controller, pads(GREEN_RUNS, BLUE_RUNS), "Cue stack 1 has the colour Green");
   await pickColour(region, FROM_FUNCTION, FROM_FUNCTION);
   await expectLeds(controller, pads(GREEN_RUNS, GREEN_RUNS), "the pad 5, 5 has the colour of Cue stack 1 again");
   await pickColour(region, "Blue", FROM_FUNCTION);
-  await accepted({ SetStackColour: { look: red, colour: null } });
+  await accepted({ SetStackColour: { stack: red, colour: null } });
   await expectLeds(controller, pads(RED_RUNS, BLUE_RUNS), "Cue stack 1 has the colour of its Cue 1 again");
   await expectHeld(engine, MOVER_RED);
 
@@ -4490,7 +4490,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   // Page: Page 4 has the name Strobes and the fader of Cue stack 2, and 3 pages have a mapping with the name on their tab. Page 3 goes on the screen while the controller shows it: Strobes shows on the desk and on the controller, and the output stays.
   for (const _ of ["Page 3", "Page 4"]) await accepted("AddPage");
   await accepted({ SetPageName: { page: 4, name: "Strobes" } });
-  await accepted({ MoveButton: { look: plain, page: 4, cell: [1, 1] } });
+  await accepted({ MoveButton: { stack: plain, page: 4, cell: [1, 1] } });
   for (const [name, control, key] of [["Page 2", "Below 7", below7], ["Page 3", "Pad 7, 7", pad7], ["Strobes", "Below 8", below8]] as const) {
     await learnOn(pages.getByRole("tab", { name, exact: true }), `${name} on ${control}`, () => controller.tap(key));
   }
@@ -4551,7 +4551,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   const removeBoth = async () => {
     controller.move(4, 0, 127);
     await expectOutput(engine, debug, { ...MOVER_RED, ...UV_FULL });
-    await accepted({ RemoveLook: { look: plain } });
+    await accepted({ RemoveStack: { stack: plain } });
     await accepted({ RemoveGroup: { name: "UV" } });
     await expectOutput(engine, debug, MOVER_RED);
   };
@@ -5312,7 +5312,7 @@ test("Learn waits for a layout or a cue stack that goes or gets a new name: Lear
   const cases: Array<{ on: Locator; waits: string; change: Command }> = [
     { on: layoutButton("Band"), waits: "Band", change: { RenameLayout: { from: "Band", to: "Drums" } } },
     { on: layoutButton("Drums"), waits: "Drums", change: { RemoveLayout: { name: "Drums" } } },
-    { on: stack, waits: "Cue stack 1", change: { RemoveLook: { look: 1 } } },
+    { on: stack, waits: "Cue stack 1", change: { RemoveStack: { stack: 1 } } },
   ];
   for (const { on, waits, change } of cases) {
     await on.click();

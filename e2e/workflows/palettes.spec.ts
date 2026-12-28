@@ -1048,7 +1048,7 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
 
   // GROUP-REMOVE: an FX in the cue of Cue stack 1 gives the group Side red. The group gets the name Floor: the FX plays on, also after a new start. The palette cell shows Floor, and a press on Blue in it gives the Strobe blue.
   const SIDE_RED: Lit = { ...FRONT_ORANGE, "1/81": 255 };
-  await addFxOf(opened.engine, SIDE, { look: 1, cue: 1, at: 1 }, { Colour: { red: 100, green: 0, blue: 0 } });
+  await addFxOf(opened.engine, SIDE, { stack: 1, cue: 1, at: 1 }, { Colour: { red: 100, green: 0, blue: 0 } });
   await expectOutput(opened, SIDE_RED, "the FX gives the Strobe red");
   await useLayout(page, "Programmer");
   await fade.fill("0");

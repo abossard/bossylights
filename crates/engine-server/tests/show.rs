@@ -3,7 +3,7 @@
 //! the engine cannot open is left alone and the picture says why. A save that cannot be
 //! written leaves the file as it was, and the picture says so until the next save. A
 //! change that would take the file over its most bytes is refused, and the file kept. So
-//! is a cue over a patch that leaves the looks no room. A refused edit saves nothing.
+//! is a cue over a patch that leaves the show no room. A refused edit saves nothing.
 //! An edit made before the keeper first looks is saved. With `--show-locator` the show is
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
@@ -168,7 +168,7 @@ async fn assert_save_status(socket: &mut Socket, wanted: &Value) {
 }
 
 /// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
-/// group masters and palettes, the looks with their settings, the layouts and the room.
+/// group masters and palettes, the cue stacks with their settings, the layouts and the room.
 const KEPT: [&str; 18] = [
     "project",
     "patch",
@@ -176,7 +176,7 @@ const KEPT: [&str; 18] = [
     "group_masters",
     "palettes",
     "position_palettes",
-    "looks",
+    "cues",
     "buttons",
     "pages",
     "locked",
@@ -1781,7 +1781,7 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
 /// Make the rejected location writable afterwards: a later edit must never land there.
 #[tokio::test]
 async fn a_failed_save_as_preserves_each_state_and_the_next_edits_destination() {
-    // `looks` is missing when the reader meets `}`, at column 2.
+    // `show` is missing when the reader meets `}`, at column 2.
     let unopened = "{}";
     let left = json!({"LeftAlone": {"why": {"Broken": {"line": 1, "column": 2}}}});
     for expected in [
@@ -2026,7 +2026,7 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
         udp.recv(&mut packet).await.unwrap();
         assert_eq!(packet[10 + 36], motor, "{case}: the output");
         assert_ne!(packet[10 + 37], open(motor), "{case}: before the cue");
-        let press = json!({"PressButton": {"look": 1}});
+        let press = json!({"PressButton": {"stack": 1}});
         let started = command(&mut socket, press).await;
         assert_eq!(started.get("Refused"), None, "{case}: the cue");
         until_ddp(&udp, &[motor, open(motor)]).await;
@@ -2055,7 +2055,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     );
     stop(&mut socket, &mut first).await;
     // the red channel's name longer, so the patch is at the most it may take: the rest
-    // of the file is the room the looks may take
+    // of the file is the room the show may take
     let text = std::fs::read_to_string(&file).unwrap();
     let most = show_file::LIMIT.most;
     let red = "\"name\": \"Red\"";
@@ -2083,8 +2083,8 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     // holds. Reuse these exact boundary bytes; this front has no file or file budget.
     let (desk, mut sender, clock) =
         engine_server::Virtual::start(engine_core::Universes::new(1).unwrap()).unwrap();
-    let (patch, looks, _) = show_file::read(&saved, &sender.patch()).unwrap();
-    sender.open(Vec::new(), patch, looks).unwrap();
+    let (patch, show, _) = show_file::read(&saved, &sender.patch()).unwrap();
+    sender.open(Vec::new(), patch, show).unwrap();
     drop(saved);
     let address = common::serve_virtual(desk, sender, clock, None).await;
     let mut socket = common::connect(address).await;
@@ -2124,7 +2124,7 @@ fn red_colour() -> Value {
 }
 
 #[tokio::test]
-async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_file_kept() {
+async fn a_cue_over_a_patch_that_leaves_the_cues_no_room_is_refused_and_the_file_kept() {
     let file = show_file("no_room");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
@@ -2185,12 +2185,12 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         patch_once_read(&mut socket, dimmed).await,
         json!({"Patched": {"fixture": 1}})
     );
-    // look 1: fixture 1 at full in red
+    // cue stack 1: fixture 1 at full in red
     let bright =
         json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 65535}});
     let recorded = common::record(&mut socket, &[bright, red_colour()]).await;
     assert!(recorded["Started"]["play"].is_object(), "{recorded}");
-    // look 2: fixture 1 at zero intensity
+    // cue stack 2: fixture 1 at zero intensity
     let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
     let recorded = common::record(&mut socket, &[dark]).await;
     assert!(recorded["Started"]["play"].is_object(), "{recorded}");
@@ -2200,7 +2200,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
     let full = Err(Refusal::ShowFileFull {
         most: show_file::LIMIT.most.try_into().unwrap(),
     });
-    // The highest intensity is full. Stop of look 1 keeps it with Stay, and shows look 2 at
+    // The highest intensity is full. Stop of cue stack 1 keeps it with Stay, and shows cue stack 2 at
     // zero with Reveal.
     let stay = [255, 0, 0, 255];
     let reveal = [0, 0, 0, 0];
@@ -2239,12 +2239,12 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
                 engine_core::Rate::Sixty,
             )
             .unwrap();
-        let start = |look| json!({"StartLook": {"look": look}});
+        let start = |stack| json!({"StartStack": {"stack": stack}});
         let Begun::Started { play } = sender
             .begin(serde_json::from_value(start(1)).unwrap(), &[])
             .unwrap()
         else {
-            panic!("look 1 did not start");
+            panic!("cue stack 1 did not start");
         };
         sender
             .send(serde_json::from_value(start(2)).unwrap())
@@ -2265,7 +2265,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
             patches.send_if_modified(|kept| kept.follow(&sender)),
             reply.is_ok()
         );
-        sender.send(Command::StopLook { play }).unwrap();
+        sender.send(Command::StopPlay { play }).unwrap();
         wakes.wake().unwrap();
         until_ddp(&udp, &after).await;
         wakes.run();
@@ -2297,7 +2297,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    // look 1 plays
+    // cue stack 1 plays
     let recorded = common::record(&mut socket, &[red_colour()]).await;
     assert!(recorded.get("Started").is_some(), "{recorded}");
     wait_for_saves(&mut socket).await;
@@ -2305,14 +2305,14 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
 
     // the new file cannot be made: a folder has its name
     std::fs::create_dir(saving(&file)).unwrap();
-    // look 2, its play released
+    // cue stack 2, its play released
     let recorded = common::record(&mut socket, &[red_colour()]).await;
     let release = json!({"ReleaseHold": {"play": recorded["Started"]["play"]}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     assert_save_status(&mut socket, &json!("NotSaved")).await;
     std::fs::remove_dir(saving(&file)).unwrap();
     let before = answer_to(&mut socket, &json!("Query")).await["Picture"].clone();
-    // refused edits and a press: none of them saves look 2
+    // refused edits and a press: none of them saves cue stack 2
     let refused = [
         (
             json!({"Unpatch": {"fixture": 2}}),
@@ -2395,12 +2395,12 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
 
 #[test]
 fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
+    use cue_stacks::Show;
     use engine::{Engine, QUEUE};
     use engine_core::{
         ChannelNumbers, Color, Command, PatchCommand, Pixels, ShowFile, Text, Unopened,
     };
     use engine_core::{Refusal, Universes};
-    use looks::Looks;
 
     // The open on a desk whose queue has `free` places left: the answer and the fixtures after it.
     let open = |free: usize| {
@@ -2429,7 +2429,7 @@ fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
             .0
             .unwrap();
         let path = show_file("review-atomic");
-        std::fs::write(&path, show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
+        std::fs::write(&path, show_file::write(&patch, &Show::new(), &[]).unwrap()).unwrap();
         for _ in 0..QUEUE - free {
             sender
                 .send(Command::SetChannel {
@@ -2471,8 +2471,8 @@ enum Holds {
     NotJson,
     /// A strip from 1:510 into universe 2: no output streams them at start.
     AcrossTwoUniverses,
-    /// A dimmer, look 1 on it, and Mixer settings other than the defaults.
-    ADimmerAndALook,
+    /// A dimmer, cue stack 1 on it, and Mixer settings other than the defaults.
+    ADimmerAndACueStack,
 }
 
 /// The free places of the queue before the open, for the rows of the open.
@@ -2487,18 +2487,18 @@ enum Room {
 }
 
 /// Every row of the open of a show file: all or nothing. Each
-/// `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start;
+/// `LeftAlone` row leaves the patch, the show and the Mixer's settings as they start;
 /// only `Kept` takes them, together. The open needs room in the queue for its writers
 /// and settings in one chunk. The test fills the queue until the open is refused, then
 /// gives places back until the open fits.
 #[test]
 fn a_show_opens_whole_or_not_at_all() {
+    use cue_stacks::Show;
     use engine::{Engine, QUEUE};
     use engine_core::{
         ChannelNumbers, Color, MixRules, OtherEnd, PatchCommand, Pixels, ShowFile, Text, Unopened,
     };
     use engine_core::{Command, Refusal, Universes};
-    use looks::Looks;
 
     let dimmer = r#"{
           "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],
@@ -2520,7 +2520,7 @@ fn a_show_opens_whole_or_not_at_all() {
         why: Unopened::Refused { reason },
     };
     // (case, what the file holds, the room in the queue before the open, the answer,
-    // fixtures, looks and settings after)
+    // fixtures, cue stacks and settings after)
     let cases = [
         (
             "not there",
@@ -2572,8 +2572,8 @@ fn a_show_opens_whole_or_not_at_all() {
             unset,
         ),
         (
-            "a dimmer and a look",
-            Holds::ADimmerAndALook,
+            "a dimmer and a cue stack",
+            Holds::ADimmerAndACueStack,
             Room::Just,
             ShowFile::Kept,
             1,
@@ -2581,8 +2581,8 @@ fn a_show_opens_whole_or_not_at_all() {
             set,
         ),
         (
-            "a dimmer and a look, no room",
-            Holds::ADimmerAndALook,
+            "a dimmer and a cue stack, no room",
+            Holds::ADimmerAndACueStack,
             Room::OneShort,
             left(Refusal::QueueFull),
             0,
@@ -2591,7 +2591,7 @@ fn a_show_opens_whole_or_not_at_all() {
         ),
     ];
     // The open of a show file that `holds` on a desk whose queue has `free` places left:
-    // the answer, and the fixtures, looks and settings after.
+    // the answer, and the fixtures, cue stacks and settings after.
     let open = |holds: Holds, free: usize| {
         let (_engine, mut sender, wakes) = Engine::start_stepped(
             Universes::new(2).unwrap(),
@@ -2615,10 +2615,10 @@ fn a_show_opens_whole_or_not_at_all() {
                     },
                 };
                 let patch = sender.patch().update(strip, &[]).unwrap().0.unwrap();
-                let text = show_file::write(&patch, &Looks::new(), &[]).unwrap();
+                let text = show_file::write(&patch, &Show::new(), &[]).unwrap();
                 std::fs::write(&path, text).unwrap();
             }
-            Holds::ADimmerAndALook => std::fs::write(&path, &dimmer).unwrap(),
+            Holds::ADimmerAndACueStack => std::fs::write(&path, &dimmer).unwrap(),
         }
         for _ in 0..QUEUE - free {
             sender.send(Command::SetMaster { level: 255 }).unwrap();
@@ -2629,7 +2629,7 @@ fn a_show_opens_whole_or_not_at_all() {
         } else if path.exists() {
             std::fs::remove_file(&path).unwrap();
         }
-        let now = sender.looks();
+        let now = sender.show();
         (
             opened,
             sender.patch().fixtures().len(),
@@ -2643,17 +2643,13 @@ fn a_show_opens_whole_or_not_at_all() {
             .find(|&free| open(holds, free).0 == ShowFile::Kept)
             .unwrap()
     };
-    for (case, holds, room, answer, fixtures, looks, rules) in cases {
+    for (case, holds, room, answer, fixtures, show, rules) in cases {
         let free = match room {
             Room::Plenty => QUEUE,
             Room::Just => needed(holds),
             Room::OneShort => needed(holds) - 1,
         };
-        assert_eq!(
-            open(holds, free),
-            (answer, fixtures, looks, rules),
-            "{case}"
-        );
+        assert_eq!(open(holds, free), (answer, fixtures, show, rules), "{case}");
     }
 }
 

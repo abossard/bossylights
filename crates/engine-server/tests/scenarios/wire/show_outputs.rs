@@ -2,6 +2,7 @@
 //! their first frame, all or nothing. Rows O1 to O11 and O9d.
 
 use crate::output_common::{ASKED, Fake, read_message};
+use cue_stacks::Show;
 use engine::{Engine, Open, Sender, Wakes};
 use engine_core::{
     Adapter, ChannelNumbers, Color, OpenFailure, OutputKind, OutputNumber, Rate, Refusal,
@@ -9,7 +10,6 @@ use engine_core::{
 };
 use engine_core::{PatchCommand, Pixels, ShowFile, Unopened};
 use engine_server::Virtual;
-use looks::Looks;
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
 use rig::Patch;
@@ -72,7 +72,7 @@ fn open_show(name: &str, text: Option<&str>, sender: &mut Sender) -> ShowFile {
 }
 
 fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
-    show_file::write(patch, &Looks::new(), outputs).unwrap()
+    show_file::write(patch, &Show::new(), outputs).unwrap()
 }
 
 /// The commands that the open of a file with no output queues on a new engine. An open of

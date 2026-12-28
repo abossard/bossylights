@@ -5,7 +5,7 @@
 
 use crate::compile::Leaf;
 use core::time::Duration;
-use engine_core::{AtPress, ChannelSet, CueMix, CueSteps, FadeStart, Field, LEVELS, Since};
+use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, LEVELS, Since};
 use rig::Targets;
 
 /// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
@@ -22,7 +22,7 @@ pub struct Rows {
     pub(crate) place: Duration,
 }
 
-impl From<Rows> for CueSteps {
+impl From<Rows> for ActiveCues {
     fn from(rows: Rows) -> Self {
         Self {
             cues: rows.cues,

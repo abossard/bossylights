@@ -261,7 +261,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     await expectOutput(ENGINE, debug, lit(uv.dmx, blue.dmx));
 
     // Update: the list names the cue of each held channel below the programmer, one line for each cue, whatever the selection is. The press stores nothing: no cue changes, and the output stays.
-    const cues = (await query(ENGINE)).looks;
+    const cues = (await query(ENGINE)).cues;
     const programmer = programmerOf(page);
     await useLayout(page, "Programmer");
     await expect(programmer.getByRole("button", { name: "Record", exact: true })).toHaveCount(1);
@@ -270,7 +270,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     const list = programmer.getByRole("region", { name: "Update", exact: true });
     await expect(list).toHaveCount(1);
     await expect(list.getByRole("listitem")).toHaveText([`Cue stack 1, Cue ${cue}`, "Cue stack 2, Cue 1"]);
-    expect(isDeepStrictEqual((await query(ENGINE)).looks, cues), "the list shows and the press on Update stores nothing").toBe(true);
+    expect(isDeepStrictEqual((await query(ENGINE)).cues, cues), "the list shows and the press on Update stores nothing").toBe(true);
     await expectOutput(ENGINE, debug, lit(uv.dmx, blue.dmx));
 
     // Confirm: the desk stores each held value into its cue and closes the list. The output keeps the values, and the show file changes.
@@ -279,8 +279,8 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     await expect(list).toHaveCount(0);
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, lit(uv.dmx, blue.dmx));
-    const confirmed = (await query(ENGINE)).looks;
-    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(confirmed);
+    const confirmed = (await query(ENGINE)).cues;
+    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(confirmed);
     await expectUndoOn(page);
     const before = { uv: stored.uv[cue - 1], blue: stored.blue };
     stored.uv[cue - 1] = uv.dmx;
@@ -304,8 +304,8 @@ test("press Update in the programmer while it holds the intensity of the UV wash
       stored.uv[cue - 1] = before.uv;
       stored.blue = before.blue;
       await expectOutput(ENGINE, debug, lit(stored.uv[cue - 1], stored.blue));
-      const undone = (await query(ENGINE)).looks;
-      await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(undone);
+      const undone = (await query(ENGINE)).cues;
+      await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(undone);
       await playCues(cue);
     }
   }
@@ -344,7 +344,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   const added = { ...lit(WITH_ADDED.dmx, stored.blue), ...ADDED };
   await expectOutput(ENGINE, debug, added);
   // Update: the list has the line of Cue 2 for the UV wash, and one line for the Mover with the list of the active cues. The press on Update and the choice of a cue store nothing. The press on a cue is longer than one frame.
-  const saved = (await query(ENGINE)).looks;
+  const saved = (await query(ENGINE)).cues;
   await useLayout(page, "Programmer");
   await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
   const list = programmerOf(page).getByRole("region", { name: "Update", exact: true });
@@ -357,7 +357,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expect(loose.getByRole("option")).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
   await pressForOneFrame(loose.getByRole("option", { name: "Cue stack 1, Cue 2", exact: true }), ENGINE, clock);
   await expect(loose.getByRole("combobox"), "a normal press selects the cue").toHaveAccessibleName(/Cue stack 1, Cue 2$/);
-  expect(isDeepStrictEqual((await query(ENGINE)).looks, saved), "the choice of a cue stores nothing").toBe(true);
+  expect(isDeepStrictEqual((await query(ENGINE)).cues, saved), "the choice of a cue stores nothing").toBe(true);
   // Confirm: Cue 2 takes the held values. After Release of both fixtures the output keeps them. Cue 1 and Cue stack 2 do not change.
   await list.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(list).toHaveCount(0);
@@ -374,8 +374,8 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
   await goTo(page, ENGINE, debug, 1, 2, added);
-  const kept = (await query(ENGINE)).looks;
-  await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(kept);
+  const kept = (await query(ENGINE)).cues;
+  await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks.map(({ look, ...cue }: { look: number }) => ({ ...cue, stack: look }))).toEqual(kept);
 
   // The show file holds each stored value. A new engine opens a copy of it, and the output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");
@@ -706,7 +706,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
     }
     const was = { palettes: { ...palettes }, own: own.map((each) => ({ ...each })) };
     const chosen = await query(desk.engine);
-    expect(isDeepStrictEqual([chosen.looks, chosen.palettes, chosen.position_palettes], [before.looks, before.palettes, before.position_palettes]), "the list and the choices store nothing").toBe(true);
+    expect(isDeepStrictEqual([chosen.cues, chosen.palettes, chosen.position_palettes], [before.cues, before.palettes, before.position_palettes]), "the list and the choices store nothing").toBe(true);
     await expectOutput(desk.engine, desk.debug, held);
 
     // Confirm: the desk stores each held value as its choice says and closes the list. The output keeps the held values.
@@ -836,7 +836,7 @@ test("press Update while a brighter cue stack is near the end of its Fade out: t
   await recordNew(page, ENGINE, debug, lit(255, 0), "Cue stack 1");
   await hold(page, "UV wash", "Intensity", 50);
   await recordNew(page, ENGINE, debug, lit(128, 0), "Cue stack 2");
-  expect(await send(ENGINE, { SetFadeOut: { look: 1, seconds: FADE_OUT } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetFadeOut: { stack: 1, seconds: FADE_OUT } })).toBe("Accepted");
   await useLayout(page, "Show");
   for (const stack of [1, 2]) await toggle(buttonOf(page, `Cue stack ${stack}`), true);
   await expectOutput(ENGINE, debug, lit(255, 0));
@@ -890,7 +890,7 @@ test.describe(() => {
       client.onMessage((message) => {
         if (!removes || !String(message).includes('"Confirm"')) return server.send(message);
         removes = false;
-        void send(ENGINE, { RemoveLook: { look: 2 } }).then((reply) => {
+        void send(ENGINE, { RemoveStack: { stack: 2 } }).then((reply) => {
           removed = reply;
           server.send(message);
         });
@@ -937,16 +937,16 @@ test.describe(() => {
     await update();
     await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
     // The engine refuses Confirm, because Cue stack 2 is gone: the list stays, with the reason, and no cue changes, also not Cue 2 of Cue stack 1, which comes first.
-    const before = (await query(ENGINE)).looks;
+    const before = (await query(ENGINE)).cues;
     removes = true;
     await confirm.click();
     await expect(programmer.getByRole("alert")).toHaveCount(1);
     expect(removed).toBe("Accepted");
     await expect(lines).toHaveCount(2);
-    expect((await query(ENGINE)).looks, "a refused Confirm changes no cue").toEqual(before.filter(({ look }) => look !== 2));
+    expect((await query(ENGINE)).cues, "a refused Confirm changes no cue").toEqual(before.filter(({ stack: look }) => look !== 2));
     // The other client takes the removal back, and the operator starts Cue stack 2 again: the list names its cue.
     expect(await send(ENGINE, "Undo")).toBe("Accepted");
-    expect((await query(ENGINE)).looks).toEqual(before);
+    expect((await query(ENGINE)).cues).toEqual(before);
     await useLayout(page, "Show");
     await toggle(buttonOf(page, "Cue stack 2"), true);
     await useLayout(page, "Programmer");

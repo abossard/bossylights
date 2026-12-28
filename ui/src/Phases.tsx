@@ -160,10 +160,10 @@ function listOf(stacks: PhaseStacks, cell: Cell): number[] {
   return (cell.Song.hit ? row?.hit : row?.cue_stacks) ?? [];
 }
 
-/** The command of a press on the cue stack `look` while `tool` is on. */
-export function giveStack(tool: PhaseTool, stacks: PhaseStacks, look: number): Command {
+/** The command of a press on the cue stack `stack` while `tool` is on. */
+export function giveStack(tool: PhaseTool, stacks: PhaseStacks, stack: number): Command {
   const { cell } = tool;
-  return tool.adds && listOf(stacks, cell).includes(look) ? { RemovePhaseStack: { cell, look } } : { PutPhaseStack: { cell, look, alone: !tool.adds } };
+  return tool.adds && listOf(stacks, cell).includes(stack) ? { RemovePhaseStack: { cell, stack } } : { PutPhaseStack: { cell, stack, alone: !tool.adds } };
 }
 
 /**
@@ -210,8 +210,8 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
   createEffect(on(selected, () => setReason(""), { defer: true }));
   const stacks = (): PhaseStacks => props.engine.picture()?.phase_stacks ?? { show: [], song: [] };
   const phases = () => phasesIn(open()?.data);
-  const nameOf = (look: number) => props.engine.picture()?.looks.find((each) => each.look === look)?.name ?? "";
-  const names = (looks: number[]) => looks.map(nameOf).join(", ");
+  const nameOf = (stack: number) => props.engine.picture()?.cues.find((each) => each.stack === stack)?.name ?? "";
+  const names = (cues: number[]) => cues.map(nameOf).join(", ");
   /** What This song has in one record. "Instead of the show file" also shows without a cue stack, because then the phase is dark. */
   const recordText = (record: PhaseStacks["song"][number], hit: boolean): string => {
     const says = hit ? record.hit?.length === 0 && NO_HIT : record.instead && INSTEAD;
@@ -274,7 +274,7 @@ export function PhaseTable(props: { engine: Engine; mode: Signal<Mode | undefine
           <Button kind="toggle" label={NO_HIT} state={noHit() ? "on" : "off"} onPress={() => void send({ SetNoHit: { of: song()!.of, on: !noHit() } })} />
         </Show>
         <For each={listOf(stacks(), tools.tool.cell)}>
-          {(look) => <Button label={`Remove ${nameOf(look)}`} onPress={() => void send({ RemovePhaseStack: { cell: tools.tool.cell, look } })} />}
+          {(stack) => <Button label={`Remove ${nameOf(stack)}`} onPress={() => void send({ RemovePhaseStack: { cell: tools.tool.cell, stack } })} />}
         </For>
       </>
     );

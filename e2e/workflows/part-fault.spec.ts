@@ -166,14 +166,14 @@ async function between(page: Page, engine: string) {
  * Record in the programmer makes a new cue stack, so the engine sends each part of Execute again. Only a press on Lock changes `locked`.
  */
 const PARTS: Array<{ part: string; bad: (look: number) => unknown; good: "Record" | "Lock" }> = [
-  { part: "buttons", bad: (look) => [{ look }], good: "Record" },
+  { part: "buttons", bad: (look) => [{ stack: look }], good: "Record" },
   { part: "pages", bad: () => 0, good: "Record" },
   { part: "locked", bad: () => "yes", good: "Lock" },
-  { part: "priorities", bad: (look) => [{ look, priority: "Highest" }], good: "Record" },
-  { part: "fade_outs", bad: (look) => [{ look, seconds: "2" }], good: "Record" },
-  { part: "solo_groups", bad: (look) => [{ look, group: 7 }], good: "Record" },
-  { part: "chase_orders", bad: (look) => [{ look, order: "Sideways" }], good: "Record" },
-  { part: "timings", bad: (look) => [{ look, timing: "Steps" }], good: "Record" },
+  { part: "priorities", bad: (look) => [{ stack: look, priority: "Highest" }], good: "Record" },
+  { part: "fade_outs", bad: (look) => [{ stack: look, seconds: "2" }], good: "Record" },
+  { part: "solo_groups", bad: (look) => [{ stack: look, group: 7 }], good: "Record" },
+  { part: "chase_orders", bad: (look) => [{ stack: look, order: "Sideways" }], good: "Record" },
+  { part: "timings", bad: (look) => [{ stack: look, timing: "Steps" }], good: "Record" },
   { part: "default_fade_out", bad: () => "soon", good: "Record" },
 ];
 
@@ -207,7 +207,7 @@ for (const { part, bad, good } of PARTS) {
       expect(await page.getByRole("alert").count(), "no fault before the bad part").toBe(0);
 
       // A reply with the Grand Master at 90% brings a bad part of Execute.
-      const look = (await query(ENGINE)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
+      const look = (await query(ENGINE)).cues.find((each) => each.name === "Cue stack 1")?.stack ?? 0;
       desk.spoil(part, bad(look), 230);
       await grandMasterDown(page, 90);
       expect(await statusOf(page).textContent(), `the status stays connected after a bad ${part}`).toBe("connected");
@@ -624,7 +624,7 @@ const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...
  * - palettes and position_palettes: Store colour palette "Xenon", Store position palette "Side".
  * - lights: Release in the bar. Red, Green, Blue and the other parts of the colour go to 0. Intensity, Pan and Tilt keep what the fixtures show from Cue stack 1, which has the Pan of the Mover at the end (ALL-FADERS).
  * - held_channels: channel 5 of the Mover, its speed of pan and tilt, at 90 in Channels.
- * - looks: Record in the Programmer with the UV wash at full. Cue stack 2 plays it, and the programmer is released.
+ * - cues: Record in the Programmer with the UV wash at full. Cue stack 2 plays it, and the programmer is released.
  * - layouts: "+" in the bar adds the layout 8.
  * - room: X of the selected fixtures in the Visualizer, with Edit room (VISUALIZER-ROOM).
  */
@@ -702,7 +702,7 @@ const GOOD = {
     },
     after: (before) => before,
   },
-  looks: {
+  cues: {
     readers: ["Execute", "Running", "Programmer", "Why"],
     quiet: null,
     uv: 179,
@@ -771,9 +771,9 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "lights", bad: "an intensity that is a text", value: () => [{ light: 1, intensity: "bad", colour: null, position: null }] },
   { part: "held_channels", bad: "a text", value: () => "bad" },
   { part: "held_channels", bad: "a count that is a text", value: () => [{ universe: 1, address: 1, count: "bad" }] },
-  { part: "looks", bad: "a list with a text", value: () => ["Blue"] },
-  { part: "looks", bad: "a cue with an entry that is null", value: (now) => now.looks.map((look) => ("cue" in look ? { ...look, cue: { ...look.cue, entries: [null] } } : look)) },
-  { part: "looks", bad: "a list with a text", value: () => ["Blue"], via: "Picture" },
+  { part: "cues", bad: "a list with a text", value: () => ["Blue"] },
+  { part: "cues", bad: "a cue with an entry that is null", value: (now) => now.cues.map((look) => ("cue" in look ? { ...look, cue: { ...look.cue, entries: [null] } } : look)) },
+  { part: "cues", bad: "a list with a text", value: () => ["Blue"], via: "Picture" },
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }] },
   { part: "layouts", bad: "a layout with 0 columns and a view that does not exist", value: () => [{ name: "6", columns: 0, rows: 0, regions: [{ view: "Bogus", at: [0, 0, -1, 0] }] }] },
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }], via: "Picture" },
@@ -784,7 +784,7 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "room", bad: "a text", value: () => "bad", via: "Picture" },
 ];
 
-// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, held_channels, looks, layouts and room.
+// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, held_channels, cues, layouts and room.
 // The garage rig has the colour palette Warm, the position palette Center, the groups Back and Front, the group master of Front, Cue stack 1 with the Mover at full, the stored layout 7, and a Mover that holds Red and its Pan.
 // A reply of the engine brings a bad part, with the Grand Master at 90%. The desk throws no error, keeps its one connection, and the status stays connected. Each view that reads the part shows one fault, and no other view and no other place shows one.
 // Each view keeps its last good values. The Grand Master sets the DMX output (230 on the Mover), and a press on the button of Cue stack 1 stops it (the Mover goes to 0) and starts it again.
@@ -948,7 +948,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
     { ApplyPalette: { target: mover, palette: "Warm", fade: 0 } },
     "Record",
   ] satisfies Command[]) await accepts(operator, command);
-  const look = (await query(operator)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
+  const look = (await query(operator)).cues.find((each) => each.name === "Cue stack 1")?.stack ?? 0;
   expect(look, "Record made Cue stack 1").toBeGreaterThan(0);
   for (const command of [
     { StoreLayout: { name: "8", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } },
@@ -1079,7 +1079,7 @@ const FIRST_PARTS: First[] = [
   { part: "layouts", bad: "null", readers: GOOD.layouts.readers, spoil: (reply) => void (reply.layouts = null), perFrame: false },
 ];
 
-/** The commands that make the engine send each part of the looks again: the buttons, the pages, the options of the cue stacks, the looks and the layouts. */
+/** The commands that make the engine send each part of the show again: the buttons, the pages, the options of the cue stacks, the cues and the layouts. */
 const LOOKS_AGAIN: Command[] = [{ SetDefaultFadeOut: { seconds: 0 } }];
 /** The commands that make the engine send the patch, the groups, the group masters and the palettes again. */
 const PATCH_AGAIN: Command[] = [{ SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } }];
@@ -1127,11 +1127,11 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   pages: { seed: () => ["AddPage"], main: "pages", seen: () => ["Page 1", "Page 2"], again: LOOKS_AGAIN },
   // Lock keeps Arrange off, so the layout Show has Masters before Lock is on.
   locked: { seed: () => [{ StoreLayout: SHOW_WITH_MASTERS }, { LockExecute: { on: true } }], main: "lock", seen: () => ["true"], again: [{ LockExecute: { on: false } }] },
-  priorities: { seed: (look) => [{ SetPriorityLevel: { look, priority: "High" } }], main: "priority", seen: () => ["High"], again: LOOKS_AGAIN },
-  fade_outs: { seed: (look) => [{ SetFadeOut: { look, seconds: 2 } }], main: "fadeOut", seen: () => ["2"], again: LOOKS_AGAIN, fadeOut: 2 },
-  solo_groups: { seed: (look) => [{ SetSoloGroup: { look, group: "Front" } }], main: "soloGroup", seen: () => ["Front"], again: LOOKS_AGAIN },
-  chase_orders: { seed: (look) => [{ SetChaseOrder: { look, order: "PingPong" } }], main: "order", seen: () => ["Ping-pong"], again: LOOKS_AGAIN },
-  timings: { seed: (look) => [{ SetTiming: { look, timing: "Cue" } }], main: "timing", seen: () => ["Cue timing"], also: ["order"], again: LOOKS_AGAIN },
+  priorities: { seed: (look) => [{ SetPriorityLevel: { stack: look, priority: "High" } }], main: "priority", seen: () => ["High"], again: LOOKS_AGAIN },
+  fade_outs: { seed: (look) => [{ SetFadeOut: { stack: look, seconds: 2 } }], main: "fadeOut", seen: () => ["2"], again: LOOKS_AGAIN, fadeOut: 2 },
+  solo_groups: { seed: (look) => [{ SetSoloGroup: { stack: look, group: "Front" } }], main: "soloGroup", seen: () => ["Front"], again: LOOKS_AGAIN },
+  chase_orders: { seed: (look) => [{ SetChaseOrder: { stack: look, order: "PingPong" } }], main: "order", seen: () => ["Ping-pong"], again: LOOKS_AGAIN },
+  timings: { seed: (look) => [{ SetTiming: { stack: look, timing: "Cue" } }], main: "timing", seen: () => ["Cue timing"], also: ["order"], again: LOOKS_AGAIN },
   default_fade_out: { seed: () => [{ SetDefaultFadeOut: { seconds: 1.5 } }], main: "defaultFadeOut", seen: () => ["1.5"], again: [{ SetDefaultFadeOut: { seconds: 1.5 } }] },
   show: { main: "save", seen: () => ["Autosave on"] },
   frame: { main: "frame", seen: () => ["1/1 128 · 1/6 230 · 1/8 18 · 1/14 230 · 1/16 255 · 1/21 5"] },
@@ -1150,7 +1150,7 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   position_palettes: { main: "positions", seen: () => ["Center"], again: PATCH_AGAIN },
   lights: { main: "held", seen: () => ["Mover"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
   held_channels: { seed: () => [{ SetChannel: { channel: { universe: 1, address: 30 }, value: 1 } }], main: "held", seen: () => ["Mover", "UV wash"], again: [{ SetChannel: { channel: { universe: 1, address: 29 }, value: 1 } }] },
-  looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
+  cues: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
   layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "Engine", "8"], again: LOOKS_AGAIN },
   room: { again: [{ Place: { members: [{ Fixture: { fixture: 9 } }], act: { To: { axis: "X", mm: 1500 } } } }] },
 };

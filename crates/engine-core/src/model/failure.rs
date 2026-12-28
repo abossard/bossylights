@@ -164,7 +164,7 @@ pub enum Refusal {
     NoSuchLayout,
     /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
     InvalidLayoutName,
-    /// The new name of a cue stack is empty, or another look has it (A 152).
+    /// The new name of a cue stack is empty, or another cue stack has it (A 152).
     InvalidStackName,
     /// The new name of a group or of a palette is empty, or another one of its kind has it.
     InvalidName,
@@ -209,7 +209,7 @@ pub enum Refusal {
     /// Doctor gives no light: a cue stack plays, the Grand Master is not at full, Blackout is on or
     /// PERFORM is on (DOCTOR-LIGHT).
     DoctorNeedsQuiet,
-    /// The cue is the only one of its cue stack: `RemoveLook` takes the full cue stack.
+    /// The cue is the only one of its cue stack: `RemoveStack` takes the full cue stack.
     LastCue,
     /// The group has no such member.
     NotInGroup,
@@ -217,19 +217,19 @@ pub enum Refusal {
     ShowFileFull {
         most: u32,
     },
-    /// No look is saved with that number.
-    NoSuchLook,
+    /// No cue stack is saved with that number.
+    NoSuchStack,
     /// No output is set with that number.
     NoSuchOutput,
-    /// The look would refer to itself through its references: a loop (A 61).
-    LookCycle,
+    /// The cue stack would refer to itself through its references: a loop (A 61).
+    StackCycle,
     WorkLimit,
-    /// Look `look` uses it: a saved look's target, or a play of the look.
-    LookInUse {
-        look: u16,
+    /// Cue stack `stack` uses it: a saved cue stack's target, or a play of the cue stack.
+    StackInUse {
+        stack: u16,
     },
-    /// At most `most` looks are saved.
-    TooManyLooks {
+    /// At most `most` cue stacks are saved.
+    TooManyCues {
         most: u16,
     },
     /// Record: the programmer holds no value.
@@ -250,9 +250,9 @@ pub enum Refusal {
         property: Property,
     },
     /// Another change came first: the command was checked against the project, the
-    /// patch or the looks as they were before it. Nothing changed. Send it again.
+    /// patch or the show as they were before it. Nothing changed. Send it again.
     Stale,
-    /// The group has no members: a saved look's target names at least one light.
+    /// The group has no members: a saved cue stack's target names at least one light.
     EmptyGroup,
     /// The grabs keep `most` runs of lights. Release a grab first.
     GrabFull {

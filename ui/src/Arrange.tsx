@@ -152,7 +152,7 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
   /** The names of the cue stacks that Play again starts, or nothing. */
   const played = createMemo(() => {
     const picture = props.engine.ready() ? props.engine.picture() : undefined;
-    return (picture?.play_again ?? []).flatMap((look) => picture?.looks.find((each) => each.look === look)?.name ?? []).join(", ");
+    return (picture?.play_again ?? []).flatMap((stack) => picture?.cues.find((each) => each.stack === stack)?.name ?? []).join(", ");
   });
   const press = () => {
     setReason("");

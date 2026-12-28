@@ -11,7 +11,7 @@ import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, use
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
 import { timeText } from "./incidents";
-import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type LookColour } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type StackColour } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
@@ -84,7 +84,7 @@ export const colourNamed = (colour: OwnColour | null): string | undefined =>
   colour === null ? undefined : (Object.keys(COLOURS).find((name) => COLOURS[name]?.red === colour.red && COLOURS[name].green === colour.green && COLOURS[name].blue === colour.blue) ?? "");
 
 /** The name of the colour of a cue stack in the setting "Colour". */
-const colourName = (own: LookColour | undefined): string => colourNamed(own?.set === true ? own.colour : null) ?? FROM_CUE;
+const colourName = (own: StackColour | undefined): string => colourNamed(own?.set === true ? own.colour : null) ?? FROM_CUE;
 
 /**
  * The blink of a cue stack with the play `play` at `beat` of the tempo, as an LED of a controller: `undefined` while it does not wait. While it waits, its edge shows (true) in the first half of each beat,
@@ -93,7 +93,7 @@ const colourName = (own: LookColour | undefined): string => colourNamed(own?.set
 export const blinkOf = (play: Play | undefined, beat: number): boolean | undefined => (play?.waits ? beat - Math.floor(beat) < 0.5 : undefined);
 
 /** The colour of a text that lies on the button of a cue stack while it is filled with its own colour `own`. A button with a fill of paper has ink (A 242, A 243). */
-const fillText = (own: LookColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
+const fillText = (own: StackColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
 
 const { Locked: LOCKED } = WORDS;
 
@@ -109,14 +109,14 @@ const fills = (button: Placed, cell: GridCell): boolean =>
  * and the engine starts, sets or stops the cue stack. After a move, the fader shows the level that it sent until the first picture after the reply,
  * so a fast next move starts from it. While Move, Cue stack options or Remove is on, a move does not change the level: the press on its cell selects the cue stack.
  */
-function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; own: OwnColour | undefined; level: number; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
+function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; stack: number; name: string; own: OwnColour | undefined; level: number; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
   const level = inputTarget<number>(props);
   const change = (percent: number) => {
     if (props.selects) return;
     const settle = level.expect(percent);
-    void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
+    void props.send([{ SetFader: { stack: props.stack, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={props.name} learn={learnText({ Level: { Stack: { look: props.look } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} onChange={change} />;
+  return <Fader label={props.name} learn={learnText({ Level: { Stack: { stack: props.stack } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} onChange={change} />;
 }
 
 /** An FX of a cue. */
@@ -131,7 +131,7 @@ type FxScript = Extract<Fx["kind"], { Script: unknown }>["Script"];
 type ScriptOfFolder = Extract<Reply, { FxScripts: unknown }>["FxScripts"]["scripts"][number];
 type ScriptSetting = ScriptOfFolder["properties"][number];
 /** Where an FX is: its cue stack, and its cue and its number, each from 1. */
-type FxAt = { look: number; cue: number; at: number };
+type FxAt = { stack: number; cue: number; at: number };
 
 /** The Shape of an FX that gives a colour and no movement. */
 export const ONE_COLOUR = "One colour";
@@ -470,19 +470,19 @@ function LineTool(props: { label: string; sub?: string; colour?: Colour; on: boo
 }
 
 /** A row of Go and Back of a play (A 147): its play, its level, 0 for the row of the cue stack of the play, the cue stack that it steps and its name, its active cue and its next cue. */
-type StepRowCues = { play: PlayId; level: number; look: number; name: string; active: Cue; next: Cue | undefined };
+type ActiveRowCues = { play: PlayId; level: number; stack: number; name: string; active: Cue; next: Cue | undefined };
 
 /** The tools of the desk: Arrange, Learn, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Page options (A 149), Remove and Used by (A 62). */
 type Tool = "arrange" | "learn" | "move" | "options" | "page" | "remove" | "usedBy";
 
-/** The tool that is on, with the look of the selected button when it has one, or with the selected cell of the view Phases. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
-export type Mode = { tool: Tool; look?: number } | PhaseTool | TakeTool | CueTool;
+/** The tool that is on, with the cue stack of the selected button when it has one, or with the selected cell of the view Phases. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
+export type Mode = { tool: Tool; stack?: number } | PhaseTool | TakeTool | CueTool;
 
 /** Give another cue stack, a tool of the Timeline: the next press on a cue stack gives it to the cue stack `thing` of the take `take`, which is not in the show (RECORD-LIVE). */
 type TakeTool = { tool: "take"; take: number; thing: number };
 
-/** Add a cue, a tool of the Timeline: each press on a cue stack selects it, or takes it out of the selection `looks` (SONG-CUES). */
-type CueTool = { tool: "cue"; looks: number[] };
+/** Add a cue, a tool of the Timeline: each press on a cue stack selects it, or takes it out of the selection `stacks` (SONG-CUES). */
+type CueTool = { tool: "cue"; stacks: number[] };
 
 /** The name of the options of each new cue stack: a view of its own, and a part of the options of a cue stack. */
 const NEW_STACKS = "Options of a new cue stack";
@@ -625,115 +625,115 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The free cell that a press with no tool on selected, with the id of its page (A 138). */
   const [chosen, setChosen] = createSignal<{ page: number | undefined; cell: GridCell }>();
   const stackOn = (cell: GridCell) => {
-    const look = buttonOn(cell)?.look;
-    return props.engine.picture()?.looks.find((each) => each.look === look);
+    const stack = buttonOn(cell)?.stack;
+    return props.engine.picture()?.cues.find((each) => each.stack === stack);
   };
-  /** The colour of the cue stack `look`: `undefined` when it has none (A 242). */
-  const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look);
-  const runs = (look: number) => playOf(props.engine, look);
+  /** The colour of the cue stack `stack`: `undefined` when it has none (A 242). */
+  const colourOf = (stack: number) => props.engine.picture()?.colours.find((each) => each.stack === stack);
+  const runs = (stack: number) => playOf(props.engine, stack);
   const locked = () => props.engine.picture()?.locked ?? false;
   const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
     setReason(replies.map((reply) => commandError(reply)).find((why) => why !== undefined) ?? "");
     return replies;
   };
-  /** The looks of the buttons whose press went to the engine and did not come up. */
+  /** The show of the buttons whose press went to the engine and did not come up. */
   const down = new Set<number>();
-  /** The press on the button of `look` goes down. The engine starts or stops the cue stack with the settings "Press" and "Held press" of the button (A 35, A 42). */
-  const playDown = (look: number) => {
-    down.add(look);
-    void send([{ PressButton: { look } }]);
+  /** The press on the button of `stack` goes down. The engine starts or stops the cue stack with the settings "Press" and "Held press" of the button (A 35, A 42). */
+  const playDown = (stack: number) => {
+    down.add(stack);
+    void send([{ PressButton: { stack } }]);
   };
-  /** The press on the button of `look` comes up, after a tap or a long press, or the system took the touch. A refusal of the release shows, and a refusal of the press stays. */
-  const playUp = async (look: number) => {
-    if (!down.delete(look)) return;
-    const why = commandError(await props.engine.command({ ReleaseButton: { look } }));
+  /** The press on the button of `stack` comes up, after a tap or a long press, or the system took the touch. A refusal of the release shows, and a refusal of the press stays. */
+  const playUp = async (stack: number) => {
+    if (!down.delete(stack)) return;
+    const why = commandError(await props.engine.command({ ReleaseButton: { stack } }));
     if (why !== undefined) setReason(why);
   };
-  /** Whether the cue stack `look` has Cue timing: its cell has Go and Back (A 54). */
-  const stepsCues = (look: number) => props.engine.picture()?.timings.find((each) => each.look === look)?.timing === "Cue";
+  /** Whether the cue stack `stack` has Cue timing: its cell has Go and Back (A 54). */
+  const waitsForGo = (stack: number) => props.engine.picture()?.timings.find((each) => each.stack === stack)?.timing === "Cue";
   /**
-   * The rows of Go and Back of the cue stack `look` while it runs, as the engine reports them for its play: the row of the cue stack first, then the row of each level of reference
+   * The rows of Go and Back of the cue stack `stack` while it runs, as the engine reports them for its play: the row of the cue stack first, then the row of each level of reference
    * to a cue stack with Cue timing whose cue is active (A 147). Each row has the cue of the groups "Active cue" and "Next cue" with its note: the cue of its play (A 58), and
    * the cue that the engine reports as next, the cue that Go starts (A 146). A row has no next cue when Go starts no cue, for example while the play waits for its Start.
    * The list is empty when the cell has no such groups.
    */
-  const rowsOf = (look: number): StepRowCues[] => {
-    const play = runs(look);
-    if (play === undefined || !stepsCues(look)) return [];
-    const looks = props.engine.picture()?.looks ?? [];
+  const rowsOf = (stack: number): ActiveRowCues[] => {
+    const play = runs(stack);
+    if (play === undefined || !waitsForGo(stack)) return [];
+    const all = props.engine.picture()?.cues ?? [];
     return play.rows.map((row, level) => {
-      const cues = looks.filter((each) => each.look === row.look);
+      const cues = all.filter((each) => each.stack === row.stack);
       const cueAt = (cue: number): Cue => {
         const saved = cues[cue - 1];
         return { cue, note: saved !== undefined && "cue" in saved ? saved.cue.note : "" };
       };
-      return { play: play.play, level, look: row.look, name: nameOf(row.look) ?? "", active: cueAt(row.cue), next: row.next === null ? undefined : cueAt(row.next) };
+      return { play: play.play, level, stack: row.stack, name: nameOf(row.stack) ?? "", active: cueAt(row.cue), next: row.next === null ? undefined : cueAt(row.next) };
     });
   };
-  /** Go: the engine starts the next cue of the cue stack `look`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
-  const go = (look: number) => void send([{ Go: { look } }]);
-  /** Back: the cue stack `look` starts the cue before, if it runs (A 56). */
-  const back = (look: number) => {
-    const running = runs(look);
+  /** Go: the engine starts the next cue of the cue stack `stack`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
+  const go = (stack: number) => void send([{ Go: { stack } }]);
+  /** Back: the cue stack `stack` starts the cue before, if it runs (A 56). */
+  const back = (stack: number) => {
+    const running = runs(stack);
     if (running) void send([{ Back: { play: running.play } }]);
   };
   /** Go and Back in the row of a level of reference: only its cue stack starts its next cue or the cue before, and each row below it starts again with Cue 1 (A 147). */
-  const goRow = (row: StepRowCues) => void send([{ GoRow: { play: row.play, level: row.level, look: row.look } }]);
-  const backRow = (row: StepRowCues) => void send([{ BackRow: { play: row.play, level: row.level, look: row.look } }]);
+  const goRow = (row: ActiveRowCues) => void send([{ GoRow: { play: row.play, level: row.level, stack: row.stack } }]);
+  const backRow = (row: ActiveRowCues) => void send([{ BackRow: { play: row.play, level: row.level, stack: row.stack } }]);
   /** Changes an FX of a cue (FX-ITEM): whether the desk took the change. */
   const changeFx = async (command: Command, step?: number): Promise<boolean> => {
     const why = commandError(await props.engine.command(command, step));
     setReason(why ?? "");
     return why === undefined;
   };
-  /** The name of the cue stack `look`. */
-  const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
+  /** The name of the cue stack `stack`. */
+  const nameOf = (stack: number | undefined): string | undefined => props.engine.picture()?.cues.find((each) => each.stack === stack)?.name;
   /**
-   * Removes the cue stack `look` with one command. The engine stops each play of the cue stack at once, also a play in its Fade out, so that its channels go to the value below,
+   * Removes the cue stack `stack` with one command. The engine stops each play of the cue stack at once, also a play in its Fade out, so that its channels go to the value below,
    * and removes the cue stack in the same frame. The engine refuses it while a cue refers to the cue stack: then the cue stack stays, and keeps on when it runs (A 61).
    */
-  const remove = async (look: number) => {
+  const remove = async (stack: number) => {
     setMode(undefined);
-    setReason(commandError(await props.engine.command({ RemoveLook: { look } }), undefined, { picture: props.engine.picture(), removed: [look] }) ?? "");
+    setReason(commandError(await props.engine.command({ RemoveStack: { stack } }), undefined, { picture: props.engine.picture(), removed: [stack] }) ?? "");
   };
   /** Whether the tool `tool` is on. */
   const active = (tool: Tool): boolean => mode()?.tool === tool;
   /** The cue stack of the button that the tool `tool` has selected: `undefined` when the tool is off or has no button. */
   const pickedBy = (tool: Tool): number | undefined => {
     const current = mode();
-    return current?.tool === tool ? current.look : undefined;
+    return current?.tool === tool ? current.stack : undefined;
   };
   /** The tool of Execute that is on and selects a cue stack. Arrange and Learn are tools of the desk and Page options sets only the page: the view Execute works as with no tool while one of them is on. */
   const own = (): Mode | undefined => {
     const current = mode();
     return current?.tool === "arrange" || current?.tool === "learn" || current?.tool === "page" ? undefined : current;
   };
-  const pressButton = (look: number) => {
+  const pressButton = (stack: number) => {
     const current = own();
-    if (current === undefined) playDown(look);
-    else if (current.tool === "remove") void remove(look);
-    else if (current.tool === "phase") void give(current, look);
-    else if (current.tool === "take") void giveTake(current, look);
-    else if (current.tool === "cue") setMode({ ...current, looks: current.looks.includes(look) ? current.looks.filter((each) => each !== look) : [...current.looks, look] });
+    if (current === undefined) playDown(stack);
+    else if (current.tool === "remove") void remove(stack);
+    else if (current.tool === "phase") void give(current, stack);
+    else if (current.tool === "take") void giveTake(current, stack);
+    else if (current.tool === "cue") setMode({ ...current, stacks: current.stacks.includes(stack) ? current.stacks.filter((each) => each !== stack) : [...current.stacks, stack] });
     else {
       if (current.tool === "options") forget();
-      setMode({ tool: current.tool, look });
+      setMode({ tool: current.tool, stack });
     }
   };
-  /** The hold of the button of `look`: its release is for this cue stack, also when the page changed under the finger. */
-  const heldButton = (look: number) => ({ onDown: () => pressButton(look), onUp: () => void playUp(look), onLost: () => void playUp(look) });
-  /** The selected cell of the view Phases takes the cue stack `look`, and the cue stack does not start. */
-  const give = async (tool: PhaseTool, look: number) => {
+  /** The hold of the button of `stack`: its release is for this cue stack, also when the page changed under the finger. */
+  const heldButton = (stack: number) => ({ onDown: () => pressButton(stack), onUp: () => void playUp(stack), onLost: () => void playUp(stack) });
+  /** The selected cell of the view Phases takes the cue stack `stack`, and the cue stack does not start. */
+  const give = async (tool: PhaseTool, stack: number) => {
     const stacks = props.engine.picture()?.phase_stacks;
     if (stacks === undefined) return;
     setMode({ ...tool, adds: true });
-    setReason(commandError(await props.engine.command(giveStack(tool, stacks, look))) ?? "");
+    setReason(commandError(await props.engine.command(giveStack(tool, stacks, stack))) ?? "");
   };
-  /** The actions of the take get the cue stack `look`, which does not start. */
-  const giveTake = async ({ take, thing }: TakeTool, look: number) => {
+  /** The actions of the take get the cue stack `stack`, which does not start. */
+  const giveTake = async ({ take, thing }: TakeTool, stack: number) => {
     setMode(undefined);
-    const edit: TakeEdit = { Give: { thing, look } };
+    const edit: TakeEdit = { Give: { thing, stack } };
     setReason(commandError(await props.engine.command({ EditTake: { take, edit } }), "song") ?? "");
   };
   /** While Move, Cue stack options, Remove, Used by, a cell of Phases, Give another cue stack or Add a cue is on, a press selects a cue stack. */
@@ -746,10 +746,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** A cell is selected when Move, Cue stack options or Add a cue has its button, or when it is the free cell of the list "Control in this cell". Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
     const current = mode();
-    const looks = current?.tool === "cue" ? current.looks : [pickedBy("move") ?? pickedBy("options")];
-    const look = buttonOn(cell)?.look;
+    const stacks = current?.tool === "cue" ? current.stacks : [pickedBy("move") ?? pickedBy("options")];
+    const stack = buttonOn(cell)?.stack;
     const free = choosing();
-    return (look !== undefined && looks.includes(look)) || (free !== undefined && sameCell(free, cell));
+    return (stack !== undefined && stacks.includes(stack)) || (free !== undefined && sameCell(free, cell));
   };
   /** Turns the tool `tool` on, or off when it is on. Move is refused while Lock is on, and then the tool that is on stays on. */
   const toggle = (tool: Tool) => {
@@ -763,36 +763,36 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** The cue stack whose Used by list shows, with the list: one line for each cue that refers to it (A 62). */
   const shownUse = () => {
-    const look = pickedBy("usedBy");
-    if (look === undefined) return undefined;
-    const looks = props.engine.picture()?.looks ?? [];
-    const name = nameOf(look);
-    return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === look) };
+    const stack = pickedBy("usedBy");
+    if (stack === undefined) return undefined;
+    const cues = props.engine.picture()?.cues ?? [];
+    const name = nameOf(stack);
+    return name === undefined ? undefined : { name, lines: usedBy(cues, (cue) => cue.refers_to === stack) };
   };
   /** Each cue stack of the show, in the order of the cue stacks. */
-  const stacks = () => stacksOf(props.engine.picture()?.looks ?? []);
-  /** Each other cue stack of the show: a cue of the cue stack `look` can refer to it (A 59). */
-  const othersOf = (look: number) => stacks().filter((each) => each.look !== look);
-  /** The Speed of the cue stack `look` (A 132). */
-  const speedOf = (look: number): Speed => props.engine.picture()?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
-  /** The name of the control that sets the Speed of the cue stack `look` in a cell, for example "Speed of Cue stack 1" (CELL-SPEED). */
-  const speedName = (look: number): string => `Speed of ${nameOf(look) ?? ""}`;
-  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its Time unit, its colour, its button and its cues: the n-th row of the look is Cue n. */
+  const stacks = () => stacksOf(props.engine.picture()?.cues ?? []);
+  /** Each other cue stack of the show: a cue of the cue stack `stack` can refer to it (A 59). */
+  const othersOf = (stack: number) => stacks().filter((each) => each.stack !== stack);
+  /** The Speed of the cue stack `stack` (A 132). */
+  const speedOf = (stack: number): Speed => props.engine.picture()?.speeds.find((each) => each.stack === stack)?.speed ?? "Normal";
+  /** The name of the control that sets the Speed of the cue stack `stack` in a cell, for example "Speed of Cue stack 1" (CELL-SPEED). */
+  const speedName = (stack: number): string => `Speed of ${nameOf(stack) ?? ""}`;
+  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its Time unit, its colour, its button and its cues: the n-th row of the cue stack is Cue n. */
   const opened = () => {
-    const look = pickedBy("options");
-    if (look === undefined) return undefined;
+    const number = pickedBy("options");
+    if (number === undefined) return undefined;
     const picture = props.engine.picture();
-    const rows = picture?.looks.filter((each) => each.look === look) ?? [];
+    const rows = picture?.cues.filter((each) => each.stack === number) ?? [];
     const stack = rows[0];
-    const level = picture?.priorities.find((each) => each.look === look);
-    const fadeOut = picture?.fade_outs.find((each) => each.look === look);
-    const soloGroup = picture?.solo_groups.find((each) => each.look === look)?.group ?? "";
-    const timing = picture?.timings.find((each) => each.look === look)?.timing ?? "Chase";
-    const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
-    const speed = speedOf(look);
-    const unit = picture?.time_units.find((each) => each.look === look)?.unit ?? "Seconds";
-    const button = picture?.buttons.find((each) => each.look === look);
-    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+    const level = picture?.priorities.find((each) => each.stack === number);
+    const fadeOut = picture?.fade_outs.find((each) => each.stack === number);
+    const soloGroup = picture?.solo_groups.find((each) => each.stack === number)?.group ?? "";
+    const timing = picture?.timings.find((each) => each.stack === number)?.timing ?? "Chase";
+    const order = picture?.chase_orders.find((each) => each.stack === number)?.order ?? "Loop";
+    const speed = speedOf(number);
+    const unit = picture?.time_units.find((each) => each.stack === number)?.unit ?? "Seconds";
+    const button = picture?.buttons.find((each) => each.stack === number);
+    return stack && level && fadeOut && button ? { stack: stack.stack, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.stack)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** The cue whose FX the operator picked in the options, and the one whose FX show: a cue that refers to a cue stack has none. */
   const [pickedCue, setPickedCue] = createSignal<number>();
@@ -822,102 +822,102 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   }, { defer: true }));
   /** The text that the field `field` of the options shows. */
   const textOf = (field: OptionField): string => typed()[field] ?? kept()[field] ?? "";
-  /** Sets the Name of the cue stack `look` to `text` (A 151). */
-  const setName = async (look: number, text: string) => {
+  /** Sets the Name of the cue stack `stack` to `text` (A 151). */
+  const setName = async (stack: number, text: string) => {
     setTyped({ ...typed(), name: text });
-    const why = commandError(await props.engine.command({ SetName: { look, name: text } }));
+    const why = commandError(await props.engine.command({ SetName: { stack, name: text } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
-  const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
+  /** Sets the number of columns or rows of the button of the cue stack `stack`. The other number stays. */
+  const setSize = async (stack: number, size: { columns?: string; rows?: string }) => {
     setTyped({ ...typed(), ...size });
     const columns = size.columns === undefined ? null : Number(size.columns);
     const rows = size.rows === undefined ? null : Number(size.rows);
-    const why = commandError(await props.engine.command({ SetButtonSize: { look, columns, rows } }));
+    const why = commandError(await props.engine.command({ SetButtonSize: { stack, columns, rows } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the Fade in of the cue `cue` of the cue stack `look` to the seconds in `text` (A 39). */
-  const setFadeIn = async (look: number, cue: number, text: string) => {
+  /** Sets the Fade in of the cue `cue` of the cue stack `stack` to the seconds in `text` (A 39). */
+  const setFadeIn = async (stack: number, cue: number, text: string) => {
     setTyped({ ...typed(), [`fadeIn ${cue}`]: text });
-    const why = commandError(await props.engine.command({ SetFadeIn: { look, cue, seconds: Number(text) } }));
+    const why = commandError(await props.engine.command({ SetFadeIn: { stack, cue, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the Hold of the cue `cue` of the cue stack `look` to the seconds in `text` (A 49). */
-  const setHold = async (look: number, cue: number, text: string) => {
+  /** Sets the Hold of the cue `cue` of the cue stack `stack` to the seconds in `text` (A 49). */
+  const setHold = async (stack: number, cue: number, text: string) => {
     setTyped({ ...typed(), [`hold ${cue}`]: text });
-    const why = commandError(await props.engine.command({ SetHold: { look, cue, seconds: Number(text) } }));
+    const why = commandError(await props.engine.command({ SetHold: { stack, cue, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the Note of the cue `cue` of the cue stack `look` to `text` (A 57). */
-  const setNote = async (look: number, cue: number, text: string) => {
+  /** Sets the Note of the cue `cue` of the cue stack `stack` to `text` (A 57). */
+  const setNote = async (stack: number, cue: number, text: string) => {
     setTyped({ ...typed(), [`note ${cue}`]: text });
-    const why = commandError(await props.engine.command({ SetNote: { look, cue, note: text } }));
+    const why = commandError(await props.engine.command({ SetNote: { stack, cue, note: text } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Stores the values of the programmer as a new cue after the last cue of the cue stack `look` (A 49). Then the selection of the programmer clears. */
-  const recordCue = async (look: number) => setReason(commandError(await props.engine.command({ RecordCue: { look } })) ?? "");
-  /** Moves the cue `cue` of the cue stack `look` to the place `to` (CUE-ORDER). */
-  const moveCue = async (look: number, cue: number, to: number) => {
+  /** Stores the values of the programmer as a new cue after the last cue of the cue stack `stack` (A 49). Then the selection of the programmer clears. */
+  const recordCue = async (stack: number) => setReason(commandError(await props.engine.command({ RecordCue: { stack } })) ?? "");
+  /** Moves the cue `cue` of the cue stack `stack` to the place `to` (CUE-ORDER). */
+  const moveCue = async (stack: number, cue: number, to: number) => {
     forget();
-    setReason(commandError(await props.engine.command({ MoveCue: { look, cue, to } })) ?? "");
+    setReason(commandError(await props.engine.command({ MoveCue: { stack, cue, to } })) ?? "");
   };
-  /** Takes the cue `cue` out of the cue stack `look` (CUE-REMOVE). The desk refuses it while Lock is on. */
-  const removeCue = async (look: number, cue: number) => {
+  /** Takes the cue `cue` out of the cue stack `stack` (CUE-REMOVE). The desk refuses it while Lock is on. */
+  const removeCue = async (stack: number, cue: number) => {
     forget();
-    setReason(commandError(await props.engine.command({ RemoveCue: { look, cue } })) ?? "");
+    setReason(commandError(await props.engine.command({ RemoveCue: { stack, cue } })) ?? "");
   };
-  /** Adds a cue after the last cue of the cue stack `look` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
-  const referTo = async (look: number, name: string) => {
-    const to = othersOf(look).find((each) => each.name === name)?.look;
+  /** Adds a cue after the last cue of the cue stack `stack` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
+  const referTo = async (stack: number, name: string) => {
+    const to = othersOf(stack).find((each) => each.name === name)?.stack;
     if (to === undefined) return;
-    setReason(commandError(await props.engine.command({ ReferCue: { look, to } })) ?? "");
+    setReason(commandError(await props.engine.command({ ReferCue: { stack, to } })) ?? "");
   };
-  /** Sets the Fade out of the cue stack `look` to the seconds in `text` (A 40). */
-  const setFadeOut = async (look: number, text: string) => {
+  /** Sets the Fade out of the cue stack `stack` to the seconds in `text` (A 40). */
+  const setFadeOut = async (stack: number, text: string) => {
     setTyped({ ...typed(), fadeOut: text });
-    const why = commandError(await props.engine.command({ SetFadeOut: { look, seconds: Number(text) } }));
+    const why = commandError(await props.engine.command({ SetFadeOut: { stack, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Puts the cue stack `look` in the solo group with the name in `text` (A 48). */
-  const setSoloGroup = async (look: number, text: string) => {
+  /** Puts the cue stack `stack` in the solo group with the name in `text` (A 48). */
+  const setSoloGroup = async (stack: number, text: string) => {
     setTyped({ ...typed(), soloGroup: text });
-    const why = commandError(await props.engine.command({ SetSoloGroup: { look, group: text } }));
+    const why = commandError(await props.engine.command({ SetSoloGroup: { stack, group: text } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the timing of the cue stack `look`: Chase timing or Cue timing (A 54). */
-  const setTiming = async (look: number, name: string) => {
+  /** Sets the timing of the cue stack `stack`: Chase timing or Cue timing (A 54). */
+  const setTiming = async (stack: number, name: string) => {
     const timing = (Object.keys(TIMINGS) as StackTiming[]).find((each) => TIMINGS[each] === name);
     if (timing === undefined) return;
-    setReason(commandError(await props.engine.command({ SetTiming: { look, timing } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetTiming: { stack, timing } })) ?? "");
   };
-  /** Sets the order of the cue stack `look`: Loop, One time, Ping-pong or Random (A 52). */
-  const setOrder = async (look: number, name: string) => {
+  /** Sets the order of the cue stack `stack`: Loop, One time, Ping-pong or Random (A 52). */
+  const setOrder = async (stack: number, name: string) => {
     const order = (Object.keys(ORDERS) as ChaseOrder[]).find((each) => ORDERS[each] === name);
     if (order === undefined) return;
-    setReason(commandError(await props.engine.command({ SetChaseOrder: { look, order } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetChaseOrder: { stack, order } })) ?? "");
   };
-  /** Sets the Speed of the cue stack `look`: Half, Normal or Double (A 132). While it runs, it goes on from its place in the cue (CELL-SPEED). */
-  const setSpeed = async (look: number, name: string) => {
+  /** Sets the Speed of the cue stack `stack`: Half, Normal or Double (A 132). While it runs, it goes on from its place in the cue (CELL-SPEED). */
+  const setSpeed = async (stack: number, name: string) => {
     const speed = SPEEDS.find((each) => each === name);
     if (speed === undefined) return;
-    setReason(commandError(await props.engine.command({ SetSpeed: { look, speed } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetSpeed: { stack, speed } })) ?? "");
   };
-  /** Sets the Time unit of the cue stack `look`: Seconds or Beats (CHASE-BEATS). */
-  const setTimeUnit = async (look: number, name: string) => {
+  /** Sets the Time unit of the cue stack `stack`: Seconds or Beats (CHASE-BEATS). */
+  const setTimeUnit = async (stack: number, name: string) => {
     const unit = TIME_UNITS.find((each) => each === name);
     if (unit === undefined) return;
-    setReason(commandError(await props.engine.command({ SetTimeUnit: { look, unit } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetTimeUnit: { stack, unit } })) ?? "");
   };
-  /** Sets the colour of the cue stack `look`: a colour of the list, or the colour of its Cue 1 (A 242). */
-  const setColour = async (look: number, name: string) => {
-    setReason(commandError(await props.engine.command({ SetStackColour: { look, colour: COLOURS[name] ?? null } })) ?? "");
+  /** Sets the colour of the cue stack `stack`: a colour of the list, or the colour of its Cue 1 (A 242). */
+  const setColour = async (stack: number, name: string) => {
+    setReason(commandError(await props.engine.command({ SetStackColour: { stack, colour: COLOURS[name] ?? null } })) ?? "");
   };
   /** Sets the Default Fade out, the Fade out of each new cue stack, to the seconds in `text` (A 41). */
   const setDefaultFadeOut = async (text: string) => {
@@ -1009,11 +1009,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(why ?? "");
   };
   /** The cue stacks on the page that shows. */
-  const stacksHere = () => props.engine.picture()?.buttons.filter((each) => each.page === shown()).map((each) => each.look) ?? [];
+  const stacksHere = () => props.engine.picture()?.buttons.filter((each) => each.page === shown()).map((each) => each.stack) ?? [];
   /** What goes with the page that shows, for example "2 cue stacks and 1 control go with it": a speed on another page goes with its cue stack. Undefined for a page with nothing on it. */
   const goesWithPage = () => {
     const gone = stacksHere();
-    const controls = props.engine.picture()?.controls.filter(({ page, control }) => page === shown() || (typeof control === "object" && "Speed" in control && gone.includes(control.Speed.look))) ?? [];
+    const controls = props.engine.picture()?.controls.filter(({ page, control }) => page === shown() || (typeof control === "object" && "Speed" in control && gone.includes(control.Speed.stack))) ?? [];
     const count = (number: number, word: string) => (number === 0 ? [] : [`${number} ${word}${number === 1 ? "" : "s"}`]);
     const parts = [...count(gone.length, "cue stack"), ...count(controls.length, "control")];
     return parts.length === 0 ? undefined : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
@@ -1031,33 +1031,33 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (why === undefined && next !== undefined) setPage({ id: next });
     setReason(why ?? "");
   };
-  const setPriority = async (look: number, name: string) => {
+  const setPriority = async (stack: number, name: string) => {
     const priority = LEVELS.find((level) => level === name);
     if (priority === undefined) return;
-    const reply = await props.engine.command({ SetPriorityLevel: { look, priority } });
+    const reply = await props.engine.command({ SetPriorityLevel: { stack, priority } });
     setReason(commandError(reply) ?? "");
   };
-  const setPress = async (look: number, name: string) => {
+  const setPress = async (stack: number, name: string) => {
     const press = PRESSES.find((each) => each === name);
     if (press === undefined) return;
-    setReason(commandError(await props.engine.command({ SetButtonPress: { look, press } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetButtonPress: { stack, press } })) ?? "");
   };
-  /** Sets the setting "Held press" of the button of the cue stack `look` (A 42). */
-  const setHeld = async (look: number, name: string) => {
+  /** Sets the setting "Held press" of the button of the cue stack `stack` (A 42). */
+  const setHeld = async (stack: number, name: string) => {
     const held: HeldPress = name === HELD.FadeTimes ? "FadeTimes" : "AtOnce";
-    setReason(commandError(await props.engine.command({ SetHeldPress: { look, held } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetHeldPress: { stack, held } })) ?? "");
   };
-  /** Sets the setting "Start" of the button of the cue stack `look`: Now, Beat or Bar (A 134). */
-  const setStart = async (look: number, name: string) => {
+  /** Sets the setting "Start" of the button of the cue stack `stack`: Now, Beat or Bar (A 134). */
+  const setStart = async (stack: number, name: string) => {
     const start = STARTS.find((each) => each === name);
     if (start === undefined) return;
-    setReason(commandError(await props.engine.command({ SetButtonStart: { look, start } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetButtonStart: { stack, start } })) ?? "");
   };
-  /** Sets the choice "Playback" of the cue stack `look`: a button or a fader (A 44). */
-  const setPlayback = async (look: number, name: string) => {
+  /** Sets the choice "Playback" of the cue stack `stack`: a button or a fader (A 44). */
+  const setPlayback = async (stack: number, name: string) => {
     const playback = PLAYBACKS.find((each) => each === name);
     if (playback === undefined) return;
-    setReason(commandError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
+    setReason(commandError(await props.engine.command({ SetPlayback: { stack, playback } })) ?? "");
   };
   /**
    * The position that the programmer holds for the first fixture of `group` that has one, as percents of its travel (A 142): `undefined` when it holds none.
@@ -1107,7 +1107,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const pressCell = async (cell: GridCell) => {
     if (active("remove") && controlOn(cell) !== undefined) return void removeControl(cell);
     const placed = buttonOn(cell);
-    if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
+    if (placed?.playback === "Fader" && selecting()) pressButton(placed.stack);
     if (!selecting() && !filled(cell)) {
       const at = choosing();
       setChosen(locked() || (at !== undefined && sameCell(at, cell)) ? undefined : { page: idOf(shown()), cell });
@@ -1115,7 +1115,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     }
     const moving = pickedBy("move");
     if (moving === undefined || placed !== undefined) return;
-    const reply = await props.engine.command({ MoveButton: { look: moving, page: shown(), cell } });
+    const reply = await props.engine.command({ MoveButton: { stack: moving, page: shown(), cell } });
     setMode((now) => (now?.tool === "move" ? undefined : now));
     setReason(commandError(reply) ?? "");
   };
@@ -1153,33 +1153,33 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                     <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
                       <Show when={stackOn(cell)}>
                         {(stack) => (
-                          <div class="execute-button" data-compact={stepsCues(stack().look) ? "" : undefined} style={spanOf(buttonOn(cell))}>
+                          <div class="execute-button" data-compact={waitsForGo(stack().stack) ? "" : undefined} style={spanOf(buttonOn(cell))}>
                             <Show
                               when={buttonOn(cell)?.playback === "Fader"}
                               fallback={
                                 <Button
                                   kind="toggle"
                                   label={stack().name}
-                                  learn={learnText({ Stack: { look: stack().look } })}
-                                  own={colourOf(stack().look)?.colour}
-                                  state={stackLevel(props.engine, stack().look) !== undefined ? "on" : "off"}
-                                  blink={blinkOf(runs(stack().look), clock()?.beat ?? 0)}
-                                  held={heldButton(stack().look)}
+                                  learn={learnText({ Stack: { stack: stack().stack } })}
+                                  own={colourOf(stack().stack)?.colour}
+                                  state={stackLevel(props.engine, stack().stack) !== undefined ? "on" : "off"}
+                                  blink={blinkOf(runs(stack().stack), clock()?.beat ?? 0)}
+                                  held={heldButton(stack().stack)}
                                   onPress={() => {}}
                                 />
                               }
                             >
-                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={stackLevel(props.engine, stack().look) ?? 0} selects={selecting()} send={send} />
+                              <StackFader engine={props.engine} session={session} stack={stack().stack} name={stack().name} own={colourOf(stack().stack)?.colour} level={stackLevel(props.engine, stack().stack) ?? 0} selects={selecting()} send={send} />
                             </Show>
-                            <Show when={stepsCues(stack().look)}>
-                              <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().look))}>
+                            <Show when={waitsForGo(stack().stack)}>
+                              <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().stack))}>
                                 <div class="execute-steps">
-                                  <Button filled label="Go" onPress={() => go(stack().look)} />
-                                  <Button label="Back" onPress={() => back(stack().look)} />
+                                  <Button filled label="Go" onPress={() => go(stack().stack)} />
+                                  <Button label="Back" onPress={() => back(stack().stack)} />
                                 </div>
-                                <Show when={rowsOf(stack().look)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
+                                <Show when={rowsOf(stack().stack)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
                               </div>
-                              <Index each={rowsOf(stack().look).slice(1)}>
+                              <Index each={rowsOf(stack().stack).slice(1)}>
                                 {(row) => (
                                   <div class="execute-level" role="group" aria-label={row().name}>
                                     <CueLine active={row().active} next={row().next} />
@@ -1234,11 +1234,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       <Show when={speedOn(cell)}>
                         {(speed) => (
                           <div class="execute-button execute-speed" data-compact style={spanOf(undefined)} inert={active("remove")}>
-                            <div role="group" aria-label={speedName(speed().look)}>
-                              <span class="execute-speed-name">{nameOf(speed().look)}</span>
+                            <div role="group" aria-label={speedName(speed().stack)}>
+                              <span class="execute-speed-name">{nameOf(speed().stack)}</span>
                               <div class="execute-speeds">
                                 <For each={SPEEDS}>
-                                  {(each) => <Button kind="toggle" label={each} state={speedOf(speed().look) === each ? "on" : "off"} onPress={() => void setSpeed(speed().look, each)} />}
+                                  {(each) => <Button kind="toggle" label={each} state={speedOf(speed().stack) === each ? "on" : "off"} onPress={() => void setSpeed(speed().stack, each)} />}
                                 </For>
                               </div>
                             </div>
@@ -1312,8 +1312,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       <For each={groupsWith(props.engine, "Colour")}>
                         {(group) => <Button label={`Colour palettes of ${group}`} onPress={() => void putControl(cell(), { ColourPalettes: { group } })} />}
                       </For>
-                      <For each={stacks().map((stack) => stack.look)}>
-                        {(look) => <Button label={speedName(look)} onPress={() => void putControl(cell(), { Speed: { look } })} />}
+                      <For each={stacks().map((stack) => stack.stack)}>
+                        {(stack) => <Button label={speedName(stack)} onPress={() => void putControl(cell(), { Speed: { stack } })} />}
                       </For>
                     </Row>
                   </View>
@@ -1334,20 +1334,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 {(stack) => (
                   <View
                     name={`Options of ${stack().name}`}
-                    foot={<Button filled colour="manual" label={`Record Cue ${stack().cues.length + 1}`} onPress={() => void recordCue(stack().look)} />}
+                    foot={<Button filled colour="manual" label={`Record Cue ${stack().cues.length + 1}`} onPress={() => void recordCue(stack().stack)} />}
                   >
-                    <Field kind="text" label="Name" value={textOf("name")} saves="enter or leave" onText={(text) => void setName(stack().look, text)} />
-                    <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} onPick={(name) => void setPriority(stack().look, name)} />
-                    <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} onPick={(name) => void setPress(stack().look, name)} />
-                    <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} onPick={(name) => void setHeld(stack().look, name)} />
-                    <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} onPick={(name) => void setStart(stack().look, name)} />
-                    <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} onPick={(name) => void setPlayback(stack().look, name)} />
-                    <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} onPick={(name) => void setColour(stack().look, name)} />
+                    <Field kind="text" label="Name" value={textOf("name")} saves="enter or leave" onText={(text) => void setName(stack().stack, text)} />
+                    <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} onPick={(name) => void setPriority(stack().stack, name)} />
+                    <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} onPick={(name) => void setPress(stack().stack, name)} />
+                    <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} onPick={(name) => void setHeld(stack().stack, name)} />
+                    <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} onPick={(name) => void setStart(stack().stack, name)} />
+                    <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} onPick={(name) => void setPlayback(stack().stack, name)} />
+                    <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} onPick={(name) => void setColour(stack().stack, name)} />
                     <Row>
-                      <Field kind="text" label="Columns" value={textOf("columns")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().look, { columns: text })} />
-                      <Field kind="text" label="Rows" value={textOf("rows")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().look, { rows: text })} />
+                      <Field kind="text" label="Columns" value={textOf("columns")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().stack, { columns: text })} />
+                      <Field kind="text" label="Rows" value={textOf("rows")} saves="enter or leave" refuse={sizeFault} onText={(text) => void setSize(stack().stack, { rows: text })} />
                     </Row>
-                    <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} onPick={(name) => void setTimeUnit(stack().look, name)} />
+                    <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} onPick={(name) => void setTimeUnit(stack().stack, name)} />
                     <Index each={stack().cues}>
                       {(cue, at) => {
                         const number = at + 1;
@@ -1357,28 +1357,28 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Show when={nameOf(cue().refers_to)}>{(name) => <Note>{name()}</Note>}</Show>
                             <For each={cue().groups ?? []}>{(entry) => <Note>{entry.group}</Note>}</For>
                             <Row>
-                              <Field kind="text" label="Fade in" value={textOf(`fadeIn ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setFadeIn(stack().look, number, text)} />
-                              <Field kind="text" label="Hold" value={textOf(`hold ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setHold(stack().look, number, text)} />
+                              <Field kind="text" label="Fade in" value={textOf(`fadeIn ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setFadeIn(stack().stack, number, text)} />
+                              <Field kind="text" label="Hold" value={textOf(`hold ${number}`)} saves="enter or leave" refuse={timeFault()} onText={(text) => void setHold(stack().stack, number, text)} />
                             </Row>
-                            <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" onText={(text) => void setNote(stack().look, number, text)} />
+                            <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" onText={(text) => void setNote(stack().stack, number, text)} />
                             <Row>
                               <Show when={cue().refers_to === undefined}>
                                 <Button kind="toggle" label="FX" sub={FX_COUNTS[cue().fx?.length ?? 0] ?? ""} holds={FX_COUNTS} state={fxCue() === number ? "on" : "off"} onPress={() => setPickedCue(fxCue() === number ? undefined : number)} />
                               </Show>
-                              <Show when={at > 0}><Button label="Earlier" onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
-                              <Show when={number < stack().cues.length}><Button label="Later" onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
-                              <Confirm colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={stack().cues.length === 1 ? WORDS.LastCue : undefined} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
+                              <Show when={at > 0}><Button label="Earlier" onPress={() => void moveCue(stack().stack, number, number - 1)} /></Show>
+                              <Show when={number < stack().cues.length}><Button label="Later" onPress={() => void moveCue(stack().stack, number, number + 1)} /></Show>
+                              <Confirm colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={stack().cues.length === 1 ? WORDS.LastCue : undefined} onAsk={() => setReason("")} onPress={() => void removeCue(stack().stack, number)} />
                             </Row>
                           </Stack>
                         );
                       }}
                     </Index>
-                    <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" onPick={(name) => void referTo(stack().look, name)} />
-                    <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} onPick={(name) => void setTiming(stack().look, name)} />
-                    <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} onPick={(name) => void setOrder(stack().look, name)} />
-                    <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} onPick={(name) => void setSpeed(stack().look, name)} />
-                    <Field kind="text" label="Fade out" value={textOf("fadeOut")} saves="enter or leave" refuse={secondsFault} onText={(text) => void setFadeOut(stack().look, text)} />
-                    <Field kind="text" label="Solo group" value={textOf("soloGroup")} saves="enter or leave" onText={(text) => void setSoloGroup(stack().look, text)} />
+                    <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().stack).map((each) => each.name))} picked="" onPick={(name) => void referTo(stack().stack, name)} />
+                    <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} onPick={(name) => void setTiming(stack().stack, name)} />
+                    <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} onPick={(name) => void setOrder(stack().stack, name)} />
+                    <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} onPick={(name) => void setSpeed(stack().stack, name)} />
+                    <Field kind="text" label="Fade out" value={textOf("fadeOut")} saves="enter or leave" refuse={secondsFault} onText={(text) => void setFadeOut(stack().stack, text)} />
+                    <Field kind="text" label="Solo group" value={textOf("soloGroup")} saves="enter or leave" onText={(text) => void setSoloGroup(stack().stack, text)} />
                     <Stack title={NEW_STACKS}>
                       <DefaultFadeOut />
                     </Stack>
@@ -1392,7 +1392,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         let added = 0;
                         const add = (group: string) => {
                           added = fx().length + 1;
-                          void changeFx({ AddFx: { look: stack().look, cue: number, group } });
+                          void changeFx({ AddFx: { stack: stack().stack, cue: number, group } });
                         };
                         return (
                           <Stack title={`FX of Cue ${number}`} opens>
@@ -1403,10 +1403,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Show when={scripts.all() !== undefined || !fx().some(({ kind }) => "Script" in kind)}>
                               <For each={rows()}>
                                 {(row, place) => (
-                                  <FxControls engine={props.engine} session={session} at={{ look: stack().look, cue: number, at: place() + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place() + 1 === added} fx={row.fx()}
-                                    change={(change, step) => changeFx({ SetFx: { look: stack().look, cue: number, at: place() + 1, change } }, step)}
-                                    layers={fx().length} moveTo={(to) => changeFx({ MoveFx: { look: stack().look, cue: number, at: place() + 1, to } })}
-                                    onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { look: stack().look, cue: number, at: place() + 1 } })} />
+                                  <FxControls engine={props.engine} session={session} at={{ stack: stack().stack, cue: number, at: place() + 1 }} scripts={scripts.all()} firstScripts={scripts.first} opens={place() + 1 === added} fx={row.fx()}
+                                    change={(change, step) => changeFx({ SetFx: { stack: stack().stack, cue: number, at: place() + 1, change } }, step)}
+                                    layers={fx().length} moveTo={(to) => changeFx({ MoveFx: { stack: stack().stack, cue: number, at: place() + 1, to } })}
+                                    onAsk={() => setReason("")} remove={() => void changeFx({ RemoveFx: { stack: stack().stack, cue: number, at: place() + 1 } })} />
                                 )}
                               </For>
                             </Show>

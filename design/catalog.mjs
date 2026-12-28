@@ -92,7 +92,7 @@ export default {
     {
       id: "name",
       question: "Is this name right, and is it free?",
-      owner: { "a cue stack": "crates/looks/src/lib.rs#with_name", "a layout": "crates/looks/src/lib.rs#with_layout_renamed", "a group or a palette": "crates/rig/src/patch.rs#rename", "the length": "crates/engine-core/src/model/text.rs#MOST" },
+      owner: { "a cue stack": "crates/cue-stacks/src/lib.rs#with_name", "a layout": "crates/cue-stacks/src/lib.rs#with_layout_renamed", "a group or a palette": "crates/rig/src/patch.rs#rename", "the length": "crates/engine-core/src/model/text.rs#MOST" },
       instead: "Send the name as the hand typed it and show the refusal of the engine.",
       shapes: [
         { language: "ts", files: VIEWS, any: [{ kind: "binary_expression", regex: "name(\\.trim\\(\\))?(\\.toLowerCase\\(\\))? [=!]== .*(trim|toLowerCase)\\(\\)$" }, { kind: "binary_expression", regex: "(encode\\(\\w+\\)|\\.trim\\(\\))\\.length [<>]=? [0-9]{2,}$" }] },
@@ -124,7 +124,7 @@ export default {
     {
       id: "cue-place",
       question: "Where does a cue of a song play, and in which phase?",
-      owner: "crates/looks/src/song_show.rs#put",
+      owner: "crates/cue-stacks/src/song_show.rs#put",
       instead: "Show the time and the phase that the picture gives, and send EditSongCues: Place, Pin or Copy.",
       shapes: [{ language: "ts", files: VIEWS, any: ["$CUE.offset", "$CUE?.offset"] }],
     },
@@ -145,7 +145,7 @@ export default {
     {
       id: "layer-join",
       question: "How do the layers of a cue join?",
-      owner: { "all layers of a light": "crates/looks/src/layers.rs#Layers", "one layer over the light below it": "crates/looks/src/layers.rs#Layer" },
+      owner: { "all layers of a light": "crates/cue-stacks/src/layers.rs#Layers", "one layer over the light below it": "crates/cue-stacks/src/layers.rs#Layer" },
       instead: "Ask Layers: offsets for the output, preview for the desk. A window shows the picture that the engine joined.",
       shapes: [
         { language: "rust", files: ["crates/*/src/**"], any: [{ kind: "match_pattern", regex: "\\bFxJoin::(Mask|Add|Subtract)\\b" }] },

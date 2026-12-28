@@ -8,17 +8,17 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
+use cue_stacks::PLAN_BYTES;
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::{
     ChannelNumbers, Color, Command, Pixels, PlayId, Real, Refusal, Target, Text, Universes, When,
 };
-use looks::PLAN_BYTES;
 use std::sync::Arc;
 
-fn start(sender: &mut Sender, look: u16) -> PlayId {
-    let command = Command::StartLook {
-        look,
+fn start(sender: &mut Sender, stack: u16) -> PlayId {
+    let command = Command::StartStack {
+        stack,
         when: When::Now,
         at_once: false,
         level: u8::MAX,
@@ -34,7 +34,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
     // A Stop with no Fade out ends the play at once, as its release does.
     let releases: [fn(PlayId) -> Command; 2] = [
         |play| Command::ReleaseHold { play },
-        |play| Command::StopLook { play },
+        |play| Command::StopPlay { play },
     ];
     for release in releases {
         let (mut engine, mut sender, wakes) =
@@ -54,8 +54,8 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
             })
             .unwrap();
         // A marker as colour, low byte on red and high byte on green: the strip has no
-        // dimmer, so a brightness alone offers nothing. The cue of look 1 refers to the
-        // palette, so an edit of the palette replaces the plan of the look.
+        // dimmer, so a brightness alone offers nothing. The cue of cue stack 1 refers to the
+        // palette, so an edit of the palette replaces the plan of the cue stack.
         let palette = |marker: u16| Command::SetColourPalette {
             name,
             red: marker << 8,
@@ -85,7 +85,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         // that the setup took. A wake after each 32 swaps empties the command queue, so the
         // refusal comes from the return entries.
         let returns = engine::QUEUE + engine_core::MAX_OUTPUTS;
-        assert!(sender.looks().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
+        assert!(sender.show().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
         let mut swaps: u16 = 0;
         loop {
             match sender.send(palette(swaps + 1)) {
@@ -103,9 +103,9 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         wakes.wake_at(at).unwrap();
         assert_eq!(shown(engine.latest()), swaps);
         let sent = sender.sent();
-        let project = sender.looks();
-        let restart = Command::StartLook {
-            look: 1,
+        let project = sender.show();
+        let restart = Command::StartStack {
+            stack: 1,
             when: When::Now,
             at_once: false,
             level: u8::MAX,
@@ -116,7 +116,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
                 Err(Unsent::Refused(Refusal::QueueFull))
             );
             assert_eq!(sender.sent(), sent);
-            assert!(Arc::ptr_eq(&project, &sender.looks()));
+            assert!(Arc::ptr_eq(&project, &sender.show()));
         }
 
         let release = release(play);

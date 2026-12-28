@@ -475,7 +475,7 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
         (press(3), Some(json!({"Why": {"channel": channel(3)}}))),
         (press(4), Some(json!("UpdateSources"))),
         (
-            json!({"StartLook": {"look": 1}}),
+            json!({"StartStack": {"stack": 1}}),
             Some(json!({"Doctor": "Keep"})),
         ),
         (unpatch(9), Some(json!({"Controls": {"fixture": 9}}))),
@@ -713,13 +713,13 @@ async fn load_counts_a_press_from_its_arrival() {
         "title": "Friday", "length": 180_000
     }]);
     // The song plays the cue stacks 2 and 3 only in its take.
-    show["looks"] = json!([1, 2, 3].map(|look| json!({
-        "look": look, "name": format!("Stack {look}"), "cue": {"entries": [
+    show["looks"] = json!([1, 2, 3].map(|stack| json!({
+        "look": stack, "name": format!("Stack {stack}"), "cue": {"entries": [
             {"light": 1, "count": 1, "values": {"intensity": 100}}
         ]}
     })));
     let things =
-        [2, 3].map(|look| json!({"Stack": {"look": look, "name": format!("Stack {look}")}}));
+        [2, 3].map(|stack| json!({"Stack": {"look": stack, "name": format!("Stack {stack}")}}));
     let actions = [0, 1].map(|thing| json!({"at": 0, "thing": thing, "did": {"On": {}}}));
     show["takes"] = json!([{"take": 1, "name": "Take 1", "things": things, "actions": actions}]);
     show["execute"] = json!([{"look": 3, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1,
@@ -754,11 +754,11 @@ async fn load_counts_a_press_from_its_arrival() {
     let hold = sent(json!({"SetIntensity": {
         "target": {"Fixture": {"fixture": 1}}, "intensity": 0x8080
     }}));
-    let start = sent(json!({"StartLook": {"look": 1}}));
+    let start = sent(json!({"StartStack": {"stack": 1}}));
     let setting = sent(json!({"SetOtherEnd": {"other_end": "Stay"}}));
     let lock = sent(json!({"LockExecute": {"on": true}}));
-    let stop = sent(json!({"StopStack": {"look": 2}}));
-    let button = sent(json!({"PressButton": {"look": 3}}));
+    let stop = sent(json!({"StopStack": {"stack": 2}}));
+    let button = sent(json!({"PressButton": {"stack": 3}}));
     // The window had the press for 1 ms before it sent it. This is no part of the times of Load.
     let timed = json!({"Pressed": {"ago": 1000, "request": channel(92)}});
     let mut counted = 0;

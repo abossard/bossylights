@@ -10,13 +10,13 @@ import { afterFile } from "./settled";
 type FxChange = Extract<Command, { SetFx: unknown }>["SetFx"]["change"];
 
 /** Gives the FX `at` of a cue these settings, one after the other, with commands. */
-export async function changeFx(engine: string, fx: { look: number; cue: number; at: number }, ...changes: FxChange[]) {
+export async function changeFx(engine: string, fx: { stack: number; cue: number; at: number }, ...changes: FxChange[]) {
   for (const change of changes) expect(await send(engine, { SetFx: { ...fx, change } }), JSON.stringify(change)).toBe("Accepted");
 }
 
 /** Adds an FX of `group` to a cue with a command, and gives it these settings: `at` is its number, the next one of the cue. */
-export async function addFxOf(engine: string, group: string, fx: { look: number; cue: number; at: number }, ...changes: FxChange[]) {
-  expect(await send(engine, { AddFx: { look: fx.look, cue: fx.cue, group } }), `FX ${fx.at} of Cue ${fx.cue}`).toBe("Accepted");
+export async function addFxOf(engine: string, group: string, fx: { stack: number; cue: number; at: number }, ...changes: FxChange[]) {
+  expect(await send(engine, { AddFx: { stack: fx.stack, cue: fx.cue, group } }), `FX ${fx.at} of Cue ${fx.cue}`).toBe("Accepted");
   await changeFx(engine, fx, ...changes);
 }
 

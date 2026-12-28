@@ -115,9 +115,9 @@ export function NewCues(props: { engine: Engine; hand: CueHand; mode: Signal<Mod
   onCleanup(end);
   function add() {
     const tool = adding();
-    if (!tool) return props.mode[1]({ tool: "cue", looks: [] });
+    if (!tool) return props.mode[1]({ tool: "cue", stacks: [] });
     end();
-    if (tool.looks.length > 0) props.hand.change({ EditSongCues: { edit: { Add: { looks: runsOfPlaces(tool.looks) } } } });
+    if (tool.stacks.length > 0) props.hand.change({ EditSongCues: { edit: { Add: { stacks: runsOfPlaces(tool.stacks) } } } });
   }
   const record = () => props.hand.change("RecordSongCue");
 

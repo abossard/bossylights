@@ -14,9 +14,9 @@ use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
 use crate::songs::{has_same_bars, in_list};
 use crate::{Api, REVISION_BYTES, Turn, reserve};
+use cue_stacks::{CorrectedPhase, Correction, PhaseMap, Show, SongMaps, phase_numbers};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
-use looks::{CorrectedPhase, Correction, Looks, PhaseMap, SongMaps, phase_numbers};
 use measure::{Summary, Times};
 use song_data::{Found, Grid, Label, Part, Reader, Song, SongId, Source, bars_to, time_of};
 use std::collections::{BTreeMap, HashMap};
@@ -222,17 +222,17 @@ impl SongFacts {
         next
     }
 
-    /// The corrected phases of each song of `looks` that has data and a draft, as the picture shows
+    /// The corrected phases of each song of `show` that has data and a draft, as the picture shows
     /// them (PHASE-EDIT, PHASE-SAVE).
-    pub(crate) fn corrected(&self, looks: &Looks) -> Arc<[SongPhases]> {
-        (looks.song_shows())
+    pub(crate) fn corrected(&self, show: &Show) -> Arc<[SongPhases]> {
+        (show.song_shows())
             .filter_map(|(song, _)| {
-                let (read, selected) = (self.songs.get(song)?, looks.selected_grid(song));
+                let (read, selected) = (self.songs.get(song)?, show.selected_grid(song));
                 let map = read.maps.counts(selected)?;
                 let below = &read.on(selected)?.below;
                 Some(SongPhases {
                     song: AudioHash(*song),
-                    phases: corrected_phases(looks.draft_of(song, map)?, map, below),
+                    phases: corrected_phases(show.draft_of(song, map)?, map, below),
                 })
             })
             .collect()
@@ -399,7 +399,7 @@ async fn end_saved_drafts(api: &Api) {
     let facts = api.facts.borrow().clone();
     let maps = |song: &[u8; 32]| facts.saved_maps_of(song);
     turn.publisher.sender.end_saved_drafts_of_steps(maps);
-    let none = (turn.publisher.sender.looks())
+    let none = (turn.publisher.sender.show())
         .without_saved_drafts(maps)
         .is_none();
     drop(turn);

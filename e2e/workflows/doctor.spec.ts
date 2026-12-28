@@ -551,8 +551,8 @@ test.describe(() => {
     await useLayout(page, "Show");
     await later.getByRole("button", { name: /You pressed Keep this$/ }).hover();
     await page.mouse.down();
-    const { play } = (await query(engine)).state.plays.find(({ look }) => look === 1)!;
-    expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+    const { play } = (await query(engine)).state.plays.find(({ stack: look }) => look === 1)!;
+    expect(await send(engine, { StopPlay: { play } })).toBe("Accepted");
     await expect(stack(page, 1)).toHaveAttribute("aria-pressed", "false");
     await person.frames();
     await page.mouse.up();

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, Index, on, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { coloursIn, columnsOf, DIAMOND, didText, gripAt, type Lane, lengthEdit, lineOf, lookOf, type Mark, marksOf, moveEdit, type Names, namesOf, newPoint, placesBetween, pointEdit, type Shown, STEP } from "./take";
+import { coloursIn, columnsOf, DIAMOND, didText, gripAt, type Lane, lengthEdit, lineOf, stackOf, type Mark, marksOf, moveEdit, type Names, namesOf, newPoint, placesBetween, pointEdit, type Shown, STEP } from "./take";
 import type { TakeHand } from "./TakeEdit";
 import { type Scale, sizeOf, timeAt, xOf } from "./time-scale";
 import { type Spot, TimelineRow } from "./TimelineRow";
@@ -192,14 +192,14 @@ export function TakeLanes(props: { engine: Engine; lanes: Lane[]; added: Shown |
   const palettes = createMemo(() => props.engine.picture()?.palettes ?? []);
   const colourOf = ({ thing }: Lane) => {
     const palette = typeof thing === "object" && "Palette" in thing && thing.Palette.kind === "Colour" ? thing.Palette.name : undefined;
-    const colour = palette === undefined ? colours().find(({ look }) => look === lookOf(thing))?.colour : palettes().find(({ name }) => name === palette)?.colour;
+    const colour = palette === undefined ? colours().find(({ stack }) => stack === stackOf(thing))?.colour : palettes().find(({ name }) => name === palette)?.colour;
     return colour && ownLook(colour).edge;
   };
   /** The Playhead, for a row whose cue stack is on in the pass that runs. The other rows need no drawing in each frame. */
   const now = (lane: Lane) => ([...lane.runs, ...lane.holds].some(({ end, fresh }) => fresh && end === undefined) ? props.playhead : 0);
   const gone = ({ thing }: Lane) => {
     if (typeof thing === "string") return false;
-    if ("Stack" in thing) return thing.Stack.look === undefined;
+    if ("Stack" in thing) return thing.Stack.stack === undefined;
     const picture = props.engine.picture();
     if ("GroupMaster" in thing) return !picture?.group_masters.some(({ group }) => group === thing.GroupMaster);
     const { target } = "Palette" in thing ? thing.Palette : thing.Programmer;

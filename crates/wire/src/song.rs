@@ -2,10 +2,10 @@
 
 use crate::AudioHash;
 use alloc::vec::Vec;
+use cue_stacks::{Did, Take, TakeTime, Thing};
 use engine_core::{
     BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SelectedGrid, SongLevel, SongScope, Text,
 };
-use looks::{Did, Take, TakeTime, Thing};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows, or a recording (SONG-CUES).
@@ -168,7 +168,7 @@ pub struct CueTime {
     /// How long it plays, in ms: `null` for a cue of an old file.
     pub length: Option<u32>,
     /// The cue stack that it plays: `null` for a cue with its own values.
-    pub look: Option<u16>,
+    pub stack: Option<u16>,
     /// The note of the cue, empty when it has none.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub note: Text,
@@ -384,7 +384,7 @@ pub struct Recorded {
 pub struct SongStack {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub level: SongLevel,
-    pub look: u16,
+    pub stack: u16,
     /// The channels that it holds, in percent of the channels that have a source.
     pub control: u8,
     /// The values that it gives in each frame at most.

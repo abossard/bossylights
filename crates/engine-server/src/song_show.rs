@@ -3,9 +3,9 @@
 //! light over that the programmer holds for it.
 
 use super::{Api, Finds, Picture, Press, Turn, cue_of};
+use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
-use engine_core::{Cue, CueSteps, Hands, Lit, Play, Since, SongPart, State};
-use looks::{Looks, Plan, Sounding, TakeTime};
+use engine_core::{ActiveCues, Cue, Hands, Lit, Play, Since, SongPart, State};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::SongStack;
@@ -54,11 +54,11 @@ impl SongPlan {
     /// picture before.
     pub(super) fn all(
         snapshot: &Snapshot,
-        looks: &Arc<Looks>,
+        show: &Arc<Show>,
         finds: &Finds,
         last: Option<&Picture>,
     ) -> Vec<Self> {
-        let source = Arc::downgrade(looks);
+        let source = Arc::downgrade(show);
         let last = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
@@ -71,18 +71,17 @@ impl SongPlan {
             .into_iter()
             .map(|song| {
                 let same = last.iter().find(|each| each.song == song);
-                same.cloned()
-                    .unwrap_or_else(|| Self::of(song, looks, finds))
+                same.cloned().unwrap_or_else(|| Self::of(song, show, finds))
             })
             .collect()
     }
 
-    fn of(song: [u8; 32], looks: &Looks, finds: &Finds) -> Self {
-        let plan = looks.song_show(
+    fn of(song: [u8; 32], show: &Show, finds: &Finds) -> Self {
+        let plan = show.song_show(
             &song,
-            finds.facts.phases_of(&song, looks.selected_grid(&song)),
+            finds.facts.phases_of(&song, show.selected_grid(&song)),
         );
-        let take_times = (looks.take(&song)).map_or_else(Vec::new, |take| plan.take_times(take));
+        let take_times = (show.take(&song)).map_or_else(Vec::new, |take| plan.take_times(take));
         Self {
             song,
             plan,
@@ -162,8 +161,8 @@ impl<'a> SongShow<'a> {
 
     /// The cues of `sounding`, one of the [`Self::parts`], and the moment since its start that it
     /// shows, as [`Plan::gives`] takes them.
-    pub(super) fn moment(&self, sounding: &Sounding<'_>) -> (CueSteps, Since) {
-        (sounding.steps(self.play.steps), sounding.since)
+    pub(super) fn moment(&self, sounding: &Sounding<'_>) -> (ActiveCues, Since) {
+        (sounding.active(self.play.active), sounding.since)
     }
 
     /// Whether `sounding`, one of the [`Self::parts`], is in its Fade out.
@@ -180,7 +179,7 @@ impl<'a> SongShow<'a> {
         cue_of(
             picture,
             sounding.plan,
-            sounding.steps(self.play.steps),
+            sounding.active(self.play.active),
             Some(sounding.since),
         )
     }
@@ -195,7 +194,7 @@ impl<'a> SongShow<'a> {
                     let plan = sounding.plan;
                     let stack = SongStack {
                         level: part.level,
-                        look: plan.look()?,
+                        stack: plan.stack()?,
                         control: 0,
                         load: u32::try_from(plan.work()).unwrap_or(u32::MAX),
                         take: take.map(|own| own.level),

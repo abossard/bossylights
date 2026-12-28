@@ -20,6 +20,6 @@ rtrb = "0.4.1"
 serialport = { version = "4.10.1", default-features = false }
 nix = { version = "0.26.4", default-features = false, features = ["fs", "net"] }
 fixture-library = { path = "../fixture-library" }
-looks = { path = "../looks" }
+cue-stacks = { path = "../cue-stacks" }
 measure = { path = "../measure" }
 rig = { path = "../rig" }

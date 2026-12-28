@@ -74,11 +74,11 @@ pub fn light(second: u64) -> Light {
 
 fn commands(press: &Press) -> Vec<Value> {
     match press {
-        Press::Button(look) => vec![
-            json!({"PressButton": {"look": look}}),
-            json!({"ReleaseButton": {"look": look}}),
+        Press::Button(stack) => vec![
+            json!({"PressButton": {"stack": stack}}),
+            json!({"ReleaseButton": {"stack": stack}}),
         ],
-        Press::Go(look) => vec![json!({"Go": {"look": look}})],
+        Press::Go(stack) => vec![json!({"Go": {"stack": stack}})],
         Press::Master(level) => vec![json!({"SetMaster": {"level": level}})],
         Press::Blackout(on) => vec![json!({"Blackout": {"on": on}})],
         Press::ReleaseAll => vec![json!("ReleaseAll")],
@@ -114,23 +114,24 @@ pub fn show() -> Value {
         "settings": {}, "turn": "None", "on_beat": null, "white": "Rgb",
         "mirror": {"horizontal": false, "vertical": false, "blend": "Flip"},
     }});
-    let look = |look, cue| json!({"look": look, "name": format!("Cue stack {look}"), "cue": cue});
+    let stack =
+        |stack, cue| json!({"look": stack, "name": format!("Cue stack {stack}"), "cue": cue});
     let group = |name, fixtures: &[u16]| {
         let members = fixtures.iter().map(|n| json!({"Fixture": {"fixture": n}}));
         json!({"name": name, "members": members.collect::<Vec<_>>()})
     };
     show["groups"] = json!([group("Heads", &[1, 4]), group("Lines", &[6, 7, 8, 9])]);
     show["looks"] = json!([
-        look(1, level(100)),
-        look(1, level(40)),
-        look(2, fx("Heads", circle)),
-        look(3, fx("Lines", beats)),
+        stack(1, level(100)),
+        stack(1, level(40)),
+        stack(2, fx("Heads", circle)),
+        stack(3, fx("Lines", beats)),
     ]);
     show["timings"] = json!([{"look": 1, "timing": "Cue"}]);
     show["execute"] = [1, 2, 3]
-        .map(|look| {
+        .map(|stack| {
             json!({
-                "look": look, "page": 1, "cell": [look, 1], "columns": 1, "rows": 1,
+                "look": stack, "page": 1, "cell": [stack, 1], "columns": 1, "rows": 1,
                 "press": "Toggle", "held": "AtOnce", "playback": "Button", "start": "Now",
             })
         })

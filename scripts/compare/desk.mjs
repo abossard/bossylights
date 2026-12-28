@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { openMidi } from "../../e2e/controller.ts";
+import { isOldPicture, replyInNewWords, requestInOldWords } from "../words/api.mjs";
 
 const UNIVERSES = 5;
 
@@ -28,13 +29,16 @@ async function windowAt(address) {
   const socket = new WebSocket(`ws://${address}/api`);
   await new Promise((open, failed) => { socket.onopen = open; socket.onerror = failed; });
   const waiting = [];
+  let old = false; // its first picture says if the engine has the words before OLD-WORDS
   socket.onmessage = ({ data }) => {
     const reply = JSON.parse(String(data));
-    if (typeof reply === "string" || !("Changed" in reply)) waiting.shift()?.(reply);
+    old ||= isOldPicture(reply);
+    if (typeof reply === "string" || !("Changed" in reply)) waiting.shift()?.(old ? replyInNewWords(reply) : reply);
   };
   const ended = new Promise((_, failed) => { socket.onclose = () => failed(new Error("the engine closed the connection")); });
   ended.catch(() => {}); // a window that has no request can close
-  const ask = (request) => Promise.race([ended, new Promise((answered) => { waiting.push(answered); socket.send(JSON.stringify(request)); })]);
+  const ask = (request) => Promise.race([ended, new Promise((answered) => { waiting.push(answered); socket.send(JSON.stringify(old ? requestInOldWords(request) : request)); })]);
+  await ask("Query");
   return { ask, close: () => socket.close() };
 }
 

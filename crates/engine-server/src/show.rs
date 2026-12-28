@@ -5,9 +5,9 @@
 use crate::Api;
 use crate::copies::Copies;
 use crate::library;
+use cue_stacks::{Pass, Show};
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
-use looks::{Looks, Pass};
 use rig::Patch;
 use show_file::{SavedOutput, Shown, Song};
 use std::fs::File;
@@ -138,12 +138,12 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
         .unwrap_or(path)
 }
 
-/// Opens the show file at `path` into the outputs, patch and looks of `sender`, whole or
+/// Opens the show file at `path` into the outputs, patch and cue stacks of `sender`, whole or
 /// not at all. A file that is not there: no output, the patch stays empty and the first
 /// change makes the file. Either way the show is kept in the file from now on
 /// ([`show_file::LIMIT`]): a change that would not fit in it is refused. A file that
 /// cannot be opened is left alone: nothing half opens, no output stays, the patch and the
-/// looks stay empty. Reads at most one byte over [`show_file::MOST_BYTES`]: enough for
+/// cue stacks stay empty. Reads at most one byte over [`show_file::MOST_BYTES`]: enough for
 /// `read` to say the file is too big, never a file of gigabytes.
 ///
 /// The outputs open in four steps (plan #507, version 5): 1. the whole show is checked on
@@ -175,14 +175,14 @@ pub(crate) fn open_with_songs(
         Ok(shown) => {
             let Shown {
                 patch,
-                looks,
+                show,
                 outputs,
                 group_masters,
                 songs,
                 only_saved_data: _,
                 dark_lasers: _,
             } = shown;
-            match start(sender, patch, looks, &outputs, group_masters)? {
+            match start(sender, patch, show, &outputs, group_masters)? {
                 Ok(()) => (ShowFile::Kept, songs),
                 Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
             }
@@ -194,7 +194,7 @@ pub(crate) fn open_with_songs(
 fn empty_show(empty: Patch) -> Shown {
     Shown {
         patch: empty,
-        looks: Looks::new(),
+        show: Show::new(),
         outputs: Vec::new(),
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),
@@ -262,11 +262,11 @@ pub struct Stopping;
 fn start(
     sender: &mut Sender,
     patch: Patch,
-    looks: Looks,
+    show: Show,
     outputs: &[SavedOutput],
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<Result<(), Unopened>, Stopping> {
-    match begin_and_open(sender, patch, looks, outputs, group_masters) {
+    match begin_and_open(sender, patch, show, outputs, group_masters) {
         Ok(()) => Ok(Ok(())),
         Err(Unsent::Refused(reason)) => Ok(Err(Unopened::Refused { reason })),
         Err(Unsent::Stopping) => Err(Stopping),
@@ -276,7 +276,7 @@ fn start(
 fn begin_and_open(
     sender: &mut Sender,
     patch: Patch,
-    looks: Looks,
+    show: Show,
     outputs: &[SavedOutput],
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<(), Unsent> {
@@ -301,19 +301,19 @@ fn begin_and_open(
     sender.open_with_masters(
         devices,
         patch.kept_in(show_file::LIMIT),
-        looks,
+        show,
         group_masters,
     )
 }
 
-/// What the show file keeps: the front's outputs, patch, looks and group master levels
+/// What the show file keeps: the front's outputs, patch, cue stacks and group master levels
 /// after a change, and the Song list.
 #[derive(Clone)]
 pub struct Kept {
     /// The show that owns this snapshot. This ID never goes into the file.
     show_id: u32,
     patch: Arc<Patch>,
-    looks: Arc<Looks>,
+    show: Arc<Show>,
     outputs: [Option<SavedOutput>; MAX_OUTPUTS],
     group_masters: [u8; GROUP_MASTERS],
     /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
@@ -343,7 +343,7 @@ impl Kept {
         Self {
             show_id,
             patch: sender.patch(),
-            looks: sender.looks(),
+            show: sender.show(),
             outputs,
             group_masters: sender.group_masters(),
             songs,
@@ -354,8 +354,8 @@ impl Kept {
         &self.patch
     }
 
-    pub(crate) fn looks(&self) -> &Looks {
-        &self.looks
+    pub(crate) fn show(&self) -> &Show {
+        &self.show
     }
 
     /// Puts `pass` into the take `take` of a song, as [`engine::Base::prepare_take`] does. Only once
@@ -367,8 +367,8 @@ impl Kept {
         pass: &Pass,
         plays: bool,
     ) -> Result<(), Refusal> {
-        let looks = (self.looks).with_recorded(song, take, pass, plays, &self.patch)?;
-        self.looks = Arc::new(looks);
+        let show = (self.show).with_recorded(song, take, pass, plays, &self.patch)?;
+        self.show = Arc::new(show);
         Ok(())
     }
 
@@ -383,7 +383,7 @@ impl Kept {
 
     fn same_edit(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.patch, &other.patch)
-            && Arc::ptr_eq(&self.looks, &other.looks)
+            && Arc::ptr_eq(&self.show, &other.show)
             && self.outputs == other.outputs
     }
 
@@ -408,7 +408,7 @@ impl Kept {
         self.same_edit(other) && self.songs.iter().map(work).eq(other.songs.iter().map(work))
     }
 
-    /// Takes the outputs, the patch, the looks and the group master levels of `sender`
+    /// Takes the outputs, the patch, the show and the group master levels of `sender`
     /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self::of_show(sender, self.show_id, Arc::clone(&self.songs));
@@ -419,7 +419,7 @@ impl Kept {
         other
     }
 
-    /// Whether the outputs, the patch or the looks of `sender` are other than kept. A
+    /// Whether the outputs, the patch or the show of `sender` are other than kept. A
     /// press that moves a group master is no edit.
     pub fn edited_by(&self, sender: &Sender) -> bool {
         !Self::of(sender).same_edit(self)
@@ -430,7 +430,7 @@ impl Kept {
         let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
         show_file::write_with_masters(
             &self.patch,
-            &self.looks,
+            &self.show,
             &outputs,
             &self.group_masters,
             &self.songs,
@@ -939,7 +939,7 @@ impl Switch {
         let (shown, text) = match start {
             Start::Empty => {
                 let shown = empty_show(empty);
-                let text = show_file::write(&shown.patch, &shown.looks, &shown.outputs)
+                let text = show_file::write(&shown.patch, &shown.show, &shown.outputs)
                     .ok_or(SaveFailure::CannotWrite)?;
                 (shown, Some(text))
             }
@@ -956,7 +956,7 @@ impl Switch {
         let show = base.prepare(
             &commands,
             shown.patch.kept_in(show_file::LIMIT),
-            shown.looks,
+            shown.show,
             shown.group_masters,
         )?;
         if let Some(text) = text {
@@ -970,7 +970,7 @@ impl Switch {
 
     fn publish(self, api: &Api, before: &Kept) -> Result<Kept, Trouble> {
         // No plans of the old show can be shared with the new one.
-        let bytes = before.looks.replaced_bytes(&Looks::new());
+        let bytes = before.show.replaced_bytes(&Show::new());
         api.replace_show(before, self.show, self.songs, bytes)
     }
 }
@@ -1119,7 +1119,7 @@ pub(crate) fn write_file(
 
 /// Publish a synced snapshot all at once. The caller must sync the folder after the rename.
 fn publish_file(path: &Path, text: impl AsRef<[u8]>, fresh: bool) -> Result<(), SaveFailure> {
-    // Save As needs no look first: the no-replace rename refuses anything already there.
+    // Save As needs no cue stack first: the no-replace rename refuses anything already there.
     if !fresh
         && path
             .symlink_metadata()

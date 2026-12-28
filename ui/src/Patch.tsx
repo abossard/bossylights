@@ -76,9 +76,9 @@ const nameRun = (on: Array<Patched | undefined>, at: number): number => {
 };
 
 /** How many cues use a fixture: a cue has values for one of its heads or its channels, or for a group with the fixture. */
-const cuesWith = ({ first, lights, fixture }: Patched, { groups, patch, looks }: Picture): string => {
+const cuesWith = ({ first, lights, fixture }: Patched, { groups, patch, cues }: Picture): string => {
   const its = new Set(groups.filter((group) => fixturesOf(group, patch).includes(fixture)).map(({ name }) => name));
-  const uses = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || [...(cue.groups ?? []), ...(cue.fx ?? [])].some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture));
+  const uses = usedBy(cues, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || [...(cue.groups ?? []), ...(cue.fx ?? [])].some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture));
   return usesText(uses);
 };
 

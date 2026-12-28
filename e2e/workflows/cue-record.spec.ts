@@ -69,7 +69,7 @@ const ORANGE: Lit = { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 1
 /** The output at rest after the home values of CUE-MANY-FIXTURES: Red of the Mover at 40 at 1/16, the colour macro at 5 at 1/21 and Pan of the Ball at 64 at 1/31. */
 const HOMED: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
 
-/** A free look number for the old sequence of SEQUENCE-REMOVE. */
+/** A free cue stack number for the old sequence of SEQUENCE-REMOVE. */
 const SEQUENCE_LOOK = 20;
 
 /** RECORD-MODE: the second output sends the universes 2 to 5 of the 4 lines of the LED Matrix. Each line has 80 pixels with 4 channels: red, green, blue and white. */
@@ -714,7 +714,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(ORANGE);
 
   // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
-  const oldStep = { PutStep: { look: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
+  const oldStep = { PutStep: { stack: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
@@ -726,20 +726,20 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectLit(debug, HOMED);
 
   // SEQUENCE-REMOVE: the engine has no sequence. It refuses the old command PutSequence, which the type Command no longer has, and the output does not change.
-  const { looks } = await query(ENGINE);
-  const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
-  const oldSequence = { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } } as unknown as Command;
+  const { cues: looks } = await query(ENGINE);
+  const lookNamed = (name: string) => looks.find((look) => look.name === name)!.stack;
+  const oldSequence = { PutSequence: { stack: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldSequence } })).toEqual({ Refused: { reason: "NotACommand" } });
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
-  // The engine has no look for the old sequence: no look has its number, its name or a sequence, and a start of its number gives a refusal.
-  const after = (await query(ENGINE)).looks;
-  expect(after.filter((look) => look.look === SEQUENCE_LOOK || look.name === "Stage sequence" || "sequence" in look)).toEqual([]);
-  expect(await send(ENGINE, { StartLook: { look: SEQUENCE_LOOK } })).toEqual({ Refused: { reason: "NoSuchLook" } });
+  // The engine has no cue stack for the old sequence: no cue stack has its number, its name or a sequence, and a start of its number gives a refusal.
+  const after = (await query(ENGINE)).cues;
+  expect(after.filter((look) => look.stack === SEQUENCE_LOOK || look.name === "Stage sequence" || "sequence" in look)).toEqual([]);
+  expect(await send(ENGINE, { StartStack: { stack: SEQUENCE_LOOK } })).toEqual({ Refused: { reason: "NoSuchStack" } });
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
-  // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence.
+  // The old pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence.
   await useLayout(page, "Show");
   await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);

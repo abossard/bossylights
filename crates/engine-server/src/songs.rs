@@ -394,8 +394,8 @@ pub(crate) async fn take(
     let found = match with_hash(&api, &hash) {
         Some(song) => tokio::task::spawn_blocking(move || {
             let data = picture.phases_of(&song.hash);
-            let looks = picture.source.upgrade()?;
-            let (take, times) = looks.take_with_times(&song.hash, data, number, &picture.patch)?;
+            let show = picture.source.upgrade()?;
+            let (take, times) = show.take_with_times(&song.hash, data, number, &picture.patch)?;
             let (take, times) = (&*take, times.as_slice());
             serde_json::to_string(&OtherTake { take, times }).ok()
         })

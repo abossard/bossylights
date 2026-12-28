@@ -127,7 +127,7 @@ fn is_named(name: &str) -> bool {
         name,
         "show.rs"
             | "patch.rs"
-            | "linked_sequences.rs"
+            | "linked_cue_stacks.rs"
             | "routes/cutover.rs"
             | "scenarios/performance/whole_performance.rs"
     ) || name.starts_with("patch/")

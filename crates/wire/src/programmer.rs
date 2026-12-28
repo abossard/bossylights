@@ -138,7 +138,7 @@ pub enum Act {
     Confirm {
         #[cfg_attr(feature = "ts", ts(inline))]
         lines: Vec<UpdateLine>,
-        #[cfg_attr(feature = "ts", ts(type = "{ look: number, cue: number } | null"))]
+        #[cfg_attr(feature = "ts", ts(type = "{ stack: number, cue: number } | null"))]
         cue: Option<ActiveCue>,
     },
 }

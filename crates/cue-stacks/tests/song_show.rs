@@ -2,8 +2,8 @@
 //! sound at a place of the song, from its phases and from what the show file and This song have
 //! for them.
 
+use cue_stacks::*;
 use engine_core::*;
-use looks::*;
 use rig::{Patch, Whole};
 use std::num::NonZeroU16;
 use std::ops::Range;
@@ -140,8 +140,8 @@ fn on_heads() -> Target {
     Target::Group { group }
 }
 
-fn stacks(patch: &Patch) -> Looks {
-    let looks = [
+fn stacks(patch: &Patch) -> Show {
+    let saved = [
         (LOOP, 2, 1),
         (FADES, 3, 1),
         (ONCE, 2, 1),
@@ -152,40 +152,40 @@ fn stacks(patch: &Patch) -> Looks {
         (BEATS, 2, 1),
     ]
     .into_iter()
-    .fold(Looks::new(), |looks, (look, cues, hold)| {
-        let first = looks
+    .fold(Show::new(), |saved, (stack, cues, hold)| {
+        let first = saved
             .put(
-                SavedLook {
-                    look,
+                SavedCue {
+                    stack,
                     name: Text::new("stack").unwrap(),
                     cue: red(seconds(hold)),
                 },
                 patch,
             )
             .unwrap();
-        (1..cues).fold(first, |looks, _| {
-            looks.record_cue(look, red(seconds(hold)), patch).unwrap()
+        (1..cues).fold(first, |saved, _| {
+            saved.record_cue(stack, red(seconds(hold)), patch).unwrap()
         })
     });
-    let looks = [
+    let saved = [
         (ONCE, ChaseOrder::OneTime),
         (ONCE_BEATS, ChaseOrder::OneTime),
         (NO_LENGTH, ChaseOrder::OneTime),
         (RANDOM, ChaseOrder::Random),
     ]
     .into_iter()
-    .fold(looks, |looks, (look, order)| {
-        looks.with_chase_order(look, order, patch).unwrap()
+    .fold(saved, |saved, (stack, order)| {
+        saved.with_chase_order(stack, order, patch).unwrap()
     });
-    let looks = [FADES, ONCE, RANDOM, BEATS]
+    let saved = [FADES, ONCE, RANDOM, BEATS]
         .into_iter()
-        .fold(looks, |looks, look| {
-            looks.with_fade_out(look, seconds(2), patch).unwrap()
+        .fold(saved, |saved, stack| {
+            saved.with_fade_out(stack, seconds(2), patch).unwrap()
         });
     [ONCE_BEATS, BEATS]
         .into_iter()
-        .fold(looks, |looks, look| {
-            looks.with_time_unit(look, TimeUnit::Beats, patch).unwrap()
+        .fold(saved, |saved, stack| {
+            saved.with_time_unit(stack, TimeUnit::Beats, patch).unwrap()
         })
         .with_timing(BY_GO, StackTiming::Cue, patch)
         .unwrap()
@@ -218,7 +218,7 @@ fn hands_at(at: u64, did: &[ByHand]) -> Hands {
 }
 
 /// As [`heard_with`], with nothing in the hand.
-fn heard(show: &looks::Plan, at: u64) -> Vec<String> {
+fn heard(show: &cue_stacks::Plan, at: u64) -> Vec<String> {
     heard_with(show, at, &Hands::NONE)
 }
 
@@ -226,7 +226,7 @@ fn heard(show: &looks::Plan, at: u64) -> Vec<String> {
 /// `hands` say: the level, the cue stack and its cue, its own time, the level of its fader below
 /// full, whether its Fade in is over at once, and how far its Fade out is. The cues of the song are
 /// no cue stack. Then each master that the take has, with its level.
-fn heard_with(show: &looks::Plan, at: u64, hands: &Hands) -> Vec<String> {
+fn heard_with(show: &cue_stacks::Plan, at: u64, hands: &Hands) -> Vec<String> {
     let mut places = Vec::new();
     let since = Since::from(Duration::from_millis(at));
     let heard = show
@@ -234,14 +234,16 @@ fn heard_with(show: &looks::Plan, at: u64, hands: &Hands) -> Vec<String> {
         .map(|sounding| {
             let part = sounding.part.expect("a part of the show of the song");
             places.push((part.level, part.place));
-            let steps = (sounding.own).map_or_else(CueSteps::default, |own| own.steps);
+            let active = (sounding.own).map_or_else(ActiveCues::default, |own| own.active);
             let level = (sounding.own.map(|own| own.level))
                 .filter(|level| *level < u8::MAX)
                 .map_or(String::new(), |level| format!(" level {level}"));
             let cue = sounding
                 .plan
-                .shown_cue(steps, Some(sounding.since))
-                .map_or(String::new(), |(look, cue)| format!(" {look}.{}", cue + 1));
+                .shown_cue(active, Some(sounding.since))
+                .map_or(String::new(), |(stack, cue)| {
+                    format!(" {stack}.{}", cue + 1)
+                });
             // In its Fade out a part holds the time just before its end, so its last cue stays.
             // How long before is not a rule, so this time is rounded up to 10 ms.
             let step = if sounding.fade_out.is_some() { 10 } else { 1 };
@@ -292,7 +294,7 @@ struct Case<'a> {
 fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
     use PhaseLabel::{Breakdown, Drop};
     let patch = patch();
-    let looks = stacks(&patch);
+    let saved = stacks(&patch);
     // A phase starts on a beat, but the song data rounds its start to 1 ms. With the second beat
     // length, the 20 beats of the first Drop end 0.4 ms before the Breakdown starts.
     let maps = [500_000, 499_980].map(|beat| PhaseMap {
@@ -436,7 +438,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             at: &[(11_500, &["Hit 5.1 at 1500"]), (23_500, &[])],
         },
     ] {
-        let looks = looks
+        let saved = saved
             .with_phases(
                 case.show_file.iter().map(|&(label, cue_stacks, hit)| {
                     let stacks = PhaseStacks {
@@ -462,7 +464,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
                 .collect(),
             ..SongShow::default()
         };
-        let own = looks
+        let own = saved
             .with_song_shows([(SONG, song(Vec::new()))], &patch)
             .unwrap();
         for phases in &maps {
@@ -487,7 +489,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             pinned: false,
             cue: red(seconds(1)),
         };
-        let with_cues = looks
+        let with_cues = saved
             .with_song_shows([(SONG, song(vec![cue]))], &patch)
             .unwrap();
         let show = with_cues.song_show(&SONG, Some(&maps[0]));
@@ -510,8 +512,8 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
 /// The phases of the song with the corrections of the operator, each with its time in seconds. A
 /// phase of the data has its place in the data too, and a correction has none. A correction with the
 /// mark Analysis changed says so.
-fn corrected(looks: &Looks, data: &PhaseMap) -> String {
-    let phases: Vec<String> = (looks.phases_of(&SONG, data).iter())
+fn corrected(saved: &Show, data: &PhaseMap) -> String {
+    let phases: Vec<String> = (saved.phases_of(&SONG, data).iter())
         .map(|phase| {
             let CorrectedPhase {
                 label,
@@ -567,7 +569,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
     const LATER: &str =
         "Intro 0-12, Drop 12-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
     let patch = patch();
-    let looks = stacks(&patch);
+    let saved = stacks(&patch);
     let song = &song_of(0, 2000, &PHASES);
     let gap = &song_of(0, 2000, &[(Intro, 0..5), (Drop, 7..10), (Outro, 10..30)]);
     let one = &song_of(0, 2000, &[(Drop, 0..30)]);
@@ -942,11 +944,11 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         let edited = case
             .changes
             .iter()
-            .try_fold(looks.clone(), |looks, change| {
-                looks.with_phase_change(&SONG, case.on, *change)
+            .try_fold(saved.clone(), |saved, change| {
+                saved.with_phase_change(&SONG, case.on, *change)
             });
         assert_eq!(
-            edited.map(|looks| corrected(&looks, case.read)),
+            edited.map(|saved| corrected(&saved, case.read)),
             case.phases.map(ToString::to_string),
             "{}",
             case.name
@@ -997,7 +999,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         "Intro 0-12 changed, Drop 12-20, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
     const CUT: &str = "Intro 0-10 changed, Drop 10-20 of 1, Breakdown 20-22 of 2, Drop 22-30 of 3, Outro 30-60 of 4";
     let cue = in_drop(1, 1_000, timed(13_000, Some(500), red(seconds(1))));
-    let with_cue = looks
+    let with_cue = saved
         .with_song_shows(
             [(
                 SONG,
@@ -1099,34 +1101,34 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             13_000,
         ),
     ] {
-        let edited = changes.iter().fold(with_cue.clone(), |looks, change| {
-            looks.with_phase_change(&SONG, on, *change).unwrap()
+        let edited = changes.iter().fold(with_cue.clone(), |saved, change| {
+            saved.with_phase_change(&SONG, on, *change).unwrap()
         });
         let discarded = edited.with_no_draft(&SONG, on);
         let saved = corrected(&with_cue, on);
-        for (what, looks, phases, draft, starts) in [
+        for (what, saved, phases, draft, starts) in [
             (name, &edited, phases, draft, starts),
             ("Discard", &discarded, saved.as_str(), false, 13_000),
         ] {
-            assert_eq!(corrected(looks, on), phases, "{name}: {what}");
+            assert_eq!(corrected(saved, on), phases, "{name}: {what}");
             assert_eq!(
-                looks.draft_of(&SONG, on).is_some(),
+                saved.draft_of(&SONG, on).is_some(),
                 draft,
                 "{name}: {what}, the draft"
             );
-            let times: Vec<u32> = (looks.song_cues(&SONG, Some(on)).into_iter())
+            let times: Vec<u32> = (saved.song_cues(&SONG, Some(on)).into_iter())
                 .map(|(_, cue)| cue.time)
                 .collect();
             assert_eq!(times, [starts], "{name}: {what}, the cue of the Drop");
         }
     }
-    let first_label = looks.with_phase_change(&SONG, bars, first).unwrap();
+    let first_label = saved.with_phase_change(&SONG, bars, first).unwrap();
     assert!(first_label.draft_of(&SONG, bars).is_some(), "Not saved");
     let discarded = first_label.with_no_draft(&SONG, bars);
     assert_eq!(corrected(&discarded, bars), "", "Discard with no Save");
     assert!(discarded.draft_of(&SONG, bars).is_none());
     // An edit before the first Save is a draft until the data has the same corrections.
-    let edited = looks
+    let edited = saved
         .with_phase_change(&SONG, song, Move { from: 5, to: 6 })
         .unwrap();
     for (data, draft) in [(song, true), (after_save, false)] {
@@ -1151,7 +1153,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         .into(),
         ..SongShow::default()
     };
-    let show = looks
+    let show = saved
         .with_phases([(Drop, drops)], &patch)
         .unwrap()
         .with_song_shows([(SONG, own)], &patch)
@@ -1177,8 +1179,8 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         ),
     ] {
         let edited = show.with_phase_change(&SONG, song, change).unwrap();
-        for (looks, expected) in [(&show, before), (&edited, after)] {
-            let plays = looks.song_show(&SONG, Some(song));
+        for (saved, expected) in [(&show, before), (&edited, after)] {
+            let plays = saved.song_show(&SONG, Some(song));
             assert_eq!(heard(&plays, at), expected, "{change:?} at {at} ms");
         }
     }
@@ -1197,8 +1199,8 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             (Outro, 22..30),
         ],
     );
-    let own = |look, hit: Option<&[u16]>, instead| SongStacks {
-        cue_stacks: vec![look],
+    let own = |stack, hit: Option<&[u16]>, instead| SongStacks {
+        cue_stacks: vec![stack],
         hit: hit.map(Into::into),
         instead,
     };
@@ -1218,8 +1220,8 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             .collect(),
         ..SongShow::default()
     };
-    let in_show = |looks: &Looks| {
-        let mut shows = looks.song_shows();
+    let in_show = |saved: &Show| {
+        let mut shows = saved.song_shows();
         let (_, show) = shows.find(|(song, _)| **song == SONG).unwrap();
         show.stacks.clone()
     };
@@ -1242,7 +1244,7 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         (Drop, 3, &third),
         (Drop, 4, &fourth),
     ];
-    let three = looks
+    let three = saved
         .with_song_shows([(SONG, show_of(&start))], &patch)
         .unwrap();
     for (name, changes, discard, after) in [
@@ -1404,8 +1406,8 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             ],
         ),
     ] {
-        let mut edited = (changes.iter()).fold(three.clone(), |looks, &change| {
-            looks.with_phase_change(&SONG, three_drops, change).unwrap()
+        let mut edited = (changes.iter()).fold(three.clone(), |saved, &change| {
+            saved.with_phase_change(&SONG, three_drops, change).unwrap()
         });
         if discard {
             edited = edited.with_no_draft(&SONG, three_drops);
@@ -1422,13 +1424,13 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             },
             hit: false,
         },
-        look: LOOP,
+        stack: LOOP,
         alone: true,
     };
     let moved = [Move { from: 22, to: 28 }, Move { from: 18, to: 24 }];
     let discarded = (moved.iter())
-        .fold(three.clone(), |looks, &change| {
-            looks.with_phase_change(&SONG, three_drops, change).unwrap()
+        .fold(three.clone(), |saved, &change| {
+            saved.with_phase_change(&SONG, three_drops, change).unwrap()
         })
         .with_phase_edit(Some(&SONG), given, &patch)
         .unwrap()
@@ -1515,7 +1517,7 @@ struct CueCase<'a> {
 #[test]
 fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
     let patch = patch();
-    let looks = stacks(&patch)
+    let saved = stacks(&patch)
         .prioritise(BY_GO, PriorityLevel::High)
         .unwrap();
     let data = song_of(0, 2000, &PHASES);
@@ -1716,15 +1718,15 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
             cue_stacks: case.drop.to_vec(),
             hit: Vec::new(),
         };
-        let looks = looks
+        let saved = saved
             .with_phases([(PhaseLabel::Drop, drops)], &patch)
             .unwrap()
             .with_song_shows([(SONG, show(case.cues))], &patch)
             .unwrap();
-        let looks = case.changes.iter().fold(looks, |looks, change| {
-            looks.with_phase_change(&SONG, &data, *change).unwrap()
+        let saved = case.changes.iter().fold(saved, |saved, change| {
+            saved.with_phase_change(&SONG, &data, *change).unwrap()
         });
-        let plays = looks.song_show(&SONG, Some(&data));
+        let plays = saved.song_show(&SONG, Some(&data));
         for (at, expected) in case.at {
             assert_eq!(heard(&plays, *at), *expected, "{} at {at} ms", case.name);
         }
@@ -1735,7 +1737,7 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
         timed(11_000, Some(2_000), Cue::refers(LOOP)),
         timed(11_000, Some(2_000), own),
     ]);
-    let kept = looks
+    let kept = saved
         .with_song_shows([(SONG, both)], &patch)
         .unwrap()
         .remove(LOOP)
@@ -1751,8 +1753,8 @@ fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
 
     let nothing = show(&[timed(11_000, Some(2_000), Cue::refers(99))]);
     assert_eq!(
-        looks.with_song_shows([(SONG, nothing)], &patch),
-        Err(Refusal::NoSuchLook),
+        saved.with_song_shows([(SONG, nothing)], &patch),
+        Err(Refusal::NoSuchStack),
         "a cue refers to a cue stack that the show has"
     );
 }
@@ -1799,7 +1801,7 @@ const RELEASE: &str = r#""Release""#;
 /// stack of the show, at the place of its number, and the other things up to the last one of
 /// `actions`. The text of what an action did can have the key `over` of the action after it.
 fn take_of(actions: &[(u32, u16, &str)]) -> Take {
-    let stack = |look| format!(r#"{{"Stack":{{"look":{look},"name":"stack"}}}}"#);
+    let stack = |number| format!(r#"{{"Stack":{{"look":{number},"name":"stack"}}}}"#);
     let others = [
         r#"{"GroupMaster":"Heads"}"#,
         r#""Grand Master""#,
@@ -1832,10 +1834,10 @@ fn take_of(actions: &[(u32, u16, &str)]) -> Take {
 fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     const RELEASE_ALL: &str = r#""Release all""#;
     let patch = lit_patch();
-    let button = |look, start| Button {
-        look,
+    let button = |stack, start| Button {
+        stack,
         page: 1,
-        cell: GridCell(look, 1),
+        cell: GridCell(stack, 1),
         columns: 1,
         rows: 1,
         press: Press::default(),
@@ -1845,15 +1847,15 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     };
     let group = Text::new("Back").unwrap();
     // LOOP and BY_GO are in one solo group. BEATS starts on a beat, and ONCE_BEATS on a bar.
-    let looks = stacks(&patch)
+    let saved = stacks(&patch)
         .with_solo_group(LOOP, group)
-        .and_then(|looks| looks.with_solo_group(BY_GO, group))
-        .and_then(|looks| looks.place(button(BEATS, When::Beat)))
-        .and_then(|looks| looks.place(button(ONCE_BEATS, When::Bar)))
+        .and_then(|saved| saved.with_solo_group(BY_GO, group))
+        .and_then(|saved| saved.place(button(BEATS, When::Beat)))
+        .and_then(|saved| saved.place(button(ONCE_BEATS, When::Bar)))
         .unwrap();
     // The bars of 2 s start at 1 s.
     let data = song_of(1000, 2000, &PHASES);
-    let of_song = |looks: &Looks, drop: &[u16], cues: &[SongCue], take: Take| {
+    let of_song = |saved: &Show, drop: &[u16], cues: &[SongCue], take: Take| {
         let drops = PhaseStacks {
             cue_stacks: drop.to_vec(),
             hit: Vec::new(),
@@ -1864,10 +1866,10 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             plays: Some(1),
             ..SongShow::default()
         };
-        looks
+        saved
             .with_phases([(PhaseLabel::Drop, drops)], &patch)
-            .and_then(|looks| looks.with_takes([(1, take)]))
-            .and_then(|looks| looks.with_song_shows([(SONG, show)], &patch))
+            .and_then(|saved| saved.with_takes([(1, take)]))
+            .and_then(|saved| saved.with_song_shows([(SONG, show)], &patch))
             .unwrap()
     };
     for case in [
@@ -2273,7 +2275,7 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             ],
         },
     ] {
-        let plays = of_song(&looks, case.drop, case.cues, take_of(case.actions))
+        let plays = of_song(&saved, case.drop, case.cues, take_of(case.actions))
             .song_show(&SONG, Some(&data));
         for (at, expected) in case.at {
             let hands = hands_at(*at, case.hands);
@@ -2290,7 +2292,7 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
         (5_000, LOOP, OFF),
         (6_000, HELD, RELEASE),
     ]);
-    let times = of_song(&looks, &[], &[], of_pass.clone())
+    let times = of_song(&saved, &[], &[], of_pass.clone())
         .song_show(&SONG, Some(&data))
         .take_times(&of_pass);
     assert_eq!(
@@ -2302,15 +2304,15 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     // A cue stack that is removed does nothing in the take, also when a new cue stack gets its
     // number, and each other action plays as before.
     let both = take_of(&[(2_000, LOOP, ON), (2_200, FADES, ON)]);
-    let kept = of_song(&looks, &[], &[], both).remove(LOOP).unwrap();
-    let new = SavedLook {
-        look: LOOP,
+    let kept = of_song(&saved, &[], &[], both).remove(LOOP).unwrap();
+    let new = SavedCue {
+        stack: LOOP,
         name: Text::new("new").unwrap(),
         cue: red(seconds(1)),
     };
-    for looks in [kept.put(new, &patch).unwrap(), kept] {
+    for saved in [kept.put(new, &patch).unwrap(), kept] {
         assert_eq!(
-            heard(&looks.song_show(&SONG, Some(&data)), 2_600),
+            heard(&saved.song_show(&SONG, Some(&data)), 2_600),
             ["Take 2.1 at 400"]
         );
     }
@@ -2337,13 +2339,19 @@ struct PassCase<'a> {
 fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
     let ms = Duration::from_millis;
     let stack = |_| Text::new("stack").unwrap();
-    let on = |look, full: Option<u64>, holds: Option<u64>| Deed::On {
-        look,
+    let on = |number, full: Option<u64>, holds: Option<u64>| Deed::On {
+        stack: number,
         full: full.map(ms),
         holds: holds.map(ms),
     };
-    let up = |look, at_once| Deed::Up { look, at_once };
-    let level = |look, level| Deed::Level { look, level };
+    let up = |number, at_once| Deed::Up {
+        stack: number,
+        at_once,
+    };
+    let level = |number, level| Deed::Level {
+        stack: number,
+        level,
+    };
     let heads = |level| Deed::GroupMaster {
         group: Text::new("Heads").unwrap(),
         level,
@@ -2379,14 +2387,14 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             ..SongShow::default()
         };
         (stacks(&patch).with_takes([(1, take_of(actions))]))
-            .and_then(|looks| looks.with_song_shows([(SONG, show)], &patch))
+            .and_then(|saved| saved.with_song_shows([(SONG, show)], &patch))
             .unwrap()
     };
     let pass_of = |case: &PassCase<'_>| {
         let runs = case
             .on
             .iter()
-            .map(|(look, age)| (*look, stack(*look), ms(*age)));
+            .map(|(number, age)| (*number, stack(*number), ms(*age)));
         let mut pass = Pass::starting(ms(case.start), runs)
             .with_masters(ms(case.start), case.masters.to_vec());
         for (at, deed) in case.presses {
@@ -2407,7 +2415,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (
                     3_000,
                     Deed::Off {
-                        look: FADES,
+                        stack: FADES,
                         at_once: false,
                     },
                 ),
@@ -2455,7 +2463,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             start: 0,
             presses: &[
                 (1_000, on(LOOP, Some(350), Some(350))),
-                (1_100, Deed::Tap { look: LOOP }),
+                (1_100, Deed::Tap { stack: LOOP }),
                 (2_000, on(FADES, Some(350), Some(350))),
                 (2_600, up(FADES, true)),
             ],
@@ -2528,7 +2536,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (
                     1_300,
                     Deed::Go {
-                        look: BY_GO,
+                        stack: BY_GO,
                         row: 0,
                     },
                 ),
@@ -2536,7 +2544,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (
                     1_400,
                     Deed::Back {
-                        look: BY_GO,
+                        stack: BY_GO,
                         row: 1,
                     },
                 ),
@@ -2559,7 +2567,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             presses: &[(
                 500,
                 Deed::Shows {
-                    look: BY_GO,
+                    stack: BY_GO,
                     level: 128,
                     cues: [1, 0, 0, 0, 0, 0, 0, 0],
                 },
@@ -2743,7 +2751,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (
                     4_000,
                     Deed::Off {
-                        look: LOOP,
+                        stack: LOOP,
                         at_once: false,
                     },
                 ),
@@ -2832,10 +2840,10 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             ],
         },
     ] {
-        let looks = of_song(case.before);
+        let saved = of_song(case.before);
         let pass = pass_of(&case);
         // The same use of Record live goes on in its take.
-        let same = looks.with_pass(SONG, looks.take_for(&SONG, Some(1)), &pass, true);
+        let same = saved.with_pass(SONG, saved.take_for(&SONG, Some(1)), &pass, true);
         assert_eq!(
             same.take(&SONG).map(AsRef::as_ref),
             Some(&take_of(case.after)),
@@ -2843,9 +2851,9 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
             case.name
         );
         // A new use makes a new take, which starts as the take that the song plays. This one stays.
-        let number = looks.take_for(&SONG, None);
+        let number = saved.take_for(&SONG, None);
         for plays in [true, false] {
-            let next = looks.with_pass(SONG, number, &pass, plays);
+            let next = saved.with_pass(SONG, number, &pass, plays);
             let new = Take {
                 name: Text::new("Take 2").unwrap(),
                 ..take_of(case.after)
@@ -2865,8 +2873,8 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 case.name
             );
             // Its plan is the plan of this take.
-            let light = |looks: &Looks| heard(&looks.song_show(&SONG, Some(&data)), 2_550);
-            let like = if plays { &same } else { &looks };
+            let light = |saved: &Show| heard(&saved.song_show(&SONG, Some(&data)), 2_550);
+            let like = if plays { &same } else { &saved };
             assert_eq!(light(&next), light(like), "{}", case.name);
         }
     }
@@ -2911,7 +2919,7 @@ fn the_line_of_a_fader_gives_back_each_level_that_the_desk_got() {
             120,
         ),
     ];
-    let looks = stacks(&patch());
+    let saved = stacks(&patch());
     let group = Text::new("Heads").unwrap();
     for (name, step, count, level, most) in gestures {
         let got: Vec<(u64, u8)> = (0..count)
@@ -2925,8 +2933,8 @@ fn the_line_of_a_fader_gives_back_each_level_that_the_desk_got() {
             };
             pass.press(Duration::from_millis(*at), deed, |_| group);
         }
-        let looks = looks.with_pass(SONG, 1, &pass, true);
-        let show = looks.song_show(&SONG, None);
+        let saved = saved.with_pass(SONG, 1, &pass, true);
+        let show = saved.song_show(&SONG, None);
         let wrong: Vec<(u64, u8, Vec<String>)> = (got.iter())
             .map(|&(at, level)| (at, level, heard(&show, at)))
             .filter(|(_, level, heard)| *heard != [format!("Group master {level}")])
@@ -2936,7 +2944,7 @@ fn the_line_of_a_fader_gives_back_each_level_that_the_desk_got() {
             [],
             "{name}: the levels that the take does not give back"
         );
-        let points: usize = (looks.take(&SONG).unwrap().actions.iter())
+        let points: usize = (saved.take(&SONG).unwrap().actions.iter())
             .map(|action| {
                 let Did::Line(line) = &action.did else {
                     panic!("{name}: {action:?} is no level");
@@ -2996,7 +3004,7 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     };
     let add = |action, ms| TakeEdit::AddPoint { action, ms };
     let remove = |action, point| TakeEdit::RemovePoint { action, point };
-    let give = |thing, look| TakeEdit::Give { thing, look };
+    let give = |thing, stack| TakeEdit::Give { thing, stack };
 
     let patch = lit_patch();
     let show = |takes: &[u16]| SongShow {
@@ -3005,12 +3013,12 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
         ..SongShow::default()
     };
     let only_red = [(500, RED, APPLY), (1_500, HELD, RELEASE)];
-    let looks = stacks(&patch)
+    let saved = stacks(&patch)
         .with_takes([(1, take_of(&BEFORE)), (2, take_of(&only_red))])
-        .and_then(|looks| looks.with_song_shows([(SONG, show(&[1, 2]))], &patch))
+        .and_then(|saved| saved.with_song_shows([(SONG, show(&[1, 2]))], &patch))
         .unwrap();
-    let plays = |looks: &Looks, at| heard(&looks.song_show(&SONG, None), at);
-    let red_is_on = |looks: &Looks, at| plays(looks, at).contains(&format!("TakeValues at {at}"));
+    let plays = |saved: &Show, at| heard(&saved.song_show(&SONG, None), at);
+    let red_is_on = |saved: &Show, at| plays(saved, at).contains(&format!("TakeValues at {at}"));
     for case in [
         EditCase {
             name: "an action goes to a later place, past the ones after it",
@@ -3155,9 +3163,9 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
             after: no,
         },
     ] {
-        let edited = looks.with_take_edit(1, case.edit, &patch);
+        let edited = saved.with_take_edit(1, case.edit, &patch);
         assert_eq!(
-            edited.map(|looks| looks.take(&SONG).unwrap().actions.clone()),
+            edited.map(|saved| saved.take(&SONG).unwrap().actions.clone()),
             case.after.map(|after| take_of(after).actions),
             "{}",
             case.name
@@ -3165,18 +3173,18 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     }
 
     // The plan of the song follows, also for a palette.
-    let later = looks
+    let later = saved
         .with_take_edit(1, moved(500, &[(6, 6)]), &patch)
         .unwrap();
-    let red_at = |looks: &Looks| [7_200, 7_600].map(|at| red_is_on(looks, at));
-    assert_eq!(red_at(&looks), [true, true]);
+    let red_at = |saved: &Show| [7_200, 7_600].map(|at| red_is_on(saved, at));
+    assert_eq!(red_at(&saved), [true, true]);
     assert_eq!(red_at(&later), [false, true]);
 
     // Each cue stack that the take has on keeps the place of its FX in the next form of the take, also
     // where the pass that has it over the take ends, at 5 s. A new one gets the lowest free place.
     let [first, fades, last] = [BEFORE[0], BEFORE[1], BEFORE[3]];
     let [beats, by_go, random] =
-        [(500, BEATS), (600, BY_GO), (700, RANDOM)].map(|(at, look)| (at, look, ON));
+        [(500, BEATS), (600, BY_GO), (700, RANDOM)].map(|(at, stack)| (at, stack, ON));
     let mut before: Option<Arc<Plan>> = None;
     for (name, actions, places) in [
         (
@@ -3200,14 +3208,14 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
             &[(RANDOM, 0), (LOOP, 2), (BY_GO, 3)],
         ),
     ] {
-        let looks = looks.with_takes([(1, take_of(actions))]).unwrap();
-        let mut plan = looks.song_show(&SONG, None);
+        let saved = saved.with_takes([(1, take_of(actions))]).unwrap();
+        let mut plan = saved.song_show(&SONG, None);
         if let Some(before) = &before {
             plan = plan.after(before);
         }
         for at in [4_900, 5_100] {
             let mut found: Vec<_> = (plan.sounding(Since::from(Duration::from_millis(at))))
-                .map(|part| (part.plan.look().unwrap(), part.fx_of.unwrap().place))
+                .map(|part| (part.plan.stack().unwrap(), part.fx_of.unwrap().place))
                 .collect();
             found.sort_by_key(|(_, place)| *place);
             assert_eq!(found, places, "{name}, at {at} ms");
@@ -3217,15 +3225,15 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
 
     // A cue stack that the take does not have yet takes the place of the one that is not in the show.
     let gone = r#"{"name":"Take 1","things":[{"Stack":{"name":"old"}}],"actions":[{"at":2000,"thing":0,"did":{"On":{}}}]}"#;
-    let given = looks
+    let given = saved
         .with_takes([(1, serde_json::from_str(gone).unwrap())])
-        .and_then(|looks| looks.with_take_edit(1, give(0, LOOP), &patch))
+        .and_then(|saved| saved.with_take_edit(1, give(0, LOOP), &patch))
         .unwrap();
     assert_eq!(given.take(&SONG).unwrap().things, take_of(&[]).things[1..2]);
     assert_eq!(plays(&given, 2_100), ["Take 1.1 at 100"]);
 
     // The song plays another one of its takes, or none.
-    let choose = |song, take| looks.with_chosen_take(song, take, &patch);
+    let choose = |song, take| saved.with_chosen_take(song, take, &patch);
     let other = choose(SONG, Some(2)).unwrap();
     assert!(red_is_on(&other, 1_000));
     assert_eq!(plays(&other, 2_100), [""; 0]);
@@ -3235,7 +3243,7 @@ fn an_edit_of_a_take_gives_the_take_that_the_song_plays_from_then_on() {
     }
     let edit = moved(100, &[(0, 0)]);
     assert_eq!(
-        looks.with_take_edit(3, edit, &patch).err(),
+        saved.with_take_edit(3, edit, &patch).err(),
         Some(Refusal::NotACommand),
         "a take that is not in the show"
     );
@@ -3263,7 +3271,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     let looped = |time, length| timed(time, Some(length), Cue::refers(LOOP));
     let in_the_drop = in_drop(1, 1_000, looped(11_000, 2_000));
     let free = timed(61_000, Some(500), own);
-    let looks = stacks(&patch)
+    let whole = stacks(&patch)
         .with_song_shows(
             [(
                 SONG,
@@ -3276,16 +3284,16 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         )
         .unwrap();
     let add = |stacks: &[(u16, u16)]| SongCueEdit::Add {
-        looks: StackRuns::new(stacks).unwrap(),
+        stacks: StackRuns::new(stacks).unwrap(),
     };
     let place = |cue, start, end| SongCueEdit::Place { cue, start, end };
     let no = Err(Refusal::NotACommand);
     let song = Some(&data);
-    let edit_at = |looks: &Looks, data, playhead: Option<u64>, edit| {
+    let edit_at = |whole: &Show, data, playhead: Option<u64>, edit| {
         let playhead = playhead.map(Duration::from_millis);
-        looks.with_song_cue_edit(&SONG, data, playhead, edit, &patch)
+        whole.with_song_cue_edit(&SONG, data, playhead, edit, &patch)
     };
-    let edit = |looks: &Looks, data, edit| edit_at(looks, data, None, edit);
+    let edit = |whole: &Show, data, edit| edit_at(whole, data, None, edit);
     for case in [
         CueEditCase {
             name: "each cue stack gets a cue at the nearest bar, up to the end of the phase",
@@ -3321,7 +3329,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             edit: add(&[(1, 1), (99, 99)]),
             playhead: Some(16_000),
             data: song,
-            after: Err(Refusal::NoSuchLook),
+            after: Err(Refusal::NoSuchStack),
         },
         CueEditCase {
             name: "a cue that goes to another phase belongs to that phase, and keeps its number",
@@ -3404,9 +3412,9 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             after: no,
         },
     ] {
-        let edited = edit_at(&looks, case.data, case.playhead, case.edit);
+        let edited = edit_at(&whole, case.data, case.playhead, case.edit);
         assert_eq!(
-            edited.map(|looks| looks.song_cues(&SONG, case.data)),
+            edited.map(|whole| whole.song_cues(&SONG, case.data)),
             case.after.map(<[_]>::to_vec),
             "{}",
             case.name
@@ -3416,15 +3424,15 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     // A new cue needs the Playhead. In the first bar it starts at the first beat, and not at the
     // start of the song.
     let new = add(&[(1, 1)]);
-    assert_eq!(edit(&looks, song, new).err(), Some(Refusal::NotACommand));
+    assert_eq!(edit(&whole, song, new).err(), Some(Refusal::NotACommand));
     let pickup = song_of(1_000, 2000, &PHASES);
-    let first = edit_at(&looks, Some(&pickup), Some(1_900), new).unwrap();
+    let first = edit_at(&whole, Some(&pickup), Some(1_900), new).unwrap();
     assert_eq!(first.song_cues(&SONG, Some(&pickup))[0].1.time, 1_000);
 
     // The show of the song follows the edit.
-    let copied = edit(&looks, song, SongCueEdit::Copy { cue: 1 }).unwrap();
-    let plays = |looks: &Looks, at| heard(&looks.song_show(&SONG, Some(&data)), at);
-    assert_eq!(plays(&looks, 23_100), [""; 0]);
+    let copied = edit(&whole, song, SongCueEdit::Copy { cue: 1 }).unwrap();
+    let plays = |whole: &Show, at| heard(&whole.song_show(&SONG, Some(&data)), at);
+    assert_eq!(plays(&whole, 23_100), [""; 0]);
     assert_eq!(plays(&copied, 23_100), ["Cues 1.1 at 100"]);
 
     // The last Drop has no next one.
@@ -3435,7 +3443,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
 
     // The second Drop is 2 s shorter than the first one. A copy ends with it at the latest, and the desk
     // refuses a copy that would start after it.
-    let placed = |start, end| edit(&looks, song, place(1, start, end)).unwrap();
+    let placed = |start, end| edit(&whole, song, place(1, start, end)).unwrap();
     let full = edit(&placed(10_000, 20_000), song, SongCueEdit::Copy { cue: 1 }).unwrap();
     assert_eq!(
         full.song_cues(&SONG, song)[1],
@@ -3446,17 +3454,17 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
 
     // Pin holds a cue at the place where it plays, also after its border moved. With no Pin it goes
     // with the border again, from the place where it was pinned.
-    let border = |looks: &Looks, from, to| {
-        looks
+    let border = |whole: &Show, from, to| {
+        whole
             .with_phase_change(&SONG, &data, PhaseChange::Move { from, to })
             .unwrap()
     };
-    let time_of = |looks: &Looks| {
-        let cues = looks.song_cues(&SONG, Some(&data));
+    let time_of = |whole: &Show| {
+        let cues = whole.song_cues(&SONG, Some(&data));
         cues.iter().find(|(cue, _)| *cue == 1).unwrap().1.time
     };
-    let pin = |looks: &Looks, on| edit(looks, song, SongCueEdit::Pin { cue: 1, on }).unwrap();
-    let held = pin(&border(&looks, 5, 6), true);
+    let pin = |whole: &Show, on| edit(whole, song, SongCueEdit::Pin { cue: 1, on }).unwrap();
+    let held = pin(&border(&whole, 5, 6), true);
     assert_eq!(time_of(&held), 13_000);
     let back = border(&held, 6, 5);
     assert_eq!(time_of(&back), 13_000, "a pinned cue keeps its time");
@@ -3488,15 +3496,15 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         ..long.clone()
     };
     let maps = SongMaps(vec![(SelectedGrid::Analysis, saved.clone())]);
-    let moved = |looks: &Looks, data, from, to| {
+    let moved = |whole: &Show, data, from, to| {
         let change = PhaseChange::Move { from, to };
-        looks.with_phase_change(&SONG, data, change).unwrap()
+        whole.with_phase_change(&SONG, data, change).unwrap()
     };
-    let start_of = |looks: &Looks| {
-        let cues = looks.song_cues(&SONG, Some(saved));
+    let start_of = |whole: &Show| {
+        let cues = whole.song_cues(&SONG, Some(saved));
         cues.iter().find(|(cue, _)| *cue == 1).unwrap().1.time
     };
-    let at_save = moved(&looks, long, 5, 6)
+    let at_save = moved(&whole, long, 5, 6)
         .without_saved_drafts(|_| Some(&maps))
         .expect("Save has the draft");
     assert_eq!(start_of(&at_save), 13_000, "after Save");
@@ -3524,7 +3532,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         ("a cue with no length", timed(8_000, None, own), 8_000),
         ("a pinned cue", pinned(looped(8_000, 4_000)), 8_000),
     ] {
-        let change = |looks: &Looks, change| looks.with_phase_change(&SONG, bars, change).unwrap();
+        let change = |whole: &Show, change| whole.with_phase_change(&SONG, bars, change).unwrap();
         let show = SongShow {
             cues: vec![early],
             ..SongShow::default()
@@ -3532,7 +3540,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
         let before = stacks(&patch)
             .with_song_shows([(SONG, show)], &patch)
             .unwrap();
-        let cue_of = |looks: &Looks| looks.song_cues(&SONG, Some(bars))[0].1;
+        let cue_of = |whole: &Show| whole.song_cues(&SONG, Some(bars))[0].1;
         assert!(cue_of(&before) == early, "{name}, with no phase");
         let first = change(&before, put(0, PhaseLabel::Intro));
         assert_eq!(cue_of(&first).time, 8_000, "{name}, after the first phase");
@@ -3544,9 +3552,9 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             "{name}, new Drop"
         );
         let later = change(&drop, PhaseChange::Move { from: 2, to: 3 });
-        let start = |looks: &Looks| (cue_of(looks).time, cue_of(looks).length);
+        let start = |whole: &Show| (cue_of(whole).time, cue_of(whole).length);
         assert_eq!(start(&later), (moved, early.length), "{name}, later border");
-        let starts = |looks: &Looks, at| !heard(&looks.song_show(&SONG, Some(bars)), at).is_empty();
+        let starts = |whole: &Show, at| !heard(&whole.song_show(&SONG, Some(bars)), at).is_empty();
         assert!(starts(&drop, 8_100), "{name} gives light at 8.1 s");
         assert_eq!(starts(&later, 8_100), moved == 8_000, "{name}, at 8.1 s");
         assert!(starts(&later, 10_100), "{name} gives light at 10.1 s");
@@ -3556,7 +3564,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     }
 
     // The values of the programmer are a cue as the others.
-    let recorded = looks
+    let recorded = whole
         .with_song_cue(&SONG, song, Duration::from_secs(16), own, &patch)
         .unwrap();
     assert_eq!(

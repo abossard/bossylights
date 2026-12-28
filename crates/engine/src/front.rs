@@ -3,18 +3,18 @@
 
 use crate::blackout::{self, Blackout};
 use crate::doctor_light::{self, DoctorLight, DoctorWaits};
-use crate::fx_lane::LiveLooks;
+use crate::fx_lane::LiveShow;
 use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
 use crate::*;
+use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps,
+    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
     Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind,
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, rows_after_back, rows_after_go,
 };
-use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{ControlLines, FieldPlan, Part, PatchEffect, Whole};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,7 +51,7 @@ impl Hand {
 #[derive(Clone, Copy, Debug)]
 struct Pressed {
     hand: Hand,
-    look: u16,
+    stack: u16,
     press: Press,
     held: HeldPress,
     started: bool,
@@ -138,8 +138,8 @@ pub struct Sender {
     /// The fixtures, their lights and writers. Shared with readers as it is: a change
     /// makes a new one.
     patch: Arc<Patch>,
-    /// The saved looks. Shared with readers as they are: a change makes new ones.
-    looks: LiveLooks,
+    /// The saved cue stacks. Shared with readers as they are: a change makes new ones.
+    show: LiveShow,
     /// What Undo takes back (UNDO).
     steps: Steps,
     /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
@@ -288,7 +288,7 @@ pub enum Begun {
     Queued,
     /// Patched as `fixture`, its writers queued for the very next wake.
     Patched { fixture: u16 },
-    /// The look plays as `play` from the very next wake.
+    /// The cue stack plays as `play` from the very next wake.
     Started { play: PlayId },
     /// The grab holds from the very next wake.
     Grabbed { grab: GrabId },
@@ -298,7 +298,7 @@ pub enum Begun {
     Opening(Opening),
 }
 
-/// The project, the patch and the looks as the front had them: what a command is
+/// The project, the patch and the show as the front had them: what a command is
 /// prepared against, without the front ([`Sender::base`]).
 ///
 /// ```text
@@ -312,7 +312,7 @@ pub struct Base {
     pending: [Option<PriorOutput>; MAX_OUTPUTS],
     routed: Arc<AttachedRoutes>,
     patch: Arc<Patch>,
-    looks: Arc<Looks>,
+    show: Arc<Show>,
     locked: bool,
     /// The open song: This song and the corrections of the phases are for it.
     song: Option<Arc<OpenSong>>,
@@ -518,7 +518,7 @@ enum Change {
         sets: Vec<(u16, ChannelSet)>,
         hold: ChannelHold,
     },
-    /// Another patch, other looks or values of the programmer.
+    /// Another patch, other cue stacks or values of the programmer.
     Edit(Box<Edit>),
     /// The show as it was before `step`, which `change` gives back.
     Undo {
@@ -527,18 +527,18 @@ enum Change {
     },
     /// The layout as the desk showed it before a change of it.
     KeepLayout(StoredLayout),
-    /// The looks in which the stored layout `from` has the name `to`, or is gone.
+    /// The show in which the stored layout `from` has the name `to`, or is gone.
     NameLayout {
-        looks: Arc<Looks>,
+        show: Arc<Show>,
         from: Text,
         to: Option<Text>,
     },
     /// The values of the programmer, read when the change is admitted.
     Record,
     /// The values of the programmer, read when the change is admitted, as a new cue after
-    /// the last cue of the cue stack `look`.
+    /// the last cue of the cue stack `stack`.
     RecordCue {
-        look: u16,
+        stack: u16,
     },
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
     /// with the Playhead at `playhead` (SONG-CUES). `now` is the place of the Playhead when the change
@@ -553,32 +553,32 @@ enum Change {
         edit: Box<Edit>,
         stores: Vec<Store>,
     },
-    StartLook {
-        look: u16,
+    StartStack {
+        stack: u16,
         priority: PriorityLevel,
         when: When,
         plan: Arc<Plan>,
         at_once: bool,
         level: u8,
     },
-    /// A press on the button of `look` goes down: its cue stack, if it starts, at
+    /// A press on the button of `stack` goes down: its cue stack, if it starts, at
     /// `priority` with `plan` and `start`, and the settings of the button.
     PressButton {
-        look: u16,
+        stack: u16,
         priority: PriorityLevel,
         plan: Arc<Plan>,
         press: Press,
         held: HeldPress,
         start: When,
     },
-    /// The press on the button of `look` comes up.
+    /// The press on the button of `stack` comes up.
     ReleaseButton {
-        look: u16,
+        stack: u16,
     },
-    /// The fader of `look` moves to `level`: its cue stack, if it starts, at `priority`
+    /// The fader of `stack` moves to `level`: its cue stack, if it starts, at `priority`
     /// with `plan`.
     SetFader {
-        look: u16,
+        stack: u16,
         priority: PriorityLevel,
         plan: Arc<Plan>,
         level: u8,
@@ -587,10 +587,10 @@ enum Change {
         play: PlayId,
         level: u8,
     },
-    /// The cue stack `look` goes to its next cue, or starts with Cue 1: at `priority` with
+    /// The cue stack `stack` goes to its next cue, or starts with Cue 1: at `priority` with
     /// `plan`.
     Go {
-        look: u16,
+        stack: u16,
         priority: PriorityLevel,
         plan: Arc<Plan>,
     },
@@ -604,12 +604,12 @@ enum Change {
         play: PlayId,
         row: CueRow,
     },
-    StopLook {
+    StopPlay {
         play: PlayId,
     },
-    /// The cue stack `look` stops in Execute, or in the take of the open song.
+    /// The cue stack `stack` stops in Execute, or in the take of the open song.
     StopStack {
-        look: u16,
+        stack: u16,
     },
     ReleaseHold {
         play: PlayId,
@@ -633,10 +633,10 @@ enum Change {
 /// What the programmer stores, read when the change is admitted.
 enum Store {
     /// The values of `property` that the programmer holds on the lights of `runs`, read when
-    /// the change is admitted, as values of the cue `cue` of the cue stack `look`
+    /// the change is admitted, as values of the cue `cue` of the cue stack `stack`
     /// (UPDATE-CUE).
     UpdateCue {
-        look: u16,
+        stack: u16,
         cue: u16,
         property: Property,
         runs: Vec<LightRun>,
@@ -644,7 +644,7 @@ enum Store {
     /// The values that the programmer holds on the raw channels of `sets`, read when the
     /// change is admitted, as channel values of the cue (UPDATE-ADD).
     UpdateCueChannels {
-        look: u16,
+        stack: u16,
         cue: u16,
         sets: Vec<(u16, ChannelSet)>,
     },
@@ -674,20 +674,20 @@ impl Prepared {
     /// Measured outside the sender lock, against the same base admission checks.
     pub fn replaced_plan_bytes(&self) -> usize {
         self.change
-            .looks()
-            .map_or(0, |looks| self.base.looks.replaced_bytes(looks))
+            .show()
+            .map_or(0, |show| self.base.show.replaced_bytes(show))
     }
 }
 
 impl Change {
-    /// The looks that an edit, or Undo of one, puts in place of those of now.
-    fn looks(&self) -> Option<&Looks> {
+    /// The show that an edit, or Undo of one, puts in place of those of now.
+    fn show(&self) -> Option<&Show> {
         if let Self::Undo { change, .. } = self {
-            change.looks()
+            change.show()
         } else if let Self::Edit(edit) = self {
-            edit.looks.as_ref()
+            edit.show.as_ref()
         } else if let Self::Stores { edit, .. } = self {
-            edit.looks.as_ref()
+            edit.show.as_ref()
         } else {
             None
         }
@@ -706,19 +706,19 @@ impl Change {
     }
 }
 
-/// Another patch, other looks or values of the programmer, made before it is admitted. All of it
+/// Another patch, other cue stacks or values of the programmer, made before it is admitted. All of it
 /// goes in one chunk of the queue, or nothing ([`Sender::install`]).
 #[derive(Default)]
 struct Edit {
     /// `None` when it stays.
     patch: Option<Arc<Patch>>,
     /// `None` when they stay.
-    looks: Option<Looks>,
+    show: Option<Show>,
     /// What it does to the engine besides, in this order.
     effects: Vec<PatchEffect>,
     /// The plans that are not right on the new patch: a play that keeps one refuses the edit.
     invalid: Vec<Arc<Plan>>,
-    /// The looks that go: each play of them ends.
+    /// The show that go: each play of them ends.
     gone: Vec<u16>,
     /// The cue that goes, comes or takes another place (CUE-REMOVE, CUE-ORDER), or the cue stack
     /// in which each cue goes on from its place, as after a new Speed (CELL-SPEED).
@@ -734,18 +734,18 @@ struct Edit {
 }
 
 impl Edit {
-    /// `looks` with the setting that `command` gives the tick.
-    fn setting(looks: Looks, command: EngineCommand) -> Self {
+    /// `show` with the setting that `command` gives the tick.
+    fn setting(show: Show, command: EngineCommand) -> Self {
         Self {
             effects: vec![PatchEffect::Send(command)],
-            ..Self::from(looks)
+            ..Self::from(show)
         }
     }
 
-    fn moving(looks: Looks, moved: CueMove) -> Self {
+    fn moving(show: Show, moved: CueMove) -> Self {
         Self {
             moved: Some(moved),
-            ..Self::from(looks)
+            ..Self::from(show)
         }
     }
 }
@@ -759,10 +759,10 @@ impl From<Store> for Change {
     }
 }
 
-impl From<Looks> for Edit {
-    fn from(looks: Looks) -> Self {
+impl From<Show> for Edit {
+    fn from(show: Show) -> Self {
         Self {
-            looks: Some(looks),
+            show: Some(show),
             ..Self::default()
         }
     }
@@ -877,7 +877,7 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
 
 impl Base {
     /// Checks `command` against this base and makes what it changes: a calculation,
-    /// which may take long (a patch measures its show file, a look compiles). `library`
+    /// which may take long (a patch measures its show file, a cue stack compiles). `library`
     /// is where `Patch` looks up its fixture. Nothing is queued until it is admitted.
     pub fn prepare(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
         let (project, effect) = self.project.update(ProjectEvent::Client(command))?;
@@ -906,9 +906,9 @@ impl Base {
             ) => {
                 let limits = outputs::limits(kind);
                 limits.check(universes, Some(rate))?;
-                // the show file keeps the outputs in their own room: a patch and looks
-                // that leave it the room (`fits_looks`) leave room for every output
-                self.patch.fits_looks(self.looks.rows())?;
+                // the show file keeps the outputs in their own room: a patch and cue stacks
+                // that leave it the room (`fits_cues`) leave room for every output
+                self.patch.fits_cues(self.show.rows())?;
                 self.routed.check_edit(
                     &self.patch,
                     &self.project,
@@ -925,7 +925,7 @@ impl Base {
                 | ProjectEffect::RecordOption { .. }
                 | ProjectEffect::Blackout { .. }
                 | ProjectEffect::BlackoutLost
-                | ProjectEffect::Look(_)
+                | ProjectEffect::Show(_)
                 | ProjectEffect::Undo
                 | ProjectEffect::Patch(_)
                 | ProjectEffect::Channels { .. }
@@ -953,7 +953,7 @@ impl Base {
             Some(ProjectEffect::RecordOption { option }) => Change::RecordOption { option },
             Some(ProjectEffect::Blackout { on, press }) => Change::Blackout { on, press },
             Some(ProjectEffect::BlackoutLost) => Change::BlackoutLost,
-            Some(ProjectEffect::Look(command)) => self.look(command)?,
+            Some(ProjectEffect::Show(command)) => self.stack(command)?,
             Some(ProjectEffect::Undo) => return self.undo(),
             Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
                 target,
@@ -993,12 +993,12 @@ impl Base {
                 }
                 let (patch, mut effects) =
                     self.patch
-                        .update_with_looks(command, library, self.looks.rows())?;
+                        .update_with_cues(command, library, self.show.rows())?;
                 // and a change of the patch that would make one is refused
                 if let Some(patch) = &patch {
                     check_pending_patch(patch, project, &self.pending, &self.routed)?;
                 }
-                // as is one that would leave a saved look naming nothing. Remove fixture
+                // as is one that would leave a saved cue stack naming nothing. Remove fixture
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
                 // values of the fixture to its new lights (A 227).
@@ -1009,22 +1009,22 @@ impl Base {
                         None
                     }
                 });
-                let looks = patch
+                let show = patch
                     .as_ref()
                     .map(|new| match (gone, command) {
                         (_, engine_core::PatchCommand::ChangeType { fixture, .. }) => {
-                            let looks = self.looks.retyped(fixture, &self.patch, new)?;
-                            new.fits_looks(looks.rows())?;
-                            Ok(looks)
+                            let show = self.show.retyped(fixture, &self.patch, new)?;
+                            new.fits_cues(show.rows())?;
+                            Ok(show)
                         }
-                        (Some(lights), _) => self.looks.without_lights(lights, new),
+                        (Some(lights), _) => self.show.without_lights(lights, new),
                         (None, _) => match names {
                             Some(change) => {
-                                let looks = self.looks.after(change, &self.patch, new)?;
-                                new.fits_looks(looks.rows())?;
-                                Ok(looks)
+                                let show = self.show.after(change, &self.patch, new)?;
+                                new.fits_cues(show.rows())?;
+                                Ok(show)
                             }
-                            None => self.looks.rebind(new),
+                            None => self.show.rebind(new),
                         },
                     })
                     .transpose()?;
@@ -1035,7 +1035,7 @@ impl Base {
                 effects.extend(patch.iter().flat_map(|new| self.patch.raw_to(new)));
                 Change::from(Edit {
                     patch: patch.map(Arc::new),
-                    looks,
+                    show,
                     effects,
                     invalid,
                     holds: held_by(&command),
@@ -1092,8 +1092,8 @@ impl Base {
         }
         // A press can start or stop any saved root while this prepare runs.
         // Check its bindings, and those of earlier versions a stop could freeze.
-        for look in self.looks.numbers() {
-            let plan = self.looks.plan(look)?;
+        for stack in self.show.numbers() {
+            let plan = self.show.plan(stack)?;
             if !plan.bindings_match(new) {
                 invalid.push(plan);
             }
@@ -1121,19 +1121,19 @@ impl Base {
         at_rest(&self.project, &self.patch, output)
     }
 
-    /// The looks, for a change that Lock protects: `Locked` while Execute is locked.
-    fn unlocked(&self) -> Result<&Looks, Refusal> {
+    /// The show, for a change that Lock protects: `Locked` while Execute is locked.
+    fn unlocked(&self) -> Result<&Show, Refusal> {
         if self.locked {
             Err(Refusal::Locked)
         } else {
-            Ok(&self.looks)
+            Ok(&self.show)
         }
     }
 
-    /// The edit that `edit` makes of the looks, a change that Lock protects.
+    /// The edit that `edit` makes of the show, a change that Lock protects.
     fn protected<E: Into<Edit>>(
         &self,
-        edit: impl FnOnce(&Looks) -> Result<E, Refusal>,
+        edit: impl FnOnce(&Show) -> Result<E, Refusal>,
     ) -> Result<Change, Refusal> {
         Ok(Change::from(Edit {
             protected: true,
@@ -1141,20 +1141,20 @@ impl Base {
         }))
     }
 
-    /// The looks of this base.
-    pub fn looks(&self) -> &Looks {
-        &self.looks
+    /// The show of this base.
+    pub fn show(&self) -> &Show {
+        &self.show
     }
 
-    /// The edit that puts `pass` into the take `take` of a song ([`Looks::with_recorded`]). No command
+    /// The edit that puts `pass` into the take `take` of a song ([`Show::with_recorded`]). No command
     /// says it: Record live makes it. The front refuses it when the plans have no room for the
     /// values of the programmer in it.
     pub fn prepare_take(&self, song: [u8; 32], take: u16, pass: &Pass, plays: bool) -> Prepared {
-        let looks = (self.looks).with_recorded(song, take, pass, plays, &self.patch);
+        let show = (self.show).with_recorded(song, take, pass, plays, &self.patch);
         Prepared {
             base: self.clone(),
             project: self.project,
-            change: looks.map_or_else(Change::Refused, Change::from),
+            change: show.map_or_else(Change::Refused, Change::from),
             step: None,
         }
     }
@@ -1194,12 +1194,12 @@ impl Base {
                 if let Some(patch) = &palette.patch {
                     after.patch = Arc::clone(patch);
                 }
-                if let Some(looks) = &palette.looks {
-                    after.looks = Arc::new(looks.clone());
+                if let Some(show) = &palette.show {
+                    after.show = Arc::new(show.clone());
                 }
                 edit = Edit {
                     patch: palette.patch,
-                    looks: palette.looks,
+                    show: palette.show,
                     ..edit
                 };
             } else {
@@ -1217,91 +1217,89 @@ impl Base {
         })
     }
 
-    /// The looks after the change that `change` makes of the phases of the open song.
+    /// The show after the change that `change` makes of the phases of the open song.
     fn with_phase_change(
         &self,
         change: impl FnOnce(&PhaseMap) -> PhaseChange,
-    ) -> Result<Looks, Refusal> {
+    ) -> Result<Show, Refusal> {
         let (song, data) = self.open_phases()?;
-        (self.looks).with_phase_change(song, data, change(data))
+        (self.show).with_phase_change(song, data, change(data))
     }
 
     /// The audio hash of the open song, and its phases as its data gives them.
     fn open_phases(&self) -> Result<(&[u8; 32], &PhaseMap), Refusal> {
         let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-        let data = song.phases(&self.looks).ok_or(Refusal::NotACommand)?;
+        let data = song.phases(&self.show).ok_or(Refusal::NotACommand)?;
         Ok((&song.hash, data))
     }
 
     /// One change of the cue stacks of the phases (SONG-SHOW).
     fn phase_edit(&self, edit: PhaseEdit) -> Result<Change, Refusal> {
         let song = self.song.as_ref().map(|song| &song.hash);
-        Ok((self.looks)
-            .with_phase_edit(song, edit, &self.patch)?
-            .into())
+        Ok((self.show).with_phase_edit(song, edit, &self.patch)?.into())
     }
 
-    /// The button of the cue stack `look` goes down, with `press` in place of its setting "Press".
-    fn press_button(&self, look: u16, press: Option<Press>) -> Result<Change, Refusal> {
-        let button = self.looks.button(look).ok_or(Refusal::NoSuchLook)?;
+    /// The button of the cue stack `stack` goes down, with `press` in place of its setting "Press".
+    fn press_button(&self, stack: u16, press: Option<Press>) -> Result<Change, Refusal> {
+        let button = self.show.button(stack).ok_or(Refusal::NoSuchStack)?;
         Ok(Change::PressButton {
-            look,
-            priority: self.looks.priority(look),
-            plan: self.looks.plan(look)?,
+            stack,
+            priority: self.show.priority(stack),
+            plan: self.show.plan(stack)?,
             press: press.unwrap_or(button.press),
             held: button.held,
             start: button.start,
         })
     }
 
-    fn look(&self, command: Command) -> Result<Change, Refusal> {
+    fn stack(&self, command: Command) -> Result<Change, Refusal> {
         Ok(match command {
-            Command::RemoveLook { look } => self.protected(|looks| {
+            Command::RemoveStack { stack } => self.protected(|show| {
                 Ok(Edit {
-                    gone: vec![look],
-                    ..looks.remove(look)?.into()
+                    gone: vec![stack],
+                    ..show.remove(stack)?.into()
                 })
             })?,
             Command::Record => Change::Record,
-            Command::RecordCue { look } => Change::RecordCue { look },
+            Command::RecordCue { stack } => Change::RecordCue { stack },
             Command::RecordSongCue => Change::RecordSongCue {
                 song: self.song.as_ref().ok_or(Refusal::NotACommand)?.hash,
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
                 now: self.playhead.ok_or(Refusal::NotACommand)?,
             },
-            Command::RemoveCue { look, cue } => self.protected(|looks| {
-                let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
-                Ok(Edit::moving(looks, moved))
+            Command::RemoveCue { stack, cue } => self.protected(|show| {
+                let (show, moved) = show.move_cue((stack, cue), None, &self.patch)?;
+                Ok(Edit::moving(show, moved))
             })?,
-            Command::MoveCue { look, cue, to } => {
-                let (looks, moved) = self.looks.move_cue((look, cue), Some(to), &self.patch)?;
-                Edit::moving(looks, moved).into()
+            Command::MoveCue { stack, cue, to } => {
+                let (show, moved) = self.show.move_cue((stack, cue), Some(to), &self.patch)?;
+                Edit::moving(show, moved).into()
             }
             Command::UpdateCue {
-                look,
+                stack,
                 cue,
                 target,
                 property,
             } => Change::from(Store::UpdateCue {
-                look,
+                stack,
                 cue,
                 property,
                 runs: self.patch.runs(target)?,
             }),
             Command::UpdateCueChannels {
-                look,
+                stack,
                 cue,
                 fixture,
                 channels,
             } => Change::from(Store::UpdateCueChannels {
-                look,
+                stack,
                 cue,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             }),
-            Command::ReferCue { look, to } => {
-                let looks = self.looks.refer(look, to, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                Edit::moving(looks, CueMove::in_place(look)).into()
+            Command::ReferCue { stack, to } => {
+                let show = self.show.refer(stack, to, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                Edit::moving(show, CueMove::in_place(stack)).into()
             }
             Command::SetPositionPalette { name, members } => {
                 let members = members.fitting()?;
@@ -1314,124 +1312,132 @@ impl Base {
                         .collect::<Result<Vec<_>, _>>()?,
                 })
             }
-            Command::MoveButton { look, page, cell } => {
-                self.protected(|looks| looks.move_button(look, page, cell))?
+            Command::MoveButton { stack, page, cell } => {
+                self.protected(|show| show.move_button(stack, page, cell))?
             }
             Command::SetButtonSize {
-                look,
+                stack,
                 columns,
                 rows,
-            } => self.protected(|looks| looks.size_button(look, columns, rows))?,
+            } => self.protected(|show| show.size_button(stack, columns, rows))?,
             Command::SetPageSize {
                 page,
                 columns,
                 rows,
-            } => self.protected(|looks| looks.size_page(page, PageSize(columns, rows)))?,
-            Command::AddPage => self.protected(|looks| looks.add_page())?,
-            Command::SetPageName { page, name } => self.looks.name_page(page, name)?.into(),
-            Command::RemovePage { page } => self.protected(|looks| {
-                let (looks, gone) = looks.remove_page(page)?;
+            } => self.protected(|show| show.size_page(page, PageSize(columns, rows)))?,
+            Command::AddPage => self.protected(|show| show.add_page())?,
+            Command::SetPageName { page, name } => self.show.name_page(page, name)?.into(),
+            Command::RemovePage { page } => self.protected(|show| {
+                let (show, gone) = show.remove_page(page)?;
                 Ok(Edit {
                     gone,
-                    ..Edit::from(looks)
+                    ..Edit::from(show)
                 })
             })?,
             Command::PutControl {
                 page,
                 cell,
                 control,
-            } => self.protected(|looks| looks.put_control(page, cell, control, &self.patch))?,
+            } => self.protected(|show| show.put_control(page, cell, control, &self.patch))?,
             Command::RemoveControl { page, cell } => {
-                self.protected(|looks| Ok(looks.without_control(page, cell)))?
+                self.protected(|show| Ok(show.without_control(page, cell)))?
             }
-            Command::SetButtonPress { look, press } => {
-                self.protected(|looks| looks.set_press(look, press))?
+            Command::SetButtonPress { stack, press } => {
+                self.protected(|show| show.set_press(stack, press))?
             }
-            Command::SetHeldPress { look, held } => {
-                self.protected(|looks| looks.set_held(look, held))?
+            Command::SetHeldPress { stack, held } => {
+                self.protected(|show| show.set_held(stack, held))?
             }
-            Command::SetPlayback { look, playback } => {
-                self.protected(|looks| looks.set_playback(look, playback))?
+            Command::SetPlayback { stack, playback } => {
+                self.protected(|show| show.set_playback(stack, playback))?
             }
-            Command::SetButtonStart { look, start } => {
-                self.protected(|looks| looks.set_start(look, start))?
+            Command::SetButtonStart { stack, start } => {
+                self.protected(|show| show.set_start(stack, start))?
             }
-            Command::SetPriorityLevel { look, priority } => Edit::setting(
-                self.looks.prioritise(look, priority)?,
-                EngineCommand::Priority { look, priority },
+            Command::SetPriorityLevel { stack, priority } => Edit::setting(
+                self.show.prioritise(stack, priority)?,
+                EngineCommand::Priority { stack, priority },
             )
             .into(),
-            Command::SetFadeIn { look, cue, seconds } => {
-                let looks = self.looks.fade_in((look, cue), seconds, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::SetFadeIn {
+                stack,
+                cue,
+                seconds,
+            } => {
+                let show = self.show.fade_in((stack, cue), seconds, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::SetHold { look, cue, seconds } => {
-                let looks = self.looks.hold((look, cue), seconds, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::SetHold {
+                stack,
+                cue,
+                seconds,
+            } => {
+                let show = self.show.hold((stack, cue), seconds, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::AddFx { look, cue, group } => {
-                let looks = self.looks.add_fx((look, cue), group, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::AddFx { stack, cue, group } => {
+                let show = self.show.add_fx((stack, cue), group, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
             Command::SetFx {
-                look,
+                stack,
                 cue,
                 at,
                 change,
             } => {
-                let looks = (self.looks).change_fx((look, cue), at, change, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+                let show = (self.show).change_fx((stack, cue), at, change, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::RemoveFx { look, cue, at } => {
-                let looks = self.looks.remove_fx((look, cue), at, &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::RemoveFx { stack, cue, at } => {
+                let show = self.show.remove_fx((stack, cue), at, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::MoveFx { look, cue, at, to } => {
-                let looks = (self.looks).move_fx((look, cue), (at, to), &self.patch)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::MoveFx { stack, cue, at, to } => {
+                let show = (self.show).move_fx((stack, cue), (at, to), &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::SetNote { look, cue, note } => {
-                let looks = self.looks.note((look, cue), note)?;
-                self.patch.fits_looks(looks.rows())?;
-                looks.into()
+            Command::SetNote { stack, cue, note } => {
+                let show = self.show.note((stack, cue), note)?;
+                self.patch.fits_cues(show.rows())?;
+                show.into()
             }
-            Command::SetFadeOut { look, seconds } => {
-                self.looks.with_fade_out(look, seconds, &self.patch)?.into()
+            Command::SetFadeOut { stack, seconds } => {
+                self.show.with_fade_out(stack, seconds, &self.patch)?.into()
             }
-            Command::SetTiming { look, timing } => {
-                self.looks.with_timing(look, timing, &self.patch)?.into()
+            Command::SetTiming { stack, timing } => {
+                self.show.with_timing(stack, timing, &self.patch)?.into()
             }
-            Command::SetChaseOrder { look, order } => self
-                .looks
-                .with_chase_order(look, order, &self.patch)?
+            Command::SetChaseOrder { stack, order } => self
+                .show
+                .with_chase_order(stack, order, &self.patch)?
                 .into(),
-            Command::SetSpeed { look, speed } => Edit::moving(
-                self.looks.with_speed(look, speed, &self.patch)?,
-                CueMove::in_place(look),
+            Command::SetSpeed { stack, speed } => Edit::moving(
+                self.show.with_speed(stack, speed, &self.patch)?,
+                CueMove::in_place(stack),
             )
             .into(),
-            Command::PutPhaseStack { cell, look, alone } => {
-                self.phase_edit(PhaseEdit::Put { cell, look, alone })?
+            Command::PutPhaseStack { cell, stack, alone } => {
+                self.phase_edit(PhaseEdit::Put { cell, stack, alone })?
             }
-            Command::LinkSong { look, .. } => {
+            Command::LinkSong { stack, .. } => {
                 let song = self.linked.ok_or(Refusal::NotACommand)?;
-                self.looks.with_song_link(song, look)?.into()
+                self.show.with_song_link(song, stack)?.into()
             }
-            Command::RemovePhaseStack { cell, look } => {
-                self.phase_edit(PhaseEdit::Remove { cell, look })?
+            Command::RemovePhaseStack { cell, stack } => {
+                self.phase_edit(PhaseEdit::Remove { cell, stack })?
             }
             Command::SetNoHit { of, on } => self.phase_edit(PhaseEdit::NoHit { of, on })?,
             Command::SetInstead { of, on } => self.phase_edit(PhaseEdit::Instead { of, on })?,
             Command::CorrectPhase { change } => self.with_phase_change(|_| change)?.into(),
             Command::DiscardCorrections => {
                 let (song, data) = self.open_phases()?;
-                self.looks.with_no_draft(song, data).into()
+                self.show.with_no_draft(song, data).into()
             }
             Command::LabelPlayhead { label } => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
@@ -1443,160 +1449,160 @@ impl Base {
             }
             Command::SelectGrid { grid } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                (self.looks)
+                (self.show)
                     .with_selected_grid(&song.hash, &song.maps, grid)?
                     .into()
             }
             Command::EditSongCues { edit } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                let data = song.phases(&self.looks);
-                (self.looks)
+                let data = song.phases(&self.show);
+                (self.show)
                     .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
                     .into()
             }
             Command::EditTake { take, edit } => {
-                (self.looks).with_take_edit(take, edit, &self.patch)?.into()
+                (self.show).with_take_edit(take, edit, &self.patch)?.into()
             }
             Command::ChooseTake { take } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
-                (self.looks)
+                (self.show)
                     .with_chosen_take(song.hash, take, &self.patch)?
                     .into()
             }
-            Command::SetTimeUnit { look, unit } => {
-                self.looks.with_time_unit(look, unit, &self.patch)?.into()
+            Command::SetTimeUnit { stack, unit } => {
+                self.show.with_time_unit(stack, unit, &self.patch)?.into()
             }
-            Command::SetSoloGroup { look, group } => {
-                self.looks.with_solo_group(look, group)?.into()
+            Command::SetSoloGroup { stack, group } => {
+                self.show.with_solo_group(stack, group)?.into()
             }
-            Command::SetName { look, name } => self.looks.with_name(look, name)?.into(),
-            Command::SetStackColour { look, colour } => {
-                self.looks.with_colour(look, colour)?.into()
+            Command::SetName { stack, name } => self.show.with_name(stack, name)?.into(),
+            Command::SetStackColour { stack, colour } => {
+                self.show.with_colour(stack, colour)?.into()
             }
             Command::Place { members, act } => self
-                .looks
+                .show
                 .with_placed(members.as_slice(), act, &self.patch)?
                 .into(),
             Command::PlaceAsGroup { group, apart } => self
-                .looks
+                .show
                 .with_placed_as_group(group.as_str(), apart, &self.patch)?
                 .into(),
             Command::ShapeStrip { members, act } => self
-                .looks
+                .show
                 .with_strip_shaped(members.as_slice(), act, &self.patch)?
                 .into(),
-            Command::EditRoom(edit) => self.looks.with_room_edited(edit, &self.patch)?.into(),
+            Command::EditRoom(edit) => self.show.with_room_edited(edit, &self.patch)?.into(),
             Command::SetDefaultFadeOut { seconds } => {
-                self.looks.with_default_fade_out(seconds).into()
+                self.show.with_default_fade_out(seconds).into()
             }
-            Command::SetAudioInput { input } => self.looks.with_audio_input(input).into(),
-            Command::SetReportPeriod { period } => self.looks.with_vdj_report_period(period).into(),
-            Command::StoreLayout(layout) => self.protected(|looks| looks.with_layout(layout))?,
-            Command::AddLayout(layout) => self.protected(|looks| {
-                let (looks, added) = looks.with_added_layout(layout)?;
+            Command::SetAudioInput { input } => self.show.with_audio_input(input).into(),
+            Command::SetReportPeriod { period } => self.show.with_vdj_report_period(period).into(),
+            Command::StoreLayout(layout) => self.protected(|show| show.with_layout(layout))?,
+            Command::AddLayout(layout) => self.protected(|show| {
+                let (show, added) = show.with_added_layout(layout)?;
                 Ok(Edit {
                     added: Some(added),
-                    ..looks.into()
+                    ..show.into()
                 })
             })?,
             Command::RenameLayout { from, to } => Change::NameLayout {
-                looks: Arc::new(self.unlocked()?.with_layout_renamed(&from, to)?),
+                show: Arc::new(self.unlocked()?.with_layout_renamed(&from, to)?),
                 from,
                 to: Some(to),
             },
             // it has its default regions again, and its changes in Undo stay
-            Command::RemoveLayout { name } if Looks::is_built_in(&name) => {
-                self.protected(|looks| Ok(looks.without_layout(&name)))?
+            Command::RemoveLayout { name } if Show::is_built_in(&name) => {
+                self.protected(|show| Ok(show.without_layout(&name)))?
             }
             Command::RemoveLayout { name } => Change::NameLayout {
-                looks: Arc::new(self.unlocked()?.without_layout(&name)),
+                show: Arc::new(self.unlocked()?.without_layout(&name)),
                 from: name,
                 to: None,
             },
             Command::KeepLayout(layout) => Change::KeepLayout(layout),
             Command::MapControl(mapping) => {
-                self.protected(|looks| looks.with_mapping(mapping, &self.patch))?
+                self.protected(|show| show.with_mapping(mapping, &self.patch))?
             }
             Command::SetMapping {
                 profile,
                 control,
                 shift,
                 change,
-            } => self.protected(|looks| looks.change_mapping(&profile, &control, shift, change))?,
+            } => self.protected(|show| show.change_mapping(&profile, &control, shift, change))?,
             Command::UnmapControl {
                 profile,
                 control,
                 shift,
-            } => self.protected(|looks| Ok(looks.without_mapping(&profile, &control, shift)))?,
-            Command::StartLook {
-                look,
+            } => self.protected(|show| Ok(show.without_mapping(&profile, &control, shift)))?,
+            Command::StartStack {
+                stack,
                 when,
                 at_once,
                 level,
             } => {
-                let plan = self.looks.plan(look)?;
-                Change::StartLook {
-                    look,
-                    priority: self.looks.priority(look),
+                let plan = self.show.plan(stack)?;
+                Change::StartStack {
+                    stack,
+                    priority: self.show.priority(stack),
                     when,
                     plan,
                     at_once,
                     level,
                 }
             }
-            Command::PressButton { look } => self.press_button(look, None)?,
-            Command::PressMapping { look, press } => self.press_button(look, Some(press))?,
-            Command::ReleaseButton { look } => Change::ReleaseButton { look },
-            Command::SetFader { look, level } => Change::SetFader {
-                look,
-                priority: self.looks.priority(look),
-                plan: self.looks.plan(look)?,
+            Command::PressButton { stack } => self.press_button(stack, None)?,
+            Command::PressMapping { stack, press } => self.press_button(stack, Some(press))?,
+            Command::ReleaseButton { stack } => Change::ReleaseButton { stack },
+            Command::SetFader { stack, level } => Change::SetFader {
+                stack,
+                priority: self.show.priority(stack),
+                plan: self.show.plan(stack)?,
                 level,
             },
             Command::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
-            Command::Go { look } => Change::Go {
-                look,
-                priority: self.looks.priority(look),
-                plan: self.looks.plan(look)?,
+            Command::Go { stack } => Change::Go {
+                stack,
+                priority: self.show.priority(stack),
+                plan: self.show.plan(stack)?,
             },
             Command::Back { play } => Change::Back { play, row: None },
-            Command::GoRow { play, level, look } => Change::GoRow {
+            Command::GoRow { play, level, stack } => Change::GoRow {
                 play,
-                row: CueRow { level, look },
+                row: CueRow { level, stack },
             },
-            Command::BackRow { play, level, look } => Change::Back {
+            Command::BackRow { play, level, stack } => Change::Back {
                 play,
-                row: Some(CueRow { level, look }),
+                row: Some(CueRow { level, stack }),
             },
-            Command::StopLook { play } => Change::StopLook { play },
-            Command::StopStack { look } => Change::StopStack { look },
+            Command::StopPlay { play } => Change::StopPlay { play },
+            Command::StopStack { stack } => Change::StopStack { stack },
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
             Command::SetOtherEnd { other_end } => {
-                self.patch.fits_looks(self.looks.rows())?;
+                self.patch.fits_cues(self.show.rows())?;
                 let rules = MixRules { other_end };
-                Edit::setting(self.looks.with_rules(rules), EngineCommand::Rules { rules }).into()
+                Edit::setting(self.show.with_rules(rules), EngineCommand::Rules { rules }).into()
             }
             Command::SetInternalTempo { bpm } => {
-                Edit::setting(self.looks.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
+                Edit::setting(self.show.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
             }
             Command::SetTempoSource { source } => Edit::setting(
-                self.looks.with_tempo_source(source),
+                self.show.with_tempo_source(source),
                 EngineCommand::Select { source },
             )
             .into(),
             Command::SetBeatOffset { offset } => Edit::setting(
-                self.looks.with_beat_offset(offset),
+                self.show.with_beat_offset(offset),
                 EngineCommand::Offset { offset },
             )
             .into(),
             Command::SetStartOnAudio { on } => Edit::setting(
-                self.looks.with_start_on_audio(on),
+                self.show.with_start_on_audio(on),
                 EngineCommand::StartOnAudio { on },
             )
             .into(),
             Command::SetBpmRange { range } => Edit::setting(
-                self.looks.with_bpm_range(range),
+                self.show.with_bpm_range(range),
                 EngineCommand::BpmRange { range },
             )
             .into(),
@@ -1668,17 +1674,17 @@ struct OpenSong {
 }
 
 impl OpenSong {
-    /// Its phases on the grid that counts in `looks`: `None` while its data gives no grid.
-    fn phases(&self, looks: &Looks) -> Option<&PhaseMap> {
-        self.maps.counts(looks.selected_grid(&self.hash))
+    /// Its phases on the grid that counts in `show`: `None` while its data gives no grid.
+    fn phases(&self, show: &Show) -> Option<&PhaseMap> {
+        self.maps.counts(show.selected_grid(&self.hash))
     }
 }
 
-/// A Save of the phases of the open song: the song with its data from before the Save, and the looks
+/// A Save of the phases of the open song: the song with its data from before the Save, and the show
 /// that the Save has.
 pub struct SaveOfPhases {
     song: Arc<OpenSong>,
-    looks: Arc<Looks>,
+    show: Arc<Show>,
 }
 
 /// The song on each side of the crossfader that has no show for want of room, by its audio hash, and
@@ -1706,27 +1712,27 @@ impl<'a> Songs<'a> {
         self.open.is_some_and(|open| open.hash == *hash)
     }
 
-    /// Whether the song with the audio hash `hash` has a show in `looks`: the open song always has
-    /// one, and a song on a deck only its own ([`Looks::has_own_show`]).
-    fn have_show(self, hash: &[u8; 32], looks: &Looks) -> bool {
-        self.is_open(hash) || (self.with(hash).is_some() && looks.has_own_show(hash))
+    /// Whether the song with the audio hash `hash` has a show in `show`: the open song always has
+    /// one, and a song on a deck only its own ([`Show::has_own_show`]).
+    fn have_show(self, hash: &[u8; 32], show: &Show) -> bool {
+        self.is_open(hash) || (self.with(hash).is_some() && show.has_own_show(hash))
     }
 }
 
-/// What a play plays: a saved look, or the show of the song with this audio hash (SONG-PLAY-RUN,
+/// What a play plays: a saved cue stack, or the show of the song with this audio hash (SONG-PLAY-RUN,
 /// A 168, DECK-SHOWS). So the show goes on when its song opens, and when another song opens while a
 /// deck plays it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
-    Look(u16),
+    Stack(u16),
     Song([u8; 32]),
 }
 
 impl Source {
-    /// The saved look: `None` for the show of a song, which is no saved look.
-    const fn look(self) -> Option<u16> {
+    /// The saved cue stack: `None` for the show of a song, which is no saved cue stack.
+    const fn stack(self) -> Option<u16> {
         match self {
-            Self::Look(look) => Some(look),
+            Self::Stack(stack) => Some(stack),
             Self::Song(_) => None,
         }
     }
@@ -1734,19 +1740,19 @@ impl Source {
     /// The song whose show it is.
     const fn song(self) -> Option<[u8; 32]> {
         match self {
-            Self::Look(_) => None,
+            Self::Stack(_) => None,
             Self::Song(song) => Some(song),
         }
     }
 
-    /// The plan of it in `looks`, with the data that `songs` have: none for a song that has no show.
-    fn plan(self, looks: &Looks, songs: Songs<'_>) -> Result<Arc<Plan>, Refusal> {
+    /// The plan of it in `show`, with the data that `songs` have: none for a song that has no show.
+    fn plan(self, show: &Show, songs: Songs<'_>) -> Result<Arc<Plan>, Refusal> {
         match self {
-            Self::Look(look) => looks.plan(look),
+            Self::Stack(stack) => show.plan(stack),
             Self::Song(hash) => songs
                 .with(&hash)
-                .filter(|_| songs.have_show(&hash, looks))
-                .map(|song| looks.song_show(&hash, song.phases(looks)))
+                .filter(|_| songs.have_show(&hash, show))
+                .map(|song| show.song_show(&hash, song.phases(show)))
                 .ok_or(Refusal::NotACommand),
         }
     }
@@ -1792,21 +1798,21 @@ impl Live {
             Some(row) => row,
             None => CueRow {
                 level: 0,
-                look: self.source.look()?,
+                stack: self.source.stack()?,
             },
         };
         let plan = &self.current.plan;
-        let steps = CueSteps {
+        let active = ActiveCues {
             cues: self.rows,
-            ..CueSteps::default()
+            ..ActiveCues::default()
         };
-        (plan.rows(steps).nth(usize::from(row.level)))
-            .filter(|shown| shown.look == row.look)
-            .and_then(|shown| plan.cue_steps(shown.look))
+        (plan.rows(active).nth(usize::from(row.level)))
+            .filter(|shown| shown.stack == row.stack)
+            .and_then(|shown| plan.go_cues(shown.stack))
             .and_then(|cues| self.state.press(self.play, row, cues))
     }
 
-    /// What a Go sends to this play: the step of the row `row` to its next cue ([`Self::row`]),
+    /// What a Go sends to this play: the move of the row `row` to its next cue ([`Self::row`]),
     /// with the cue of each row after it. Any other play ignores Go.
     fn go_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
         let press = self.row(row)?;
@@ -1814,7 +1820,7 @@ impl Live {
         Some((EngineCommand::Go(press), rows))
     }
 
-    /// What a Back sends to this play: the step of the row `row` to the cue before
+    /// What a Back sends to this play: the move of the row `row` to the cue before
     /// ([`Self::row`]), with the cue of each row after it. Any other play ignores Back.
     fn back_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
         let press = self.row(row)?;
@@ -1833,36 +1839,31 @@ impl Live {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
     }
 
-    /// The versions that stay with the play after a publish of `looks`, with the songs `songs`: a
+    /// The versions that stay with the play after a publish of `show`, with the songs `songs`: a
     /// playing play that gets a new plan lets its current version go, unless the tick can
     /// keep it (`keeps`) when the play ends by itself before the tick takes the new plan.
     fn versions_after(
         &self,
-        looks: Option<&Looks>,
+        show: Option<&Show>,
         songs: Songs<'_>,
         keeps: bool,
     ) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.plan.ends())
-            && looks.is_some_and(|looks| self.new_plan(looks, songs, None).is_some());
+            && show.is_some_and(|show| self.new_plan(show, songs, None).is_some());
         self.versions().skip(usize::from(replaced))
     }
 
-    /// The plan that a publish of `looks` gives the play with the songs `songs`: `None`
+    /// The plan that a publish of `show` gives the play with the songs `songs`: `None`
     /// when it keeps its plan, because its state takes none, because its plan stays the same or because
-    /// `looks` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
+    /// `show` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
     /// because the place of the cue that it shows can be another.
-    fn new_plan(
-        &self,
-        looks: &Looks,
-        songs: Songs<'_>,
-        moved: Option<CueMove>,
-    ) -> Option<Arc<Plan>> {
+    fn new_plan(&self, show: &Show, songs: Songs<'_>, moved: Option<CueMove>) -> Option<Arc<Plan>> {
         if !self.state.takes_plan() {
             return None;
         }
-        let plan = self.source.plan(looks, songs).ok()?;
+        let plan = self.source.plan(show, songs).ok()?;
         let plan = plan.after(&self.current.plan);
-        let shows = moved.is_some_and(|moved| plan.uses(moved.look));
+        let shows = moved.is_some_and(|moved| plan.uses(moved.stack));
         (shows || plan != self.current.plan).then_some(plan)
     }
 
@@ -1893,7 +1894,7 @@ impl Live {
         if self.state.holds_sample() {
             self.work()
         } else {
-            looks::play_work(self.work())
+            cue_stacks::play_work(self.work())
         }
     }
 }
@@ -1922,7 +1923,7 @@ impl Sender {
         shared: Arc<Shared>,
         free: Thread,
         clock: Clock,
-        looks: LiveLooks,
+        show: LiveShow,
     ) -> (Self, rtrb::Consumer<InFlight>) {
         let (abandon, abandoned) = std::sync::mpsc::channel();
         let (in_flight, kept) = rtrb::RingBuffer::new(1);
@@ -1944,7 +1945,7 @@ impl Sender {
                 LIGHTS,
                 Whole(|kind| outputs::limits(kind).whole),
             )),
-            looks,
+            show,
             steps: Steps::default(),
             recorded: None,
             raw_until: BTreeMap::new(),
@@ -2253,9 +2254,9 @@ impl Sender {
                 Held::Modifier(slot) => (self.master_of(deed))
                     .filter(|(of, _)| *of == slot)
                     .map(|(_, level)| Some(level)),
-                Held::Stack(look) => {
-                    let runs = self.runs(look).is_some();
-                    deed.takes((look, runs), |look| self.looks.solo_group(look))
+                Held::Stack(stack) => {
+                    let runs = self.runs(stack).is_some();
+                    deed.takes((stack, runs), |stack| self.show.solo_group(stack))
                 }
                 Held::Values(name) => self.lets_go(deed, name).then_some(None),
             };
@@ -2309,14 +2310,14 @@ impl Sender {
         require_tick(&self.shared.life)?;
         self.here.retain(|here| *here != hand);
         self.reap();
-        let looks: Vec<u16> = self
+        let show: Vec<u16> = self
             .presses
             .iter()
             .filter(|pressed| pressed.hand == hand)
-            .map(|pressed| pressed.look)
+            .map(|pressed| pressed.stack)
             .collect();
-        for look in looks {
-            self.release_button(hand, look)?;
+        for stack in show {
+            self.release_button(hand, stack)?;
         }
         if self.doctor.is_of(hand) {
             self.end_doctor()?;
@@ -2437,7 +2438,7 @@ impl Sender {
         Ok(())
     }
 
-    /// What a command is checked against now: the project, the patch and the looks.
+    /// What a command is checked against now: the project, the patch and the show.
     /// Immutable handles pin the definitions and the versions a live play can keep.
     pub fn base(&self) -> Base {
         Base {
@@ -2446,7 +2447,7 @@ impl Sender {
             pending: self.pending_outputs(),
             routed: Arc::clone(&self.routed),
             patch: Arc::clone(&self.patch),
-            looks: Arc::clone(&self.looks),
+            show: Arc::clone(&self.show),
             locked: self.commands.desk().locked,
             song: self.current_song().cloned(),
             playhead: None,
@@ -2477,7 +2478,7 @@ impl Sender {
         if !(base.project == self.project
             && Arc::ptr_eq(&base.routed, &self.routed)
             && Arc::ptr_eq(&base.patch, &self.patch)
-            && Arc::ptr_eq(&base.looks, &self.looks))
+            && Arc::ptr_eq(&base.show, &self.show))
         {
             return Err(Refusal::Stale);
         }
@@ -2504,7 +2505,7 @@ impl Sender {
     fn follow_recorded(&mut self) {
         self.recorded = self
             .recorded
-            .filter(|look| self.looks.get(*look).is_some() && self.held_values().is_empty());
+            .filter(|stack| self.show.get(*stack).is_some() && self.held_values().is_empty());
     }
 
     /// Queues what `change`, sent by `hand`, does, all of it or none of it. `project` is the
@@ -2692,21 +2693,21 @@ impl Sender {
                 self.steps.keep_layout(layout);
                 Begun::Queued
             }
-            Change::NameLayout { looks, from, to } => {
-                self.looks.set(looks);
+            Change::NameLayout { show, from, to } => {
+                self.show.set(show);
                 self.steps.follow_layout(&from, to);
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
-            Change::RecordCue { look } => self.record_into(look)?,
+            Change::RecordCue { stack } => self.record_into(stack)?,
             Change::RecordSongCue {
                 song,
                 playhead,
                 now,
             } => self.record_song_cue(song, playhead, now)?,
             Change::Stores { edit, stores } => self.store_all(*edit, stores)?,
-            Change::StartLook {
-                look,
+            Change::StartStack {
+                stack,
                 priority,
                 when,
                 plan,
@@ -2714,7 +2715,7 @@ impl Sender {
                 level,
             } => {
                 let play = self.start(
-                    (Source::Look(look), priority),
+                    (Source::Stack(stack), priority),
                     (when, at_once, level),
                     plan,
                     None,
@@ -2722,30 +2723,31 @@ impl Sender {
                     None,
                 )?;
                 let full = at_once.then_some(Duration::ZERO);
-                self.started((look, level, [0; LEVELS]), full);
+                self.started((stack, level, [0; LEVELS]), full);
                 Begun::Started { play }
             }
             Change::PressButton {
-                look,
+                stack,
                 priority,
                 plan,
                 press,
                 held,
                 start,
-            } => self.press_button(hand, (look, priority), plan, (press, held), start)?,
-            Change::ReleaseButton { look } => {
-                self.release_button(hand, look)?;
+            } => self.press_button(hand, (stack, priority), plan, (press, held), start)?,
+            Change::ReleaseButton { stack } => {
+                self.release_button(hand, stack)?;
                 Begun::Queued
             }
             Change::SetFader {
-                look,
+                stack,
                 priority,
                 plan,
                 level,
-            } => self.set_fader((look, priority), plan, level)?,
+            } => self.set_fader((stack, priority), plan, level)?,
             Change::PlayLevel { play, level } => {
                 if self.live(play).is_some() {
-                    let deed = (self.stack_that_runs(play)).map(|look| Deed::Level { look, level });
+                    let deed =
+                        (self.stack_that_runs(play)).map(|stack| Deed::Level { stack, level });
                     if let Some(deed) = deed {
                         self.room_to_take(1, deed)?;
                     }
@@ -2757,10 +2759,10 @@ impl Sender {
                 Begun::Queued
             }
             Change::Go {
-                look,
+                stack,
                 priority,
                 plan,
-            } => self.go((look, priority), plan)?,
+            } => self.go((stack, priority), plan)?,
             Change::Back { play, row } => {
                 if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
                     self.press_row(play, back)?;
@@ -2773,8 +2775,8 @@ impl Sender {
                 }
                 Begun::Queued
             }
-            Change::StopLook { play } => self.off(play, false)?,
-            Change::StopStack { look } => self.stop_stack(look)?,
+            Change::StopPlay { play } => self.off(play, false)?,
+            Change::StopStack { stack } => self.stop_stack(stack)?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
                 let performs = self.commands.desk().perform;
@@ -2817,12 +2819,12 @@ impl Sender {
         })
     }
 
-    /// Queues `edit` in one chunk and takes its patch and its looks, or refuses it and changes
-    /// nothing. `LookInUse` when a play that stays keeps a plan that is not right after it.
+    /// Queues `edit` in one chunk and takes its patch and its cue stacks, or refuses it and changes
+    /// nothing. `StackInUse` when a play that stays keeps a plan that is not right after it.
     fn install(&mut self, edit: Edit) -> Result<Begun, Refusal> {
         let Edit {
             patch,
-            looks,
+            show,
             mut effects,
             invalid,
             gone,
@@ -2833,30 +2835,29 @@ impl Sender {
             protected: _,
         } = edit;
         // The show of a song on a deck ends when its song has none any more (DECK-SHOWS).
-        let unlinked =
-            (looks.as_ref()).map_or_else(Vec::new, |looks| self.shows_without_song(looks));
+        let unlinked = (show.as_ref()).map_or_else(Vec::new, |show| self.shows_without_song(show));
         let goes = |live: &Live| match live.source {
-            Source::Look(look) => gone.contains(&look),
+            Source::Stack(stack) => gone.contains(&stack),
             Source::Song(_) => unlinked.contains(&live.play),
         };
         // A play that takes its new plan in the chunk of the edit never meets the new patch with
-        // its old plan (FR2.1). The show of the open song takes its plan from the new looks. A
+        // its old plan (FR2.1). The show of the open song takes its plan from the new cue stacks. A
         // play of a cue stack that stays and refers to one of `gone` keeps it (A 61).
         let wrong = |version: &Version| {
             invalid.iter().any(|plan| Arc::ptr_eq(plan, &version.plan))
-                || gone.iter().any(|&look| version.plan.uses(look))
+                || gone.iter().any(|&stack| version.plan.uses(stack))
         };
-        let keeps = stops(self.looks.rules()) == End::Keep;
-        if let Some(look) = (self.plays.iter().flatten())
+        let keeps = stops(self.show.rules()) == End::Keep;
+        if let Some(stack) = (self.plays.iter().flatten())
             .filter(|live| {
                 !goes(live)
                     && live
-                        .versions_after(looks.as_ref(), self.songs(), keeps)
+                        .versions_after(show.as_ref(), self.songs(), keeps)
                         .any(wrong)
             })
-            .find_map(|live| live.source.look())
+            .find_map(|live| live.source.stack())
         {
-            return Err(Refusal::LookInUse { look });
+            return Err(Refusal::StackInUse { stack });
         }
         // The live levels move with their slots, in the chunk of the new table.
         let before = self.commands.desk().group_masters;
@@ -2876,20 +2877,20 @@ impl Sender {
         // The light of Doctor is on the channels that the fixtures had before.
         let doctor = patch.as_ref().and_then(|_| self.doctor.end());
         effects.extend(doctor.map(PatchEffect::Send));
-        let begun = self.publish(effects, looks.as_ref(), patch.as_deref(), &[], moved)?;
+        let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[], moved)?;
         if doctor.is_some() {
             self.doctor_ended();
         }
-        let rules = looks.as_ref().map_or(self.looks.rules(), Looks::rules);
-        if !gone.is_empty() || !unlinked.is_empty() || rules != self.looks.rules() {
+        let rules = show.as_ref().map_or(self.show.rules(), Show::rules);
+        if !gone.is_empty() || !unlinked.is_empty() || rules != self.show.rules() {
             self.forget(|live| goes(live) || unkept(live.state, rules));
         }
         if let Some(patch) = patch {
             self.patch = patch;
         }
-        if let Some(looks) = looks {
-            let before = self.looks();
-            self.looks.set(Arc::new(looks));
+        if let Some(show) = show {
+            let before = self.show();
+            self.show.set(Arc::new(show));
             self.follow_cues(&before);
             self.start_side_shows();
         }
@@ -2916,7 +2917,7 @@ impl Sender {
         )
     }
 
-    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
+    /// Starts the play of `stack` at `priority` with `plan`: with no Fade in when `at_once`,
     /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
     /// that time unless the press that started it comes up before (A 42). Each other cue
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
@@ -2942,11 +2943,11 @@ impl Sender {
         let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
         self.check_work(
-            self.playing_work() + looks::play_work(plan.work()),
+            self.playing_work() + cue_stacks::play_work(plan.work()),
             0,
             record.is_some(),
         )?;
-        let solo = (source.look()).map_or_else(Vec::new, |look| self.solo_stops(look));
+        let solo = (source.stack()).map_or_else(Vec::new, |stack| self.solo_stops(stack));
         // A start takes the slot of the same cue stack, and a cue stack of its solo group with no
         // Fade out ends in the frame of the start: these plays do not count.
         self.check_fx(plan.fx_places(cues), |live| {
@@ -2961,10 +2962,10 @@ impl Sender {
             sent: self.commands.sent() + 1,
             plan,
         };
-        // the show of a song is no saved look: its play has the look 0 ([`Play::song`])
+        // the show of a song is no saved cue stack: its play has the cue stack 0 ([`Play::song`])
         let start = EngineCommand::Start {
             play,
-            look: source.look().unwrap_or(0),
+            stack: source.stack().unwrap_or(0),
             priority,
             when,
             at_once,
@@ -2974,7 +2975,7 @@ impl Sender {
         if cues != [0; LEVELS] {
             commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
         }
-        let button = source.look().and_then(|look| self.looks.button(look));
+        let button = source.stack().and_then(|stack| self.show.button(stack));
         if when == When::Now && button.is_some_and(|button| button.start != When::Now) {
             commands.push((EngineCommand::CountOnBeat { play }, Brings::Nothing));
         }
@@ -3012,9 +3013,9 @@ impl Sender {
         commands.extend(doctor.map(|end| (end, Brings::Nothing)));
         // The hand takes its cue stack and those of its solo group from the take of the open song in
         // the frame of the start, so no frame has the light of both (A 48, RECORD-LIVE).
-        if let Some(look) = source.look() {
+        if let Some(stack) = source.stack() {
             let (full, holds) = (None, None);
-            let taken = self.taken(Deed::On { look, full, holds });
+            let taken = self.taken(Deed::On { stack, full, holds });
             commands.extend(taken.into_iter().map(hand_takes));
         }
         self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
@@ -3047,7 +3048,7 @@ impl Sender {
         Ok(play)
     }
 
-    /// The press of `hand` on the button of the cue stack `look` goes down, with the
+    /// The press of `hand` on the button of the cue stack `stack` goes down, with the
     /// settings `press` and `held` of the button ([`Press::down`]). The cue stack starts at
     /// `priority` with `plan` as `when` says (A 134), stops, or does not change. The hand
     /// holds the press until its release: a new press of the hand on the same button takes
@@ -3056,7 +3057,7 @@ impl Sender {
     fn press_button(
         &mut self,
         hand: Hand,
-        (look, priority): (u16, PriorityLevel),
+        (stack, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
         (press, held): (Press, HeldPress),
         when: When,
@@ -3066,17 +3067,17 @@ impl Sender {
         let keeps = !self
             .presses
             .iter()
-            .any(|pressed| (pressed.hand, pressed.look) == (hand, look));
+            .any(|pressed| (pressed.hand, pressed.stack) == (hand, stack));
         if keeps {
             if self.commands.slots() == 0 {
                 return Err(Refusal::QueueFull);
             }
             self.commands.keep(1);
         }
-        let runs = self.runs(look);
+        let runs = self.runs(stack);
         // The press takes a cue stack from the take of the song that only the take has on. A Flash
         // button has it on in Execute until its release, with no Fade in, because it is on already.
-        let taken = runs.is_none() && self.take_has(Held::Stack(look));
+        let taken = runs.is_none() && self.take_has(Held::Stack(stack));
         let down = match press.down(held, runs.is_some() || taken && press != Press::Flash) {
             ButtonDown::Start { long, .. } if taken => ButtonDown::Start {
                 at_once: true,
@@ -3090,7 +3091,7 @@ impl Sender {
                 long: ends,
             } => self
                 .start(
-                    (Source::Look(look), priority),
+                    (Source::Stack(stack), priority),
                     (when, at_once, u8::MAX),
                     plan,
                     ends.then_some(long),
@@ -3098,7 +3099,7 @@ impl Sender {
                     None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
-            ButtonDown::Stop => self.stop_stack(look).map(|begun| (runs, begun)),
+            ButtonDown::Stop => self.stop_stack(stack).map(|begun| (runs, begun)),
             ButtonDown::Nothing => Ok((runs, Begun::Queued)),
         };
         let (play, begun) = pressed.inspect_err(|_| {
@@ -3114,15 +3115,15 @@ impl Sender {
                     long.then_some(LONG_PRESS)
                 };
                 let holds = press.holds();
-                self.did(What::Did(Deed::On { look, full, holds }));
+                self.did(What::Did(Deed::On { stack, full, holds }));
             }
             ButtonDown::Stop | ButtonDown::Nothing => {}
         }
         self.presses
-            .retain(|pressed| (pressed.hand, pressed.look) != (hand, look));
+            .retain(|pressed| (pressed.hand, pressed.stack) != (hand, stack));
         self.presses.push(Pressed {
             hand,
-            look,
+            stack,
             press,
             held,
             started: matches!(down, ButtonDown::Start { .. }),
@@ -3132,17 +3133,17 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The press of `hand` on the button of the cue stack `look` comes up, with the settings
+    /// The press of `hand` on the button of the cue stack `stack` comes up, with the settings
     /// of the button at the press ([`Press::up`]). It is a long press from 350 ms after the
     /// press on the clock of the engine. Nothing happens when the hand holds no press on it.
     /// The release goes in the place in the queue that the press kept.
-    fn release_button(&mut self, hand: Hand, look: u16) -> Result<(), Refusal> {
+    fn release_button(&mut self, hand: Hand, stack: u16) -> Result<(), Refusal> {
         let Some((at, pressed)) = self
             .presses
             .iter()
             .copied()
             .enumerate()
-            .find(|(_, pressed)| (pressed.hand, pressed.look) == (hand, look))
+            .find(|(_, pressed)| (pressed.hand, pressed.stack) == (hand, stack))
         else {
             return Ok(());
         };
@@ -3159,7 +3160,7 @@ impl Sender {
         self.presses.iter().any(|other| {
             other.press == Press::Flash
                 && other.play == pressed.play
-                && (other.hand, other.look) != (pressed.hand, pressed.look)
+                && (other.hand, other.stack) != (pressed.hand, pressed.stack)
         })
     }
 
@@ -3167,7 +3168,7 @@ impl Sender {
     /// on while another hand holds it with Flash.
     fn button_up(&mut self, pressed: Pressed) -> Result<(), Refusal> {
         let Pressed {
-            look,
+            stack,
             press,
             held,
             started,
@@ -3179,20 +3180,20 @@ impl Sender {
             match press.up(held, started, self.clock.now() >= long) {
                 ButtonUp::Nothing => {
                     if started {
-                        self.did(What::Did(Deed::Tap { look }));
+                        self.did(What::Did(Deed::Tap { stack }));
                     }
                 }
                 ButtonUp::Tap => {
                     if self.live(play).is_some() {
                         let tap = EngineCommand::LongPress { play, at: None };
                         self.push(tap, Brings::Nothing)?;
-                        self.did(What::Did(Deed::Tap { look }));
+                        self.did(What::Did(Deed::Tap { stack }));
                     }
                 }
                 ButtonUp::Stop { .. } if self.another_holds(pressed) => {}
                 ButtonUp::Stop { at_once } => {
-                    if let Some(look) = self.end(play, at_once)? {
-                        self.did(What::Did(Deed::Up { look, at_once }));
+                    if let Some(stack) = self.end(play, at_once)? {
+                        self.did(What::Did(Deed::Up { stack, at_once }));
                     }
                 }
             }
@@ -3200,7 +3201,7 @@ impl Sender {
         Ok(())
     }
 
-    /// The fader of the cue stack `look` moves to `level` (A 45). At 0 the cue stack that
+    /// The fader of the cue stack `stack` moves to `level` (A 45). At 0 the cue stack that
     /// runs stops with its Fade out, as Stop stops it. Above 0 the play that runs offers
     /// `level` of its intensity and keeps its start order. If no play runs, also when the
     /// last play is in its Fade out (A 40), the cue stack starts at `priority` with `plan` as
@@ -3208,15 +3209,15 @@ impl Sender {
     /// that only the take of the open song has on goes on there with `level` (RECORD-LIVE).
     fn set_fader(
         &mut self,
-        (look, priority): (u16, PriorityLevel),
+        (stack, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
         level: u8,
     ) -> Result<Begun, Refusal> {
-        let deed = Deed::Level { look, level };
-        let runs = self.runs(look);
+        let deed = Deed::Level { stack, level };
+        let runs = self.runs(stack);
         self.room_to_take(usize::from(runs.is_some()), deed)?;
         let begun = match (runs, level) {
-            (None, _) if self.take_has(Held::Stack(look)) => Begun::Queued,
+            (None, _) if self.take_has(Held::Stack(stack)) => Begun::Queued,
             (Some(play), 0) => {
                 self.stop(play)?;
                 Begun::Queued
@@ -3228,7 +3229,7 @@ impl Sender {
             (None, 0) => return Ok(Begun::Queued),
             (None, level) => {
                 let play = self.start(
-                    (Source::Look(look), priority),
+                    (Source::Stack(stack), priority),
                     (When::Now, false, level),
                     plan,
                     None,
@@ -3242,43 +3243,43 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The cue stack `look` started with the level `level` of its fader and with the cue of each row
+    /// The cue stack `stack` started with the level `level` of its fader and with the cue of each row
     /// of Go and Back in `cues`. Its Fade in ends `full` after the press.
-    fn started(&mut self, (look, level, cues): (u16, u8, [u16; LEVELS]), full: Option<Duration>) {
+    fn started(&mut self, (stack, level, cues): (u16, u8, [u16; LEVELS]), full: Option<Duration>) {
         let holds = None;
-        self.did(What::Did(Deed::On { look, full, holds }));
+        self.did(What::Did(Deed::On { stack, full, holds }));
         if (level, cues) != (u8::MAX, [0; LEVELS]) {
-            self.did(What::Did(Deed::Shows { look, level, cues }));
+            self.did(What::Did(Deed::Shows { stack, level, cues }));
         }
     }
 
-    /// Go on the cue stack `look` (A 56). The play that runs starts its next cue. If no play
+    /// Go on the cue stack `stack` (A 56). The play that runs starts its next cue. If no play
     /// runs, also when the last play is in its Fade out (A 40), a cue stack with cue timing
     /// starts at `priority` with `plan` as the latest start, with Cue 1 and the full level,
     /// and each other cue stack of its solo group stops. Chase timing and a play that is
     /// kept do nothing.
     fn go(
         &mut self,
-        (look, priority): (u16, PriorityLevel),
+        (stack, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
-        match self.runs(look) {
+        match self.runs(stack) {
             Some(play) => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of(None)) {
                     self.press_row(play, go)?;
                 }
                 Ok(Begun::Queued)
             }
-            None if plan.cue_steps(look).is_some() => {
+            None if plan.go_cues(stack).is_some() => {
                 let play = self.start(
-                    (Source::Look(look), priority),
+                    (Source::Stack(stack), priority),
                     (When::Now, false, u8::MAX),
                     plan,
                     None,
                     None,
                     None,
                 )?;
-                self.started((look, u8::MAX, [0; LEVELS]), None);
+                self.started((stack, u8::MAX, [0; LEVELS]), None);
                 Ok(Begun::Started { play })
             }
             None => Ok(Begun::Queued),
@@ -3311,7 +3312,7 @@ impl Sender {
     /// The plan of the show of the open song.
     fn open_plan(&self) -> Result<Arc<Plan>, Refusal> {
         let open = self.current_song().ok_or(Refusal::NotACommand)?;
-        Source::Song(open.hash).plan(&self.looks, self.songs())
+        Source::Song(open.hash).plan(&self.show, self.songs())
     }
 
     /// Starts the show of the open song with `plan`, with `transport` in the chunk of the start. With
@@ -3348,8 +3349,8 @@ impl Sender {
         self.reap();
         let starts: Vec<_> = stacks
             .into_iter()
-            .filter_map(|(look, level, cues)| {
-                Some((look, level, cues, self.looks.plan(look).ok()?))
+            .filter_map(|(stack, level, cues)| {
+                Some((stack, level, cues, self.show.plan(stack).ok()?))
             })
             .collect();
         // All the checks of the starts come first, so no start after them is refused.
@@ -3357,7 +3358,7 @@ impl Sender {
             return Err(Refusal::PlayFull);
         }
         let (work, bytes) = starts.iter().fold((0, 0), |(work, bytes), (.., plan)| {
-            let booked = looks::play_work(plan.work());
+            let booked = cue_stacks::play_work(plan.work());
             (work + booked, bytes + plan.bytes() as u64)
         });
         self.check_work(self.playing_work() + work, 0, true)?;
@@ -3370,24 +3371,24 @@ impl Sender {
         // a stop in its solo group, and all that they take from the take.
         let (full, holds) = (None, None);
         let taken: usize = (starts.iter())
-            .map(|&(look, ..)| Deed::On { look, full, holds })
+            .map(|&(stack, ..)| Deed::On { stack, full, holds })
             .chain([Deed::Master { level: master }])
             .map(|deed| self.taken(deed).len())
             .sum();
         self.room(1 + 4 * starts.len() + taken, starts.len())?;
         self.set_master(master)?;
-        for (look, level, cues, plan) in starts {
-            let work = self.playing_work() + looks::play_work(plan.work());
+        for (stack, level, cues, plan) in starts {
+            let work = self.playing_work() + cue_stacks::play_work(plan.work());
             let record = self.check_work(work, 0, false).is_err();
             self.start_at(
-                (Source::Look(look), self.looks.priority(look), cues),
+                (Source::Stack(stack), self.show.priority(stack), cues),
                 (When::Now, false, level),
                 plan,
                 None,
                 record.then_some(&Released::default()),
                 None,
             )?;
-            self.started((look, level, cues), None);
+            self.started((stack, level, cues), None);
         }
         Ok(())
     }
@@ -3467,7 +3468,7 @@ impl Sender {
             ..self.songs()
         };
         let stays = |live: &Live| {
-            let has_show = |of: [u8; 32]| after.have_show(&of, &self.looks);
+            let has_show = |of: [u8; 32]| after.have_show(&of, &self.show);
             self.commands.desk().perform && live.source.song().is_some_and(has_show)
         };
         let (goes_on, shows): (Vec<&Live>, Vec<&Live>) = (self.plays.iter().flatten())
@@ -3487,8 +3488,8 @@ impl Sender {
         } else if plays {
             // The data of the song can be newer than the one that its deck gave. With no room for it the
             // show keeps its plan up to the next change: the song is open.
-            let looks = self.looks();
-            let _ = self.publish(Vec::new(), Some(&looks), None, &[], None);
+            let show = self.show();
+            let _ = self.publish(Vec::new(), Some(&show), None, &[], None);
         }
         self.start_side_shows();
         Ok(())
@@ -3525,11 +3526,11 @@ impl Sender {
         }
     }
 
-    /// The plays of the shows whose songs have no show in `looks`.
-    fn shows_without_song(&self, looks: &Looks) -> Vec<PlayId> {
+    /// The plays of the shows whose songs have no show in `show`.
+    fn shows_without_song(&self, show: &Show) -> Vec<PlayId> {
         let songs = self.songs();
         (self.plays.iter().flatten())
-            .filter(|live| (live.source.song()).is_some_and(|song| !songs.have_show(&song, looks)))
+            .filter(|live| (live.source.song()).is_some_and(|song| !songs.have_show(&song, show)))
             .map(|live| live.play)
             .collect()
     }
@@ -3553,12 +3554,12 @@ impl Sender {
         let sides = sides.map(|side| side.map(|(hash, maps)| Arc::new(OpenSong { hash, maps })));
         if sides != self.sides {
             let before = std::mem::replace(&mut self.sides, sides);
-            let looks = self.looks();
-            let gone = self.shows_without_song(&looks);
+            let show = self.show();
+            let gone = self.shows_without_song(&show);
             let ends = (gone.iter())
                 .map(|&play| PatchEffect::Send(EngineCommand::Release { play }))
                 .collect();
-            if let Err(refused) = self.publish(ends, Some(&looks), None, &[], None) {
+            if let Err(refused) = self.publish(ends, Some(&show), None, &[], None) {
                 self.sides = before;
                 return Err(refused);
             }
@@ -3581,11 +3582,11 @@ impl Sender {
             };
             let source = Source::Song(hash);
             let plays = (self.plays.iter().flatten()).any(|live| live.source == source);
-            if plays || !self.songs().have_show(&hash, &self.looks) {
+            if plays || !self.songs().have_show(&hash, &self.show) {
                 continue;
             }
             let follows = (self.songs().is_open(&hash)).then_some(Transport::Perform(true));
-            let started = source.plan(&self.looks, self.songs()).and_then(|plan| {
+            let started = source.plan(&self.show, self.songs()).and_then(|plan| {
                 self.start(
                     (source, PriorityLevel::Normal),
                     (When::Now, false, u8::MAX),
@@ -3621,13 +3622,13 @@ impl Sender {
     /// Refused, when it has no room then.
     fn next_song_show(&self, songs: Songs<'_>, ending: &[&Live]) -> Result<Arc<Plan>, Refusal> {
         let open = songs.open.ok_or(Refusal::NotACommand)?;
-        let plan = Source::Song(open.hash).plan(&self.looks, songs)?;
+        let plan = Source::Song(open.hash).plan(&self.show, songs)?;
         let ends = ending.len();
         if ends == 0 && self.plays.iter().all(Option::is_some) {
             return Err(Refusal::PlayFull);
         }
         let ended: usize = ending.iter().map(|live| live.wake_work()).sum();
-        let playing = self.playing_work() - ended + looks::play_work(plan.work());
+        let playing = self.playing_work() - ended + cue_stacks::play_work(plan.work());
         // The start adds its work after the end, so its show needs the room also when it is smaller.
         self.check_play_room(playing, false)?;
         self.check_work(playing, 0, false)?;
@@ -3657,8 +3658,8 @@ impl Sender {
         };
         let hash = before.hash;
         self.last_song = Some(Arc::new(OpenSong { hash, maps }));
-        let looks = self.looks();
-        let published = self.publish(Vec::new(), Some(&looks), None, &[], None);
+        let show = self.show();
+        let published = self.publish(Vec::new(), Some(&show), None, &[], None);
         if published.is_err() {
             self.last_song = Some(before);
         }
@@ -3669,26 +3670,26 @@ impl Sender {
     /// they are no draft (PHASE-SAVE).
     pub fn corrections_to_save(&self) -> Option<(Vec<CorrectedPhase>, SaveOfPhases)> {
         let song = self.current_song().cloned()?;
-        let looks = self.looks();
-        let draft = looks.draft_of(&song.hash, song.phases(&looks)?)?;
-        Some((draft, SaveOfPhases { song, looks }))
+        let show = self.show();
+        let draft = show.draft_of(&song.hash, song.phases(&show)?)?;
+        Some((draft, SaveOfPhases { song, show }))
     }
 
     /// The desk wrote `save`. Each step of Undo keeps its phases as a draft of this Save: so Undo gives
     /// the old phases also after it, and then Discard those of the Save.
     pub fn saved(&mut self, save: &SaveOfPhases) {
-        let SaveOfPhases { song, looks: saved } = save;
-        self.steps.change_looks(|looks| {
-            let data = song.phases(looks)?;
-            Some(looks.after_save(&song.hash, data, saved))
+        let SaveOfPhases { song, show: saved } = save;
+        self.steps.change_show(|show| {
+            let data = song.phases(show)?;
+            Some(show.after_save(&song.hash, data, saved))
         });
     }
 
-    /// Each draft that Save wrote ends in the show ([`Looks::without_saved_drafts`]). No phase changes,
+    /// Each draft that Save wrote ends in the show ([`Show::without_saved_drafts`]). No phase changes,
     /// and it is no step of Undo.
     pub fn end_saved_drafts<'a>(&mut self, maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>) {
-        if let Some(looks) = self.looks().without_saved_drafts(maps) {
-            self.looks.set(Arc::new(looks));
+        if let Some(show) = self.show().without_saved_drafts(maps) {
+            self.show.set(Arc::new(show));
         }
     }
 
@@ -3698,32 +3699,32 @@ impl Sender {
         &mut self,
         maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
     ) {
-        (self.steps).change_looks(|looks| looks.without_saved_drafts(&maps));
+        (self.steps).change_show(|show| show.without_saved_drafts(&maps));
     }
 
-    /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).
-    fn runs(&self, look: u16) -> Option<PlayId> {
+    /// The play of the cue stack `stack` that runs. A play in its Fade out does not run (A 40).
+    fn runs(&self, stack: u16) -> Option<PlayId> {
         self.plays
             .iter()
             .flatten()
-            .find(|live| live.source == Source::Look(look) && live.state.runs())
+            .find(|live| live.source == Source::Stack(stack) && live.state.runs())
             .map(|live| live.play)
     }
 
     /// The cue stack of `play`, if it runs ([`Self::runs`]).
     fn stack_that_runs(&self, play: PlayId) -> Option<u16> {
-        let look = self.live(play)?.source.look()?;
-        (self.runs(look) == Some(play)).then_some(look)
+        let stack = self.live(play)?.source.stack()?;
+        (self.runs(stack) == Some(play)).then_some(stack)
     }
 
-    /// Stops the cue stack `look` where it runs, or in the take of the song when only the take has it on.
-    fn stop_stack(&mut self, look: u16) -> Result<Begun, Refusal> {
-        if let Some(play) = self.runs(look) {
+    /// Stops the cue stack `stack` where it runs, or in the take of the song when only the take has it on.
+    fn stop_stack(&mut self, stack: u16) -> Result<Begun, Refusal> {
+        if let Some(play) = self.runs(stack) {
             return self.off(play, false);
         }
-        if self.take_has(Held::Stack(look)) {
+        if self.take_has(Held::Stack(stack)) {
             let at_once = false;
-            let deed = Deed::Off { look, at_once };
+            let deed = Deed::Off { stack, at_once };
             self.room_to_take(0, deed)?;
             self.did(What::Did(deed));
         }
@@ -3732,11 +3733,11 @@ impl Sender {
 
     /// A press ends `play` as [`Self::end`] does.
     fn off(&mut self, play: PlayId, at_once: bool) -> Result<Begun, Refusal> {
-        if let Some(look) = self.live(play).and_then(|live| live.source.look()) {
-            self.room_to_take(1, Deed::Off { look, at_once })?;
+        if let Some(stack) = self.live(play).and_then(|live| live.source.stack()) {
+            self.room_to_take(1, Deed::Off { stack, at_once })?;
         }
-        if let Some(look) = self.end(play, at_once)? {
-            self.did(What::Did(Deed::Off { look, at_once }));
+        if let Some(stack) = self.end(play, at_once)? {
+            self.did(What::Did(Deed::Off { stack, at_once }));
         }
         Ok(Begun::Queued)
     }
@@ -3744,14 +3745,14 @@ impl Sender {
     /// Stops `play` as Stop does, or ends it `at_once` with what it left. Gives its cue stack when
     /// that changes something.
     fn end(&mut self, play: PlayId, at_once: bool) -> Result<Option<u16>, Refusal> {
-        let look = self.live(play).and_then(|live| live.source.look());
+        let stack = self.live(play).and_then(|live| live.source.stack());
         let changes = if at_once {
             self.release_hold(play)?;
             true
         } else {
             self.stop(play)?
         };
-        Ok(look.filter(|_| changes))
+        Ok(stack.filter(|_| changes))
     }
 
     /// Stops `play` as Stop does. Gives whether that changes something ([`Self::stop_of`]).
@@ -3774,23 +3775,23 @@ impl Sender {
     }
 
     /// Record: every value of the programmer becomes the cue of a new cue stack, in real
-    /// units (M5), at the first free look number. The cue stack starts first, then the
+    /// units (M5), at the first free number. The cue stack starts first, then the
     /// programmer lets its values go, in the same chunk: the cue stack is the latest start,
     /// so the output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let look = (1..=u16::MAX)
-            .find(|look| self.looks.get(*look).is_none())
-            .ok_or(Refusal::TooManyLooks {
-                most: engine_core::LOOKS as u16,
+        let stack = (1..=u16::MAX)
+            .find(|stack| self.show.get(*stack).is_none())
+            .ok_or(Refusal::TooManyCues {
+                most: engine_core::CUES as u16,
             })?;
-        let (page, cell) = self.looks.free_cell().ok_or(Refusal::CellTaken)?;
-        let name = self.looks.new_name(look)?;
-        let looks = self
-            .looks
-            .put(SavedLook { look, name, cue }, &self.patch)?
+        let (page, cell) = self.show.free_cell().ok_or(Refusal::CellTaken)?;
+        let name = self.show.new_name(stack)?;
+        let show = self
+            .show
+            .put(SavedCue { stack, name, cue }, &self.patch)?
             .place(Button {
-                look,
+                stack,
                 page,
                 cell,
                 columns: 1,
@@ -3800,33 +3801,33 @@ impl Sender {
                 playback: Playback::Button,
                 start: When::Now,
             })?;
-        self.patch.fits_looks(looks.rows())?;
-        let plan = looks.plan(look)?;
-        // No play uses a new look number: its looks need no publish.
+        self.patch.fits_cues(show.rows())?;
+        let plan = show.plan(stack)?;
+        // No play uses a new cue stack number: its cue stacks need no publish.
         let play = self.start(
-            (Source::Look(look), looks.priority(look)),
+            (Source::Stack(stack), show.priority(stack)),
             (When::Now, false, u8::MAX),
             plan,
             None,
             Some(&released),
             None,
         )?;
-        self.looks.set(Arc::new(looks));
-        self.recorded = Some(look);
-        self.started((look, u8::MAX, [0; LEVELS]), None);
+        self.show.set(Arc::new(show));
+        self.recorded = Some(stack);
+        self.started((stack, u8::MAX, [0; LEVELS]), None);
         self.did_record(&released);
         Ok(Begun::Started { play })
     }
 
-    /// Record a cue into the cue stack `look`: every value of the programmer becomes a new
+    /// Record a cue into the cue stack `stack`: every value of the programmer becomes a new
     /// cue after its last cue, in real units (M5), and the programmer lets its values go
     /// (A 49). The cue stack does not start or stop: a play of it that runs takes the new
     /// cue at once.
-    fn record_into(&mut self, look: u16) -> Result<Begun, Refusal> {
+    fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let looks = self.looks.record_cue(look, cue, &self.patch)?;
-        self.patch.fits_looks(looks.rows())?;
-        let begun = self.store(looks, &released, Some(CueMove::in_place(look)), Vec::new())?;
+        let show = self.show.record_cue(stack, cue, &self.patch)?;
+        self.patch.fits_cues(show.rows())?;
+        let begun = self.store(show, &released, Some(CueMove::in_place(stack)), Vec::new())?;
         self.did_record(&released);
         Ok(begun)
     }
@@ -3847,18 +3848,18 @@ impl Sender {
             .filter(|song| song.hash == pressed)
             .ok_or(Refusal::Stale)?;
         let (cue, released) = self.programmer_cue()?;
-        let before = self.looks();
+        let before = self.show();
         let data = song.phases(&before);
-        let looks = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
+        let show = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
         // the new cue has the last number
-        let new = (looks.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
+        let new = (show.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
         let (number, cue) = new.ok_or(Refusal::NotACommand)?;
         if Duration::from_millis(cue.time.into()) <= now {
-            let begun = self.store_song_cue(looks, song.hash, &released)?;
+            let begun = self.store_song_cue(show, song.hash, &released)?;
             self.did_record(&released);
             return Ok(begun);
         }
-        let begun = self.store_song_cue(looks, song.hash, &Released::default())?;
+        let begun = self.store_song_cue(show, song.hash, &Released::default())?;
         let new = NewCue {
             song: song.hash,
             cue: number,
@@ -3872,22 +3873,22 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The looks `looks` with a new cue of the open song `song`, whose show gives light from now on.
+    /// The show `show` with a new cue of the open song `song`, whose show gives light from now on.
     /// The programmer lets the values `released` go in the same change.
     fn store_song_cue(
         &mut self,
-        looks: Looks,
+        show: Show,
         song: [u8; 32],
         released: &Released,
     ) -> Result<Begun, Refusal> {
         if self.has_song_show() {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
-            return self.store(looks, released, None, vec![light]);
+            return self.store(show, released, None, vec![light]);
         }
-        // No play has the cues of this song: the looks need no publish.
-        let plan = Source::Song(song).plan(&looks, self.songs())?;
+        // No play has the cues of this song: the cue stacks need no publish.
+        let plan = Source::Song(song).plan(&show, self.songs())?;
         let play = self.start_song_show(plan, Transport::Show, Some(released))?;
-        self.looks.set(Arc::new(looks));
+        self.show.set(Arc::new(show));
         Ok(Begun::Started { play })
     }
 
@@ -3921,8 +3922,8 @@ impl Sender {
         (cues.into_iter())
             .map(|new| {
                 let song = self.current_song().filter(|song| song.hash == new.song);
-                let data = song.and_then(|song| song.phases(&self.looks));
-                let cues = self.looks.song_cues(&new.song, data);
+                let data = song.and_then(|song| song.phases(&self.show));
+                let cues = self.show.song_cues(&new.song, data);
                 let cue = cues.iter().find(|(number, _)| *number == new.cue);
                 let at = Duration::from_millis(cue.map_or(0, |(_, cue)| cue.time.into()));
                 (new, CueStart { song: new.song, at })
@@ -3941,12 +3942,12 @@ impl Sender {
         (self.raw_until.get(&at)).is_some_and(|(_, value)| self.held_channel(at) == Some(*value))
     }
 
-    /// The cues changed from the looks `before`. A value that waits for a cue goes with it. When the
+    /// The cues changed from the show `before`. A value that waits for a cue goes with it. When the
     /// cue is gone, the hand holds the value.
-    fn follow_cues(&mut self, before: &Looks) {
-        let looks = self.looks();
+    fn follow_cues(&mut self, before: &Show) {
+        let show = self.show();
         let now = |new: NewCue| {
-            let cue = looks.song_cue_after(before, &new.song, new.cue)?;
+            let cue = show.song_cue_after(before, &new.song, new.cue)?;
             Some(NewCue { cue, ..new })
         };
         self.grabs.follow_cues(now);
@@ -3987,11 +3988,11 @@ impl Sender {
         Ok(())
     }
 
-    /// The looks `looks`, which have the values `released` of the programmer, and the programmer lets
+    /// The show `show`, which have the values `released` of the programmer, and the programmer lets
     /// these values go in the same change, with `effects`.
     fn store(
         &mut self,
-        looks: Looks,
+        show: Show,
         released: &Released,
         moved: Option<CueMove>,
         mut effects: Vec<PatchEffect>,
@@ -3999,8 +4000,8 @@ impl Sender {
         effects.extend(
             (released.raw.iter()).map(|change| PatchEffect::Send(EngineCommand::Raw(*change))),
         );
-        let begun = self.publish(effects, Some(&looks), None, &released.runs, moved)?;
-        self.looks.set(Arc::new(looks));
+        let begun = self.publish(effects, Some(&show), None, &released.runs, moved)?;
+        self.show.set(Arc::new(show));
         Ok(begun)
     }
 
@@ -4010,20 +4011,20 @@ impl Sender {
     fn store_all(&mut self, mut edit: Edit, stores: Vec<Store>) -> Result<Begun, Refusal> {
         for store in stores {
             let patch = edit.patch.as_ref().unwrap_or(&self.patch);
-            let looks = edit.looks.as_ref().unwrap_or(&self.looks);
+            let show = edit.show.as_ref().unwrap_or(&self.show);
             // the grabs are on the patch of now, so it gives their values
             let (cue, held) = match store {
                 Store::UpdateCue {
-                    look,
+                    stack,
                     cue,
                     property,
                     runs,
                 } => {
                     let parts = self.patch.colour_parts();
                     let held = self.grabs.held_property(property, &runs, parts);
-                    ((look, cue), self.patch.cue(&held, &[])?)
+                    ((stack, cue), self.patch.cue(&held, &[])?)
                 }
-                Store::UpdateCueChannels { look, cue, sets } => {
+                Store::UpdateCueChannels { stack, cue, sets } => {
                     let named = |at: usize| {
                         sets.iter().any(|(universe, set)| {
                             usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
@@ -4036,7 +4037,7 @@ impl Sender {
                             most: engine_core::Cue::MOST as u16,
                         },
                     )?;
-                    ((look, cue), held)
+                    ((stack, cue), held)
                 }
                 Store::PositionPalette { name, runs } => {
                     let heads = self.grabs.held_positions(&runs);
@@ -4044,7 +4045,7 @@ impl Sender {
                         return Err(Refusal::EmptyProgrammer);
                     }
                     let patch = patch.with_position_palette(name.as_str(), heads);
-                    edit.looks = Some(looks.rebind(&patch)?);
+                    edit.show = Some(show.rebind(&patch)?);
                     edit.patch = Some(Arc::new(patch));
                     continue;
                 }
@@ -4052,9 +4053,9 @@ impl Sender {
             if held.as_slice().is_empty() && held.channels().is_empty() {
                 return Err(Refusal::EmptyProgrammer);
             }
-            let looks = looks.update_cue(cue, &held, patch)?;
-            patch.fits_looks(looks.rows())?;
-            edit.looks = Some(looks);
+            let show = show.update_cue(cue, &held, patch)?;
+            patch.fits_cues(show.rows())?;
+            edit.show = Some(show);
         }
         self.install(edit)
     }
@@ -4211,7 +4212,7 @@ impl Sender {
                 PrefixWork::Lights(visits) => lights += visits,
             }
         }
-        let remaining = looks::WORK_LIMIT
+        let remaining = cue_stacks::WORK_LIMIT
             .checked_sub(playing)
             .ok_or(Refusal::WorkLimit)?;
         if lights > remaining.max(ONE_GRAB) {
@@ -4250,14 +4251,14 @@ impl Sender {
         // what fades out since an earlier press ends first when the places are not enough
         let leaving = last.map_or(0, |last| last + live.leaving.1);
         let places = plan.fx_places(rows) + last.unwrap_or(0);
-        let deed = match (press, live.source.look()) {
-            (EngineCommand::Go(press), Some(look)) => {
+        let deed = match (press, live.source.stack()) {
+            (EngineCommand::Go(press), Some(stack)) => {
                 let (row, _) = press.step();
-                Some(Deed::Go { look, row })
+                Some(Deed::Go { stack, row })
             }
-            (EngineCommand::Back(press), Some(look)) => {
+            (EngineCommand::Back(press), Some(stack)) => {
                 let (row, _) = press.step();
-                Some(Deed::Back { look, row })
+                Some(Deed::Back { stack, row })
             }
             _ => None,
         };
@@ -4300,13 +4301,13 @@ impl Sender {
     /// The visits of the reserve for the controls that the `rig` lights show, inside the cap of
     /// [`reserve`].
     fn control_room(&self, rig: usize) -> usize {
-        let left = (looks::WORK_LIMIT / 4).saturating_sub(reserve(rig));
+        let left = (cue_stacks::WORK_LIMIT / 4).saturating_sub(reserve(rig));
         (self.patch.controls_shown() * ONE_GRAB).min(left)
     }
 
     fn check_plan_bytes(&self, extra: u64) -> Result<(), Refusal> {
         let freed = self.shared.plan_bytes_freed.load(Ordering::Acquire);
-        if self.plan_bytes.saturating_sub(freed) + extra > looks::PLAN_BYTES as u64 {
+        if self.plan_bytes.saturating_sub(freed) + extra > cue_stacks::PLAN_BYTES as u64 {
             return Err(Refusal::WorkLimit);
         }
         Ok(())
@@ -4321,22 +4322,22 @@ impl Sender {
 
     /// What stops `live`, as Stop does: its Fade out is the one of its cue stack.
     fn stop_of(&self, live: &Live) -> Option<Stop> {
-        let fade_out = (live.source.look())
-            .map_or(Duration::ZERO, |look| self.looks.fade_out(look).duration());
-        (live.state).stop(live.play, self.looks.rules(), fade_out)
+        let fade_out = (live.source.stack())
+            .map_or(Duration::ZERO, |stack| self.show.fade_out(stack).duration());
+        (live.state).stop(live.play, self.show.rules(), fade_out)
     }
 
-    /// What stops each other cue stack of the solo group of `look` that runs (A 48).
-    fn solo_stops(&self, look: u16) -> Vec<Stop> {
-        let Some(group) = self.looks.solo_group(look) else {
+    /// What stops each other cue stack of the solo group of `stack` that runs (A 48).
+    fn solo_stops(&self, stack: u16) -> Vec<Stop> {
+        let Some(group) = self.show.solo_group(stack) else {
             return Vec::new();
         };
         self.plays
             .iter()
             .flatten()
             .filter(|live| {
-                live.source.look().is_some_and(|other| {
-                    other != look && self.looks.solo_group(other) == Some(group)
+                live.source.stack().is_some_and(|other| {
+                    other != stack && self.show.solo_group(other) == Some(group)
                 })
             })
             .filter_map(|live| self.stop_of(live))
@@ -4480,15 +4481,15 @@ impl Sender {
     }
 
     /// No fixture patched and the Mixer's default settings: nothing an open could
-    /// replace. A saved look, a play and a live or kept grab each need a patched fixture
+    /// replace. A saved cue stack, a play and a live or kept grab each need a patched fixture
     /// (an unpatch lets the grabs of its lights go), so none is left either.
     fn as_it_starts(&self) -> bool {
-        self.patch.fixtures().is_empty() && self.looks.rules() == MixRules::default()
+        self.patch.fixtures().is_empty() && self.show.rules() == MixRules::default()
     }
 
-    /// The saved looks as they are now.
-    pub fn looks(&self) -> Arc<Looks> {
-        Arc::clone(&self.looks)
+    /// The saved cue stacks as they are now.
+    pub fn show(&self) -> Arc<Show> {
+        Arc::clone(&self.show)
     }
 
     /// Publish every effect of one edit in one FIFO chunk. Starts admitted since
@@ -4496,11 +4497,11 @@ impl Sender {
     /// naturally ends or keeps its older version before the chunk is applied. The
     /// programmer lets go of `released` in the same chunk, as Record does (M12): their
     /// holds are booked already, so they add no work to the check. `moved` is the cue that
-    /// moved or went in `looks`.
+    /// moved or went in `show`.
     fn publish(
         &mut self,
         effects: Vec<PatchEffect>,
-        looks: Option<&Looks>,
+        show: Option<&Show>,
         patch: Option<&Patch>,
         released: &[LightRun],
         moved: Option<CueMove>,
@@ -4525,17 +4526,17 @@ impl Sender {
         let fx_before: usize = self.plays.iter().flatten().map(Live::fx_places).sum();
         let mut fx = fx_before;
         let mut moved_rows = Vec::new();
-        if let Some(looks) = looks {
+        if let Some(show) = show {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(looks, self.songs(), moved) {
+                if let Some(plan) = live.new_plan(show, self.songs(), moved) {
                     let rows = moved.map_or(live.rows, |moved| {
-                        let steps = CueSteps {
+                        let active = ActiveCues {
                             cues: live.rows,
-                            ..CueSteps::default()
+                            ..ActiveCues::default()
                         };
                         live.current
                             .plan
-                            .steps_after(moved, &plan, steps, None)
+                            .active_after(moved, &plan, active, None)
                             .0
                             .cues
                     });
@@ -4543,8 +4544,8 @@ impl Sender {
                     let places = plan.fx_places(rows) + live.leaving.1;
                     fx = fx - live.fx_places() + places.max(ends.unwrap_or(0));
                     moved_rows.push((live.play, rows));
-                    playing =
-                        playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
+                    playing = playing - live.wake_work()
+                        + cue_stacks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
                         play: live.play,
                         sent: self.commands.sent() + places as u64 + changed.len() as u64 + 1,
@@ -5116,9 +5117,9 @@ impl Sender {
         Ok(())
     }
 
-    /// Ends a change, once its commands are queued: the project, the patch and the looks
+    /// Ends a change, once its commands are queued: the project, the patch and the show
     /// as they are now are the next revision. A change that queues nothing (a rename of a
-    /// look no play shows) is told apart from the one before by it. A wake reads the
+    /// cue stack no play shows) is told apart from the one before by it. A wake reads the
     /// revision at its cutoff ([`Snapshot::revision`]): a change ended after it is not in
     /// that snapshot.
     pub fn revise(&mut self) {
@@ -5390,7 +5391,7 @@ const ONE_GRAB: usize = 2;
 const RECORDS: usize = 9;
 
 /// The visits of the part of Record for one light: the plays of [`RECORDS`] Records.
-const RECORD_EACH: usize = RECORDS * looks::play_work(1);
+const RECORD_EACH: usize = RECORDS * cue_stacks::play_work(1);
 
 /// The visits of the reserve for one light: a grab of each property
 /// with a type of its own for the programmer and a palette store, and the part of Record. A
@@ -5404,14 +5405,14 @@ const RESERVE_EACH: usize = Property::TYPED * ONE_GRAB + RECORD_EACH;
 /// very large rig.
 const fn reserve(lights: usize) -> usize {
     let full = lights.saturating_mul(RESERVE_EACH);
-    let most = looks::WORK_LIMIT / 4;
+    let most = cue_stacks::WORK_LIMIT / 4;
     if full < most { full } else { most }
 }
 
 /// The visits of one wake that the plays of the cue stacks can book on a rig of `lights`:
 /// the work limit less the reserve of the programmer, a palette store and Record.
 pub const fn play_room(lights: usize) -> usize {
-    looks::WORK_LIMIT - reserve(lights)
+    cue_stacks::WORK_LIMIT - reserve(lights)
 }
 
 /// The part of Record in the reserve on a rig of `lights` (RECORD-ROOM). The plays of

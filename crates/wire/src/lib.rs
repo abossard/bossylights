@@ -5,7 +5,7 @@
 //!
 //! | Client sends | Engine answers |
 //! |---|---|
-//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
+//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartStack`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
@@ -16,7 +16,7 @@
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
-//! | `{"FxPicture": {"look": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
+//! | `{"FxPicture": {"stack": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
 //! | `"Lights"` | `{"Lights": {"fixtures": [...]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
@@ -116,10 +116,10 @@ pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
-    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels,
-    LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
-    LookTiming, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
-    Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State,
+    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, Mapping,
+    MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project, Property,
+    Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile, SongLevel, StackChaseOrder,
+    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, State,
     StoredLayout, Text, Unopened,
 };
 use measure::Summary;
@@ -130,7 +130,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 96;
+pub const API_VERSION: u16 = 97;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -234,8 +234,8 @@ pub enum Request {
     /// The FX scripts of the script folders, read at this request (HUE-SCRIPTS-RUN).
     FxScripts,
     /// The picture that the script of an FX shows in the newest frame (FX-PREVIEW): the FX `at` of
-    /// the cue `cue` of the cue stack `look`, each counted from 1.
-    FxPicture { look: u16, cue: u16, at: u8 },
+    /// the cue `cue` of the cue stack `stack`, each counted from 1.
+    FxPicture { stack: u16, cue: u16, at: u8 },
     /// What stands on the stage for each fixture of the patch (VISUALIZER-LIVE).
     Bodies,
     /// The light of each fixture in the bytes of the newest frame, after the Grand Master and
@@ -427,7 +427,7 @@ pub enum Reply<'a> {
     Accepted,
     /// The fixture is patched as `fixture`; its writers are queued for the very next frame.
     Patched { fixture: u16 },
-    /// The look plays as `play` from the very next frame.
+    /// The cue stack plays as `play` from the very next frame.
     Started { play: PlayId },
     /// The grab holds from the very next frame.
     Grabbed { grab: GrabId },
@@ -474,9 +474,9 @@ pub enum Reply<'a> {
         palettes: &'a [ColourPalette<'a>],
         /// Every position palette, in the order they were made.
         position_palettes: &'a [PositionPalette<'a>],
-        /// Every saved look, by number.
-        looks: &'a [SavedLook],
-        /// Every button of Execute, by look.
+        /// Every saved cue stack, by number.
+        cues: &'a [SavedCue],
+        /// Every button of Execute, by cue stack.
         buttons: &'a [Button],
         /// Every control in a cell of Execute that is not a cue stack, in the order of
         /// putting (A 138).
@@ -493,22 +493,22 @@ pub enum Reply<'a> {
         /// The cue stack that the last Record made, `null` when there is none, once the programmer
         /// holds a value again and once the show does not have it (RECORD-RESULT).
         recorded: Option<u16>,
-        /// The priority level of every saved look, by look.
-        priorities: &'a [LookPriority],
-        /// The Fade out of every saved look, by look.
-        fade_outs: &'a [LookFadeOut],
-        /// The solo group of each saved look in a solo group, by look (A 48).
-        solo_groups: &'a [LookSoloGroup],
-        /// The order of each saved cue stack, by look (A 52).
-        chase_orders: &'a [LookChaseOrder],
-        /// The timing of each saved cue stack, by look (A 54).
-        timings: &'a [LookTiming],
-        /// The Speed of each saved cue stack, by look (A 132).
+        /// The priority level of every saved cue stack, by cue stack.
+        priorities: &'a [StackPriority],
+        /// The Fade out of every saved cue stack, by cue stack.
+        fade_outs: &'a [StackFadeOut],
+        /// The solo group of each saved cue stack in a solo group, by cue stack (A 48).
+        solo_groups: &'a [StackSoloGroup],
+        /// The order of each saved cue stack, by cue stack (A 52).
+        chase_orders: &'a [StackChaseOrder],
+        /// The timing of each saved cue stack, by cue stack (A 54).
+        timings: &'a [SavedTiming],
+        /// The Speed of each saved cue stack, by cue stack (A 132).
         #[cfg_attr(feature = "ts", ts(inline))]
-        speeds: &'a [LookSpeed],
-        /// The Time unit of each saved cue stack, by look (CHASE-BEATS).
+        speeds: &'a [StackSpeed],
+        /// The Time unit of each saved cue stack, by cue stack (CHASE-BEATS).
         #[cfg_attr(feature = "ts", ts(inline))]
-        time_units: &'a [LookTimeUnit],
+        time_units: &'a [StackTimeUnit],
         /// The cue stacks of the phases, in the show file and in This song (SONG-SHOW).
         #[cfg_attr(feature = "ts", ts(inline))]
         phase_stacks: PhaseStacks<'a>,
@@ -516,9 +516,9 @@ pub enum Reply<'a> {
         /// None while the show does not play (SONG-SHOW).
         #[cfg_attr(feature = "ts", ts(inline))]
         song_stacks: &'a [SongStack],
-        /// The colour of each saved cue stack that has one, by look (A 242).
+        /// The colour of each saved cue stack that has one, by cue stack (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
-        colours: &'a [LookColour],
+        colours: &'a [StackColour],
         /// The Default Fade out: the Fade out of each new cue stack, in seconds (M21).
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
@@ -555,7 +555,7 @@ pub enum Reply<'a> {
         /// The attribute that shows and the selection.
         #[cfg_attr(feature = "ts", ts(inline))]
         programmer: Programmer<'a>,
-        /// Whether the patch, the groups and the looks are kept in a show file.
+        /// Whether the patch, the groups and the cue stacks are kept in a show file.
         show: ShowFile,
         /// Whether changes are lost when the engine stops now. The question before a quit says it.
         lost_at_quit: bool,
@@ -568,7 +568,7 @@ pub enum Reply<'a> {
         /// no copies, and until the engine tells the file of a new show.
         #[cfg_attr(feature = "ts", ts(inline))]
         copies: Option<&'a ShowCopies>,
-        /// The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
+        /// The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
         universes: &'a [Levels],
@@ -630,16 +630,16 @@ pub enum Reply<'a> {
         /// Every position palette when the patch changed since the last message, else
         /// `None`.
         position_palettes: Option<&'a [PositionPalette<'a>]>,
-        /// Every saved look when they changed since the last message, else `None`.
-        looks: Option<&'a [SavedLook]>,
-        /// Every button of Execute when the looks changed since the last message, else
+        /// Every saved cue stack when they changed since the last message, else `None`.
+        cues: Option<&'a [SavedCue]>,
+        /// Every button of Execute when the show changed since the last message, else
         /// `None`.
         buttons: Option<&'a [Button]>,
-        /// Every control in a cell of Execute that is not a cue stack when the looks changed
+        /// Every control in a cell of Execute that is not a cue stack when the show changed
         /// since the last message, else `None` (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: Option<&'a [ExecuteControl]>,
-        /// The size, the id and the name of each page of Execute when the looks changed since the last
+        /// The size, the id and the name of each page of Execute when the show changed since the last
         /// message, else `None` (A 149, PAGE-NAMES).
         #[cfg_attr(feature = "ts", ts(inline))]
         pages: Option<&'a [ShownPage]>,
@@ -654,29 +654,29 @@ pub enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional, as = "Option<Option<u16>>"))]
         recorded: Option<Option<u16>>,
-        /// The priority level of every saved look when the looks changed since the last
+        /// The priority level of every saved cue stack when the show changed since the last
         /// message, else `None`.
-        priorities: Option<&'a [LookPriority]>,
-        /// The Fade out of every saved look when the looks changed since the last message,
+        priorities: Option<&'a [StackPriority]>,
+        /// The Fade out of every saved cue stack when the show changed since the last message,
         /// else `None`.
-        fade_outs: Option<&'a [LookFadeOut]>,
-        /// The solo group of each saved look in a solo group when the looks changed since
+        fade_outs: Option<&'a [StackFadeOut]>,
+        /// The solo group of each saved cue stack in a solo group when the show changed since
         /// the last message, else `None` (A 48).
-        solo_groups: Option<&'a [LookSoloGroup]>,
-        /// The order of each saved cue stack when the looks changed since the last
+        solo_groups: Option<&'a [StackSoloGroup]>,
+        /// The order of each saved cue stack when the show changed since the last
         /// message, else `None` (A 52).
-        chase_orders: Option<&'a [LookChaseOrder]>,
-        /// The timing of each saved cue stack when the looks changed since the last
+        chase_orders: Option<&'a [StackChaseOrder]>,
+        /// The timing of each saved cue stack when the show changed since the last
         /// message, else `None` (A 54).
-        timings: Option<&'a [LookTiming]>,
-        /// The Speed of each saved cue stack when the looks changed since the last message,
+        timings: Option<&'a [SavedTiming]>,
+        /// The Speed of each saved cue stack when the show changed since the last message,
         /// else `None` (A 132).
         #[cfg_attr(feature = "ts", ts(inline))]
-        speeds: Option<&'a [LookSpeed]>,
-        /// The Time unit of each saved cue stack when the looks changed since the last message,
+        speeds: Option<&'a [StackSpeed]>,
+        /// The Time unit of each saved cue stack when the show changed since the last message,
         /// else `None` (CHASE-BEATS).
         #[cfg_attr(feature = "ts", ts(inline))]
-        time_units: Option<&'a [LookTimeUnit]>,
+        time_units: Option<&'a [StackTimeUnit]>,
         /// The cue stacks of the phases when they changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         phase_stacks: Option<PhaseStacks<'a>>,
@@ -684,20 +684,20 @@ pub enum Reply<'a> {
         /// message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_stacks: Option<&'a [SongStack]>,
-        /// The colour of each saved cue stack that has one when the looks changed since the
+        /// The colour of each saved cue stack that has one when the show changed since the
         /// last message, else `None` (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
-        colours: Option<&'a [LookColour]>,
-        /// The Default Fade out when the looks changed since the last message, else `None`.
+        colours: Option<&'a [StackColour]>,
+        /// The Default Fade out when the show changed since the last message, else `None`.
         default_fade_out: Option<Real>,
-        /// The stored layouts when the looks changed since the last message, else `None`
+        /// The stored layouts when the show changed since the last message, else `None`
         /// (A 72).
         layouts: Option<&'a [StoredLayout]>,
         /// The room of the Visualizer when it changed since the last message, else `None`.
         room: Option<&'a RoomPicture>,
-        /// The mappings when the looks changed since the last message, else `None` (Q37).
+        /// The mappings when the show changed since the last message, else `None` (Q37).
         mappings: Option<&'a [Mapping]>,
-        /// The cues of the show of each song when the looks changed since the last message,
+        /// The cues of the show of each song when the show changed since the last message,
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_cues: Option<&'a [SongCues]>,
@@ -729,7 +729,7 @@ pub enum Reply<'a> {
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         programmer: Option<Programmer<'a>>,
-        /// Whether the patch, the groups and the looks are kept in a show file.
+        /// Whether the patch, the groups and the cue stacks are kept in a show file.
         show: ShowFile,
         /// Whether changes are lost when the engine stops now. The question before a quit says it.
         lost_at_quit: bool,
@@ -880,11 +880,11 @@ pub enum Reply<'a> {
         #[cfg_attr(
             feature = "ts",
             ts(
-                type = "Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: string | null } | null }>"
+                type = "Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>"
             )
         )]
         sources: &'a [UpdateSource],
-        #[cfg_attr(feature = "ts", ts(type = "Array<{ look: number, cue: number }>"))]
+        #[cfg_attr(feature = "ts", ts(type = "Array<{ stack: number, cue: number }>"))]
         active: &'a [ActiveCue],
     },
     /// The answer to `AudioHash`.
@@ -1006,21 +1006,21 @@ pub enum HeldValue {
     Channels { fixture: u16, first: u16, last: u16 },
 }
 
-/// The cue `cue` of the cue stack `look`, counted from 1. `palette` is the name of the
+/// The cue `cue` of the cue stack `stack`, counted from 1. `palette` is the name of the
 /// palette that the cue refers to for a colour or a position, else `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceCue {
-    pub look: u16,
+    pub stack: u16,
     pub cue: u16,
     pub palette: Option<Text>,
 }
 
-/// A cue that is active now: the cue `cue` of the cue stack `look`, counted from 1.
+/// A cue that is active now: the cue `cue` of the cue stack `stack`, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActiveCue {
-    pub look: u16,
+    pub stack: u16,
     pub cue: u16,
 }
 
@@ -1153,13 +1153,12 @@ pub enum Origin<'a> {
     Programmer,
     /// The light of Doctor (DOCTOR-LIGHT).
     Doctor,
-    /// The play of cue stack `look`: its button is the playback. `cue` is the cue of the
-    /// cue stack `stack` that gives the value, counted from 1. `stack` is `look`, or the cue
-    /// stack that the cue of `look` refers to, also through other cue stacks. A pattern has
-    /// no cues: `None`, and `stack` is `look`. `palette` is the name of the palette that the
+    /// The play of cue stack `playing_stack`: its button is the playback. `cue` is the cue of the
+    /// cue stack `stack` that gives the value, counted from 1. `stack` is `playing_stack`, or the cue
+    /// stack that the cue of `playing_stack` refers to, also through other cue stacks. `palette` is the name of the palette that the
     /// cue refers to for the channel, `None` when the cue holds its own value there.
     CueStack {
-        look: u16,
+        playing_stack: u16,
         stack: u16,
         cue: Option<u16>,
         palette: Option<&'a str>,

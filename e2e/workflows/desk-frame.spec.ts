@@ -1277,10 +1277,10 @@ async function pressAt(page: Page, target: Locator) {
 
 /** A tap on the pad of a MIDI controller for the cue stack `name`: a press and a release at once. It goes to the engine and not through the page. */
 async function tapPad(engine: string, name: string) {
-  const look = (await query(engine)).looks.find((each) => each.name === name)?.look;
+  const look = (await query(engine)).cues.find((each) => each.name === name)?.stack;
   if (look === undefined) throw new Error(`the show has no ${name}`);
-  await send(engine, { PressButton: { look } });
-  await send(engine, { ReleaseButton: { look } });
+  await send(engine, { PressButton: { stack: look } });
+  await send(engine, { ReleaseButton: { stack: look } });
 }
 
 /** Each view of `views` has one cover, and no other view has one. A cover is on the whole view. */
@@ -4182,7 +4182,7 @@ async function addSong(engine: string, file: string) {
 }
 
 /** The controls that a cell of Execute can hold, in row 1 from column 2 on. */
-const CELL_CONTROLS: Array<Extract<Command, { PutControl: unknown }>["PutControl"]["control"]> = ["TapTempo", { XyPad: { group: "Movers" } }, { ColourPalettes: { group: "Movers" } }, { GroupMaster: { group: "Movers" } }, { Speed: { look: 1 } }];
+const CELL_CONTROLS: Array<Extract<Command, { PutControl: unknown }>["PutControl"]["control"]> = ["TapTempo", { XyPad: { group: "Movers" } }, { ColourPalettes: { group: "Movers" } }, { GroupMaster: { group: "Movers" } }, { Speed: { stack: 1 } }];
 
 /** The name of Cue stack 1 with Cue timing, in its cell of Execute. */
 const nameIn = (view: Locator) => view.getByRole("button", { name: /^Cue stack 1\b/ });
@@ -4669,7 +4669,7 @@ const PARTS_ROWS: PartsRow[] = [
       if (!strip) {
         await addGroups(engine, GROUPS, ["Movers"]);
         for (const [at, control] of CELL_CONTROLS.entries()) expect(await send(engine, { PutControl: { page: 1, cell: [at + 2, 1], control } })).toBe("Accepted");
-        expect(await send(engine, { SetTiming: { look: 1, timing: "Cue" } })).toBe("Accepted");
+        expect(await send(engine, { SetTiming: { stack: 1, timing: "Cue" } })).toBe("Accepted");
         const edge = await page.evaluate(() => 2 * parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--rule")));
         for (const layout of ["Song", "Show"] as const) {
           await toggle(barOf(page).getByRole("button", { name: layout, exact: true }), true);
@@ -4733,12 +4733,12 @@ const PARTS_ROWS: PartsRow[] = [
           await expectCellTexts(view, `in the layout ${layout} at ${width} px`);
           await expect.soft(checkLayout(page, `Execute in the layout ${layout} at ${width} px`)).resolves.toBeUndefined();
           // With Cue stack 1 on a fader, the name of the fader is a name too.
-          expect(await send(engine, { SetPlayback: { look: 1, playback: "Fader" } })).toBe("Accepted");
+          expect(await send(engine, { SetPlayback: { stack: 1, playback: "Fader" } })).toBe("Accepted");
           const fader = view.locator(".execute-button > .k-fader > .k-fader-label").filter({ hasText: "Cue stack 1" });
           await expect(fader).toHaveCount(1);
           const letters = await fader.evaluate((label) => `${getComputedStyle(label).fontSize} ${getComputedStyle(label).fontStretch}`);
           expect.soft(letters, `the letters of the name of the fader of Cue stack 1 in the layout ${layout} at ${width} px`).toBe(narrow ? "13px 62%" : "11.2969px 100%");
-          expect(await send(engine, { SetPlayback: { look: 1, playback: "Button" } })).toBe("Accepted");
+          expect(await send(engine, { SetPlayback: { stack: 1, playback: "Button" } })).toBe("Accepted");
           await expect(fader).toHaveCount(0);
         }
 

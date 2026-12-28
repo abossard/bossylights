@@ -99,7 +99,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     let fixture = json!({"Fixture": {"fixture": 1}});
     let full = json!({"SetIntensity": {"target": fixture, "intensity": 65535}});
     let red = json!({"SetColour": {"target": fixture, "red": 65535, "green": 0, "blue": 0}});
-    let start = json!({"StartLook": {"look": 1}});
+    let start = json!({"StartStack": {"stack": 1}});
 
     let (served, mut socket) = serve(&file, true, &heard).await;
     let par = json!({"Patch": {
@@ -110,7 +110,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
         once_read(&mut socket, &par).await,
         json!({"Patched": {"fixture": 1}})
     );
-    // Record: the programmer becomes look 1, which plays at Normal
+    // Record: the programmer becomes cue stack 1, which plays at Normal
     let started = record(&mut socket, &[full.clone(), red]).await;
     let play = started["Started"]["play"].clone();
     assert!(play.is_object(), "{started}");
@@ -118,10 +118,10 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(
         &mut socket,
         "/state/plays",
-        &json!([{"play": play, "look": 1, "priority": "Normal", "waits": false}]),
+        &json!([{"play": play, "stack": 1, "priority": "Normal", "waits": false}]),
     )
     .await;
-    until_picture(&mut socket, "/looks/0/look", &json!(1)).await;
+    until_picture(&mut socket, "/cues/0/stack", &json!(1)).await;
     let release = json!({"ReleaseHold": {"play": play}});
     assert_eq!(
         command(&mut socket, release.clone()).await,
@@ -140,28 +140,29 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     assert_eq!(answer(&mut socket).await["Picture"]["show"], json!("Kept"));
     until_dmx(&heard, [0, 0, 0]).await;
     until_picture(&mut socket, "/state/plays", &json!([])).await;
-    until_picture(&mut socket, "/looks/0/name", &json!("Cue stack 1")).await;
+    until_picture(&mut socket, "/cues/0/name", &json!("Cue stack 1")).await;
     assert!(taken(&command(&mut socket, full.clone()).await));
     let started = command(&mut socket, start.clone()).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&heard, [255, 0, 0]).await;
-    // Remove of a look that plays is one command: its play stops, and the look goes
+    // Remove of a cue stack that plays is one command: its play stops, and the cue stack goes
     assert_eq!(
-        command(&mut socket, json!({"RemoveLook": {"look": 1}})).await,
+        command(&mut socket, json!({"RemoveStack": {"stack": 1}})).await,
         json!("Accepted")
     );
     until_dmx(&heard, [0, 0, 0]).await;
     until_picture(&mut socket, "/state/plays", &json!([])).await;
-    until_picture(&mut socket, "/looks", &json!([])).await;
+    until_picture(&mut socket, "/cues", &json!([])).await;
     stop(&mut socket, served).await;
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
-/// A play test checks the look, the priority and the state of a play. It compares no
+/// A play test checks the cue stack, the priority and the state of a play. It compares no
 /// level, cue or start, because the action changes none of them, and it still checks
 /// that a play plays and does not wait.
 #[test]
-fn a_play_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start() {
+fn a_play_test_checks_the_cue_stack_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
+{
     let source = include_str!("saved_cue_at_manual.rs");
     assert!(!source.is_empty(), "saved_cue_at_manual.rs has text");
     assert_eq!(

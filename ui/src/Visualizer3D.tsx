@@ -69,7 +69,7 @@ interface Props {
  * | pinch, wheel with Control   | to the point under the pointer                        |
  *
  * While Edit room is on, a drag on a selected fixture with no key moves the selected fixtures, and one on the selected wall, booth or side moves it. What a drag moves is fixed when the pointer goes down.
- * The picture draws only while `shows` is true, and only when the light, the look or the size changed, or while a light flashes or a gobo turns. `drew` hears the time of each draw in ms.
+ * The picture draws only while `shows` is true, and only when the light, the cue stack or the size changed, or while a light flashes or a gobo turns. `drew` hears the time of each draw in ms.
  */
 export function Visualizer3D(props: Props) {
   const canvas = document.createElement("canvas");
@@ -78,7 +78,7 @@ export function Visualizer3D(props: Props) {
   createEffect(() => props.onWorks(works()));
   const [stage, setStage] = createSignal<Stage>();
   const [resized, resize] = createSignal(undefined, { equals: false });
-  /** The look that the operator made. Before the first gesture there is none, and the picture shows the full room. */
+  /** The cue stack that the operator made. Before the first gesture there is none, and the picture shows the full room. */
   const [own, setOwn] = createSignal<Look>();
   const aspect = () => canvas.clientWidth / Math.max(1, canvas.clientHeight);
   const look = createMemo(() => {
@@ -130,7 +130,7 @@ export function Visualizer3D(props: Props) {
   createEffect(
     on([stage, works, props.shows, () => props.room(), stands, () => props.selected(), props.marked, props.points, props.lights, look, resized], ([shown, can, shows]) => {
       if (!shown || !can || !shows) return;
-      // The first picture comes with the canvas, so a canvas that shows is not empty. The canvas has its size only now, and the look needs it.
+      // The first picture comes with the canvas, so a canvas that shows is not empty. The canvas has its size only now, and the cue stack needs it.
       if (last < 0) {
         resize(undefined);
         draw();

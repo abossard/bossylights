@@ -70,7 +70,7 @@ export interface Engine {
   /** How this window drew the Visualizer in the last second, for the load. `null`: it does not show. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
   /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
-  fxPicture: (fx: { look: number; cue: number; at: number }) => Promise<Reply | undefined>;
+  fxPicture: (fx: { stack: number; cue: number; at: number }) => Promise<Reply | undefined>;
   /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
   updateSources: () => Promise<Reply | undefined>;
   /** Adds each audio file of a folder on the engine to the Song list. */

@@ -42,9 +42,9 @@ fn wall(pixels: u16, streams: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) 
     (engine, sender, wakes, heard)
 }
 
-fn start(look: u16) -> Command {
-    Command::StartLook {
-        look,
+fn start(stack: u16) -> Command {
+    Command::StartStack {
+        stack,
         when: When::Now,
         at_once: false,
         level: u8::MAX,
@@ -150,7 +150,7 @@ fn an_edit_of_a_cue_fits_when_it_replaces_a_plan_with_the_same_work() {
     let (_engine, mut sender, wakes, heard) = panel(3000);
     let target = Target::Light { light: 1 };
     mock::full_stack(&mut sender, &wakes, 1, 1);
-    let work = looks::play_work(sender.looks().plan(1).unwrap().work());
+    let work = cue_stacks::play_work(sender.show().plan(1).unwrap().work());
     assert!(2 * work > engine::play_room(PANEL.into()), "{work}");
     sender.send(start(1)).unwrap();
     // The programmer holds green on the first pixel, over the cue.
@@ -170,7 +170,7 @@ fn an_edit_of_a_cue_fits_when_it_replaces_a_plan_with_the_same_work() {
     // The only queued change swaps the plan before sampling this loop. No
     // stop, once end or transition can call the outgoing plan in this wake.
     let edit = sender.send(Command::UpdateCue {
-        look: 1,
+        stack: 1,
         cue: 1,
         target,
         property: Property::Colour,

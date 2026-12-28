@@ -53,16 +53,16 @@ impl Take {
                 events.push((at, Event::ReleaseAll { layer }));
                 continue;
             }
-            let Some(look) = self.thing(action).and_then(Thing::look) else {
+            let Some(stack) = self.thing(action).and_then(Thing::stack) else {
                 continue;
             };
             let on = |start| Event::On {
-                look,
+                stack,
                 start,
                 layer: layer.clone(),
             };
-            let off = |at_once| Event::Off { look, at_once };
-            let step = |row, back| Event::Step(look, Press { at, row, back });
+            let off = |at_once| Event::Off { stack, at_once };
+            let step = |row, back| Event::Step(stack, Press { at, row, back });
             match &action.did {
                 Did::On(start) => events.push((at, on(*start))),
                 Did::Off { at_once } => events.push((at, off(*at_once))),
@@ -78,7 +78,7 @@ impl Take {
                     for (from, to) in line.lit() {
                         let line = (at, line.clone());
                         let layer = layer.clone();
-                        events.push((at + ms(from), Event::Level { look, line, layer }));
+                        events.push((at + ms(from), Event::Level { stack, line, layer }));
                         events.extend(to.map(|to| (at + ms(to), off(false))));
                     }
                     if line.level(0) == 0 {
@@ -120,7 +120,7 @@ pub(crate) struct TakeRun {
 
 /// A time in which a take has a cue stack on below the hand.
 pub(crate) struct Below {
-    pub(crate) look: u16,
+    pub(crate) stack: u16,
     /// The song time of the action that started it, and of its start.
     on: Duration,
     start: Duration,
@@ -132,7 +132,7 @@ pub(crate) struct Below {
 impl From<&TakeRun> for Below {
     fn from(of: &TakeRun) -> Self {
         Self {
-            look: of.run.look,
+            stack: of.run.stack,
             on: of.on,
             start: of.run.start,
             stops: of.run.stops(),
@@ -157,18 +157,18 @@ impl Below {
 enum Event {
     /// It starts in this layer of the take.
     On {
-        look: u16,
+        stack: u16,
         start: Start,
         layer: PassLayer,
     },
     Off {
-        look: u16,
+        stack: u16,
         at_once: bool,
     },
     /// Its fader has the levels of `line`, which starts at the song time beside it. A start by it is
     /// as On.
     Level {
-        look: u16,
+        stack: u16,
         line: (Duration, Line),
         layer: PassLayer,
     },
@@ -193,10 +193,10 @@ impl Event {
 /// What the replay must know of the cue stacks of today.
 pub(crate) trait Stacks {
     /// When the cue stack starts after a press on its button at `at`.
-    fn start(&self, look: u16, at: Duration) -> Duration;
+    fn start(&self, stack: u16, at: Duration) -> Duration;
     /// How long it plays when it stops by itself.
-    fn pass(&self, look: u16) -> Option<Duration>;
-    fn solo_group(&self, look: u16) -> Option<Text>;
+    fn pass(&self, stack: u16) -> Option<Duration>;
+    fn solo_group(&self, stack: u16) -> Option<Text>;
 }
 
 /// The cue stacks of a take while its events come one after the other.
@@ -214,27 +214,31 @@ struct Replay<'a, S> {
 impl<S: Stacks> Replay<'_, S> {
     fn hear(&mut self, at: Duration, event: Event) {
         match event {
-            Event::On { look, start, layer } => {
+            Event::On {
+                stack,
+                start,
+                layer,
+            } => {
                 let level = Line::still(start.level.unwrap_or(u8::MAX));
-                let from = self.stacks.start(look, at);
-                self.start(look, (at, from, layer), start, (at, level));
+                let from = self.stacks.start(stack, at);
+                self.start(stack, (at, from, layer), start, (at, level));
             }
-            Event::Off { look, at_once } => {
-                if let Some(of) = self.last(look) {
+            Event::Off { stack, at_once } => {
+                if let Some(of) = self.last(stack) {
                     of.run.stop(at, at_once);
                 }
-                self.stop_below(at, |other| other == look);
+                self.stop_below(at, |other| other == stack);
             }
-            Event::Level { look, line, layer } => {
-                if let Some(of) = self.last(look).filter(|of| at < of.run.stops()) {
+            Event::Level { stack, line, layer } => {
+                if let Some(of) = self.last(stack).filter(|of| at < of.run.stops()) {
                     of.levels.push(line.0, line.1);
-                } else if !(self.below.iter()).any(|of| of.look == look && of.has(at)) {
-                    self.start(look, (at, at, layer), Start::default(), line);
+                } else if !(self.below.iter()).any(|of| of.stack == stack && of.has(at)) {
+                    self.start(stack, (at, at, layer), Start::default(), line);
                 }
             }
-            Event::Step(look, press) => {
+            Event::Step(stack, press) => {
                 let on = |of: &&mut TakeRun| of.run.start <= at && at < of.run.stops();
-                if let Some(of) = self.last(look).filter(on) {
+                if let Some(of) = self.last(stack).filter(on) {
                     of.presses.push(press);
                 }
             }
@@ -251,37 +255,37 @@ impl<S: Stacks> Replay<'_, S> {
 
     /// The hand stops each cue stack at `at` that the take below has on and that `which` gives.
     fn stop_below(&mut self, at: Duration, which: impl Fn(u16) -> bool) {
-        for of in (self.below.iter_mut()).filter(|of| of.on <= at && which(of.look)) {
+        for of in (self.below.iter_mut()).filter(|of| of.on <= at && which(of.stack)) {
             of.cut = of.cut.min(at);
         }
     }
 
-    /// The cue stack `look` starts at `from` after an action at `on`, in the layer `layer`,
+    /// The cue stack `stack` starts at `from` after an action at `on`, in the layer `layer`,
     /// and its fader has the levels of `line`. It takes the place of the run that it has.
     fn start(
         &mut self,
-        look: u16,
+        stack: u16,
         (on, from, layer): (Duration, Duration, PassLayer),
         start: Start,
         (at, line): (Duration, Line),
     ) {
-        if let Some(of) = self.last(look) {
+        if let Some(of) = self.last(stack) {
             of.run.stop(on, true);
         }
-        self.stop_below(on, |other| other == look);
+        self.stop_below(on, |other| other == stack);
         let age = ms(start.age);
-        let end = (self.stacks.pass(look)).map_or(Duration::MAX, |pass| {
+        let end = (self.stacks.pass(stack)).map_or(Duration::MAX, |pass| {
             from.saturating_add(pass.saturating_sub(age))
         });
         let mut levels = Levels::default();
         levels.push(at, line);
-        self.last.insert(look, self.runs.len());
+        self.last.insert(stack, self.runs.len());
         self.waits.push(self.runs.len());
         self.runs.push(TakeRun {
             run: Run {
                 age,
                 full: (start.full).map_or(Duration::MAX, |full| on.saturating_add(ms(full))),
-                ..Run::new(look, from, end)
+                ..Run::new(stack, from, end)
             },
             on,
             cues: start.cues,
@@ -291,8 +295,8 @@ impl<S: Stacks> Replay<'_, S> {
         });
     }
 
-    fn last(&mut self, look: u16) -> Option<&mut TakeRun> {
-        self.runs.get_mut(*self.last.get(&look)?)
+    fn last(&mut self, stack: u16) -> Option<&mut TakeRun> {
+        self.runs.get_mut(*self.last.get(&stack)?)
     }
 
     /// Each run whose start came up to `at` stops the others of its solo group.
@@ -304,17 +308,17 @@ impl<S: Stacks> Replay<'_, S> {
             starts.extend(
                 comes
                     .filter(|of| of.run.plays())
-                    .map(|of| (of.run.start, of.run.look, of.layer.clone())),
+                    .map(|of| (of.run.start, of.run.stack, of.layer.clone())),
             );
             of.is_some() && comes.is_none()
         });
         starts.sort_by_key(|(start, ..)| *start);
-        for (start, look, layer) in starts {
-            let Some(group) = self.stacks.solo_group(look) else {
+        for (start, stack, layer) in starts {
+            let Some(group) = self.stacks.solo_group(stack) else {
                 continue;
             };
             for (other, place) in &self.last {
-                if *other != look
+                if *other != stack
                     && self.stacks.solo_group(*other) == Some(group)
                     && let Some(of) = self.runs.get_mut(*place)
                     && of.run.start <= start
@@ -325,7 +329,7 @@ impl<S: Stacks> Replay<'_, S> {
             }
             let stacks = self.stacks;
             self.stop_below(start, |other| {
-                other != look && stacks.solo_group(other) == Some(group)
+                other != stack && stacks.solo_group(other) == Some(group)
             });
         }
     }

@@ -52,15 +52,15 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
   async function setReportPeriod(text: string) {
     props.say(commandError(await props.engine.command({ SetReportPeriod: { period: Number(text) } })) ?? "");
   }
-  const stacks = () => stacksOf(props.engine.picture()?.looks ?? []);
+  const stacks = () => stacksOf(props.engine.picture()?.cues ?? []);
   /** A cue stack as Song link gives it: its name, and its number too while another one has the same name. */
-  const stackText = (look: number) => {
-    const name = stacks().find((each) => each.look === look)?.name ?? "";
-    return stacks().filter((each) => each.name === name).length > 1 ? `${name} (${look})` : name;
+  const stackText = (stack: number) => {
+    const name = stacks().find((each) => each.stack === stack)?.name ?? "";
+    return stacks().filter((each) => each.name === name).length > 1 ? `${name} (${stack})` : name;
   };
   async function linkSong(song: number, text: string) {
-    const look = stacks().find((each) => stackText(each.look) === text)?.look ?? null;
-    props.say(commandError(await props.engine.command({ LinkSong: { song, look } })) ?? "");
+    const stack = stacks().find((each) => stackText(each.stack) === text)?.stack ?? null;
+    props.say(commandError(await props.engine.command({ LinkSong: { song, stack } })) ?? "");
   }
   return (
     <Stack label="Decks">
@@ -103,7 +103,7 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
                       <Picker
                         kind="list"
                         label="Song link"
-                        options={named([NO_STACK, ...stacks().map((each) => stackText(each.look))])}
+                        options={named([NO_STACK, ...stacks().map((each) => stackText(each.stack))])}
                         picked={deck().link?.map(stackText).join(", ") ?? NO_STACK}
                         onPick={(text) => void linkSong(listedOf(deck().song)!, text)}
                       />

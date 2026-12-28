@@ -66,7 +66,7 @@ pub use capabilities::{gobos, supports};
 pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
-    Axis, Cells, ChannelUse, Given, GroupHold, GroupProperties, LayerLight, LayerLights, LayerStep,
+    Axis, Cells, ChannelUse, FxLayer, Given, GroupHold, GroupProperties, LayerLight, LayerLights,
     Limit, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed, Swing, Unplaced,
     Whole, properties_in,
 };

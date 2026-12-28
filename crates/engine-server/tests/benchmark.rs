@@ -53,14 +53,14 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
         Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
     stream(&mut sender, universes);
     prepare(&mut sender, Workload::Burst).unwrap();
-    let looks = sender.looks();
+    let show = sender.show();
     let picture = engine.fresh().unwrap();
     assert_eq!(picture.active_plays().count(), 32);
     // The reserve of the programmer, a palette store and Record comes out of the work
     // limit of 65,536 (WORK-RESERVE): the roots fill only the room of the cue stacks.
     let playing = picture
         .active_plays()
-        .map(|p| 2 * looks.plan(p.stack().unwrap()).unwrap().work())
+        .map(|p| 2 * show.plan(p.stack().unwrap()).unwrap().work())
         .sum::<usize>();
     assert!(playing < 65_536, "the roots book {playing} visits");
     wakes.hold().unwrap();
@@ -74,7 +74,7 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
     let mut levels = [0; 4];
     for burst in &bursts[..2] {
         let before = sender.sent();
-        let previous = sender.looks();
+        let previous = sender.show();
         let performance = burst.prepare(&sender).unwrap().admit(&mut sender).unwrap();
         let presses = burst.presses();
         assert_eq!(
@@ -82,12 +82,12 @@ fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
             (before + 1..=before + presses.len() as u64).collect::<Vec<_>>()
         );
         assert_eq!(performance.events, presses.len() + 1);
-        let next = sender.looks();
+        let next = sender.show();
         assert_eq!(
             (3..3 + beats as u16)
-                .filter(|&look| !std::sync::Arc::ptr_eq(
-                    &previous.plan(look).unwrap(),
-                    &next.plan(look).unwrap()
+                .filter(|&stack| !std::sync::Arc::ptr_eq(
+                    &previous.plan(stack).unwrap(),
+                    &next.plan(stack).unwrap()
                 ))
                 .count(),
             beats

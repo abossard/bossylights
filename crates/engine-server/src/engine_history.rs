@@ -2,13 +2,13 @@
 //! the last minutes, and the projection with its copies. A calculation: it reads no clock and
 //! waits for nothing.
 
+use cue_stacks::Show;
 use engine_core::record::{Part, Record, What};
 use engine_core::{
-    ADDRESSES, ControlSet, CueFx, LookTimeUnit, Member, Project, RunNumbers, SavedLook, TimeUnit,
+    ADDRESSES, ControlSet, CueFx, Member, Project, RunNumbers, SavedCue, StackTimeUnit, TimeUnit,
 };
-use looks::Looks;
 use projection::{
-    Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Show, Worked,
+    Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Worked,
 };
 use rig::{ControlFault, Patch};
 use std::cell::OnceCell;
@@ -22,11 +22,11 @@ const COPIES: u64 = 10_000;
 /// The time of which the values of a picked part are kept, in ms.
 const VALUES: u64 = 120_000;
 
-/// Whether the cue stack `look` follows the beat: its times are in beats, or a cue of it has an FX
+/// Whether the cue stack `stack` follows the beat: its times are in beats, or a cue of it has an FX
 /// that counts them.
-fn in_beats(units: &[LookTimeUnit], looks: &[SavedLook], look: u16) -> bool {
-    let mut units = units.iter().filter(|unit| unit.look == look);
-    let mut rows = looks.iter().filter(|saved| saved.look == look);
+fn in_beats(units: &[StackTimeUnit], cues: &[SavedCue], stack: u16) -> bool {
+    let mut units = units.iter().filter(|unit| unit.stack == stack);
+    let mut rows = cues.iter().filter(|saved| saved.stack == stack);
     units.any(|unit| unit.unit == TimeUnit::Beats)
         || rows.any(|saved| saved.cue.fx().iter().any(CueFx::moves))
 }
@@ -37,9 +37,9 @@ pub(crate) struct ShowParts {
     pub patch: Arc<Patch>,
     pub project: Project,
     /// The cue stacks of `source`, each with its cues, and their Time units.
-    pub source: Weak<Looks>,
-    pub looks: Arc<[SavedLook]>,
-    pub time_units: Arc<[LookTimeUnit]>,
+    pub source: Weak<Show>,
+    pub cues: Arc<[SavedCue]>,
+    pub time_units: Arc<[StackTimeUnit]>,
     /// The lines from the inputs that it or a mapping uses.
     pub inputs: Vec<(Part, Part)>,
 }
@@ -84,8 +84,8 @@ impl Shown {
             let wrong = |ControlFault { line, why }: &ControlFault| {
                 format!("Fixture controls, line {line}: {why}")
             };
-            let looks = self.show.source.upgrade();
-            let held = looks.map_or(ControlSet::NONE, |looks| looks.controls_held());
+            let show = self.show.source.upgrade();
+            let held = show.map_or(ControlSet::NONE, |show| show.controls_held());
             let palettes = patch.colour_parts_of_palettes();
             let held = palettes.fold(held, |held, parts| held.or(parts.held()));
             let missing = lines.missing(held);
@@ -106,7 +106,7 @@ impl Shown {
         Arc::clone(self.graph.get_or_init(|| {
             let outputs = self.show.project.kept_outputs();
             let fixtures = self.show.patch.fixtures();
-            Arc::new(Graph::new(&Show {
+            Arc::new(Graph::new(&projection::Show {
                 outputs: outputs
                     .map(|(number, _, run, rate)| Output {
                         number,
@@ -145,8 +145,8 @@ impl Shown {
                     .collect(),
                 cue_stacks: (self.show.time_units.iter())
                     .map(|unit| CueStack {
-                        look: unit.look,
-                        in_beats: in_beats(&self.show.time_units, &self.show.looks, unit.look),
+                        stack: unit.stack,
+                        in_beats: in_beats(&self.show.time_units, &self.show.cues, unit.stack),
                     })
                     .collect(),
             }))

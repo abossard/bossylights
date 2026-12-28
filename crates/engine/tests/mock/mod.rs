@@ -236,11 +236,11 @@ pub fn attach(
 /// The cues of [`full_stack`].
 const CUES: usize = 7;
 
-/// Records the next cue stack, `look`, with cue timing. Each of its [`CUES`] cues has red on
+/// Records the next cue stack, `stack`, with cue timing. Each of its [`CUES`] cues has red on
 /// each light of `fixture`, and a sample books the lights of all of them. So a strip of fewer
 /// pixels than a panel of 24 universes takes the whole room of the cue stacks
 /// (WORK-RESERVE). The cue stack does not play.
-pub fn full_stack(sender: &mut Sender, wakes: &Wakes, look: u16, fixture: u16) {
+pub fn full_stack(sender: &mut Sender, wakes: &Wakes, stack: u16, fixture: u16) {
     for cue in 0..CUES {
         let red = Command::SetColour {
             target: Target::Fixture { fixture },
@@ -250,11 +250,11 @@ pub fn full_stack(sender: &mut Sender, wakes: &Wakes, look: u16, fixture: u16) {
         };
         sender.send(red).unwrap();
         if cue > 0 {
-            sender.send(Command::RecordCue { look }).unwrap();
+            sender.send(Command::RecordCue { stack }).unwrap();
         } else {
             let engine::Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap()
             else {
-                panic!("Record starts the cue stack {look}")
+                panic!("Record starts the cue stack {stack}")
             };
             sender.send(Command::ReleaseHold { play }).unwrap();
         }
@@ -262,7 +262,7 @@ pub fn full_stack(sender: &mut Sender, wakes: &Wakes, look: u16, fixture: u16) {
         wakes.written().unwrap();
     }
     let timing = StackTiming::Cue;
-    sender.send(Command::SetTiming { look, timing }).unwrap();
+    sender.send(Command::SetTiming { stack, timing }).unwrap();
 }
 
 /// The most pixels, fewer than `panel`, with which `starts` says that a cue stack starts: the

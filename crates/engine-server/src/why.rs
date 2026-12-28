@@ -6,13 +6,13 @@ use super::channel_history::{ChannelHistory, slot};
 use super::song_show::SongShow;
 use super::update::held_lights;
 use super::{Picture, json, shown_cue, songs};
+use cue_stacks::{Gives, Sounding};
 use engine::{ByHand, Snapshot, ValuesBefore};
 use engine_core::{
     BLACKOUT, ChannelNumbers, CueFx, DecidedBy, Field, Follows, FxKind, GROUP_MASTER,
     GROUP_MASTERS, MASTER, MODIFIERS, MixSource, Play, PlayId, SongLevel, SongPart, TimeUnit,
     mastered,
 };
-use looks::{Gives, Sounding};
 use rig::ChannelUse;
 use std::cmp::Reverse;
 use std::time::Duration;
@@ -205,7 +205,7 @@ fn of_play<'a>(
     let source = MixSource::of_play(play);
     let plan = (picture.source.upgrade()).and_then(|source| source.plan(play.stack()?).ok());
     let gives = source.and(plan.as_ref()).and_then(|plan| {
-        let moment = (play.steps, picture.snapshot.moment(play)?);
+        let moment = (play.active, picture.snapshot.moment(play)?);
         sounds(
             picture,
             plan.gives(moment, (&picture.patch, at)),
@@ -335,7 +335,7 @@ fn reason_of(one: Option<MixSource>, other: Option<MixSource>, highest: bool) ->
 /// The cue whose reference shows the cue of `play`. `None` when the cue stack shows its own cue.
 fn started_by(picture: &Picture, play: &Play) -> Option<StartedBy> {
     let plan = picture.source.upgrade()?.plan(play.stack()?).ok()?;
-    let (stack, cue) = plan.shown_by(play.steps, picture.snapshot.moment(play))?;
+    let (stack, cue) = plan.shown_by(play.active, picture.snapshot.moment(play))?;
     let cue = u16::try_from(cue).ok()?.checked_add(1)?;
     Some(StartedBy::Cue { stack, cue })
 }
@@ -347,11 +347,11 @@ fn play_origin<'a>(
     play: &Play,
     channel: ChannelNumbers,
 ) -> Option<wire::Origin<'a>> {
-    let look = play.stack()?;
+    let number = play.stack()?;
     let shown = shown_cue(picture, play);
     Some(wire::Origin::CueStack {
-        look,
-        stack: shown.map_or(look, |(stack, _, _)| stack),
+        playing_stack: number,
+        stack: shown.map_or(number, |(stack, _, _)| stack),
         cue: shown.map(|(_, number, _)| number),
         palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
     })
@@ -374,7 +374,7 @@ fn song_origin<'a>(
         show_level: show.level_percent(),
         stack: shown
             .map(|(stack, _, _)| stack)
-            .or_else(|| sounding.plan.look()),
+            .or_else(|| sounding.plan.stack()),
         cue: shown.map(|(_, number, _)| number),
         palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
     }

@@ -133,7 +133,7 @@ type DragState = "idle" | "armed" | "dragging";
 type DragEvent = "down" | "move" | "up" | "cancel";
 
 /**
- * Every drag in the app: a look onto a group, a widget, a light in the universe grid, an item of a sequence,
+ * Every drag in the app: a cue stack onto a group, a widget, a light in the universe grid, a cue of a cue stack,
  * the edge of a section. Below 8 px it was a press. Escape puts it back.
  */
 export const drag: Machine<DragState, DragEvent> = {

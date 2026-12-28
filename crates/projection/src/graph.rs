@@ -22,7 +22,7 @@ pub struct Show {
 }
 
 pub struct CueStack {
-    pub look: u16,
+    pub stack: u16,
     /// Its times count in beats.
     pub in_beats: bool,
 }
@@ -103,7 +103,7 @@ impl Graph {
                 .map(|output| Part::output(output.number)),
         );
         let cue_stacks = show.cue_stacks.iter();
-        parts.extend(cue_stacks.map(|stack| Part::cue_stack(stack.look)));
+        parts.extend(cue_stacks.map(|stack| Part::cue_stack(stack.stack)));
         parts.extend(show.fixtures.iter().map(light));
         parts.sort_unstable();
         parts.dedup();
@@ -120,7 +120,7 @@ impl Graph {
             .collect();
         let in_beats = show.cue_stacks.iter().filter(|stack| stack.in_beats);
         let tempo = Part::only(PartKind::Tempo);
-        lines.extend(in_beats.map(|stack| (tempo, Part::cue_stack(stack.look))));
+        lines.extend(in_beats.map(|stack| (tempo, Part::cue_stack(stack.stack))));
         for output in &show.outputs {
             let RunNumbers { first, count } = output.universes;
             let start = u32::from(first.saturating_sub(1)) * ADDRESSES as u32;

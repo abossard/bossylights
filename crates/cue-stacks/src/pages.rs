@@ -102,7 +102,7 @@ impl Pages {
     }
 
     /// Gives the page `page` the name `name`, or takes its name away, by the rules of
-    /// [`crate::Looks::name_page`].
+    /// [`crate::Show::name_page`].
     pub(crate) fn set_name(&mut self, page: u16, name: Text) -> Result<(), Refusal> {
         let number = name
             .as_str()

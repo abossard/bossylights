@@ -504,7 +504,7 @@ const PARTS: Record<Walk["parts"][number], { does: string; walk: (desk: Desk) =>
       const button = buttonOf(page, "Cue stack 1");
       await expect(button).toHaveAttribute("aria-pressed", "true");
       await toggle(button, false);
-      for (const [at, group] of Object.keys(rig.groups).entries()) await addFxOf(engine, group, { look: 1, cue: 1, at: at + 1 }, { Script: "steps.js" });
+      for (const [at, group] of Object.keys(rig.groups).entries()) await addFxOf(engine, group, { stack: 1, cue: 1, at: at + 1 }, { Script: "steps.js" });
       await expectHeld("rest", "Cue stack 1 does not run");
 
       const picture = (step: number) =>

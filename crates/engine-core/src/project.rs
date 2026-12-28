@@ -202,14 +202,14 @@ pub enum ProjectEffect {
     /// The front sets the level of the group master of `group` and tells the tick. The
     /// patch only names the group of each slot.
     GroupMaster { group: Text, level: u8 },
-    /// The front locks Execute when `on`, or unlocks it, and tells the tick. The saved looks
+    /// The front locks Execute when `on`, or unlocks it, and tells the tick. The saved cue stacks
     /// and the show file do not keep it (Q23).
     Lock { on: bool },
     /// The front keeps the Record option of the programmer and tells the tick. The show file
     /// does not keep it (A 126).
     RecordOption { option: crate::RecordOption },
-    /// The saved looks and the plays check this and say what follows (`crates/looks`).
-    Look(Command),
+    /// The saved cue stacks and the plays check this and say what follows (`crates/cue-stacks`).
+    Show(Command),
     /// The front gives the show back as it was before its last change (UNDO).
     Undo,
     /// The output keeps its lane and run. Its rate may change.
@@ -495,8 +495,8 @@ impl Project {
                         target,
                         fade: fade.duration(),
                     },
-                    look @ (Command::SetPositionPalette { .. }
-                    | Command::RemoveLook { .. }
+                    stack @ (Command::SetPositionPalette { .. }
+                    | Command::RemoveStack { .. }
                     | Command::Record
                     | Command::RecordCue { .. }
                     | Command::RemoveCue { .. }
@@ -557,7 +557,7 @@ impl Project {
                     | Command::PressMapping { .. }
                     | Command::ReleaseButton { .. }
                     | Command::SetFader { .. }
-                    | Command::StartLook { .. }
+                    | Command::StartStack { .. }
                     | Command::SetPlayLevel { .. }
                     | Command::Go { .. }
                     | Command::Back { .. }
@@ -570,11 +570,11 @@ impl Project {
                     | Command::SetBpmRange { .. }
                     | Command::SetAudioInput { .. }
                     | Command::SetReportPeriod { .. }
-                    | Command::StopLook { .. }
+                    | Command::StopPlay { .. }
                     | Command::StopStack { .. }
                     | Command::ReleaseHold { .. }
                     | Command::ReleaseAll
-                    | Command::SetOtherEnd { .. }) => ProjectEffect::Look(look),
+                    | Command::SetOtherEnd { .. }) => ProjectEffect::Show(stack),
                     Command::SetGroup { name, members } => {
                         let members = members.fitting()?;
                         ProjectEffect::Patch(PatchCommand::SetGroup {
@@ -660,31 +660,31 @@ impl Project {
                     }),
                     Command::Undo => ProjectEffect::Undo,
                     Command::SetPageName { page, name } => {
-                        ProjectEffect::Look(Command::SetPageName {
+                        ProjectEffect::Show(Command::SetPageName {
                             page,
                             name: name.trimmed(),
                         })
                     }
                     Command::LockExecute { on } => ProjectEffect::Lock { on },
                     Command::SetRecordOption { option } => ProjectEffect::RecordOption { option },
-                    Command::SetSoloGroup { look, group } => {
-                        ProjectEffect::Look(Command::SetSoloGroup {
-                            look,
+                    Command::SetSoloGroup { stack, group } => {
+                        ProjectEffect::Show(Command::SetSoloGroup {
+                            stack,
                             group: group.trimmed(),
                         })
                     }
-                    Command::SetName { look, name } => ProjectEffect::Look(Command::SetName {
-                        look,
+                    Command::SetName { stack, name } => ProjectEffect::Show(Command::SetName {
+                        stack,
                         name: name.given(Refusal::InvalidStackName)?,
                     }),
                     Command::StoreLayout(layout) => {
-                        ProjectEffect::Look(Command::StoreLayout(StoredLayout {
+                        ProjectEffect::Show(Command::StoreLayout(StoredLayout {
                             name: layout.name.given(Refusal::InvalidLayoutName)?,
                             ..layout
                         }))
                     }
                     Command::RenameLayout { from, to } => {
-                        ProjectEffect::Look(Command::RenameLayout {
+                        ProjectEffect::Show(Command::RenameLayout {
                             from,
                             to: to.given(Refusal::InvalidLayoutName)?,
                         })

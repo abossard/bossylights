@@ -1,4 +1,4 @@
-//! A show file into a front at start or in place of the current show: its outputs, patch and looks. Checked first on a
+//! A show file into a front at start or in place of the current show: its outputs, patch and cue stacks. Checked first on a
 //! copy of the project, then queued in one chunk, so the first frame of each output of
 //! the show has the patch.
 
@@ -17,25 +17,25 @@ impl Sender {
     }
 
     /// Takes the devices of a show's outputs (`opened`, each begun as `SetOutput`), its
-    /// `patch` and its `looks` in place of no outputs, the empty patch and no looks: all of
+    /// `patch` and its `show` in place of no outputs, the empty patch and no cue stacks: all of
     /// it in one chunk of the queue, or nothing. `patch` is made from [`Sender::patch`], so
     /// it has this engine's universes and lights.
     ///
-    /// | The front | `opened`, `patch` and `looks` | Result |
+    /// | The front | `opened`, `patch` and `show` | Result |
     /// |---|---|---|
     /// | the tick failed | any | `TickFailed` |
     /// | the outputs stopped | any | `Stopping` |
     /// | not as it starts: a fixture patched, or Mixer settings other than the defaults | any | `Stale`: an open never replaces work |
     /// | as it starts | a device did not open | `CannotOpen`, of the first |
-    /// | as it starts | the patch is refused against the opened outputs, or a look names nothing in it | that refusal |
+    /// | as it starts | the patch is refused against the opened outputs, or a cue stack names nothing in it | that refusal |
     /// | as it starts | fine, but no room in the queue | `QueueFull` |
-    /// | as it starts | fine | writers, rules, tempo, tempo source, Beat offset, Start on audio beats, BPM range, group masters and each output's attach in one chunk, then the patch and looks |
+    /// | as it starts | fine | writers, rules, tempo, tempo source, Beat offset, Start on audio beats, BPM range, group masters and each output's attach in one chunk, then the patch and cue stacks |
     ///
     /// On a refusal no output is attached and no frame goes out: each device is freed off
     /// this thread, each output goes back to what it was (`OpenFailed`), the patch and the
-    /// looks stay empty. Every group master of `patch` opens at full.
-    pub fn open(&mut self, opened: Vec<Opened>, patch: Patch, looks: Looks) -> Result<(), Unsent> {
-        self.open_with_masters(opened, patch, looks, [u8::MAX; GROUP_MASTERS])
+    /// cue stacks stay empty. Every group master of `patch` opens at full.
+    pub fn open(&mut self, opened: Vec<Opened>, patch: Patch, show: Show) -> Result<(), Unsent> {
+        self.open_with_masters(opened, patch, show, [u8::MAX; GROUP_MASTERS])
     }
 
     /// [`Sender::open`], with the level of each group master of `patch`, by slot: the
@@ -44,7 +44,7 @@ impl Sender {
         &mut self,
         opened: Vec<Opened>,
         patch: Patch,
-        looks: Looks,
+        show: Show,
         group_masters: [u8; GROUP_MASTERS],
     ) -> Result<(), Unsent> {
         let mut devices = Vec::with_capacity(opened.len());
@@ -75,14 +75,14 @@ impl Sender {
             ));
         }
         let numbers: Vec<OutputNumber> = devices.iter().map(|(output, ..)| *output).collect();
-        let checked = self.check_open(&devices, &patch, looks);
-        let pushed = checked.and_then(|(project, looks)| {
-            let mut commands = settings(&patch, &looks, group_masters);
+        let checked = self.check_open(&devices, &patch, show);
+        let pushed = checked.and_then(|(project, show)| {
+            let mut commands = settings(&patch, &show, group_masters);
             commands.extend(devices.drain(..).filter_map(|(_, _, attach, device)| {
                 device.ok().map(|device| (attach, Brings::Device(device)))
             }));
             self.push_all(commands, &[])?;
-            Ok((project, looks))
+            Ok((project, show))
         });
         for (.., device) in devices {
             if let Ok(device) = device {
@@ -90,13 +90,13 @@ impl Sender {
             }
         }
         match pushed {
-            Ok((project, looks)) => {
+            Ok((project, show)) => {
                 self.project = project;
                 for output in numbers {
                     self.set_attached_route(output, None);
                 }
                 self.patch = Arc::new(patch);
-                self.looks.set(Arc::new(looks));
+                self.show.set(Arc::new(show));
                 self.steps.clear();
                 Ok(())
             }
@@ -109,7 +109,7 @@ impl Sender {
         }
     }
 
-    /// The project with each of `devices` open, and `looks` bound to `patch`, or why the
+    /// The project with each of `devices` open, and `show` bound to `patch`, or why the
     /// show does not open. Changes nothing.
     fn check_open(
         &self,
@@ -120,8 +120,8 @@ impl Sender {
             Result<LaneDelivery, OpenFailure>,
         )],
         patch: &Patch,
-        looks: Looks,
-    ) -> Result<(Project, Looks), Unsent> {
+        show: Show,
+    ) -> Result<(Project, Show), Unsent> {
         require_tick(&self.shared.life)?;
         if !self.shared.life.get().sends() {
             return Err(Unsent::Stopping);
@@ -145,7 +145,7 @@ impl Sender {
                 .0;
         }
         check_pending_patch(patch, project, &self.pending_outputs(), &self.routed)?;
-        Ok((project, looks.rebind(patch)?))
+        Ok((project, show.rebind(patch)?))
     }
 }
 
@@ -184,7 +184,7 @@ fn configured(mut project: Project, outputs: &[Command]) -> Result<Project, Refu
 /// The field table and settings that must take effect with the first frame of the show.
 fn settings(
     patch: &Patch,
-    looks: &Looks,
+    show: &Show,
     group_masters: [u8; GROUP_MASTERS],
 ) -> Vec<(EngineCommand, Brings)> {
     let masters = EngineCommand::GroupMasters {
@@ -192,42 +192,42 @@ fn settings(
     };
     core::iter::once((EngineCommand::Fields, Brings::Fields(patch.prepare())))
         .chain(
-            (settings_of(looks).into_iter().chain([masters]))
+            (settings_of(show).into_iter().chain([masters]))
                 .map(|command| (command, Brings::Nothing)),
         )
         .collect()
 }
 
-/// The settings of `looks` that the tick has too, each as the command that sets it.
-fn settings_of(looks: &Looks) -> [EngineCommand; 6] {
+/// The settings of `show` that the tick has too, each as the command that sets it.
+fn settings_of(show: &Show) -> [EngineCommand; 6] {
     [
         EngineCommand::Rules {
-            rules: looks.rules(),
+            rules: show.rules(),
         },
-        EngineCommand::Feed { bpm: looks.tempo() },
+        EngineCommand::Feed { bpm: show.tempo() },
         EngineCommand::Select {
-            source: looks.tempo_source(),
+            source: show.tempo_source(),
         },
         EngineCommand::Offset {
-            offset: looks.beat_offset(),
+            offset: show.beat_offset(),
         },
         EngineCommand::StartOnAudio {
-            on: looks.start_on_audio(),
+            on: show.start_on_audio(),
         },
         EngineCommand::BpmRange {
-            range: looks.bpm_range(),
+            range: show.bpm_range(),
         },
     ]
 }
 
 /// The settings and the priority levels of `next` that `now` has other, each as the command that
 /// sets it.
-pub(super) fn changed_settings(now: &Looks, next: &Looks) -> Vec<EngineCommand> {
+pub(super) fn changed_settings(now: &Show, next: &Show) -> Vec<EngineCommand> {
     let priorities = (now.numbers())
-        .filter(|&look| next.get(look).is_some() && next.priority(look) != now.priority(look))
-        .map(|look| EngineCommand::Priority {
-            look,
-            priority: next.priority(look),
+        .filter(|&stack| next.get(stack).is_some() && next.priority(stack) != now.priority(stack))
+        .map(|stack| EngineCommand::Priority {
+            stack,
+            priority: next.priority(stack),
         });
     (settings_of(next).into_iter().zip(settings_of(now)))
         .filter(|(next, now)| next != now)
@@ -255,7 +255,7 @@ pub struct Replacement {
     base: ShowBase,
     project: Project,
     patch: Patch,
-    looks: Looks,
+    show: Show,
     commands: Vec<(EngineCommand, Brings)>,
     transfers: Vec<Transfer>,
 }
@@ -304,12 +304,12 @@ impl ShowBase {
         mut self,
         outputs: &[Command],
         patch: Patch,
-        looks: Looks,
+        show: Show,
         group_masters: [u8; GROUP_MASTERS],
     ) -> Result<Replacement, Refusal> {
         let project = configured(Project::new(self.universes), outputs)?;
         AttachedRoutes::default().check_patch(&patch, &project)?;
-        let looks = looks.rebind(&patch)?;
+        let show = show.rebind(&patch)?;
         let mut commands = vec![
             (EngineCommand::ReleaseAll, Brings::Nothing),
             (
@@ -321,7 +321,7 @@ impl ShowBase {
                 Brings::Nothing,
             ),
         ];
-        commands.extend(settings(&patch, &looks, group_masters));
+        commands.extend(settings(&patch, &show, group_masters));
         // Move the lanes we keep first. Each swap also moves the unused lane at the
         // destination. Remove or replace the remaining lanes only after all the moves.
         let mut unused = [None; MAX_OUTPUTS];
@@ -413,7 +413,7 @@ impl ShowBase {
             base: self,
             project: with_history,
             patch,
-            looks,
+            show,
             commands,
             transfers,
         })
@@ -541,7 +541,7 @@ impl Sender {
         self.project = next.project;
         self.routed = Arc::default();
         self.patch = Arc::new(next.patch);
-        self.looks.set(Arc::new(next.looks));
+        self.show.set(Arc::new(next.show));
         Ok(ShowHandoff(handoffs))
     }
 }

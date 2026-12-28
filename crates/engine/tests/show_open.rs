@@ -13,12 +13,12 @@ mod stream_kind;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
+use cue_stacks::{Show, SongMaps};
 use engine::{Begun, DoctorWaits, Engine, Event, Replacement, Sender, Unsent, Wakes};
 use engine_core::{
     ChannelNumbers, Color, Command, Member, MemberList, Members, Outcome, OutputKind, OutputNumber,
     PatchCommand, Pixels, Press, RecordOption, Refusal, RunNumbers, Target, Text, Universes,
 };
-use looks::{Looks, SongMaps};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -55,7 +55,7 @@ fn set_output(output: OutputNumber, kind: OutputKind, first: u16, count: u16) ->
 fn empty_show(sender: &mut Sender) -> Replacement {
     let base = sender.show_base().unwrap();
     let patch = base.empty_patch();
-    base.prepare(&[], patch, Looks::new(), sender.group_masters())
+    base.prepare(&[], patch, Show::new(), sender.group_masters())
         .unwrap()
 }
 
@@ -75,7 +75,7 @@ fn open_matrix_in_red(sender: &mut Sender, output: OutputNumber, kind: OutputKin
         .prepare(
             &[set_output(output, kind, 2, 1)],
             patch,
-            Looks::new(),
+            Show::new(),
             sender.group_masters(),
         )
         .unwrap();
@@ -164,7 +164,7 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
     sender.send(Command::ReleaseAll).unwrap();
     sender
         .send(Command::SetButtonPress {
-            look: 1,
+            stack: 1,
             press: Press::Flash,
         })
         .unwrap();
@@ -177,7 +177,7 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
     assert_eq!(fill(&mut sender, keep), room);
     wakes.wake().unwrap();
 
-    sender.send(Command::PressButton { look: 1 }).unwrap();
+    sender.send(Command::PressButton { stack: 1 }).unwrap();
     engine.latest();
     wakes.wake().unwrap();
     assert_eq!(engine.latest().sent(2, 1), 255);
@@ -423,9 +423,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
 
         let base = sender.show_base().unwrap();
         let patch = base.empty_patch();
-        let show = base
-            .prepare(&[], patch, Looks::new(), [u8::MAX; _])
-            .unwrap();
+        let show = base.prepare(&[], patch, Show::new(), [u8::MAX; _]).unwrap();
         sender.replace_show(show).unwrap();
         assert_eq!(knows(&mut sender), new, "{case}: after New show");
     }
@@ -451,7 +449,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
         }
         wakes.wake().unwrap();
         sender.send(Command::Record).unwrap();
-        format!("{:?}", sender.looks().get(1).unwrap().cue)
+        format!("{:?}", sender.show().get(1).unwrap().cue)
     };
     let held = recorded(None);
     assert_eq!(recorded(Some(true)), held, "Record option: refused");
@@ -504,7 +502,7 @@ fn rerouted_show(sender: &mut Sender, outputs: &[Command]) -> Replacement {
     base.prepare(
         outputs,
         (*sender.patch()).clone(),
-        Looks::new(),
+        Show::new(),
         sender.group_masters(),
     )
     .unwrap()

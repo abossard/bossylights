@@ -1,5 +1,5 @@
 //! From the unit tests of the front: what the front books for each play, through the
-//! engine: a release, `StopLook`, `SetOtherEnd` and #416.
+//! engine: a release, `StopPlay`, `SetOtherEnd` and #416.
 
 #![deny(warnings)]
 
@@ -7,6 +7,7 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
+use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
@@ -15,7 +16,6 @@ use engine_core::{
     StackTiming, Target, Text, TimeUnit, Transport, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
-use looks::{Deed, Pass, PhaseMap, SongMaps};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -55,9 +55,9 @@ fn rules(other_end: OtherEnd) -> Command {
     Command::SetOtherEnd { other_end }
 }
 
-fn start(look: u16) -> Command {
-    Command::StartLook {
-        look,
+fn start(stack: u16) -> Command {
+    Command::StartStack {
+        stack,
         when: When::Now,
         at_once: false,
         level: u8::MAX,
@@ -91,7 +91,7 @@ fn once_drained(
 #[derive(Clone, Debug)]
 enum Gesture {
     ReleaseHold,
-    StopLook,
+    StopPlay,
     ReleaseProperty(Box<Target>),
     ReleaseAll,
 }
@@ -118,7 +118,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             0,
             &[1],
         ),
-        (one, Gesture::StopLook, frame([green, dark, dark]), 0, &[1]),
+        (one, Gesture::StopPlay, frame([green, dark, dark]), 0, &[1]),
         (
             one,
             Gesture::ReleaseProperty(Box::new(one)),
@@ -187,9 +187,9 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 .iter()
                 .map(|&play| Command::ReleaseHold { play })
                 .collect(),
-            Gesture::StopLook => plays
+            Gesture::StopPlay => plays
                 .iter()
-                .map(|&play| Command::StopLook { play })
+                .map(|&play| Command::StopPlay { play })
                 .collect(),
             Gesture::ReleaseProperty(target) => vec![Command::ReleaseProperty {
                 target: *target,
@@ -292,7 +292,7 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
     let (mut engine, mut sender, wakes) = wall(edge);
     let name = Text::new("wall").unwrap();
     // One more cue in cue stack 1, with the red that the programmer holds on the wall.
-    let grown = Command::RecordCue { look: 1 };
+    let grown = Command::RecordCue { stack: 1 };
     assert!(
         matches!(grown.kind(), Kind::Edit),
         "the compilation of a cue stack belongs in off-lock edit preparation"
@@ -322,7 +322,7 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
     };
     let before = applying_frame(&mut engine);
     assert_eq!(before, (vec![play], 255));
-    let saved = sender.looks().all();
+    let saved = sender.show().all();
     let tail = sender.sent();
     for command in [start(2), grown] {
         assert_eq!(
@@ -331,7 +331,7 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
             "{command:?}"
         );
         assert_eq!(sender.sent(), tail, "{command:?}");
-        assert_eq!(sender.looks().all(), saved, "{command:?}");
+        assert_eq!(sender.show().all(), saved, "{command:?}");
         assert_eq!(applying_frame(&mut engine), before, "{command:?}");
     }
     let target = Target::Group { group: name };
@@ -353,7 +353,7 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
     };
     sender.send(intensity).unwrap();
     assert_eq!(applying_frame(&mut engine).0, [play]);
-    sender.send(Command::StopLook { play }).unwrap();
+    sender.send(Command::StopPlay { play }).unwrap();
     // Moving a sample from the live cue stack into the stop event preserves
     // the headroom to write the same light property again.
     assert_eq!(sender.send(intensity), Ok(()));
@@ -402,9 +402,9 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     let maps = |map| SongMaps(vec![(SelectedGrid::Analysis, map)]);
     sender.open_song([7; 32], maps(open.clone())).unwrap();
     let label = PhaseLabel::Drop;
-    let hit = |cell, look| Command::PutPhaseStack {
+    let hit = |cell, stack| Command::PutPhaseStack {
         cell,
-        look,
+        stack,
         alone: false,
     };
     let of = SongScope::Each { label };
@@ -414,10 +414,10 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     sender.send(own).unwrap();
     // Each cue stack of the hit of the show file is on each light of the wall.
     let name = Text::new("wall").unwrap();
-    for look in small + 1..small + 9 {
+    for stack in small + 1..small + 9 {
         let wide = red_cue(&mut sender, Target::Group { group: name }, Some(u16::MAX));
         sender.send(Command::ReleaseHold { play: wide }).unwrap();
-        let show = hit(PhaseCell::Show { label, hit: true }, look);
+        let show = hit(PhaseCell::Show { label, hit: true }, stack);
         sender.send(show).unwrap();
         frame(&mut engine);
     }
@@ -428,13 +428,13 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     // Only the server knows the Playhead: without it no bar gets the label.
     assert!(sender.send(Command::LabelPlayhead { label }).is_err());
 
-    let (saved, tail) = (sender.looks().all(), sender.sent());
+    let (saved, tail) = (sender.show().all(), sender.sent());
     assert_eq!(
-        sender.send(Command::RemoveLook { look: small }),
+        sender.send(Command::RemoveStack { stack: small }),
         Err(Unsent::Refused(Refusal::WorkLimit))
     );
     assert_eq!(frame(&mut engine), before);
-    assert_eq!(sender.looks().all(), saved);
+    assert_eq!(sender.show().all(), saved);
     assert_eq!(sender.sent(), tail);
 
     // While PERFORM is on, a song that opens starts its show (SONG-FOLLOW). This song has no hit
@@ -453,8 +453,8 @@ fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
     assert_eq!((sender.phases().cloned(), sender.sent()), (phases, tail));
     // With fewer cue stacks its show fits, and only just. Another song with the same show then
     // opens in its place: the show that ends gives its room.
-    let fits = (small + 1..small + 9).any(|look| {
-        sender.send(Command::RemoveLook { look }).unwrap();
+    let fits = (small + 1..small + 9).any(|stack| {
+        sender.send(Command::RemoveStack { stack }).unwrap();
         frame(&mut engine);
         sender.open_song([8; 32], next.clone()).is_ok()
     });
@@ -487,15 +487,21 @@ fn a_kept_chase_keeps_its_bytes_when_the_tempo_doubles() {
         blue: 0,
     }))
     .unwrap();
-    sender.send(Command::RecordCue { look: 1 }).unwrap();
+    sender.send(Command::RecordCue { stack: 1 }).unwrap();
     let unit = TimeUnit::Beats;
-    sender.send(Command::SetTimeUnit { look: 1, unit }).unwrap();
+    sender
+        .send(Command::SetTimeUnit { stack: 1, unit })
+        .unwrap();
     for cue in [1, 2] {
-        let (look, seconds) = (1, Real::of(u16::MAX, 4).unwrap());
+        let (stack, seconds) = (1, Real::of(u16::MAX, 4).unwrap());
         for command in [
-            Command::SetFadeIn { look, cue, seconds },
+            Command::SetFadeIn {
+                stack,
+                cue,
+                seconds,
+            },
             Command::SetHold {
-                look,
+                stack,
                 cue,
                 seconds: Real::default(),
             },
@@ -520,7 +526,7 @@ fn a_kept_chase_keeps_its_bytes_when_the_tempo_doubles() {
     let stopped = reds(second(55));
     assert_ne!(playing, stopped, "a playing chase moves");
     wakes.set_time(second(55));
-    sender.send(Command::StopLook { play }).unwrap();
+    sender.send(Command::StopPlay { play }).unwrap();
     assert_eq!(reds(second(55)), stopped, "kept where it stopped");
     sender.send(tempo(120)).unwrap();
     assert_eq!(
@@ -551,12 +557,12 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
         wakes.hold().unwrap();
         sender.send(strip("buttons", 2)).unwrap();
         // Cue stack 1 is red on light 1, and Cue stack 2 is red on light 2.
-        let looks = [1, 2];
-        for look in looks {
-            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+        let show = [1, 2];
+        for stack in show {
+            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
             sender.send(Command::ReleaseAll).unwrap();
             sender
-                .send(Command::SetButtonPress { look, press })
+                .send(Command::SetButtonPress { stack, press })
                 .unwrap();
         }
         let mut reds = |at: Duration| {
@@ -568,9 +574,9 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
         let at = wakes.wake().unwrap();
         assert_eq!(reds(at), [0, 0], "{case}: at rest");
         let hand = sender.hand();
-        for look in looks {
+        for stack in show {
             sender
-                .begin_as(hand, Command::PressButton { look }, &[])
+                .begin_as(hand, Command::PressButton { stack }, &[])
                 .unwrap();
         }
         let held = at + Duration::from_millis(hold);
@@ -584,12 +590,12 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
             }
         }
         if release {
-            for look in looks {
-                let released = sender.begin_as(hand, Command::ReleaseButton { look }, &[]);
+            for stack in show {
+                let released = sender.begin_as(hand, Command::ReleaseButton { stack }, &[]);
                 assert_eq!(
                     released.err(),
                     None,
-                    "{case}: the release of Cue stack {look}"
+                    "{case}: the release of Cue stack {stack}"
                 );
             }
         } else {
@@ -623,12 +629,12 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
     let each: Vec<Deed> = (1..=40).map(blue).collect();
     let (full, holds) = (None, None);
     let on = Deed::On {
-        look: 1,
+        stack: 1,
         full,
         holds,
     };
     let at_102 = Deed::Level {
-        look: 1,
+        stack: 1,
         level: 102,
     };
     let master = Deed::Master { level: 204 };
@@ -636,7 +642,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         group: first,
         level: 204,
     };
-    let fader = |level| Command::SetFader { look: 1, level };
+    let fader = |level| Command::SetFader { stack: 1, level };
     let release = Command::Release {
         target: None,
         fade: Real::default(),
@@ -645,8 +651,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         group: first,
         level: 51,
     };
-    let solo = [1, 2].map(|look| Command::SetSoloGroup {
-        look,
+    let solo = [1, 2].map(|stack| Command::SetSoloGroup {
+        stack,
         group: Text::new("solo").unwrap(),
     });
     let flat = Target::Fixture { fixture: 2 };
@@ -667,11 +673,11 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         value: 10,
     };
     let cue_timing = Command::SetTiming {
-        look: 1,
+        stack: 1,
         timing: StackTiming::Cue,
     };
     let flash = Command::SetButtonPress {
-        look: 1,
+        stack: 1,
         press: Press::Flash,
     };
     // Cue stack 1 is red on light 1, and cue stack 2 on light 2. (the press, what the operator does
@@ -692,7 +698,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Stop",
             &[],
             &[on],
-            &|_| Command::StopStack { look: 1 },
+            &|_| Command::StopStack { stack: 1 },
             1,
             [255, 0, 0, 0],
             [0; 4],
@@ -720,7 +726,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "a press on Toggle",
             &[],
             &[on],
-            &|_| Command::PressButton { look: 1 },
+            &|_| Command::PressButton { stack: 1 },
             2,
             [255, 0, 0, 0],
             [0; 4],
@@ -815,7 +821,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Stop of a cue stack that is off",
             &[],
             &[on],
-            &|_| Command::StopStack { look: 2 },
+            &|_| Command::StopStack { stack: 2 },
             0,
             [255, 0, 0, 0],
             [255, 0, 0, 0],
@@ -834,7 +840,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Stop, on in both",
             &[start(1)],
             &[on],
-            &|_| Command::StopStack { look: 1 },
+            &|_| Command::StopStack { stack: 1 },
             2,
             [255, 0, 0, 0],
             [0; 4],
@@ -852,7 +858,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "a press on Toggle, on in both",
             &[start(1)],
             &[on],
-            &|_| Command::PressButton { look: 1 },
+            &|_| Command::PressButton { stack: 1 },
             3,
             [255, 0, 0, 0],
             [0; 4],
@@ -872,14 +878,14 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Go, on in both",
             &[cue_timing, start(1)],
             &[on],
-            &|_| Command::Go { look: 1 },
+            &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
             [255, 0, 0, 0],
         ),
         (
             "Back, on in both",
-            &[cue_timing, start(1), Command::Go { look: 1 }],
+            &[cue_timing, start(1), Command::Go { stack: 1 }],
             &[on],
             &|play| Command::Back {
                 play: play.unwrap(),
@@ -892,7 +898,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Go of a cue stack that only the take has on",
             &[cue_timing],
             &[on],
-            &|_| Command::Go { look: 1 },
+            &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
             [255, 0, 0, 0],
@@ -912,7 +918,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             &solo,
             &[on],
             &|_| Command::SetFader {
-                look: 2,
+                stack: 2,
                 level: 102,
             },
             2,
@@ -924,7 +930,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "a press on Flash and its release",
             &[flash],
             &[on],
-            &|_| Command::PressButton { look: 1 },
+            &|_| Command::PressButton { stack: 1 },
             3,
             [255, 0, 0, 0],
             [0; 4],
@@ -967,12 +973,12 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             for edit in edits {
                 sender.send(edit).unwrap();
             }
-            for look in [1, 2] {
-                red_cue(&mut sender, light(look), Some(u16::MAX));
+            for stack in [1, 2] {
+                red_cue(&mut sender, light(stack), Some(u16::MAX));
                 sender.send(Command::ReleaseAll).unwrap();
                 let press = Press::Toggle;
                 sender
-                    .send(Command::SetButtonPress { look, press })
+                    .send(Command::SetButtonPress { stack, press })
                     .unwrap();
             }
             sender.begin(flat_pro, &library).unwrap();
@@ -1066,8 +1072,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             } else {
                 assert_eq!(pressed, Ok(()), "{case}, {free} free places");
             }
-            if let Command::PressButton { look } = command {
-                let release = sender.begin_as(hand, Command::ReleaseButton { look }, &[]);
+            if let Command::PressButton { stack } = command {
+                let release = sender.begin_as(hand, Command::ReleaseButton { stack }, &[]);
                 assert_eq!(release.map(drop), Ok(()), "{case}: the release");
             }
             lights(&wakes);
@@ -1413,7 +1419,7 @@ fn a_flash_goes_off_when_the_last_hand_lets_it_go() {
         sender.send(strip("button", 1)).unwrap();
         red_cue(&mut sender, Target::Light { light: 1 }, Some(u16::MAX));
         sender.send(Command::ReleaseAll).unwrap();
-        let settings = Command::SetButtonPress { look: 1, press };
+        let settings = Command::SetButtonPress { stack: 1, press };
         sender.send(settings).unwrap();
         let mut time = wakes.wake().unwrap();
         let mut red = |wakes: &Wakes| {
@@ -1427,15 +1433,15 @@ fn a_flash_goes_off_when_the_last_hand_lets_it_go() {
         let mut reds = Vec::new();
         for (step, _) in steps {
             let (hand, command) = match *step {
-                Down(at) => (hands[at], Command::PressButton { look: 1 }),
-                Up(at) => (hands[at], Command::ReleaseButton { look: 1 }),
+                Down(at) => (hands[at], Command::PressButton { stack: 1 }),
+                Up(at) => (hands[at], Command::ReleaseButton { stack: 1 }),
                 Gone(at) => {
                     sender.drop_hand(hands[at]).unwrap();
                     reds.push(red(&wakes));
                     continue;
                 }
                 Start => (hands[2], start(1)),
-                Stop => (hands[2], Command::StopStack { look: 1 }),
+                Stop => (hands[2], Command::StopStack { stack: 1 }),
                 ReleaseAll => (hands[2], Command::ReleaseAll),
             };
             sender.begin_as(hand, command, &[]).unwrap();
@@ -1460,36 +1466,36 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
     let presses = [
         start(2),
         Command::SetFader {
-            look: 2,
+            stack: 2,
             level: u8::MAX,
         },
-        Command::PressButton { look: 2 },
+        Command::PressButton { stack: 2 },
     ];
     let presses = presses
         .map(|press| (press, When::Now))
         .into_iter()
-        .chain([(Command::PressButton { look: 2 }, When::Beat)]);
+        .chain([(Command::PressButton { stack: 2 }, When::Beat)]);
     let mut wrong = Vec::new();
     for (press, when) in presses {
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
         sender.send(strip("LED", 2)).unwrap();
-        for look in [1, 2] {
-            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+        for stack in [1, 2] {
+            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
             sender.send(Command::ReleaseAll).unwrap();
             let group = Text::new("pair").unwrap();
-            sender.send(Command::SetSoloGroup { look, group }).unwrap();
+            sender.send(Command::SetSoloGroup { stack, group }).unwrap();
         }
         let button = Command::SetButtonStart {
-            look: 2,
+            stack: 2,
             start: when,
         };
         sender.send(button).unwrap();
         sender.open_song(SONG, SongMaps::default()).unwrap();
         let mut pass = Pass::starting(Duration::ZERO, []);
-        let (look, full, holds) = (1, None, None);
-        let on = Deed::On { look, full, holds };
+        let (stack, full, holds) = (1, None, None);
+        let on = Deed::On { stack, full, holds };
         pass.press(Duration::ZERO, on, |_| Text::new("stack").unwrap());
         pass.end(20 * Duration::from_millis(500));
         let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
@@ -1574,7 +1580,7 @@ fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
         }
         let recorded = sender.admit(prepared).is_ok();
         let times = [SONG, OTHER].map(|song| {
-            let cues = sender.looks().song_cues(&song, None);
+            let cues = sender.show().song_cues(&song, None);
             Vec::from_iter(cues.into_iter().map(|(_, cue)| cue.time))
         });
         let red = desk.step(&sender).dmx.first::<3>();
@@ -1632,11 +1638,11 @@ fn the_front_says_what_each_accepted_press_did() {
         RecordCue,
     }
     use Hands::*;
-    let on = |look, full, holds| Some(Deed::On { look, full, holds });
-    let up = |at_once| Some(Deed::Up { look: 1, at_once });
-    let off = |at_once| Some(Deed::Off { look: 1, at_once });
-    let tap = |look| Some(Deed::Tap { look });
-    let level = |look, level| Some(Deed::Level { look, level });
+    let on = |stack, full, holds| Some(Deed::On { stack, full, holds });
+    let up = |at_once| Some(Deed::Up { stack: 1, at_once });
+    let off = |at_once| Some(Deed::Off { stack: 1, at_once });
+    let tap = |stack| Some(Deed::Tap { stack });
+    let level = |stack, level| Some(Deed::Level { stack, level });
     let dark = |on| Some(Deed::Blackout { on });
     let heads = Text::new("Heads").unwrap();
     let group = Target::Group { group: heads };
@@ -1749,7 +1755,7 @@ fn the_front_says_what_each_accepted_press_did() {
                 (
                     0,
                     Some(Deed::Shows {
-                        look: 3,
+                        stack: 3,
                         level: 51,
                         cues: second,
                     }),
@@ -1791,10 +1797,10 @@ fn the_front_says_what_each_accepted_press_did() {
             ],
             &[
                 (0, on(3, None, None)),
-                (100, Some(Deed::Go { look: 3, row: 0 })),
-                (200, Some(Deed::Back { look: 3, row: 0 })),
-                (300, Some(Deed::Go { look: 3, row: 0 })),
-                (400, Some(Deed::Back { look: 3, row: 0 })),
+                (100, Some(Deed::Go { stack: 3, row: 0 })),
+                (200, Some(Deed::Back { stack: 3, row: 0 })),
+                (300, Some(Deed::Go { stack: 3, row: 0 })),
+                (400, Some(Deed::Back { stack: 3, row: 0 })),
             ],
         ),
         (
@@ -1922,14 +1928,14 @@ fn the_front_says_what_each_accepted_press_did() {
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
         sender.send(strip("buttons", 2)).unwrap();
-        for look in [1, 2] {
-            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+        for stack in [1, 2] {
+            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
             sender.send(Command::ReleaseAll).unwrap();
             for command in [
-                Command::SetButtonPress { look, press },
-                Command::SetHeldPress { look, held },
+                Command::SetButtonPress { stack, press },
+                Command::SetHeldPress { stack, held },
                 Command::SetSoloGroup {
-                    look,
+                    stack,
                     group: Text::new("solo").unwrap(),
                 },
             ] {
@@ -1948,13 +1954,13 @@ fn the_front_says_what_each_accepted_press_did() {
         let strip = [Member::Fixture { fixture: 1 }];
         for command in [
             red,
-            Command::RecordCue { look: 3 },
+            Command::RecordCue { stack: 3 },
             Command::SetTiming {
-                look: 3,
+                stack: 3,
                 timing: StackTiming::Cue,
             },
             Command::SetFadeOut {
-                look: 3,
+                stack: 3,
                 seconds: Real::of(u16::MAX, 2).unwrap(),
             },
             Command::SetGroup {
@@ -1980,10 +1986,10 @@ fn the_front_says_what_each_accepted_press_did() {
         for (at, hands) in does {
             wakes.set_time(begun_at + Duration::from_millis(*at));
             let command = match *hands {
-                Down(look) => Command::PressButton { look },
-                Up(look) => Command::ReleaseButton { look },
-                Start(look) => start(look),
-                Stop => Command::StopLook {
+                Down(stack) => Command::PressButton { stack },
+                Up(stack) => Command::ReleaseButton { stack },
+                Start(stack) => start(stack),
+                Stop => Command::StopPlay {
                     play: play.unwrap(),
                 },
                 Stays => rules(OtherEnd::Stay),
@@ -1991,25 +1997,25 @@ fn the_front_says_what_each_accepted_press_did() {
                     play: play.unwrap(),
                 },
                 ReleaseAll => Command::ReleaseAll,
-                Remove => Command::RemoveLook { look: 1 },
-                Fader(look, level) => Command::SetFader { look, level },
+                Remove => Command::RemoveStack { stack: 1 },
+                Fader(stack, level) => Command::SetFader { stack, level },
                 PlayLevel(level) => Command::SetPlayLevel {
                     play: play.unwrap(),
                     level,
                 },
-                Go(look) => Command::Go { look },
+                Go(stack) => Command::Go { stack },
                 Back => Command::Back {
                     play: play.unwrap(),
                 },
                 GoRow => Command::GoRow {
                     play: play.unwrap(),
                     level: 0,
-                    look: 3,
+                    stack: 3,
                 },
                 BackRow => Command::BackRow {
                     play: play.unwrap(),
                     level: 0,
-                    look: 3,
+                    stack: 3,
                 },
                 Master(level) => Command::SetMaster { level },
                 GroupMaster(level) => Command::SetGroupMaster {
@@ -2053,7 +2059,7 @@ fn the_front_says_what_each_accepted_press_did() {
                     fade: Real::default(),
                 },
                 Record => Command::Record,
-                RecordCue => Command::RecordCue { look: 3 },
+                RecordCue => Command::RecordCue { stack: 3 },
                 Hold(level) => {
                     let gone = Target::Fixture { fixture: 9 };
                     let values = [gone, group].map(|target| (target, Value::Intensity(level)));
@@ -2149,12 +2155,14 @@ fn back_queues_a_step_only_for_a_play_with_cue_timing_that_plays() {
                 blue: 0,
             })
             .unwrap();
-        sender.send(Command::RecordCue { look: 1 }).unwrap();
-        sender.send(Command::SetTiming { look: 1, timing }).unwrap();
-        sender.send(Command::Go { look: 1 }).unwrap();
+        sender.send(Command::RecordCue { stack: 1 }).unwrap();
+        sender
+            .send(Command::SetTiming { stack: 1, timing })
+            .unwrap();
+        sender.send(Command::Go { stack: 1 }).unwrap();
         match then {
             Then::Plays => {}
-            Then::Kept => sender.send(Command::StopLook { play }).unwrap(),
+            Then::Kept => sender.send(Command::StopPlay { play }).unwrap(),
             Then::Ended => sender.send(Command::ReleaseHold { play }).unwrap(),
         }
         let mut reds = || {
@@ -2217,9 +2225,11 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                 intensity: u16::MAX,
             }))
             .unwrap();
-            sender.send(Command::RecordCue { look: 1 }).unwrap();
+            sender.send(Command::RecordCue { stack: 1 }).unwrap();
             let timing = StackTiming::Cue;
-            sender.send(Command::SetTiming { look: 1, timing }).unwrap();
+            sender
+                .send(Command::SetTiming { stack: 1, timing })
+                .unwrap();
             sender.send(Command::ReleaseHold { play }).unwrap();
             let mut at = wakes.wake().unwrap();
             wakes.set_time(at);
@@ -2227,19 +2237,21 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                 match *act {
                     Stay => sender.send(rules(OtherEnd::Stay)).unwrap(),
                     FadeOut => (sender.send(Command::SetFadeOut {
-                        look: 1,
+                        stack: 1,
                         seconds: Real::of(u16::MAX, 3).unwrap(),
                     }))
                     .unwrap(),
                     OneTime => {
                         let timing = StackTiming::Chase;
-                        sender.send(Command::SetTiming { look: 1, timing }).unwrap();
+                        sender
+                            .send(Command::SetTiming { stack: 1, timing })
+                            .unwrap();
                         let order = ChaseOrder::OneTime;
-                        (sender.send(Command::SetChaseOrder { look: 1, order })).unwrap();
+                        (sender.send(Command::SetChaseOrder { stack: 1, order })).unwrap();
                     }
                     Start(when) => {
-                        let start = Command::StartLook {
-                            look: 1,
+                        let start = Command::StartStack {
+                            stack: 1,
                             when,
                             at_once: false,
                             level: u8::MAX,
@@ -2247,7 +2259,7 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                         play = begun(&mut sender, start);
                     }
                     Again => play = begun(&mut sender, start(1)),
-                    Stop => sender.send(Command::StopLook { play }).unwrap(),
+                    Stop => sender.send(Command::StopPlay { play }).unwrap(),
                     Later => at += Duration::from_millis(2_100),
                 }
                 wakes.wake_at(at).unwrap();
@@ -2265,7 +2277,7 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
             let sent = sender.sent();
             let front = match question {
                 0 => {
-                    let fader = Command::SetFader { look: 1, level: 9 };
+                    let fader = Command::SetFader { stack: 1, level: 9 };
                     !matches!(sender.begin(fader, &[]), Ok(Begun::Started { .. }))
                 }
                 1 => {
@@ -2273,7 +2285,7 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
                     sender.sent() > sent
                 }
                 _ => {
-                    sender.send(Command::StopLook { play }).unwrap();
+                    sender.send(Command::StopPlay { play }).unwrap();
                     sender.sent() > sent
                 }
             };

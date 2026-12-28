@@ -1,7 +1,7 @@
 import { createEffect, onCleanup, onMount } from "solid-js";
 
 export interface PreviewProps {
-  /** `matrix`: a grid of pixels, as a pixel panel shows an effect. */
+  /** `matrix`: a grid of pixels, as a pixel panel shows an FX. */
   kind?: "matrix";
   /** What it shows, for screen readers: "Plasma on the panel". */
   label: string;
@@ -15,11 +15,11 @@ export interface PreviewProps {
   size?: "small" | "regular";
 }
 
-/** The frame a still preview shows: far enough in for an effect to have a shape. */
+/** The frame a still preview shows: far enough in for an FX to have a shape. */
 const STILL_AT = 0.6;
 
 /**
- * See it before it plays: an effect, running on a small model of the thing it will play on. Read only.
+ * See it before it plays: an FX, running on a small model of the thing it will play on. Read only.
  * It never touches the lights and takes no gesture. What is on the lights is shown by a Status, not by this.
  */
 export function Preview(props: PreviewProps) {

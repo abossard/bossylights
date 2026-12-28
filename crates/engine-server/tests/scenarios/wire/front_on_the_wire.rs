@@ -1,4 +1,4 @@
-//! The front on the wire. A picture shows the looks and the plays of its own snapshot, a
+//! The front on the wire. A picture shows the show and the plays of its own snapshot, a
 //! reader that falls behind keeps at most the history of hold presses, a press waits for
 //! at most one edit turn queued before it, and a save that waits for the disk holds no
 //! turn.
@@ -45,28 +45,29 @@ async fn hold_ticks(client: &mut Socket, wakes: &Wakes) {
     next_picture(client, wakes).await;
 }
 
-/// The saved looks of a picture or a change, by number.
-fn looks(parts: &Value) -> Vec<Value> {
-    parts["looks"]
+/// The saved cue stacks of a picture or a change, by number.
+fn show(parts: &Value) -> Vec<Value> {
+    parts["cues"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|saved| saved["look"].clone())
+        .map(|saved| saved["stack"].clone())
         .collect()
 }
 
-/// The looks that play in a picture or a change.
+/// The show that play in a picture or a change.
 fn playing(parts: &Value) -> Vec<Value> {
     parts["state"]["plays"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|play| play["look"].clone())
+        .map(|play| play["stack"].clone())
         .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it() {
+async fn a_picture_joins_the_cue_stacks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it()
+{
     let (engine, sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     let address = serve(engine, sender, None).await;
@@ -90,17 +91,17 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
         play
     };
 
-    // revision A: Record makes look 1 green, and it plays. A's snapshot is taken
+    // revision A: Record makes cue stack 1 green, and it plays. A's snapshot is taken
     let play = started(record(&mut desk, &[colour([0, u16::MAX, 0])]).await);
     block_in_place(|| wakes.wake()).unwrap();
     let a = wakes.woke();
-    // revision B overtakes it before the reader paints it: Record makes look 2 blue, then
-    // both plays are released and look 1 is removed
+    // revision B overtakes it before the reader paints it: Record makes cue stack 2 blue, then
+    // both plays are released and cue stack 1 is removed
     let second = started(record(&mut desk, &[colour([0, 0, u16::MAX])]).await);
     for change in [
         json!({"ReleaseHold": {"play": second}}),
         json!({"ReleaseHold": {"play": play}}),
-        json!({"RemoveLook": {"look": 1}}),
+        json!({"RemoveStack": {"stack": 1}}),
     ] {
         assert_eq!(
             command(&mut desk, change.clone()).await,
@@ -111,14 +112,14 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
     let a = painted(&mut desk, a).await;
     let b = next_picture(&mut desk, &wakes).await;
 
-    // (picture, saved looks, the looks that play, the bytes of pixel 1)
+    // (picture, saved cue stacks, the show that play, the bytes of pixel 1)
     let cases = [
         (&a, vec![json!(1)], vec![json!(1)], [0, 255, 0]),
         (&b, vec![json!(2)], vec![], [0, 0, 0]),
     ];
     for (picture, saved, plays, bytes) in cases {
         let frame = &picture["state"]["frame"];
-        assert_eq!(looks(picture), saved, "frame {frame}");
+        assert_eq!(show(picture), saved, "frame {frame}");
         assert_eq!(playing(picture), plays, "frame {frame}");
         assert_eq!(
             [0, 1, 2].map(|at| picture["frame"][0][at].as_u64().unwrap()),
@@ -126,7 +127,7 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
             "frame {frame}"
         );
     }
-    // Subscribe: the change of B's frame carries B's looks and no play
+    // Subscribe: the change of B's frame carries B's cue stacks and no play
     let frame = b["state"]["frame"].as_u64().unwrap();
     let changed = loop {
         let message = observer.next().await.unwrap().unwrap();
@@ -136,7 +137,7 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
             break changed.clone();
         }
     };
-    assert_eq!(looks(&changed), [json!(2)]);
+    assert_eq!(show(&changed), [json!(2)]);
     assert_eq!(playing(&changed), Vec::<Value>::new());
     block_in_place(|| wakes.run());
 }
@@ -354,8 +355,8 @@ const HISTORY_TEST: &str = "a_stalled_reader_holds_at_most_the_history_of_hold_p
 /// existing test that covers it.
 const SUCCESSORS: [(&str, &str); 6] = [
     (
-        "a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
-        "a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
+        "a_picture_joins_the_cue_stacks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
+        "a_picture_joins_the_cue_stacks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
     ),
     (
         "a_press_pays_for_its_moment_as_the_history_table_says",

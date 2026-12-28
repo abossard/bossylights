@@ -31,8 +31,8 @@ struct ShownCue<'a> {
 
 impl<'a> Shown<'a> {
     fn of(picture: &'a Picture) -> Self {
-        let shown = |(look, cue, values), ends| ShownCue {
-            at: ActiveCue { look, cue },
+        let shown = |(stack, cue, values), ends| ShownCue {
+            at: ActiveCue { stack, cue },
             values,
             ends,
         };
@@ -65,9 +65,13 @@ impl<'a> Shown<'a> {
             Origin::Song(part) => self.parts.get(&part),
             Origin::Home | Origin::Programmer => None,
         }?;
-        let ActiveCue { look, cue } = shown.at;
+        let ActiveCue { stack, cue } = shown.at;
         let palette = has(shown.values)?;
-        Some(SourceCue { look, cue, palette })
+        Some(SourceCue {
+            stack,
+            cue,
+            palette,
+        })
     }
 }
 
@@ -82,7 +86,7 @@ pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) 
     sources.sort_by_key(|source| {
         (
             source.cue.is_none(),
-            source.cue.map(|cue| (cue.look, cue.cue)),
+            source.cue.map(|cue| (cue.stack, cue.cue)),
         )
     });
     // A cue stack in its Fade out is stopped for the operator (A 40).
@@ -140,7 +144,7 @@ pub(super) fn stores<Place: Ord>(
     for line in lines {
         for UpdateSource { held, cue } in &line.sources {
             let palette = cue.and_then(|cue| cue.palette).filter(|_| line.palette);
-            let own = cue.map(|SourceCue { look, cue, .. }| ActiveCue { look, cue });
+            let own = cue.map(|SourceCue { stack, cue, .. }| ActiveCue { stack, cue });
             match (*held, palette, own.or(add_to)) {
                 (HeldValue::Light { light, property }, Some(palette), _) => {
                     // the palette of a part is the one of its colour
@@ -205,7 +209,7 @@ pub(super) fn stores<Place: Ord>(
     let lights = lights.iter().flat_map(|((at, property), members)| {
         let parts = members.chunks(Members::MOST).filter_map(Members::new);
         parts.map(|members| Command::UpdateCue {
-            look: at.look,
+            stack: at.stack,
             cue: at.cue,
             property: *property,
             target: Target::Members { members },
@@ -214,7 +218,7 @@ pub(super) fn stores<Place: Ord>(
     let channels = channels.iter().flat_map(|((at, fixture), runs)| {
         let parts = runs.chunks(ChannelRuns::MOST).filter_map(ChannelRuns::new);
         parts.map(|channels| Command::UpdateCueChannels {
-            look: at.look,
+            stack: at.stack,
             cue: at.cue,
             fixture: *fixture,
             channels,

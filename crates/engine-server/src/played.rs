@@ -15,8 +15,8 @@
 
 use crate::Picture;
 use crate::show::{Active, saving};
+use cue_stacks::Show;
 use engine_core::{LEVELS, Playback, Press};
-use looks::Looks;
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -34,7 +34,8 @@ pub(crate) struct Played {
 /// each row of Go and Back, counted from 1 as in the picture.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Stack {
-    look: u16,
+    #[serde(rename = "look")]
+    number: u16,
     level: u8,
     cues: Vec<u16>,
 }
@@ -43,9 +44,9 @@ impl Played {
     /// What plays in `picture`, `None` when nothing does. A stack in its Fade out was stopped, a
     /// Flash button plays only while a hand holds it, and the show of a song is no cue stack.
     fn now(picture: &Picture) -> Option<Self> {
-        let flash = |look| {
+        let flash = |number| {
             picture.buttons.iter().any(|button| {
-                button.look == look
+                button.stack == number
                     && button.playback == Playback::Button
                     && button.press == Press::Flash
             })
@@ -53,13 +54,13 @@ impl Played {
         let mut plays: Vec<_> = (picture.snapshot.active_plays())
             .filter(|play| play.state.runs())
             .filter_map(|play| Some((play.stack()?, play)))
-            .filter(|(look, _)| !flash(*look))
+            .filter(|(number, _)| !flash(*number))
             .collect();
         plays.sort_unstable_by_key(|(_, play)| play.order);
         let stacks: Vec<_> = plays
             .iter()
-            .map(|&(look, play)| Stack {
-                look,
+            .map(|&(number, play)| Stack {
+                number,
                 level: play.level,
                 cues: (play.rows.iter().flatten())
                     .map(|row| row.cue.saturating_add(1))
@@ -72,15 +73,15 @@ impl Played {
         })
     }
 
-    /// What of it the show `looks` can play, `None` when it is nothing.
-    pub(crate) fn of_show(mut self, looks: &Looks) -> Option<Self> {
-        self.stacks.retain(|stack| looks.get(stack.look).is_some());
+    /// What of it the show `show` can play, `None` when it is nothing.
+    pub(crate) fn of_show(mut self, show: &Show) -> Option<Self> {
+        self.stacks.retain(|stack| show.get(stack.number).is_some());
         (!self.stacks.is_empty()).then_some(self)
     }
 
     /// The cue stacks, in the order of their starts.
-    pub(crate) fn looks(&self) -> Vec<u16> {
-        self.stacks.iter().map(|stack| stack.look).collect()
+    pub(crate) fn stacks(&self) -> Vec<u16> {
+        self.stacks.iter().map(|stack| stack.number).collect()
     }
 
     /// Starts it at the front ([`engine::Sender::play_again`]).
@@ -90,7 +91,7 @@ impl Played {
             for (row, cue) in cues.iter_mut().zip(&stack.cues) {
                 *row = cue.saturating_sub(1);
             }
-            (stack.look, stack.level, cues)
+            (stack.number, stack.level, cues)
         });
         sender.play_again(self.master, stacks)
     }

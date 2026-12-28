@@ -78,7 +78,7 @@ use engine_core::{
     FixtureOptions, Flags, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid,
     GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights,
     Limited, Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind, PatchCommand,
-    Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook,
+    Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedCue,
     Setting, Target, Text, Universes, Value,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
@@ -133,7 +133,7 @@ impl Eq for Whole {}
 #[derive(Clone, Copy, Debug)]
 pub struct Limit {
     pub most: usize,
-    pub fits: fn(&Patch, &mut dyn Iterator<Item = &SavedLook>) -> bool,
+    pub fits: fn(&Patch, &mut dyn Iterator<Item = &SavedCue>) -> bool,
     /// The file's text of a fixture's definition (maker, model, mode), made once when the
     /// fixture is patched and kept with it: a change of anything else does not encode it
     /// again, so `fits` sums what is kept and never encodes a mode.
@@ -213,7 +213,7 @@ pub struct LayerLights {
     lights: Vec<LightLayers>,
     /// The steps of each light in the order of the lights: those of its colour, then those of its
     /// intensity.
-    steps: Vec<LayerStep>,
+    layers: Vec<FxLayer>,
     /// The fields of each light in the order of the lights.
     fields: Vec<LayerField>,
 }
@@ -241,28 +241,28 @@ pub struct LayerLight<'a> {
     /// How the joined colour uses the white of the light.
     pub white: FxWhite,
     /// The layers of its colour, and those of its intensity.
-    pub colours: &'a [LayerStep],
-    pub intensities: &'a [LayerStep],
+    pub colours: &'a [FxLayer],
+    pub intensities: &'a [FxLayer],
     pub fields: &'a [LayerField],
 }
 
 /// A layer on a light: the FX of the cue, from 0, and the cell of its picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LayerStep {
+pub struct FxLayer {
     pub fx: usize,
     pub cell: usize,
 }
 
 impl LayerLights {
     pub fn iter(&self) -> impl Iterator<Item = LayerLight<'_>> {
-        let (mut steps, mut fields) = (self.steps.as_slice(), self.fields.as_slice());
+        let (mut layers, mut fields) = (self.layers.as_slice(), self.fields.as_slice());
         self.lights.iter().map(move |own| LayerLight {
             light: own.light,
             colour: own.colour,
             intensity: own.intensity,
             white: own.white,
-            colours: split(&mut steps, own.colours),
-            intensities: split(&mut steps, own.intensities),
+            colours: split(&mut layers, own.colours),
+            intensities: split(&mut layers, own.intensities),
             fields: split(&mut fields, own.fields),
         })
     }
@@ -270,7 +270,7 @@ impl LayerLights {
     /// What it keeps in memory.
     pub fn bytes(&self) -> usize {
         size_of_val(self.lights.as_slice())
-            + size_of_val(self.steps.as_slice())
+            + size_of_val(self.layers.as_slice())
             + size_of_val(self.fields.as_slice())
     }
 }
@@ -289,8 +289,8 @@ type GroupCells = (Cells, Vec<(u16, usize)>);
 /// highest.
 struct Steps {
     light: u16,
-    colours: Vec<LayerStep>,
-    intensities: Vec<LayerStep>,
+    colours: Vec<FxLayer>,
+    intensities: Vec<FxLayer>,
     white: Option<FxWhite>,
 }
 
@@ -306,7 +306,7 @@ impl Steps {
 
     fn has(&self, fx: usize) -> bool {
         let last = [self.colours.last(), self.intensities.last()];
-        last.into_iter().flatten().any(|step| step.fx == fx)
+        last.into_iter().flatten().any(|layer| layer.fx == fx)
     }
 }
 
@@ -665,19 +665,19 @@ impl Patch {
     }
 
     /// `ShowFileFull` when this patch is over the most bytes the show file it is kept in
-    /// gives it ([`Limit::most`]), so the looks have less than their room: one opened from
+    /// gives it ([`Limit::most`]), so the cue stacks have less than their room: one opened from
     /// a file at its most bytes. A patch kept in no file fits.
     pub fn fits(&self) -> Result<(), Refusal> {
-        self.fits_looks(core::iter::empty())
+        self.fits_cues(core::iter::empty())
     }
 
-    /// Check the prospective patch and looks together against their shared file limit.
-    pub fn fits_looks<'a>(
+    /// Check the prospective patch and cue stacks together against their shared file limit.
+    pub fn fits_cues<'a>(
         &self,
-        mut looks: impl Iterator<Item = &'a SavedLook>,
+        mut cues: impl Iterator<Item = &'a SavedCue>,
     ) -> Result<(), Refusal> {
         match self.limit {
-            Some(limit) if !(limit.fits)(self, &mut looks) => Err(Refusal::ShowFileFull {
+            Some(limit) if !(limit.fits)(self, &mut cues) => Err(Refusal::ShowFileFull {
                 most: u32::try_from(limit.most).unwrap_or(u32::MAX),
             }),
             Some(_) | None => Ok(()),
@@ -698,19 +698,19 @@ impl Patch {
         command: PatchCommand,
         library: &[Fixture],
     ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
-        self.update_with_looks(command, library, core::iter::empty())
+        self.update_with_cues(command, library, core::iter::empty())
     }
 
-    /// Apply a command with the show's current looks included in the file size check.
-    pub fn update_with_looks<'a>(
+    /// Apply a command with the show's current cue stacks included in the file size check.
+    pub fn update_with_cues<'a>(
         &self,
         command: PatchCommand,
         library: &[Fixture],
-        looks: impl Iterator<Item = &'a SavedLook>,
+        cues: impl Iterator<Item = &'a SavedCue>,
     ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
         let (patch, mut effects) = self.changed_by(command, library)?;
         if let Some(new) = &patch {
-            new.fits_looks(looks)?;
+            new.fits_cues(cues)?;
             effects.extend(self.effects_to(new));
         }
         Ok((patch, effects))
@@ -1739,7 +1739,7 @@ impl Patch {
     /// The cells that each FX of `cue` with a script draws, each with its light, and the layers of each
     /// light that shows one, in the order of the cells. A layer covers the ones below it as
     /// [`CueFx::covers`] says, and a brightness as Normal covers the brightness below it.
-    fn layer_steps(&self, cue: &Cue) -> Result<(Vec<Option<GroupCells>>, Vec<Steps>), Refusal> {
+    fn fx_layers(&self, cue: &Cue) -> Result<(Vec<Option<GroupCells>>, Vec<Steps>), Refusal> {
         let mut grids = Vec::with_capacity(cue.fx().len());
         let mut lights: Vec<Steps> = Vec::new();
         let mut places: BTreeMap<u16, usize> = BTreeMap::new();
@@ -1775,19 +1775,19 @@ impl Patch {
                 let Some(own) = lights.get_mut(at).filter(|own| !own.has(number)) else {
                     continue;
                 };
-                let step = LayerStep { fx: number, cell };
+                let layer = FxLayer { fx: number, cell };
                 if fx.covers() {
                     *own = Steps::of(light);
                     own.white = fields.has_white().then_some(script.white);
                 }
                 match script.gives {
-                    FxGives::Colour if fields.mixes_colour() => own.colours.push(step),
+                    FxGives::Colour if fields.mixes_colour() => own.colours.push(layer),
                     FxGives::Colour => {}
                     FxGives::Brightness => {
                         if fx.hides_brightness() {
                             own.intensities.clear();
                         }
-                        own.intensities.push(step);
+                        own.intensities.push(layer);
                     }
                 }
             }
@@ -1854,8 +1854,8 @@ impl Patch {
 
     /// Check a cue's entries and bind each entry's values to its lights, in light order.
     pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
-        let (_, steps) = self.layer_steps(cue)?;
-        let painted: BTreeSet<u16> = (steps.into_iter())
+        let (_, layers) = self.fx_layers(cue)?;
+        let painted: BTreeSet<u16> = (layers.into_iter())
             .filter(|own| !own.colours.is_empty())
             .map(|own| own.light)
             .collect();
@@ -1918,8 +1918,8 @@ impl Patch {
     /// Bind the FX of `cue` to its lights as layers (FX-LAYERS): the cells of each FX with a script,
     /// and the layers that each light shows. The channel values of the cue have priority over them.
     pub fn bind_layers(&self, cue: &Cue) -> Result<(Vec<Option<Cells>>, LayerLights), Refusal> {
-        let (grids, steps) = self.layer_steps(cue)?;
-        if steps.is_empty() {
+        let (grids, layers) = self.fx_layers(cue)?;
+        if layers.is_empty() {
             let cells = grids.into_iter().map(|grid| Some(grid?.0));
             return Ok((cells.collect(), LayerLights::default()));
         }
@@ -1938,7 +1938,7 @@ impl Patch {
         let mut bound = BTreeSet::new();
         let mut places = BTreeMap::new();
         let mut all = LayerLights::default();
-        for own in steps {
+        for own in layers {
             let index = LightNumber::new(own.light, self.lights).ok_or(Refusal::NoSuchLight)?;
             let Some(fields) = self.fields(index) else {
                 continue;
@@ -1951,11 +1951,11 @@ impl Patch {
             let controls = values.map_or(Controls::NONE, |values| values.controls);
             all.fields
                 .extend(fields.layered(controls).filter_map(|(at, field)| {
-                    let steps = match field.shows {
+                    let layers = match field.shows {
                         Shows::Colour(_) => &own.colours,
                         Shows::Intensity(_) => &own.intensities,
                     };
-                    (!steps.is_empty() && !held(at) && bound.insert(coarse(at))).then_some(field)
+                    (!layers.is_empty() && !held(at) && bound.insert(coarse(at))).then_some(field)
                 }));
             places.insert(own.light, all.lights.len());
             all.lights.push(LightLayers {
@@ -1967,8 +1967,8 @@ impl Patch {
                 intensities: own.intensities.len(),
                 fields: all.fields.len() - before,
             });
-            all.steps.extend(own.colours);
-            all.steps.extend(own.intensities);
+            all.layers.extend(own.colours);
+            all.layers.extend(own.intensities);
         }
         let grids = grids.into_iter().map(|grid| {
             let (grid, cells) = grid?;

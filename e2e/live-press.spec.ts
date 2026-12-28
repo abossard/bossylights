@@ -16,7 +16,7 @@ const stack = (page: Page) => page.getByRole("region", { name: "Execute", exact:
 const LONG_PRESS_MS = 350;
 const universe = 2;
 const output = 14;
-/** Record gives the first cue stack the look number 1. */
+/** Record gives the first cue stack the number 1. */
 const look = 1;
 const channel = (address: number) => ({ universe, address });
 /** The fan of the Haze in the garage rig. */
@@ -367,7 +367,7 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   await rig.frame(200);
 });
 
-// STEP-REMOVE: the test records its cue in the UI, and the button of the cue stack in Execute takes the place of the old look pad.
+// STEP-REMOVE: the test records its cue in the UI, and the button of the cue stack in Execute takes the place of the old pad.
 // The button is a toggle: a press starts or stops the cue stack (Flash and Hybrid come with EXEC-GRID).
 test("the button of a recorded cue stack follows the engine on two desks, through Space, Enter and reconnect", { tag: ["@r-first60", "@STEP-REMOVE", "@BUTTON-GESTURE"] }, async ({ page, context, engine, rig }) => {
   const commands = sentCommands(engine, page);
@@ -519,7 +519,7 @@ test("#432 an off Blackout, an off cue stack button and an off Undo keep the foc
   cut = false;
   await openDesk(engine, page);
   await recordBlueCue(page, rig);
-  await accepted(engine, { SetTiming: { look, timing: "Cue" } });
+  await accepted(engine, { SetTiming: { stack: look, timing: "Cue" } });
   await expect(undo, "Undo has a change to take back").not.toHaveAttribute("aria-disabled", "true");
   const [go, back, releaseAll] = ["Go", "Back", "Release all"].map((name) => page.getByRole("button", { name, exact: true }));
   const grounds = async () => {
@@ -561,7 +561,7 @@ test("#432 an off Blackout, an off cue stack button and an off Undo keep the foc
   await expect(stack(page)).toBeEnabled();
   await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
   expect(commands.slice(start)).toEqual([]);
-  expect((await query(engine)).state.plays.filter((play) => play.look === look)).toEqual([]);
+  expect((await query(engine)).state.plays.filter((play) => play.stack === look)).toEqual([]);
   await rig.frame(200);
 });
 

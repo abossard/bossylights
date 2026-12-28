@@ -25,7 +25,7 @@ No decision: how a value looks, and the state of a hand that is still on a contr
    - The value proves that a state was asked, and not that it was the state of this play. It does not protect an answer that starts no act, such as a light on a controller, and it does not protect `Release`, which ends a play in each state. A review must find these.
 3. **One table says how a state changes.** Example: `PlayState::after` serves the engine thread and `front.rs`. Outside the owner a state is made only by `start`, `after` and `reached`. The front has a `PlayState<(), ()>` of its own, because it answers a press before the engine thread takes it. It does not know the times, and it does not know if a play that waits started. A test compares the front with the engine thread after each command.
 4. **The engine sends answers, not states.** Example: the picture has only the plays that run, each with `waits`. The window cannot find out that a play is in its Fade out. It can still select a request from the list of plays: rule 5 forbids it, and the row `chosen-command` finds it.
-5. **A request says what the hand did.** No value that the engine can calculate, no list that the window made from the picture, no full object for one changed setting. Example: `PressButton { look }`. A switch sends on or off, as the hand selected (`LockExecute { on }`), so 2 presses from 2 windows do no harm.
+5. **A request says what the hand did.** No value that the engine can calculate, no list that the window made from the picture, no full object for one changed setting. Example: `PressButton { stack }`. A switch sends on or off, as the hand selected (`LockExecute { on }`), so 2 presses from 2 windows do no harm.
 6. **A limit is a constant of the engine.** The window reads it from `engine-api.ts`. Example: `LIMITS.fx_of_a_cue` is `Cue::FX`. Wrong today: a name has at most 128 bytes in `text.rs`, and 100 in `Patch.tsx`.
 7. **Size is no fault.** A file can be long when it has one responsibility and a small interface. Example: `mix.rs`. Do not split `front.rs` for its length. Move a rule out only to its owner.
 8. **A new decision comes with its owner.** The brief names it. If a second place is easy to write, the same package adds a row to `design/catalog.mjs` and a planted fault to `design/planted.test.mjs`.
@@ -52,8 +52,8 @@ A second window, a controller and Learn make the same requests, and one owner in
 | engine `front.rs` | What a press does, whether there is room, Lock | Where a play is |
 | engine `blackout.rs` | Latch and hold of Blackout | |
 | engine `tick.rs` | When an effect comes into a frame | Whether a press is permitted |
-| engine `fx_lane.rs` | Which scripts are loaded, and which FX has which thread | Which FX can start next: `looks` says it |
-| `looks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
+| engine `fx_lane.rs` | Which scripts are loaded, and which FX has which thread | Which FX can start next: `cue-stacks` says it |
+| `cue-stacks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
 | engine-server `lib.rs` | Connections, the picture | A rule of a play or of Lock |
 | engine-server `why.rs` | Which sources and masters Why shows | Which source wins, what a master does to a value |
 | engine-server `channel_history.rs` | The bytes of each channel in the last 60 s, and since when the programmer and Doctor have it | Which source has the channel |

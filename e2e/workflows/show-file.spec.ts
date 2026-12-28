@@ -871,7 +871,7 @@ test("A show of an older desk opens with the fixture data of the library of toda
     { SetIntensity: { target: mover, intensity: 65535 } },
     { SetChannels: { target, channels: [[2, 2]], value: 60 } },
     "Record",
-    { AddFx: { look: 1, cue: 1, group: "Both" } },
+    { AddFx: { stack: 1, cue: 1, group: "Both" } },
     "ReleaseAll",
     { Place: { members: [target, mover], act: { To: { axis: "X", mm: 1500 } } } },
     { EditRoom: { Haze: 60 } },
@@ -1107,7 +1107,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await record(page, show, "Mover", 100, 1);
   await edited();
   // Each Drop of a song plays Cue stack 1 (SONG-SHOW): that is an edit too.
-  expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, look: 1, alone: true } })).toBe("Accepted");
+  expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 1, alone: true } })).toBe("Accepted");
   await edited();
   await takes([1, 2, 3, 4, 5, 6, 7, 8, 7], edited);
   expect(kept, "the desk has 16 saved states and keeps 10").toHaveLength(10);

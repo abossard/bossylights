@@ -37,15 +37,15 @@
     clippy::indexing_slicing
 )]
 
+use cue_stacks::Show;
 use engine_core::{
     ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, Heard, HeldPress,
     Levels, MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind,
     OutputNumber, PlayEvent, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
-    ProjectOutput, Property, Rate, Refusal, Run, RunNumbers, SavedLook, SourceBeat, Span, State,
+    ProjectOutput, Property, Rate, Refusal, Run, RunNumbers, SavedCue, SourceBeat, Span, State,
     Status, Stop, TempoSource, Text, Universes, Value, When, changes,
 };
 use fixture_library::Fixture;
-use looks::Looks;
 use rig::Patch;
 /// A test's device refused the route it was given.
 #[cfg(any(test, feature = "test-support"))]
@@ -335,7 +335,7 @@ impl Engine {
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (writer, arrivals, records) = records::rings();
-        let (lanes, fx, looks) = fx_lane::lanes(&clock);
+        let (lanes, fx, show) = fx_lane::lanes(&clock);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
             let shared = Arc::clone(&shared);
@@ -389,7 +389,7 @@ impl Engine {
             Arc::clone(&shared),
             free.thread().clone(),
             clock,
-            looks,
+            show,
         );
         let engine = Self {
             shared,

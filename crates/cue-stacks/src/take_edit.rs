@@ -52,7 +52,7 @@ impl Take {
             TakeEdit::RemovePoint { action, point } => {
                 take.line(action, |line| line.without_point(point.into()))?;
             }
-            TakeEdit::Give { thing, look } => take.give(thing, look, name(look)?)?,
+            TakeEdit::Give { thing, stack } => take.give(thing, stack, name(stack)?)?,
         }
         Some(take)
     }
@@ -77,19 +77,19 @@ impl Take {
         Some(())
     }
 
-    /// The actions of `thing`, a cue stack that is not in the show, are for the cue stack `look` with
+    /// The actions of `thing`, a cue stack that is not in the show, are for the cue stack `stack` with
     /// the name `name`: a take has each thing one time.
-    fn give(&mut self, thing: u16, look: u16, name: Text) -> Option<()> {
+    fn give(&mut self, thing: u16, stack: u16, name: Text) -> Option<()> {
         let given = Thing::Stack {
-            look: Some(look),
+            stack: Some(stack),
             name,
         };
         let same = self
             .things
             .iter()
-            .position(|other| other.look() == Some(look));
+            .position(|other| other.stack() == Some(stack));
         let gone = (self.things.get_mut(usize::from(thing)))
-            .filter(|gone| matches!(gone, Thing::Stack { look: None, .. }))?;
+            .filter(|gone| matches!(gone, Thing::Stack { stack: None, .. }))?;
         let Some(same) = same.and_then(|same| u16::try_from(same).ok()) else {
             *gone = given;
             return Some(());

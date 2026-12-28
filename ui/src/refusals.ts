@@ -39,7 +39,7 @@ export const WORDS = {
   NoFreeFx: `${LIMITS.fx_of_a_cue} FX run at the same time. Stop a cue stack first.`,
   NoNextPhase: "The song has no later phase with this label.",
   NoRoomInPhase: "The next phase with this label is too short for this cue.",
-  NoSuchLook: "This cue stack is no longer in the show.",
+  NoSuchStack: "This cue stack is no longer in the show.",
   WorkLimit: "This command exceeds the engine's work limit.",
   EmptyProgrammer: "The programmer holds no value.",
   NothingToUndo: "No change to undo",
@@ -53,12 +53,12 @@ export const WORDS = {
   InvalidPageName: "Type a name that no other page has.",
   NoSuchLayout: "This layout is no longer in the show file.",
   LastPage: "A show keeps its last page.",
-  LookCycle: "A loop of cue stacks is not possible.",
+  StackCycle: "A loop of cue stacks is not possible.",
   /** For example "Cue stack 4 refers to Cue stack 3." (A 61). */
-  LookInUse: ({ look }, { picture, removed = [] }) => {
-    const looks = picture?.looks ?? [];
-    const used = looks.find((each) => removed.includes(each.look) && looks.some((user) => user.look === look && "cue" in user && user.cue.refers_to === each.look));
-    const user = looks.find((each) => each.look === look);
+  StackInUse: ({ stack }, { picture, removed = [] }) => {
+    const cues = picture?.cues ?? [];
+    const used = cues.find((each) => removed.includes(each.stack) && cues.some((user) => user.stack === stack && "cue" in user && user.cue.refers_to === each.stack));
+    const user = cues.find((each) => each.stack === stack);
     return used && user && `${user.name} refers to ${used.name}.`;
   },
   CellTaken: "The button covers another control.",
@@ -115,7 +115,7 @@ export const WORDS = {
   TickFailed: null,
   TooFast: null,
   TooManyEdits: null,
-  TooManyLooks: null,
+  TooManyCues: null,
   TooManyMembers: null,
   TooManyUniverses: null,
   TooManyWaiting: null,

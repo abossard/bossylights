@@ -1,3 +1,5 @@
+import { parse } from "@babel/parser";
+
 // The engine knows "an output", never a protocol or a device. Only the list of kinds
 // may name one.
 
@@ -60,4 +62,67 @@ const DATED = /^(?:m\d+_|t\d+_|review_\d+)/;
 /** The test files among `paths` named by a milestone, a ticket or a review: "m3_wake.rs", "review_248_x.rs". */
 export function datedTestNames(paths) {
   return paths.filter((path) => /(^|\/)(tests|e2e)\//.test(path) && DATED.test(path.split("/").pop()));
+}
+
+// The code has the words of the desk (OLD-WORDS). `scripts/words/names.json` is the list of the names.
+/** The old words of a cue, a cue stack and an FX. */
+const OLD_WORDS = /^(looks?|scenes?|chasers?|effects?|steps?|sequences?|patterns?|waves?|ranks?)$/;
+const isOld = (words) => words.some((word, at) => OLD_WORDS.test(word) || (word === "cue" && /^lists?$/.test(words[at + 1] ?? "")));
+
+/** Rust: the comments, the strings, the characters and the lifetimes, and what is between them. */
+const RUST = /(?<text>\/\/.*|\/\*[\s\S]*?\*\/|\bb?r(?<hash>#*)"[\s\S]*?"\k<hash>|b?"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^'\\])'|\\')|'?[A-Za-z_]\w*/g;
+
+/** The parts of `source`: `{ at, text, code }`. A part with `code` is one name, and the others are a comment or a string. */
+export function partsOf(path, source) {
+  if (path.endsWith(".rs")) return [...source.matchAll(RUST)].map((m) => ({ at: m.index, text: m[0], code: m.groups.text === undefined }));
+  const { tokens } = parse(source, { sourceType: "module", plugins: ["typescript", ...(/x$/.test(path) ? ["jsx"] : [])], tokens: true, errorRecovery: true });
+  return tokens.map(({ type, start, end }) => ({
+    at: start,
+    text: source.slice(start, end),
+    code: type.label === "name" || type.label === "jsxName" || type.label === "#name" || type.keyword !== undefined,
+  }));
+}
+
+/** The source before and after the part from `from` to `to`, for `prev` and `next` of a row. */
+export const beside = (source, from, to) => ({ before: source.slice(Math.max(0, from - 300), from).trimEnd(), after: source.slice(to, to + 300).trimStart() });
+
+/** Whether `prev` and `next` of a row match the source beside a name. A row without them fits each place. */
+export const fitsBeside = ({ prev, next }, { before, after }) => (!prev || new RegExp(`${prev}$`).test(before)) && (!next || new RegExp(`^${next}`).test(after));
+
+/** The rows of `list.stays` for the file `path`. */
+const staysIn = (path, list) =>
+  list.stays.filter(({ where }) => !where || where.map((at) => at.split("#")[0]).some((at) => path === at || path.startsWith(`${at}/`)));
+
+/** The names of `rows` that stay in the whole file, not only beside a `prev` or a `next`. */
+const inAllPlaces = (rows) => new Set(rows.filter(({ prev, next }) => !prev && !next).map(({ name }) => name));
+
+/** `words` without a step that means another thing: where `step` or `steps` stays, it stays in a longer name too, but never as the step of a cue. */
+const withoutSteps = (words, stays) => words.filter((word, at) => !(/^steps?$/.test(word) && stays.has(word) && words[at - 1] !== "cue"));
+
+/** The paths with an old word in the name of the file or of a folder, when neither that name nor the word stays there. */
+export function oldPathNames(paths, list) {
+  return paths.filter((path) => {
+    const stays = inAllPlaces(staysIn(path, list));
+    return path
+      .split("/")
+      .map((part) => part.split(".")[0])
+      .some((name) => !stays.has(name) && isOld(wordsOf(name).filter((word) => !stays.has(word))));
+  });
+}
+
+/**
+ * Every name of `source` with an old word that is not in `list.stays`: "path:line: name". In a comment or a string
+ * only a name of 2 words or more counts, because one word alone is English there, or a key of a show file.
+ */
+export function oldNames(path, source, list) {
+  const rows = staysIn(path, list);
+  const stays = inAllPlaces(rows);
+  const staysAt = (name, at) => rows.some((row) => row.name === name && fitsBeside(row, beside(source, at, at + name.length)));
+  const lineAt = (at) => source.slice(0, at).split("\n").length;
+  return partsOf(path, source).flatMap((part) =>
+    [...part.text.matchAll(/[A-Za-z_$][\w$]*/g)]
+      .filter(([name]) => ((words) => isOld(withoutSteps(words, stays)) && (part.code || words.length > 1))(wordsOf(name)))
+      .filter((m) => !staysAt(m[0], part.at + m.index))
+      .map((m) => `${path}:${lineAt(part.at + m.index)}: ${m[0]}`),
+  );
 }

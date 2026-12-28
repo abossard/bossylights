@@ -10,16 +10,16 @@ use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
+use cue_stacks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
 use engine_core::record::{
     Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
 };
 use engine_core::{
-    AtPress, CHANNELS, ChannelSet, Cue, CueSteps, Fade, FadeStart, Field, FxNow, FxPlaces, GRABS,
+    ActiveCues, AtPress, CHANNELS, ChannelSet, Cue, Fade, FadeStart, Field, FxNow, FxPlaces, GRABS,
     GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
     Play, Progress, ROWS, RawChange, Reading, RowPress, Side, Since, SongPlace, SourceTag, StopWay,
     TempoSource, Text, TimeUnit,
 };
-use looks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
 use measure::Times;
 use rig::{FieldPlan, Targets, Words};
 use std::time::Instant;
@@ -93,13 +93,13 @@ impl Sounded {
         self.take.clear();
     }
 
-    /// The cue stack `look` gave values from the entry `entry` of the source table. `None` is for
+    /// The cue stack `stack` gave values from the entry `entry` of the source table. `None` is for
     /// the cues of a song: their entry says it.
-    fn cue_stack(&mut self, entry: usize, look: Option<u16>) {
-        if let (Ok(entry), Some(look)) = (u16::try_from(entry), look)
+    fn cue_stack(&mut self, entry: usize, stack: Option<u16>) {
+        if let (Ok(entry), Some(stack)) = (u16::try_from(entry), stack)
             && self.cue_stacks.len() < SOUNDS
         {
-            self.cue_stacks.push(Sound { entry, look });
+            self.cue_stacks.push(Sound { entry, stack });
         }
     }
 
@@ -107,7 +107,7 @@ impl Sounded {
     fn part(&mut self, sounding: &Sounding<'_>) {
         let held = match (sounding.values, sounding.own, sounding.fade_out) {
             (Some(name), ..) => Some(Held::Values(name)),
-            (_, Some(_), None) => sounding.plan.look().map(Held::Stack),
+            (_, Some(_), None) => sounding.plan.stack().map(Held::Stack),
             _ => None,
         };
         if self.take.len() < TAKE {
@@ -192,7 +192,7 @@ impl Moment {
 /// of a take, which has its own (RECORD-LIVE).
 struct Own<'a> {
     level: u8,
-    steps: CueSteps,
+    active: ActiveCues,
     pressed: Pressed<'a>,
 }
 
@@ -202,7 +202,7 @@ impl<'a> Own<'a> {
         let own = sounding.own;
         Self {
             level: own.map_or(u8::MAX, |own| own.level),
-            steps: sounding.steps(play.steps),
+            active: sounding.active(play.active),
             pressed: own.map_or(Pressed::Output(pressed), |own| Pressed::Cues(own.before)),
         }
     }
@@ -230,7 +230,7 @@ fn run_fx<'a>(
     sounding.plan.run_fx(
         (places, places_of),
         (sounding.since, sounding.moving, sounding.at_once),
-        (&own.steps, own.pressed),
+        (&own.active, own.pressed),
         |fx, now| {
             if let Some(drawing) = fx.drawing() {
                 let count = now.count;
@@ -345,13 +345,13 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         now.filter(|now| now.play == play).map(|now| part_of(&now))
     };
     match *command {
-        // The show of the open song starts with the look 0 ([`Play::song`]).
-        EngineCommand::Start { look: 0, .. }
+        // The show of the open song starts with the cue stack 0 ([`Play::song`]).
+        EngineCommand::Start { stack: 0, .. }
         | EngineCommand::FollowPlayhead { .. }
         | EngineCommand::Transport(_)
         | EngineCommand::HandTakes { .. } => Some(Part::only(PartKind::Song)),
-        EngineCommand::Start { look, .. } | EngineCommand::Priority { look, .. } => {
-            Some(Part::cue_stack(look))
+        EngineCommand::Start { stack, .. } | EngineCommand::Priority { stack, .. } => {
+            Some(Part::cue_stack(stack))
         }
         EngineCommand::Grab { .. }
         | EngineCommand::Grabs
@@ -1182,13 +1182,13 @@ impl Ticker {
                 } = *self;
                 // The rows of Go and Back of each play, each with the cue that Go starts next in
                 // it, from the plan that it plays (A 146, A 147).
-                let rows = |&Play { play, steps, .. }: &Play| {
+                let rows = |&Play { play, active, .. }: &Play| {
                     plans
                         .get(play.slot())
                         .and_then(Option::as_ref)
                         .filter(|version| version.play == play)
                         .into_iter()
-                        .flat_map(move |version| version.plan.rows(steps))
+                        .flat_map(move |version| version.plan.rows(active))
                 };
                 hand.fill(
                     asked,
@@ -1252,7 +1252,7 @@ impl Ticker {
                 && version.plan.ends()
                 && let Some(time) = version
                     .plan
-                    .ended(&play.steps, self.state.sample_since(&play))
+                    .ended(&play.active, self.state.sample_since(&play))
                 && let Some(stop) = play.state.stop(play.play, self.state.rules, time)
             {
                 // a cue stack with the order One time stops as Stop stops it (A 52)
@@ -1261,14 +1261,14 @@ impl Ticker {
                 && let Some(Some(version)) = self.plans.get(slot)
                 && let Some(starts) = version
                     .plan
-                    .cue_starts(play.steps, self.state.sample_since(&play))
-                    .filter(|starts| *starts != play.steps.starts)
+                    .cue_starts(play.active, self.state.sample_since(&play))
+                    .filter(|starts| *starts != play.active.starts)
             {
-                let steps = CueSteps {
+                let active = ActiveCues {
                     starts,
-                    ..play.steps
+                    ..play.active
                 };
-                self.state = self.state.with_steps(play.play, steps);
+                self.state = self.state.with_active(play.play, active);
             }
         }
     }
@@ -1357,8 +1357,8 @@ impl Ticker {
                 .get(slot)
                 .and_then(Option::as_ref)
                 .filter(|version| version.play == play)
-                .and_then(|version| version.plan.rows(now.steps).nth(usize::from(row.level)))
-                .is_some_and(|shown| shown.look == row.look)
+                .and_then(|version| version.plan.rows(now.active).nth(usize::from(row.level)))
+                .is_some_and(|shown| shown.stack == row.stack)
         };
         if self
             .state
@@ -1373,7 +1373,7 @@ impl Ticker {
     }
 
     /// The play of `version` goes on where it is after the change `moved` of the cues of its plan,
-    /// or after a new Speed, which `version` brings ([`Plan::steps_after`]). A cue that starts now,
+    /// or after a new Speed, which `version` brings ([`Plan::active_after`]). A cue that starts now,
     /// and the cue of a chase in its Fade in, go on from the output of the last frame, as after a
     /// Go (A 55).
     fn move_cue(&mut self, version: &Version, moved: CueMove) {
@@ -1386,12 +1386,12 @@ impl Ticker {
             let ago = self.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
         });
-        let (steps, fades) = (old.plan).steps_after(moved, &version.plan, play.steps, moment);
+        let (active, fades) = (old.plan).active_after(moved, &version.plan, play.active, moment);
         if fades && let Some(pressed) = self.pressed.get_mut(slot) {
             pressed.take(slot, &self.channels, &self.played[..]);
             self.places.press(slot);
         }
-        self.state = self.state.with_steps(version.play, steps);
+        self.state = self.state.with_active(version.play, active);
     }
 
     /// Freeze the sample of `play` at the event, even when a higher priority level covers it. Whether
@@ -1404,7 +1404,7 @@ impl Ticker {
             && let Some(pressed) = self.pressed.get(slot)
             && version.plan.offer(
                 (since, play.at_once),
-                (play.steps, pressed, &mut self.unclaimed[..]),
+                (play.active, pressed, &mut self.unclaimed[..]),
                 targets,
                 |_, _, _| {},
             )
@@ -2076,7 +2076,7 @@ impl Ticker {
                             let entry = entry_of((slot, side), sounding.part);
                             offers.rank(entry, sounding.rank);
                             if intensities != Some(true) {
-                                sounded.cue_stack(entry, sounding.plan.look());
+                                sounded.cue_stack(entry, sounding.plan.stack());
                                 if open {
                                     sounded.part(&sounding);
                                 }
@@ -2107,7 +2107,7 @@ impl Ticker {
                             );
                             sounding.plan.offer(
                                 (since, at_once),
-                                (own.steps, own.pressed, &mut unclaimed[..]),
+                                (own.active, own.pressed, &mut unclaimed[..]),
                                 targets,
                                 |field, word, fade| {
                                     if intensities.is_none_or(|only| only == field.is_intensity()) {
@@ -2119,7 +2119,7 @@ impl Ticker {
                             if intensities != Some(true) {
                                 sounding.plan.offer_channels(
                                     (since, at_once),
-                                    (own.steps, own.pressed, targets),
+                                    (own.active, own.pressed, targets),
                                     |at, value, fade| {
                                         let fade = Fade { fade_out, ..fade };
                                         offers.channel(entry, at, value, fade, own.level);
@@ -2191,7 +2191,7 @@ impl Ticker {
             let moment = Moment::of(state, &play, None)?;
             let slot = play.play.slot();
             let version = plans.get(slot)?.as_ref()?;
-            let next = (version.plan).fx_next(&play.steps, moment.since, state.hands_of(&play));
+            let next = (version.plan).fx_next(&play.active, moment.since, state.hands_of(&play));
             Some(next.map(move |(place, sounding, fx)| {
                 let frame = frame_of(desk, &sounding);
                 let count = fx.count(moment.sounding(&play, sounding).moving);
@@ -2199,8 +2199,8 @@ impl Ticker {
                 (place, of, fx, FxFrame { count, ..frame })
             }))
         });
-        lanes.wait(next.flatten(), desk, |look| {
-            plays().any(|play| play.stack() == Some(look))
+        lanes.wait(next.flatten(), desk, |stack| {
+            plays().any(|play| play.stack() == Some(stack))
         });
         *framed = state.now;
         work

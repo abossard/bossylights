@@ -14,13 +14,13 @@ type Part = "all" | "start" | "end";
 export const cueKey = (cue: number): string => `cue ${cue}`;
 
 /**
- * The cues of the show of a song on the Timeline of a song of `length` ms, in the order of their song time. A cue shows the look that it plays, with its name from `nameOf`, else its note.
- * A cue with no length and its own values holds until the next such cue or the end of the song, and a cue with no length that plays a look holds to the end of the song.
+ * The cues of the show of a song on the Timeline of a song of `length` ms, in the order of their song time. A cue shows the cue stack that it plays, with its name from `nameOf`, else its note.
+ * A cue with no length and its own values holds until the next such cue or the end of the song, and a cue with no length that plays a cue stack holds to the end of the song.
  */
-export const cuePlaces = (cues: Cues, length: number, nameOf: (look: number) => string) =>
+export const cuePlaces = (cues: Cues, length: number, nameOf: (stack: number) => string) =>
   cues.map((cue, at) => {
-    const name = cue.look === null ? cue.note : nameOf(cue.look);
-    const next = cue.look === null ? cues.slice(at + 1).find((each) => each.look === null && each.length === null) : undefined;
+    const name = cue.stack === null ? cue.note : nameOf(cue.stack);
+    const next = cue.stack === null ? cues.slice(at + 1).find((each) => each.stack === null && each.length === null) : undefined;
     return {
       key: cueKey(cue.cue),
       name: name ? `Cue ${at + 1}: ${name}` : `Cue ${at + 1}`,
@@ -65,6 +65,6 @@ export function cueMoved(was: Time, part: Part, by: number, { snap, least }: { s
 export function cueAfter(key: string | undefined, before: Cues, now: Cues, made: boolean): string | undefined {
   if (made && now.length > before.length) return cueKey(Math.max(...now.map(({ cue }) => cue)));
   const isCue = before.some((each) => cueKey(each.cue) === key);
-  const same = now.length === before.length || before.every((was) => now.some((each) => each.cue === was.cue && each.time === was.time && each.look === was.look));
+  const same = now.length === before.length || before.every((was) => now.some((each) => each.cue === was.cue && each.time === was.time && each.stack === was.stack));
   return isCue && !same ? undefined : key;
 }

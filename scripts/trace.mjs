@@ -63,13 +63,13 @@ const view = (m, last) => ({
   project: m.project.outputs,
   patch: m.patch ?? last.patch,
   groups: m.groups ?? last.groups,
-  looks: m.looks ?? last.looks,
+  cues: m.cues ?? last.cues,
   show: m.show,
 });
 
 // Nothing yet: a picture against it lists all that is there. Blackout, latch, master and show
 // are always listed.
-const NOTHING = { frame: null, blackout: null, latch: null, master: null, plays: [], outputs: [], project: [], patch: [], groups: [], looks: [], show: null };
+const NOTHING = { frame: null, blackout: null, latch: null, master: null, plays: [], outputs: [], project: [], patch: [], groups: [], cues: [], show: null };
 
 /** Rows of `before` and `after` by key, in table order: new, gone, then changed. */
 function rows(before, after, key, added, removed, changed) {
@@ -84,16 +84,16 @@ function rows(before, after, key, added, removed, changed) {
 
 const playId = (p) => `${p.play.slot}.${p.play.generation}`;
 const plays = (a, b) => rows(a, b, playId,
-  (k, p) => `play ${k} started look=${p.look} priority=${p.priority} waits=${p.waits}`,
-  (k, p) => `play ${k} ended look=${p.look}`,
-  (k, p, q) => (p.waits === q.waits ? null : `play ${k} waits=${q.waits} look=${q.look}`));
+  (k, p) => `play ${k} started look=${p.stack} priority=${p.priority} waits=${p.waits}`,
+  (k, p) => `play ${k} ended look=${p.stack}`,
+  (k, p, q) => (p.waits === q.waits ? null : `play ${k} waits=${q.waits} look=${q.stack}`));
 
 const patch = (a, b) => rows(a, b, (f) => f.fixture,
   (k, f) => `patch ${k} added name=${quote(f.name)} at=u${f.universe}/${f.address}`,
   (k, f) => `patch ${k} removed name=${quote(f.name)}`,
   (k, f, g) => (f.name === g.name && f.universe === g.universe && f.address === g.address ? null : `patch ${k} name=${quote(g.name)} at=u${g.universe}/${g.address}`));
 
-const looks = (a, b) => rows(a, b, (l) => l.look,
+const looks = (a, b) => rows(a, b, (l) => l.stack,
   (k, l) => `look ${k} saved name=${quote(l.name)}`,
   (k, l) => `look ${k} removed name=${quote(l.name)}`,
   (k, l, m) => (same(l, m) ? null : `look ${k} changed name=${quote(m.name)}`));
@@ -143,7 +143,7 @@ const changes = (a, b, channels, held_lights) => [
   ...(same(a.latch, b.latch) ? [] : [`latch ${b.latch.latched ? "on" : "off"} holders=${b.latch.holders}`]),
   ...(a.master === b.master ? [] : [`master ${b.master}`]),
   ...patch(a.patch, b.patch),
-  ...looks(a.looks, b.looks),
+  ...looks(a.cues, b.cues),
   ...(same(a.groups, b.groups) ? [] : [`groups ${b.groups.length} names=${b.groups.map((g) => quote(g.name)).join(",")}`]),
   ...(same(a.show, b.show) ? [] : [`show ${word(b.show)}`]),
   ...outputs(a, b),

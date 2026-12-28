@@ -1,4 +1,4 @@
-//! The data the API carries that the core itself checks or keeps: timing, saved looks,
+//! The data the API carries that the core itself checks or keeps: timing, saved cue stacks,
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
@@ -1010,7 +1010,7 @@ impl<'de> Deserialize<'de> for Real {
 
 /// A cue: the values that Record took from the programmer, as head entries on lights that
 /// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
-/// and its note (A 57). Bounded lists, as a sequence. A cue with no `groups` has no group
+/// and its note (A 57). Bounded lists, as a cue stack. A cue with no `groups` has no group
 /// entry, a cue with no `channels` has no channel value, a cue with no `fx` has no FX, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
 /// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
 /// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
@@ -1082,9 +1082,9 @@ impl Cue {
         })
     }
 
-    /// A cue that refers to the cue stack `look` and plays it (M4, A 59). It has no entries,
+    /// A cue that refers to the cue stack `stack` and plays it (M4, A 59). It has no entries,
     /// and the Fade in, the Hold and the note of a new cue.
-    pub fn refers(look: u16) -> Self {
+    pub fn refers(stack: u16) -> Self {
         Self {
             entries: Items::default(),
             groups: Items::default(),
@@ -1093,7 +1093,7 @@ impl Cue {
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
-            refers_to: Some(look),
+            refers_to: Some(stack),
         }
     }
 
@@ -1684,7 +1684,7 @@ impl<'de> Deserialize<'de> for ExecutePage {
 /// A button in Execute: the cue stack that it plays, its page, the cell of its top left
 /// corner, what a press does, how a held press plays, whether it is a button or a fader,
 /// and when a press starts the cue stack. It fills `columns` cells to the right and `rows`
-/// cells down from that cell. A row `{look, page, cell, columns, rows, press, held,
+/// cells down from that cell. A row `{stack, page, cell, columns, rows, press, held,
 /// playback, start}` on the wire and in the show file. A row with no `press` gives Hybrid,
 /// a row with no `held` gives At once, a row with no `playback` gives Button, and a row
 /// with no `start` gives Now.
@@ -1692,7 +1692,8 @@ impl<'de> Deserialize<'de> for ExecutePage {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Button {
-    pub look: u16,
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub page: u16,
     pub cell: crate::GridCell,
     pub columns: u16,
@@ -1754,7 +1755,7 @@ impl Button {
 /// Tap below the grid (A 140), the XY pad of `group`, which sets Pan and Tilt of each
 /// fixture of the group as the programmer holds them (A 142), the colour palettes of
 /// `group`: one button for each colour palette of the desk, which applies the palette to
-/// each fixture of the group (A 144), or the speed of the cue stack `look`: Half, Normal and
+/// each fixture of the group (A 144), or the speed of the cue stack `stack`: Half, Normal and
 /// Double (CELL-SPEED, Q33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1774,7 +1775,8 @@ pub enum CellControl {
         group: Text,
     },
     Speed {
-        look: u16,
+        #[serde(alias = "look")] // its key in a show file
+        stack: u16,
     },
 }
 
@@ -1838,30 +1840,33 @@ pub struct ExecuteControl {
     pub control: CellControl,
 }
 
-/// The priority level of a saved look (M16). A pair `{look, priority}` on the wire.
+/// The priority level of a saved cue stack (M16). A pair `{stack, priority}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookPriority {
-    pub look: u16,
+pub struct StackPriority {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub priority: crate::PriorityLevel,
 }
 
-/// The Fade out of a saved look, in seconds (M9, M21). A pair `{look, seconds}` on the wire.
+/// The Fade out of a saved cue stack, in seconds (M9, M21). A pair `{stack, seconds}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookFadeOut {
-    pub look: u16,
+pub struct StackFadeOut {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub seconds: Real,
 }
 
-/// The solo group of a saved look (Q28, A 48). A pair `{look, group}` on the wire.
+/// The solo group of a saved cue stack (Q28, A 48). A pair `{stack, group}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookSoloGroup {
-    pub look: u16,
+pub struct StackSoloGroup {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub group: Text,
 }
@@ -1876,12 +1881,13 @@ pub enum StackTiming {
     Cue,
 }
 
-/// The timing of a saved cue stack (A 54). A pair `{look, timing}` on the wire.
+/// The timing of a saved cue stack (A 54). A pair `{stack, timing}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookTiming {
-    pub look: u16,
+pub struct SavedTiming {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub timing: StackTiming,
 }
 
@@ -2239,7 +2245,8 @@ pub enum MappingAction {
     },
     /// A press on the button of this cue stack.
     Stack {
-        look: u16,
+        #[serde(alias = "look")] // its key in a show file
+        stack: u16,
     },
     Blackout,
     TapTempo,
@@ -2271,8 +2278,8 @@ impl MappingAction {
             }
             // the cue stacks of a page go with it, and the pages after it move up
             Self::Page { .. } => matches!(command, Command::Undo | Command::RemovePage { .. }),
-            Self::Stack { look } | Self::Level(Level::Stack { look }) => {
-                matches!(*command, Command::RemoveLook { look: gone } if gone == look)
+            Self::Stack { stack } | Self::Level(Level::Stack { stack }) => {
+                matches!(*command, Command::RemoveStack { stack: gone } if gone == stack)
                     || matches!(command, Command::Undo | Command::RemovePage { .. })
             }
             Self::Level(Level::GroupMaster { group }) => {
@@ -2295,7 +2302,8 @@ impl MappingAction {
 pub enum Level {
     /// Of this cue stack.
     Stack {
-        look: u16,
+        #[serde(alias = "look")] // its key in a show file
+        stack: u16,
     },
     /// The group master of this group.
     GroupMaster {
@@ -2389,21 +2397,23 @@ pub enum ChaseOrder {
     Random,
 }
 
-/// The order of a saved cue stack (A 52). A pair `{look, order}` on the wire.
+/// The order of a saved cue stack (A 52). A pair `{stack, order}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookChaseOrder {
-    pub look: u16,
+pub struct StackChaseOrder {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub order: ChaseOrder,
 }
 
-/// The Speed of a saved cue stack (STACK-SPEED, Q30, A 132). A pair `{look, speed}` on the wire.
+/// The Speed of a saved cue stack (STACK-SPEED, Q30, A 132). A pair `{stack, speed}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookSpeed {
-    pub look: u16,
+pub struct StackSpeed {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub speed: Speed,
 }
 
@@ -2417,23 +2427,25 @@ pub enum TimeUnit {
     Beats,
 }
 
-/// The Time unit of a saved cue stack (CHASE-BEATS). A pair `{look, unit}` on the wire.
+/// The Time unit of a saved cue stack (CHASE-BEATS). A pair `{stack, unit}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookTimeUnit {
-    pub look: u16,
+pub struct StackTimeUnit {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub unit: TimeUnit,
 }
 
 /// The colour of a saved cue stack that has one (STACK-COLOUR, A 242). `set` says that the
-/// operator chose it: else it comes from Cue 1. `{look, colour, set}` on the wire.
+/// operator chose it: else it comes from Cue 1. `{stack, colour, set}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct LookColour {
-    pub look: u16,
+pub struct StackColour {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     pub colour: Rgb,
     pub set: bool,
 }
@@ -2443,8 +2455,9 @@ pub struct LookColour {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SavedLook {
-    pub look: u16,
+pub struct SavedCue {
+    #[serde(alias = "look")] // its key in a show file
+    pub stack: u16,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
     pub cue: Cue,

@@ -398,7 +398,7 @@ onRig.describe("each attribute of a fixture has a fader", () => {
     await faderTo(programmer, "Intensity", 100);
     await desk.palette("White");
     await record(desk, 1);
-    await addFxOf(engine, "Flats", { look: 1, cue: 1, at: 1 }, { Script: "huerainbow.js" });
+    await addFxOf(engine, "Flats", { stack: 1, cue: 1, at: 1 }, { Script: "huerainbow.js" });
     /** The bytes of Flat 1 in each frame of the next 8 beats. */
     const next = async () => {
       await advance(NEXT_FRAMES_MS);

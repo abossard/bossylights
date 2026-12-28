@@ -68,7 +68,7 @@ export function shownActions(take: Take | undefined, tail: Recorded[]): Shown[] 
 
 const same = (a: Thing, b: Thing): boolean => {
   if (typeof a === "string" || typeof b === "string") return a === b;
-  if ("Stack" in a && "Stack" in b) return a.Stack.look === b.Stack.look && (a.Stack.look !== undefined || a.Stack.name === b.Stack.name);
+  if ("Stack" in a && "Stack" in b) return a.Stack.stack === b.Stack.stack && (a.Stack.stack !== undefined || a.Stack.name === b.Stack.name);
   return JSON.stringify(a) === JSON.stringify(b);
 };
 
@@ -190,14 +190,14 @@ const starts = (action: Shown): boolean => {
 };
 
 /** Whether the action `other` stops what `thing` has on. Release all stops each of them, and a start stops the other cue stacks of its solo group: `groupOf` gives the group of a cue stack. */
-function stops(other: Shown, thing: Thing, groupOf: (look: number | undefined) => string | undefined): boolean {
+function stops(other: Shown, thing: Thing, groupOf: (stack: number | undefined) => string | undefined): boolean {
   if (!isStack(thing)) return endsHold(other, thing);
-  const group = groupOf(lookOf(thing));
-  return other.thing === "All" || (group !== undefined && starts(other) && groupOf(lookOf(other.thing)) === group && !same(other.thing, thing));
+  const group = groupOf(stackOf(thing));
+  return other.thing === "All" || (group !== undefined && starts(other) && groupOf(stackOf(other.thing)) === group && !same(other.thing, thing));
 }
 
 /** A row for each thing of `actions`, in the order in which the operator triggered them first: so a drag of an action moves no row. Release all is the last row. `times` are the times in which the take has each of its things on, as the engine plays it. The actions of the pass that runs go over them. */
-export function lanesOf(actions: Shown[], times: Times, groupOf: (look: number | undefined) => string | undefined): Lane[] {
+export function lanesOf(actions: Shown[], times: Times, groupOf: (stack: number | undefined) => string | undefined): Lane[] {
   const lanes: Lane[] = [];
   for (const action of actions) {
     const lane = lanes.find(({ thing }) => same(thing, action.thing));
@@ -309,11 +309,11 @@ export function didText(did: Did): string {
 const isStack = (thing: Thing): boolean => typeof thing === "object" && "Stack" in thing;
 
 /** The number of the cue stack of `thing` in the show. */
-export const lookOf = (thing: Thing): number | undefined => (typeof thing === "object" && "Stack" in thing ? thing.Stack.look : undefined);
+export const stackOf = (thing: Thing): number | undefined => (typeof thing === "object" && "Stack" in thing ? thing.Stack.stack : undefined);
 
 /** The names that things have now. */
 export interface Names {
-  stack: (look: number) => string;
+  stack: (stack: number) => string;
   /** The fixture of a member of a group, or of a list of lights. */
   fixture: (member: Member) => string;
 }
@@ -337,8 +337,8 @@ export function namesOf(thing: Thing, all: string, names: Names): [name: string,
     const name = property === undefined ? "Programmer" : propertyName(property);
     return target ? [name, lightsName(target, names)] : [name];
   }
-  const { look, name } = thing.Stack;
-  return [look === undefined ? name : names.stack(look)];
+  const { stack, name } = thing.Stack;
+  return [stack === undefined ? name : names.stack(stack)];
 }
 
 /** The name of `thing` as one text, for example "Red of Heads". */

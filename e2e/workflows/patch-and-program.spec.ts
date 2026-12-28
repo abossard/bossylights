@@ -629,9 +629,9 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   expect(red, "the Mover is red at full").toEqual({ "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 });
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await settled(page);
-  const [added] = (await query(ENGINE)).looks.slice(-1);
+  const [added] = (await query(ENGINE)).cues.slice(-1);
   await useLayout(page, "Show");
-  const stack = () => stackOf(page, added.look);
+  const stack = () => stackOf(page, added.stack);
   await expect(stack()).toHaveAttribute("aria-pressed", "true");
   await stack().click();
   const back = Object.fromEntries(Object.keys(red).map((channel) => [channel, 0]));
@@ -855,7 +855,7 @@ test("select the red Mover with a press in the 3D picture, type 150cm in X: its 
   await expectOutput({ "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 }, "the Mover is red at full");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await settled(page);
-  const [added] = (await query(ENGINE)).looks.slice(-1);
+  const [added] = (await query(ENGINE)).cues.slice(-1);
   await expectOutput({}, "the cue stack holds the red Mover");
 
   // The Mover selected, and then not: the picture has an edge around it, and no other change.
@@ -954,7 +954,7 @@ test("select the red Mover with a press in the 3D picture, type 150cm in X: its 
   expect(await roomOf(AGAIN), "the same room after a restart").toEqual(placed);
   await useLayout(page, "Stage");
   await expect(canvas).toBeVisible();
-  await stackOf(page, added.look).click();
+  await stackOf(page, added.stack).click();
   const litAgain = async () => litOf((await sent(AGAIN, OUTPUT)).bytes);
   await afterEngine(litAgain, { message: "the cue stack after a restart" }).toEqual(shows);
   await settled(page);
@@ -1995,7 +1995,7 @@ test("make the garage to scale and move a booth under the light of the Mover: fr
   await expectOutput({ "1/3": 128, "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255, "1/25": 51 }, "the red Mover with its tilt in the middle, and the pump of the hazer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await settled(page);
-  const [added] = (await query(ENGINE)).looks.slice(-1);
+  const [added] = (await query(ENGINE)).cues.slice(-1);
   await press(buttonIn(fixtures, "Mover"));
   await expectOutput({}, "the cue stack holds the light");
   await page.setViewportSize({ width: 1600, height: 1400 });
@@ -2307,7 +2307,7 @@ test("make the garage to scale and move a booth under the light of the Mover: fr
   expect((await query(AGAIN)).room, "the same room after a restart").toEqual(last);
   await useLayout(page, "Stage");
   await expect(canvas).toBeVisible();
-  await stackOf(page, added.look).click();
+  await stackOf(page, added.stack).click();
   await afterEngine(async () => litOf((await sent(AGAIN, OUTPUT)).bytes), { message: "the cue stack after a restart" }).toEqual(shows);
   await settled(page);
   await expectPictures(garage, "after a restart");
@@ -3145,7 +3145,7 @@ test("start, stop, Go, Back and a chase between a cue with an intensity, a colou
   }
 
   /** Whether each cue of the cue stack has channel values, from Cue 1 on. */
-  const channelCues = async (look: number) => (await query(engine)).looks.flatMap((each) => (each.look === look && "cue" in each ? [(each.cue.channels ?? []).length > 0] : []));
+  const channelCues = async (look: number) => (await query(engine)).cues.flatMap((each) => (each.stack === look && "cue" in each ? [(each.cue.channels ?? []).length > 0] : []));
   // Cue 2 plays: a chase is in its Hold, and with Cue timing it started with Go. It moves with Earlier, and then Cue 1, the same cue, goes with Remove: the other cue starts from the light at the output.
   for (const { look, ...light } of EDITS) {
     await act({ press: "start", look });
@@ -3238,7 +3238,7 @@ test("a name with spaces at its ends is the name with no spaces, an empty name i
   const members = [{ Fixture: { fixture: 1 } }];
   const colour = { red: 65535, green: 0, blue: 0 };
   const has = async () => {
-    const { layouts, groups, palettes, patch, looks } = await query(ENGINE);
+    const { layouts, groups, palettes, patch, cues: looks } = await query(ENGINE);
     return { layouts: layouts.map(({ name }) => name), groups: groups.map(({ name }) => name), palettes: palettes.map(({ name }) => name), patch: patch.map(({ name }) => name), looks: looks.map(({ name }) => name) };
   };
   const cases: Array<{ in: keyof Awaited<ReturnType<typeof has>>; name: string; to: (name: string) => Command }> = [
@@ -3248,7 +3248,7 @@ test("a name with spaces at its ends is the name with no spaces, an empty name i
     { in: "groups", name: "Floor", to: (to) => ({ RenameGroup: { from: "Wall", to } }) },
     { in: "palettes", name: "Sea", to: (name) => ({ SetColourPalette: { name, ...colour } }) },
     { in: "palettes", name: "Sky", to: (to) => ({ RenamePalette: { kind: "Colour", from: "Sea", to } }) },
-    { in: "looks", name: "Drop", to: (name) => ({ SetName: { look: 1, name } }) },
+    { in: "looks", name: "Drop", to: (name) => ({ SetName: { stack: 1, name } }) },
     { in: "patch", name: "Left", to: (name) => ({ Rename: { fixture: 1, name } }) },
   ];
   for (const { in: list, name, to } of cases) {
@@ -3258,7 +3258,7 @@ test("a name with spaces at its ends is the name with no spaces, an empty name i
     expect.soft(await send(ENGINE, to(` ${name} `)), `the name ${name}`).toBe("Accepted");
     expect.soft((await has())[list], `${name} has no spaces`).toContain(name);
   }
-  expect.soft(await send(ENGINE, { SetName: { look: 2, name: "Drop " } }), "Cue stack 1 has this name").toEqual({ Refused: { reason: "InvalidStackName" } });
+  expect.soft(await send(ENGINE, { SetName: { stack: 2, name: "Drop " } }), "Cue stack 1 has this name").toEqual({ Refused: { reason: "InvalidStackName" } });
 
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });

@@ -5,6 +5,7 @@
 
 use crate::fx_scripts::{self, FxFolders, fault};
 use beat_input::{Hears, Input};
+use cue_stacks::FxDrawing;
 use engine::{Draw, FxFrame, LoadDraw};
 use engine_core::{
     CueColour, FxAlong, FxBlend, FxEffect, FxFault, FxScript, FxSelection, FxSettings, FxTurn, Rgb,
@@ -12,7 +13,6 @@ use engine_core::{
 };
 use fx_2d::{Along, Blend, Effect, Mirror, OnBeat, Placement, Selection, Turn};
 use fx_script::{AudioInput, Frame, Script};
-use looks::FxDrawing;
 use matrix_preview::{Cell, Channels, MatrixPreview};
 use std::sync::Arc;
 

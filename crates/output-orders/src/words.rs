@@ -84,7 +84,7 @@ pub enum Act {
     },
     ServesSecond,
     WakeEnds,
-    Looks,
+    Show,
     TakesFrame {
         presses: u8,
     },

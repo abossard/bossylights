@@ -812,7 +812,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
 
     await test.step("The operator quits with 2 presses in the window", async () => {
       await device.drive(88);
-      expect(await send(ADDRESS, { StartLook: { look: 2 } })).toHaveProperty("Started");
+      expect(await send(ADDRESS, { StartStack: { stack: 2 } })).toHaveProperty("Started");
       const lit = [0, 0, 5, 255, 0];
       expect(await device.next(LIGHTS, (levels) => isDeepStrictEqual(levels, lit))).toEqual(lit);
       expect(await until("the file beside the show has Cue stack 2", () => JSON.parse(readFileSync(file, "utf8")), (kept) => kept.stacks.length === 1)).toMatchObject({ stacks: [{ look: 2 }] });

@@ -1,4 +1,4 @@
-//! Saved looks and the plays of them, as the tick thread keeps them: fixed in size.
+//! saved cue stacks and the plays of them, as the tick thread keeps them: fixed in size.
 //!
 //! Where a play is, what each event does to it and each answer about it are in [`PlayState`]. A new
 //! plan for a play installs only where [`Plays::takes_plan`] says so.
@@ -24,20 +24,20 @@ use serde::{Deserialize, Serialize};
 /// The most plays at once.
 pub const PLAYS: usize = 32;
 
-/// The most rows of saved looks: each cue of a cue stack is one row (A 51).
-pub const LOOKS: usize = 1024;
+/// The most rows of saved cue stacks: each cue of a cue stack is one row (A 51).
+pub const CUES: usize = 1024;
 
 /// The most rows of Go and Back that a play keeps: the row of its cue stack and one row for
 /// each level of reference to a cue stack with cue timing below it (A 147). A cue stack with
 /// cue timing at a deeper level gets no row: it stays on Cue 1.
 pub const LEVELS: usize = 8;
 
-/// The most starts of cues that a play keeps ([`CueSteps::starts`]): 2 for each of the first 2
+/// The most starts of cues that a play keeps ([`ActiveCues::starts`]): 2 for each of the first 2
 /// levels of a cue that refers to a cue stack.
 pub const CUE_STARTS: usize = 4;
 
 /// The most cue stacks whose place a play keeps after a change of their cues
-/// ([`CueSteps::chases`]): one for each of the first levels of reference that show.
+/// ([`ActiveCues::chases`]): one for each of the first levels of reference that show.
 pub const CHASES: usize = LEVELS;
 
 /// The priority level of a cue stack (M14, M16). A higher level has control of each
@@ -303,18 +303,18 @@ impl PlayId {
     }
 
     /// Returns the play that a pad press starts. This is the statechart of the play of a
-    /// pad (`docs/design/slice.md`). It uses the slot that holds the same look, playing or
+    /// pad (`docs/design/slice.md`). It uses the slot that holds the same cue stack, playing or
     /// kept. If there is none, it uses the first free slot. The generation is `last` plus
-    /// one, and never 0. `slots` gives what plays in each slot: a look, or the show of a
+    /// one, and never 0. `slots` gives what plays in each slot: a cue stack, or the show of a
     /// song. It returns `None` when every slot is taken.
-    pub fn next<T, I>(slots: I, look: T, last: u32) -> Option<Self>
+    pub fn next<T, I>(slots: I, stack: T, last: u32) -> Option<Self>
     where
         T: Copy + PartialEq,
         I: Iterator<Item = Option<T>> + Clone,
     {
         let slot = slots
             .clone()
-            .position(|held| held == Some(look))
+            .position(|held| held == Some(stack))
             .or_else(|| slots.take(PLAYS).position(|held| held.is_none()))?;
         Self::new(slot, last.wrapping_add(1).max(1))
     }
@@ -324,7 +324,7 @@ impl PlayId {
 /// Cue 1 at 0, and the time from the start of the play to the last press on Go or Back.
 /// At the start it shows Cue 1, and no press came yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CueStep {
+pub struct GoCue {
     pub cue: u16,
     pub at: Option<Duration>,
 }
@@ -333,7 +333,7 @@ pub struct CueStep {
 /// first, then the row of each level of reference to a cue stack with cue timing, and the
 /// last press on Go or Back. The plan of the play gives the cue stack of each row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CueSteps {
+pub struct ActiveCues {
     /// The cue of each row, counted from 0. A press in a row sets each row below it to Cue 1,
     /// because the cue that refers to its cue stack starts again (A 60).
     pub cues: [u16; LEVELS],
@@ -346,14 +346,14 @@ pub struct CueSteps {
     /// The start of the cue that shows and of the cue before it, from the start of the play, for
     /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start
     /// keeps the time and the beats that it had when its cue came, so a new tempo moves no cue.
-    /// The tick sets them from the plan of the play ([`crate::State::with_steps`]).
+    /// The tick sets them from the plan of the play ([`crate::State::with_active`]).
     pub starts: [Since; CUE_STARTS],
     /// The place of each cue stack whose cues or Speed changed while the play showed it, the last
     /// change first.
     pub chases: [Option<ChasePlace>; CHASES],
 }
 
-/// The place in the chase of the cue stack `look`, which started at `start`, after a change of
+/// The place in the chase of the cue stack `stack`, which started at `start`, after a change of
 /// its cues or its Speed while the play showed it (CUE-REMOVE, CUE-ORDER, CELL-SPEED): it is
 /// `place` after the start of a round at `at`, and it counts on from there. `waits_on` is the cue,
 /// counted from 0, of a cue stack that waits on one cue or for Go, and has no round: `place` is
@@ -364,7 +364,7 @@ pub struct CueSteps {
 /// cue stack, because each copy of the state holds the places of each play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChasePlace {
-    look: u16,
+    stack: u16,
     waits_on: Option<u16>,
     begins: bool,
     unit: TimeUnit,
@@ -376,13 +376,13 @@ pub struct ChasePlace {
 
 impl ChasePlace {
     pub fn new(
-        (look, unit): (u16, TimeUnit),
+        (stack, unit): (u16, TimeUnit),
         [start, at]: [Since; 2],
         [place, light]: [Duration; 2],
         (waits_on, begins): (Option<usize>, bool),
     ) -> Self {
         Self {
-            look,
+            stack,
             waits_on: waits_on.and_then(|cue| u16::try_from(cue).ok()),
             begins,
             unit,
@@ -412,21 +412,21 @@ impl ChasePlace {
     }
 }
 
-impl CueSteps {
-    /// The place of the chase of the cue stack `look` that started at `start`, in `unit`. `None`
+impl ActiveCues {
+    /// The place of the chase of the cue stack `stack` that started at `start`, in `unit`. `None`
     /// when its cues did not change since then.
-    pub fn chase(&self, look: Option<u16>, start: Since, unit: TimeUnit) -> Option<&ChasePlace> {
+    pub fn chase(&self, stack: Option<u16>, start: Since, unit: TimeUnit) -> Option<&ChasePlace> {
         let start = whole_nanos(start.of(unit));
         (self.chases.iter().flatten())
-            .find(|each| (Some(each.look), each.unit, each.start) == (look, unit, start))
+            .find(|each| (Some(each.stack), each.unit, each.start) == (stack, unit, start))
     }
 
-    /// The steps after a change of the cues of the chase `place`, while the cue stacks `shows`
+    /// The active cues after a change of the cues of the chase `place`, while the cue stacks `shows`
     /// show. When there is no room, the oldest place of a cue stack that does not show gives way.
     pub fn with_chase(mut self, place: ChasePlace, shows: &[Option<u16>]) -> Self {
-        let own = |each: &Option<ChasePlace>| each.is_none_or(|each| each.look == place.look);
+        let own = |each: &Option<ChasePlace>| each.is_none_or(|each| each.stack == place.stack);
         let dark =
-            |each: &Option<ChasePlace>| each.is_some_and(|each| !shows.contains(&Some(each.look)));
+            |each: &Option<ChasePlace>| each.is_some_and(|each| !shows.contains(&Some(each.stack)));
         let gone =
             (self.chases.iter().position(own)).or_else(|| self.chases.iter().rposition(dark));
         if let Some(newer) = gone.and_then(|gone| self.chases.get_mut(..=gone)) {
@@ -439,15 +439,15 @@ impl CueSteps {
     }
 }
 
-impl From<CueStep> for CueSteps {
-    /// The row of the cue stack of the play shows `step`, and each row below it Cue 1.
-    fn from(step: CueStep) -> Self {
+impl From<GoCue> for ActiveCues {
+    /// The row of the cue stack of the play shows the cue of `go`, and each row below it Cue 1.
+    fn from(go: GoCue) -> Self {
         let mut cues = [0; LEVELS];
-        cues[0] = step.cue;
+        cues[0] = go.cue;
         Self {
             cues,
             row: 0,
-            at: step.at.map(Since::from),
+            at: go.at.map(Since::from),
             starts: Default::default(),
             chases: Default::default(),
         }
@@ -459,25 +459,25 @@ impl From<CueStep> for CueSteps {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CueRow {
     pub level: u8,
-    pub look: u16,
+    pub stack: u16,
 }
 
 /// A row of Go and Back of a play in a picture (A 147): the cue stack that it steps, its
 /// active cue and the cue that its Go starts next, counted from 0. `next` is `None` when Go
 /// starts no cue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StepRow {
-    pub look: u16,
+pub struct ActiveRow {
+    pub stack: u16,
     pub cue: u16,
     pub next: Option<u16>,
 }
 
 /// As the commands count: the cue and the next cue from 1.
-impl Serialize for StepRow {
+impl Serialize for ActiveRow {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut row = serializer.serialize_struct("StepRow", 3)?;
-        row.serialize_field("look", &self.look)?;
+        let mut row = serializer.serialize_struct("ActiveRow", 3)?;
+        row.serialize_field("stack", &self.stack)?;
         row.serialize_field("cue", &(u32::from(self.cue) + 1))?;
         row.serialize_field("next", &self.next.map(|next| u32::from(next) + 1))?;
         row.end()
@@ -517,7 +517,7 @@ fn rows_after(
     Some(rows)
 }
 
-/// A play on the tick thread: which look, its priority level, where it is, its start order,
+/// A play on the tick thread: which cue stack, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
 /// time of its start (its Fade in counts from it), its beats since then (CHASE-BEATS), whether
 /// it has no Fade in (A 42), when the press on a button that started it becomes a long press
@@ -530,7 +530,7 @@ fn rows_after(
 pub struct Play {
     pub play: PlayId,
     // 0 for the show of a song: `stack` gives the answer.
-    look: u16,
+    stack: u16,
     pub priority: PriorityLevel,
     /// The picture has the answer that the window needs: whether it waits for its Start.
     #[serde(rename = "waits", serialize_with = "whether_it_waits")]
@@ -563,7 +563,7 @@ pub struct Play {
     /// The cue of each row of Go and Back (A 55, A 147).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
-    pub steps: CueSteps,
+    pub active: ActiveCues,
     /// Each row of Go and Back, from the row of its cue stack, with its active cue and the
     /// cue that Go starts next, counted from 1 as in the commands: the picture shows them
     /// (A 58, A 146, A 147). A play of a cue stack with chase timing has none. Only a
@@ -572,9 +572,9 @@ pub struct Play {
     #[serde(serialize_with = "in_rows")]
     #[cfg_attr(
         feature = "ts",
-        ts(type = "Array<{ look: number, cue: number, next: number | null }>")
+        ts(type = "Array<{ stack: number, cue: number, next: number | null }>")
     )]
-    pub rows: [Option<StepRow>; LEVELS],
+    pub rows: [Option<ActiveRow>; LEVELS],
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
     /// at the Playhead of the song and not at the time since it began, and it has no cue stack
     /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
@@ -586,9 +586,9 @@ pub struct Play {
 }
 
 impl Play {
-    /// The cue stack that it plays: `None` for the show of a song, which is no saved look.
+    /// The cue stack that it plays: `None` for the show of a song, which is no saved cue stack.
     pub fn stack(&self) -> Option<u16> {
-        self.song.is_none().then_some(self.look)
+        self.song.is_none().then_some(self.stack)
     }
 
     /// The time and the beats since its start, at `now` on `clock`.
@@ -598,7 +598,7 @@ impl Play {
 }
 
 fn in_rows<S: serde::Serializer>(
-    rows: &[Option<StepRow>; LEVELS],
+    rows: &[Option<ActiveRow>; LEVELS],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(rows.iter().flatten())
@@ -657,7 +657,7 @@ impl Plays {
     /// It offers `level` of the intensity of its cue.
     pub fn start(
         &mut self,
-        (play, look, priority): (PlayId, u16, PriorityLevel),
+        (play, stack, priority): (PlayId, u16, PriorityLevel),
         (when, at_once, level): (When, bool, u8),
         clock: &Clock,
         now: Duration,
@@ -668,7 +668,7 @@ impl Plays {
         if let Some(slot) = self.0.get_mut(play.slot()) {
             *slot = Some(Play {
                 play,
-                look,
+                stack,
                 priority,
                 state,
                 order,
@@ -678,7 +678,7 @@ impl Plays {
                 at_once,
                 long_press: None,
                 level,
-                steps: CueSteps::default(),
+                active: ActiveCues::default(),
                 rows: [None; LEVELS],
                 song: None,
             });
@@ -825,9 +825,9 @@ impl Plays {
             .get_mut(press.play.slot())?
             .as_mut()
             .filter(|held| held.play == press.play && held.state.plays())?;
-        stepped.steps.cues = after(stepped.steps.cues, press.step())?;
-        stepped.steps.row = press.row.level;
-        stepped.steps.at = Some(stepped.since(clock, now));
+        stepped.active.cues = after(stepped.active.cues, press.step())?;
+        stepped.active.row = press.row.level;
+        stepped.active.at = Some(stepped.since(clock, now));
         Some(stepped)
     }
 
@@ -842,9 +842,9 @@ impl Plays {
         }
     }
 
-    /// Every play of `look` takes the priority level `priority` (M16).
-    pub fn prioritise(&mut self, look: u16, priority: PriorityLevel) {
-        for play in (self.0.iter_mut().flatten()).filter(|play| play.stack() == Some(look)) {
+    /// Every play of `stack` takes the priority level `priority` (M16).
+    pub fn prioritise(&mut self, stack: u16, priority: PriorityLevel) {
+        for play in (self.0.iter_mut().flatten()).filter(|play| play.stack() == Some(stack)) {
             play.priority = priority;
         }
     }
@@ -855,7 +855,7 @@ impl Plays {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
         {
-            now.steps.cues = cues;
+            now.active.cues = cues;
         }
     }
 
@@ -868,12 +868,12 @@ impl Plays {
         }
     }
 
-    /// `play` shows its cues as `steps` gives them.
-    pub fn set_steps(&mut self, play: PlayId, steps: CueSteps) {
+    /// `play` shows its cues as `active` gives them.
+    pub fn set_active(&mut self, play: PlayId, active: ActiveCues) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
         {
-            now.steps = steps;
+            now.active = active;
         }
     }
 
@@ -920,11 +920,14 @@ impl Plays {
     /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
     /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
     /// Go starts no cue in a play that does not step.
-    pub fn with_rows<I: IntoIterator<Item = StepRow>>(mut self, rows: impl Fn(&Play) -> I) -> Self {
+    pub fn with_rows<I: IntoIterator<Item = ActiveRow>>(
+        mut self,
+        rows: impl Fn(&Play) -> I,
+    ) -> Self {
         for play in self.0.iter_mut().flatten() {
-            let steps = play.state.plays();
-            let mut each = rows(play).into_iter().map(|row| StepRow {
-                next: row.next.filter(|_| steps),
+            let active = play.state.plays();
+            let mut each = rows(play).into_iter().map(|row| ActiveRow {
+                next: row.next.filter(|_| active),
                 ..row
             });
             play.rows = core::array::from_fn(|_| each.next());

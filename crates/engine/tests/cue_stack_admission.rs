@@ -81,10 +81,10 @@ fn panel(pixels: u16) -> (Engine, engine::Sender, engine::Wakes, Arc<mock::Heard
     (engine, sender, wakes, heard)
 }
 
-/// Starts look 1 now.
+/// Starts cue stack 1 now.
 fn start() -> Command {
-    Command::StartLook {
-        look: 1,
+    Command::StartStack {
+        stack: 1,
         when: When::Now,
         at_once: false,
         level: u8::MAX,

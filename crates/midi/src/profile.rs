@@ -171,7 +171,7 @@ pub enum Shows {
 
 /// What an LED shows.
 #[derive(Clone, Copy, Debug)]
-pub struct Look {
+pub struct LedPicture {
     pub shows: Shows,
     /// Red, green and blue. An LED shows the nearest colour that it has.
     pub colour: [u8; 3],
@@ -312,9 +312,14 @@ impl Profile {
             .unwrap_or(0)
     }
 
-    /// The message that sets the LED of `control` to `look`, off with none. `first_half` says
+    /// The message that sets the LED of `control` to `picture`, off with none. `first_half` says
     /// whether a beat is in its first half. `None` for a control with no LED.
-    pub fn led(&self, control: &Control, look: Option<Look>, first_half: bool) -> Option<Vec<u8>> {
+    pub fn led(
+        &self,
+        control: &Control,
+        picture: Option<LedPicture>,
+        first_half: bool,
+    ) -> Option<Vec<u8>> {
         let led = match control.kind {
             Kind::Pad => &self.pad_led,
             Kind::Key => &self.key_led,
@@ -325,14 +330,14 @@ impl Profile {
             Address::Controller(number) => (CONTROLLER, number),
         };
         let states = led.states();
-        let light = look.map_or(Light::Off, |look| match look.shows {
-            Shows::Ready => look.ready.unwrap_or(states.ready),
+        let light = picture.map_or(Light::Off, |picture| match picture.shows {
+            Shows::Ready => picture.ready.unwrap_or(states.ready),
             Shows::Waiting => states.waiting,
-            Shows::Running => look.running.unwrap_or(states.running),
+            Shows::Running => picture.running.unwrap_or(states.running),
         });
         Some(match led {
             Led::Palette(led) => {
-                let colour = look.map_or(0, |look| self.nearest(look.colour));
+                let colour = picture.map_or(0, |picture| self.nearest(picture.colour));
                 let (channel, colour) = match light {
                     Light::Dim => (led.dim, colour),
                     Light::Bright => (led.bright, colour),
@@ -352,7 +357,7 @@ impl Profile {
             }
             Led::Rgb(led) => {
                 // A part of a colour has 7 bits in a message.
-                let full = look.map_or([0; 3], |look| look.colour.map(|part| part / 2));
+                let full = picture.map_or([0; 3], |picture| picture.colour.map(|part| part / 2));
                 let dimmed = |part: u8| {
                     let part = u16::from(part) * u16::from(led.dim) / u16::from(DATA - 1);
                     u8::try_from(part).unwrap_or(DATA - 1)

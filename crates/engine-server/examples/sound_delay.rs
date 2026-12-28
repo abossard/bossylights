@@ -119,8 +119,8 @@ fn run_mode(mode: &str, seconds: u64, own: &[String]) -> Result<Value, Failure> 
         send(&mut socket, &output(1, &to, universes, rate)).await?;
         send(&mut socket, &json!({"SetAudioInput": {"input": input}})).await?;
         send(&mut socket, &json!({"SetTempoSource": {"source": "Audio"}})).await?;
-        send(&mut socket, &json!({"PressButton": {"look": COLOURS}})).await?;
-        send(&mut socket, &json!({"ReleaseButton": {"look": COLOURS}})).await?;
+        send(&mut socket, &json!({"PressButton": {"stack": COLOURS}})).await?;
+        send(&mut socket, &json!({"ReleaseButton": {"stack": COLOURS}})).await?;
         set_log(&mut socket, json!({"Choice": choice})).await
     })?;
 

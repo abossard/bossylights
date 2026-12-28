@@ -423,9 +423,9 @@ fn a_hand_that_is_gone_permits_no_light_of_doctor() {
 /// @SHOW-OPEN (A 190): Blackout follows the operator. Press counts start at each output.
 #[test]
 fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press() {
+    use cue_stacks::Show;
     use engine_core::health::HealthSample;
     use engine_core::{Outcome, OutputNumber, Status};
-    use looks::Looks;
 
     #[expect(
         clippy::disallowed_types,
@@ -478,7 +478,7 @@ fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press(
     let base = sender.show_base().unwrap();
     let patch = (*sender.patch()).clone();
     let show = base
-        .prepare(&[new], patch, Looks::new(), sender.group_masters())
+        .prepare(&[new], patch, Show::new(), sender.group_masters())
         .unwrap();
     sender.replace_show(show).unwrap();
     wakes.wake_at(at).unwrap();

@@ -1,6 +1,6 @@
 [package]
-name = "looks"
-description = "Saved looks: checked against the patch and compiled into plans for the core. A calculation, off the tick thread."
+name = "cue-stacks"
+description = "Saved cue stacks: checked against the patch and compiled into plans for the core. A calculation, off the tick thread."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,26 +1,26 @@
-//! Show file rows: the count limit of looks, a row with a Wave of an old build, and a round trip of
+//! Show file rows: the count limit of cue stacks, a row with a Wave of an old build, and a round trip of
 //! a cue that refers to a later row.
 
+use cue_stacks::Show;
 use engine_core::{
-    ChannelNumbers, Color, LOOKS, Lights, PatchCommand, Pixels, Refusal, SavedLook, Text,
-    Universes, Unopened, Wheel,
+    CUES, ChannelNumbers, Color, Lights, PatchCommand, Pixels, Refusal, SavedCue, Text, Universes,
+    Unopened, Wheel,
 };
-use looks::Looks;
 use rig::{Patch, Whole};
 use show_file::{read, write};
 use std::num::NonZeroU16;
 
 #[test]
-fn the_reader_stops_decoding_looks_at_the_count_limit() {
+fn the_reader_stops_decoding_cues_at_the_count_limit() {
     let empty = Patch::new(
         Universes::new(1).unwrap(),
         Lights::new(8).unwrap(),
         Whole(|_| NonZeroU16::MIN),
     );
-    let file = write(&empty, &Looks::new(), &[]).unwrap();
-    // The next element is valid JSON, but could never deserialize as a look.
-    // Only a reader that stops decoding at the limit can report TooManyLooks.
-    for count in [LOOKS - 1, LOOKS, LOOKS + 1] {
+    let file = write(&empty, &Show::new(), &[]).unwrap();
+    // The next element is valid JSON, but could never deserialize as a cue stack.
+    // Only a reader that stops decoding at the limit can report TooManyCues.
+    for count in [CUES - 1, CUES, CUES + 1] {
         let mut rows: Vec<_> = (1..=count)
             .map(|id| format!(r#"{{"look":{id},"name":"rest","cue":{{"entries":[{{"light":1,"count":1,"values":{{}}}}]}}}}"#))
             .collect();
@@ -30,13 +30,13 @@ fn the_reader_stops_decoding_looks_at_the_count_limit() {
             &format!(r#""looks": [{}]"#, rows.join(",")),
         );
         let result = read(&text, &empty);
-        if count < LOOKS {
+        if count < CUES {
             assert!(matches!(result, Err(Unopened::Broken { .. })));
         } else {
             assert_eq!(
                 result,
                 Err(Unopened::Refused {
-                    reason: Refusal::TooManyLooks { most: LOOKS as u16 }
+                    reason: Refusal::TooManyCues { most: CUES as u16 }
                 })
             );
             // Count before decoding any other part of an oversized project.
@@ -53,7 +53,7 @@ fn a_saved_row_with_a_wave_is_broken_also_beside_a_cue_and_if_one_is_null() {
         Lights::new(8).unwrap(),
         Whole(|_| NonZeroU16::MIN),
     );
-    let file = write(&empty, &Looks::new(), &[]).unwrap();
+    let file = write(&empty, &Show::new(), &[]).unwrap();
     for fields in [
         r#""cue":{"entries":[{"light":1,"count":1,"values":{}}]},"pattern":null"#,
         r#""cue":null,"pattern":{"Wave":{"target":{"Group":{"group":"front"}},"period":1,"palette":{"Cue":{"look":3}}}}"#,
@@ -97,25 +97,25 @@ fn a_cue_that_refers_to_a_later_row_opens_and_round_trips() {
         .0
         .unwrap();
     let mut file: serde_json::Value =
-        serde_json::from_str(&write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
+        serde_json::from_str(&write(&patch, &Show::new(), &[]).unwrap()).unwrap();
     let cue = serde_json::json!({"look":3,"name":"red","cue":{"entries":[
         {"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}
     ]}});
     let refers = serde_json::json!({"look":2,"name":"refers","cue":{"entries":[],"refers_to":3}});
-    for looks in [serde_json::json!([cue]), serde_json::json!([refers, cue])] {
-        file["looks"] = looks;
-        let (rig, looks, outputs) = read(&file.to_string(), &empty).unwrap();
-        let canonical = write(&rig, &looks, &outputs).unwrap();
-        assert_eq!(read(&canonical, &empty), Ok((rig, looks, outputs)));
+    for show in [serde_json::json!([cue]), serde_json::json!([refers, cue])] {
+        file["looks"] = show;
+        let (rig, show, outputs) = read(&file.to_string(), &empty).unwrap();
+        let canonical = write(&rig, &show, &outputs).unwrap();
+        assert_eq!(read(&canonical, &empty), Ok((rig, show, outputs)));
     }
 }
 
 #[test]
 fn a_cue_with_each_value_and_a_note_fits_the_room_of_a_row() {
     let escaped = "\u{1}".repeat(Text::MOST);
-    // LOOKS_ROOM keeps this room for every look row and its line separator, beside the other
-    // parts of the looks. A longer cue row takes the rest from the room of the patch.
-    let room = (show_file::LOOKS_ROOM - show_file::BESIDE_ROWS_ROOM) / LOOKS - 6;
+    // CUES_ROOM keeps this room for every cue stack row and its line separator, beside the other
+    // parts of the show. A longer cue row takes the rest from the room of the patch.
+    let room = (show_file::CUES_ROOM - show_file::BESIDE_ROWS_ROOM) / CUES - 6;
     let real = 99.999;
     let row = serde_json::json!({"look": u16::MAX, "name": escaped, "cue": {
         "entries": [{"light": 16_384, "count": 1, "values": {
@@ -127,7 +127,7 @@ fn a_cue_with_each_value_and_a_note_fits_the_room_of_a_row() {
         }}],
         "fade_in": real, "hold": real, "note": escaped
     }});
-    let saved: SavedLook = serde_json::from_value(row).unwrap();
+    let saved: SavedCue = serde_json::from_value(row).unwrap();
     let line = serde_json::to_string(&saved).unwrap();
     assert!(line.len() <= room, "{} bytes", line.len());
 }
@@ -179,16 +179,16 @@ fn asserts_the_length_within_the_room(text: &str) -> bool {
     })
 }
 
-/// The room of a row is `LOOKS_ROOM` less the sum of all other rooms. The test takes the room from `show_file::LOOKS_ROOM`
+/// The room of a row is `CUES_ROOM` less the sum of all other rooms. The test takes the room from `show_file::CUES_ROOM`
 /// and checks the length of the row against it. A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new.
 #[test]
-fn the_room_of_a_row_is_the_looks_room_less_the_one_sum_of_the_other_rooms() {
+fn the_room_of_a_row_is_the_cues_room_less_the_one_sum_of_the_other_rooms() {
     const NAME: &str = "a_cue_with_each_value_and_a_note_fits_the_room_of_a_row";
     let row = text_of(&source("tests/rows.rs"), NAME);
     assert!(!row.is_empty(), "tests/rows.rs has the test {NAME}");
     assert!(
-        has_whole_name(&row, "show_file::LOOKS_ROOM"),
-        "{NAME} takes the room of a row from `show_file::LOOKS_ROOM`"
+        has_whole_name(&row, "show_file::CUES_ROOM"),
+        "{NAME} takes the room of a row from `show_file::CUES_ROOM`"
     );
     assert!(
         asserts_the_length_within_the_room(&row),

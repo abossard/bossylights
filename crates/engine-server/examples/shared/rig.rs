@@ -1,4 +1,4 @@
-//! The benchmark rig: each workload's strips, groups and looks, as `send_to_frame` sets them
+//! The benchmark rig: each workload's strips, groups and cue stacks, as `send_to_frame` sets them
 //! up.
 
 use engine::{Begun, Sender};
@@ -27,7 +27,7 @@ impl Workload {
         }
     }
 
-    /// Whether its looks play. The idle rig plays nothing and gets no group edits.
+    /// Whether its cue stacks play. The idle rig plays nothing and gets no group edits.
     pub(crate) fn plays(self) -> bool {
         !matches!(self, Self::Idle)
     }
@@ -120,7 +120,7 @@ fn begin(sender: &mut Sender, command: Command) -> Result<Begun, String> {
 }
 
 /// Holds `rgb`, and `intensity` when given, on `target` in the programmer and records them
-/// as a cue: the next free look. Ends the play that Record starts.
+/// as a cue: the next free cue stack. Ends the play that Record starts.
 fn cue(
     sender: &mut Sender,
     target: Target,
@@ -133,7 +133,7 @@ fn cue(
     record(sender, colour(target, rgb))
 }
 
-/// Records what the programmer holds after `value` as a cue: the next free look. Ends the play
+/// Records what the programmer holds after `value` as a cue: the next free cue stack. Ends the play
 /// that Record starts.
 fn record(sender: &mut Sender, value: Command) -> Result<(), String> {
     send(sender, value)?;
@@ -143,14 +143,28 @@ fn record(sender: &mut Sender, value: Command) -> Result<(), String> {
     send(sender, Command::ReleaseHold { play })
 }
 
-/// Gives the 2 cues of `look` a Fade in of `count` seconds or beats, and no Hold.
-fn fade_over(sender: &mut Sender, look: u16, count: u16) -> Result<(), String> {
+/// Gives the 2 cues of `stack` a Fade in of `count` seconds or beats, and no Hold.
+fn fade_over(sender: &mut Sender, stack: u16, count: u16) -> Result<(), String> {
     let fade = Real::of(u16::MAX, count).ok_or("a Fade in")?;
     for cue in [1, 2] {
         let seconds = fade;
-        send(sender, Command::SetFadeIn { look, cue, seconds })?;
+        send(
+            sender,
+            Command::SetFadeIn {
+                stack,
+                cue,
+                seconds,
+            },
+        )?;
         let seconds = Real::default();
-        send(sender, Command::SetHold { look, cue, seconds })?;
+        send(
+            sender,
+            Command::SetHold {
+                stack,
+                cue,
+                seconds,
+            },
+        )?;
     }
     Ok(())
 }
@@ -215,11 +229,11 @@ pub(crate) fn prepare_strips(
             },
         ),
     )?;
-    send(sender, Command::RecordCue { look: 2 })?;
+    send(sender, Command::RecordCue { stack: 2 })?;
     fade_over(sender, 2, 1)?;
     let strips = Target::Group { group: text(BEATS) };
     let roots = 3..3 + workload.beats() as u16;
-    for look in roots.clone() {
+    for stack in roots.clone() {
         let pulse = Command::ApplyPalette {
             target: strips,
             palette: text(PULSE),
@@ -227,29 +241,29 @@ pub(crate) fn prepare_strips(
         };
         record(sender, pulse)?;
         send(sender, colour(strips, BACKGROUND))?;
-        begin(sender, Command::RecordCue { look })?;
+        begin(sender, Command::RecordCue { stack })?;
         let unit = TimeUnit::Beats;
-        send(sender, Command::SetTimeUnit { look, unit })?;
-        fade_over(sender, look, look - 1)?;
+        send(sender, Command::SetTimeUnit { stack, unit })?;
+        fade_over(sender, stack, stack - 1)?;
     }
     // Measure what the compiler actually reserved, including an event sample.
     // Start the background before the other Low roots, so their colour wins.
     let mut visits = 0;
     let roots = [(1, PriorityLevel::Low), (2, PriorityLevel::Normal)]
         .into_iter()
-        .chain(roots.map(|look| (look, PriorityLevel::Low)))
+        .chain(roots.map(|stack| (stack, PriorityLevel::Low)))
         .filter(|_| workload.plays());
-    for (look, priority) in roots {
-        send(sender, Command::SetPriorityLevel { look, priority })?;
+    for (stack, priority) in roots {
+        send(sender, Command::SetPriorityLevel { stack, priority })?;
         visits += 2 * sender
-            .looks()
-            .plan(look)
+            .show()
+            .plan(stack)
             .map_err(|r| format!("{r:?}"))?
             .work();
         begin(
             sender,
-            Command::StartLook {
-                look,
+            Command::StartStack {
+                stack,
                 when: When::Now,
                 at_once: false,
                 level: u8::MAX,
