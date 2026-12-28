@@ -5,6 +5,7 @@ import type { FixtureLight } from "./lights";
 import type { Hit, Marks, Rig, Stage } from "./stage-3d";
 import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, SIDES, type Look } from "./stage-camera";
 import { standsOf } from "./stage-scene";
+import { surfacesOf } from "./stage-strips";
 import { AXES, draggedBy, draggedPart, draggedTurn } from "./stage-text";
 
 /** The least time between two draws, in ms: at most 30 frames in 1 second. */
@@ -81,7 +82,7 @@ export function Visualizer3D(props: Props) {
     resized();
     return own() ?? framed(roomExtent(props.size()), FIRST_ANGLES, aspect());
   });
-  const stands = createMemo(() => standsOf(props.room().places, props.bodies()));
+  const stands = createMemo(() => standsOf(props.room().places, props.bodies(), surfacesOf(props.room().shapes)));
   const rig = (): Rig => ({ room: props.room(), stands: stands(), lights: props.lights() });
 
   let gone = false;

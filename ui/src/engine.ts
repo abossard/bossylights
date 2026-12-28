@@ -65,6 +65,8 @@ export interface Engine {
   bodies: () => Promise<Reply | undefined>;
   /** The light of each fixture in the newest frame. Ask only for a view that shows light (`createLights`). */
   lights: () => Promise<Reply | undefined>;
+  /** This connection draws the Visualizer in its own window until it ends. The engine refuses it while another one does. */
+  holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second, for the load. `null`: it does not show. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
   /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
@@ -341,6 +343,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     fxPicture: (fx) => answered({ FxPicture: fx }),
     bodies: () => answered("Bodies"),
     lights: () => answered("Lights"),
+    holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answered({ AddFolder: { path, show_id } }),

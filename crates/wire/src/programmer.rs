@@ -4,7 +4,7 @@
 use crate::{ActiveCue, Band, UpdateSource};
 use alloc::string::String;
 use alloc::vec::Vec;
-use engine_core::room::PlaceAct;
+use engine_core::room::{PlaceAct, StripAct};
 use engine_core::{ChannelRuns, Control, Kind, Level, PaletteKind, Property, Real, Text, Value};
 use rig::{ControlLines, ControlPlace};
 use serde::{Deserialize, Serialize};
@@ -131,6 +131,8 @@ pub enum Act {
     },
     /// The selected fixtures get another place in the room of the Visualizer (VISUALIZER-ROOM).
     Place(PlaceAct),
+    /// The selected strips and panels get another form in the room of the Visualizer (STRIPS).
+    Strip(StripAct),
     /// Confirm of Update: each held value of `lines` goes into its palette or its cue, and a value
     /// that no cue controls goes into `cue`, when the operator selected one.
     Confirm {
@@ -159,6 +161,7 @@ impl Act {
             | Self::StoreColour { .. }
             | Self::StorePositions { .. }
             | Self::Place(_)
+            | Self::Strip(_)
             | Self::Confirm { .. } => Kind::Edit,
         }
     }

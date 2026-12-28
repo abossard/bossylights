@@ -570,6 +570,12 @@ async function windowText() {
   });
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
   const to = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  /** Gives `text` to the page as its next press. */
+  const tell = async (text: string) => {
+    const page = (await until(`the window asks for the press of ${text}`, () => asked, (waiting) => waiting !== undefined))!;
+    asked = undefined;
+    page.end(text);
+  };
   return {
     /** Runs in the window before its page, and on: posts what the page shows. */
     script: `{
@@ -596,17 +602,17 @@ async function windowText() {
       for (const change of ["focus", "blur"]) window.addEventListener(change, send);
       send();
       const ask = () => fetch("${to}press").then((r) => r.text()).then((name) => {
+        const label = name.match(/^close the window (.+)$/)?.[1];
+        if (label) window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label });
         [...document.querySelectorAll("button")].find((each) => each.textContent === name)?.click();
         ask();
       }, ask);
       ask();
     }`,
     /** Presses the button with the text `name` in the window. */
-    press: async (name: string) => {
-      const page = (await until(`the window asks for the press of ${name}`, () => asked, (waiting) => waiting !== undefined))!;
-      asked = undefined;
-      page.end(name);
-    },
+    press: tell,
+    /** Closes the window as a person does. `label` is its name in the app: `main` or `visualizer`. */
+    shut: (label: string) => tell(`close the window ${label}`),
     /** How many times the window loaded its page. */
     loads: () => loads.size,
     /** The text of each control that shows and is on: a layout, a page of Execute, a cue stack that plays. */
@@ -624,6 +630,19 @@ async function windowText() {
       return new Promise((closed) => server.close(closed));
     },
   };
+}
+
+/** The two windows of the app: the desk, and the Visualizer in its own window. The app gives `script` to both, and each page tells its own `windowText`. */
+async function windowTexts() {
+  const [desk, visualizer] = [await windowText(), await windowText()];
+  const script = `if (new URLSearchParams(location.search).get("view") === "Visualizer") ${visualizer.script} else ${desk.script}`;
+  return { desk, visualizer, script };
+}
+
+/** The desk shows the layout Stage with the Visualizer in 3D and its buttons. */
+async function showStage(desk: Awaited<ReturnType<typeof windowText>>) {
+  await desk.press("Stage");
+  await until("the window shows the Visualizer in Stage", desk.lines, (lines) => desk.on().includes("Stage") && lines.includes("edit room"));
 }
 
 function windowProcesses(): string {
@@ -667,17 +686,30 @@ test("the window shows the engine on the test port, its title has the name of th
   }
 });
 
-/** Ends the process of the page of the window of `program` by force. macOS names it after the program, so the program of the test has a name that no other app has. */
-async function endPage(program: string) {
-  const name = `"${basename(program)} Web Content"`;
+/** The processes of the pages of `program`. macOS names them after the program, so the program of the test has a name that no other app has. */
+const pagePids = (program: string): number[] =>
+  execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).split(`"${basename(program)} Web Content"`).slice(1).flatMap((each) => (each.match(/ pid = (\d+)/) ?? []).slice(1, 2).map(Number));
+
+/** Ends the process of a page of `program` by force: a page that is not in `others`. */
+async function endPage(program: string, others: number[] = []) {
   await until(
-    `macOS ends the process ${name}`,
+    `macOS ends the process of a page of ${basename(program)}`,
     () => {
-      const pid = execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).split(name)[1]?.match(/ pid = (\d+)/)?.[1];
-      return pid !== undefined && process.kill(Number(pid), "SIGKILL"); // it throws for a process that ended before
+      const pid = pagePids(program).find((each) => !others.includes(each));
+      return pid !== undefined && process.kill(pid, "SIGKILL"); // it throws for a process that ended before
     },
     (killed) => killed,
   );
+}
+
+/** The app with a name of its own, for `pagePids`. It starts the engine that is beside it. */
+function namedApp() {
+  const app = mkdtempSync(join(tmpdir(), "bossylights-app-"));
+  folders.add(app);
+  const program = join(app, `bossylights-${ADDRESS.split(":")[1]}`);
+  linkSync(programs().bossylights, program);
+  linkSync(programs()["bossylights-engine"], join(app, "bossylights-engine"));
+  return program;
 }
 
 /** The two dimmers of the Mover, its colour macro, which rests at 5, the dimmer of the UV wash and the dimmer of the Ball. */
@@ -690,12 +722,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
   test.slow(); // A busy computer gives the page of a hidden window little time (#413), and this test reads it more than once.
   const device = await litFolder();
   const window = await windowText();
-  // The app of this test has a name of its own, for `endPage`. It starts the engine that is beside it.
-  const app = mkdtempSync(join(tmpdir(), "bossylights-app-"));
-  folders.add(app);
-  const program = join(app, `bossylights-${ADDRESS.split(":")[1]}`);
-  linkSync(programs().bossylights, program);
-  linkSync(programs()["bossylights-engine"], join(app, "bossylights-engine"));
+  const program = namedApp();
   const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script }, false, program);
   const file = `${device.show}.playing`;
   const again = playAgain(page);
@@ -809,6 +836,78 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
   }
 });
 
+/** Each channel of universe 1. */
+const UNIVERSE = Array.from({ length: 512 }, (_, at) => at + 1);
+
+// STRIPS: Own window in the app. A web view opens no window by itself, so the app builds the window `visualizer`, with a page process of its own. It gives it the script of the test, and the test page can close it.
+// The desk has the note only while the engine says that a connection holds the view, so the note also proves that the own window talks to the engine of the test.
+// The picture is not checked here: a hidden page can say that it is hidden, and then it draws nothing.
+test("Own window in the app: the Visualizer opens in a window with a page process of its own, and the desk says so. The view is back on the desk when the operator closes that window or its page ends by force, and the own window closes with the desk. The output does not change", { tag: ["@f-shell", "@VIEW-3D"] }, async ({ baseURL }) => {
+  test.slow(); // As the tests of the page before it.
+  const note = "the visualizer is in its own window. close that window to show it here.";
+  const device = await litFolder();
+  const { desk, visualizer, script } = await windowTexts();
+  const program = namedApp();
+  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: script }, false, program);
+  const held = async () => ((await query(ADDRESS)) as unknown as { visualizer_window: boolean }).visualizer_window;
+  try {
+    await until("the window shows connected", desk.lines, (lines) => lines.includes("connected"));
+    await showStage(desk);
+    await device.drive(88);
+    const lit = await device.next(UNIVERSE);
+    const same = async (why: string) => expect(await device.next(UNIVERSE), `${why} changes no channel`).toEqual(lit);
+    const pages = pagePids(program);
+    expect(pages.length, "the desk has 1 page process").toBe(1);
+
+    const opens = async () => {
+      const loads = visualizer.loads();
+      expect(desk.lines(), "the desk has the button Own window").toContain("own window");
+      await desk.press("Own window");
+      await until("the own window loads its page", visualizer.loads, (count) => count > loads);
+      await until("the own window shows the Visualizer", visualizer.lines, (lines) => lines.includes("edit room"));
+      await until("the desk says where the Visualizer is", desk.lines, (lines) => lines.includes(note));
+      expect(await held()).toBe(true);
+      expect(desk.lines()).not.toContain("own window");
+      expect(visualizer.showing().focus, "a window of a test takes no focus").toBe("false");
+      await same("the own window");
+    };
+    /** The view is on the desk again, in the same load of the desk. The app runs on. */
+    const back = async (why: string) => {
+      await until(`the view is on the desk: ${why}`, desk.lines, (lines) => lines.includes("own window") && !lines.includes(note));
+      expect(await held()).toBe(false);
+      expect(desk.loads()).toBe(1);
+      expect(shell.process.exitCode).toBeNull();
+      await same(why);
+    };
+
+    await test.step("The operator opens and closes the own window", async () => {
+      await opens();
+      await visualizer.shut("visualizer");
+      await back("the own window closed");
+    });
+
+    await test.step("The page process of the own window ends by force, and the next press loads the page again", async () => {
+      await opens();
+      await endPage(program, pages);
+      await back("the page of the own window ended");
+      await opens();
+    });
+
+    await test.step("The desk closes and takes the own window with it", async () => {
+      await desk.shut("main");
+      await endsWell(shell);
+      expect(await held()).toBe(false);
+      await same("the end of the app");
+    });
+  } catch (cause) {
+    throw new Error(`Own window in the app failed\n${desk.status()}\n${visualizer.status()}\nShell output:\n${shell.said()}\nWindow processes:\n${windowProcesses()}`, { cause });
+  } finally {
+    await kill(shell.process);
+    for (const window of [desk, visualizer]) await window.close();
+    device.close();
+  }
+});
+
 test("the engine ends again directly after each start: the app stops after 3 starts, and the desk says what the operator can do", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN"] }, async ({ baseURL }) => {
   test.slow(); // As the test before it.
   const device = await litFolder();
@@ -821,9 +920,9 @@ test("the engine ends again directly after each start: the app stops after 3 sta
   const starts = () => readFileSync(log, "utf8").split("\n").length - 1;
   const windows: Array<Awaited<ReturnType<typeof windowText>>> = [];
   const open = async () => {
-    const window = await windowText();
-    windows.push(window);
-    return { window, shell: startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script }, false, program) };
+    const { desk: window, visualizer, script } = await windowTexts();
+    windows.push(window, visualizer);
+    return { window, visualizer, shell: startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: script }, false, program) };
   };
   const text = "the engine does not start. quit bossylights, then open it again.";
   const givesUp = async ({ window, shell }: Awaited<ReturnType<typeof open>>) => {
@@ -849,10 +948,17 @@ test("the engine ends again directly after each start: the app stops after 3 sta
     expect(await device.next([1])).toEqual([0]);
     await device.drive(88);
 
+    // The Visualizer is in its own window. It says the same as the desk when the engine starts no more.
+    await showStage(second.window);
+    expect(second.window.lines(), "the desk has the button Own window").toContain("own window");
+    await second.window.press("Own window");
+    await until("the own window shows the Visualizer", second.visualizer.lines, (shown) => shown.includes("edit room"));
+
     // The fault comes back while the engine runs. A forced end soon after a start counts as one of the 3, so the app starts it 2 or 3 times.
     writeFileSync(fault, "");
     process.kill((await enginePids())[0], "SIGKILL");
     await givesUp(second);
+    await until("the own window says what the operator can do", second.visualizer.lines, (shown) => shown.includes(text));
     expect(starts()).toBeGreaterThan(5);
   } finally {
     for (const child of started) await kill(child);

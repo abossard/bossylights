@@ -544,6 +544,7 @@ impl Project {
                     | Command::SetStackColour { .. }
                     | Command::Place { .. }
                     | Command::PlaceAsGroup { .. }
+                    | Command::ShapeStrip { .. }
                     | Command::EditRoom(_)
                     | Command::SetDefaultFadeOut { .. }
                     | Command::AddLayout(_)

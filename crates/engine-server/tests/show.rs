@@ -686,6 +686,439 @@ async fn each_act_on_the_places_of_many_fixtures_is_one_step_and_a_refused_one_c
     let _ = std::fs::remove_file(&file);
 }
 
+/// The length of a strip or a panel (STRIPS): it goes to each selected fixture with pixels and to no
+/// other one, it is 1 step of Undo, and a refused one changes nothing. No act moves a fixture, and a
+/// restart gives the same forms. A form that nobody edited has the start size.
+#[tokio::test]
+async fn a_length_goes_to_each_selected_strip_as_one_step_and_a_restart_gives_the_same_forms() {
+    let file = show_file("strip-length");
+    let (mut first, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR", 1)).await;
+    for (name, address) in [("Strip 1", 10), ("Strip 2", 20)] {
+        command(&mut socket, strip(name, address)).await;
+    }
+    let length = |fixtures: &[u16], mm: i32| {
+        let members: Vec<_> = (fixtures.iter())
+            .map(|fixture| json!({"Fixture": {"fixture": fixture}}))
+            .collect();
+        json!({"ShapeStrip": {"members": members, "act": {"Length": mm}}})
+    };
+    let undo = || json!("Undo");
+    // (the event, its command, whether the engine takes it, the forms after it). A form is its length
+    // in mm and whether it is an own one, for each of the 2 strips.
+    let start = [(1000, false), (1000, false)];
+    let one = [(5000, true), (1000, false)];
+    let both = [(1, true), (1, true)];
+    let no_pixels = json!({"Refused": {"reason": "NoPixels"}});
+    let events = [
+        ("no length", length(&[2], 0), false, start),
+        ("too long", length(&[2], 100_001), false, start),
+        ("the least number", length(&[2], i32::MIN), false, start),
+        ("only a PAR", length(&[1], 5000), false, start),
+        (
+            "the start length",
+            length(&[2], 1000),
+            true,
+            [(1000, true), (1000, false)],
+        ),
+        ("Undo of it", undo(), true, start),
+        ("a PAR and a strip", length(&[1, 2], 5000), true, one),
+        ("the same again", length(&[2], 5000), true, one),
+        ("is no step of Undo", undo(), true, start),
+        ("2 strips", length(&[2, 3], 1), true, both),
+        ("1 Undo for both", undo(), true, start),
+        ("the strip again", length(&[2], 5000), true, one),
+        ("a refused one", length(&[2, 3], 100_001), false, one),
+        (
+            "the most",
+            length(&[3], 100_000),
+            true,
+            [(5000, true), (100_000, true)],
+        ),
+    ];
+    let forms = |lengths: [(i32, bool); 2]| {
+        let form = |(fixture, (length, own)): (u16, (i32, bool))| {
+            json!({
+                "fixture": fixture, "own": own, "segments": 3, "rows": 1, "length": length,
+                "width": 333, "row_spacing": 333, "start": "Left", "zigzag": false,
+            })
+        };
+        [2, 3]
+            .into_iter()
+            .zip(lengths)
+            .map(form)
+            .collect::<Vec<_>>()
+    };
+    // The setting of each form, without what the engine calculates from it.
+    let shown = |picture: &Value| -> Vec<Value> {
+        let shapes = picture["room"]["shapes"].as_array().expect("shapes");
+        let mut shapes: Vec<_> = (shapes.iter())
+            .map(|shape| {
+                let keys = [
+                    "fixture",
+                    "own",
+                    "segments",
+                    "rows",
+                    "length",
+                    "width",
+                    "row_spacing",
+                    "start",
+                    "zigzag",
+                ];
+                Value::from_iter(keys.map(|key| (key, shape[key].clone())))
+            })
+            .collect();
+        shapes.sort_by_key(|shape| shape["fixture"].as_u64());
+        shapes
+    };
+    let before = picture(&mut socket).await;
+    assert_eq!(shown(&before), forms(start), "at the start");
+    let mut last = start;
+    for (event, sent, taken, lengths) in events {
+        let reply = command(&mut socket, sent).await;
+        assert_eq!(reply == json!("Accepted"), taken, "{event}: {reply}");
+        assert_eq!(
+            reply == no_pixels,
+            event == "only a PAR",
+            "{event}: {reply}"
+        );
+        let now = picture(&mut socket).await;
+        assert_eq!(shown(&now), forms(lengths), "{event}");
+        for part in ["places", "size", "things"] {
+            assert_eq!(now["room"][part], before["room"][part], "{event}: {part}");
+        }
+        last = lengths;
+    }
+    let saved = picture(&mut socket).await["room"].take();
+    wait_for_saves(&mut socket).await;
+    stop(&mut socket, &mut first).await;
+
+    let (mut second, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    let again = picture(&mut socket).await;
+    assert_eq!(shown(&again), forms(last), "after a restart");
+    assert_eq!(again["room"], saved, "the same room after a restart");
+    stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Each act on the form of a strip (STRIPS): the 1 setting that it changes, the head of each segment
+/// from the top left, and the counts of what does not fit. The same value again is no step of Undo,
+/// and a value outside the limits changes nothing.
+#[tokio::test]
+async fn each_act_on_the_form_of_a_strip_changes_one_setting_and_the_order_of_its_heads() {
+    let file = show_file("strip-acts");
+    let (mut running, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    patch_once_read(&mut socket, par("PAR", 1)).await;
+    let six = json!({"PatchStrip": {
+        "name": "Strip", "pixels": 6, "color": "Rgb", "at": {"universe": 1, "address": 10},
+    }});
+    command(&mut socket, six).await;
+    let shape = |fixture: u16, act: Value| json!({"ShapeStrip": {"members": [{"Fixture": {"fixture": fixture}}], "act": act}});
+    let start = json!({
+        "fixture": 2, "own": false, "segments": 6, "rows": 1, "length": 1000, "width": 167,
+        "row_spacing": 167, "start": "Left", "zigzag": false, "segment_length": 166_667,
+        "row_step": 167, "order": null, "unused": 0, "unpatched": 0,
+    });
+    // (the act, the parts of the form that are other after it)
+    let events = [
+        (
+            json!({"SegmentLength": 62_500}),
+            json!({"own": true, "length": 375, "segment_length": 62_500}),
+        ),
+        // The length is in whole mm.
+        (json!({"SegmentLength": 62_501}), json!({})),
+        // Another number of segments keeps the length.
+        (
+            json!({"Segments": 3}),
+            json!({"segments": 3, "segment_length": 125_000, "unused": 3}),
+        ),
+        (
+            json!({"SegmentLength": 62_500}),
+            json!({"length": 188, "segment_length": 62_667}),
+        ),
+        (json!({"Rows": 2}), json!({"rows": 2, "unused": 0})),
+        (
+            json!({"Start": "Right"}),
+            json!({"start": "Right", "order": [2, 1, 0, 5, 4, 3]}),
+        ),
+        (
+            json!({"Zigzag": true}),
+            json!({"zigzag": true, "order": [2, 1, 0, 3, 4, 5]}),
+        ),
+        (
+            json!({"Start": "Left"}),
+            json!({"start": "Left", "order": [0, 1, 2, 5, 4, 3]}),
+        ),
+        (
+            json!({"Segments": 4}),
+            json!({
+                "segments": 4, "segment_length": 47_000, "unpatched": 2,
+                "order": [0, 1, 2, 3, null, null, 5, 4],
+            }),
+        ),
+        (
+            json!({"Zigzag": false}),
+            json!({"zigzag": false, "order": [0, 1, 2, 3, 4, 5, null, null]}),
+        ),
+        // Rows do not overlap, and 0 means that they touch.
+        (
+            json!({"Width": 200}),
+            json!({"width": 200, "row_step": 200}),
+        ),
+        (json!({"Width": 10}), json!({"width": 10, "row_step": 167})),
+        (
+            json!({"RowSpacing": 0}),
+            json!({"row_spacing": 0, "row_step": 10}),
+        ),
+        (
+            json!({"RowSpacing": 100}),
+            json!({"row_spacing": 100, "row_step": 100}),
+        ),
+        (
+            json!({"Length": 5000}),
+            json!({"length": 5000, "segment_length": 1_250_000}),
+        ),
+        (json!("General"), start.clone()),
+        (json!("General"), json!({})),
+    ];
+    let wrong = [
+        json!({"SegmentLength": 0}),
+        json!({"SegmentLength": i32::MIN}),
+        // 3 segments and more of it are over 100 m, and 1 segment or more of it rounds to 0 mm.
+        json!({"SegmentLength": 40_000_000}),
+        json!({"SegmentLength": 1}),
+        json!({"Length": 0}),
+        json!({"Segments": 0}),
+        json!({"Segments": 16_385}),
+        json!({"Rows": 0}),
+        json!({"Rows": 16_384}),
+        json!({"Width": 0}),
+        json!({"Width": 100_001}),
+        json!({"RowSpacing": -1}),
+        json!({"RowSpacing": 100_001}),
+    ];
+    let before = picture(&mut socket).await;
+    assert_eq!(before["room"]["shapes"], json!([start]), "the start form");
+    let mut forms = vec![start];
+    for (act, other) in events {
+        for wrong in &wrong {
+            let reply = command(&mut socket, shape(2, wrong.clone())).await;
+            assert!(reply.get("Refused").is_some(), "{wrong}: {reply}");
+        }
+        let no_pixels = json!({"Refused": {"reason": "NoPixels"}});
+        let reply = command(&mut socket, shape(1, act.clone())).await;
+        assert_eq!(reply, no_pixels, "a PAR: {act}");
+        let mut form = forms.last().unwrap().clone();
+        assert_eq!(
+            picture(&mut socket).await["room"]["shapes"],
+            json!([form]),
+            "each refused act before {act}"
+        );
+        let reply = command(&mut socket, shape(2, act.clone())).await;
+        assert_eq!(reply, json!("Accepted"), "{act}");
+        for (part, value) in other.as_object().unwrap() {
+            form[part] = value.clone();
+        }
+        let now = picture(&mut socket).await;
+        assert_eq!(now["room"]["shapes"], json!([form]), "after {act}");
+        assert_eq!(now["room"]["places"], before["room"]["places"], "{act}");
+        if form != *forms.last().unwrap() {
+            forms.push(form);
+        }
+    }
+    // An act with no change is no step of Undo.
+    while forms.len() > 1 {
+        forms.pop();
+        assert_eq!(command(&mut socket, json!("Undo")).await, json!("Accepted"));
+        let now = picture(&mut socket).await;
+        assert_eq!(now["room"]["shapes"], json!([forms.last()]), "Undo");
+    }
+    stop(&mut socket, &mut running).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// The form of a bar whose file has no grid (STRIPS). It stays with a new name, address or type, and
+/// the counts follow the heads. A type with no pixels has no form, and the old type has the old form
+/// again. A new fixture with the number of a fixture that went has the start form.
+#[tokio::test]
+async fn the_form_of_a_bar_follows_its_fixture_and_a_new_fixture_starts_with_the_general_form() {
+    let file = show_file("strip-bar");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus/American_DJ");
+    let start_engine = || engine_with_fixtures(Some(("--show", &file)), Some(&fixtures));
+    let (mut first, listen) = start_engine();
+    let mut socket = connect(&listen).await;
+    let bar = json!({"Patch": {
+        "name": "Bar", "maker": "American DJ", "model": "Mega Bar RGBA", "mode": "34 Channel",
+        "at": {"universe": 1, "address": 1},
+    }});
+    patch_once_read(&mut socket, bar.clone()).await;
+    let mode = |mode: &str| {
+        json!({"ChangeType": {
+            "fixture": 1, "maker": "American DJ", "model": "Mega Bar RGBA", "mode": mode,
+        }})
+    };
+    let shape =
+        |act: Value| json!({"ShapeStrip": {"members": [{"Fixture": {"fixture": 1}}], "act": act}});
+    let form = |own: bool, length: i32, start: &str, order: Value, unpatched: u16| {
+        json!([{
+            "fixture": 1, "own": own, "segments": 8, "rows": 1, "length": length, "width": 125,
+            "row_spacing": 125, "start": start, "zigzag": false, "segment_length": length * 125,
+            "row_step": 125, "order": order, "unused": 0, "unpatched": unpatched,
+        }])
+    };
+    let general = form(false, 1000, "Left", Value::Null, 0);
+    let long = form(true, 2000, "Left", Value::Null, 0);
+    let own = form(true, 2000, "Right", json!([7, 6, 5, 4, 3, 2, 1, 0]), 0);
+    let half = form(
+        true,
+        2000,
+        "Right",
+        json!([null, null, null, null, 3, 2, 1, 0]),
+        4,
+    );
+    let undo = || json!("Undo");
+    let to = json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 101}}});
+    let events = [
+        ("a length", shape(json!({"Length": 2000})), &long),
+        ("from the right", shape(json!({"Start": "Right"})), &own),
+        (
+            "a new name",
+            json!({"Rename": {"fixture": 1, "name": "Long bar"}}),
+            &own,
+        ),
+        ("a new address", to, &own),
+        ("fewer heads", mode("18 Channel"), &half),
+        ("no pixels", mode("4 Channel"), &json!([])),
+        ("the old type", mode("34 Channel"), &own),
+        ("no fixture", json!({"Unpatch": {"fixture": 1}}), &json!([])),
+        ("a new fixture with its number", bar, &general),
+        ("Undo of the new fixture", undo(), &json!([])),
+        ("Undo of Remove", undo(), &own),
+    ];
+    let shapes = |picture: Value| picture["room"]["shapes"].clone();
+    assert_eq!(shapes(picture(&mut socket).await), general, "at the start");
+    for (event, sent, form) in events {
+        let reply = command(&mut socket, sent).await;
+        assert!(reply.get("Refused").is_none(), "{event}: {reply}");
+        assert_eq!(shapes(picture(&mut socket).await), *form, "{event}");
+    }
+    wait_for_saves(&mut socket).await;
+    stop(&mut socket, &mut first).await;
+
+    let (mut second, listen) = start_engine();
+    let mut socket = connect(&listen).await;
+    assert_eq!(shapes(picture(&mut socket).await), own, "after a restart");
+    stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Reads the stream of `socket` up to the first `Changed` that has `wanted` at `place`.
+async fn until_changed(socket: &mut Socket, place: &str, wanted: &Value) {
+    loop {
+        let message = socket.next().await.unwrap().unwrap();
+        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        if reply["Changed"].pointer(place) == Some(wanted) {
+            return;
+        }
+    }
+}
+
+/// STRIPS: 1 connection at most draws the Visualizer in its own window. Each other connection is
+/// refused, and only the end of the holder, with or without a close frame, makes it free again.
+/// Another show, Lock and Blackout keep it, no frame changes, and a new engine starts free.
+#[tokio::test]
+async fn one_connection_holds_the_visualizer_until_it_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Friday.bossylights");
+    let other_file = folder.path().join("Saturday.bossylights");
+    let (mut running, listen) = engine(&file, false);
+    let hold = json!("HoldVisualizer");
+    let accepted = json!("Accepted");
+    let refused = json!({"Refused": {"reason": "VisualizerIsOpen"}});
+    let mut desk = connect(&listen).await;
+    let start = picture(&mut desk).await;
+    assert_eq!(start["visualizer_window"], json!(false), "a new engine");
+    let mut stream = connect(&listen).await;
+    answer_to(&mut stream, &json!("Subscribe")).await;
+
+    let mut holder = connect(&listen).await;
+    assert_eq!(answer_to(&mut holder, &hold).await, accepted);
+    until_changed(&mut stream, "/visualizer_window", &json!(true)).await;
+    assert_eq!(answer_to(&mut holder, &hold).await, accepted, "again");
+    assert_eq!(answer_to(&mut desk, &hold).await, refused);
+    let held = picture(&mut desk).await;
+    assert_eq!(held["visualizer_window"], json!(true));
+    assert_eq!(held["frame"], start["frame"], "a hold sends nothing");
+
+    // Another connection ends. It holds Blackout, so the end of its Blackout says that the engine
+    // took everything from it.
+    let mut other = connect(&listen).await;
+    assert_eq!(answer_to(&mut other, &hold).await, refused);
+    let flash = json!({"Blackout": {"on": true, "press": "Flash"}});
+    assert_eq!(command(&mut other, flash).await, accepted);
+    let holders = "/state/blackout_hold/holders";
+    until_changed(&mut stream, holders, &json!(1)).await;
+    drop(other);
+    until_changed(&mut stream, holders, &json!(0)).await;
+    assert_eq!(answer_to(&mut desk, &hold).await, refused, "still held");
+
+    let drew = json!({"VisualizerDrew": null});
+    assert_eq!(answer_to(&mut desk, &drew).await, accepted);
+    for event in [
+        json!({"Blackout": {"on": true}}),
+        json!({"Blackout": {"on": false}}),
+        json!({"LockExecute": {"on": true}}),
+        json!({"LockExecute": {"on": false}}),
+    ] {
+        assert_eq!(command(&mut desk, event.clone()).await, accepted, "{event}");
+        let now = picture(&mut desk).await;
+        assert_eq!(now["visualizer_window"], json!(true), "after {event}");
+    }
+    let new_show = json!({"NewShow": {"path": other_file}});
+    assert_eq!(answer_to(&mut desk, &new_show).await, accepted);
+    let now = picture(&mut desk).await;
+    assert_ne!(now["show_id"], start["show_id"]);
+    assert_eq!(now["visualizer_window"], json!(true), "after another show");
+
+    // The holder ends with no close frame, as after a crash. 2 windows then ask at the same time.
+    drop(holder);
+    until_changed(&mut stream, "/visualizer_window", &json!(false)).await;
+    let mut windows = [connect(&listen).await, connect(&listen).await];
+    let [first, second] = &mut windows;
+    let answers = tokio::join!(answer_to(first, &hold), answer_to(second, &hold));
+    let first_holds = answers.0 == accepted;
+    let wanted = if first_holds {
+        (accepted.clone(), refused.clone())
+    } else {
+        (refused.clone(), accepted.clone())
+    };
+    assert_eq!(answers, wanted, "1 of 2 windows");
+    until_changed(&mut stream, "/visualizer_window", &json!(true)).await;
+
+    // It ends with a close frame, and the one that was refused gets it.
+    let [first, second] = &mut windows;
+    let (holder, waits) = if first_holds {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    holder.close(None).await.unwrap();
+    until_changed(&mut stream, "/visualizer_window", &json!(false)).await;
+    assert_eq!(answer_to(waits, &hold).await, accepted);
+
+    // The engine stops while it is held.
+    stop(&mut desk, &mut running).await;
+    let (mut running, listen) = engine(&other_file, false);
+    let mut desk = connect(&listen).await;
+    let again = picture(&mut desk).await;
+    assert_eq!(again["visualizer_window"], json!(false), "a new engine");
+    assert_eq!(answer_to(&mut desk, &hold).await, accepted);
+    stop(&mut desk, &mut running).await;
+}
+
 /// As group gives each fixture the cell of the group grid (VISUALIZER-ROOM). A strip whose pixels
 /// have a cell each takes the cell of its first member. Without a selected group it is refused.
 #[tokio::test]

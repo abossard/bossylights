@@ -400,6 +400,7 @@ where
         Arc::clone(&hashes),
         shown_facts.clone(),
     );
+    let visualizer_window = watch::channel(None).0;
     let found = found::start(
         Arc::clone(&hashes),
         found::Asked {
@@ -407,6 +408,7 @@ where
             offer: offer.watch(),
             record_live: record_live.watch(),
             place: place.subscribe(),
+            visualizer_window: visualizer_window.subscribe(),
             no_room: shown_no_room,
             session_log: session_log.subscribe(),
             doctor: shown_doctor.subscribe(),
@@ -489,6 +491,7 @@ where
         offer,
         record_live,
         visualizer: watch::channel(None).0,
+        visualizer_window,
         place,
         no_room,
         session_log,
@@ -683,6 +686,8 @@ struct Api {
     record_live: RecordLive,
     /// How the last window that sent it draws the Visualizer, for the load.
     visualizer: watch::Sender<Option<(Hand, wire::Drew)>>,
+    /// The connection that draws the Visualizer in its own window. No desk draws it then.
+    visualizer_window: watch::Sender<Option<Hand>>,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
     /// The songs on the decks that have no show for want of room, as the front says it.
@@ -977,6 +982,8 @@ struct Finds {
     record_live: record_live::View,
     /// What the MIDI controller mirrors.
     place: controller::Place,
+    /// A connection draws the Visualizer in its own window.
+    visualizer_window: bool,
     /// The choice for the session log, and its file.
     session_log: Arc<wire::SessionLog>,
     /// Doctor, when the desk has it.
@@ -1003,6 +1010,7 @@ impl Finds {
             offer: found.asked.offer.borrow().clone(),
             record_live: found.asked.record_live.borrow().clone(),
             place: found.asked.place.borrow().clone(),
+            visualizer_window: found.asked.visualizer_window.borrow().is_some(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
             doctor: found.asked.doctor.borrow().clone(),
             input: found.sources.input.view(),
@@ -2295,6 +2303,7 @@ async fn take(
             api.visualizer_drew(hand, drew);
             Slot::ready(json(&Reply::Accepted))
         }
+        Request::HoldVisualizer => Slot::ready(json(&replied(api.hold_visualizer(hand)))),
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
         Request::NewRecording { show_id } => enqueue(Job::NewRecording, show_id),
@@ -3879,12 +3888,29 @@ impl Api {
         });
     }
 
+    /// `hand` draws the Visualizer in its own window, unless another hand does.
+    fn hold_visualizer(&self, hand: Hand) -> Result<Reply<'static>, Refusal> {
+        let mut holder = hand;
+        self.visualizer_window.send_if_modified(|held| {
+            let free = held.is_none();
+            holder = *held.get_or_insert(hand);
+            free
+        });
+        if holder == hand {
+            Ok(Reply::Accepted)
+        } else {
+            Err(Refusal::VisualizerIsOpen)
+        }
+    }
+
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
     /// stops. A let-go that changes nothing queues nothing, for example of a hand that
     /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
         self.place.send_if_modified(|place| place.learn(hand, None));
         self.visualizer_drew(hand, None);
+        self.visualizer_window
+            .send_if_modified(|held| held.take_if(|holder| *holder == hand).is_some());
         // never refused for room: its let-go kept a place in the queue
         let _ = self.at_front(|sender| sender.drop_hand(hand)).await;
     }
@@ -4006,6 +4032,7 @@ fn picture(
         project: now.project,
         library: now.finds.library,
         adapters: now.finds.adapters,
+        visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),
         virtualdj: virtualdj(now, songs),
@@ -4177,6 +4204,7 @@ fn changed(
         project: now.project,
         library: now.finds.library,
         adapters: now.finds.adapters,
+        visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),
         virtualdj: Some(virtualdj(now, &now.finds.songs.0))

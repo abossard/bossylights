@@ -8,12 +8,17 @@ const UNITS = { mm: 1, cm: 10, m: 1000 } as const;
 /** A length in m, for example `1.50 m`. It has 3 decimals when it is no whole cm. */
 export const lengthText = (mm: number): string => `${(mm / UNITS.m).toFixed(mm % UNITS.cm === 0 ? 2 : 3)} m`;
 
+/** The number and the unit of a text such as `1.5 m`. A text with no unit has the unit `none`. Undefined for another text. */
+function numberIn(text: string, none: keyof typeof UNITS): { number: number; unit: keyof typeof UNITS } | undefined {
+  const [, number, unit = none] = /^([+-]?(?:\d+[.,]?\d*|[.,]\d+))\s*(mm|cm|m)?$/i.exec(text.trim()) ?? [];
+  return number === undefined ? undefined : { number: Number(number.replace(",", ".")), unit: unit.toLowerCase() as keyof typeof UNITS };
+}
+
 /** The whole mm of a text such as `1.5`, `1.5 m`, `150 cm` or `-250mm`. No unit means m. Undefined for another text. */
 export function lengthIn(text: string): number | undefined {
-  const [, number, unit = "m"] = /^([+-]?(?:\d+[.,]?\d*|[.,]\d+))\s*(mm|cm|m)?$/i.exec(text.trim()) ?? [];
-  if (number === undefined) return undefined;
+  const typed = numberIn(text, "m");
   // A sum with 0 gives 0 and not -0.
-  return Math.round(Number(number.replace(",", ".")) * UNITS[unit.toLowerCase() as keyof typeof UNITS]) + 0;
+  return typed && Math.round(typed.number * UNITS[typed.unit]) + 0;
 }
 
 /** Why `text` is no length, or undefined when it is one. */
@@ -29,6 +34,32 @@ const between = ([least, most]: readonly [number, number]) => (text: string): st
 export const coordinateFault = between(LIMITS.coordinate);
 export const roomHeightFault = between(LIMITS.room_side);
 export const thingLengthFault = between(LIMITS.thing_size);
+/** The length or the width of a strip or a panel, and the way from one row to the next. */
+export const stripLengthFault = between(LIMITS.strip_length);
+export const rowSpacingFault = between(LIMITS.strip_row_spacing);
+
+/** The length of a segment, which the engine has in micrometres, for example `62.5 mm`. */
+export const segmentLengthText = (um: number): string => `${um / 1000} mm`;
+
+/** The whole micrometres of a text such as `62.5`, `62.5 mm` or `5 cm`. No unit means mm, as the field shows it. Undefined for another text. */
+export function segmentLengthIn(text: string): number | undefined {
+  const typed = numberIn(text, "mm");
+  return typed && Math.round(typed.number * UNITS[typed.unit] * 1000) + 0;
+}
+
+/** Why `text` is no length of a segment, or undefined when it is one. One segment can be as long as the longest strip. */
+export function segmentLengthFault(text: string): string | undefined {
+  const [um, most] = [segmentLengthIn(text), LIMITS.strip_length[1]];
+  if (um === undefined) return "Type a length, for example 62.5 mm";
+  return um < 1 || um > most * 1000 ? `Type a length over 0 mm, to ${most} mm` : undefined;
+}
+
+/** Why `text` is no number of segments or of rows, or undefined when it is one. The engine refuses too many segments of all rows. */
+export function segmentsFault(text: string): string | undefined {
+  const [least, most] = LIMITS.strip_segments;
+  const count = /^\d+$/.test(text.trim()) ? Number(text) : 0;
+  return count < least || count > most ? `Type a whole number from ${least} to ${most}` : undefined;
+}
 
 export const hazeText = (percent: number): string => `${percent}%`;
 

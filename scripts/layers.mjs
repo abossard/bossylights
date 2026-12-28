@@ -91,10 +91,12 @@ export const UI_FILES = {
   "lights.ts": "view", // the light of each fixture, as the engine decodes it from the output
   "stage-rows.ts": "calc", // the estimates and the frame rate of the Visualizer
   "stage-scene.ts": "calc", // what stands in the 3D picture, its beams, and where each fixture is
+  "stage-strips.ts": "calc", // the lit side of a strip or a panel in the 3D picture, from its form
   "stage-camera.ts": "calc", // from where the operator looks into the 3D picture
   "stage-text.ts": "calc", // the lengths and the angles of the room as the operator types them, what the hand asks for, and its preview
   "stage-3d.ts": "view", // draws the scene with three.js. Only Visualizer3D.tsx loads it, with import()
   "Visualizer.tsx": "view", // the rig live, in rows by group (VISUALIZER-LIVE)
+  "visualizer-window.ts": "view", // the Visualizer in its own window: which window draws, and full screen (STRIPS)
   "Visualizer3D.tsx": "view", // the rig in 3D: when it draws, and the press, the drag and the wheel
   "LibraryFaults.tsx": "view", // the fixture files and modes that the desk cannot read, with the words for each reason
   "Execute.tsx": "view",

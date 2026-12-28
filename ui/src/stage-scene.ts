@@ -11,10 +11,6 @@ const CLEAR_AIR = 0.3;
 /** The lens of a dark head. */
 const DARK = 42;
 
-/** The box of the desk's general model of a panel: its longer side, and the least of its shorter one. */
-const PANEL_M = 1;
-const LINE_M = 0.12;
-
 /** Where a fixture is: its mounting point, and its angles there around X, Y and Z. It turns around Z first, then around X, then around Y. */
 interface Foot {
   at: Three;
@@ -29,6 +25,13 @@ export interface Solid {
   tilt: number;
   offset: Three;
   size: Three;
+}
+
+/** A strip or a panel: its form, the size of all its rows, and its boxes, each `offset` from the middle of the rows. */
+export interface Surface {
+  form: RoomPicture["shapes"][number];
+  size: Three;
+  boxes: ReadonlyArray<Pick<Solid, "offset" | "size">>;
 }
 
 /** A part of a fixture. */
@@ -58,10 +61,12 @@ export interface Beam extends Lens {
   soft: number;
 }
 
-/** The lit side of a pixel panel. */
+/** The lit side of a strip or a panel. */
 export interface Face extends Part {
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-  columns: number;
+  form: Surface["form"];
+  light: StageLight;
+  /** Whether a head shows its light now. Undefined while no head flashes. */
+  shows: ((head: number) => boolean) | undefined;
 }
 
 export interface Scene {
@@ -76,27 +81,25 @@ export interface Scene {
 /** What the picture needs of the light of a fixture. */
 export interface Shining {
   stage: StageLight;
-  /** The pixels of a panel, row by row, 4 bytes for each. */
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-  /** The columns of a panel. Each other fixture has none. */
-  columns?: number;
 }
 
 /** A fixture at its place. */
 export interface Stand {
   body: Body;
   foot: Foot;
+  /** Only a strip or a panel has it. */
+  surface: Surface | undefined;
 }
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const three = (values: Three, each: (value: number) => number): Three => [each(values[0]), each(values[1]), each(values[2])];
 
 /** Each fixture at the place that the engine gives it. A fixture whose body is not there yet draws nothing. */
-export function standsOf(places: RoomPicture["places"], bodies: readonly Body[]): Stand[] {
+export function standsOf(places: RoomPicture["places"], bodies: readonly Body[], surfaces: ReadonlyMap<number, Surface>): Stand[] {
   const of = new Map(bodies.map((body) => [body.fixture, body]));
   return places.flatMap(({ fixture, at, turn }) => {
     const body = of.get(fixture);
-    return body ? [{ body, foot: { at: three(at, (mm) => mm / 1000), turn: three(turn, (tenths) => radians(tenths / 10)) } }] : [];
+    return body ? [{ body, surface: surfaces.get(fixture), foot: { at: three(at, (mm) => mm / 1000), turn: three(turn, (tenths) => radians(tenths / 10)) } }] : [];
   });
 }
 
@@ -106,12 +109,6 @@ const MODELS = {
   Bar: { pivot: 0.16, box: [1, 0.14, 0.14], lenses: [0.96, 0.12] },
   Lamp: { pivot: 0.22, box: [0.26, 0.3, 0.26], lenses: [0.22, 0.22] },
 } as const satisfies Record<string, { pivot: number; box: Three; lenses: readonly [number, number] }>;
-
-/** The size of a panel with this grid. */
-function panelSize(columns: number, rows: number): Three {
-  const pixel = PANEL_M / Math.max(columns, rows);
-  return [Math.max(LINE_M, columns * pixel), Math.max(LINE_M, rows * pixel), 0.05];
-}
 
 /** Whether a head that flashes `flash` times in 1000 seconds shows its light at `now` ms. */
 const flashes = (flash: number, now: number) => flash === 0 || ((now * flash) / 1e6) % 1 < 0.5;
@@ -138,7 +135,7 @@ function beamsOf(lens: Lens, aim: Aim, strength: number, now: number): Beam[] {
 }
 
 /** The parts of one fixture. A fixture that can give light has none until its light is there. */
-function partsOf({ body, foot }: Stand, light: Shining | undefined, air: number, now: number): Scene {
+function partsOf({ body, foot, surface }: Stand, light: Shining | undefined, air: number, now: number): Scene {
   const none: Scene = { solids: [], lenses: [], beams: [], faces: [], moves: false };
   const part = (at: Three, size: Three): Part => ({ fixture: body.fixture, stand: foot, at, pan: 0, tilt: 0, offset: [0, 0, 0], size });
   if (body.form === "Hazer" || body.form === "Plain") {
@@ -148,15 +145,22 @@ function partsOf({ body, foot }: Stand, light: Shining | undefined, air: number,
   const aims = light?.stage.heads ?? [];
   const [first] = aims;
   if (light === undefined || first === undefined) return none;
+  // A bar has its beams until the operator gives it a form.
+  if (body.form === "Panel" || surface?.form.own) {
+    if (surface === undefined) return none;
+    const { form, size, boxes } = surface;
+    const at: Three = [0, size[1] / 2, 0];
+    const flash = aims.some((aim) => aim.flash > 0);
+    const shows = flash ? (head: number) => flashes((aims[head] ?? first).flash, now) : undefined;
+    return {
+      ...none,
+      solids: boxes.map((box) => ({ ...part(at, size), ...box })),
+      faces: [{ ...part(at, size), offset: [0, 0, size[2]], form, light: light.stage, shows }],
+      moves: flash && light.stage.rgb.some((part) => part > 0),
+    };
+  }
   const columns = body.columns ?? body.heads;
   const lines = Math.max(1, Math.ceil(body.heads / Math.max(1, columns)));
-  if (body.form === "Panel") {
-    const size = panelSize(columns, lines);
-    const box = part([0, 0.1 + size[1] / 2, 0], size);
-    if (light.columns === undefined) return { ...none, solids: [box] };
-    const pixels = flashes(first.flash, now) ? light.pixels : light.pixels.map((part, at) => (at % 4 === 3 ? part : 0));
-    return { ...none, solids: [box], faces: [{ ...box, offset: [0, 0, size[2]], pixels, columns: light.columns }], moves: first.flash > 0 && light.stage.rgb.some((part) => part > 0) };
-  }
   const { pivot, box, lenses: [across, deep] } = MODELS[body.form];
   const at: Three = [0, pivot, 0];
   const turnOf = (aim: Aim) => ({ pan: radians(aim.pan), tilt: radians(aim.tilt) });

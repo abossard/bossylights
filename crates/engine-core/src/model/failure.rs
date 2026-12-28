@@ -296,6 +296,17 @@ pub enum Refusal {
         least: i32,
         most: i32,
     },
+    /// No fixture of the selection is a strip or a panel (STRIPS).
+    NoPixels,
+    /// This length of a strip or a panel is from `least` to `most` mm ([`crate::room::Strip::LEAST`]).
+    StripLength {
+        least: i32,
+        most: i32,
+    },
+    /// All rows of a strip or a panel together have from 1 to `most` segments.
+    StripSegments {
+        most: u16,
+    },
     /// The haze of the picture is at most `most` percent ([`crate::room::Room::HAZE_MOST`]).
     TooMuchHaze {
         most: u8,
@@ -310,4 +321,6 @@ pub enum Refusal {
     NoGroupSelected,
     /// 8 FX run at the same time, and the command needs one more (FX-ITEM).
     NoFreeFx,
+    /// Another connection draws the Visualizer in its own window.
+    VisualizerIsOpen,
 }

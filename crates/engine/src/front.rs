@@ -1404,6 +1404,10 @@ impl Base {
                 .looks
                 .with_placed_as_group(group.as_str(), apart, &self.patch)?
                 .into(),
+            Command::ShapeStrip { members, act } => self
+                .looks
+                .with_strip_shaped(members.as_slice(), act, &self.patch)?
+                .into(),
             Command::EditRoom(edit) => self.looks.with_room_edited(edit, &self.patch)?.into(),
             Command::SetDefaultFadeOut { seconds } => {
                 self.looks.with_default_fade_out(seconds).into()

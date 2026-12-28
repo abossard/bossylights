@@ -40,6 +40,17 @@ pub struct Body {
     pub estimates: Vec<Estimate>,
 }
 
+impl Body {
+    /// The columns and the rows of the pixels of a strip or a panel. The heads of a bar are 1 row. Each
+    /// other fixture has none.
+    pub(crate) fn grid(&self) -> Option<(u16, u16)> {
+        matches!(self.form, Form::Panel | Form::Bar).then(|| {
+            let columns = self.columns.unwrap_or(self.heads).max(1);
+            (columns, self.heads.div_ceil(columns).max(1))
+        })
+    }
+}
+
 /// The general shape of a fixture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

@@ -1503,6 +1503,15 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         );
     }
     let sides = |sides: Value| json!({"size": {"sides": sides, "height": 2600}});
+    // A strip has at most as many segments as a patch has lights (STRIPS).
+    let grid = |segments: usize, rows: usize| {
+        let strip = of(&strip, "segments", json!(segments));
+        json!([of(&strip, "rows", json!(rows))])
+    };
+    for (segments, rows) in [(most, 1), (1, most), (128, most / 128)] {
+        let strips = grid(segments, rows);
+        assert!(open(&[("strips", &strips)]).is_ok(), "{segments} x {rows}");
+    }
     let broken = [
         ("2 places of a fixture", "places", json!([place, place])),
         ("2 strips of a fixture", "strips", json!([strip, strip])),
@@ -1511,6 +1520,10 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
             "places",
             json!([of(&place, "at", json!([0, 100_001, 0]))]),
         ),
+        ("a segment too many", "strips", grid(most + 1, 1)),
+        ("a row too many", "strips", grid(128, most / 128 + 1)),
+        ("65536 segments", "strips", grid(256, 256)),
+        ("the most of each number", "strips", grid(65_535, 65_535)),
         ("a haze over 100", "room", json!({"haze": 101})),
         ("17 things", "room", json!({"things": things(17)})),
         (

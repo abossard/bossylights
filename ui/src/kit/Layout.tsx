@@ -21,11 +21,11 @@ import { ViewHead } from "./ViewHead.tsx";
  * The body of a `canvas` is a drawing with a CSS file of its own, and it goes to the edges of the view. The head, the empty text, the refusal and the other slots are those of each view.
  * A canvas that is too low for its slots scrolls as a whole under its head.
  */
-export function View(props: { name: string; reading?: string | undefined; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; canvas?: boolean; refused?: string | undefined; children: JSX.Element }) {
+export function View(props: { ref?: (view: HTMLElement) => void; name: string; reading?: string | undefined; tools?: JSX.Element; side?: JSX.Element; foot?: JSX.Element; wide?: boolean; canvas?: boolean; refused?: string | undefined; children: JSX.Element }) {
   const desk = useContext(DeskContext);
   const faults = () => saidOnce([props.refused, desk?.unread(props.name)]);
   return (
-    <section class="k-view" aria-label={props.name} data-wide={props.wide ? "" : undefined} data-canvas={props.canvas ? "" : undefined}>
+    <section ref={(view) => props.ref?.(view)} class="k-view" aria-label={props.name} data-wide={props.wide ? "" : undefined} data-canvas={props.canvas ? "" : undefined}>
       <ViewHead name={props.name} reading={props.reading} />
       <Show when={props.tools}>{(tools) => <div class="k-view-tools">{tools()}</div>}</Show>
       <div class="k-view-body">{props.children}</div>

@@ -50,8 +50,8 @@ mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
 pub use mix::{
     CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs,
-    InFade, Leaves, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart, SongPlace,
-    Source as MixSource, stops, unkept, wins,
+    InFade, Leaves, MixSource, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart,
+    SongPlace, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -1240,6 +1240,15 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         apart: room::Apart,
     },
+    /// Give each strip and panel of `members` a form of its own in the room of the Visualizer
+    /// (STRIPS): no fixture moves and the output does not change. A fixture with no pixels stays as
+    /// it is. Refused with `EmptyGroup` for no members, with `NoPixels` when no member has pixels,
+    /// and with the limit of the setting: then no form changes.
+    ShapeStrip {
+        #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
+        members: Members,
+        act: room::StripAct,
+    },
     /// Change one setting of the room of the Visualizer (VISUALIZER-ROOM): no fixture moves and the
     /// output does not change. Refused with the limit of the setting, and with `NoSuchThing`.
     EditRoom(room::RoomEdit),
@@ -1517,6 +1526,7 @@ impl Command {
             | Self::SetStackColour { .. }
             | Self::Place { .. }
             | Self::PlaceAsGroup { .. }
+            | Self::ShapeStrip { .. }
             | Self::EditRoom(_)
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)

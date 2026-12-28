@@ -1,13 +1,14 @@
 // The 3D picture of the Visualizer as the operator sees it, and when the window draws it (VISUALIZER-LIVE).
-import { expect, type Locator, type Page } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page } from "@playwright/test";
+import { query, request, send } from "./api";
 import { boxOf, pixelsAt } from "./layout";
-import { settled } from "./settled";
+import { fitted, settled } from "./settled";
 
 type Own = { draws3d: { calls: number; frames: Set<number> } };
 
-/** Counts, in each document that `page` opens from now, the calls that draw in 3D. Call it before the page opens. */
-export const countDraws = (page: Page) =>
-  page.addInitScript(() => {
+/** Counts, in each document that `pages` opens from now, the calls that draw in 3D. A context also counts for the windows that its pages open. Call it before the page opens. */
+export const countDraws = (pages: Page | BrowserContext) =>
+  pages.addInitScript(() => {
     const draws: Own["draws3d"] = { calls: 0, frames: new Set() };
     (window as unknown as Own).draws3d = draws;
     for (const context of [WebGLRenderingContext, WebGL2RenderingContext]) {
@@ -191,3 +192,125 @@ export const rednessOf = (picture: Awaited<ReturnType<typeof pictureOf>>) => pic
 
 /** Where red light is in the 3D picture, in px of the window, also where it is weak. */
 export const redLight = async (canvas: Locator) => pointsIn(canvas, await drawnAs(canvas, "the red light", () => true, EDGE_PX), (colour) => redness(colour) > 20, EDGE_PX);
+
+/** The field Length of the selected strips in the Visualizer `view` (STRIPS). It is there while Edit room is on and a selected fixture has pixels. */
+export const stripLengthOf = (view: Locator) => fieldIn(view, "Strip", "Length");
+
+/** "R" for a red point, "G" for a green one, and "" for each other. */
+const letterOf = ([red, green, blue]: number[]) => (isRed([red, green, blue]) ? "R" : isRed([green, red, blue]) ? "G" : "");
+
+/** Where the red and the green light is in the 3D picture, in px of the window. */
+export async function stripIn(canvas: Locator, what: string) {
+  const isLit = (colour: number[]) => letterOf(colour) !== "";
+  const points = await pointsIn(canvas, await drawnAs(canvas, what, (picture) => picture.some(isLit), EDGE_PX), isLit, EDGE_PX);
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return { points, wide: right - left + EDGE_PX, high: bottom - top + EDGE_PX, x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
+/** The colours of the segments from left to right in the 3D picture, for example "RGRG", along the middle of a strip that lies level. */
+export async function segmentsIn(canvas: Locator, what: string) {
+  const { y } = await stripIn(canvas, what);
+  const box = await boxOf(canvas);
+  const row = await pixelsAt(canvas.page(), Array.from({ length: Math.floor(box.width) }, (_, x): [number, number] => [Math.floor(box.x) + x, Math.round(y)]));
+  return row.map(letterOf).join("").replace(/(.)\1+/g, "$1");
+}
+
+/** A point as a letter: "R", "G", "B" or "W" for a segment at full, "K" for black, "X" for grey, and "" for each other. */
+function fullOf([red, green, blue]: number[]) {
+  const [least, most] = [Math.min(red, green, blue), Math.max(red, green, blue)];
+  if (least > 200) return "W";
+  const [at] = [red, green, blue].flatMap((part, index) => (part > 200 && [red, green, blue].every((other, each) => each === index || other < 60) ? [index] : []));
+  if (at !== undefined) return "RGB"[at];
+  return most < 25 ? "K" : least >= 40 && most - least <= 30 ? "X" : "";
+}
+
+/** A run of points with one letter in a line of the picture, in px of the window: from its first point to its last one. */
+type Run = { letter: string; from: number; to: number };
+
+/** The runs of the line `y` of the 3D picture from `left` to `right`. */
+export async function runsIn(canvas: Locator, y: number, { left, right }: { left: number; right: number }): Promise<Run[]> {
+  await drawnAs(canvas, "the light of now", () => true);
+  const line = await pixelsAt(canvas.page(), Array.from({ length: right - left + 1 }, (_, at): [number, number] => [left + at, y]));
+  return line.map(fullOf).reduce<Run[]>((runs, letter, at) => {
+    const last = runs.at(-1);
+    if (last?.letter === letter) last.to = left + at;
+    else runs.push({ letter, from: left + at, to: left + at });
+    return runs;
+  }, []);
+}
+
+/**
+ * The rows of the strips and panels with light in the 3D picture, from the top to the bottom. A row lies level.
+ * `text` has its colours from left to right, for example "RGRG", from the line `y` that shows the most points at full. A row that is less than 2 px high can have no such line.
+ */
+export async function rowsIn(canvas: Locator, what: string) {
+  const isLit = (colour: number[]) => letterOf(colour) !== "" || isRed([colour[2], colour[0], colour[1]]);
+  const points = await pointsIn(canvas, await drawnAs(canvas, what, (picture) => picture.some(isLit), EDGE_PX), isLit, EDGE_PX);
+  const xs = points.map(([x]) => x);
+  const [left, right] = [Math.floor(Math.min(...xs)) - EDGE_PX, Math.floor(Math.max(...xs)) + EDGE_PX];
+  const bands: number[][] = [];
+  for (const y of [...new Set(points.map(([, y]) => Math.floor(y)))].sort((one, other) => one - other)) {
+    if (y - (bands.at(-1)?.at(-1) ?? -Infinity) > EDGE_PX) bands.push([]);
+    bands.at(-1)!.push(y);
+  }
+  const rows = [];
+  for (const band of bands) {
+    const [top, bottom] = [band[0], band.at(-1)!];
+    const middle = Math.round((top + bottom) / 2);
+    const lines = [-2, -1, 0, 1, 2].map((by) => middle + by);
+    const colours = await pixelsAt(canvas.page(), lines.flatMap((y) => Array.from({ length: right - left + 1 }, (_, at): [number, number] => [left + at, y])));
+    const letters = lines.map((_, at) => colours.slice(at * (right - left + 1), (at + 1) * (right - left + 1)).map(fullOf).map((letter) => ("RGB".includes(letter) ? letter : "")));
+    const counts = letters.map((line) => line.filter((letter) => letter !== "").length);
+    const best = counts.indexOf(Math.max(...counts));
+    const lit = letters[best].flatMap((letter, at) => (letter === "" ? [] : [left + at]));
+    rows.push({ y: lines[best], middle, high: bottom - top + EDGE_PX, left: lit[0], right: lit.at(-1)!, text: letters[best].join("").replace(/(.)\1+/g, "$1") });
+  }
+  return rows;
+}
+
+/** A window of 2560 by 1440 px: each of the 80 segments of a strip of 5 m has 2 px or more, also from the front of a room. */
+export async function enlarge(page: Page) {
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await fitted(page);
+}
+
+/** The group Strip of Edit room in the Visualizer `view`. */
+export const stripFieldsOf = (view: Locator) => view.getByRole("group", { name: "Strip", exact: true });
+
+/** The operator presses the toggle `name` of the group Strip, and it is then on or off. */
+export async function toggleStrip(view: Locator, name: "Starts right" | "Zigzag", on: boolean) {
+  const button = stripFieldsOf(view).getByRole("button", { name, exact: true });
+  await expect(button, `${name} before the press`).toHaveAttribute("aria-pressed", String(!on));
+  await button.click();
+  await expect(button, `${name} after the press`).toHaveAttribute("aria-pressed", String(on));
+}
+
+/** The note of the group Strip: the segments of the selected strip, and what does not fit. */
+export const expectSegments = (view: Locator, segments: number, unused: number, unpatched: number) =>
+  expect(stripFieldsOf(view).getByText(`${segments} segments. ${unused} heads with no segment. ${unpatched} segments with no head.`, { exact: true })).toBeVisible();
+
+/** The operator has only `fixtures` selected. */
+export async function selectOnly(engine: string, fixtures: number[]) {
+  const selected = async () => (await query(engine)).programmer.fixtures;
+  const now = await selected();
+  for (const fixture of [...now.filter((each) => !fixtures.includes(each)), ...fixtures.filter((each) => !now.includes(each))]) expect(await request(engine, { Select: { press: { Fixture: { fixture } } } })).toBe("Accepted");
+  expect(new Set(await selected())).toEqual(new Set(fixtures));
+}
+
+/** Sets `channels` of the fixture `fixture` to `value`. One command takes 40 of them. */
+export async function setChannelsOf(engine: string, fixture: number, channels: number[], value: number) {
+  for (let at = 0; at < channels.length; at += 40) {
+    const runs = channels.slice(at, at + 40).map((channel): [number, number] => [channel, channel]);
+    expect(await send(engine, { SetChannels: { target: { Fixture: { fixture } }, channels: runs, value } })).toBe("Accepted");
+  }
+}
+
+/** The fixture `fixture` goes to `at` in mm and stands upright there. */
+export async function putAt(engine: string, fixture: number, at: [x: number, y: number, z: number]) {
+  const members = [{ Fixture: { fixture } }];
+  for (const [index, axis] of (["X", "Y", "Z"] as const).entries()) {
+    expect(await send(engine, { Place: { members, act: { To: { axis, mm: at[index] } } } })).toBe("Accepted");
+    expect(await send(engine, { Place: { members, act: { AngleTo: { axis, angle: 0 } } } })).toBe("Accepted");
+  }
+}

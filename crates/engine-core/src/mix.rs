@@ -277,7 +277,7 @@ impl Ranks {
 /// What the Mixer compares between two offers for one channel: level, then rank, then start, or the
 /// place of a part of the show of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Source {
+pub struct MixSource {
     level: OfferLevel,
     /// The rank of a part of a take, else 0.
     rank: u16,
@@ -303,7 +303,7 @@ pub enum DecidedBy {
     Latest,
 }
 
-impl Source {
+impl MixSource {
     /// The source of `play`, a play of a cue stack, while it sounds.
     pub fn of_play(play: &Play) -> Option<Self> {
         play.state.sounds().then_some(Self {
@@ -1475,7 +1475,7 @@ impl Offers<'_> {
             OfferLevel::Leaving
         };
         self.take_turn(None);
-        let source = Source {
+        let source = MixSource {
             level,
             rank: 0,
             order: 0,
@@ -1500,20 +1500,20 @@ impl Offers<'_> {
     }
 
     /// Entry `by` of the source table, while it sounds.
-    fn source(&self, by: usize) -> Option<Source> {
+    fn source(&self, by: usize) -> Option<MixSource> {
         if let Some(part) = SongPart::at(by) {
             let upper = self.lower.is_some_and(|lower| lower != part.side);
-            return Some(Source::of_part(part, self.ranks.get(part), upper));
+            return Some(MixSource::of_part(part, self.ranks.get(part), upper));
         }
         match by.checked_sub(PLAYS) {
-            None => self.plays.at(by).and_then(|play| Source::of_play(&play)),
+            None => self.plays.at(by).and_then(|play| MixSource::of_play(&play)),
             Some(entry) => self
                 .grabs
                 .0
                 .get(entry)
                 .copied()
                 .flatten()
-                .map(|grab| Source {
+                .map(|grab| MixSource {
                     level: OfferLevel::Programmer,
                     rank: 0,
                     order: grab.order,
@@ -1524,7 +1524,7 @@ impl Offers<'_> {
     }
 
     /// The source that has the channel `at`.
-    fn held(&self, at: usize) -> Option<Source> {
+    fn held(&self, at: usize) -> Option<MixSource> {
         let entry = self.channels.source.get(at)?.entry()?;
         self.source(entry)
     }
@@ -1547,7 +1547,7 @@ impl Offers<'_> {
     /// `level` for a play. The pictures of the play add `picture`.
     fn place(
         &mut self,
-        (new, tag): (Source, SourceTag),
+        (new, tag): (MixSource, SourceTag),
         at: Field,
         (word, picture): (u16, InFade<i32>),
         (fade, level): (Option<Fade>, Option<Scale>),
@@ -1672,7 +1672,12 @@ impl Offers<'_> {
 
 /// Whether `new` takes a channel `held` has (if anyone): steps 2 and 3. `bright` is the
 /// offer's distance from the channel's dark value and the held one's.
-fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16, u16)) -> bool {
+fn takes(
+    new: MixSource,
+    held: Option<MixSource>,
+    highest: bool,
+    (bright, over): (u16, u16),
+) -> bool {
     let Some(held) = held else {
         return true;
     };

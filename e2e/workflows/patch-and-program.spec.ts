@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
-import { expect, GARAGE, test } from "../engine";
+import { expect, GARAGE, RETRY_MS, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, request, send, sent } from "../api";
@@ -8,9 +8,10 @@ import { expectFade, expectValue, frameAfter, timeOf } from "../checks";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { execute as executeOf, inOptions, stack as stackOf, toggle as toggleStack } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
-import { canvasOf3D, countDraws, drawnAs, drawsOf, EDGE_PX, edgeOf, editRoom, editRoomOf, fieldIn, isRed as isRedPoint, pictureOf, placeXOf, pointsIn, pressIn, pressKeys, redLight, rednessOf, redOf, roomButtonOf, roomFieldOf, typeAll, typeIn, typeX } from "../draws-3d";
-import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, pressUndo, programmerOf, setChannels, showAttribute, toolsOf, undoOf, useLayout } from "../layout";
+import { canvasOf3D, countDraws, drawnAs, drawsOf, EDGE_PX, edgeOf, editRoom, editRoomOf, enlarge, expectSegments, fieldIn, isRed as isRedPoint, litOn, pictureOf, placeXOf, pointsIn, pressIn, pressKeys, putAt, redLight, rednessOf, redOf, roomButtonOf, roomFieldOf, rowsIn, runsIn, segmentsIn, selectOnly, setChannelsOf, stripFieldsOf, stripIn, stripLengthOf, toggleStrip, typeAll, typeIn, typeX } from "../draws-3d";
+import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, barOf, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, pressUndo, programmerOf, setChannels, showAttribute, toolsOf, undoOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterRequests, fitted, settled } from "../settled";
+import { expectMasters, expectPast, pressChannel } from "../why";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -972,6 +973,585 @@ test("select the red Mover with a press in the 3D picture, type 150cm in X: its 
   expect(await litAgain(), "a place and its Undo change no channel").toEqual(shows);
 });
 
+// STRIPS: LED Matrix line 1 of the garage has 80 RGBW segments on 5 m, and the Visualizer shows it as 1 m until the operator types its length. The segments are red and green in turns.
+// Edit room has the field Length for a strip and not for the Mover. 5m and Enter make the strip 5 times as wide in the picture, as high as before and with the same middle, and its 80 segments still show in turns.
+// Escape and a length outside the limits change nothing, and Undo takes the length back. 2 strips with other lengths show Various, and with the Mover in the selection too the length goes only to the strips.
+// The show file keeps the length: after a restart the field and the picture are the same. No act moves a fixture, changes the room or changes a channel.
+test("type 5m in Length for LED Matrix line 1: its 80 segments are 5 m long in the 3D picture and no channel changes, also after Undo and a restart", { tag: ["@VIEW-3D"] }, async ({ page, reopen, network }, testInfo) => {
+  const LINE = 6;
+  const file = testInfo.outputPath("strip.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { fixtures, buttonIn, press, expectOutput, lit } = await programmerDesk(page, ENGINE, address);
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  const length = stripLengthOf(view);
+  const line = (number: number) => buttonIn(fixtures, `LED Matrix line ${number}`);
+  const roomNow = async (engine = ENGINE) => (await query(engine)).room;
+
+  /** Segment 1 red, segment 2 green, and so on to segment 80: 255 on channel 1 or 2 of its 4 channels. */
+  const TURNS: Lit = Object.fromEntries(Array.from({ length: 80 }, (_, at) => [`2/${at * 4 + (at % 2) + 1}`, 255]));
+  const light = async (engine: string) => {
+    for (const first of [1, 6]) {
+      const channels = Array.from({ length: 40 }, (_, at): [number, number] => [first + at * 8, first + at * 8]);
+      expect(await send(engine, { SetChannels: { target: { Fixture: { fixture: LINE } }, channels, value: 255 } })).toBe("Accepted");
+    }
+  };
+  await light(ENGINE);
+  await expectOutput(TURNS, "the segments in turns");
+
+  // Edit room with only the strip selected. It goes 2 m to the front, so that it stands alone.
+  await press(line(1));
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await editRoom(view);
+  await typeIn(view, "Z", "2m", "2.00 m");
+  const start = await roomNow();
+  await pressIn(view, "Frame");
+  const inTurns = "RG".repeat(40);
+  expect(await segmentsIn(canvas, "the strip of 1 m, near"), "80 segments").toBe(inTurns);
+  await pressIn(view, "Front");
+  const short = await stripIn(canvas, "the strip of 1 m");
+
+  /** The room with the strips of `lengths` in mm at an own length, and all else as at the start. */
+  const withLengths = (lengths: Record<number, number>) => ({
+    ...start,
+    shapes: start.shapes.map((shape) => (shape.fixture in lengths ? { ...shape, length: lengths[shape.fixture], own: true, segment_length: expect.any(Number) } : shape)),
+  });
+  await expect(length, "the Visualizer has the field Length for a strip").toHaveValue("1.00 m");
+  await checkLayout(page, "Edit room with a strip");
+  expect(start.shapes.map(({ fixture, own, segments, rows, length }) => ({ fixture, own, segments, rows, length }))).toEqual([6, 7, 8, 9].map((fixture) => ({ fixture, own: false, segments: 80, rows: 1, length: 1000 })));
+
+  const type = async (text: string, shows: string) => {
+    await length.fill(text);
+    await length.press("Enter");
+    await expect(length, `Length after ${text} and Enter`).toHaveValue(shows);
+  };
+  await type("5m", "5.00 m");
+  await expectOutput({}, "the strip with its real length");
+  expect(await roomNow(), "only the length of the strip changed").toEqual(withLengths({ [LINE]: 5000 }));
+  expect((await roomNow()).shapes.find(({ fixture }) => fixture === LINE)?.segment_length, "62.5 mm for each segment").toBe(62_500);
+  const long = await stripIn(canvas, "the strip of 5 m");
+  // A side of the light is at most 1 point beside its place.
+  expect(Math.abs(long.wide - 5 * short.wide), `5 times as wide: ${short.wide} px and ${long.wide} px`).toBeLessThanOrEqual(5 * 2 * EDGE_PX);
+  for (const side of ["x", "y", "high"] as const) expect(Math.abs(long[side] - short[side]), `the same ${side}`).toBeLessThanOrEqual(2 * EDGE_PX);
+  await pressIn(view, "Frame");
+  expect(await segmentsIn(canvas, "the strip of 5 m, near"), "80 segments on 5 m").toBe(inTurns);
+  await pressIn(view, "Front");
+  expect(await stripIn(canvas, "the strip of 5 m again")).toEqual(long);
+
+  // Escape, and lengths that the desk refuses.
+  await length.fill("4");
+  await length.press("Escape");
+  await expect(length, "Escape keeps the length").toHaveValue("5.00 m");
+  for (const wrong of ["999m", "0", "-1m", "5q"]) {
+    await length.fill(wrong);
+    await length.press("Enter");
+    await expect(length, `${wrong} is refused`).toHaveAttribute("aria-invalid", "true");
+    await length.press("Escape");
+    await expect(length).toHaveValue("5.00 m");
+  }
+  expect(await roomNow()).toEqual(withLengths({ [LINE]: 5000 }));
+  expect(await stripIn(canvas, "the strip as before")).toEqual(long);
+
+  // Undo, and the length in another unit.
+  await pressUndo(page);
+  await expect(length, "Undo takes the length back").toHaveValue("1.00 m");
+  expect(await roomNow()).toEqual(start);
+  expect(await stripIn(canvas, "the strip of 1 m again")).toEqual(short);
+  await expectOutput({}, "Undo of a length");
+  await type("500cm", "5.00 m");
+  expect(await stripIn(canvas, "the strip of 500 cm")).toEqual(long);
+
+  // 2 strips and the Mover: the field shows Various, and a length goes only to the strips. With only the Mover there is no field.
+  await useLayout(page, "Programmer");
+  await press(line(2));
+  await press(buttonIn(fixtures, "Mover"));
+  await useLayout(page, "Stage");
+  await editRoom(view);
+  await expect(length).toHaveValue("");
+  await expect(length).toHaveAttribute("placeholder", "Various");
+  await type("2.5", "2.50 m");
+  expect(await roomNow(), "only the 2 strips").toEqual(withLengths({ [LINE]: 2500, 7: 2500 }));
+  await pressUndo(page);
+  expect(await roomNow(), "1 Undo takes both back").toEqual(withLengths({ [LINE]: 5000 }));
+  await useLayout(page, "Programmer");
+  for (const number of [1, 2]) {
+    await line(number).click();
+    await expect(line(number)).toHaveAttribute("aria-pressed", "false");
+  }
+  await useLayout(page, "Stage");
+  await editRoom(view);
+  await expect(roomFieldOf(view, "X")).toHaveValue("-4.80 m");
+  await expect(length, "the Mover has no length").toHaveCount(0);
+  await expectOutput({}, "the lengths of 2 strips");
+  const [last, shows] = [await roomNow(), await lit()];
+
+  // A new engine opens the show file: the same length in the field and in the picture.
+  const copy = testInfo.outputPath("strip-again.bossylights");
+  await afterFile(file, () => (JSON.parse(readFileSync(file, "utf8")).strips ?? []).map(({ fixture, segments, rows, length }: Record<string, unknown>) => ({ fixture, segments, rows, length }))).toEqual([{ fixture: LINE, segments: 80, rows: 1, length: 5000 }]);
+  copyFileSync(file, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await roomNow(AGAIN), "the same room after a restart").toEqual(last);
+  await light(AGAIN);
+  await afterEngine(async () => litOf((await sent(AGAIN, OUTPUT)).bytes), { message: "the same light after a restart" }).toEqual(shows);
+  await useLayout(page, "Programmer");
+  await press(line(1));
+  await useLayout(page, "Stage");
+  await editRoom(view);
+  await expect(length, "the length after a restart").toHaveValue("5.00 m");
+  await pressIn(view, "Front");
+  expect(await stripIn(canvas, "the strip after a restart")).toEqual(long);
+});
+
+// STRIPS: the 4 LED strips of the garage as they are: 80 RGBW segments on 5 m, 10 mm wide, 1 over the other. The operator types the length and the width 1 time for all 4.
+// From the front of the room each strip shows its 80 segments in turns, also when 10 mm is less than 1 px, and a press near a strip finds it. Only White of segment 80, channel 2/320, gives 1 white segment at the right end.
+// Starts right puts it at the left end, and the next light of the strip shows with no other act. Segments shows the heads that have no segment, and the segments with no head are grey. No act changes a channel.
+test("give the 4 LED strips of the garage their real form: 5 m, 10 mm wide and 80 segments: segments in turns, White alone on 2/320, Starts right and the next light show in the 3D picture, and no channel changes", { tag: ["@VIEW-3D"] }, async ({ page, reopen, network }, testInfo) => {
+  const STRIPS = [6, 7, 8, 9];
+  const [FIRST] = STRIPS;
+  const file = testInfo.outputPath("strips.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  const { lit, makeRed, buttonIn, fixtures, press, setFader } = await programmerDesk(page, ENGINE, address);
+  await enlarge(page);
+  // Each strip has a universe of its own, 2 to 5.
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: null } })).toBe("Accepted");
+  const rest = await lit();
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  const strip = stripFieldsOf(view);
+  const shapes = async () => (await query(ENGINE)).room.shapes;
+  const shapeNow = async () => (await shapes()).find(({ fixture }) => fixture === FIRST);
+
+  /** The channels at 255 of each strip. */
+  const light = new Map<number, number[]>();
+  const expectLight = async (why: string) => {
+    const channels = STRIPS.flatMap((fixture, at) => (light.get(fixture) ?? []).map((channel): [string, number] => [`${at + 2}/${channel}`, 255]));
+    await afterEngine(lit, { message: why }).toEqual({ ...rest, ...Object.fromEntries(channels) });
+    await settled(page);
+  };
+  const setLight = async (fixture: number, channels: number[]) => {
+    await setChannelsOf(ENGINE, fixture, light.get(fixture) ?? [], 0);
+    await setChannelsOf(ENGINE, fixture, channels, 255);
+    light.set(fixture, channels);
+    await expectLight(`the light of strip ${fixture}`);
+  };
+
+  // Strip 1 and 3 start with a red segment, strip 2 and 4 with a green one, and then the 2 colours take turns. The strips are 50 cm apart, and strip 1 is the highest.
+  for (const [at, fixture] of STRIPS.entries()) {
+    await putAt(ENGINE, fixture, [0, 2000 - 500 * at, 2000]);
+    await setLight(fixture, Array.from({ length: 80 }, (_, segment) => segment * 4 + ((segment + at) % 2) + 1));
+  }
+  const inTurns = ["RG", "GR", "RG", "GR"].map((turn) => turn.repeat(40));
+  await selectOnly(ENGINE, STRIPS);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await editRoom(view);
+  const start = await shapes();
+  await typeAll(view, "Strip", { Length: ["5m", "5.00 m"], Width: ["10 mm", "0.01 m"] });
+  await expect(fieldIn(view, "Strip", "Segment length")).toHaveValue("62.5 mm");
+  await checkLayout(page, "Edit room with 4 strips");
+  expect(await shapes(), "the 4 strips have their real size").toEqual(start.map((shape) => expect.objectContaining({ fixture: shape.fixture, own: true, segments: 80, rows: 1, length: 5000, width: 10, segment_length: 62_500 })));
+  await expectLight("the real size of the 4 strips");
+  await pressIn(view, "Front");
+  const far = await rowsIn(canvas, "the 4 strips from the front of the room");
+  expect(far.map(({ text }) => text), "80 segments in turns on each strip, from the front of the room").toEqual(inTurns);
+
+  // A strip is thin, so a press some px beside it finds it too, also with the Mover behind it. Farther away the press finds the Mover, and also on the strip when the Mover is in front.
+  const { patch, room } = await query(ENGINE);
+  const mover = patch.find(({ name }) => name === "Mover")!.fixture;
+  for (const [where, z, presses] of [
+    ["not near", undefined, [[5, 8]]],
+    ["behind", 1500, [[0, 8], [5, 8], [15, mover]]],
+    ["in front", 2500, [[0, mover], [5, mover]]],
+  ] as const) {
+    if (z !== undefined) await putAt(ENGINE, mover, [0, 560, z]);
+    for (const [under, found] of presses) {
+      await selectOnly(ENGINE, []);
+      for (const selected of [[found], []]) {
+        await page.mouse.click(Math.round((far[2].left + far[2].right) / 2), far[2].y + under);
+        await settled(page);
+        expect((await query(ENGINE)).programmer.fixtures, `a press ${under} px under strip 3, the Mover ${where}`).toEqual(selected);
+      }
+    }
+  }
+  await putAt(ENGINE, mover, room.places.find(({ fixture }) => fixture === mover)!.at);
+  await expectLight("the presses at strip 3");
+
+  // Nearer, only White of segment 80 of strip 1. The other strips keep their light.
+  await selectOnly(ENGINE, STRIPS);
+  await pressIn(view, "Frame");
+  await selectOnly(ENGINE, []);
+  const near = await rowsIn(canvas, "the 4 strips, near");
+  expect(near.map(({ text }) => text), "80 segments in turns on each strip, near").toEqual(inTurns);
+  const [line] = near;
+  const segment = (line.right - line.left + 1) / 80;
+  const expectAlong = async (why: string, ...parts: Array<[letter: string, first: number, last: number]>) => {
+    const runs = await runsIn(canvas, line.y, line);
+    expect(runs.map(({ letter }) => letter), why).toEqual(parts.map(([letter]) => letter));
+    for (const [at, [letter, first, last]] of parts.entries()) {
+      expect(Math.abs(runs[at].from - line.left - (first - 1) * segment), `${why}: ${letter} starts at segment ${first}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(runs[at].to + 1 - line.left - last * segment), `${why}: ${letter} ends with segment ${last}`).toBeLessThanOrEqual(2);
+    }
+  };
+  await setLight(FIRST, [320]);
+  await expectAlong("only White of the last segment", ["K", 1, 79], ["W", 80, 80]);
+
+  // Another direction, and then the next light with no other act.
+  await selectOnly(ENGINE, [FIRST]);
+  await toggleStrip(view, "Starts right", true);
+  await expectLight("Starts right");
+  await selectOnly(ENGINE, []);
+  await expectAlong("the last segment with Starts right", ["W", 1, 1], ["K", 2, 80]);
+  await setLight(FIRST, [1, 320]);
+  await expectAlong("the first segment is red too", ["W", 1, 1], ["K", 2, 79], ["R", 80, 80]);
+  await setLight(FIRST, [2, 320]);
+  await expectAlong("the first segment is green now", ["W", 1, 1], ["K", 2, 79], ["G", 80, 80]);
+
+  // The length of a segment gives the length of the strip. A wrong text and a number that is too high change nothing.
+  await selectOnly(ENGINE, [FIRST]);
+  await toggleStrip(view, "Starts right", false);
+  await typeAll(view, "Strip", { Length: ["4m", "4.00 m"] });
+  await expect(fieldIn(view, "Strip", "Segment length")).toHaveValue("50 mm");
+  await typeAll(view, "Strip", { "Segment length": ["62.5 mm", "62.5 mm"] });
+  await expect(fieldIn(view, "Strip", "Length")).toHaveValue("5.00 m");
+  await expectSegments(view, 80, 0, 0);
+  const real = await shapeNow();
+  for (const [name, wrong, shows] of [["Segments", "0", "80"], ["Segments", "1.5", "80"], ["Rows", "0", "1"], ["Segment length", "0", "62.5 mm"], ["Segment length", "5q", "62.5 mm"], ["Width", "0", "0.01 m"], ["Row spacing", "-1", "0.12 m"]]) {
+    const field = fieldIn(view, "Strip", name);
+    await field.fill(wrong);
+    await field.press("Enter");
+    await expect(field, `${name} ${wrong} is refused`).toHaveAttribute("aria-invalid", "true");
+    await field.press("Escape");
+    await expect(field).toHaveValue(shows);
+  }
+  await fieldIn(view, "Strip", "Rows").fill("300");
+  await fieldIn(view, "Strip", "Rows").press("Enter");
+  await expect(view.getByRole("alert"), "80 segments on each of 300 rows are too many").toBeVisible();
+  expect(await shapeNow(), "a refused text changes nothing").toEqual(real);
+
+  // Fewer segments than heads, and more. A segment with no head is grey.
+  await typeAll(view, "Strip", { Segments: ["70", "70"] });
+  await expectSegments(view, 70, 10, 0);
+  await expect(fieldIn(view, "Strip", "Length"), "another number of segments keeps the length").toHaveValue("5.00 m");
+  await expect(fieldIn(view, "Strip", "Segment length")).toHaveValue("71.429 mm");
+  await selectOnly(ENGINE, []);
+  await expectAlong("segment 80 is not there", ["G", 1, 80 / 70], ["K", 1 + 80 / 70, 80]);
+  await selectOnly(ENGINE, [FIRST]);
+  await typeAll(view, "Strip", { Segments: ["90", "90"] });
+  await expectSegments(view, 90, 0, 10);
+  await selectOnly(ENGINE, []);
+  const small = 80 / 90;
+  await expectAlong("the last 10 segments have no head", ["G", 1, small], ["K", 1 + small, 79 * small], ["W", 1 + 79 * small, 80 * small], ["X", 1 + 80 * small, 80]);
+  await expectLight("each number of segments");
+
+  // Back to general form, and Undo.
+  await selectOnly(ENGINE, [FIRST]);
+  const last = await shapeNow();
+  await strip.getByRole("button", { name: "Back to general form", exact: true }).click();
+  await expect(fieldIn(view, "Strip", "Length")).toHaveValue("1.00 m");
+  await expectSegments(view, 80, 0, 0);
+  expect(await shapeNow(), "the general form").toEqual(start.find(({ fixture }) => fixture === FIRST));
+  await pressUndo(page);
+  await expect(fieldIn(view, "Strip", "Length")).toHaveValue("5.00 m");
+  expect(await shapeNow(), "Undo gives the own form back").toEqual(last);
+  await expectLight("Back to general form and Undo");
+
+  // A new length and then a new place: 1 Undo takes back only the place, and the next one the length.
+  const [length, x] = [fieldIn(view, "Strip", "Length"), placeXOf(view)];
+  await typeAll(view, "Strip", { Segments: ["80", "80"], Length: ["3m", "3.00 m"] });
+  await typeX(view, "1", "1.00 m");
+  await pressUndo(page);
+  await expect(x, "Undo takes the place back").toHaveValue("0.00 m");
+  await expect(length, "the length stays").toHaveValue("3.00 m");
+  await pressUndo(page);
+  await expect(length, "the next Undo takes the length back").toHaveValue("5.00 m");
+  await expect(x).toHaveValue("0.00 m");
+  await expectLight("a length, a place and 2 presses of Undo");
+
+  // ALL-FADERS: the fader White lights only the white LED of each of the 80 segments, and all of them are white. The Mover stands behind the strips and its red light goes to the front of the room.
+  // VISUALIZER-ROOM: a wall between them stops this light, and each segment keeps its own.
+  await setLight(FIRST, []);
+  await useLayout(page, "Programmer");
+  await makeRed("Mover");
+  await press(buttonIn(fixtures, "LED Matrix line 1")); // The first press after a value starts a new selection.
+  await showAttribute(page, "Colour");
+  await setFader("White", 100, "End");
+  Object.assign(rest, { "1/6": 255, "1/8": 18, "1/14": 255, "1/16": 255 });
+  light.set(FIRST, Array.from({ length: 80 }, (_, segment) => 4 * segment + 4));
+  await expectLight("White of strip 1 and the red Mover");
+  await press(buttonIn(fixtures, "LED Matrix line 2"));
+  await putAt(ENGINE, mover, [0, 1000, -1000]);
+  const members = [{ Fixture: { fixture: mover } }];
+  expect(await send(ENGINE, { Place: { members, act: { AngleTo: { axis: "X", angle: 900 } } } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetChannel: { channel: { universe: 1, address: 3 }, value: 128 } })).toBe("Accepted");
+  Object.assign(rest, { "1/3": 128 });
+  expect(await send(ENGINE, { EditRoom: { Haze: 60 } })).toBe("Accepted");
+  await useLayout(page, "Stage");
+  await selectOnly(ENGINE, STRIPS);
+  await pressIn(view, "Front");
+  await pressIn(view, "Frame");
+  await selectOnly(ENGINE, []);
+  /** The points of the picture that the light of the Mover makes brighter. */
+  const moverLight = async () => {
+    const pictures = [];
+    for (const intensity of [0, 65535]) {
+      expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: mover } }, intensity } })).toHaveProperty("Grabbed");
+      pictures.push(await drawnAs(canvas, `the Mover at ${intensity}`, () => true));
+    }
+    return litOn(canvas, pictures[1], pictures[0]);
+  };
+  expect((await moverLight()).length, "the light of the Mover goes past the strips").toBeGreaterThan(100);
+  for (const edit of ["Add", "Size", "At"] as const) {
+    const to = edit === "Size" ? { Size: [20_000, 6000, 200] as [number, number, number] } : { At: [0, 500] as [number, number] };
+    expect(await send(ENGINE, { EditRoom: edit === "Add" ? { Add: "Wall" } : { Put: { thing: 1, to } } })).toBe("Accepted");
+  }
+  expect(await moverLight(), "the wall stops the light of the Mover").toEqual([]);
+  await expectLight("the wall");
+  // Strip 1 has no red and no green, so its line comes from the 3 strips under it.
+  const colours = await rowsIn(canvas, "strips 2 to 4 before the wall");
+  expect(colours.map(({ text }) => text), "80 segments in turns on strips 2 to 4 before the wall").toEqual(inTurns.slice(1));
+  const [left, right] = [colours[0].left + 2, colours[0].right - 2];
+  expect(await runsIn(canvas, 2 * colours[0].y - colours[1].y, { left, right }), "strip 1 is white from its first segment to its last one").toEqual([{ letter: "W", from: left, to: right }]);
+});
+
+const viewOf = (page: Page) => page.getByRole("region", { name: "Visualizer", exact: true });
+/** What the Visualizer of the desk says while another window draws it, and what a second window says. */
+const IN_ITS_WINDOW = "The Visualizer is in its own window. Close that window to show it here.";
+const IN_ANOTHER_WINDOW = "The Visualizer is open in another window.";
+
+// STRIPS, full screen and the own window: the operator puts the Visualizer on a second display.
+// Full screen fills the display with the view and its tools. It ends with a second press, and when the layout has no Visualizer in 3D or the engine is lost: else a black page is over the desk.
+// Own window opens the view in a window of its own, with the same selection and the same show. Only this window draws, and the desk says where the view is. A third window waits, and draws when the second one closes.
+// The view is back on the desk when the window closes, and also when its page ends. The window comes back alone after a reload and after a lost connection.
+// The status of each page has the frame of its picture (`data-frame`), also in the own window, where it can be hidden. No press here changes a channel.
+test("press Full screen and Own window: the view fills the display, then only its own window draws it with the same selection and show, and it is back on the desk when that window closes. No channel changes", { tag: ["@VIEW-3D"] }, async ({ page, context, reopen, network }, testInfo) => {
+  const LINE = 6;
+  const file = testInfo.outputPath("own-window.bossylights");
+  copyFileSync(GARAGE, file);
+  const { engine: ENGINE, clock } = await reopen(file);
+  const { address } = await network.plug("Strip");
+  await countDraws(context);
+  // Each page keeps its connections, so the test can lose one.
+  await context.addInitScript(() => {
+    const sockets = new Set<WebSocket>();
+    (window as unknown as { sockets: Set<WebSocket> }).sockets = sockets;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (this: WebSocket, data: Parameters<WebSocket["send"]>[0]) {
+      sockets.add(this);
+      send.call(this, data);
+    };
+  });
+  let lights = 0;
+  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => void (lights += Number(payload === '"Lights"'))));
+  const { programmer, fixtures, buttonIn, press, makeRed, lit } = await programmerDesk(page, ENGINE, address);
+  const [view, canvas] = [viewOf(page), canvasOf3D(viewOf(page))];
+  const isRed = (picture: Awaited<ReturnType<typeof pictureOf>>) => redOf(picture) > 0;
+  const held = async () => ((await query(ENGINE)) as unknown as { visualizer_window: boolean }).visualizer_window;
+
+  // The red Mover is a cue stack that plays. Then the operator selects the Mover.
+  await makeRed("Mover");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await settled(page);
+  await press(buttonIn(fixtures, "Mover"));
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await drawnAs(canvas, "the red Mover on the desk", isRed);
+  const rest = await lit();
+  const same = (why: string) => afterEngine(lit, { message: `${why} changes no channel` }).toEqual(rest);
+
+  /** Blackout goes on and off: which of `pages` drew the change in 3D. */
+  const drawing = async (...pages: Page[]) => {
+    const draws = async () => {
+      for (const each of pages) await settled(each);
+      await page.clock.runFor(1000);
+      return Promise.all(pages.map(async (each) => (await drawsOf(each)).calls));
+    };
+    const before = await draws();
+    expect(await send(ENGINE, { Blackout: { on: true } })).toBe("Accepted");
+    const dark = await draws();
+    expect(await send(ENGINE, { Blackout: { on: false } })).toBe("Accepted");
+    await draws();
+    await same("Blackout on and off again");
+    return dark.map((calls, at) => calls > before[at]);
+  };
+  expect(await drawing(page), "the desk draws the view").toEqual([true]);
+
+  // Full screen on the desk.
+  const full = (of: Page) => of.locator(":fullscreen");
+  const fillDisplay = async () => {
+    await pressIn(view, "Full screen");
+    await expect(roomButtonOf(view, "Full screen")).toHaveAttribute("aria-pressed", "true");
+    await expect(full(page), "the view with its tools fills the display").toHaveAccessibleName("Visualizer");
+  };
+  const showsDesk = async (why: string) => expect(full(page), `full screen ends: ${why}`).toHaveCount(0);
+  await fillDisplay();
+  await drawnAs(canvas, "the red Mover in full screen", isRed);
+  await pressIn(view, "Full screen");
+  await showsDesk("a second press");
+  await expect(roomButtonOf(view, "Full screen")).toHaveAttribute("aria-pressed", "false");
+  await fillDisplay();
+  // The bar is behind the view, so the pointer does not get to it. A MIDI controller also selects a layout.
+  await barOf(page).getByRole("button", { name: "Programmer", exact: true }).dispatchEvent("click");
+  await showsDesk("a layout with no Visualizer");
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  await fillDisplay();
+  const stage = (draws: "2D" | "3D"): Command => ({ StoreLayout: { name: "Stage", columns: 12, rows: 8, regions: [{ view: "Visualizer", at: [1, 1, 9, 4], draws }, { view: "Execute", at: [1, 5, 9, 4] }, { view: "Running", at: [10, 1, 3, 8] }] } });
+  expect(await send(ENGINE, stage("2D"))).toBe("Accepted");
+  await showsDesk("another window stores Stage in 2D");
+  for (const name of ["Full screen", "Own window"]) await expect(roomButtonOf(view, name), `2D has no button ${name}`).toHaveCount(0);
+  expect(await send(ENGINE, stage("3D"))).toBe("Accepted");
+  await expect(canvas).toBeVisible();
+  await same("full screen");
+
+  // A browser that blocks the window: the desk says what to do and keeps the view.
+  await page.evaluate(() => {
+    const open = window.open;
+    window.open = () => {
+      window.open = open;
+      return null;
+    };
+  });
+  await pressIn(view, "Own window");
+  await expect(view.getByText("The browser did not open the window. Allow pop-up windows for this page.", { exact: true })).toBeVisible();
+  expect(await held(), "no window holds the view").toBe(false);
+
+  /** The page `own` draws the view, and the desk says where it is. */
+  const expectOwn = async (own: Page) => {
+    await expect(canvasOf3D(viewOf(own)), "the own window shows the view").toBeVisible();
+    await expect(view.getByText(IN_ITS_WINDOW, { exact: true })).toBeVisible();
+    await expect(canvas, "the desk does not show the view").toBeHidden();
+    for (const each of [view, viewOf(own)]) await expect(roomButtonOf(each, "Own window"), "the view is in its own window already").toHaveCount(0);
+    expect(await held()).toBe(true);
+  };
+  /** The operator presses Own window, and a window opens with the view. */
+  const openOwn = async () => {
+    const opens = page.waitForEvent("popup");
+    await pressIn(view, "Own window");
+    const own = await opens;
+    await expectOwn(own);
+    return own;
+  };
+  /** The view is on the desk, and Edit room is off as for each view that was hidden. */
+  const expectBack = async (why: string) => {
+    await expect(canvas, `the view is on the desk: ${why}`).toBeVisible();
+    await expect(view.getByText(IN_ITS_WINDOW, { exact: true })).toHaveCount(0);
+    await expect(editRoomOf(view)).toHaveAttribute("aria-pressed", "false");
+    expect(await held()).toBe(false);
+  };
+
+  // The own window opens from full screen, with Edit room on.
+  await editRoom(view);
+  await expect(placeXOf(view)).toHaveValue("-4.80 m");
+  await fillDisplay();
+  const own = await openOwn();
+  const ownView = viewOf(own);
+  await showsDesk("the view is in its own window");
+  await checkLayout(page, "the desk while the view is in its own window");
+  await expect(own).toHaveTitle("Visualizer - own-window");
+  await expect(barOf(own), "the own window has only the view").toHaveCount(0);
+  await drawnAs(canvasOf3D(ownView), "the red Mover in the own window", isRed);
+  const asked = lights;
+  expect(await drawing(page, own), "only the own window draws").toEqual([false, true]);
+  expect(lights, "the desk asks for no light while it does not draw").toBe(asked);
+
+  // The same selection and show: a press on the desk selects for the own window, and an edit in the own window is in the show.
+  await editRoom(ownView);
+  await expect(placeXOf(ownView), "the Mover is selected in the own window").toHaveValue("-4.80 m");
+  await useLayout(page, "Programmer");
+  await buttonIn(fixtures, "Mover").click();
+  await press(buttonIn(fixtures, `LED Matrix line ${LINE - 5}`));
+  await useLayout(page, "Stage");
+  await expect(stripLengthOf(ownView), "the strip is selected in the own window").toHaveValue("1.00 m");
+  await stripLengthOf(ownView).fill("5m");
+  await stripLengthOf(ownView).press("Enter");
+  await expect(stripLengthOf(ownView)).toHaveValue("5.00 m");
+  expect((await query(ENGINE)).room.shapes.find(({ fixture }) => fixture === LINE)?.length).toBe(5000);
+  await same("an edit in the own window");
+
+  /** In ms: `expectPast` reads the last 10 s of the graph. They are steady, and then they have the old and the new value. */
+  const [STEADY, CHANGED] = [15_000, 2000];
+  /** WHY-SOURCES: Why on the desk follows channel 1/6 of the Mover, which the Grand Master sets to `level` and back to full. Its graph has the 10 s before and the new value. */
+  const whyFollows = async (level: number) => {
+    await pressChannel(page, "1/6");
+    await clock.advance(STEADY);
+    await expectPast(page, clock, { lowest: 0, highest: 255, now: 255 }, { lowest: 255, highest: 255 });
+    expect(await send(ENGINE, { SetMaster: { level } })).toBe("Accepted");
+    await clock.advance(CHANGED);
+    await expectPast(page, clock, { lowest: 0, highest: 255, now: level }, { lowest: level, highest: 255 });
+    await expectMasters(page, [{ name: "Grand Master", percent: Math.round(level / 2.55), values: [255, level] }], async () => (await lit())["1/6"]);
+    expect(await send(ENGINE, { SetMaster: { level: 255 } })).toBe("Accepted");
+    await same("the Grand Master down and up again");
+  };
+  await whyFollows(128);
+  expect(await drawing(page, own), "only the own window draws while the desk shows Why").toEqual([false, true]);
+  await useLayout(page, "Stage");
+
+  // A reload, and a lost connection in full screen: the own window has the view again with no press.
+  await own.reload();
+  await expectOwn(own);
+  await drawnAs(canvasOf3D(ownView), "the red Mover in the first picture after a reload", isRed);
+  expect(await drawing(page, own), "after a reload only the own window draws").toEqual([false, true]);
+  const lose = async (of: Page) => {
+    await of.evaluate(() => (window as unknown as { sockets: Set<WebSocket> }).sockets.forEach((socket) => socket.close()));
+    await expect(of.getByText("Engine not connected", { exact: true })).toBeVisible();
+  };
+  await own.bringToFront(); // Headless Chromium gives full screen only to the window in front, and a new window is not in front there.
+  await pressIn(ownView, "Full screen");
+  await expect(own.locator("html:fullscreen"), "the full page of the own window fills the display, with its messages").toHaveCount(1);
+  await lose(own);
+  await expectBack("the own window lost the engine");
+  await expect(own.locator("html:fullscreen"), "full screen stays while the window connects again").toHaveCount(1);
+  await page.clock.runFor(RETRY_MS);
+  await expectOwn(own);
+  expect(await drawing(page, own), "after a lost connection only the own window draws").toEqual([false, true]);
+
+  // A third window waits for the second one.
+  const third = await context.newPage();
+  await third.goto(own.url());
+  await expect(third.getByText(IN_ANOTHER_WINDOW, { exact: true })).toBeVisible();
+  await expect(canvasOf3D(viewOf(third))).toBeHidden();
+  expect(await drawing(page, own, third), "the window that waits draws nothing").toEqual([false, true, false]);
+  await own.close();
+  await expect(third.getByText(IN_ANOTHER_WINDOW, { exact: true })).toHaveCount(0);
+  await expectOwn(third);
+  await drawnAs(canvasOf3D(viewOf(third)), "the red Mover in the first picture of the window that waited", isRed);
+  expect(await drawing(page, third), "the window that waited draws").toEqual([false, true]);
+  await third.close();
+  await expectBack("the last window closed");
+  await drawnAs(canvas, "the red Mover on the desk again", isRed);
+  expect(await drawing(page), "the desk draws again").toEqual([true]);
+  await editRoom(view);
+  await expect(stripLengthOf(view), "the edit of the own window").toHaveValue("5.00 m");
+  await same("the closed window");
+
+  // The page of the own window ends and its window stays, as after a crash. The next press loads the page again in the same window.
+  const last = await openOwn();
+  await last.evaluate(() => void (location.href = "about:blank"));
+  await expectBack("the page of the own window ended");
+  await pressIn(view, "Own window");
+  await expectOwn(last);
+  expect(context.pages().length, "no second own window").toBe(2);
+  await last.close();
+  await expectBack("the window closed");
+  await whyFollows(64);
+  await useLayout(page, "Stage");
+
+  // The desk loses the engine in full screen: the desk shows, with its message.
+  await fillDisplay();
+  await lose(page);
+  await showsDesk("the engine is lost");
+  await page.clock.runFor(RETRY_MS);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await same("each window");
+});
+
 // VISUALIZER-ROOM: the operator hangs the Mover and looks at it from each side. A cue stack holds the Mover in red, with its tilt in the middle of its travel.
 // The gestures of the owner move only the eye: a drag and a swipe with 2 fingers go around, Shift goes to the side, Option looks around, and a pinch goes to the point under the pointer. F and Frame show the selection.
 // Edit room has the fields X, Y, Z and Angle X, Y, Z, and Hang, Stand and Back to row. M and R start a shift by the keys, with an axis and a value that is relative, or absolute after "=".
@@ -1410,13 +1990,13 @@ test("make the garage to scale and move a booth under the light of the Mover: fr
   await typeAll(view, "Place", { "Angle Z": ["-150", "-150°"] });
   await expectOutput({}, "the haze, the size of the room and the place of the Mover");
 
-  // Where the floor and the top of the booth, at 1.1 m, are in the 2 pictures: a line of LEDs is there for a moment. Its lower edge is 10 cm over its place, and its middle 16 cm.
+  // Where the floor and the top of the booth, at 1.1 m, are in the 2 pictures: a line of LEDs is there for a moment. Its lower edge is at its place, and its middle 6 cm over it.
   const looks = ["Front", "Side"] as const;
   await select(1);
   await select(6);
   await typeAll(view, "Place", { X: ["0.56", "0.56 m"], Z: ["-2.3", "-2.30 m"] });
   const rows = { Front: { floor: 0, top: 0 }, Side: { floor: 0, top: 0 } };
-  for (const [level, text] of [["floor", "-0.10"], ["top", "0.94"]] as const) {
+  for (const [level, text] of [["floor", "0.00"], ["top", "1.04"]] as const) {
     await typeAll(view, "Place", { Y: [text, `${text} m`] });
     for (const look of looks) {
       await pressIn(view, look);

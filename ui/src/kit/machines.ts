@@ -79,7 +79,7 @@ export type RoomPoint = readonly [number, number, number];
 type Editing = { readonly is: "ready" } | ({ readonly is: "asking" } & Asked) | { readonly is: "measuring"; readonly points: readonly RoomPoint[] };
 /** While Edit room is on, `marked` is the selected wall, booth or side. */
 export type Hand = { readonly is: "watching" } | (Editing & { readonly marked: RoomPart | undefined });
-/** `edit`: the button Edit room. `measure`: the button Measure. `gone`: the view hides or goes to 2D, or the engine is lost. `selection`: other fixtures are selected. `sent`: the act went to the engine. `ask`: M, R or its button. `mark`: a press on a wall, a booth or a side, and the second one takes the mark away. */
+/** `edit`: the button Edit room. `measure`: the button Measure. `gone`: the view hides, goes to 2D or to its own window, or the engine is lost. `selection`: other fixtures are selected. `sent`: the act went to the engine. `ask`: M, R or its button. `mark`: a press on a wall, a booth or a side, and the second one takes the mark away. */
 export type HandEvent = "edit" | "measure" | "escape" | "gone" | "selection" | "sent" | { readonly ask: Asked["act"] } | { readonly axis: RoomAxis } | { readonly text: string } | { readonly mark: RoomPart } | { readonly point: RoomPoint };
 
 export const WATCHING: Hand = { is: "watching" };

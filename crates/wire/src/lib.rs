@@ -28,6 +28,7 @@
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "frames_per_second": 44, "frame_time": 1200000}}` or `{"VisualizerDrew": null}` | `"Accepted"`: the frames of the Visualizer of this window in the last second, and the mean time of one in ns. `Load` has the numbers of the last window that sent them. `null` or the end of the connection takes them away |
+//! | `"HoldVisualizer"` | `"Accepted"`: this connection draws the Visualizer in its own window until it ends, so the desk windows draw it no more (`visualizer_window`). `VisualizerIsOpen` while another connection holds it |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the free place for the next fixture after `quantity` fixtures of `channels` channels, or `null` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "name": ..., "sources": [...], "masters": [...], "slot": ...}}`: each source of the channel now, the one in control first, with its reason, its time and who started it, and each master with the value before and after it, or `NoSuchUniverse`, `NoSuchAddress` |
@@ -129,7 +130,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 94;
+pub const API_VERSION: u16 = 95;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.
@@ -265,6 +266,9 @@ pub enum Request {
     /// How this window drew the Visualizer in the last second, for the load. `None`: it does not
     /// show, or the session log is `Off`.
     VisualizerDrew(#[cfg_attr(feature = "ts", ts(inline))] Option<Drew>),
+    /// This connection draws the Visualizer in its own window until it ends. Refused with
+    /// `VisualizerIsOpen` while another connection holds it.
+    HoldVisualizer,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
     /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on.
@@ -444,6 +448,8 @@ pub enum Reply<'a> {
         /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
         /// in the order of their USB serial numbers.
         adapters: u8,
+        /// A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
+        visualizer_window: bool,
         /// The IP address of each DDP device that the engine finds now, with its port, in
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
@@ -594,6 +600,8 @@ pub enum Reply<'a> {
         /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
         /// in the order of their USB serial numbers.
         adapters: u8,
+        /// A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
+        visualizer_window: bool,
         /// The IP address of each DDP device that the engine finds now, with its port, in
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]

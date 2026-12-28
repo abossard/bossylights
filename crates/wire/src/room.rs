@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use engine_core::room::{RoomSize, Thing};
 use rig::Patch;
-use rig::room::{Placed, Row, Shown, Venue};
+use rig::room::{Placed, Row, Shape, Shown, Venue};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -20,17 +20,26 @@ pub struct RoomPicture {
     /// The place of each fixture, by number.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub places: Vec<Placed>,
+    /// The form of each strip and panel, by number.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub shapes: Vec<Shape>,
 }
 
 impl RoomPicture {
     pub fn of(venue: &Venue, patch: &Patch) -> Self {
-        let Shown { size, rows, places } = venue.shown(patch);
+        let Shown {
+            size,
+            rows,
+            places,
+            shapes,
+        } = venue.shown(patch);
         Self {
             size,
             haze: venue.room().haze,
             things: venue.things().to_vec(),
             rows,
             places,
+            shapes,
         }
     }
 }

@@ -21,7 +21,7 @@ text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null } | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
+frame_time: number, } | null } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
 /**
  * The id of the page ([`ShownPage`]).
  */
@@ -34,7 +34,7 @@ turn: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity"
 /**
  * The show of the window that got the press.
  */
-show_id?: number, } } | { "Program": { act: { "Move": { fader: { "Control": number } | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Press": { control: number, step: number, fade: Real, } } | { "ReleaseControl": { control: number, fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Place": PlaceAct } | { "Confirm": { lines: Array<{ 
+show_id?: number, } } | { "Program": { act: { "Move": { fader: { "Control": number } | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Press": { control: number, step: number, fade: Real, } } | { "ReleaseControl": { control: number, fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Place": PlaceAct } | { "Strip": StripAct } | { "Confirm": { lines: Array<{ 
 /**
  * The values of the line, as `UpdateSources` gave them. So a cue stack that goes on while the
  * list shows does not change the cue that takes them.
@@ -58,7 +58,7 @@ down: number,
  * The columns go along X, and the rows down along Y with row 1 on top. Else the rows go along
  * Z, with row 1 at the back.
  */
-upright: boolean, }, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { profile: string, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, 
+upright: boolean, }, } } | { "ShapeStrip": { members: Array<Member>, act: StripAct, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { profile: string, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { look: number, } } | { "PressMapping": { look: number, press: Press, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -99,6 +99,10 @@ export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Starte
  * in the order of their USB serial numbers.
  */
 adapters: number, 
+/**
+ * A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
+ */
+visualizer_window: boolean, 
 /**
  * The IP address of each DDP device that the engine finds now, with its port, in
  * order: for example `"192.168.1.50:4048"`.
@@ -1201,6 +1205,10 @@ at: number, state: State, project: Project, library: Library,
  * in the order of their USB serial numbers.
  */
 adapters: number, 
+/**
+ * A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
+ */
+visualizer_window: boolean, 
 /**
  * The IP address of each DDP device that the engine finds now, with its port, in
  * order: for example `"192.168.1.50:4048"`.
@@ -2610,7 +2618,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "LookCycle" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "LookCycle" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -2730,6 +2738,8 @@ down: number,
  */
 upright: boolean, } };
 
+export type StripAct = { "Length": number } | { "SegmentLength": number } | { "Segments": number } | { "Rows": number } | { "Width": number } | { "RowSpacing": number } | { "Start": "Left" | "Right" } | { "Zigzag": boolean } | "General";
+
 export type RoomEdit = { "Side": { side: "Left" | "Right" | "Back" | "Front", to: number, } } | { "Height": number } | { "Haze": number } | { "Add": "Wall" | "Booth" } | { "Put": { thing: number, to: { "At": [number, number] } | { "Turn": number } | { "Size": [number, number, number] }, } } | { "Remove": { thing: number, } };
 
 export type RoomPicture = { size: { sides: [number, number, number, number], height: number, }, 
@@ -2756,7 +2766,53 @@ size: [number, number, number], }>, rows: Array<{ group: string | null, fixtures
 /**
  * The place of each fixture, by number.
  */
-places: Array<{ fixture: number, at: [number, number, number], turn: [number, number, number], own: boolean, }>, };
+places: Array<{ fixture: number, at: [number, number, number], turn: [number, number, number], own: boolean, }>, 
+/**
+ * The form of each strip and panel, by number.
+ */
+shapes: Array<{ fixture: number, own: boolean, 
+/**
+ * The length of one segment, in micrometres.
+ */
+segment_length: number, 
+/**
+ * From the top of one row to the top of the next, in mm. It is the row spacing, or the width of a
+ * row when that is more: rows do not overlap.
+ */
+row_step: number, 
+/**
+ * The head of each segment, row by row from the top left, and `None` for a segment that no head
+ * lights. No order: segment n shows head n, and each segment has a head.
+ */
+order: Array<number | null> | null, 
+/**
+ * The heads that have no segment.
+ */
+unused: number, 
+/**
+ * The segments that have no head.
+ */
+unpatched: number, 
+/**
+ * The segments of one row. All rows together have at most as many as a patch has lights.
+ */
+segments: number, rows: number, 
+/**
+ * The length and the width of one row, in mm.
+ */
+length: number, width: number, 
+/**
+ * From one row to the next, in mm.
+ */
+row_spacing: number, 
+/**
+ * Where the first segment is.
+ */
+start: "Left" | "Right", 
+/**
+ * Each second row goes back.
+ */
+zigzag: boolean, }>, };
 
 export type Mapping = { 
 /**
@@ -3260,7 +3316,7 @@ iris: number,
  */
 soft: number, };
 
-export const API_VERSION = 94;
+export const API_VERSION = 95;
 
 export const CLOSE_STOPPED = 1001;
 
@@ -3277,6 +3333,9 @@ export const LIMITS = {
   layout_rows: [4,12],
   report_period: [1,1000],
   room_side: [1000,100000],
+  strip_length: [1,100000],
+  strip_row_spacing: [0,100000],
+  strip_segments: [1,16384],
   tempo: [30,300],
   thing_size: [10,100000],
   things: 16,

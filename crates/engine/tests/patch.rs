@@ -10,7 +10,9 @@ mod test_waits;
 
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
-use engine_core::room::{PlaceAct, RoomAxis, RoomEdit, RoomSide, ThingEdit, ThingKind};
+use engine_core::room::{
+    PlaceAct, RoomAxis, RoomEdit, RoomSide, StripAct, StripStart, ThingEdit, ThingKind,
+};
 use engine_core::{
     ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
     Member, MemberList, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb,
@@ -692,9 +694,9 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
     }
 }
 
-/// A place in the room of the Visualizer and an edit of the room are no light (VISUALIZER-ROOM): the
-/// act, the same act again, one that is refused and `Undo` queue no command for the tick, and the
-/// light stays. It is so while Blackout is on too, with a fixture with a laser that is excluded from
+/// A place in the room of the Visualizer, the form of a strip (STRIPS) and an edit of the room are
+/// no light (VISUALIZER-ROOM): the act, the same act again, one that is refused and `Undo` queue no
+/// command for the tick, and the light stays. It is so while Blackout is on too, with a fixture with a laser that is excluded from
 /// Blackout: its LED and its UV, which the programmer holds, stay on, and its laser stays off
 /// (LASER-BLACKOUT, ALL-FADERS).
 #[test]
@@ -712,6 +714,13 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
         at: at(1, 10),
     };
     assert_eq!(send(&mut sender, gig_bar), Ok(Some(2)));
+    let strip = Command::PatchStrip {
+        name: text("Strip"),
+        pixels: Pixels::try_from(3).unwrap(),
+        color: Color::Rgb,
+        at: at(1, 30),
+    };
+    assert_eq!(send(&mut sender, strip), Ok(Some(3)));
     let uv = Command::SetProperty {
         target: Target::Fixture { fixture: 2 },
         value: Value::Control(ControlValue {
@@ -746,6 +755,11 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
             mm,
         },
     };
+    let form = |fixture, act| Command::ShapeStrip {
+        members: Members::new(&[Member::Fixture { fixture }]).unwrap(),
+        act,
+    };
+    let length = |fixture, mm| form(fixture, StripAct::Length(mm));
     let side = |to| {
         Command::EditRoom(RoomEdit::Side {
             side: RoomSide::Front,
@@ -769,6 +783,19 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
             ("outside the limits", place(1, 100_001), false),
             ("no such fixture", place(9, 1500), false),
             ("Undo", Command::Undo, true),
+            ("a length", length(3, 5000), true),
+            ("the same length again", length(3, 5000), true),
+            ("a length outside the limits", length(3, 100_001), false),
+            ("a length of no strip", length(1, 5000), false),
+            ("the segments", form(3, StripAct::Segments(2)), true),
+            ("no segments", form(3, StripAct::Segments(0)), false),
+            (
+                "from the right",
+                form(3, StripAct::Start(StripStart::Right)),
+                true,
+            ),
+            ("the general form", form(3, StripAct::General), true),
+            ("Undo of the general form", Command::Undo, true),
             ("the haze", Command::EditRoom(RoomEdit::Haze(60)), true),
             (
                 "too much haze",

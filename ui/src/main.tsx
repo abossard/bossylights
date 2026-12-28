@@ -18,6 +18,7 @@ import { blackoutOn, PlaybackControls } from "./PlaybackControls";
 import { FixtureSelection } from "./FixtureSelection";
 import { createLights } from "./lights";
 import { Visualizer } from "./Visualizer";
+import { createTurn, isOwnWindow, type Turn } from "./visualizer-window";
 import { Programmer } from "./Programmer";
 import { createProgrammer } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
@@ -272,7 +273,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const shown = () => shownOf(edited(), held());
   /** The light of each fixture at the output, for the 2D preview, the Fixture selection, the Visualizer and the picture of the view Engine. */
   const shows = (view: ViewName) => regionOf(shown(), view) !== undefined;
-  const { lights, bodies, cells: lightCells } = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || shows("Visualizer") || shows("Engine"));
+  /** The desk does not draw the Visualizer while it is in its own window. */
+  const visualizerTurn = createMemo((): Turn => (engine.picture()?.visualizer_window ? "waiting" : "drawing"));
+  const { lights, bodies, cells: lightCells } = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || (shows("Visualizer") && visualizerTurn() === "drawing") || shows("Engine"));
   /** Each view that the Programmer needs and that the layout does not show. */
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
   /** Undo (A 91, A 92). It turns Learn off, because the control that Learn waits for can be another one after it. */
@@ -359,11 +362,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const edge = () => (blackoutOn(engine) ? "danger" : edgeOf(tool[0]()));
   /** The frame of the picture that each open debug cell of the Outputs view shows. */
   const [cells, setCells] = createSignal<ReadonlyArray<number | undefined>>([], { equals: (was, now) => was.length === now.length && was.every((cell, at) => cell === now[at]) });
-  /** The engine frame of the picture that the page shows, with its debug cells and its light final. It stays as it was while one of them waits for its first answer. */
-  const frame = createMemo<number | undefined>((was) => {
-    const picture = engine.picture()?.state.frame;
-    return picture === undefined ? was : (shownFrame(picture, [...cells(), ...lightCells()]) ?? was);
-  });
+  const frame = createShownFrame(engine, () => [...cells(), ...lightCells()]);
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   /** Whether Execute shows something in the region at the right edge: the options of its tool, the controls of the tempo or a list. */
@@ -450,7 +449,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <EngineView engine={engine} shows={() => shows("Engine")} lights={lights} />
           </Pane>
           <Pane view="Visualizer">
-            <Visualizer engine={engine} shows={() => shows("Visualizer")} draws={() => drawsOf(shown(), "Visualizer")} lights={lights} bodies={bodies} />
+            <Visualizer engine={engine} shows={() => shows("Visualizer")} draws={() => drawsOf(shown(), "Visualizer")} turn={visualizerTurn} lights={lights} bodies={bodies} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} />
@@ -505,19 +504,58 @@ function createEngineGone(engine: Engine) {
   return gone;
 }
 
+/** No engine answers. It stays true while the page tries to connect again, until an engine answers. It is false during the first try. */
+const createLost = (engine: Engine) => createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);
+
+/** The engine frame of the picture that the page shows, with its `cells` final: its debug cells and its light. It stays as it was while one of them waits for its first answer. */
+const createShownFrame = (engine: Engine, cells: () => ReadonlyArray<number | undefined>) =>
+  createMemo<number | undefined>((was) => {
+    const picture = engine.picture()?.state.frame;
+    return picture === undefined ? was : (shownFrame(picture, cells()) ?? was);
+  });
+
+/** The shell starts the engine no more. */
+const NoStart = () => <Note id={ENGINE_GONE.by} colour="danger" role="alert">The engine does not start. Quit Bossylights, then open it again.</Note>;
+
 /** What each part asks the desk. */
 const deskOf = (engine: Engine): Desk => ({
   off: () => (engine.ready() ? undefined : ENGINE_GONE),
   unread: (view) => unreadOf(engine.picture(), view as ViewName),
 });
 
-function App(props: { address: Address; stay: Stay }) {
+function App(props: { address: Address; children: (engine: ReturnType<typeof connectEngine>) => JSX.Element }) {
   const engine = connectEngine(props.address);
   onCleanup(engine.close);
+  return <DeskContext.Provider value={deskOf(engine)}>{props.children(engine)}</DeskContext.Provider>;
+}
+
+/** The own window of the Visualizer: the view in 3D over the full page, and why no engine answers. The desk alone keeps the place of the operator. */
+function VisualizerWindow(props: { engine: ReturnType<typeof connectEngine> }) {
+  const { engine } = props;
+  const gone = createEngineGone(engine);
+  const lost = createLost(engine);
+  const turn = createTurn(engine);
+  const { lights, bodies, cells } = createLights(engine, () => turn() === "drawing");
+  const frame = createShownFrame(engine, cells);
+  const name = createMemo(() => engine.picture()?.show_name);
+  createEffect(() => { document.title = name() ? `Visualizer - ${name()}` : "Visualizer"; });
+  const show = createMemo(() => engine.picture()?.show_id ?? 0);
+  const view = createMemo(on(show, (id) => (
+    <ErrorBoundary fallback={(error, reset) => {
+      console.error(error);
+      return <ViewFault view="Visualizer" again={reset} />;
+    }}>
+      <Visualizer own engine={engine.forShow(id)} shows={() => true} draws={() => "3D"} turn={turn} lights={lights} bodies={bodies} />
+    </ErrorBoundary>
+  )));
   return (
-    <DeskContext.Provider value={deskOf(engine)}>
-      <DeskWindow engine={engine} address={props.address} stay={props.stay} />
-    </DeskContext.Provider>
+    <main>
+      <div class="pane" data-view="Visualizer">{view()}</div>
+      <Show when={gone()} fallback={<Show when={lost()}><Note id={ENGINE_GONE.by} colour="danger" role="alert">{engineGone(engine.stopped())}</Note></Show>}>
+        <NoStart />
+      </Show>
+      <span hidden data-status={engine.connection()} data-frame={frame()} data-testid="status">{engine.connection()}</span>
+    </main>
   );
 }
 
@@ -525,8 +563,7 @@ function App(props: { address: Address; stay: Stay }) {
 function DeskWindow(props: { engine: ReturnType<typeof connectEngine>; address: Address; stay: Stay }) {
   const { engine } = props;
   const gone = createEngineGone(engine);
-  /** No engine answers. It stays true while the page tries to connect again, until an engine answers. It is false during the first try. */
-  const lost = createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);
+  const lost = createLost(engine);
   /** What each layout shows: the engine that is not connected, or each output with a fault. The desk does not know the outputs without an engine. */
   const fault = createMemo(() => {
     if (lost()) return engineGone(engine.stopped());
@@ -581,7 +618,7 @@ function DeskWindow(props: { engine: ReturnType<typeof connectEngine>; address: 
           </Show>
         </div>
         <Show when={gone()}>
-          <Note id={ENGINE_GONE.by} colour="danger" role="alert">The engine does not start. Quit Bossylights, then open it again.</Note>
+          <NoStart />
         </Show>
       </footer>
     </main>
@@ -609,9 +646,9 @@ function Page() {
       console.error(error);
       return stay.loadAfterFault() ? undefined : fault();
     }}>
-      <App address={address} stay={stay} />
+      <App address={address}>{(engine) => <DeskWindow engine={engine} address={address} stay={stay} />}</App>
     </ErrorBoundary>
   );
 }
 
-render(() => <Page />, document.getElementById("root")!);
+render(() => (isOwnWindow() ? <App address={engineAddress()}>{(engine) => <VisualizerWindow engine={engine} />}</App> : <Page />), document.getElementById("root")!);

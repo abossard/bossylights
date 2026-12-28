@@ -35,7 +35,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
-use engine_core::room::{Apart, PlaceAct, RoomEdit};
+use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, ControlSet, Cue, CueFx, CuePhase,
     ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
@@ -950,6 +950,16 @@ impl Looks {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         Ok(self.with_venue(self.venue.placed_as_group(group, apart, patch)?))
+    }
+
+    /// The looks after `act` on the form of each strip and panel of `members` ([`Venue::shaped`]).
+    pub fn with_strip_shaped(
+        &self,
+        members: &[Member],
+        act: StripAct,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        Ok(self.with_venue(self.venue.shaped(members, act, patch)?))
     }
 
     /// The looks after `edit` of the room of the Visualizer ([`Venue::edited`]).

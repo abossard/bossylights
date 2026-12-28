@@ -526,6 +526,10 @@ impl Programmer {
                 members: member_list(&self.selection.fixtures)?.fitting()?,
                 act,
             },
+            Act::Strip(act) => Command::ShapeStrip {
+                members: member_list(&self.selection.fixtures)?.fitting()?,
+                act,
+            },
         };
         Ok(Change::Commands(vec![command]))
     }

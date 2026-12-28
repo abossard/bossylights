@@ -4,7 +4,7 @@ import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
 import { copyFileSync } from "node:fs";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
-import { framePeriod, query, request, send, sent } from "../api";
+import { type Connection, connect, framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
 import { editRoom, typeX } from "../draws-3d";
 import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, toolsOf, useLayout } from "../layout";
@@ -371,6 +371,7 @@ const OUTPUT_PARTS: Array<{ part: string; bad: string; readers: string[]; spoil:
   { part: "universes", bad: "a universe that is a text", readers: [], spoil: { picture: { universes: ["bad"] } } },
   { part: "adapters", bad: "a text", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.adapters = "bad") } },
   { part: "adapters", bad: "a count of 1e12", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.adapters = 1e12) } },
+  { part: "visualizer_window", bad: "a text", readers: ["Visualizer"], spoil: { changed: (changed) => void (changed.visualizer_window = "bad") } },
   { part: "ddp", bad: "a number", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.ddp = 42) } },
   { part: "ddp", bad: "a list with a number", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.ddp = [42]) } },
   { part: "state", bad: "a text", readers: ["Masters", "Execute", "Running", "Outputs"], spoil: { changed: (changed) => void (changed.state = "bad") } },
@@ -778,6 +779,8 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }], via: "Picture" },
   { part: "room", bad: "a text", value: () => "bad" },
   { part: "room", bad: "a place that is a text", value: ({ room }) => ({ ...room, places: room.places.map((place) => ({ ...place, at: "bad" })) }) },
+  { part: "room", bad: "a strip with a length that is a text", value: ({ room }) => ({ ...room, shapes: room.shapes.map((shape) => ({ ...shape, length: "bad" })) }) },
+  { part: "room", bad: "a strip with an order that is a text", value: ({ room }) => ({ ...room, shapes: room.shapes.map((shape) => ({ ...shape, order: "bad" })) }) },
   { part: "room", bad: "a text", value: () => "bad", via: "Picture" },
 ];
 
@@ -917,7 +920,7 @@ const GRAND_MASTER = (page: Page) => barControls(page).then((bar) => bar.getByRo
 const pressable = (control: Locator) => control.evaluateAll((controls) => controls.length === 1 && controls[0].getAttribute("aria-disabled") !== "true");
 
 /** A command that the engine takes. */
-async function accepts(engine: string, command: Command) {
+async function accepts(engine: string | Connection, command: Command) {
   const reply = await send(engine, command);
   expect(typeof reply === "string" ? reply : Object.keys(reply)[0], `the engine takes ${JSON.stringify(command)}`).toMatch(/^(Accepted|Grabbed|Started)$/);
 }
@@ -926,8 +929,10 @@ async function accepts(engine: string, command: Command) {
  * The show that the engine has before the first desk opens, made with the commands that a second operator sends. Each part has a value that is not the value of a new show:
  * the output 12 on a DDP device, the groups Back and Front, the group master of Front, the colour palette Warm, the position palette Center, Cue stack 1 with the Mover at full and Warm,
  * the Mover that holds Red and its Pan, the stored layout 8, and the Grand Master at 90%. `more(look)` adds the commands of one part, with `look` the number of Cue stack 1. It gives `look`.
+ * All commands go through 1 connection: on a busy computer each new connection can wait many seconds.
  */
 async function showOf(engine: string, address: string, more: (look: number) => Command[]) {
+  const operator = await connect(engine);
   const mover = { Fixture: { fixture: 1 } };
   const uv = { Fixture: { fixture: 3 } };
   for (const command of [
@@ -942,8 +947,8 @@ async function showOf(engine: string, address: string, more: (look: number) => C
     { SetIntensity: { target: mover, intensity: 65535 } },
     { ApplyPalette: { target: mover, palette: "Warm", fade: 0 } },
     "Record",
-  ] satisfies Command[]) await accepts(engine, command);
-  const look = (await query(engine)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
+  ] satisfies Command[]) await accepts(operator, command);
+  const look = (await query(operator)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
   expect(look, "Record made Cue stack 1").toBeGreaterThan(0);
   for (const command of [
     { StoreLayout: { name: "8", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } },
@@ -951,7 +956,8 @@ async function showOf(engine: string, address: string, more: (look: number) => C
     { SetColour: { target: mover, red: 65535, green: 0, blue: 0 } },
     { SetProperty: { target: mover, value: { Position: { pan: 32768, tilt: 0 } } } },
     { SetMaster: { level: 230 } },
-  ] satisfies Command[]) await accepts(engine, command);
+  ] satisfies Command[]) await accepts(operator, command);
+  operator.close();
   return look;
 }
 
@@ -1130,6 +1136,7 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   show: { main: "save", seen: () => ["Autosave on"] },
   frame: { main: "frame", seen: () => ["1/1 128 · 1/6 230 · 1/8 18 · 1/14 230 · 1/16 255 · 1/21 5"] },
   universes: {},
+  visualizer_window: {},
   adapters: { main: "kinds", seen: KINDS },
   ddp: { main: "kinds", seen: KINDS },
   state: { main: "running", seen: () => ["Cue stack 1"], also: ["grandMaster"] },

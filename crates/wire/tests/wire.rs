@@ -1,14 +1,14 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Thing};
+use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ChannelNumbers, ChaseOrder, Color,
     Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions,
     FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews, Light, Limits,
-    LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, MappingAction,
-    Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Pixels, Play,
-    Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
-    ReadyLed, RecordOption, Rgb, Run, RunNumbers, RunningLed, Speed, StackTiming, Status,
-    StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
+    LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MAX_LIGHTS, Mapping,
+    MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber,
+    Pixels, Play, Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property,
+    Rate, Reading, ReadyLed, RecordOption, Rgb, Run, RunNumbers, RunningLed, Speed, StackTiming,
+    Status, StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
 use engine_core::{
@@ -94,6 +94,10 @@ fn limits() -> String {
             json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
         ),
         ("room_side", json!([Room::SIDE_LEAST, Room::SIDE_MOST])),
+        ("strip_length", json!([Strip::LEAST, Strip::MOST])),
+        ("strip_row_spacing", json!([0, Strip::MOST])),
+        // All rows together.
+        ("strip_segments", json!([1, MAX_LIGHTS])),
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
         ("thing_size", json!([Thing::LEAST, Thing::MOST])),
         ("things", json!(Room::THINGS)),
@@ -161,6 +165,7 @@ fn typescript_types_match_the_rust_types() {
             LayoutViews::decl(&config),
             StoredLayout::decl(&config),
             PlaceAct::decl(&config),
+            StripAct::decl(&config),
             RoomEdit::decl(&config),
             RoomPicture::decl(&config),
             Mapping::decl(&config),

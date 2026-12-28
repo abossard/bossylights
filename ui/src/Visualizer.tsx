@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, untrack, type Accessor } from "solid-js";
 import { createForeground, type Engine } from "./engine";
-import type { Body, Patched, PlaceAct, RoomEdit, RoomPicture } from "./engine-api";
+import type { Body, Patched, PlaceAct, RoomEdit, RoomPicture, StripAct } from "./engine-api";
 import type { Draws } from "./layouts";
 import type { FixtureLight } from "./lights";
 import { NO_ROOM } from "./picture";
@@ -8,8 +8,9 @@ import { commandError } from "./refusals";
 import { program, UNSELECTED } from "./selection";
 import type { Hit } from "./stage-3d";
 import { estimatedIn, rateOf, rateText, type DrawRate } from "./stage-rows";
-import { angleFault, angleIn, angleText, askedAct, askedFault, askedText, ASKS, AXES, columnsFault, coordinateFault, distanceFault, edited, hazeFault, hazeIn, hazeText, lengthIn, lengthText, measureText, ROOM_SIDES, roomHeightFault, shifted, thingLengthFault } from "./stage-text";
+import { angleFault, angleIn, angleText, askedAct, askedFault, askedText, ASKS, AXES, columnsFault, coordinateFault, distanceFault, edited, hazeFault, hazeIn, hazeText, lengthIn, lengthText, measureText, ROOM_SIDES, roomHeightFault, rowSpacingFault, segmentLengthFault, segmentLengthIn, segmentLengthText, segmentsFault, shifted, stripLengthFault, thingLengthFault } from "./stage-text";
 import { type HandAct, type Picture3D, Visualizer3D } from "./Visualizer3D";
+import { createFullScreen, openOwnWindow, type Turn } from "./visualizer-window";
 import { type Asked, Button, Field, type HandEvent, handKey, handStep, LivePicture, LivePictures, Note, offWith, Row, Stack, View, WATCHING, type RoomAxis, type RoomPart, samePart } from "./kit/index";
 
 /** The time over which the view counts its draws, in ms. */
@@ -89,11 +90,11 @@ function Visualizer2D(props: PictureProps & { patch: Accessor<readonly Patched[]
 
 /**
  * The view Visualizer: each patched fixture with its light at the output, in 2D in rows by group and in 3D at its place in the room (VISUALIZER-LIVE). `draws` says if the layout has it in 2D or in 3D.
- * It draws only while it shows. A fixture that gives no light is dark, and in 2D its name stands beside it.
+ * It draws only while it shows and while `turn` is drawing. `own` says that this is the own window of the Visualizer, and not the desk. A fixture that gives no light is dark, and in 2D its name stands beside it.
  */
-export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; draws: Accessor<Draws>; lights: Accessor<ReadonlyMap<number, FixtureLight>>; bodies: Accessor<readonly Body[]> }) {
+export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; draws: Accessor<Draws>; turn: Accessor<Turn>; own?: boolean; lights: Accessor<ReadonlyMap<number, FixtureLight>>; bodies: Accessor<readonly Body[]> }) {
   const foreground = createForeground();
-  const shows = createMemo(() => foreground() && props.shows());
+  const shows = createMemo(() => foreground() && props.shows() && props.turn() === "drawing");
   /** A layout without the view says nothing about it, so the picture stays for the next layout that has it. */
   const draws = createMemo<Draws>((was) => (props.shows() ? props.draws() : was), "2D");
   const { rate, drew } = createDrawRate(props.engine, draws, shows);
@@ -121,8 +122,11 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
     setHand((now) => handStep(now, event));
   };
   const selected = createMemo(() => props.engine.picture()?.programmer.fixtures ?? [], undefined, { equals: (was, now) => was.join() === now.join() });
-  /** Edit room ends when the 3D picture goes or the engine is lost. Another show makes a new view. An act that the hand did not send goes to no other fixture. */
-  const edits = createMemo(() => props.shows() && draws() === "3D" && props.engine.ready());
+  /** Edit room ends when the 3D picture goes, also to its own window, or the engine is lost. Another show makes a new view. An act that the hand did not send goes to no other fixture. */
+  const edits = createMemo(() => props.shows() && draws() === "3D" && props.engine.ready() && props.turn() === "drawing");
+  let view: HTMLElement | undefined;
+  /** The own window takes the full page, so its messages show too, and it stays in full screen while it connects again. On the desk full screen ends with the 3D picture, or else its button is gone. */
+  const screen = createFullScreen(() => (props.own ? document.documentElement : view), () => props.own === true || edits());
   const ends = (event: HandEvent) => () => {
     picture3D?.stop();
     move(event);
@@ -161,7 +165,8 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
     if (markedThing() !== added.thing) move({ mark: { thing: added.thing } });
   }, { defer: true }));
   const placed = (act: PlaceAct): RoomPicture => ({ ...room(), places: room().places.map((each) => ({ ...each, ...(selected().includes(each.fixture) ? shifted(each, act) : undefined) })) });
-  const previewOf = (act: HandAct) => ("Place" in act ? placed(act.Place) : edited(room(), act.EditRoom));
+  /** Only the engine knows the form of a strip after an act. */
+  const previewOf = (act: HandAct | { Strip: StripAct }) => ("Place" in act ? placed(act.Place) : "Strip" in act ? room() : edited(room(), act.EditRoom));
   /** The room with the selected things where the hand has them now. */
   const shown = createMemo<RoomPicture>(() => {
     const now = asked();
@@ -169,16 +174,17 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
     const act = dragged() ?? (asks && { Place: asks });
     return act ? previewOf(act) : (sent() ?? room());
   });
-  const send = async (act: HandAct) => {
+  const send = async (act: HandAct | { Strip: StripAct }) => {
     setReason("");
     setSent(previewOf(act));
-    const why = "Place" in act ? await program(props.engine, act) : (commandError(await props.engine.command(act)) ?? "");
+    const why = "EditRoom" in act ? (commandError(await props.engine.command(act)) ?? "") : await program(props.engine, act);
     setReason(why);
     if (why === "") return;
     setSent(undefined);
     setBefore(undefined);
   };
   const place = (act: PlaceAct) => send({ Place: act });
+  const shapeStrip = (act: StripAct) => send({ Strip: act });
   const edit = (change: RoomEdit) => send({ EditRoom: change });
   const drop = () => {
     const act = dragged();
@@ -233,11 +239,15 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
 
   const why = createUniqueId();
   const off = () => offWith(selected().length === 0 ? { by: why } : undefined);
+  /** The one value of `values` as a text, or an empty one while they are not equal. */
+  const commonOf = (values: readonly number[], says: (value: number) => string) => {
+    const [value, ...others] = new Set(values);
+    return value === undefined || others.length > 0 ? "" : says(value);
+  };
   /** The value of all selected fixtures as a text, or an empty one while they have more than one. */
   const valueOf = (of: "at" | "turn", axis: RoomAxis, says: (value: number) => string) => {
     const among = new Set(selected());
-    const [value, ...others] = new Set(room().places.flatMap((each) => (among.has(each.fixture) ? [each[of][AXES.indexOf(axis)] ?? 0] : [])));
-    return value === undefined || others.length > 0 ? "" : says(value);
+    return commonOf(room().places.flatMap((each) => (among.has(each.fixture) ? [each[of][AXES.indexOf(axis)] ?? 0] : [])), says);
   };
   const PlaceField = (field: { of: "at" | "turn"; axis: RoomAxis; label: string }) => {
     const [fault, reads, says] = field.of === "at" ? [coordinateFault, lengthIn, lengthText] : [angleFault, angleIn, angleText];
@@ -247,6 +257,46 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
       if (to !== undefined) void place(field.of === "at" ? { To: { axis: field.axis, mm: to } } : { AngleTo: { axis: field.axis, angle: to } });
     };
     return <Field kind="text" label={field.label} value={value()} placeholder={selected().length > 1 ? "Various" : ""} refuse={fault} reads={(text) => says(reads(text) ?? 0)} {...off()} onText={send} />;
+  };
+  /** The forms of the selected strips and panels. */
+  const shapes = createMemo(() => room().shapes.filter(({ fixture }) => selected().includes(fixture)));
+  const LENGTH = { says: lengthText, reads: lengthIn };
+  type Form = RoomPicture["shapes"][number];
+  /** A field of the form of the selected strips and panels: its text is a length or a number. */
+  const StripField = (field: { label: string; of: (form: Form) => number; says: (value: number) => string; reads: (text: string) => number | undefined; fault: (text: string) => string | undefined; act: (to: number) => StripAct }) => {
+    const value = createMemo(() => commonOf(shapes().map(field.of), field.says));
+    const send = (text: string) => {
+      const to = field.reads(text);
+      if (to !== undefined) void shapeStrip(field.act(to));
+    };
+    return <Field kind="text" label={field.label} value={value()} placeholder={shapes().length > 1 ? "Various" : ""} refuse={field.fault} reads={(text) => field.says(field.reads(text) ?? 0)} onText={send} />;
+  };
+  /** It is on when all selected strips and panels have it on, and a press gives all of them the other one. */
+  const StripToggle = (button: { label: string; of: (form: Form) => boolean; act: (on: boolean) => StripAct }) => {
+    const on = createMemo(() => shapes().every(button.of));
+    return <Button kind="toggle" label={button.label} state={on() ? "on" : "off"} onPress={() => void shapeStrip(button.act(!on()))} />;
+  };
+  const COUNT = { says: String, reads: Number, fault: segmentsFault };
+  const StripFields = () => {
+    const all = (of: (form: Form) => number) => shapes().reduce((sum, form) => sum + of(form), 0);
+    return (
+      <Stack title="Strip" group>
+        <Row>
+          <StripField label="Length" of={({ length }) => length} {...LENGTH} fault={stripLengthFault} act={(mm) => ({ Length: mm })} />
+          <StripField label="Segment length" of={({ segment_length }) => segment_length} says={segmentLengthText} reads={segmentLengthIn} fault={segmentLengthFault} act={(um) => ({ SegmentLength: um })} />
+          <StripField label="Segments" of={({ segments }) => segments} {...COUNT} act={(count) => ({ Segments: count })} />
+          <StripField label="Rows" of={({ rows }) => rows} {...COUNT} act={(count) => ({ Rows: count })} />
+          <StripField label="Width" of={({ width }) => width} {...LENGTH} fault={stripLengthFault} act={(mm) => ({ Width: mm })} />
+          <StripField label="Row spacing" of={({ row_spacing }) => row_spacing} {...LENGTH} fault={rowSpacingFault} act={(mm) => ({ RowSpacing: mm })} />
+        </Row>
+        <Row>
+          <StripToggle label="Starts right" of={({ start }) => start === "Right"} act={(on) => ({ Start: on ? "Right" : "Left" })} />
+          <StripToggle label="Zigzag" of={({ zigzag }) => zigzag} act={(on) => ({ Zigzag: on })} />
+          <Button label="Back to general form" onPress={() => void shapeStrip("General")} />
+        </Row>
+        <Note>{`${all(({ segments, rows }) => segments * rows)} segments. ${all(({ unused }) => unused)} heads with no segment. ${all(({ unpatched }) => unpatched)} segments with no head.`}</Note>
+      </Stack>
+    );
   };
   const Act = (button: { label: string; act: () => PlaceAct }) => <Button label={button.label} onPress={() => void place(button.act())} {...off()} />;
   const Ask = (button: { act: Asked["act"] }) => <Button kind="toggle" label={ASKS[button.act]} state={asked()?.act === button.act ? "on" : "off"} onPress={() => ask(button.act)} {...off()} />;
@@ -265,7 +315,6 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
       }}
     />
   );
-  const LENGTH = { says: lengthText, reads: lengthIn };
   const numbers = createMemo(() => room().things.map(({ thing }) => thing), undefined, { equals: (was, now) => was.join() === now.join() });
   const RoomFields = () => (
     <Stack title="Room" group>
@@ -343,6 +392,7 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
           <Act label="Back to row" act={() => "BackToRow"} />
         </Row>
       </Stack>
+      <Show when={shapes().length > 0}><StripFields /></Show>
       <Stack title="Rows and columns" group>
         <Row>
           <Field kind="text" label="Columns" value={String(columns())} refuse={columnsFault} reads={(text) => String(Number(text))} onText={(text) => setColumns(Number(text))} />
@@ -366,39 +416,44 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
       <Show when={hand().is !== "watching"}><Button local kind="toggle" label="Measure" state={measured() ? "on" : "off"} onPress={ends("measure")} /></Show>
       <Button local label="Frame" onPress={() => picture3D?.frame()} />
       <For each={["Front", "Side", "Top"] as const}>{(side) => <Button local label={side} onPress={() => picture3D?.from(side)} />}</For>
+      <Button local kind="toggle" label="Full screen" state={screen.full() ? "on" : "off"} onPress={() => void screen.press().then(setReason)} />
+      <Show when={!props.own}><Button label="Own window" onPress={() => setReason(openOwnWindow())} /></Show>
     </Row>
   );
   return (
     <View
       name="Visualizer"
+      ref={(section) => (view = section)}
       reading={rateText(rate())}
       refused={reason()}
-      tools={draws() === "3D" ? <Tools /> : undefined}
+      tools={draws() === "3D" && props.turn() !== "waiting" ? <Tools /> : undefined}
       side={hand().is === "watching" ? undefined : <EditFields />}
     >
-      <Show when={room().rows.length > 0} fallback={<Note>The show has no fixture.</Note>}>
-        <Show when={draws() === "3D"} fallback={<Visualizer2D {...picture} patch={patch} />}>
-          <Visualizer3D
-            {...picture}
-            ref={(shows) => (picture3D = shows)}
-            room={shown}
-            selected={selected}
-            size={size}
-            marked={marked}
-            points={() => measured() ?? NO_POINTS}
-            press={press}
-            onKey={key}
-            drags={drags}
-            onDrag={setDragged}
-            onDrop={drop}
-            bodies={() => props.bodies()}
-          />
-        </Show>
-        <Stack tall>
-          <Show when={says()} fallback={<Note>Estimates: size and beam of each fixture.{estimates()}</Note>}>
-            {(text) => <Note role="status">{text()}</Note>}
+      <Show when={props.turn() !== "waiting"} fallback={<Note>{props.own ? "The Visualizer is open in another window." : "The Visualizer is in its own window. Close that window to show it here."}</Note>}>
+        <Show when={room().rows.length > 0} fallback={<Note>The show has no fixture.</Note>}>
+          <Show when={draws() === "3D"} fallback={<Visualizer2D {...picture} patch={patch} />}>
+            <Visualizer3D
+              {...picture}
+              ref={(shows) => (picture3D = shows)}
+              room={shown}
+              selected={selected}
+              size={size}
+              marked={marked}
+              points={() => measured() ?? NO_POINTS}
+              press={press}
+              onKey={key}
+              drags={drags}
+              onDrag={setDragged}
+              onDrop={drop}
+              bodies={() => props.bodies()}
+            />
           </Show>
-        </Stack>
+          <Stack tall>
+            <Show when={says()} fallback={<Note>Estimates: size and beam of each fixture.{estimates()}</Note>}>
+              {(text) => <Note role="status">{text()}</Note>}
+            </Show>
+          </Stack>
+        </Show>
       </Show>
     </View>
   );

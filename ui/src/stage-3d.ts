@@ -4,6 +4,7 @@ import { LIMITS, type RoomPicture } from "./engine-api";
 import { type RoomPart, type RoomPoint, samePart } from "./kit/index";
 import { ANGLE, depthOf, type Extent, eyeOf, type Look, pixelAt, roomExtent } from "./stage-camera";
 import { sceneOf, thingsOf, type Beam, type Face, type Lens, type Part, type Shining, type Solid, type Stand, type Thing } from "./stage-scene";
+import { paintSegments, sameSides, sidesOf } from "./stage-strips";
 import { ROOM_SIDES } from "./stage-text";
 
 // The colours of the engine go to the screen as they are.
@@ -12,12 +13,16 @@ THREE.ColorManagement.enabled = false;
 const [ROOM, SIDE, FLOOR, THING, BODY, PAPER] = [0x0f0e0c, 0x181613, 0x2c2925, 0x47423a, 0x6e685e, 0xf4efe6];
 /** The width of the edge around a selected fixture, in px. */
 const EDGE = 1.5;
+/** How far beside a strip or a panel a press finds it, in px: the nearest one first. */
+const BESIDE = [2, 4, 6, 8];
 /** How far the eye sees behind its target, in m. A place is at most 100 m from the middle of the room on each axis. */
 const FAR = 400;
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 /** Half of the length of the lines that show a point of Measure, in m. */
 const CROSS = 0.1;
+/** A box of 1 m around its middle, as each solid has it before its size. */
+const UNIT = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
 
 const [place, stood, angles, turn, by, move, scale] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Euler(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Vector3()];
 
@@ -152,26 +157,61 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       }`,
   });
 
-/** The lit sides of the pixel panels: one texture for each, with one texel for each pixel. */
-function createFaces(scene: THREE.Scene) {
-  type Shown = { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; texture: THREE.DataTexture; pixels: Face["pixels"]; columns: number };
+/** Draws the segments as they are. A row that is less than 2 px high shows 2 px high: a real strip is 10 mm wide, and from the front of a room this is less than 1 px. `view` is the size of the picture in px. */
+const faceMaterial = (map: THREE.Texture, view: { value: THREE.Vector2 }) =>
+  new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, view },
+    vertexShader: `
+      attribute float middle;
+      uniform vec2 view;
+      varying vec2 place;
+      void main() {
+        place = uv;
+        mat4 seen = projectionMatrix * modelViewMatrix;
+        gl_Position = seen * vec4(position, 1.0);
+        vec4 center = seen * vec4(position.x, middle, position.z, 1.0);
+        if (gl_Position.w > 0.0 && center.w > 0.0) {
+          vec2 away = (gl_Position.xy / gl_Position.w - center.xy / center.w) * view / 2.0;
+          float px = length(away);
+          if (px < 1.0 && px > 0.0001) gl_Position.xy += away * (1.0 / px - 1.0) * 2.0 / view * gl_Position.w;
+        }
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      varying vec2 place;
+      void main() {
+        gl_FragColor = vec4(texture2D(map, place).rgb, 1.0);
+      }`,
+  });
+
+/** The lit sides of the strips and panels: one texture for each, with one texel for each segment. `view` is the size of the picture in px. */
+function createFaces(scene: THREE.Scene, view: { value: THREE.Vector2 }) {
+  type Shown = Pick<Face, "form" | "light" | "shows"> & { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; texture: THREE.DataTexture; texels: Uint8Array<ArrayBuffer> };
   const faces = new Map<number, Shown>();
-  // The first pixel is at the top left, and three.js has it at the bottom left.
-  const plane = new THREE.PlaneGeometry(1, 1);
-  plane.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
   const drop = (fixture: number, { mesh, texture }: Shown) => {
     scene.remove(mesh);
+    mesh.geometry.dispose();
     mesh.material.dispose();
     texture.dispose();
     faces.delete(fixture);
   };
-  const add = ({ fixture, pixels, columns }: Face): Shown => {
-    const texture = new THREE.DataTexture(pixels, columns, pixels.length / 4 / columns);
+  /** The texture has the same bytes at each change, so it must go to the graphics card again. */
+  const paint = ({ texels, texture }: Shown, { form, light, shows }: Face) => {
+    paintSegments(texels, form, light, shows ?? (() => true));
     texture.needsUpdate = true;
-    const mesh = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: texture }));
+  };
+  const add = (face: Face): Shown => {
+    const { fixture, form, light, shows } = face;
+    const texels = new Uint8Array(4 * form.segments * form.rows);
+    const texture = new THREE.DataTexture(texels, form.segments, form.rows);
+    const { corners, places, middles, triangles } = sidesOf(form);
+    const geometry = new THREE.BufferGeometry().setIndex(triangles);
+    for (const [name, numbers, size] of [["position", corners, 3], ["uv", places, 2], ["middle", middles, 1]] as const) geometry.setAttribute(name, new THREE.Float32BufferAttribute(numbers, size));
+    const mesh = new THREE.Mesh(geometry, faceMaterial(texture, view));
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);
-    const shown = { mesh, texture, pixels, columns };
+    const shown = { mesh, texture, texels, form, light, shows };
+    paint(shown, face);
     faces.set(fixture, shown);
     return shown;
   };
@@ -181,13 +221,13 @@ function createFaces(scene: THREE.Scene) {
       for (const [fixture, shown] of faces) if (!kept.has(fixture)) drop(fixture, shown);
       for (const face of next) {
         const before = faces.get(face.fixture);
-        const same = before?.columns === face.columns && before.pixels.length === face.pixels.length;
+        const same = before !== undefined && sameSides(before.form, face.form);
         if (before && !same) drop(face.fixture, before);
         const shown = before && same ? before : add(face);
-        if (shown.pixels !== face.pixels) {
-          shown.pixels = face.pixels;
-          shown.texture.image.data = face.pixels;
-          shown.texture.needsUpdate = true;
+        const { form, light, shows } = face;
+        if (shown.form !== form || shown.light !== light || shown.shows !== shows) {
+          Object.assign(shown, { form, light, shows });
+          paint(shown, face);
         }
         shown.mesh.matrix.copy(matrixOf(face));
         shown.mesh.matrixWorldNeedsUpdate = true;
@@ -195,7 +235,6 @@ function createFaces(scene: THREE.Scene) {
     },
     dispose() {
       for (const [fixture, shown] of faces) drop(fixture, shown);
-      plane.dispose();
     },
   };
 }
@@ -353,8 +392,12 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     },
     (beam) => matrixOf(beam, beam.around, beam.out),
   );
-  const faces = createFaces(scene);
   const drawn = new THREE.Vector2();
+  /** The size of the picture of this draw, in px. */
+  const view = new THREE.Vector2();
+  const faces = createFaces(scene, { value: view });
+  /** The strips and panels that stand in the room. */
+  let strips: readonly Part[] = [];
   const ray = new THREE.Raycaster();
   /** Puts the camera where `look` says. */
   const aim = (look: Look) => {
@@ -364,6 +407,32 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     camera.position.set(...eyeOf(look));
     camera.rotation.set(-look.up, look.around, 0, "YXZ");
     camera.updateMatrixWorld();
+  };
+  /** The size of 1 px at the place of `part`. */
+  const pixelOf = (look: Look, part: Part) => pixelAt(Math.max(0, depthOf(look, part.stand.at)), canvas.clientHeight);
+  /**
+   * The strip that is at most `BESIDE` px beside `ray`, or `met`, the solid that the ray meets.
+   * Only a thin strip in front of `met` wins over it. A larger panel has room for the press itself.
+   */
+  const besideOf = (look: Look, met: ReturnType<typeof solids.hit>) => {
+    const thin = strips.filter((part) => Math.min(part.size[0], part.size[1]) < 2 * Math.max(...BESIDE) * pixelOf(look, part));
+    if (met && thin.some(({ fixture }) => fixture === met.part.fixture)) return met;
+    const depth = met ? depthOf(look, met.point.toArray()) : Infinity;
+    for (const px of BESIDE) {
+      const hits = (met ? thin : strips).flatMap((part) => {
+        const more = 2 * px * pixelOf(look, part);
+        const box = matrixOf({ ...part, size: [part.size[0] + more, part.size[1] + more, part.size[2] + more] }).clone();
+        const point = ray.ray.clone().applyMatrix4(box.clone().invert()).intersectBox(UNIT, new THREE.Vector3())?.applyMatrix4(box);
+        if (!point) return [];
+        // The larger box is also nearer, so the depth is the one of the strip itself.
+        const real = matrixOf(part).clone();
+        const own = UNIT.clampPoint(point.clone().applyMatrix4(real.clone().invert()), new THREE.Vector3()).applyMatrix4(real);
+        return depthOf(look, own.toArray()) < depth ? [{ part, point, distance: point.distanceTo(ray.ray.origin) }] : [];
+      });
+      const [first] = hits.sort((one, other) => one.distance - other.distance);
+      if (first) return first;
+    }
+    return met;
   };
   /** Puts the walls and booths in the room, and says to the beams where they stop. */
   const furnish = ({ size, things: all }: Rig["room"]) => {
@@ -383,6 +452,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const ratio = Math.min(2, devicePixelRatio);
       if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
       if (!renderer.getSize(drawn).equals({ x: width, y: height })) renderer.setSize(width, height, false);
+      view.set(width, height);
       aim(look);
       layFloor(room.size);
       sides.put(room.size, marked);
@@ -395,17 +465,20 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       lenses.put(parts.lenses);
       beams.put(parts.beams);
       faces.put(parts.faces);
+      strips = parts.faces;
       renderer.render(scene, camera);
       return parts.moves;
     },
     stand({ room, stands, lights }) {
-      solids.put(sceneOf(stands, lights, 0).solids);
+      const parts = sceneOf(stands, lights, 0);
+      solids.put(parts.solids);
+      strips = parts.faces;
       furnish(room);
     },
     hitAt(look, [x, y]) {
       aim(look);
       ray.setFromCamera(new THREE.Vector2(2 * x - 1, 1 - 2 * y), camera);
-      const [body, thing] = [solids.hit(ray), things.hit(ray)];
+      const [body, thing] = [besideOf(look, solids.hit(ray)), things.hit(ray)];
       if (body && !(thing && thing.distance < body.distance)) return { on: { fixture: body.part.fixture }, point: body.point.toArray() };
       if (thing) return { on: { thing: thing.part.thing }, point: thing.point.toArray() };
       const side = sides.hit(ray);
@@ -413,7 +486,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     },
     extentOf(stands, lights) {
       const all = new THREE.Box3();
-      for (const part of sceneOf(stands, lights, 0).solids) all.union(new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5)).applyMatrix4(matrixOf(part)));
+      for (const part of sceneOf(stands, lights, 0).solids) all.union(UNIT.clone().applyMatrix4(matrixOf(part)));
       return all.isEmpty() ? undefined : { least: all.min.toArray(), most: all.max.toArray() };
     },
     dispose() {

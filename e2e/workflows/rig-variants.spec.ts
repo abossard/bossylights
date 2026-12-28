@@ -3,13 +3,13 @@ import type { Locator, Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, request, send, sent } from "../api";
-import type { Request } from "../../ui/src/engine-api.ts";
+import type { Request, StripAct } from "../../ui/src/engine-api.ts";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
 import { padAt, WHITE } from "../controller";
-import { canvasOf3D, edgeOf, editRoom, pressIn, pressKeys, roomButtonOf, roomFieldOf, typeIn } from "../draws-3d";
-import { barControls, checkLayout, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { canvasOf3D, drawnAs, edgeOf, editRoom, enlarge, expectSegments, fieldIn, pressIn, pressKeys, putAt, roomButtonOf, roomFieldOf, rowsIn, selectOnly, setChannelsOf, stripFieldsOf, toggleStrip, typeAll, typeIn } from "../draws-3d";
+import { barControls, checkLayout, pixelsAt, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { litOf } from "../delta";
 import { pressBlackout } from "../person";
 import { addFxOf, inOptions } from "../cue-stacks";
@@ -756,5 +756,156 @@ onRig.describe("the programmer with a mixed selection", () => {
       const { programmer } = await query(engine);
       expect.soft({ fixtures: programmer.fixtures, group: programmer.group, applied: programmer.applied }, why).toEqual({ fixtures, group, applied });
     }
+  });
+});
+
+// STRIPS: the real form of strips and panels on 3 rigs. The operator selects a strip or a panel and gives it its form in Edit room. The 3D picture shows each segment at its place, and each frame at the outputs is as before.
+
+/** Edit room in the layout Stage, with only the fixture `name` selected. It stands alone at `at`, in mm. The channels `lit` are at full. */
+async function stripOn({ rig, page, engine, expectHeld }: Desk, name: string, at: [number, number, number], lit: number[]) {
+  const view = page.getByRole("region", { name: "Visualizer", exact: true });
+  const canvas = canvasOf3D(view);
+  const fixture = (await numbersOf(engine))[name];
+  const own = { [name]: Object.fromEntries(lit.map((channel) => [channel, 255])) };
+  await enlarge(page);
+  await putAt(engine, fixture, at);
+  await setChannelsOf(engine, fixture, lit, 255);
+  await selectOnly(engine, [fixture]);
+  await useLayout(page, "Stage");
+  await expect(canvas).toBeVisible();
+  if ((await roomButtonOf(view, "Edit room").getAttribute("aria-pressed")) === "false") await editRoom(view);
+  return {
+    view,
+    canvas,
+    shape: async () => (await query(engine)).room.shapes.find((each) => each.fixture === fixture),
+    /** The rows of the strip in the picture, near, from the top to the bottom. No act before it changed a channel. */
+    rows: async (why: string) => {
+      await expectHeld("rest", `${name}: ${why}`, own);
+      await pressIn(view, "Front");
+      await pressIn(view, "Frame");
+      return rowsIn(canvas, `${name}: ${why}`);
+    },
+    held: (why: string) => expectHeld("rest", `${name}: ${why}`, own),
+    dark: async () => {
+      await setChannelsOf(engine, fixture, lit, 0);
+      await selectOnly(engine, []);
+      await expectHeld("rest", `${name} is dark again of ${namesOf(rig).length}`);
+    },
+  };
+}
+const textsOf = (rows: Awaited<ReturnType<typeof rowsIn>>) => rows.map(({ text }) => text);
+
+onRig.describe("the form of pixel panels and of a bar with no grid", () => {
+  onRig.use({ walk: "pixels" });
+  // Head 1 is red, head 2 blue, and the first head of each other row is red. The last head of each row is green.
+  onRig("give 2 panels rows that are apart, Zigzag and Starts right, also turned so that head 1 is at the lower left: each head shows at its place. A bar with no grid gets a form and goes back to its beams, and no channel changes", { tag: ["@RIG-VARIETY", "@VIEW-3D"] }, async ({ desk }) => {
+    const { rig } = desk;
+    for (const [name, x, width, spacing, step] of [["Left", 0, 63, "100 mm", 100], ["Matrix 1", 4000, 250, "400 mm", 400]] as const) {
+      const { columns, rows: count, first, step: size } = chartOf(rig, name).grid!;
+      const channel = (head: number, part: number) => first + head * size + part;
+      const each = Array.from({ length: count }, (_, row) => row);
+      const lit = [channel(1, 2), ...each.flatMap((row) => [channel(row * columns, 0), channel((row + 1) * columns - 1, 1)])];
+      const { view, rows, shape, dark, held } = await stripOn(desk, name, [x, 2000, 8000], lit);
+      expect(await shape(), `the general form of ${name}`).toMatchObject({ own: false, segments: columns, rows: count, length: 1000, width, row_spacing: width, start: "Left", zigzag: false });
+      await expectSegments(view, columns * count, 0, 0);
+      await typeAll(view, "Strip", { "Row spacing": [spacing, `${(step / 1000).toFixed(2)} m`] });
+
+      const plain = ["RBG", ...each.slice(1).map(() => "RG")];
+      const zigzag = plain.map((text, row) => (row % 2 === 1 ? "GR" : text));
+      const apart = await rows("rows that are apart");
+      expect(textsOf(apart), `${name}: each row from left to right`).toEqual(plain);
+      // From the outer side of the first segment to the outer side of the last one is the length of the row, 1 m.
+      const [top, bottom] = [apart[0], apart.at(-1)!];
+      expect(Math.abs((bottom.middle - top.middle) / (top.right - top.left + 1) - ((count - 1) * step) / 1000), `${name}: the rows are ${spacing} apart`).toBeLessThan(0.03);
+      await toggleStrip(view, "Zigzag", true);
+      expect(textsOf(await rows("Zigzag")), `${name}: each second row goes back`).toEqual(zigzag);
+      await toggleStrip(view, "Starts right", true);
+      await typeIn(view, "Angle Z", "180", "180°");
+      expect(textsOf(await rows("Zigzag from the lower left")), `${name}: row 1 is the lowest one`).toEqual([...zigzag].reverse());
+      await toggleStrip(view, "Zigzag", false);
+      expect(textsOf(await rows("from the lower left")), `${name}: each row goes to the right`).toEqual([...plain].reverse());
+      expect(await shape()).toMatchObject({ own: true, segments: columns, rows: count, length: 1000, width, row_spacing: step, start: "Right", zigzag: false });
+      await held("each form");
+      await dark();
+    }
+
+    // The bar has 4 heads with a dimmer at 18, and its file has no grid.
+    const { view, canvas, shape, held } = await stripOn(desk, "Mega 1", [0, 1000, 8000], [1, 6, 9, 14, 18]);
+    expect(await shape(), "the general form of a bar").toMatchObject({ own: false, segments: 4, rows: 1, length: 1000, width: 250 });
+    await pressIn(view, "Front");
+    const beams = await drawnAs(canvas, "the 4 beams of the bar", () => true);
+    await typeAll(view, "Strip", { Length: ["2m", "2.00 m"] });
+    const [row, ...others] = await rowsIn(canvas, "the bar with a form of its own");
+    expect(others, "the bar is 1 row and has no beams").toEqual([]);
+    expect(row.text).toBe("RGRG");
+    expect(Math.abs(row.high / (row.right - row.left + 1) - 250 / 2000), `2 m long and 25 cm high: ${row.right - row.left + 1} by ${row.high} px`).toBeLessThan(0.05);
+    await stripFieldsOf(view).getByRole("button", { name: "Back to general form", exact: true }).click();
+    await expect(fieldIn(view, "Strip", "Length")).toHaveValue("1.00 m");
+    await drawnAs(canvas, "the 4 beams of the bar again", (picture) => String(picture) === String(beams));
+    await held("the form of the bar");
+
+    // ALL-FADERS: the bar has its own form again, and the fader Amber lights the amber LED of each head, on 4, 8, 12 and 16. Each segment is amber, and dark when its amber channel is at 0.
+    await pressUndo(desk.page);
+    await expect(fieldIn(view, "Strip", "Length")).toHaveValue("2.00 m");
+    const near = async () => {
+      await pressIn(view, "Front");
+      await pressIn(view, "Frame");
+    };
+    await near();
+    const [bar] = await rowsIn(canvas, "the bar, near");
+    await setChannelsOf(desk.engine, (await numbersOf(desk.engine))["Mega 1"], [1, 6, 9, 14], 0);
+    await showFader(desk.page, "Amber");
+    await desk.programmer.getByRole("slider", { name: "Amber", exact: true }).press("End");
+    await desk.expectHeld("rest", "Amber of the bar", { "Mega 1": { 4: 255, 8: 255, 12: 255, 16: 255, 18: 255 } });
+    await useLayout(desk.page, "Stage");
+    await editRoom(view); // The picture has the same size as before.
+    await near();
+    const segments = async (what: string) => {
+      await drawnAs(canvas, what, () => true);
+      const all = await pixelsAt(desk.page, [1, 3, 5, 7].map((eighth): [number, number] => [Math.round(bar.left + ((bar.right - bar.left) * eighth) / 8), bar.y]));
+      return all.map(([red, green, blue]) => (red > 200 && green > 60 && green < 200 && blue < 60 ? "amber" : Math.max(red, green, blue) < 25 ? "dark" : `${red} ${green} ${blue}`));
+    };
+    expect(await segments("Amber of the 4 heads")).toEqual(["amber", "amber", "amber", "amber"]);
+    await setChannelsOf(desk.engine, (await numbersOf(desk.engine))["Mega 1"], [12], 0);
+    await desk.expectHeld("rest", "no amber of head 3", { "Mega 1": { 4: 255, 8: 255, 16: 255, 18: 255 } });
+    expect(await segments("no amber of head 3")).toEqual(["amber", "amber", "dark", "amber"]);
+  });
+});
+
+onRig.describe("the form of a strip over the end of a universe", () => {
+  onRig.use({ walk: "theatre" });
+  onRig("give the Cyc 3 m and Starts right, then 3 rows of 10 segments with Zigzag: its 30 pixels are in turns in each form, and no channel changes", { tag: ["@RIG-VARIETY", "@VIEW-3D"] }, async ({ desk }) => {
+    // The pixels are red and green in turns, on 3/470 to 4/47.
+    const { view, rows } = await stripOn(desk, "Cyc", [0, 1000, 8000], Array.from({ length: 30 }, (_, pixel) => pixel * 3 + (pixel % 2) + 1));
+    const { room, patch } = await query(desk.engine);
+    const nameOf = new Map(patch.map(({ fixture, name }) => [fixture, name]));
+    expect(Object.fromEntries(room.shapes.map(({ fixture, segments, rows }) => [nameOf.get(fixture), [segments, rows]])), "only these fixtures have a form").toEqual({ Stalls: [3, 2], Cyc: [30, 1], Border: [30, 1] });
+    await typeAll(view, "Strip", { Length: ["3m", "3.00 m"] });
+    expect(textsOf(await rows("3 m"))).toEqual(["RG".repeat(15)]);
+    await toggleStrip(view, "Starts right", true);
+    expect(textsOf(await rows("Starts right"))).toEqual(["GR".repeat(15)]);
+    await typeAll(view, "Strip", { Segments: ["10", "10"], Rows: ["3", "3"], "Row spacing": ["200 mm", "0.20 m"] });
+    await expectSegments(view, 30, 0, 0);
+    expect(textsOf(await rows("3 rows"))).toEqual(["GR", "GR", "GR"].map((turn) => turn.repeat(5)));
+    await toggleStrip(view, "Zigzag", true);
+    expect(textsOf(await rows("3 rows with Zigzag"))).toEqual(["GR", "RG", "GR"].map((turn) => turn.repeat(5)));
+  });
+});
+
+onRig.describe("a rig with no strip", () => {
+  onRig.use({ walk: "ceiling" });
+  onRig("select 300 lamps: Edit room has no fields for a strip, the desk refuses each act on a form, and no channel changes", { tag: ["@RIG-VARIETY", "@VIEW-3D"] }, async ({ desk: { page, engine, expectHeld } }) => {
+    const view = page.getByRole("region", { name: "Visualizer", exact: true });
+    expect(await request(engine, selectsGroup("All"))).toBe("Accepted");
+    await useLayout(page, "Stage");
+    await editRoom(view);
+    await expect(fieldIn(view, "Place", "X")).toBeVisible();
+    await expect(stripFieldsOf(view)).toHaveCount(0);
+    const { room } = await query(engine);
+    expect(room.shapes).toEqual([]);
+    const acts: StripAct[] = [{ Length: 5000 }, { Zigzag: true }, "General"];
+    for (const act of acts) expect(await request(engine, { Program: { act: { Strip: act } } }), JSON.stringify(act)).toEqual(refused("NoPixels"));
+    expect((await query(engine)).room).toEqual(room);
+    await expectHeld("rest", "no form");
   });
 });

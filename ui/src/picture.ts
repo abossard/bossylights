@@ -222,6 +222,8 @@ export interface Picture {
   load: Load;
   /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
   adapters: number;
+  /** Another window draws the Visualizer. */
+  visualizer_window: boolean;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
   /** The audio inputs that the engine finds now, the one that the operator selected, and its state. */
@@ -427,14 +429,20 @@ const isOpenSong = (open: unknown): boolean =>
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
-/** The room of the Visualizer: its size, its walls and booths, the rows of the fixtures and their places. */
+/** The form of a strip or a panel: its segments and rows, its lengths, how the wire goes, the head of each segment, and what does not fit. */
+const isShape = (shape: unknown): boolean =>
+  isObject(shape) && number16(shape.fixture) && typeof shape.own === "boolean" && between(shape.segments, 1, 0xffff) && between(shape.rows, 1, 0xffff) &&
+  [shape.length, shape.width, shape.row_spacing, shape.row_step, shape.segment_length].every(Number.isSafeInteger) && typeof shape.start === "string" && typeof shape.zigzag === "boolean" &&
+  (shape.order === null || (Array.isArray(shape.order) && shape.order.every((head) => head === null || between(head, 0, WORD)))) && between(shape.unused, 0, WORD) && between(shape.unpatched, 0, WORD);
+/** The room of the Visualizer: its size, its walls and booths, the rows of the fixtures, their places and the forms of the strips and panels. */
 const isRoom = (room: unknown): boolean =>
   isObject(room) &&
   isObject(room.size) && isWhole(room.size.sides, 4) && Number.isSafeInteger(room.size.height) &&
   isByte(room.haze) &&
   Array.isArray(room.things) && room.things.every((thing) => isObject(thing) && number16(thing.thing) && typeof thing.kind === "string" && isWhole(thing.at, 2) && Number.isSafeInteger(thing.turn) && isWhole(thing.size, 3)) &&
   Array.isArray(room.rows) && room.rows.every((row) => isObject(row) && (row.group === null || typeof row.group === "string") && Array.isArray(row.fixtures) && row.fixtures.every(number16)) &&
-  Array.isArray(room.places) && room.places.every((place) => isObject(place) && number16(place.fixture) && isWhole(place.at, 3) && isWhole(place.turn, 3) && typeof place.own === "boolean");
+  Array.isArray(room.places) && room.places.every((place) => isObject(place) && number16(place.fixture) && isWhole(place.at, 3) && isWhole(place.turn, 3) && typeof place.own === "boolean") &&
+  Array.isArray(room.shapes) && room.shapes.every(isShape);
 
 /** A thing of a take is a word, a group master, a cue stack, a palette or values of the programmer. What the operator did with it is a word, or 1 word with its values or with the points of a line. */
 const isPoint = (point: unknown): boolean => Array.isArray(point) && point.length === 2 && unsigned(point[0], 0xffff_ffff) && between(point[1], 0, 255);
@@ -737,6 +745,7 @@ const OUTPUT = {
   show: isShowFile,
   frame: isLevels,
   adapters: (found: unknown): boolean => unsigned(found, 255),
+  visualizer_window: (held: unknown): boolean => typeof held === "boolean",
   ddp: isDdp,
   audio_input: isAudioInput,
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -856,6 +865,7 @@ const READERS: Record<Part, Place[]> = {
   show: ["Show file"],
   frame: ["Outputs", "Visualizer"],
   adapters: ["Outputs"],
+  visualizer_window: ["Visualizer"],
   ddp: ["Outputs"],
   audio_input: ["Execute"],
   state: ["Masters", "Execute", "Running", "Outputs"],
@@ -901,7 +911,7 @@ const isParts = (value: unknown): value is Record<string, unknown> => isObject(v
 const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
 /** The room before the first picture. */
-export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], rows: [], places: [] };
+export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], rows: [], places: [], shapes: [] };
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
@@ -952,6 +962,7 @@ const blank = (library: Library): Picture => ({
   record_option: "ChangedAttributes",
   load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
+  visualizer_window: false,
   ddp: [],
   audio_input: { devices: [], chosen: null, state: "Off" },
   unread: [],
@@ -1021,7 +1032,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));

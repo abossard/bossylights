@@ -10,6 +10,14 @@
 //! | another fixture or a group changes | calculated again | stays |
 //! | the fixture goes ([`Venue::kept_on`]) | | goes |
 //!
+//! | Event | Start form of a strip or a panel | Own form |
+//! |---|---|---|
+//! | [`Venue::shaped`] | own, also when it is equal | 1 other value |
+//! | a new address, name, place, group or room | the same | stays |
+//! | another type or mode | calculated again | stays, and shows only with pixels |
+//! | [`StripAct::General`] | the same | the start form |
+//! | the fixture goes ([`Venue::kept_on`]) | | goes |
+//!
 //! | Event | Start size | Own size |
 //! |---|---|---|
 //! | [`RoomEdit::Side`], [`RoomEdit::Height`] | own: the size of now with the 1 change | 1 other value |
@@ -22,10 +30,10 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::room::{
-    Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, Thing, ThingKind, is_angle,
-    is_coordinate,
+    Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart, Thing,
+    ThingKind, is_angle, is_coordinate,
 };
-use engine_core::{GridCell, Member, Patched, Refusal};
+use engine_core::{GridCell, MAX_LIGHTS, Member, Patched, Refusal};
 use serde::Serialize;
 
 /// From one fixture of a line to the next, in mm.
@@ -41,6 +49,9 @@ const LEAN: i32 = 300;
 const MARGIN: i32 = 1600;
 const HEIGHT: i32 = 4000;
 const METRE: i32 = 1000;
+/// The start form of a strip or a panel: its longer side, and the least of its shorter one, in mm.
+const PANEL: u32 = 1000;
+const PANEL_LEAST: u32 = 120;
 const AXES: [RoomAxis; 3] = [RoomAxis::X, RoomAxis::Y, RoomAxis::Z];
 
 /// What the operator made of the room, as the show file keeps it.
@@ -61,6 +72,8 @@ pub struct Shown {
     pub rows: Vec<Row>,
     /// The place of each fixture, by number.
     pub places: Vec<Placed>,
+    /// The form of each strip and panel, by number.
+    pub shapes: Vec<Shape>,
 }
 
 /// The fixtures of one row: those of a group, in the order of the group. The last row has the
@@ -80,6 +93,28 @@ pub struct Placed {
     pub at: [i32; 3],
     pub turn: [i32; 3],
     pub own: bool,
+}
+
+/// The form of one strip or panel: `own` when the operator gave it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Shape {
+    pub fixture: u16,
+    pub own: bool,
+    #[serde(flatten)]
+    pub strip: Strip,
+    /// The length of one segment, in micrometres.
+    pub segment_length: i32,
+    /// From the top of one row to the top of the next, in mm. It is the row spacing, or the width of a
+    /// row when that is more: rows do not overlap.
+    pub row_step: i32,
+    /// The head of each segment, row by row from the top left, and `None` for a segment that no head
+    /// lights. No order: segment n shows head n, and each segment has a head.
+    pub order: Option<Vec<Option<u16>>>,
+    /// The heads that have no segment.
+    pub unused: u16,
+    /// The segments that have no head.
+    pub unpatched: u16,
 }
 
 impl Venue {
@@ -300,21 +335,39 @@ impl Venue {
         starts: &BTreeMap<u16, Place>,
         patch: &Patch,
     ) -> Result<Vec<(u16, Place)>, Refusal> {
-        if members.is_empty() {
-            return Err(Refusal::EmptyGroup);
+        (fixtures_of(members, patch)?.into_iter())
+            .map(|fixture| {
+                let place = self.places.get(&fixture).or_else(|| starts.get(&fixture));
+                Ok((fixture, *place.ok_or(Refusal::NotPatched)?))
+            })
+            .collect()
+    }
+
+    /// The room after `act` on the form of each strip and panel of `members`. Each other fixture of
+    /// `members` stays as it is.
+    pub fn shaped(
+        &self,
+        members: &[Member],
+        act: StripAct,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let bodies = patch.bodies();
+        let mut next = self.clone();
+        let mut shaped = false;
+        for fixture in fixtures_of(members, patch)? {
+            let body =
+                (bodies.iter().find(|body| body.fixture == fixture)).ok_or(Refusal::NotPatched)?;
+            let Some(start) = start_strip(body) else {
+                continue;
+            };
+            let now = self.strips.get(&fixture).copied().unwrap_or(start);
+            match reshaped(now, act)? {
+                Some(strip) => next.strips.insert(fixture, strip),
+                None => next.strips.remove(&fixture),
+            };
+            shaped = true;
         }
-        let mut seen = BTreeSet::new();
-        let mut now = Vec::new();
-        let patched = patch.fixtures();
-        for &member in members {
-            let fixture = fixture_of(member, &patched).ok_or(Refusal::NoSuchLight)?;
-            let place = (self.places.get(&fixture).or_else(|| starts.get(&fixture)))
-                .ok_or(Refusal::NotPatched)?;
-            if seen.insert(fixture) {
-                now.push((fixture, *place));
-            }
-        }
-        Ok(now)
+        shaped.then_some(next).ok_or(Refusal::NoPixels)
     }
 
     /// The room in which each fixture of `places` has its place as its own.
@@ -339,7 +392,8 @@ impl Venue {
         next
     }
 
-    /// The size of the room, the rows and the place of each fixture of `patch`.
+    /// The size of the room, the rows, the place of each fixture of `patch` and the form of each strip
+    /// and panel.
     pub fn shown(&self, patch: &Patch) -> Shown {
         let rows = rows(patch);
         let starts = starts(patch, &rows);
@@ -355,10 +409,18 @@ impl Venue {
                 }
             })
             .collect();
+        let shapes = (patch.bodies().iter())
+            .filter_map(|body| {
+                let start = start_strip(body)?;
+                let own = self.strips.get(&body.fixture);
+                Some(shape(body, *own.unwrap_or(&start), own.is_some()))
+            })
+            .collect();
         Shown {
             size: self.size(&starts),
             rows,
             places,
+            shapes,
         }
     }
 }
@@ -408,6 +470,94 @@ fn fitting_thing(thing: Thing) -> Result<Thing, Refusal> {
         });
     }
     Ok(thing)
+}
+
+/// `now` after `act`, when it is in its limits. `None` is the start form.
+fn reshaped(now: Strip, act: StripAct) -> Result<Option<Strip>, Refusal> {
+    let length_from = |least| Refusal::StripLength {
+        least,
+        most: Strip::MOST,
+    };
+    let segments = Refusal::StripSegments { most: MAX_LIGHTS };
+    let (next, refusal) = match act {
+        StripAct::General => return Ok(None),
+        StripAct::Length(length) => (Strip { length, ..now }, length_from(Strip::LEAST)),
+        StripAct::SegmentLength(um) => {
+            let mm = (i64::from(um) * i64::from(now.segments) + 500).div_euclid(1000);
+            let refusal = length_from(Strip::LEAST);
+            let length = i32::try_from(mm).map_err(|_| refusal)?;
+            (Strip { length, ..now }, refusal)
+        }
+        StripAct::Segments(many) => (
+            Strip {
+                segments: many,
+                ..now
+            },
+            segments,
+        ),
+        StripAct::Rows(rows) => (Strip { rows, ..now }, segments),
+        StripAct::Width(width) => (Strip { width, ..now }, length_from(Strip::LEAST)),
+        StripAct::RowSpacing(row_spacing) => (Strip { row_spacing, ..now }, length_from(0)),
+        StripAct::Start(start) => return Ok(Some(Strip { start, ..now })),
+        StripAct::Zigzag(zigzag) => return Ok(Some(Strip { zigzag, ..now })),
+    };
+    next.fits().then_some(Some(next)).ok_or(refusal)
+}
+
+/// The form of a strip or a panel before the operator gives it one: square pixels, and its longer
+/// side is 1 m. `None` for a fixture with no pixels.
+fn start_strip(body: &Body) -> Option<Strip> {
+    let (segments, rows) = body.grid()?;
+    let (columns, lines) = (u32::from(segments), u32::from(rows));
+    let longer = columns.max(lines);
+    // `part` of `of`, in the nearest whole mm.
+    let mm = |part: u32, of: u32| i32::try_from((part + of / 2) / of).unwrap_or(i32::MAX);
+    let width = mm((lines * PANEL).max(PANEL_LEAST * longer), longer * lines).max(Strip::LEAST);
+    Some(Strip {
+        segments,
+        rows,
+        length: mm((columns * PANEL).max(PANEL_LEAST * longer), longer),
+        width,
+        row_spacing: width,
+        start: StripStart::Left,
+        zigzag: false,
+    })
+}
+
+/// `strip` as each window shows it on the heads of `body`.
+fn shape(body: &Body, strip: Strip, own: bool) -> Shape {
+    let segments = i64::from(strip.segments);
+    let segment_length = (i64::from(strip.length) * 1000 + segments / 2) / segments;
+    let heads = u32::from(body.heads);
+    // A strip has at most as many segments as a patch has lights, so each count fits.
+    let count = |heads: u32| u16::try_from(heads).unwrap_or(u16::MAX);
+    let order: Vec<Option<u16>> = (0..strip.rows)
+        .flat_map(|row| (0..strip.segments).map(move |column| head_at(strip, row, column)))
+        .map(|head| (head < heads).then(|| count(head)))
+        .collect();
+    let plain = order.iter().zip(0..).all(|(head, at)| *head == Some(at));
+    Shape {
+        fixture: body.fixture,
+        own,
+        strip,
+        segment_length: i32::try_from(segment_length).unwrap_or(i32::MAX),
+        row_step: strip.row_spacing.max(strip.width),
+        order: (!plain).then_some(order),
+        unused: count(heads.saturating_sub(strip.cells())),
+        unpatched: count(strip.cells().saturating_sub(heads)),
+    }
+}
+
+/// The head of the segment in `row` from the top and `column` from the left, when the fixture has
+/// that many.
+fn head_at(strip: Strip, row: u16, column: u16) -> u32 {
+    let back = (strip.start == StripStart::Right) != (strip.zigzag && row % 2 == 1);
+    let along = if back {
+        strip.segments - 1 - column
+    } else {
+        column
+    };
+    u32::from(row) * u32::from(strip.segments) + u32::from(along)
 }
 
 /// The angle `now` after a turn by `by`: it goes on over the half turn.
@@ -468,6 +618,23 @@ pub fn fixture_of(member: Member, fixtures: &[Patched]) -> Option<u16> {
             .find(|each| (light.checked_sub(each.first)).is_some_and(|at| at < each.lights))
             .map(|each| each.fixture),
     }
+}
+
+/// Each fixture of `members` once, in their order. A member that is a light means its fixture.
+fn fixtures_of(members: &[Member], patch: &Patch) -> Result<Vec<u16>, Refusal> {
+    if members.is_empty() {
+        return Err(Refusal::EmptyGroup);
+    }
+    let patched = patch.fixtures();
+    let mut seen = BTreeSet::new();
+    let mut fixtures = Vec::new();
+    for &member in members {
+        let fixture = fixture_of(member, &patched).ok_or(Refusal::NoSuchLight)?;
+        if seen.insert(fixture) {
+            fixtures.push(fixture);
+        }
+    }
+    Ok(fixtures)
 }
 
 /// The rows of `patch`: each has one fixture at least.

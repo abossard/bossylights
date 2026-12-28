@@ -37,7 +37,7 @@ export const playsOldShow = () => [
   part("a Fade from zoom to zoom"), send({ Go: { look: 1 } }), ms(800), send({ Go: { look: 1 } }), ms(2300), send(back(1)), ms(900), send({ SetMaster: { level: 120 } }), ms(200), send({ SetMaster: { level: 255 } }), send({ Blackout: { on: true } }), ms(200), send({ Blackout: { on: false } }), ms(200), send(stop(1)), ms(900),
   part("an amber from Channels in a cue"), ...tap(2), ms(500), send({ SetMaster: { level: 120 } }), ms(200), send({ Blackout: { on: true } }), ms(200), send({ Blackout: { on: false } }), send({ SetMaster: { level: 255 } }), ms(200), send(stop(2)), ms(800), ...tap(3), ms(500), ...tap(1), ms(700), send(stop(3)), send(stop(1)), ms(900),
   // A new colour sets the amber to 0, also an amber that an earlier cue stack has from Channels.
-  ...tap(3), ms(700), { part: "a later colour over the amber of an earlier cue stack", allowed: { channel: 4, was: 77, now: 0 } }, ...tap(4), ms(500), send(stop(4)), ms(200),
+  ...tap(3), ms(700), { part: "a later colour over the amber of an earlier cue stack" }, ...tap(4), ms(500), send(stop(4)), ms(200),
   part("the amber alone again"), ms(300), send(stop(3)), ms(900),
   part("the hand over the old show"), ...tap(1), ms(600), zoom(SPOT, 40000), ms(200), zoom(PROFILE, 60000), ms(200), release(0.5), ms(700), amber(50), ms(100), send("ReleaseChannels"), ms(100), zoom(SPOT, 9000), send({ RecordCue: { look: 1 } }), send("ReleaseAll"), ms(300), send({ Go: { look: 1 } }), ms(2300), send({ Go: { look: 1 } }), ms(600), send(stop(1)), ms(800),
   part("the take"), ask({ OpenSong: { song: 0 } }), ms(100), ask({ JumpSong: { at: 0 } }), ask("PlaySong"), ms(6500), ask("PauseSong"), ms(300),

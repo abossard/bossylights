@@ -4,6 +4,7 @@
 //! Lengths are in mm and angles in tenths of a degree. X goes to the right, Y up and Z to the
 //! viewer. The floor is Y = 0. The show file has these forms.
 
+use crate::MAX_LIGHTS;
 use core::num::NonZeroU16;
 use serde::{Deserialize, Serialize};
 
@@ -293,8 +294,9 @@ impl ThingKind {
 /// The real form of an LED strip or of a panel (STRIPS). The channels of a segment are in the mode of
 /// the fixture, and the length of one segment is a calculation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Strip {
-    /// The segments of one row.
+    /// The segments of one row. All rows together have at most as many as a patch has lights.
     pub segments: u16,
     pub rows: u16,
     /// The length and the width of one row, in mm.
@@ -303,22 +305,58 @@ pub struct Strip {
     /// From one row to the next, in mm.
     pub row_spacing: i32,
     /// Where the first segment is.
+    #[cfg_attr(feature = "ts", ts(inline))]
     pub start: StripStart,
     /// Each second row goes back.
     pub zigzag: bool,
 }
 
 impl Strip {
+    /// The segments of all rows.
+    pub const fn cells(&self) -> u32 {
+        self.segments as u32 * self.rows as u32
+    }
+
+    /// The shortest and the longest row, in mm. The width of a row has the same limits.
+    pub const LEAST: i32 = 1;
+    pub const MOST: i32 = Room::SIDE_MOST;
+
     pub fn fits(&self) -> bool {
         self.segments > 0
             && self.rows > 0
-            && (1..=Room::SIDE_MOST).contains(&self.length)
-            && (1..=Room::SIDE_MOST).contains(&self.width)
-            && (0..=Room::SIDE_MOST).contains(&self.row_spacing)
+            && self.cells() <= u32::from(MAX_LIGHTS)
+            && (Self::LEAST..=Self::MOST).contains(&self.length)
+            && (Self::LEAST..=Self::MOST).contains(&self.width)
+            && (0..=Self::MOST).contains(&self.row_spacing)
     }
 }
 
+/// What a hand does with the form of each selected strip and panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum StripAct {
+    /// Each row gets this length, in mm.
+    Length(i32),
+    /// Each segment gets this length, in micrometres, so a row gets the length of all its segments in
+    /// whole mm.
+    SegmentLength(i32),
+    /// Each row gets this number of segments and keeps its length.
+    Segments(u16),
+    Rows(u16),
+    /// Each row gets this width, in mm.
+    Width(i32),
+    /// From one row to the next, in mm. With less than the width, the rows touch.
+    RowSpacing(i32),
+    /// Where the first segment is.
+    Start(#[cfg_attr(feature = "ts", ts(inline))] StripStart),
+    /// Each second row goes back.
+    Zigzag(bool),
+    /// The general form: the operator gave it none.
+    General,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum StripStart {
     Left,
     Right,
