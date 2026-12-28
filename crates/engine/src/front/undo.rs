@@ -28,6 +28,8 @@ enum Was {
         /// The values that the programmer held and that Record took, each as the change that
         /// holds it again.
         held: Vec<PatchEffect>,
+        /// The new names that the step gave, in their order.
+        names: Vec<NameChange>,
     },
     /// The layout as the desk showed it.
     Layout(StoredLayout),
@@ -127,6 +129,7 @@ pub(super) struct Before {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     held: Vec<PatchEffect>,
+    names: Option<NameChange>,
     protected: bool,
     part: Option<(Hand, u32)>,
 }
@@ -212,6 +215,11 @@ impl Sender {
             } else {
                 Vec::new()
             },
+            names: if let Change::Edit(edit) = change {
+                edit.names
+            } else {
+                None
+            },
             protected: change.protected(),
             part,
         })
@@ -235,7 +243,11 @@ impl Sender {
             && before.part.is_some()
             && last.part == before.part
         {
-            Arc::make_mut(last).protected |= before.protected;
+            let last = Arc::make_mut(last);
+            last.protected |= before.protected;
+            if let Was::Show { names, .. } = &mut last.was {
+                names.extend(before.names);
+            }
             return;
         }
         self.steps.keep(Step {
@@ -243,6 +255,7 @@ impl Sender {
                 patch: before.patch,
                 looks: Box::new(looks),
                 held: before.held,
+                names: before.names.into_iter().collect(),
             },
             protected: before.protected,
             part: before.part,
@@ -299,6 +312,11 @@ impl Sender {
             return Ok(Begun::Opening(opening));
         }
         self.steps.done(&step);
+        if let Was::Show { names, .. } = &step.was {
+            for back in names.iter().rev().filter_map(|change| change.back()) {
+                self.did(What::Did(Deed::Named(back)));
+            }
+        }
         Ok(match &step.was {
             Was::Show { .. } | Was::Output(_) => begun,
             Was::Layout(layout) => Begun::Layout(*layout),
@@ -306,12 +324,13 @@ impl Sender {
     }
 
     /// Each value that Record takes from the programmer, as the change that holds it again: the
-    /// grabs, and the raw channels of the fixtures.
+    /// grabs, and the raw channels of the fixtures. None of them waits for a cue.
     pub(super) fn held_values(&self) -> Vec<PatchEffect> {
-        let raw = self.commands.desk().raw.again(self.patch.channels());
+        let channels = self.patch.channels().filter(|at| !self.channel_waits(*at));
+        let raw = self.commands.desk().raw.again(channels);
         let raw = raw.into_iter().map(EngineCommand::Raw);
         self.grabs
-            .again()
+            .hand_again()
             .into_iter()
             .chain(raw.map(PatchEffect::Send))
             .collect()

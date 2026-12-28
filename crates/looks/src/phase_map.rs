@@ -16,7 +16,6 @@
 //! the data gives the song other bars, and it goes to the nearest one.
 
 use crate::{Looks, SongShow};
-use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -371,23 +370,37 @@ impl Looks {
     ) -> Result<Self, Refusal> {
         let corrections = data.edit(self.corrections_of(song, data), change)?;
         let saved = !is_more(&data.corrected(&corrections), &data.saved_phases());
-        Ok(self.with_draft(song, data, (!saved).then_some(corrections)))
+        let draft = (!saved).then_some(corrections);
+        Ok(self.with_corrections(song, data, draft, SongShow::follow_phases))
     }
 
     /// These looks with the saved corrections of the song in place of its draft: Discard. As after
-    /// each change of the phases, what belongs to a phase follows it.
+    /// each change of the phases, what belongs to a phase follows it, and a saved phase that is gone
+    /// comes back with its cue stacks.
     #[must_use]
     pub fn with_no_draft(&self, song: &[u8; 32], data: &PhaseMap) -> Self {
-        self.with_draft(song, data, None)
+        self.with_corrections(song, data, None, SongShow::discard)
     }
 
-    fn with_draft(&self, song: &[u8; 32], data: &PhaseMap, draft: Option<Vec<Correction>>) -> Self {
+    fn with_corrections(
+        &self,
+        song: &[u8; 32],
+        data: &PhaseMap,
+        draft: Option<Vec<Correction>>,
+        follow: fn(&mut SongShow, Vec<CorrectedPhase>, Vec<CorrectedPhase>),
+    ) -> Self {
         let before = self.phases_of(song, data);
         let after = data.corrected(draft.as_deref().unwrap_or(&data.saved));
         let mut next = self.clone();
         next.change_song(*song, |show| {
+            if show.corrections.is_none() {
+                show.start_draft(&before);
+            }
             show.corrections = draft;
-            show.follow_phases(before, after);
+            follow(show, before, after);
+            if show.corrections.is_none() {
+                show.saved_phases.clear();
+            }
         });
         next.drop_hit_plans();
         next
@@ -415,22 +428,30 @@ impl Looks {
         let mut next = None;
         for (song, show) in &self.song_shows {
             if show.corrections.is_some() && is_saved(song) {
+                let data = maps(song).and_then(|maps| maps.counts(show.grid));
+                let phases = data.map_or_else(Vec::new, |data| self.phases_of(song, data));
                 next.get_or_insert_with(|| self.clone())
-                    .change_song(*song, |show| show.corrections = None);
+                    .change_song(*song, |show| show.end_draft(phases));
             }
         }
         next
     }
 
-    /// These looks with the corrections `saved` in the show of the song, so that another Save does
-    /// not change them. `None` when the show does not leave them to the data.
-    pub fn with_saved_kept(&self, song: &[u8; 32], saved: &[Correction]) -> Option<Self> {
-        let has_draft = |show: &Arc<SongShow>| show.corrections.is_some();
-        if self.song_shows.get(song).is_some_and(has_draft) {
-            return None;
-        }
+    /// These looks, which a step of Undo has, after a Save of the song in the looks `saved`. They keep
+    /// their phases as a draft of this Save, also when they left them to the data: `data` has the
+    /// corrections from before it.
+    #[must_use]
+    pub fn after_save(&self, song: &[u8; 32], data: &PhaseMap, saved: &Self) -> Self {
+        let Some(of_save) = saved.song_shows.get(song) else {
+            return self.clone();
+        };
+        let before = self.phases_of(song, data);
+        let after = saved.phases_of(song, data);
         let mut next = self.clone();
-        next.change_song(*song, |show| show.corrections = Some(saved.to_vec()));
-        Some(next)
+        next.change_song(*song, |show| {
+            show.corrections.get_or_insert_with(|| data.saved.clone());
+            show.rebase_draft(before, after, of_save);
+        });
+        next
     }
 }

@@ -1,5 +1,5 @@
-//! An engine that ends while Record live records puts the pass into the show file, for each way
-//! to end it.
+//! An engine that ends or opens another show while Record live records puts the pass into the show
+//! file, for each way to do it.
 
 use super::{engine_command, exited, listening, spawn, stderr};
 use crate::common::{answer, command, connect, message, send};
@@ -9,7 +9,7 @@ use std::process::Command;
 /// The last action goes to the engine in one turn with the end.
 // proves: SMALL-REST QUIT-KEEPS-TAKE
 #[tokio::test]
-async fn each_end_of_the_engine_keeps_the_pass_that_runs() {
+async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
     let blackout = json!({"Send": {"command": {"Blackout": {"on": true}}}});
     let pause = json!("PauseSong");
     for (end, turn) in [
@@ -18,6 +18,11 @@ async fn each_end_of_the_engine_keeps_the_pass_that_runs() {
         ("SIGTERM", vec![&blackout]),
         // The pass ended, and its take is not in the show yet.
         ("Stop", vec![&blackout, &pause]),
+        // Another show opens, and the engine goes on.
+        ("NewShow", vec![&blackout]),
+        ("NewShow", vec![&blackout, &pause]),
+        ("OpenShow", vec![&blackout]),
+        ("OpenShow", vec![&blackout, &pause]),
     ] {
         let folder = tempfile::tempdir().unwrap();
         let show = folder.path().join("Show.bossylights");
@@ -62,6 +67,16 @@ async fn each_end_of_the_engine_keeps_the_pass_that_runs() {
             let mut term = Command::new("kill");
             term.args(["-TERM", &engine.0.id().to_string()]);
             assert!(term.status().unwrap().success());
+        } else if ["NewShow", "OpenShow"].contains(&end) {
+            let other = folder.path().join("Other.bossylights");
+            if end == "OpenShow" {
+                std::fs::copy(&show, &other).unwrap();
+            }
+            send(&mut desk, &json!({end: {"path": other}})).await;
+            for _ in 0..=turn.len() {
+                assert_eq!(answer(&mut desk).await, "Accepted", "{end}");
+            }
+            send(&mut desk, &json!("Stop")).await;
         } else {
             send(&mut desk, &json!(end)).await;
         }

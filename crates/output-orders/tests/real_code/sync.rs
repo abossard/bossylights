@@ -2,7 +2,7 @@
 //! another thread can come first.
 
 use super::computer::{events, hears, point, saw, wait};
-pub use real::sync::{Arc, PoisonError, Weak};
+pub use real::sync::{Arc, OnceLock, PoisonError, Weak};
 
 pub mod atomic {
     use super::{events, hears, point, saw};

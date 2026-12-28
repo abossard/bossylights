@@ -88,8 +88,8 @@ use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use channel_history::ChannelHistory;
 use engine::{
-    Arrived, Base, Begun, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView, Readings,
-    Sender, Sends, Snapshot, TickStatus, ValuesBefore,
+    Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, ProjectView,
+    Readings, Sender, Sends, Snapshot, TickStatus, ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -107,6 +107,8 @@ use programmer::{Change, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
 use rig::{GroupProperties, Patch};
+#[cfg(feature = "test-support")]
+pub use song_facts::hold_phases;
 use song_facts::{SelectedGrids, SongFacts};
 use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
@@ -541,6 +543,7 @@ where
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
     let shows = tokio::spawn(deck_songs::follow(Arc::clone(&api), sides));
+    let light = tokio::spawn(song_show::hand_over(Arc::clone(&api)));
     let recorder = tokio::spawn(record_live::keep(Arc::clone(&api), told));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
@@ -588,6 +591,7 @@ where
     let _ = facts.await;
     let _ = grids.await;
     let _ = shows.await;
+    let _ = light.await;
     let _ = doctor.await;
     let _ = engine_view.await;
     let _ = finish_reader.send(());
@@ -750,6 +754,8 @@ struct Picture {
     undo: bool,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
+    /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
+    waits_for_cue: Option<CueStart>,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
@@ -864,6 +870,7 @@ impl Picture {
             patch: Arc::clone(&moment.patch),
             undo: moment.undo,
             recorded: moment.recorded,
+            waits_for_cue: moment.waits_for_cue,
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
             buttons: Arc::clone(
                 moment
@@ -1084,6 +1091,7 @@ struct Moment {
     undo: bool,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
+    waits_for_cue: Option<CueStart>,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
@@ -1227,6 +1235,7 @@ impl Moment {
             looks: sender.looks(),
             undo: sender.can_undo(),
             recorded: sender.recorded(),
+            waits_for_cue: sender.waits_for_cue(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
@@ -2459,10 +2468,12 @@ fn worker(
                                     sender.perform_song(on)
                                 })
                             }),
-                            Job::RecordLive(on) => {
-                                api.record_live.tell(Told::On(on));
-                                said(move || std::future::ready(Reply::Accepted))
-                            }
+                            Job::RecordLive(on) => said(move || async move {
+                                let turned = api.record_live.turn(on, show_id).await;
+                                turned.map_or(Reply::Stopping, |turned| {
+                                    replied(turned.map(|()| Reply::Accepted))
+                                })
+                            }),
                             Job::PlayAgain => said(move || play_again(api, show_id, arrived)),
                             Job::ClosePlayAgain => said(move || close_play_again(api, show_id)),
                         };
@@ -3629,6 +3640,8 @@ async fn admit(
             let mut credit = Some(credit);
             let admitted = api
                 .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
+                    let now = api.pictures.borrow().snapshot.performance();
+                    let prepared = prepared.admitted_at(playhead_of(&now));
                     sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
                 })
                 .await;
@@ -3775,7 +3788,10 @@ impl Api {
     ) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
-        let says = |sender: &Sender| (sender.can_undo(), sender.recorded());
+        let says = |sender: &Sender| {
+            let waits = sender.waits_for_cue();
+            (sender.can_undo(), sender.recorded(), waits)
+        };
         let said = says(sender);
         let changed = change(sender);
         self.tell_no_room(sender);

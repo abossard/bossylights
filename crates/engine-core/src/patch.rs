@@ -367,6 +367,21 @@ impl NameChange {
         }
     }
 
+    /// The change that gives the old name back: `None` when the change gives no new name.
+    pub const fn back(self) -> Option<Self> {
+        match self {
+            Self::GroupRenamed { from, to } => Some(Self::GroupRenamed { from: to, to: from }),
+            Self::PaletteRenamed { kind, from, to } => Some(Self::PaletteRenamed {
+                kind,
+                from: to,
+                to: from,
+            }),
+            Self::GroupRemoved { .. } | Self::GroupMasterRemoved { .. } | Self::PaletteRemoved => {
+                None
+            }
+        }
+    }
+
     /// Whether the change takes something out of the show, which Lock refuses.
     pub const fn removes(self) -> bool {
         match self {

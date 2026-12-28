@@ -6,7 +6,7 @@ mod test_waits;
 use common::{Socket, advance, answer, busy, command, connect, on_one_base, open, send, taken};
 use engine::{Engine, Sender};
 use engine_core::Universes;
-use engine_server::{Virtual, serve_on, show};
+use engine_server::{Files, FxFolders, Sources, Virtual, serve_on, serve_with, show};
 use serde_json::{Value, json};
 use std::fs;
 use std::net::SocketAddr;
@@ -268,7 +268,8 @@ async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_b
 
 /// SONG-CUES: Record as cue keeps the song and the Playhead of the press while its edit is prepared.
 /// When another client opens another song, it is refused, no song gets a cue and the light stays. When
-/// another edit comes first, the desk prepares it again, for the same song and the same Playhead.
+/// another edit comes first, the desk prepares it again, for the same song and the same Playhead. The
+/// light stays also when the Playhead jumps to a place before the new cue meanwhile.
 #[test]
 fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -288,6 +289,12 @@ fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
         (
             "another Playhead",
             json!({"JumpSong": {"at": 20_000}}),
+            true,
+            vec![("ab".repeat(32), 8_000)],
+        ),
+        (
+            "a jump back before the new cue",
+            json!({"JumpSong": {"at": 2_000}}),
             true,
             vec![("ab".repeat(32), 8_000)],
         ),
@@ -348,6 +355,132 @@ fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
         });
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// @SONG-SHOW-CUES: The analysis of song A comes, and song B opens before the show follows it. A cue in
+/// B goes to a bar of B, and the light starts there.
+#[tokio::test]
+async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_comes() {
+    use tokio::sync::oneshot;
+
+    const PAST: [[u8; 32]; 2] = [[0xa1; 32], [0xb2; 32]];
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name: &str| folder.path().join(name);
+    let mut show: Value = serde_json::from_slice(GARAGE).unwrap();
+    show["outputs"] = json!([]);
+    show["looks"] = json!([{"look": 1, "name": "A", "cue": {"entries": [
+        {"light": 1, "count": 3, "values": {"intensity": 100}}
+    ]}}]);
+    let song = |name: &str, hash: &str, period: u32| {
+        json!({
+            "path": path(name), "hash": hash.repeat(32), "title": name, "length": 30_000,
+            "grids": {"tag": {"period_ms": period, "bar_1_ms": 0}}
+        })
+    };
+    show["songs"] = json!([song("a.mp3", "a1", 400), song("b.mp3", "b2", 600)]);
+    let file = path("Garage.bossylights");
+    fs::write(&file, serde_json::to_vec(&show).unwrap()).unwrap();
+
+    let (engine, sender, clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let data = path("support/QLC+/edm-analysis");
+    let files = Files {
+        fixtures: None,
+        show: Some(show::Source::File(file)),
+        song_data: Some(path("support")),
+        copies: None,
+        fx_scripts: FxFolders {
+            shipped: None,
+            own: None,
+        },
+        engine_rules: None,
+        session_logs: None,
+        doctor: None,
+    };
+    let sources = Sources::default();
+    let server = tokio::spawn(serve_with(
+        listener,
+        engine,
+        sender,
+        Some(clock),
+        sources,
+        files,
+        None,
+        false,
+    ));
+    let mut desk = connect(address).await;
+    let period =
+        |picture: &Value, song: usize| picture["songs"][song]["grid"]["period_ms"].as_f64();
+    while period(&picture(&mut desk).await, 1) != Some(600.0) {
+        tokio::task::yield_now().await;
+    }
+    send(&mut desk, &json!({"OpenSong": {"song": 0}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+
+    // Another program writes the analysis of A. Its bars start at 1 s, 3 s and so on.
+    let hold = |song| {
+        let (reached, waits) = oneshot::channel();
+        let (release, released) = oneshot::channel();
+        engine_server::hold_phases(song, reached, released);
+        (waits, release)
+    };
+    let (waits, release) = hold(PAST[0]);
+    fs::create_dir_all(data.join("final")).unwrap();
+    let analysis = json!({
+        "schema": "qlcplus-edm-final/3",
+        "grid": {"bpm": 120, "period": 0.5, "first_downbeat": 1.012},
+        "sections": [], "events": [], "bars": {"energy": vec![0.5; 15]}
+    });
+    fs::write(data.join("final/a.json"), analysis.to_string()).unwrap();
+    let index = json!({"a": {"path": path("a.mp3"), "title": "a", "duration": 30}});
+    fs::write(data.join("index.new"), index.to_string()).unwrap();
+    fs::rename(data.join("index.new"), data.join("index.json")).unwrap();
+    waits.await.unwrap();
+
+    send(&mut desk, &json!({"OpenSong": {"song": 1}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    // The next look at the open song finds the grid of A in the show of B, or nothing to change.
+    let (mut again, last) = hold(PAST[1]);
+    release.send(()).unwrap();
+    while again.try_recv().is_err() && period(&picture(&mut desk).await, 0) != Some(500.0) {
+        tokio::task::yield_now().await;
+    }
+
+    // The bars of B start at 0 s, 2.4 s and 4.8 s.
+    let level = |picture: &Value| picture["frame"][0][5].clone();
+    for request in [
+        json!("PlaySong"),
+        json!("PauseSong"),
+        json!({"JumpSong": {"at": 3_100}}),
+    ] {
+        send(&mut desk, &request).await;
+        assert_eq!(answer(&mut desk).await, "Accepted", "{request}");
+    }
+    let before = picture(&mut desk).await;
+    let add = json!({"EditSongCues": {"edit": {"Add": {"looks": [[1, 1]]}}}});
+    assert_eq!(command(&mut desk, add).await, "Accepted");
+    let added = picture(&mut desk).await;
+    let cues = added["song_cues"][0]["cues"].as_array().unwrap();
+    let times: Vec<_> = cues.iter().map(|cue| cue["time"].clone()).collect();
+    assert_eq!(
+        (added["open_song"]["song"].clone(), times),
+        (json!(1), vec![json!(2_400)]),
+        "the open song and its new cue"
+    );
+    drop(last);
+    while period(&picture(&mut desk).await, 0) != Some(500.0) {
+        tokio::task::yield_now().await;
+    }
+    let after = picture(&mut desk).await;
+    assert_eq!(period(&after, 1), Some(600.0), "the grid of B");
+    assert_eq!(after["song_cues"], added["song_cues"]);
+    assert_eq!(
+        (level(&before), level(&after)),
+        (json!(0), json!(255)),
+        "the Mover at 3.1 s, before and after the cue"
+    );
+    stop(desk, server).await;
 }
 
 /// @SHOW-OPEN: Startup must not treat a broken link or an oversized show as a new file.
@@ -435,7 +568,8 @@ async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
         &json!({"Send": {"command": set, "show_id": old}}),
     )
     .await;
-    // Pong proves the server read both requests while the garage show was still current.
+    send(&mut desk, &json!({"RecordLive": {"on": true}})).await;
+    // Pong proves the server read each request while the garage show was still current.
     desk.send(Message::Ping(Default::default())).await.unwrap();
     assert_eq!(
         desk.next().await.unwrap().unwrap(),
@@ -447,10 +581,22 @@ async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
     let stale = json!({"Refused": {"reason": "Stale"}});
     assert_eq!(answer(&mut desk).await, stale, "Add folder");
     assert_eq!(answer(&mut desk).await, stale, "channel 1/100");
+    let recording = answer(&mut desk).await;
     let fresh = picture(&mut desk).await;
     assert_ne!(fresh["show_id"], old);
     assert_eq!(fresh["songs"], json!([]));
     assert_eq!(fresh["state"]["blackout"], true);
+    // The recorder takes a press after its answer. A New recording that plays is a later press.
+    for request in [json!({"NewRecording": {}}), json!("PlaySong")] {
+        send(&mut desk, &request).await;
+        assert_eq!(answer(&mut desk).await, "Accepted", "{request}");
+    }
+    let playing = picture(&mut desk).await;
+    assert_eq!(
+        (&recording, &playing["record_live"]["on"]),
+        (&stale, &json!(false)),
+        "Record live of the previous show"
+    );
 
     let off = json!({"Blackout": {"on": false}});
     send(

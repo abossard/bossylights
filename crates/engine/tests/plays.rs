@@ -1085,7 +1085,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
 /// nothing: no light of the take stays on after a Release that worked, with any count of values. Each
 /// light has a value of its own in the take, as after a colour for each head of the 4 LED Matrix lines.
 /// The Grand Master that the hand set before stays with the hand. A Release of the lines one after the
-/// other takes all values too, also while Pause holds the Playhead.
+/// other takes all values too, also while Pause holds the Playhead, and none of them comes back when a
+/// new cue takes the light of the hand over (REPAIR-RECORDING).
 #[test]
 fn release_takes_all_values_of_the_take_or_none() {
     const SONG: [u8; 32] = [7; 32];
@@ -1243,6 +1244,26 @@ fn release_takes_all_values_of_the_take_or_none() {
                 wrong.push(format!(
                     "{case}: blue of light 3 under the Grand Master is {is} and not {want}"
                 ));
+            }
+        }
+        // Record as cue before the bar at 2 s: the light of the hand waits for the cue. The handover
+        // lets only light 3 go, and no value of the take that the hand let go comes back.
+        if parts.len() == 2 && playhead == Transport::Play {
+            want[2] = level;
+            let base = sender.base().at_playhead(3 * beat);
+            let recorded = base.prepare(Command::RecordSongCue, &[]).unwrap();
+            sender.admit(recorded).unwrap();
+            assert!(sender.waits_for_cue().is_some(), "{case}: the light waits");
+            let waits = blues(&wakes);
+            (0..20).for_each(|_| drop(blues(&wakes)));
+            sender.hand_over(Some(SONG), 4 * beat).unwrap();
+            assert!(sender.programmer().is_empty(), "{case}: the hand is empty");
+            for (when, lit) in [("in the wait", waits), ("in the cue", blues(&wakes))] {
+                if lit != want {
+                    wrong.push(format!(
+                        "{case}, {when}: the light is not the one of the hand"
+                    ));
+                }
             }
         }
         wakes.run();

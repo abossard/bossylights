@@ -130,7 +130,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 95;
+pub const API_VERSION: u16 = 96;
 
 /// The close code of each connection when the engine stops at a `Stop`, a `StopAndKeep` or a SIGTERM.
 /// A fault gives another code, so a page tells a quit from a fault.

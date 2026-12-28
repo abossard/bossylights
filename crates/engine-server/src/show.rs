@@ -654,15 +654,20 @@ pub(crate) fn keep_at(
                     // During a request, only the request starts copies.
                     disk.finish_copies().await;
                     // A preceding request can switch shows after this one entered the queue.
-                    // Check the ID and take the snapshot together, before any file work.
-                    let now = {
-                        let current = patches.borrow();
-                        if current.show_id != show_id {
-                            let _ = done.send(Err(Trouble::Stale));
-                            continue;
-                        }
-                        current.clone()
+                    // Check the ID before any file work. Only this writer switches shows.
+                    if patches.borrow().show_id != show_id {
+                        let _ = done.send(Err(Trouble::Stale));
+                        continue;
+                    }
+                    // The show that the desk leaves gets the pass of Record live that runs, and no
+                    // pass changes it from its last save to the switch.
+                    let _leaving = match destination {
+                        Destination::Current | Destination::SaveAs(_) => None,
+                        Destination::New(_)
+                        | Destination::Open(_)
+                        | Destination::Recover { .. } => Some(api.record_live.leave().await),
                     };
+                    let now = patches.borrow().clone();
                     let result = disk.request(destination, api, now).await;
                     let _ = done.send(result);
                 }

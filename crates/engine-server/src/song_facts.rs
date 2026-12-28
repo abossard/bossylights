@@ -313,8 +313,9 @@ pub(crate) async fn follow(api: Arc<Api>, mut read: watch::Receiver<SongFacts>) 
 async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
     // Another song can open between 2 turns, so the turn that finds the phases at the front
     // also gives the data. The same phases are no change, because a change runs an engine frame
-    // in virtual time. A refused change leaves the show as it was.
-    let mut refused = false;
+    // in virtual time. A refused change leaves the show as it was. The song that the change is for is
+    // still open in the turn of the change, or nothing changes and the next turn looks again.
+    let mut refused = None;
     loop {
         let turn = api.turn(Turn::Press).await;
         let Some(facts) = next(&api.facts.borrow()) else {
@@ -323,14 +324,64 @@ async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
         let song = turn.publisher.sender.song();
         let maps = song.map_or_else(SongMaps::default, |song| facts.maps_of(&song));
         let now = turn.publisher.sender.phases();
-        if refused || now.map_or(maps.0.is_empty(), |now| *now == maps) {
+        if refused == Some(song) || now.map_or(maps.0.is_empty(), |now| *now == maps) {
             api.facts.send_replace(facts);
             return;
         }
         drop(turn);
-        let set = |sender: &mut Sender| sender.set_phases(maps);
+        #[cfg(feature = "test-support")]
+        if let Some(song) = song {
+            held_phases(&song).await;
+        }
+        let set = |sender: &mut Sender| {
+            if sender.song() == song {
+                sender.set_phases(maps)
+            } else {
+                Ok(())
+            }
+        };
         let changed = api.changing(Turn::Press, None, &mut None, set).await;
-        refused = !matches!(changed, Some(Ok(())));
+        refused = (!matches!(changed, Some(Ok(())))).then_some(song);
+    }
+}
+
+/// Under `test-support`, a reading that a test holds: the open song, where the reading says that it
+/// waits, and the release.
+#[cfg(feature = "test-support")]
+type HeldPhases = (
+    [u8; 32],
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+/// Under `test-support`, the readings that tests hold, in this process.
+#[cfg(feature = "test-support")]
+static HELD_PHASES: std::sync::Mutex<Vec<HeldPhases>> = std::sync::Mutex::new(Vec::new());
+
+/// Under `test-support`: the next reading that the show of the open song `song` must follow waits
+/// after the desk looked which song is open, and before the show follows, until `release` gives a
+/// message or closes. `reached` hears when it waits.
+#[cfg(feature = "test-support")]
+pub fn hold_phases(
+    song: [u8; 32],
+    reached: tokio::sync::oneshot::Sender<()>,
+    release: tokio::sync::oneshot::Receiver<()>,
+) {
+    if let Ok(mut held) = HELD_PHASES.lock() {
+        held.push((song, reached, release));
+    }
+}
+
+/// Under `test-support`: waits while a test holds a reading for the open song `song`.
+#[cfg(feature = "test-support")]
+async fn held_phases(song: &[u8; 32]) {
+    let held = HELD_PHASES.lock().ok().and_then(|mut held| {
+        let at = held.iter().position(|(open, ..)| open == song)?;
+        Some(held.swap_remove(at))
+    });
+    if let Some((_, reached, release)) = held {
+        let _ = reached.send(());
+        let _ = release.await;
     }
 }
 
@@ -371,8 +422,8 @@ async fn end_saved_drafts(api: &Api) {
 /// draft it writes nothing. `false` when the desk could not write. The desk has the saved
 /// corrections before the next edit, and [`follow`] ends the draft.
 pub(crate) async fn save(api: &Api) -> bool {
-    let mut turn = api.turn(Turn::Edit).await;
-    let Some(draft) = turn.publisher.sender.save_corrections() else {
+    let turn = api.turn(Turn::Edit).await;
+    let Some((draft, save)) = turn.publisher.sender.corrections_to_save() else {
         return true;
     };
     let song = turn.publisher.sender.song();
@@ -417,6 +468,7 @@ pub(crate) async fn save(api: &Api) -> bool {
         eprintln!("bossylights-engine: the corrections are not saved: {error}");
         return false;
     }
+    (api.turn(Turn::Press).await.publisher.sender).saved(&save);
     take(api, |now| Some(now.with_saved(&hash, &saved))).await;
     true
 }

@@ -1258,10 +1258,10 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             ][..],
         ),
         (
-            "Discard brings a deleted phase back without its cue stacks",
+            "Discard brings a deleted phase back with its cue stacks",
             &[Delete { at: 5 }],
             true,
-            &without_first,
+            &start,
         ),
         (
             "Back to analysis brings it back without them too",
@@ -1287,10 +1287,10 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             &without_intro,
         ),
         (
-            "Discard brings the first phase back without its cue stacks",
+            "Discard brings the first phase back with its cue stacks",
             &[Delete { at: 0 }],
             true,
-            &without_intro,
+            &start,
         ),
         (
             "the second Drop gets another label",
@@ -1325,6 +1325,45 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         (
             "both borders move back",
             &[Move { from: 5, to: 8 }, Move { from: 10, to: 9 }],
+            true,
+            &start,
+        ),
+        (
+            "both borders of the last Drop move past its old end",
+            &[Move { from: 22, to: 28 }, Move { from: 18, to: 24 }],
+            false,
+            &start,
+        ),
+        (
+            "Discard brings it back from there",
+            &[Move { from: 22, to: 28 }, Move { from: 18, to: 24 }],
+            true,
+            &start,
+        ),
+        (
+            "Discard brings the first Drop back from the old start of the Breakdown",
+            &[Move { from: 10, to: 11 }, Move { from: 5, to: 10 }],
+            true,
+            &start,
+        ),
+        (
+            "a new Drop at the place of the deleted one has no cue stacks",
+            &[Delete { at: 5 }, Put { at: 5, label: Drop }],
+            false,
+            &without_first,
+        ),
+        (
+            "Discard gives them to the Drop of before, and not to the new one",
+            &[Delete { at: 5 }, Put { at: 5, label: Drop }],
+            true,
+            &start,
+        ),
+        (
+            "Discard of a cut gives the 2 parts back as 1 Drop",
+            &[Put {
+                at: 7,
+                label: Buildup,
+            }],
             true,
             &start,
         ),
@@ -1373,6 +1412,62 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         }
         assert_eq!(in_show(&edited), show_of(after).stacks, "{name}");
     }
+
+    // Discard is for the phases only: a cue stack that the operator gives to a moved phase stays.
+    let given = PhaseEdit::Put {
+        cell: PhaseCell::Song {
+            of: SongScope::One {
+                label: Drop,
+                number: 3,
+            },
+            hit: false,
+        },
+        look: LOOP,
+        alone: true,
+    };
+    let moved = [Move { from: 22, to: 28 }, Move { from: 18, to: 24 }];
+    let discarded = (moved.iter())
+        .fold(three.clone(), |looks, &change| {
+            looks.with_phase_change(&SONG, three_drops, change).unwrap()
+        })
+        .with_phase_edit(Some(&SONG), given, &patch)
+        .unwrap()
+        .with_no_draft(&SONG, three_drops);
+    let with_loop = SongStacks {
+        cue_stacks: vec![LOOP],
+        ..third.clone()
+    };
+    let with_given = [
+        (Intro, 1, &intro),
+        (Drop, 1, &first),
+        (Drop, 2, &second),
+        (Drop, 3, &with_loop),
+        (Drop, 4, &fourth),
+    ];
+    assert_eq!(in_show(&discarded), show_of(&with_given).stacks);
+
+    // Save ends the draft. A later Discard gives back the phases of this Save, so the deleted Drop
+    // stays away with its cue stacks.
+    let saved = &PhaseMap {
+        saved: vec![correction(0, 20_000, Intro)],
+        ..three_drops.clone()
+    };
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, saved.clone())]);
+    let discarded = three
+        .with_phase_change(&SONG, three_drops, Delete { at: 5 })
+        .unwrap()
+        .without_saved_drafts(|_| Some(&maps))
+        .expect("Save has the draft")
+        .with_phase_change(&SONG, saved, Move { from: 12, to: 13 })
+        .unwrap()
+        .with_no_draft(&SONG, saved);
+    let after_delete = [
+        (Intro, 1, &intro),
+        (Drop, 1, &second),
+        (Drop, 2, &third),
+        (Drop, 4, &fourth),
+    ];
+    assert_eq!(in_show(&discarded), show_of(&after_delete).stacks);
 }
 
 /// A cue of the song at `time` ms from its start, with its length in ms.
@@ -3367,6 +3462,98 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     assert_eq!(time_of(&back), 13_000, "a pinned cue keeps its time");
     let let_go = border(&pin(&back, false), 5, 6);
     assert_eq!(time_of(&let_go), 15_000, "a cue goes with its phase");
+
+    // Discard after a Save gives the cue the place that it had at this Save, and not an older one:
+    // also when the draft moved its phase past its old end.
+    let long = &song_of(
+        0,
+        2000,
+        &[
+            (PhaseLabel::Intro, 0..5),
+            (PhaseLabel::Drop, 5..10),
+            (PhaseLabel::Outro, 10..30),
+        ],
+    );
+    let correction = |start, end, label| Correction {
+        start,
+        end,
+        label,
+        changed: false,
+    };
+    let saved = &PhaseMap {
+        saved: vec![
+            correction(0, 12_000, PhaseLabel::Intro),
+            correction(12_000, 20_000, PhaseLabel::Drop),
+        ],
+        ..long.clone()
+    };
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, saved.clone())]);
+    let moved = |looks: &Looks, data, from, to| {
+        let change = PhaseChange::Move { from, to };
+        looks.with_phase_change(&SONG, data, change).unwrap()
+    };
+    let start_of = |looks: &Looks| {
+        let cues = looks.song_cues(&SONG, Some(saved));
+        cues.iter().find(|(cue, _)| *cue == 1).unwrap().1.time
+    };
+    let at_save = moved(&looks, long, 5, 6)
+        .without_saved_drafts(|_| Some(&maps))
+        .expect("Save has the draft");
+    assert_eq!(start_of(&at_save), 13_000, "after Save");
+    let far = moved(&moved(&at_save, saved, 10, 15), saved, 6, 12);
+    assert_eq!(start_of(&far), 25_000, "with its phase past the old end");
+    let discarded = far.with_no_draft(&SONG, saved);
+    assert_eq!(start_of(&discarded), 13_000, "Discard after a Save");
+
+    // A cue from before the first phase belongs to the phase that holds its start, once there is one.
+    // The new phases move no cue. Then the cue goes with its border, a pinned one stays, and Discard
+    // gives the place from before the phases back. A cue of an old show file has its own values and no
+    // length: it keeps its time.
+    let bars = &PhaseMap {
+        phases: Vec::new(),
+        ..data.clone()
+    };
+    let put = |at, label| PhaseChange::Put { at, label };
+    let in_new_drop = Some(CuePhase {
+        label: PhaseLabel::Drop,
+        number: 1,
+        offset: 4_000,
+    });
+    for (name, early, moved) in [
+        ("a cue", looped(8_000, 4_000), 10_000),
+        ("a cue with no length", timed(8_000, None, own), 8_000),
+        ("a pinned cue", pinned(looped(8_000, 4_000)), 8_000),
+    ] {
+        let change = |looks: &Looks, change| looks.with_phase_change(&SONG, bars, change).unwrap();
+        let show = SongShow {
+            cues: vec![early],
+            ..SongShow::default()
+        };
+        let before = stacks(&patch)
+            .with_song_shows([(SONG, show)], &patch)
+            .unwrap();
+        let cue_of = |looks: &Looks| looks.song_cues(&SONG, Some(bars))[0].1;
+        assert!(cue_of(&before) == early, "{name}, with no phase");
+        let first = change(&before, put(0, PhaseLabel::Intro));
+        assert_eq!(cue_of(&first).time, 8_000, "{name}, after the first phase");
+        let drop = change(&first, put(2, PhaseLabel::Drop));
+        let new = cue_of(&drop);
+        assert_eq!(
+            (new.time, new.length),
+            (8_000, early.length),
+            "{name}, new Drop"
+        );
+        let later = change(&drop, PhaseChange::Move { from: 2, to: 3 });
+        let start = |looks: &Looks| (cue_of(looks).time, cue_of(looks).length);
+        assert_eq!(start(&later), (moved, early.length), "{name}, later border");
+        let starts = |looks: &Looks, at| !heard(&looks.song_show(&SONG, Some(bars)), at).is_empty();
+        assert!(starts(&drop, 8_100), "{name} gives light at 8.1 s");
+        assert_eq!(starts(&later, 8_100), moved == 8_000, "{name}, at 8.1 s");
+        assert!(starts(&later, 10_100), "{name} gives light at 10.1 s");
+        assert_eq!(new.phase, in_new_drop, "{name}, the phase that holds it");
+        let discarded = later.with_no_draft(&SONG, bars);
+        assert_eq!(start(&discarded), (8_000, early.length), "{name}, Discard");
+    }
 
     // The values of the programmer are a cue as the others.
     let recorded = looks

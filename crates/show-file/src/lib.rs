@@ -135,7 +135,7 @@
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by the number of its look, a later one above an earlier one. A look that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. [`LIMIT`] reserves no room for them |
-//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `saved_phases` says where each phase of the last Save is in these corrections, so that Discard gives it its cue stacks back: `{"Is": {"of": ..., "now": ...}}` with the phase of the last Save in `of` and the phase that it is now in `now`, or `{"Gone": ...}` with an entry as in `stacks` for a phase that is not there now. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `saved_phases`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
@@ -179,7 +179,8 @@ use engine_core::{
 };
 use fixture_library::{Fixture, Mode};
 use looks::{
-    Action, Correction, Looks, PhaseStacks, SongCue, SongShow, SongStacks, Take, Thing, Unrestored,
+    Action, Correction, DraftPhase, Looks, PhaseStacks, SongCue, SongShow, SongStacks, Take, Thing,
+    Unrestored,
 };
 use rig::room::Venue;
 use rig::{Limit, Patch, Placed, Unplaced};
@@ -1248,6 +1249,35 @@ impl SongStacksRow {
     }
 }
 
+/// Where a phase of the last Save is in the draft of a song, as the file has it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum SavedPhaseRow {
+    Is { of: SongScope, now: SongScope },
+    Gone(SongStacksRow),
+}
+
+impl From<(&SongScope, &DraftPhase)> for SavedPhaseRow {
+    fn from((of, phase): (&SongScope, &DraftPhase)) -> Self {
+        match phase {
+            DraftPhase::Is(now) => Self::Is { of: *of, now: *now },
+            DraftPhase::Gone(stacks) => Self::Gone((of, stacks).into()),
+        }
+    }
+}
+
+impl From<SavedPhaseRow> for (SongScope, DraftPhase) {
+    fn from(row: SavedPhaseRow) -> Self {
+        match row {
+            SavedPhaseRow::Is { of, now } => (of, DraftPhase::Is(now)),
+            SavedPhaseRow::Gone(row) => {
+                let (of, stacks) = row.stacks();
+                (of, DraftPhase::Gone(stacks))
+            }
+        }
+    }
+}
+
 /// What the show has for a song, as the file has it (SONG-PLAY-RUN, A 168, SONG-SHOW).
 #[derive(Serialize)]
 struct SongShowRow<'a> {
@@ -1259,6 +1289,8 @@ struct SongShowRow<'a> {
     grid: Option<SelectedGrid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     corrections: Option<Vec<CorrectionRow>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    saved_phases: Vec<SavedPhaseRow>,
     #[serde(skip_serializing_if = "<[u16]>::is_empty")]
     takes: &'a [u16],
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1380,6 +1412,7 @@ impl<'a> SongShowRow<'a> {
             grid: show.grid,
             corrections: (show.corrections.as_ref())
                 .map(|draft| draft.iter().copied().map(Into::into).collect()),
+            saved_phases: show.saved_phases.iter().map(Into::into).collect(),
             takes: &show.takes,
             plays: show.plays,
             cues: (show.cues.iter())
@@ -1408,6 +1441,8 @@ struct SongShowIn {
     grid: Option<SelectedGrid>,
     #[serde(default)]
     corrections: Option<Vec<CorrectionRow>>,
+    #[serde(default)]
+    saved_phases: Vec<SavedPhaseRow>,
     #[serde(default)]
     takes: Vec<u16>,
     #[serde(default)]
@@ -1446,6 +1481,7 @@ impl SongShowIn {
             grid: self.grid,
             corrections: (self.corrections)
                 .map(|draft| draft.into_iter().map(Into::into).collect()),
+            saved_phases: self.saved_phases.into_iter().map(Into::into).collect(),
             takes: self.takes,
             plays: self.plays,
         };

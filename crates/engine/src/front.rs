@@ -4,7 +4,7 @@
 use crate::blackout::{self, Blackout};
 use crate::doctor_light::{self, DoctorLight, DoctorWaits};
 use crate::fx_lane::LiveLooks;
-use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
+use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
 use crate::*;
 use engine_core::record::PartKind;
@@ -16,6 +16,7 @@ use engine_core::{
 };
 use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{ControlLines, FieldPlan, Part, PatchEffect, Whole};
+use std::collections::{BTreeMap, BTreeSet};
 
 mod opening;
 mod queue;
@@ -60,7 +61,7 @@ struct Pressed {
 }
 
 /// What a hand did, as the front took it (RECORD-LIVE). Record live makes an action of a take from
-/// it. An edit, Undo and a stop that a start causes are none.
+/// it. An edit, Undo and a stop that a start causes are none, but each gives a new name.
 #[derive(Clone, Copy, Debug)]
 pub struct Done {
     /// When the press arrived at the engine.
@@ -144,6 +145,9 @@ pub struct Sender {
     /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
     /// The show file does not keep it.
     recorded: Option<u16>,
+    /// The raw channels that the programmer holds until a cue takes them over, each with this cue and
+    /// its value. A channel with another value is the hand's ([`Self::channel_waits`]).
+    raw_until: BTreeMap<usize, (NewCue, u8)>,
     /// The song that opened last, with its phases. [`Self::current_song`] says whether it is open.
     last_song: Option<Arc<OpenSong>>,
     /// The song on each side of the crossfader ([`engine_core::Side::ALL`]), as VirtualDJ said last. One of
@@ -537,10 +541,12 @@ enum Change {
         look: u16,
     },
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
-    /// with the Playhead at `playhead` (SONG-CUES).
+    /// with the Playhead at `playhead` (SONG-CUES). `now` is the place of the Playhead when the change
+    /// is admitted: it says whether the cue gives light already.
     RecordSongCue {
         song: [u8; 32],
         playhead: Duration,
+        now: Duration,
     },
     /// The stores of Update or 1 of them, on top of `edit`: all of them, or none.
     Stores {
@@ -655,6 +661,15 @@ impl Prepared {
         Self { step, ..self }
     }
 
+    /// The Playhead is at `playhead` when the edit is admitted. It can have jumped since the press.
+    #[must_use]
+    pub fn admitted_at(mut self, playhead: Duration) -> Self {
+        if let Change::RecordSongCue { now, .. } = &mut self.change {
+            *now = playhead;
+        }
+        self
+    }
+
     /// Plan bytes that snapshot history will pin if this edit is admitted.
     /// Measured outside the sender lock, against the same base admission checks.
     pub fn replaced_plan_bytes(&self) -> usize {
@@ -710,6 +725,8 @@ struct Edit {
     moved: Option<CueMove>,
     /// What a press on a value or on a palette does in the programmer (RECORD-LIVE).
     holds: Option<Deed>,
+    /// What it does to the name of a group or a palette.
+    names: Option<NameChange>,
     /// The layout that comes, for the desk to show.
     added: Option<StoredLayout>,
     /// [`Change::protected`].
@@ -1022,6 +1039,7 @@ impl Base {
                     effects,
                     invalid,
                     holds: held_by(&command),
+                    names,
                     protected,
                     ..Edit::default()
                 })
@@ -1249,6 +1267,7 @@ impl Base {
             Command::RecordSongCue => Change::RecordSongCue {
                 song: self.song.as_ref().ok_or(Refusal::NotACommand)?.hash,
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
+                now: self.playhead.ok_or(Refusal::NotACommand)?,
             },
             Command::RemoveCue { look, cue } => self.protected(|looks| {
                 let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
@@ -1655,6 +1674,13 @@ impl OpenSong {
     }
 }
 
+/// A Save of the phases of the open song: the song with its data from before the Save, and the looks
+/// that the Save has.
+pub struct SaveOfPhases {
+    song: Arc<OpenSong>,
+    looks: Arc<Looks>,
+}
+
 /// The song on each side of the crossfader that has no show for want of room, by its audio hash, and
 /// why (DECK-SHOWS).
 pub type NoRoom = [Option<([u8; 32], Refusal)>; 2];
@@ -1921,6 +1947,7 @@ impl Sender {
             looks,
             steps: Steps::default(),
             recorded: None,
+            raw_until: BTreeMap::new(),
             sides: [None, None],
             no_room: [None, None],
             last_song: None,
@@ -2090,7 +2117,7 @@ impl Sender {
         for grab in self.grabs.again() {
             let PatchEffect::Grab {
                 value,
-                runs,
+                mut runs,
                 palette,
                 group,
                 ..
@@ -2098,6 +2125,21 @@ impl Sender {
             else {
                 continue;
             };
+            // The controls come last. One that a palette gives comes again with the palette, on each
+            // light whose colour is from it.
+            if let (Some(number), Property::Control(_)) = (palette, value.property()) {
+                let name = self.patch.palette_name(PaletteKind::Colour, number);
+                let gives = name.map(|name| (PaletteKind::Colour, name));
+                let of_palette = |light| {
+                    (held.iter())
+                        .filter(|kept| kept.palette.is_some() && kept.palette == gives)
+                        .any(|kept| grabs::lights(&kept.lights).any(|its| its == light))
+                };
+                runs = grabs::selected(&runs, |light| !of_palette(light));
+                if runs.is_empty() {
+                    continue;
+                }
+            }
             let palette = palette.and_then(|number| {
                 let kind = match value.property() {
                     Property::Colour => PaletteKind::Colour,
@@ -2161,6 +2203,11 @@ impl Sender {
         {
             self.take_over(deed);
         }
+        self.note(what);
+    }
+
+    /// [`Self::did`] of what is no press: the hand takes nothing from the take.
+    fn note(&mut self, what: What) {
         self.done.push(Done {
             at: arrival_of(self.arrival, self.clock.now()).at,
             sent: self.commands.sent(),
@@ -2630,8 +2677,11 @@ impl Sender {
                 Begun::Queued
             }
             Change::Edit(edit) => {
-                let (holds, added) = (edit.holds, edit.added);
+                let (holds, names, added) = (edit.holds, edit.names, edit.added);
                 let begun = self.install(*edit)?;
+                if let Some(change) = names {
+                    self.did(What::Did(Deed::Named(change)));
+                }
                 if let Some(deed) = holds {
                     self.did(What::Did(deed));
                 }
@@ -2649,7 +2699,11 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
-            Change::RecordSongCue { song, playhead } => self.record_song_cue(song, playhead)?,
+            Change::RecordSongCue {
+                song,
+                playhead,
+                now,
+            } => self.record_song_cue(song, playhead, now)?,
             Change::Stores { edit, stores } => self.store_all(*edit, stores)?,
             Change::StartLook {
                 look,
@@ -2775,6 +2829,7 @@ impl Sender {
             moved,
             holds: _,
             added: _,
+            names: _,
             protected: _,
         } = edit;
         // The show of a song on a deck ends when its song has none any more (DECK-SHOWS).
@@ -2833,7 +2888,9 @@ impl Sender {
             self.patch = patch;
         }
         if let Some(looks) = looks {
+            let before = self.looks();
             self.looks.set(Arc::new(looks));
+            self.follow_cues(&before);
             self.start_side_shows();
         }
         Ok(begun)
@@ -3608,16 +3665,23 @@ impl Sender {
         published.map(drop)
     }
 
-    /// The corrected phases of the open song for Save: `None` when they are no draft (PHASE-SAVE).
-    /// Each step of Undo gets the corrections that were saved before, where it left them to the
-    /// data: so Undo gives the old phases also after the Save.
-    pub fn save_corrections(&mut self) -> Option<Vec<CorrectedPhase>> {
+    /// The corrected phases of the open song for Save, and the Save for [`Self::saved`]: `None` when
+    /// they are no draft (PHASE-SAVE).
+    pub fn corrections_to_save(&self) -> Option<(Vec<CorrectedPhase>, SaveOfPhases)> {
         let song = self.current_song().cloned()?;
         let looks = self.looks();
-        let data = song.phases(&looks)?;
-        let draft = looks.draft_of(&song.hash, data)?;
-        (self.steps).change_looks(|looks| looks.with_saved_kept(&song.hash, &data.saved));
-        Some(draft)
+        let draft = looks.draft_of(&song.hash, song.phases(&looks)?)?;
+        Some((draft, SaveOfPhases { song, looks }))
+    }
+
+    /// The desk wrote `save`. Each step of Undo keeps its phases as a draft of this Save: so Undo gives
+    /// the old phases also after it, and then Discard those of the Save.
+    pub fn saved(&mut self, save: &SaveOfPhases) {
+        let SaveOfPhases { song, looks: saved } = save;
+        self.steps.change_looks(|looks| {
+            let data = song.phases(looks)?;
+            Some(looks.after_save(&song.hash, data, saved))
+        });
     }
 
     /// Each draft that Save wrote ends in the show ([`Looks::without_saved_drafts`]). No phase changes,
@@ -3750,7 +3814,7 @@ impl Sender {
         self.looks.set(Arc::new(looks));
         self.recorded = Some(look);
         self.started((look, u8::MAX, [0; LEVELS]), None);
-        self.did(What::Did(NOTHING_HELD));
+        self.did_record(&released);
         Ok(Begun::Started { play })
     }
 
@@ -3762,14 +3826,23 @@ impl Sender {
         let (cue, released) = self.programmer_cue()?;
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
-        self.store(looks, &released, Some(CueMove::in_place(look)), Vec::new())
+        let begun = self.store(looks, &released, Some(CueMove::in_place(look)), Vec::new())?;
+        self.did_record(&released);
+        Ok(begun)
     }
 
     /// Record as cue: every value of the programmer becomes a cue of the open song with
     /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
-    /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is.
+    /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is. When
+    /// the cue starts after `now`, the place of the Playhead now, the programmer lets its values go only
+    /// there ([`Self::hand_over`]).
     /// `Stale` when the open song is not `pressed`, the one of the press.
-    fn record_song_cue(&mut self, pressed: [u8; 32], playhead: Duration) -> Result<Begun, Refusal> {
+    fn record_song_cue(
+        &mut self,
+        pressed: [u8; 32],
+        playhead: Duration,
+        now: Duration,
+    ) -> Result<Begun, Refusal> {
         let song = (self.current_song().cloned())
             .filter(|song| song.hash == pressed)
             .ok_or(Refusal::Stale)?;
@@ -3777,16 +3850,141 @@ impl Sender {
         let before = self.looks();
         let data = song.phases(&before);
         let looks = before.with_song_cue(&song.hash, data, playhead, cue, &self.patch)?;
+        // the new cue has the last number
+        let new = (looks.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
+        let (number, cue) = new.ok_or(Refusal::NotACommand)?;
+        if Duration::from_millis(cue.time.into()) <= now {
+            let begun = self.store_song_cue(looks, song.hash, &released)?;
+            self.did_record(&released);
+            return Ok(begun);
+        }
+        let begun = self.store_song_cue(looks, song.hash, &Released::default())?;
+        let new = NewCue {
+            song: song.hash,
+            cue: number,
+        };
+        self.grabs.hold_until(new);
+        for at in released.channels() {
+            if let Some(value) = self.held_channel(at).filter(|_| !self.channel_waits(at)) {
+                self.raw_until.insert(at, (new, value));
+            }
+        }
+        Ok(begun)
+    }
+
+    /// The looks `looks` with a new cue of the open song `song`, whose show gives light from now on.
+    /// The programmer lets the values `released` go in the same change.
+    fn store_song_cue(
+        &mut self,
+        looks: Looks,
+        song: [u8; 32],
+        released: &Released,
+    ) -> Result<Begun, Refusal> {
         if self.has_song_show() {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
-            return self.store(looks, &released, None, vec![light]);
+            return self.store(looks, released, None, vec![light]);
         }
         // No play has the cues of this song: the looks need no publish.
-        let plan = Source::Song(song.hash).plan(&looks, self.songs())?;
-        let play = self.start_song_show(plan, Transport::Show, Some(&released))?;
+        let plan = Source::Song(song).plan(&looks, self.songs())?;
+        let play = self.start_song_show(plan, Transport::Show, Some(released))?;
         self.looks.set(Arc::new(looks));
-        self.did(What::Did(NOTHING_HELD));
         Ok(Begun::Started { play })
+    }
+
+    /// The hand let the values `released` go, because Record took them. What waits for a cue stays.
+    fn did_record(&mut self, released: &Released) {
+        if self.grabs.waits().next().is_none() {
+            return self.did(What::Did(NOTHING_HELD));
+        }
+        for deed in self.releases(&released.held) {
+            self.did(What::Did(deed));
+        }
+    }
+
+    /// The deeds that let the values `held` go, and no other value.
+    fn releases(&self, held: &[HeldPart]) -> Vec<Deed> {
+        (held.iter())
+            .filter_map(|(property, group, runs)| {
+                let target = self.patch.target_of(*group, runs)?;
+                Some(Deed::Release {
+                    target: Some(target),
+                    property: Some(*property),
+                })
+            })
+            .collect()
+    }
+
+    /// Each cue that takes light of the programmer over, with its start as it is now.
+    fn cue_starts(&self) -> BTreeMap<NewCue, CueStart> {
+        let raw = self.raw_until.values().map(|(cue, _)| *cue);
+        let cues: BTreeSet<NewCue> = self.grabs.waits().chain(raw).collect();
+        (cues.into_iter())
+            .map(|new| {
+                let song = self.current_song().filter(|song| song.hash == new.song);
+                let data = song.and_then(|song| song.phases(&self.looks));
+                let cues = self.looks.song_cues(&new.song, data);
+                let cue = cues.iter().find(|(number, _)| *number == new.cue);
+                let at = Duration::from_millis(cue.map_or(0, |(_, cue)| cue.time.into()));
+                (new, CueStart { song: new.song, at })
+            })
+            .collect()
+    }
+
+    /// The start of the first cue that takes light of the programmer over.
+    pub fn waits_for_cue(&self) -> Option<CueStart> {
+        self.cue_starts().into_values().min_by_key(|start| start.at)
+    }
+
+    /// Whether the programmer holds the raw channel `at`, counted from 0, only until a cue takes it
+    /// over.
+    fn channel_waits(&self, at: usize) -> bool {
+        (self.raw_until.get(&at)).is_some_and(|(_, value)| self.held_channel(at) == Some(*value))
+    }
+
+    /// The cues changed from the looks `before`. A value that waits for a cue goes with it. When the
+    /// cue is gone, the hand holds the value.
+    fn follow_cues(&mut self, before: &Looks) {
+        let looks = self.looks();
+        let now = |new: NewCue| {
+            let cue = looks.song_cue_after(before, &new.song, new.cue)?;
+            Some(NewCue { cue, ..new })
+        };
+        self.grabs.follow_cues(now);
+        self.raw_until = (core::mem::take(&mut self.raw_until).into_iter())
+            .filter_map(|(at, (new, value))| Some((at, (now(new)?, value))))
+            .collect();
+    }
+
+    /// The programmer lets go of each value that waits for a cue where the Playhead is now, at
+    /// `playhead` in the song `song`, or for a cue of another song. A newer value of the hand stays.
+    pub fn hand_over(&mut self, song: Option<[u8; 32]>, playhead: Duration) -> Result<(), Refusal> {
+        let mut starts = self.cue_starts();
+        starts.retain(|_, start| start.ends(song, playhead));
+        if starts.is_empty() {
+            return Ok(());
+        }
+        let ends = |new: NewCue| starts.contains_key(&new);
+        let held = self.grabs.held_until(|new| new.is_some_and(ends));
+        let channels = (self.raw_until.iter())
+            .filter(|(at, (new, _))| ends(*new) && self.channel_waits(**at))
+            .map(|(at, _)| *at);
+        let raw = (self.commands.desk().raw).leave(channels, Duration::ZERO);
+        if !held.is_empty() || !raw.is_empty() {
+            let patch = Arc::clone(&self.patch);
+            let visits = held.iter().map(|(.., runs)| run_visits(runs)).sum();
+            self.let_go_grabs(raw, None, visits, |grabs| {
+                (held.iter())
+                    .flat_map(|(property, _, runs)| {
+                        grabs.let_go(Some(*property), runs, &patch, Duration::ZERO)
+                    })
+                    .collect()
+            })?;
+        }
+        self.raw_until.retain(|_, (new, _)| !ends(*new));
+        for deed in self.releases(&held) {
+            self.note(What::Did(deed));
+        }
+        Ok(())
     }
 
     /// The looks `looks`, which have the values `released` of the programmer, and the programmer lets
@@ -3803,7 +4001,6 @@ impl Sender {
         );
         let begun = self.publish(effects, Some(&looks), None, &released.runs, moved)?;
         self.looks.set(Arc::new(looks));
-        self.did(What::Did(NOTHING_HELD));
         Ok(begun)
     }
 
@@ -3869,11 +4066,13 @@ impl Sender {
     /// when all heads of the group have one value of it (M6). The cue also holds each raw
     /// channel of a fixture that is held, as a channel value, with each Record option, and with
     /// the values of the output also each channel value of a cue that plays
-    /// (PROGRAMMER-CHANNELS). `EmptyProgrammer` when the cue has no light and no channel.
+    /// (PROGRAMMER-CHANNELS). A value that waits for its cue is no value of the programmer here: it
+    /// is in that cue. `EmptyProgrammer` when the cue has no light and no channel.
     fn programmer_cue(&self) -> Result<(engine_core::Cue, Released), Refusal> {
         let held = self.grabs.held_runs();
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
-        let raw = self.patch.cue_channels(|at| self.held_channel(at));
+        let hand_channel = |at| self.held_channel(at).filter(|_| !self.channel_waits(at));
+        let raw = self.patch.cue_channels(hand_channel);
         let of_channels: Vec<LightRun> = (raw.iter())
             .map(|held| held.fixture)
             .filter_map(|fixture| self.patch.member(Member::Fixture { fixture }).ok())
@@ -3925,7 +4124,8 @@ impl Sender {
             .desk()
             .raw
             .leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
-        Ok((cue, Released { runs, raw }))
+        let held = self.grabs.held_until(|new| new.is_none());
+        Ok((cue, Released { runs, raw, held }))
     }
 
     /// Lets go of `property`, or of each property when `None`, on the lights of `runs`, and
@@ -4235,6 +4435,7 @@ impl Sender {
     fn released_all(&mut self) {
         self.forget(|_| true);
         self.grabs.clear();
+        self.raw_until.clear();
         self.grabs.sent(self.commands.sent(), None);
     }
 
@@ -4419,6 +4620,7 @@ impl Sender {
                         palette,
                         group,
                         runs,
+                        until: None,
                     };
                     sets.extend(self.grabs.hold(held, fade, patch));
                     begun = Begun::Grabbed { grab };
@@ -4428,7 +4630,7 @@ impl Sender {
         if let Some(patch) = named {
             sets.extend(self.grabs.follow(&self.patch, patch, news));
         }
-        sets.extend(self.grabs.let_go(None, released, patch, Duration::ZERO));
+        sets.extend(self.grabs.recorded(released, patch));
         // one command for every grab change of the edit, in the place booked for it
         let sets: Option<Changes> = grabbing.then(|| sets.into());
         if let Some(sets) = &sets {
@@ -4968,11 +5170,8 @@ impl Sender {
             Ok(room) => room,
             Err(reason) => return Self::refuse_chunk(commands, reason),
         };
-        let sets: Option<Changes> = (!released.is_empty()).then(|| {
-            self.grabs
-                .let_go(None, released, &self.patch, Duration::ZERO)
-                .into()
-        });
+        let sets: Option<Changes> =
+            (!released.is_empty()).then(|| self.grabs.recorded(released, &self.patch).into());
         let grabs = (sets.iter()).map(|of| (EngineCommand::Grabs, Brings::Grabs(Arc::clone(of))));
         commands.extend(grabs);
         room.send(commands, self.clock.now(), self.arrival);
@@ -5125,6 +5324,21 @@ impl Sender {
 struct Released {
     runs: Vec<LightRun>,
     raw: Vec<RawChange>,
+    /// What the hand held on `runs`.
+    held: Vec<HeldPart>,
+}
+
+impl Released {
+    /// The raw channels, each counted from 0 over the full space.
+    fn channels(&self) -> impl Iterator<Item = usize> + '_ {
+        let sets = self.raw.iter().filter_map(|change| match change {
+            RawChange::Leave { universe, set, .. } => Some((usize::from(*universe), set)),
+            RawChange::Hold { .. } | RawChange::Move { .. } | RawChange::Clear => None,
+        });
+        sets.flat_map(|(universe, set)| {
+            (set.addresses()).map(move |address| universe * ADDRESSES + address)
+        })
+    }
 }
 
 /// The hand takes `thing` from the take of the open song, with its level.

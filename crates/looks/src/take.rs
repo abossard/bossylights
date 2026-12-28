@@ -333,6 +333,8 @@ pub enum Deed {
         property: Option<Property>,
     },
     ReleaseAll,
+    /// A group or a palette got another name, also by Undo. It is no action.
+    Named(NameChange),
 }
 
 impl Deed {
@@ -368,7 +370,8 @@ impl Deed {
             | Self::Palette { .. }
             | Self::Value { .. }
             | Self::Release { .. }
-            | Self::ReleaseAll => None,
+            | Self::ReleaseAll
+            | Self::Named(_) => None,
         }
     }
 
@@ -389,7 +392,8 @@ impl Deed {
             | Self::Palette { .. }
             | Self::Value { .. }
             | Self::Release { .. }
-            | Self::ReleaseAll => None,
+            | Self::ReleaseAll
+            | Self::Named(_) => None,
         }
     }
 }
@@ -442,6 +446,18 @@ impl Pass {
     #[must_use]
     pub fn in_song(self, song: Option<PhaseMap>) -> Self {
         Self { song, ..self }
+    }
+
+    /// A group or a palette has another name, as in a take of the show.
+    pub fn rename(&mut self, change: NameChange) {
+        for thing in &mut self.things {
+            thing.rename(change);
+        }
+        for master in &mut self.masters.1 {
+            if let Deed::GroupMaster { group, .. } = master {
+                *group = change.group(*group).unwrap_or(*group);
+            }
+        }
     }
 
     pub(crate) const fn song(&self) -> Option<&PhaseMap> {
@@ -553,6 +569,7 @@ impl Pass {
                 self.moves.clear();
                 self.push(at, Thing::All, Did::ReleaseAll);
             }
+            Deed::Named(change) => self.rename(change),
         }
     }
 

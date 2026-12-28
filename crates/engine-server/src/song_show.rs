@@ -1,13 +1,43 @@
 //! The shows of the songs as they sound in the frame of a picture (SONG-SHOW, DECK-SHOWS): `Why`,
-//! Running, Update and Decks read them. A calculation.
+//! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
+//! light over that the programmer holds for it.
 
-use super::{Finds, Picture, cue_of};
-use engine::Snapshot;
+use super::{Api, Finds, Picture, Press, Turn, cue_of};
+use engine::{Sender, Snapshot};
 use engine_core::{Cue, CueSteps, Hands, Lit, Play, Since, SongPart, State};
 use looks::{Looks, Plan, Sounding, TakeTime};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::SongStack;
+
+/// While Record as cue made a cue after the Playhead, the programmer holds the light. Lets it go once
+/// a picture has the Playhead in the cue, or has another song: so no frame is dark.
+pub(super) async fn hand_over(api: Arc<Api>) {
+    let mut life = api.life.subscribe();
+    let mut pictures = api.pictures.clone();
+    loop {
+        tokio::select! {
+            biased;
+            _ = life.wait_for(|life| life.ending()) => return,
+            changed = pictures.changed() => if changed.is_err() { return },
+        }
+        let (show_id, song, playhead) = {
+            let picture = pictures.borrow_and_update();
+            let song = picture.open_song();
+            let playhead = super::playhead_of(&picture.snapshot.performance());
+            if !(picture.waits_for_cue).is_some_and(|start| start.ends(song, playhead)) {
+                continue;
+            }
+            (picture.show_id, song, playhead)
+        };
+        // With no room, the light stays up to the next picture.
+        let Ok(mut credit) = Press::Releases.credit(&api) else {
+            continue;
+        };
+        let change = |sender: &mut Sender| sender.hand_over(song, playhead);
+        let _ = (api.changing(Turn::Press, Some(show_id), &mut credit, change)).await;
+    }
+}
 
 /// The plan of the show of a song, as the engine calculates it. Most pictures have the one of
 /// the picture before: a long take makes a large plan.

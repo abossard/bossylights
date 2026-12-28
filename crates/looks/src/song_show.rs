@@ -64,6 +64,25 @@ pub struct SongStacks {
     pub instead: bool,
 }
 
+/// Where a phase of the last Save is in the draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DraftPhase {
+    /// It is this phase now, which has its cue stacks.
+    Is(SongScope),
+    /// It is gone, and had this.
+    Gone(SongStacks),
+}
+
+impl DraftPhase {
+    /// What a phase had that is gone.
+    const fn gone(&mut self) -> Option<&mut SongStacks> {
+        match self {
+            Self::Is(_) => None,
+            Self::Gone(stacks) => Some(stacks),
+        }
+    }
+}
+
 /// What the show has for one song.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SongShow {
@@ -76,6 +95,9 @@ pub struct SongShow {
     /// The draft of the corrections of its phases: what Save did not write (PHASE-SAVE). `None`: the
     /// corrections in its data count. An empty list: the operator took all of them away.
     pub corrections: Option<Vec<Correction>>,
+    /// Where each phase of the last Save is in the draft, by its label and its number, so that Discard
+    /// gives it back with its cue stacks. Empty with no draft.
+    pub saved_phases: BTreeMap<SongScope, DraftPhase>,
     /// The takes of the song (RECORD-LIVE), by their numbers in the show.
     pub takes: Vec<u16>,
     /// The take of `takes` that plays.
@@ -297,27 +319,30 @@ impl SongCue {
 
     /// This cue after the phases `before` of its song became `after`. It keeps its phase, also with
     /// another label, and so it goes with the border of it. When its phase is gone, or a new phase is
-    /// at its time, it stays at its time and belongs to the phase there.
+    /// at its time, it stays at its time and belongs to the phase there. A cue that has no phase
+    /// belongs to the one that holds its start.
     fn followed(self, before: &[Phase], after: &[Phase]) -> Self {
-        if self.phase.is_none() {
-            return self;
-        }
-        let at = self.time_in(before);
+        let own = if self.phase.is_none() {
+            self.put(self.time, before)
+        } else {
+            self
+        };
+        let at = own.time_in(before);
         let is_new = phase_at(after, at).is_some_and(|phase| phase.was(before, after).is_none());
-        (self.phase_in(before))
+        (own.phase_in(before))
             .filter(|_| !is_new)
-            .and_then(|(own, offset)| {
+            .and_then(|(phase, offset)| {
                 let now = (after.iter())
                     .filter(|each| {
-                        (each.was(before, after)).is_some_and(|was| was.start == own.start)
+                        (each.was(before, after)).is_some_and(|was| was.start == phase.start)
                     })
-                    .max_by_key(|each| each.shares(own))?;
+                    .max_by_key(|each| each.shares(phase))?;
                 Some(Self {
-                    time: self.time,
-                    ..self.in_phase(now, offset)
+                    time: own.time,
+                    ..own.in_phase(now, offset)
                 })
             })
-            .unwrap_or_else(|| self.put(at, after))
+            .unwrap_or_else(|| own.put(at, after))
     }
 }
 
@@ -361,8 +386,7 @@ impl SongShow {
                 return Some(scope);
             }
             if let Some(&(_, now)) = kept.iter().find(|(was, _)| covers(scope, was)) {
-                let (label, number) = (now.label, now.number);
-                return Some(SongScope::One { label, number });
+                return Some(now.scope());
             }
             // Its phase is gone, or another phase has its number now. Else no phase had this
             // number, and it stays for one.
@@ -372,11 +396,109 @@ impl SongShow {
                 .any(|phase| covers(scope, phase)))
             .then_some(scope)
         };
+        for phase in self.saved_phases.values_mut() {
+            if let DraftPhase::Is(scope) = *phase {
+                *phase = followed(scope).map_or_else(
+                    || DraftPhase::Gone(self.stacks.remove(&scope).unwrap_or_default()),
+                    DraftPhase::Is,
+                );
+            }
+        }
         // A new map: a rename one by one writes Drop 3 over Drop 2 before Drop 2 has moved.
         self.stacks = core::mem::take(&mut self.stacks)
             .into_iter()
             .filter_map(|(scope, stacks)| Some((followed(scope)?, stacks)))
             .collect();
+    }
+
+    /// The draft of its phases `before` starts: each one is still the phase of the last Save.
+    pub(crate) fn start_draft(&mut self, before: &[CorrectedPhase]) {
+        self.saved_phases = (numbered(before.to_vec()).iter())
+            .map(|phase| (phase.scope(), DraftPhase::Is(phase.scope())))
+            .collect();
+    }
+
+    /// Save wrote the draft, which has the phases `phases`: they count without it. Each cue has its
+    /// place at this Save as its own time, for a later Discard.
+    pub(crate) fn end_draft(&mut self, phases: Vec<CorrectedPhase>) {
+        self.corrections = None;
+        self.saved_phases.clear();
+        let phases = numbered(phases);
+        for cue in &mut self.cues {
+            cue.time = cue.time_in(&phases);
+        }
+    }
+
+    /// The phases `before` of this show are a draft of another Save now, of the show `saved` with the
+    /// phases `after`. A phase of this Save that is not in the draft has what `saved` gives it, and a
+    /// cue has its place in `saved` as its own time, when it still plays at the same place.
+    pub(crate) fn rebase_draft(
+        &mut self,
+        before: Vec<CorrectedPhase>,
+        after: Vec<CorrectedPhase>,
+        saved: &Self,
+    ) {
+        let (before, after) = (numbered(before), numbered(after));
+        let kept = kept(&after, &before);
+        self.saved_phases = (after.iter())
+            .map(|phase| {
+                let now = kept.iter().find(|(was, _)| was.start == phase.start);
+                let gone = || saved.stacks.get(&phase.scope()).cloned();
+                let draft = now.map_or_else(
+                    || DraftPhase::Gone(gone().unwrap_or_default()),
+                    |(_, now)| DraftPhase::Is(now.scope()),
+                );
+                (phase.scope(), draft)
+            })
+            .collect();
+        let same_list = self.cues.len() == saved.cues.len();
+        for (number, cue) in self.cues.iter_mut().enumerate() {
+            let place = cue.time_in(&before);
+            let of_save = (saved.cues.get(number))
+                .filter(|other| same_list && other.cue == cue.cue)
+                .map(|other| SongCue {
+                    time: other.time_in(&after),
+                    ..*cue
+                })
+                .filter(|moved| moved.time_in(&before) == place);
+            *cue = of_save.unwrap_or(SongCue {
+                time: place,
+                ..*cue
+            });
+        }
+    }
+
+    /// Discard: the phases `before` of the draft become the saved ones, `after`. Each saved phase
+    /// gets the cue stacks back that it has in the draft, or had when it went. What the operator
+    /// gave to another phase follows it, and gives way to these. A cue whose phase goes with the draft
+    /// gets its own time back, from before the border of this phase moved.
+    pub(crate) fn discard(&mut self, before: Vec<CorrectedPhase>, after: Vec<CorrectedPhase>) {
+        let saved: Vec<(SongScope, SongStacks)> = core::mem::take(&mut self.saved_phases)
+            .into_iter()
+            .filter_map(|(saved, phase)| {
+                let stacks = match phase {
+                    DraftPhase::Is(now) => self.stacks.remove(&now)?,
+                    DraftPhase::Gone(stacks) => stacks,
+                };
+                (stacks != SongStacks::default()).then_some((saved, stacks))
+            })
+            .collect();
+        let times: Vec<u32> = self.cues.iter().map(|cue| cue.time).collect();
+        let phases = numbered(after.clone());
+        self.follow_phases(before, after);
+        for (cue, time) in self.cues.iter_mut().zip(times) {
+            // a cue that follows its phase keeps its own time
+            if cue.time != time {
+                *cue = cue.put(time, &phases);
+            }
+        }
+        self.stacks.extend(saved);
+    }
+
+    /// What This song has, with what the phases of the last Save had that are gone.
+    pub(crate) fn all_stacks_mut(&mut self) -> impl Iterator<Item = &mut SongStacks> {
+        let gone = self.saved_phases.values_mut().filter_map(DraftPhase::gone);
+        self.stacks.values_mut().chain(gone)
     }
 
     /// Whether the song has a show of its own: a cue stack, a hit, a cue or a take that plays. A
@@ -392,15 +514,17 @@ impl SongShow {
     pub(crate) fn remove(&mut self, gone: &[u16]) {
         self.cues
             .retain(|each| (each.cue.refers_to()).is_none_or(|look| !gone.contains(&look)));
-        self.stacks.retain(|of, stacks| {
+        for stacks in self.all_stacks_mut() {
             for &look in gone {
                 for hit in [false, true] {
-                    let cell = PhaseCell::Song { of: *of, hit };
+                    // the list of one scope, whichever it is
+                    let of = SongScope::Whole;
+                    let cell = PhaseCell::Song { of, hit };
                     stacks.change(PhaseEdit::Remove { cell, look });
                 }
             }
-            *stacks != SongStacks::default()
-        });
+        }
+        (self.stacks).retain(|_, stacks| *stacks != SongStacks::default());
     }
 }
 
@@ -414,6 +538,11 @@ struct Phase {
 }
 
 impl Phase {
+    const fn scope(&self) -> SongScope {
+        let (label, number) = (self.label, self.number);
+        SongScope::One { label, number }
+    }
+
     /// How much time it has together with `other`.
     fn shares(&self, other: &Self) -> Duration {
         (self.end.min(other.end)).saturating_sub(self.start.max(other.start))
@@ -1388,6 +1517,46 @@ impl Looks {
         cues
     }
 
+    /// The number that the cue `cue` of the song with the audio hash `song` in the looks `before` has
+    /// in these, after one edit or its Undo. `None` when it is not there any more.
+    pub fn song_cue_after(&self, before: &Self, song: &[u8; 32], cue: u16) -> Option<u16> {
+        let list = |looks: &'_ Self| {
+            (looks.song_shows.get(song)).map_or_else(Vec::new, |show| show.cues.clone())
+        };
+        let (before, after) = (list(before), list(self));
+        let at = usize::from(cue);
+        if before.len() == after.len() {
+            return (at < after.len()).then_some(cue);
+        }
+        // Cues came or went, and the others keep their order. The own time of a cue of a phase is not
+        // its place.
+        let same = |one: &SongCue, other: &SongCue| {
+            let time = if one.phase.is_some() {
+                other.time
+            } else {
+                one.time
+            };
+            SongCue { time, ..*one } == *other
+        };
+        let went = before.len() > after.len();
+        let (long, short) = if went {
+            (&before, &after)
+        } else {
+            (&after, &before)
+        };
+        let mut rest = short.iter().enumerate().peekable();
+        let mut pairs = (long.iter().enumerate()).filter_map(|(in_long, each)| {
+            let (in_short, _) = rest.next_if(|(_, other)| same(each, other))?;
+            Some(if went {
+                (in_long, in_short)
+            } else {
+                (in_short, in_long)
+            })
+        });
+        let (_, now) = pairs.find(|(was, _)| *was == at)?;
+        u16::try_from(now).ok()
+    }
+
     /// These looks after `edit` of the cues of the song with the audio hash `song`, whose data gives
     /// the phases `data`, with the Playhead at `playhead` ([`SongCueEdit`]). `NotACommand` for a new
     /// cue with no Playhead.
@@ -1881,11 +2050,18 @@ impl Looks {
             .unwrap_or_default()
     }
 
-    /// Each cue stack that is a hit in the show file or in This song.
+    /// Each cue stack that is a hit in the show file or in This song, also of a phase that Discard
+    /// brings back.
     pub(crate) fn hits(&self) -> BTreeSet<u16> {
         let show_file = self.phases.values().flat_map(|stacks| &stacks.hit);
         let this_song = (self.song_shows.values())
-            .flat_map(|show| show.stacks.values())
+            .flat_map(|show| {
+                let gone = show.saved_phases.values().filter_map(|phase| match phase {
+                    DraftPhase::Is(_) => None,
+                    DraftPhase::Gone(stacks) => Some(stacks),
+                });
+                show.stacks.values().chain(gone)
+            })
             .flat_map(|stacks| stacks.hit.iter().flatten());
         show_file.chain(this_song).copied().collect()
     }

@@ -3316,7 +3316,7 @@ iris: number,
  */
 soft: number, };
 
-export const API_VERSION = 95;
+export const API_VERSION = 96;
 
 export const CLOSE_STOPPED = 1001;
 
