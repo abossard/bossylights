@@ -32,3 +32,6 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 - `npm ci` with no `--ignore-scripts` in a worktree moved the link of the push check again. Look at `.git/hooks/pre-push` before each push. (2026-12-26)
 - When a later step of a run changes, stop the run directly after an agent ended and resume it with the new text of this step only: all finished answers stay. The brief also says that the new text wins. (SMALL-REST-TAKES, 2026-12-26: the owner changed step 3 while step 1 ran)
 - A package that ends while a merge runs joins the same run as a second branch with its own `note`: 1 full check covered 3 packages. (2026-12-27)
+- TUIOS starts no agent with more rights than the lead has, and lets the lead answer no approval of a child. For Codex with full access the owner runs a script in a normal terminal: `harness/out/o36/start-codex.sh` is the pattern. (2026-12-27)
+- A finding of another program becomes a red test first, with its values: 24 of 24 faults came back in a test, and the repairs needed no search. The briefs came from the report with a script (`harness/out/o36/make-repair-briefs.py`). (2026-12-28)
+- Public text (README, page) is for light technicians: lists, technical terms, ASD-STE100, no slogans and no story. The owner sent it back 2 times. (2026-12-27)

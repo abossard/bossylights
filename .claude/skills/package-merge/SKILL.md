@@ -24,7 +24,7 @@ description: Join finished packages in the merge checkout, find the faults that 
 3. `chain.py FILE` makes one commit on `main` for each package, with lines `BASE|COMMIT|MESSAGE`. Compare its tip with the checked commit: only texts that came to `main` since then can differ.
 4. Close the items in `plan/`, with a line `Proof:`. Move each open point to SMALL-REST. Run `tag-check.mjs`, and then push.
 5. While a push runs, change nothing in the main checkout.
-6. Update the progress page, tag the old branch, and set the checkouts free.
+6. Update the progress page, tag the old branch, and remove the checkouts with their builds (owner, 2026-12-28: "remove all worktree copies").
 
 ## Learned
 
@@ -32,3 +32,6 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 
 - Set `WLED_SIMULATOR` for the full check, or the tests with the LED controller skip a part with no message. (FX-LAYERS, 2026-12-25)
 - `npm ci` in a worktree moves the link of the push check. Use `npm ci --ignore-scripts`. (APP-WINDOW, 2026-12-25)
+- A new checkout needs `git worktree add ../bossylights-roads/road-to-N road-to-N`, `npm ci --ignore-scripts`, and the songs of `crates/engine-server/tests/audio_hash.rs` in `.music`. (repairs of the Codex review, 2026-12-28)
+- `chain.py` needs a base with the same tree as `main`. After a push, merge `main` into the merge checkout first, and take this merge commit as the next base. (WHY-SOURCES and STRIPS, 2026-12-28)
+- Join a finished package at once with `noCheck: true`, and run the full check only with the last one: 2 full checks for 5 packages. (2026-12-27)
