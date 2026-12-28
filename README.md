@@ -216,7 +216,7 @@ The table gives the nearest term. A cell is empty if the official manual did not
 <img src="docs/img/readme/progress.svg" width="100%" alt="38 packages complete, 1 in part, 4 open">
 
 - **Ready:** the function is built, and an end-to-end test passes. The test operates the UI and compares the DMX values at the output. The devices are simulated.
-- **Last full test:** 28 December 2026. 606 browser tests and 860 Rust tests passed.
+- **Last full test:** 28 December 2026. 625 browser tests and 870 Rust tests passed.
 
 | Area | Functions | State | Test |
 |---|---|---|---|
