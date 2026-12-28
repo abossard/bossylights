@@ -171,9 +171,9 @@ use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
     Control, Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS,
-    Grid, GridCell, LOOKS, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
-    LookSpeed, LookTimeUnit, LookTiming, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members,
-    MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position,
+    Grid, GridCell, Home, LOOKS, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member,
+    Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position,
     PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid,
     SongScope, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
@@ -792,6 +792,19 @@ pub struct Shown {
     pub songs: Vec<Song>,
     /// Why the show does not open with the data of the library: then each fixture has its saved data.
     pub only_saved_data: Option<Unopened>,
+    /// The channels that lost their home value, because they drive a laser today.
+    pub dark_lasers: Vec<DarkLaser>,
+}
+
+/// A channel that drives a laser in the library of today, and had another use in the show file. Its
+/// home value went, so it rests dark.
+pub struct DarkLaser {
+    pub fixture: u16,
+    pub name: String,
+    pub home: Home,
+    /// Each cue that drove the channel with the saved data: the name of its cue stack, and its
+    /// number from 1.
+    pub cues: Vec<(Text, usize)>,
 }
 
 /// [`read`], with the level of each group master of the patch, by slot, and the Song list. Each
@@ -807,8 +820,26 @@ pub fn read_with_masters(
             only_saved_data: Some(why),
             ..read_with(text, empty, &[])?
         }),
+        Ok(mut shown) if !shown.dark_lasers.is_empty() => {
+            let saved = read_with(text, empty, &[])?;
+            for laser in &mut shown.dark_lasers {
+                laser.cues = driven_by(&saved, laser.fixture, laser.home.channel);
+            }
+            Ok(shown)
+        }
         read => read,
     }
+}
+
+/// The cues of the cue stacks of `saved` with a value of a light that drives the channel `channel` of
+/// `fixture`.
+fn driven_by(saved: &Shown, fixture: u16, channel: u16) -> Vec<(Text, usize)> {
+    let rows: Vec<&SavedLook> = saved.looks.rows().collect();
+    (rows.chunk_by(|one, next| one.look == next.look))
+        .flat_map(|stack| stack.iter().zip(1..))
+        .filter(|(row, _)| saved.patch.lights_on(&row.cue, fixture, channel))
+        .map(|(row, cue)| (row.name, cue))
+        .collect()
 }
 
 /// The maker and the model of each mode of `text`, each pair one time: what a reader of the
@@ -882,6 +913,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         outputs,
     } = serde_json::from_str(text).map_err(broken)?;
     let mut travels = Vec::new();
+    let mut dark_lasers = Vec::new();
     let placed = patch
         .into_iter()
         .map(|row| {
@@ -898,8 +930,14 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 first: row.first,
                 options: row.options,
             };
-            let (placed, travel) = saved.of_today(library);
+            let (placed, travel, homes) = saved.of_today(library);
             travels.extend(travel);
+            dark_lasers.extend(homes.into_iter().map(|home| DarkLaser {
+                fixture: row.fixture.get(),
+                name: placed.name.clone(),
+                home,
+                cues: Vec::new(),
+            }));
             Ok(placed)
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
@@ -1056,6 +1094,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             group_masters: levels,
             songs,
             only_saved_data: None,
+            dark_lasers,
         })
         .ok_or(too_big)
 }

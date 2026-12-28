@@ -296,7 +296,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     .unwrap_or_else(|| Travel::full(channel.direction)),
                 None => travel(channel),
             };
-            let (follows, dark) = rule(channel, &role, carry, travel);
+            let (follows, dark) = rule(channel, &mode.channels, &role, carry, travel);
             let [dark_coarse, _] = dark.to_be_bytes();
             let config = Config {
                 at: at(index),
@@ -373,14 +373,14 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                 Config {
                     at: at(index),
                     rest: if laser {
-                        channel.dark_of_a_laser()
+                        channel.dark_of_a_laser(&mode.channels)
                     } else if open {
                         u8::MAX
                     } else {
                         dark.or(channel.default).unwrap_or(0)
                     },
                     dark: if laser {
-                        channel.dark_of_a_laser()
+                        channel.dark_of_a_laser(&mode.channels)
                     } else {
                         dark_fine
                     },
@@ -879,9 +879,19 @@ fn rests_open(channels: &[Channel], pixels: &[Vec<u16>], shared: &[usize]) -> bo
 
 /// What a channel follows and its dark word. A joined fine inherits its coarse rule.
 /// Of the unpaired fines only a declared emitter carries light on its own.
-fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Follows, u16) {
+/// `channels` are those of its mode.
+fn rule(
+    channel: &Channel,
+    channels: &[Channel],
+    role: &Function,
+    carry: Carry,
+    travel: Travel,
+) -> (Follows, u16) {
     if channel.drives_a_laser() {
-        return (BOTH, u16::from_be_bytes([channel.dark_of_a_laser(), 0]));
+        return (
+            BOTH,
+            u16::from_be_bytes([channel.dark_of_a_laser(channels), 0]),
+        );
     }
     if channel.byte == Byte::Fine && !is_colour(role) {
         return (Follows::NONE, 0);

@@ -277,7 +277,7 @@ fn light_sources(picture: &Picture, shown: &Shown<'_>) -> Vec<UpdateSource> {
                             .then(|| palettes.name(Property::Colour, values.colour_palette))
                             .flatten()
                     };
-                    (picture.patch.gives(&values, property)).then_some(palette)
+                    (picture.patch.gives_light(held.light, &values, property)).then_some(palette)
                 }),
             });
         }

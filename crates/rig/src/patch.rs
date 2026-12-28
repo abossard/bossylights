@@ -2389,7 +2389,7 @@ impl Patch {
                 let given = |at: &u32| {
                     fields
                         .property_on(*at)
-                        .is_some_and(|property| self.gives(values, property))
+                        .is_some_and(|property| self.gives_light(light + 1, values, property))
                 };
                 channels.extend(
                     (fields.fields())
@@ -2794,6 +2794,16 @@ impl Patch {
         values.has(property) || rest && values.has(Property::Colour)
     }
 
+    /// Whether `values` give the light `light`, counted from 1, something where it shows `property`:
+    /// as [`Self::gives`], and the intensity also on an LED that is the light.
+    pub fn gives_light(&self, light: u16, values: &CueValues, property: Property) -> bool {
+        self.gives(values, property)
+            || values.has(Property::Intensity)
+                && (light.checked_sub(1))
+                    .and_then(|index| self.fields(LightNumber::new(index, self.lights)?))
+                    .is_some_and(|fields| fields.is_lit_by_intensity(property))
+    }
+
     /// Whether the light `at` holds the palette `number` whole: `from`, the controls that come from
     /// the palette, has each part of the palette that the light shows, and each part of a colour of
     /// `held` is in `from`. Only then does a cue refer to the palette, because the palette gives all
@@ -3000,8 +3010,18 @@ impl Patch {
         }
         let (light, property) = shown?;
         let values = self.shown_values_at(cue, light)?;
-        self.gives(&values, property)
+        self.gives_light(light, &values, property)
             .then_some(Given::Light { property, values })
+    }
+
+    /// Whether a value of a light of `cue` drives the channel `channel` of `fixture`, counted from 1.
+    pub fn lights_on(&self, cue: &Cue, fixture: u16, channel: u16) -> bool {
+        let places = (self.entry(fixture)).and_then(|entry| entry.places(channel, channel));
+        places
+            .ok()
+            .and_then(|mut places| u32::try_from(places.next()?).ok())
+            .and_then(|at| self.given(cue, at))
+            .is_some_and(|given| given != Given::Channel)
     }
 
     /// The channel of the Mixer that has `property` of the light `light`, counted from 1. A light
@@ -3541,19 +3561,22 @@ impl Entry {
     }
 
     /// Its options in the mode `mode`: a home value goes to the channel with the name of its
-    /// channel, the n-th one of that name to the n-th one, and goes when there is none. A pan
-    /// or tilt limit is inside the travel, and goes with an axis that does not move.
+    /// channel, the n-th one of that name to the n-th one, and goes when there is none, or when that
+    /// one [`becomes_a_laser`]. A pan or tilt limit is inside the travel, and goes with an axis that
+    /// does not move.
     fn options_on(&self, mode: &Mode) -> FixtureOptions {
         let homes: Vec<Home> = (self.options.home.as_slice().iter())
             .filter_map(|home| {
                 let index = usize::from(home.channel).checked_sub(1)?;
-                let name = &self.mode.channels.get(index)?.name;
+                let was = self.mode.channels.get(index)?;
+                let name = &was.name;
                 let before = self.mode.channels.iter().take(index);
                 let nth = before.filter(|channel| channel.name == *name).count();
                 let (channel, _) = (1..)
                     .zip(&mode.channels)
                     .filter(|(_, channel)| channel.name == *name)
-                    .nth(nth)?;
+                    .nth(nth)
+                    .filter(|(_, now)| !becomes_a_laser(was, now))?;
                 Some(Home { channel, ..*home })
             })
             .collect();
@@ -3873,6 +3896,12 @@ fn inside_travel(options: FixtureOptions, mode: &Mode) -> FixtureOptions {
     }
 }
 
+/// Whether the channel `was` is now one that can turn a laser on. A home value of its old use says
+/// nothing of the laser, so the laser rests dark.
+fn becomes_a_laser(was: &Channel, now: &Channel) -> bool {
+    now.drives_a_laser() && !was.drives_a_laser()
+}
+
 /// The lights of a saved fixture whose travel is another one in the library of today (OLD-PATCH).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewTravel {
@@ -3894,8 +3923,9 @@ impl Placed {
     /// The fixture with the data that `library` has for its mode, when that has as many channels
     /// and the same lights, else as it is saved (OLD-PATCH). Its options stay, with each limit
     /// inside the travel of today. A home value stays on the number of its channel, because a name
-    /// can be repaired in the library. Also its new travel, when it is another one.
-    pub fn of_today(self, library: &[Fixture]) -> (Self, Option<NewTravel>) {
+    /// can be repaired in the library, but not on a channel that [`becomes_a_laser`]. Also its new
+    /// travel, when it is another one, and the home values that went and are not the dark value.
+    pub fn of_today(self, library: &[Fixture]) -> (Self, Option<NewTravel>, Vec<Home>) {
         let named = (
             self.maker.as_str(),
             self.model.as_str(),
@@ -3908,7 +3938,7 @@ impl Placed {
                 && today.channels.len() == self.mode.channels.len()
                 && lights(today) == lights(&self.mode)
         }) else {
-            return (self, None);
+            return (self, None, Vec::new());
         };
         let (from, to) = (travel_of(&self.mode), travel_of(today));
         let count = u16::try_from(lights_of(today)).unwrap_or(u16::MAX);
@@ -3917,13 +3947,27 @@ impl Placed {
             from,
             to,
         };
-        let options = inside_travel(self.options, today);
+        let laser = |home: &Home| {
+            let index = usize::from(home.channel).checked_sub(1)?;
+            let now = today.channels.get(index)?;
+            becomes_a_laser(self.mode.channels.get(index)?, now).then_some(now)
+        };
+        let homes = self.options.home.as_slice().iter().copied();
+        let (mut gone, kept): (Vec<Home>, Vec<Home>) =
+            homes.partition(|home| laser(home).is_some());
+        gone.retain(|home| {
+            laser(home).is_some_and(|now| now.dark_of_a_laser(&today.channels) != home.value)
+        });
+        let options = FixtureOptions {
+            home: Homes::new(&kept).unwrap_or_default(),
+            ..inside_travel(self.options, today)
+        };
         let mode = today.clone();
         let now = Self {
             mode,
             options,
             ..self
         };
-        (now, (from != to).then_some(travel))
+        (now, (from != to).then_some(travel), gone)
     }
 }

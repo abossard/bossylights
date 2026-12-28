@@ -570,7 +570,13 @@ impl Programmer {
             return self.moved_control(control, to, now);
         };
         let fixtures = self.selection.lights_with(part.property(), &patch)?;
-        let shows = fixtures.first().map(|(fixture, _)| *fixture);
+        // a fixture without the axis shows no fader of it, so it says nothing of the degrees
+        let shows = (patch.controls().lines().iter())
+            .find(|line| line.control == control)
+            .and_then(|line| {
+                let mut all = fixtures.iter().map(|(fixture, _)| *fixture);
+                all.find(|fixture| most_of_line(line, *fixture, &patch) > 0)
+            });
         let mut own = Vec::new();
         for (fixture, lights) in &fixtures {
             let turned = patch.turned(
@@ -590,9 +596,11 @@ impl Programmer {
         if values.is_empty() {
             return Err(Refusal::Stale);
         }
-        // a new colour lets go of the parts of the old one, and this fader changes only its own part
+        // a new colour lets go of the parts of the old one, and this fader changes only its own part,
+        // also on a selected light that has a part and no red, green or blue
         if part.property() == Property::Colour {
             for part in patch.colour_parts().iter() {
+                let with_part = (self.selection).lights_with(Property::Control(part), &patch)?;
                 let of = |light: &u16| {
                     let setting = now.sender.held_light(*light)?.controls.get(part)?;
                     Some(Value::Control(ControlValue {
@@ -600,7 +608,7 @@ impl Programmer {
                         setting,
                     }))
                 };
-                let own = fixtures.iter().map(|(fixture, lights)| {
+                let own = with_part.iter().map(|(fixture, lights)| {
                     (*fixture, lights, lights.selected.iter().map(of).collect())
                 });
                 values.extend(self.spread(own.collect())?);

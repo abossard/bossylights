@@ -521,13 +521,15 @@ enum Part {
 }
 
 /// A channel of a field that lets go: the release it belongs to, its value at the output when
-/// the field let go, and the other channel of its pair.
+/// the field let go, the other channel of its pair, and whether an intensity dimmed the field.
+/// One intensity can hold the dimmer of a light and dim the colour of another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cell {
     release: u16,
     partner: u16,
     start: u8,
     part: Part,
+    dimmed: bool,
 }
 
 impl Cell {
@@ -536,19 +538,19 @@ impl Cell {
         partner: 0,
         start: 0,
         part: Part::Byte,
+        dimmed: false,
     };
 }
 
 /// A grab or raw holds that let go of fields with a Fade: the tag of the grab or of the raw
-/// holds, the frame of the release and the Fade, which its fields share, how many of them still
-/// fade, and whether the grab held an intensity that dimmed them.
+/// holds, the frame of the release and the Fade, which its fields share, and how many of them still
+/// fade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Release {
     by: SourceTag,
     begun: Duration,
     time: Duration,
     fields: u32,
-    dimmed: bool,
 }
 
 /// The fields that the programmer lets go of with a Fade (M22, A 65). The channel number
@@ -600,7 +602,6 @@ impl Leaves {
                 begun,
                 time,
                 fields: 0,
-                dimmed: false,
             });
         }
         self.next = place + 1;
@@ -638,6 +639,7 @@ impl Leaves {
             partner,
             start,
             part,
+            dimmed: field != held,
         };
         let cells = match (field, fine) {
             (Field::Byte(_), _) => [
@@ -672,7 +674,6 @@ impl Leaves {
         self.fields += 1;
         if let Some(Some(release)) = self.releases.get_mut(place) {
             release.fields += 1;
-            release.dimmed = field != held;
         }
     }
 
@@ -696,10 +697,7 @@ impl Leaves {
             let Some(cell) = self.cells.get(at).copied() else {
                 continue;
             };
-            let Some(release) = self.release_at(usize::from(cell.release)) else {
-                continue;
-            };
-            if field != held && !release.dimmed {
+            if cell.release == NO_RELEASE || field != held && !cell.dimmed {
                 continue;
             }
             // the coarse channel of a pair names the field

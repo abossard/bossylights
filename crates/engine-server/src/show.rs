@@ -180,6 +180,7 @@ pub(crate) fn open_with_songs(
                 group_masters,
                 songs,
                 only_saved_data: _,
+                dark_lasers: _,
             } = shown;
             match start(sender, patch, looks, &outputs, group_masters)? {
                 Ok(()) => (ShowFile::Kept, songs),
@@ -198,6 +199,7 @@ fn empty_show(empty: Patch) -> Shown {
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),
         only_saved_data: None,
+        dark_lasers: Vec::new(),
     }
 }
 
@@ -227,9 +229,25 @@ fn read_text(text: &str, fixtures: Option<&Path>, empty: &Patch) -> Result<Shown
         library::of_types(folder, &show_file::types(text))
     });
     let shown = show_file::read_with_masters(text, empty, &library)?;
-    if let Some(why) = shown.only_saved_data {
+    if let Some(why) = &shown.only_saved_data {
         eprintln!(
             "bossylights-engine: the show does not open with the fixture data of the library of today. Each fixture keeps the data of the show file, also a laser: {why:?}"
+        );
+    }
+    for laser in &shown.dark_lasers {
+        let cues: Vec<String> = (laser.cues.iter())
+            .map(|(stack, cue)| format!("{}, Cue {cue}", stack.as_str()))
+            .collect();
+        eprintln!(
+            "bossylights-engine: channel {} of {} drives a laser in the library of today, and it did not in the show file. Its home value {} goes, and the channel is at its dark value. It was in these cues: {}",
+            laser.home.channel,
+            laser.name,
+            laser.home.value,
+            if cues.is_empty() {
+                "none".to_owned()
+            } else {
+                cues.join("; ")
+            }
         );
     }
     Ok(shown)

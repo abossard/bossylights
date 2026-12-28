@@ -882,13 +882,18 @@ fn opened_with(saved: &Value, library: &[Fixture]) -> Result<(Patch, Value), Uno
 /// OLD-PATCH: a show that opens takes the data of the library of today for each fixture whose
 /// maker, model, mode, number of channels and lights are there and equal. Else the fixture keeps
 /// its saved data. What the operator set stays: only a limit goes inside the travel of today, and
-/// a position palette points to the same place.
+/// a position palette points to the same place. A home value goes when its channel turns a laser on
+/// today and did not before (REPAIR-COLOUR).
 #[test]
 fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
     fn equal(_: &mut Value) {}
     fn as_saved(_: &mut Value, _: &Value) {}
     fn of_today(show: &mut Value, today: &Value) {
         show["modes"][HEAD] = today.clone();
+    }
+    fn of_lasers(show: &mut Value, today: &Value) {
+        of_today(show, today);
+        show["patch"][0]["options"]["home"] = serde_json::json!([]);
     }
     fn travel(mode: &mut Value, pan: u16, tilt: u16) {
         mode["degrees"] = serde_json::json!({"pan": pan, "tilt": tilt});
@@ -915,9 +920,18 @@ fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
     // (case, a change of the saved show, the library of today, the file of the open show after its
     // next save, from the saved one and the mode of today)
     type Case = (&'static str, Change, Vec<Fixture>, fn(&mut Value, &Value));
-    let cases: [Case; 16] = [
+    let cases: [Case; 17] = [
         ("equal data", equal, of(equal), as_saved),
-        ("each channel is a laser", equal, of(lasers), of_today),
+        ("each channel is a laser", equal, of(lasers), of_lasers),
+        (
+            "each channel was a laser before",
+            |show| {
+                lasers(&mut show["modes"][HEAD]["mode"]);
+                show["modes"][HEAD]["mode"]["channels"][0]["name"] = "Name of before".into();
+            },
+            of(lasers),
+            of_today,
+        ),
         (
             "a dimmer that strobes too",
             equal,
@@ -962,7 +976,7 @@ fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
             },
         ),
         ("one mode under 2 keys", twice, of(lasers), |show, today| {
-            of_today(show, today);
+            of_lasers(show, today);
             show["patch"][2]["mode"] = HEAD.into();
             let second = format!("{HEAD} (2)");
             show["modes"].as_object_mut().unwrap().remove(&second);
@@ -1040,6 +1054,37 @@ fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
         // the open show is the one that its own file gives with no library
         let (again, _) = opened_with(&expected, &[]).unwrap();
         assert_same_patch(&patch, &again);
+    }
+}
+
+/// REPAIR-COLOUR: a fixture that gets another type or mode keeps a home value on the channel of the
+/// same name, but not when that channel turns a laser on and did not before.
+#[test]
+fn a_home_value_does_not_turn_a_laser_on_after_a_change_of_type() {
+    type Change = fn(&mut Value);
+    let equal: Change = |_| {};
+    let cases = [
+        ("no laser", equal, equal, true),
+        ("a laser now", equal, lasers, false),
+        ("a laser before and now", lasers, lasers, true),
+        ("a laser before", lasers, equal, true),
+    ];
+    for (case, before, after, stays) in cases {
+        let saved = show_of(&head(before));
+        let (patch, _) = opened_with(&saved, &[]).unwrap();
+        let command = PatchCommand::ChangeType {
+            fixture: 1,
+            maker: text("Shehds"),
+            model: text("LED Spot 100W"),
+            mode: text("14 Channel"),
+        };
+        let (changed, _) = patch.update(command, &[head(after)]).unwrap();
+        let file: Value = serde_json::from_str(&write(&changed.unwrap()).unwrap()).unwrap();
+        let mut expected = saved["patch"][0]["options"].clone();
+        if !stays {
+            expected["home"] = serde_json::json!([]);
+        }
+        assert_eq!(file["patch"][0]["options"], expected, "{case}");
     }
 }
 

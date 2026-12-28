@@ -9,7 +9,7 @@ import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
 import { padAt, WHITE } from "../controller";
 import { canvasOf3D, drawnAs, edgeOf, editRoom, enlarge, expectSegments, fieldIn, pressIn, pressKeys, putAt, roomButtonOf, roomFieldOf, rowsIn, selectOnly, setChannelsOf, stripFieldsOf, toggleStrip, typeAll, typeIn } from "../draws-3d";
-import { barControls, checkLayout, pixelsAt, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { barControls, boxOf, checkLayout, pixelsAt, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { litOf } from "../delta";
 import { pressBlackout } from "../person";
 import { addFxOf, inOptions } from "../cue-stacks";
@@ -541,6 +541,50 @@ for (const [name, rig] of Object.entries(WALKS)) {
     for (const part of rig.parts) onRig(`${part} on the rig ${name}: ${PARTS[part].does}`, { tag: ["@RIG-VARIETY"] }, ({ desk }) => PARTS[part].walk(desk));
   });
 }
+
+// REPAIR-COLOUR: Strobe 1 has a tilt and no pan. Its place in the selection changes no angle of the 2 movers. A fixture that does not go so far goes to its end.
+onRig.describe("a fixture with only a tilt beside 2 movers", () => {
+  onRig.use({ walk: "rental" });
+  for (const names of [["Strobe 1", "Rivale", "Aura 1"], ["Rivale", "Strobe 1", "Aura 1"], ["Rivale", "Aura 1", "Strobe 1"]])
+    onRig(`select ${names.join(", ")} and move Pan and Tilt: each fixture turns to the same degrees`, { tag: ["@REPAIR-COLOUR"] }, async ({ desk: { rig, page, engine, programmer, buttons, advance } }) => {
+      /** The degrees of `axis` that the DMX values of `name` say. */
+      const turned = async (axis: "pan" | "tilt") => {
+        await advance(NEXT_FRAMES_MS);
+        const frames = [(await sent(engine, 1)).bytes, (await sent(engine, 2)).bytes];
+        const of = (name: string) => {
+          const { degrees, at: [[coarse, fine]] } = chartOf(rig, name).turn![axis]!;
+          const { universe, address } = { "Strobe 1": { universe: 1, address: 80 }, "Aura 1": { universe: 1, address: 20 }, Rivale: { universe: 2, address: 30 } }[name]!;
+          const bytes = frames[universe - 1];
+          return Math.round((degrees * (bytes[address + coarse - 2] * 256 + bytes[address + fine! - 2])) / 65535);
+        };
+        return Object.fromEntries(["Strobe 1", "Aura 1", "Rivale"].filter((name) => chartOf(rig, name).turn![axis] !== undefined).map((name) => [name, of(name)]));
+      };
+      await useLayout(page, "Programmer");
+      await showAttribute(page, "Position");
+      for (const name of names) await selectFixture(buttons("Fixtures", name));
+      const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
+      await pan.press("Home");
+      await expect(pan).toHaveAttribute("aria-valuetext", "0");
+      // The operator drags the fader over half of its height.
+      const { x, y, width, height } = await boxOf(pan);
+      await page.mouse.move(x + width / 2, y + height * 0.75);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 2, y + height * 0.25);
+      await page.mouse.up();
+      await settled(page);
+      const { Rivale: half } = await turned("pan");
+      expect(half, "the drag turns the Rivale").toBeGreaterThan(270);
+      expect(half, "the drag stays below the end of the Aura").toBeLessThan(539);
+      expect.soft(await turned("pan"), "Pan after the drag").toEqual({ "Aura 1": half, Rivale: half });
+      await pan.press("End");
+      // The fader shows its lowest value: the one of the Aura.
+      await expect(pan).toHaveAttribute("aria-valuenow", "539");
+      expect.soft(await turned("pan"), "Pan at the end: the Aura goes to its own end").toEqual({ "Aura 1": 539, Rivale: 630 });
+      await degreesTo(programmer, "Tilt", 100);
+      expect.soft(await turned("tilt"), "Tilt 100 degrees").toEqual({ "Strobe 1": 100, "Aura 1": 100, Rivale: 100 });
+      expect.soft(await turned("pan"), "Tilt keeps the pan").toEqual({ "Aura 1": 539, Rivale: 630 });
+    });
+});
 
 /** The numbers of the fixtures of the desk, by name. */
 const numbersOf = async (engine: string) => Object.fromEntries((await query(engine)).patch.map(({ name, fixture }) => [name, fixture]));

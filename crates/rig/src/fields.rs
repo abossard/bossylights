@@ -183,6 +183,12 @@ impl LightFields {
             .and_then(|(_, feed)| feed.property())
     }
 
+    /// Whether the field that shows `property` also shows the intensity: an LED that is the light.
+    pub(crate) fn is_lit_by_intensity(&self, property: Property) -> bool {
+        (self.feeds.iter())
+            .any(|(_, feed)| feed.property() == Some(property) && feed.shows(Property::Intensity))
+    }
+
     /// The channel of the Mixer that has `property`: the coarse one of its first field, or the
     /// place of the intensity of a light that no dimmer carries.
     pub(crate) fn channel_of(&self, property: Property) -> Option<u32> {
@@ -437,6 +443,8 @@ impl LightFields {
     /// source offered one, and it scales the colour (A 19). A part of a colour with no field
     /// of its own is the shared part, a part of a position with no field is 0.
     /// A control whose step or whose 0% has another byte gives nothing, as a wheel between 2 slots.
+    /// Beside a white with a value of its own, the colour has only the white that leaves red, green
+    /// and blue as they are: red at full beside white stays red.
     pub fn shown(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
         let mut light = self.seen(&word, intensity);
         for (at, take) in self.controls() {
@@ -445,15 +453,73 @@ impl LightFields {
                 light.controls.set(take.control, None);
             }
         }
+        let own_white = self.controls().any(|(_, take)| {
+            matches!(take.rest, Some(PartRest::Shared(_))) && light.controls.has(take.control)
+        });
+        if own_white && let Some(colour) = self.mixed(&word, light.intensity, true) {
+            light.colour = Some(colour);
+        }
         light
+    }
+
+    /// How it takes `of`, and on which field.
+    fn take(&self, of: Part) -> Option<(Field, Take)> {
+        let mut feeds = self.feeds.iter();
+        feeds.find_map(|(at, feed)| Some((*at, feed.mixes().filter(|take| take.of == of)?)))
+    }
+
+    /// The amount of `of` that its field shows, on a light with the intensity `intensity`.
+    fn part(
+        &self,
+        of: Part,
+        word: impl Fn(Field) -> u16,
+        intensity: Option<u16>,
+    ) -> Option<(u16, Less)> {
+        // a colour that the intensity of the light scales, as `Take::value` scales it
+        let by = intensity.map(|part| self.dimming.intensity(part));
+        self.take(of).map(|(at, take)| {
+            let scaled = |part| match (take.scale, by) {
+                (Scale::ByIntensity, Some(by)) => times(part, by),
+                (Scale::ByIntensity, None) | (Scale::Whole | Scale::Opens, Some(_) | None) => part,
+            };
+            (
+                amount(at, word(at), take.sense, |part| take.laid(scaled(part))),
+                take.less,
+            )
+        })
+    }
+
+    /// The colour that red, green, blue and white mix, `None` with none of them. With `own_white` it
+    /// has only as much of the white as fits beside the brightest one that gives a part to it.
+    fn mixed(
+        &self,
+        word: impl Fn(Field) -> u16,
+        intensity: Option<u16>,
+        own_white: bool,
+    ) -> Option<Rgb> {
+        let [red, green, blue, white] = [Part::Red, Part::Green, Part::Blue, Part::Shared]
+            .map(|of| self.part(of, &word, intensity));
+        red.or(green).or(blue).or(white)?;
+        let room = [red, green, blue].into_iter().flatten();
+        let room = room.filter(|(_, less)| own_white && *less == Less::Shared);
+        let room = room.map(|(part, _)| u16::MAX - part).min();
+        let shared = white.map_or(0, |(white, _)| white);
+        let shared = shared.min(room.unwrap_or(u16::MAX));
+        let mixed = |part: Option<(u16, Less)>| {
+            part.map_or(shared, |(part, less)| match less {
+                Less::Shared => part.saturating_add(shared),
+                Less::Nothing => part,
+            })
+        };
+        Some(Rgb {
+            red: mixed(red),
+            green: mixed(green),
+            blue: mixed(blue),
+        })
     }
 
     /// [`Self::shown`] for an eye: each byte of the values of a step is this step.
     pub fn seen(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
-        let take = |of: Part| {
-            let mut feeds = self.feeds.iter();
-            feeds.find_map(|(at, feed)| Some((*at, feed.mixes().filter(|take| take.of == of)?)))
-        };
         let intensity = match self.dimmerless {
             Some(_) => intensity,
             None if self.has_a_balance() => (self.dimmers())
@@ -462,7 +528,7 @@ impl LightFields {
                     amount(at, word(at), Sense::Rising, laid)
                 })
                 .max(),
-            None => take(Part::Intensity).map(|(at, take)| {
+            None => self.take(Part::Intensity).map(|(at, take)| {
                 let part = amount(at, word(at), take.sense, |part| {
                     take.laid(self.dimming.intensity(part))
                 });
@@ -473,39 +539,8 @@ impl LightFields {
                 }
             }),
         };
-        // a colour that the intensity of the light scales, as `Take::value` scales it
         let by = intensity.map(|part| self.dimming.intensity(part));
-        let part = |of: Part| {
-            take(of).map(|(at, take)| {
-                let scaled = |part| match (take.scale, by) {
-                    (Scale::ByIntensity, Some(by)) => times(part, by),
-                    (Scale::ByIntensity, None) | (Scale::Whole | Scale::Opens, Some(_) | None) => {
-                        part
-                    }
-                };
-                (
-                    amount(at, word(at), take.sense, |part| take.laid(scaled(part))),
-                    take.less,
-                )
-            })
-        };
-        let shared = part(Part::Shared).map_or(0, |(shared, _)| shared);
-        let mixed = |of: Part| {
-            part(of).map_or(shared, |(part, less)| match less {
-                Less::Shared => part.saturating_add(shared),
-                Less::Nothing => part,
-            })
-        };
-        let colour = if [Part::Red, Part::Green, Part::Blue, Part::Shared]
-            .into_iter()
-            .any(|of| take(of).is_some())
-        {
-            Some(Rgb {
-                red: mixed(Part::Red),
-                green: mixed(Part::Green),
-                blue: mixed(Part::Blue),
-            })
-        } else {
+        let colour = self.mixed(&word, intensity, false).or_else(|| {
             self.slots(&word).find_map(|slot| match *slot {
                 Writer::ColourSlot { colour, .. } => Some(colour),
                 Writer::Fixed { .. }
@@ -513,7 +548,7 @@ impl LightFields {
                 | Writer::Picks { .. }
                 | Writer::GoboSlot { .. } => None,
             })
-        };
+        });
         let mut controls = Controls::NONE;
         for (at, feed) in &self.feeds {
             if let Feed::Sets(take) = feed {
@@ -521,7 +556,7 @@ impl LightFields {
                 controls.set(take.control, take.setting(*at, word(*at), by));
             }
         }
-        let (pan, tilt) = (part(Part::Pan), part(Part::Tilt));
+        let [pan, tilt] = [Part::Pan, Part::Tilt].map(|of| self.part(of, &word, intensity));
         let mut gobos = [None; Wheel::COUNT];
         for slot in self.slots(&word) {
             if let Writer::GoboSlot { gobo, .. } = *slot

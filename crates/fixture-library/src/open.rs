@@ -287,13 +287,34 @@ impl Channel {
     /// else 255 for a filter (cyan, magenta, yellow), else 0. Never the default of the file and
     /// never [`Self::open`]: these can turn it on. "Lamp off" is a command to the lamp of the
     /// fixture, and "Closed" on a gobo wheel is a pattern: they say nothing of the laser.
+    /// `channels` are those of its mode: a channel with mode or control in its name that runs a
+    /// program at 0 stays on the first range that runs none, when another laser channel of the
+    /// mode names a dark value.
     #[must_use]
-    pub fn dark_of_a_laser(&self) -> u8 {
+    pub fn dark_of_a_laser(&self, channels: &[Self]) -> u8 {
+        let control = || {
+            let selects = words(&self.name)
+                .iter()
+                .any(|word| word == "mode" || word == "control");
+            let runs = selects && self.ranges.first().is_some_and(Range::runs_a_program);
+            let mut lasers = channels.iter().filter(|c| c.drives_a_laser());
+            (runs && lasers.any(|c| c.named_dark().is_some()))
+                .then(|| self.ranges.iter().find(|r| !r.runs_a_program()))
+                .flatten()
+                .map(|r| r.min)
+        };
+        (self.named_dark())
+            .or_else(control)
+            .unwrap_or(if self.filters() { u8::MAX } else { 0 })
+    }
+
+    /// The lowest value of the first range that says that a laser is dark, also as "No beam".
+    fn named_dark(&self) -> Option<u8> {
         self.ranges
             .iter()
             .filter(|r| !self.is_of_a_gobo() && !r.is_of_the_lamp())
-            .find(|r| r.closes())
-            .map_or(if self.filters() { u8::MAX } else { 0 }, |r| r.min)
+            .find(|r| r.closes() || r.words() == ["no", "beam"])
+            .map(|r| r.min)
     }
 }
 
@@ -386,6 +407,13 @@ impl Range {
         let words = self.words();
         let says = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
         (says(&FLASHES) || words.iter().any(|word| word.starts_with("strob"))) && !says(&STEADY)
+    }
+
+    /// The label says that the fixture runs a program of its own, also one that follows the sound.
+    fn runs_a_program(&self) -> bool {
+        const PROGRAMS: [&str; 6] = ["auto", "automatic", "sound", "music", "audio", "program"];
+        let words = self.words();
+        words.iter().any(|word| PROGRAMS.contains(&word.as_str()))
     }
 
     /// The number of a step of a dimmer: "Dimmer 3", "Dimmer #3".

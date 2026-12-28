@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
 import { againOf, barControls, inLayout, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toolsOf, undoOf, useLayout } from "../layout";
 import { cue, stackOf } from "../devices";
+import { onRig } from "../on-rig";
 import { afterEmitted, afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -1001,4 +1002,53 @@ test.describe(() => {
     await expect(status).toHaveText("connected");
     await expect(list).toHaveCount(0);
   });
+});
+
+// REPAIR-COLOUR: the Cannon Wash with 2 channels has only a cold and a warm white LED, so its Intensity moves both. The one with 3 channels has a dimmer after the 2 LEDs, and there the Intensity moves only the dimmer.
+onRig.describe("Update of a fixture with 2 white LEDs", () => {
+  onRig.use({ walk: "rental" });
+  for (const { fixture, channels, name, percent, held } of [
+    { fixture: "Whites", channels: "1", name: "Intensity", percent: 100, held: [255, 255] },
+    { fixture: "Whites", channels: "1 to 2", name: "Intensity", percent: 100, held: [255, 255] },
+    { fixture: "Whites", channels: "1 to 2", name: "Cold white", percent: 50, held: [128, 60] },
+    { fixture: "White", channels: "1", name: "Intensity", percent: 100, held: [60, 255, 255] },
+    { fixture: "Whites", channels: undefined, name: "Cold white", percent: 50, held: [128, 255] },
+  ])
+    onRig(`${channels === undefined ? "record the Intensity" : `record 60 on channel ${channels}`} of ${fixture}, hold ${name} ${percent}% and press Update: the cue takes the value, and Release keeps the light`, { tag: ["@REPAIR-COLOUR"] }, async ({ desk: { page, engine, programmer, buttons, advance } }) => {
+      expect(await send(engine, { PatchMany: { name: "Whites", maker: "American DJ", model: "COB Cannon Wash DW", mode: "2 Channel", at: { universe: 1, address: 160 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+      const light = async () => {
+        await advance(2 * (await framePeriod(engine)));
+        const { bytes } = await sent(engine, 1);
+        return fixture === "Whites" ? [...bytes.slice(159, 161)] : [...bytes.slice(139, 142)];
+      };
+      const select = async () => {
+        await useLayout(page, "Programmer");
+        await toggle(buttons("Fixtures", fixture), true);
+      };
+      await select();
+      if (channels === undefined) await faderTo(page, "Intensity", 100);
+      else await setChannels(page, channels, 60);
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(buttons("Fixtures", fixture)).toHaveAttribute("aria-pressed", "false");
+      await select();
+      await faderTo(page, name, percent);
+      expect(await light(), "the programmer holds the value").toEqual(held);
+
+      await programmer.getByRole("button", { name: "Update", exact: true }).click();
+      const list = programmer.getByRole("region", { name: "Update", exact: true });
+      await expect(list.getByRole("listitem")).toHaveCount(1);
+      if (channels === undefined) expect(await list.getByRole("listitem").allInnerTexts(), "the cue gives the held LED its light").toEqual(["Cue stack 1, Cue 1"]);
+      else {
+        // The cue has only channel values, so the operator selects the cue for the held value.
+        await list.getByRole("combobox", { name: /^Add to cue/ }).click();
+        await list.getByRole("option", { name: "Cue stack 1, Cue 1", exact: true }).click();
+        await expect(list.getByRole("combobox")).toHaveAccessibleName(/Cue stack 1, Cue 1$/);
+      }
+      await list.getByRole("button", { name: "Confirm", exact: true }).click();
+      await expectUndoOn(page);
+      expect.soft(await light(), "Confirm changes no light").toEqual(held);
+      if ((await buttons("Fixtures", fixture).getAttribute("aria-pressed")) !== "true") await select();
+      await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+      expect.soft(await light(), "the cue has the new value, and each other channel keeps its own").toEqual(held);
+    });
 });

@@ -774,6 +774,129 @@ onRig.describe("the faders of Intensity, Position and Colour", () => {
   );
 });
 
+/** The bytes of the fixtures of the tests below, at their own addresses: 2 Flats, the lamp White with a dimmer, a third Flat and a lamp with 2 white LEDs and no dimmer. */
+const PLACES = { "Flat 1": [110, 5], "Flat 2": [115, 5], White: [140, 3], "Flat 3": [150, 5], Whites: [160, 2] } as const;
+type Placed = keyof typeof PLACES;
+
+onRig.describe("a fader or a palette changes only its own part of the light", () => {
+  onRig.use({ walk: "rental" });
+  onRig.beforeEach(storeWhite);
+  // Flat 3 comes after the lamp White in the patch, and Flat 1 before it.
+  onRig.beforeEach(async ({ desk }) => {
+    onRig.slow();
+    for (const [name, maker, model, mode] of [
+      ["Flat 3", "Cameo", "FLAT PRO 7", "5 Channel RGBWA"],
+      ["Whites", "American DJ", "COB Cannon Wash DW", "2 Channel"],
+    ] as const)
+      expect(await send(desk.engine, { PatchMany: { name, maker, model, mode, at: { universe: 1, address: PLACES[name][0] }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  });
+
+  /** The bytes of `names` in the next frame. */
+  async function lightOf({ engine, advance }: Desk, ...names: Placed[]) {
+    await advance(NEXT_FRAMES_MS);
+    const { bytes } = await sent(engine, 1);
+    return Object.fromEntries(names.map((name) => [name, [...bytes.slice(PLACES[name][0] - 1, PLACES[name][0] - 1 + PLACES[name][1])]]));
+  }
+
+  /** Selects `name` at Intensity 100%, and then does `presses`. */
+  async function lit(desk: Desk, name: Placed, ...presses: Press[]) {
+    await selectOnly(desk, [name]);
+    await faderTo(desk.programmer, "Intensity", 100);
+    for (const press of presses) await press(desk);
+  }
+
+  onRig("Intensity 0% in the Fade of a Release makes each lamp of the selection dark at once, also the red of a fixture with no dimmer", { tag: ["@REPAIR-COLOUR"] }, async ({ desk }) => {
+    const { page, engine, programmer, buttons, advance } = desk;
+    const numbers = await numbersOf(engine);
+    for (const pair of [["Flat 1", "White"], ["White", "Flat 3"]] as const) {
+      const group = pair.join(" and ");
+      expect(await send(engine, { SetGroup: { name: group, members: pair.map((name) => ({ Fixture: { fixture: numbers[name] } })) } })).toBe("Accepted");
+      const flat = pair.find((name) => name !== "White")!;
+      await selectOnly(desk, [flat]);
+      await desk.palette("Red");
+      // A group holds one Intensity for its lamps, so the Release fades them together.
+      await selectOnly(desk, []);
+      await selectFixture(buttons("Groups", group));
+      await faderTo(programmer, "Intensity", 100);
+      expect(await lightOf(desk, ...pair), `${group} at 100%`).toEqual({ [flat]: RED, White: [255, 255, 255] });
+      await fadeOf(desk, FADE_S);
+      await pressNumber(programmer, "Intensity");
+      await advance(FADE_MS / 4);
+      const fading = await lightOf(desk, ...pair);
+      expect(fading[flat], "the colour alone shows at 100%, so the Fade of the red goes from 100% to 100%").toEqual(RED);
+      expect(fading.White[2], "the dimmer is in the Fade").toBeGreaterThan(128);
+      expect(fading.White[2], "the dimmer is in the Fade").toBeLessThan(255);
+      await programmer.getByRole("slider", { name: "Intensity", exact: true }).press("Home");
+      await expectHeldFaders(page, { Intensity: true }, "after Intensity 0%");
+      for (const why of ["at once", "after a moment"]) expect.soft(await lightOf(desk, ...pair), `${group} at 0% ${why}`).toEqual({ [flat]: DARK, White: [255, 255, 0] });
+      await fadeOf(desk, 0);
+      await release(page);
+    }
+  });
+
+  onRig("the fader Red of a selection keeps the Cold white of a lamp that has no red, and a palette lets go of it", { tag: ["@REPAIR-COLOUR"] }, async ({ desk }) => {
+    const { page, programmer, palette } = desk;
+    await lit(desk, "Flat 1", colour("Blue"), fader("Amber", 50));
+    await lit(desk, "White", fader("Cold white", 50));
+    const before = { "Flat 1": [0, 0, 255, 0, 128], White: [128, 255, 255] };
+    expect(await lightOf(desk, "Flat 1", "White"), "before the move of Red").toEqual(before);
+    for (const [pair, to, red] of [[["Flat 1", "White"], 100, 255], [["White", "Flat 1"], 0, 0]] as const) {
+      await selectOnly(desk, [...pair]);
+      await faderTo(programmer, "Red", to);
+      expect.soft(await lightOf(desk, "Flat 1", "White"), `Red ${to}% on ${pair.join(" and ")}`).toEqual({ ...before, "Flat 1": [red, 0, 255, 0, 128] });
+    }
+    await selectOnly(desk, ["White"]);
+    await showFader(page, "Cold white");
+    await expect.soft(shownOf(programmer, "Cold white"), "the fader Cold white").toHaveText("50");
+    await expectHeldFaders(page, { "Cold white": true }, "after the move of Red");
+    await selectOnly(desk, ["Flat 1", "White"]);
+    await palette("Red");
+    expect(await lightOf(desk, "Flat 1", "White"), "a palette is a complete colour").toEqual({ "Flat 1": RED, White: [255, 255, 255] });
+  });
+
+  onRig("Record keeps the red beside the white LED with each Record option, and the cue gives it back", { tag: ["@REPAIR-COLOUR"] }, async ({ desk }) => {
+    const { page, programmer } = desk;
+    // Flat 1 has red and its own White. Flat 2 mixes its white from the palette White. Flat 3 has the palette White and its own White.
+    const names = ["Flat 1", "Flat 2", "Flat 3"] as const;
+    for (const [at, option] of ["Changed attributes", "Touched fixtures", "Full output"].entries()) {
+      await lit(desk, "Flat 1", colour("Red"), fader("White", 100));
+      await lit(desk, "Flat 2", colour("White"), fader("Amber", 50));
+      await lit(desk, "Flat 3", colour("White"), fader("White", 50));
+      const before = await lightOf(desk, ...names);
+      expect(before, "before Record").toMatchObject({ "Flat 1": [255, 0, 0, 255, 0], "Flat 2": WARM });
+      const mode = programmer.getByRole("radiogroup", { name: "Record option", exact: true }).getByRole("radio", { name: option, exact: true });
+      await mode.click();
+      await expect(mode).toHaveAttribute("aria-checked", "true");
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await useLayout(page, "Show");
+      await expect(stackOf(page, at + 1)).toHaveAttribute("aria-pressed", "true");
+      expect.soft(await lightOf(desk, ...names), `Record with ${option}`).toEqual(before);
+      await press(page, at + 1, false);
+      expect(await lightOf(desk, ...names), "the cue stack stops").toEqual({ "Flat 1": DARK, "Flat 2": DARK, "Flat 3": DARK });
+      await press(page, at + 1, true);
+      expect.soft(await lightOf(desk, ...names), `the cue of ${option} plays again`).toEqual(before);
+      await press(page, at + 1, false);
+    }
+  });
+
+  onRig("a palette on a selection gives a lamp with 2 white LEDs its Intensity on each LED again", { tag: ["@REPAIR-COLOUR"] }, async ({ desk }) => {
+    const { palette } = desk;
+    for (const [pair, level, value] of [[["Flat 1", "Whites"], 100, 255], [["Whites", "Flat 1"], 50, 128]] as const) {
+      await lit(desk, "Flat 1");
+      await lit(desk, "Whites", fader("Intensity", level));
+      expect(await lightOf(desk, "Whites"), `Intensity ${level}%`).toEqual({ Whites: [value, value] });
+      await fader("Cold white", 20)(desk);
+      const { Whites: [cold, warmer] } = await lightOf(desk, "Whites");
+      expect(cold, "Cold white 20%").toBeLessThan(value);
+      expect(warmer, "Warm white stays").toBe(value);
+      await selectOnly(desk, [...pair]);
+      await palette("Red");
+      expect.soft(await lightOf(desk, "Flat 1", "Whites"), `the palette Red on ${pair.join(" and ")}`).toEqual({ "Flat 1": RED, Whites: [value, value] });
+      await release(desk.page);
+    }
+  });
+});
+
 onRig.describe("Why of the parts of a colour", () => {
   onRig.use({ walk: "rental", doctor: async ({}, use, testInfo) => use(testInfo.outputPath("doctor")) });
   onRig.beforeEach(storeWhite);

@@ -11,8 +11,9 @@ import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { canvasOf3D, DRAWN_MS, drawnAs, pictureOf } from "../draws-3d";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { attributesOf, barOf, channelOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, channelOf, expectGreen, expectStill, LAYOUTS, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
 import { afterEmitted, afterEngine, afterFile, afterFolder, afterFrames, afterRequests, settled, untilPage } from "../settled";
+import { pressBlackout } from "../person";
 import { giveOs2l, reports } from "../virtualdj";
 import { plugWidget } from "../widget";
 
@@ -802,7 +803,8 @@ const addChanged = (folder: string) => CHANGED.forEach(({ file }) => symlinkSync
 
 // OLD-PATCH: the show file keeps the data of each fixture. A show of an older desk does not say that the channels of the Laserworld DS-1000RGB turn a laser on, so a brightness moved its laser and Blackout did not turn it off.
 // The first library here does not have this fixture: the show opens with its saved data, as in the older desk. The operator records the brightness of the laser and of the Mover, and the channel value 60 on channel 2 of the laser.
-// With the library of today, the same cue stack moves no laser, and Blackout turns off each channel of it. The channel value, the home value and the maximum intensity stay, and the Mover gives the same light.
+// With the library of today, the same cue stack moves no laser, and Blackout turns off each channel of it. The channel value and the maximum intensity stay, and the Mover gives the same light.
+// The home value 9 of channel 9 goes, because this channel did not turn a laser on before: channel 9 is at its dark value 0 (REPAIR-COLOUR).
 // It is the same for each way to open a show: the start of the desk, Open and a copy. To open a show writes nothing. After the next edit the file has the data of today, and the rows of the operator are equal.
 test("A show of an older desk opens with the fixture data of the library of today: a brightness in a cue moves no laser, Blackout turns it off, and the values of the operator stay", { tag: ["@OLD-PATCH"] }, async ({ page, engine, desk, network, openShow }, info) => {
   const OUTPUT = 12;
@@ -886,11 +888,11 @@ test("A show of an older desk opens with the fixture data of the library of toda
   await desk.restart();
   await page.reload();
   await expect(page.getByTestId("status")).toHaveText("connected");
-  await plays([0, 60, 9], [0, 0, 0]);
+  await plays([0, 60, 0], [0, 0, 0]);
   expect((await query(engine)).room, "each fixture keeps its place after the start").toEqual(room);
   expect(contents(old), "to open and play the show writes nothing").toBe(saved);
 
-  // The next edit writes the data of today. What the operator set is equal.
+  // The next edit writes the data of today. What the operator set is equal, without the home value of the laser.
   await accepted({ SetColourPalette: { name: "Red", red: 65535, green: 0, blue: 0 } });
   await afterFile(old, () => contents(old)).toContain('"colour_palettes"');
   const rows = (text: string) => {
@@ -898,11 +900,15 @@ test("A show of an older desk opens with the fixture data of the library of toda
     return { patch, groups, looks, execute, outputs, room, places };
   };
   expect(JSON.parse(contents(old)).modes, "the file has the data of today").toEqual(modes);
-  expect(rows(contents(old)), "the rows of the operator stay").toEqual(rows(saved));
+  const kept = rows(saved);
+  const { options } = kept.patch.find(({ fixture }: { fixture: number }) => fixture === numbers[0]);
+  expect(options.home).toEqual([{ channel: 9, value: 9 }]);
+  options.home = [];
+  expect(rows(contents(old)), "the rows of the operator stay").toEqual(kept);
 
   // Open, with the same old show in another file.
   await choose(page, "Open", second);
-  await plays([0, 60, 9], [0, 0, 0]);
+  await plays([0, 60, 0], [0, 0, 0]);
   expect((await query(engine)).room, "each fixture keeps its place after Open").toEqual(room);
   expect(contents(second), "Open writes nothing").toBe(saved);
 
@@ -913,10 +919,139 @@ test("A show of an older desk opens with the fixture data of the library of toda
   await expect(copies).toHaveCount(1);
   await expect(await openCopy(page, copies.first(), third)).toHaveCount(0);
   await settled(page);
-  await plays([0, 60, 9], [0, 0, 0]);
+  await plays([0, 60, 0], [0, 0, 0]);
   expect((await query(engine)).room, "each fixture keeps its place after a copy").toEqual(room);
   expect(contents(third), "the new file has the state of the copy").toBe(saved);
 });
+
+// REPAIR-COLOUR: channel 16 of the GLP YPOC 575 is its laser: 0 is off, and 240 to 255 is on. The show of an older desk has a dimmer there. Its home value was that of a dimmer, so a cue at 0% turned the channel off.
+// With the data of today no laser comes on, at the start, after the next edit and after Open, and the engine log names the cue. A home value that the operator gave to the laser stays, because the role of the channel did not change.
+for (const { was, home, old, now } of [
+  { was: "a dimmer with the home value 255", home: 255, old: { rest: 255, cue: 0 }, now: { rest: 0, cue: 0 } },
+  { was: "a dimmer with no home value", home: undefined, old: { rest: 0, cue: 0 }, now: { rest: 0, cue: 0 } },
+  { was: "a laser with the home value 255", home: 255, old: { rest: 255, cue: 255 }, now: { rest: 255, cue: 255 } },
+]) {
+  const LASER = 16;
+  const YPOC = { maker: "GLP", model: "YPOC 575", mode: "Mode 1" };
+  test(`Open a show in which the laser channel was ${was}: a cue at 0% turns no laser on that was off`, { tag: ["@REPAIR-COLOUR"] }, async ({ page, engine, desk, network, openShow }, info) => {
+    const OUTPUT = 12;
+    const addType = (folder: string) => symlinkSync(resolve("fixtures/qlcplus/GLP/GLP-YPOC575.qxf"), join(folder, "GLP-YPOC575.qxf"));
+    const today = info.outputPath("today");
+    garageLibrary(today);
+    addType(today);
+    const drawn = info.outputPath("Drawn.bossylights");
+    copyFileSync(GARAGE, drawn);
+    const other = await openShow(drawn, { fixtures: today });
+    const patched = await send(other, { Patch: { name: "YPOC", ...YPOC, at: { universe: 1, address: 200 } } });
+    if (typeof patched === "string" || !("Patched" in patched)) throw new Error(JSON.stringify(patched));
+    const { fixture } = patched.Patched;
+    if (home !== undefined) expect(await send(other, { SetOption: { fixture, option: { Home: { channel: LASER, value: home } } } })).toBe("Accepted");
+    expect(await send(other, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 0 } })).not.toHaveProperty("Refused");
+    expect(await send(other, "Record")).toHaveProperty("Started");
+    await afterFile(drawn, () => contents(drawn)).toContain('"Cue stack 1"');
+
+    const file = JSON.parse(contents(drawn));
+    const saved = Object.values<{ model: string; mode: { channels: object[] } }>(file.modes).find(({ model }) => model === YPOC.model)!;
+    if (was.startsWith("a dimmer")) saved.mode.channels[LASER - 1] = { name: "Lamp", declared: { preset: "IntensityDimmer" }, byte: "Coarse", default: null, direction: null, ranges: [] };
+    else saved.mode.channels[0] = { ...saved.mode.channels[0], name: "Name of before" };
+    const [first, second] = ["First", "Second"].map((name) => info.outputPath(`${name}.bossylights`));
+    for (const show of [first, second]) writeFileSync(show, JSON.stringify(file));
+
+    /** The DMX value of the laser channel, after the page has the answer to each press. */
+    const laser = async () => {
+      await settled(page);
+      return (await sent(engine, OUTPUT)).bytes[200 + LASER - 2];
+    };
+    /** The laser channel at rest, in the cue at 0% and in Blackout, which turns it off. */
+    const plays = async (to: typeof now, when: string) => {
+      const rest = await laser();
+      await toggle(page, 1, true);
+      const cue = await laser();
+      await pressBlackout(page, true);
+      const blackout = await laser();
+      await pressBlackout(page, false);
+      await toggle(page, 1, false);
+      expect.soft({ rest, cue, blackout }, when).toEqual({ ...to, blackout: 0 });
+    };
+    const restart = async () => {
+      await desk.restart();
+      await page.reload();
+      await expect(page.getByTestId("status")).toHaveText("connected");
+    };
+
+    // This library does not have the fixture, so the show opens with its saved data, as in the older desk.
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await choose(page, "Open", first);
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: (await network.plug("Garage")).address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    await afterFile(first, () => contents(first)).toContain('"Ddp"');
+    writeFileSync(second, contents(first));
+    await plays(old, "the saved data");
+
+    addType(info.outputPath("fixtures"));
+    await restart();
+    await plays(now, "the start with the library of today");
+    // The next edit writes the data of today, and the desk starts from this file.
+    expect(await send(engine, { SetColourPalette: { name: "Red", red: 65535, green: 0, blue: 0 } })).toBe("Accepted");
+    await afterFile(first, () => contents(first)).toContain('"colour_palettes"');
+    await restart();
+    await plays(now, "the start after an edit");
+    const log = info.outputPath("engine.log");
+    await openShow(second, { fixtures: today, log });
+    const named = contents(log).split("\n").filter((line) => line.includes("YPOC") && line.includes("Cue stack 1") && line.includes("Cue 1"));
+    expect.soft(named.length, `the engine log names the cue and the fixture: ${contents(log)}`).toBe(old.rest === now.rest ? 0 : 1);
+    await choose(page, "Open", second);
+    await plays(now, "Open");
+  });
+}
+
+// REPAIR-COLOUR: channel 1 of these 2 lasers selects who has the control: Auto at 0, and DMX from 240 on. Channel 3 is the colour, and it is dark from 0 to 24.
+// So the desk keeps channel 1 on DMX when it makes the laser dark: at 0 the laser goes to its automatic program, and nobody knows that the colour still counts there.
+for (const { file, ...type } of [
+  { maker: "Stairville", model: "DJ Lase 150-RGY MkII", mode: "DMX", file: "Stairville/Stairville-DJ-Lase-150-RGY-MkII.qxf" },
+  { maker: "Kam", model: "iLink - All Colour Models", mode: "Multi-colour - red, blue, purple (RBP)", file: "Kam/Kam-iLink-All-Colour-Models.qxf" },
+])
+  test(`The ${type.maker} ${type.model} stays on DMX and dark at rest, in Blackout, with the Grand Master at 0% and after Quit`, { tag: ["@REPAIR-COLOUR"] }, async ({ page, engine, desk, network, frames, clock }, info) => {
+    symlinkSync(resolve("fixtures/qlcplus", file), join(info.outputPath("fixtures"), basename(file)));
+    await desk.restart();
+    const device = await network.plug("Garage");
+    expect(await send(engine, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { Patch: { name: "Laser", ...type, at: { universe: 1, address: 200 } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const [DARK, RED] = [{ mode: 240, colour: 0 }, { mode: 240, colour: 60 }];
+    const of = (bytes: ArrayLike<number>) => ({ mode: bytes[199], colour: bytes[201] });
+    const laser = async () => of((await sent(engine, 1)).bytes);
+    const expectLaser = async (why: string, to: typeof DARK) => {
+      await clock.advance(2 * (await framePeriod(engine)));
+      expect.soft(await laser(), why).toEqual(to);
+    };
+    await expectLaser("at rest", DARK);
+
+    await useLayout(page, "Programmer");
+    await selectFixture(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Laser", exact: true }));
+    await setChannels(page, "1", 240);
+    await setChannels(page, "3", 60);
+    await expectLaser("the operator turns the laser on", RED);
+    await pressBlackout(page, true);
+    await expectLaser("Blackout", DARK);
+    await pressBlackout(page, false);
+    await expectLaser("Blackout is off again", RED);
+    const master = barOf(page).getByRole("slider", { name: "Grand Master", exact: true });
+    await master.press("Home");
+    await expect(master).toHaveAttribute("aria-valuenow", "0");
+    await expectLaser("the Grand Master at 0%", DARK);
+    await master.press("End");
+    await expect(master).toHaveAttribute("aria-valuenow", "100");
+    await expectLaser("the Grand Master at 100%", RED);
+    await desk.restart(async (ended) => {
+      await useLayout(page, "Outputs");
+      await (await askQuit(page, false)).click();
+      expect(await ended, "the engine ends as after a normal quit").toBe(0);
+      await afterFrames(frames.log, () => device.last()!.channels[201], "the last frame is dark").toBe(DARK.colour);
+      expect.soft(of(device.last()!.channels), "after Quit").toEqual(DARK);
+    });
+  });
 
 test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;

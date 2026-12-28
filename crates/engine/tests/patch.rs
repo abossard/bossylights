@@ -341,21 +341,23 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
     }
 }
 
-/// What 2 fixtures hold, and the release that fades it.
+/// What fixtures hold, and the release that fades it.
 #[derive(Clone)]
 struct Held {
-    fixtures: [Command; 2],
+    fixtures: Vec<Command>,
     values: Vec<Command>,
     release: Command,
-    /// The first of the 3 channels of each fixture that have the bytes `lit`.
+    /// The first of the 3 channels of fixture 1 and fixture 2 that have the bytes `lit`.
     channels: [u16; 2],
     lit: [u8; 3],
 }
 
 /// Two fixtures of one type hold a value and go back to dark in a Fade of 2 s: the red of 2 PARs, by
 /// the hand or from Channels, the 2 white LEDs of 2 lamps with no dimmer, or only the amber of 2
-/// Flats that keep one white for both. After 1 s one more event comes for the second fixture. Only a
-/// release with no Fade of this value, a new value of it, or a fixture that goes, stops its fade.
+/// Flats that keep one white for both. One Intensity also fades the red of a Flat, which has no
+/// dimmer, and the dimmer of a lamp, in each order of the patch. After 1 s one more event comes for
+/// the second fixture. Only a release with no Fade of this value, a new value of it, or a fixture
+/// that goes, stops its fade.
 /// The fade of the first fixture goes on.
 #[test]
 fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light() {
@@ -392,7 +394,7 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         fade: Real::of(u16::MAX, 2).unwrap(),
     };
     let pars = Held {
-        fixtures: [par("PAR 3", 1, 37), par("PAR 4", 1, 50)],
+        fixtures: vec![par("PAR 3", 1, 37), par("PAR 4", 1, 50)],
         values: red(1).into_iter().chain(red(2)).collect(),
         release: all,
         channels: [37, 50],
@@ -415,17 +417,12 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         mode: text(mode),
         at: at(1, address),
     };
-    let cob = |name, address| {
-        patch(
-            "American DJ",
-            "COB Cannon Wash DW",
-            "2 Channel",
-            name,
-            address,
-        )
-    };
+    let cob = |mode, name, address| patch("American DJ", "COB Cannon Wash DW", mode, name, address);
     let whites = Held {
-        fixtures: [cob("White 1", 37), cob("White 2", 50)],
+        fixtures: vec![
+            cob("2 Channel", "White 1", 37),
+            cob("2 Channel", "White 2", 50),
+        ],
         values: [1, 2].map(|fixture| red(fixture)[0]).to_vec(),
         lit: [255, 255, 0],
         ..pars.clone()
@@ -435,7 +432,7 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         members: Members::new(&[1, 2].map(|fixture| Member::Fixture { fixture })).unwrap(),
     };
     let ambers = Held {
-        fixtures: [flat("Flat 1", 37), flat("Flat 2", 50)],
+        fixtures: vec![flat("Flat 1", 37), flat("Flat 2", 50)],
         values: vec![
             Command::SetIntensity {
                 target: both,
@@ -463,10 +460,46 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         channels: [37, 50].map(|first| first + AMBER_CHANNEL - 1),
         ..pars.clone()
     };
-    let half = Command::SetIntensity {
+    let to = |intensity| Command::SetIntensity {
         target: Target::Fixture { fixture: 2 },
-        intensity: u16::MAX / 2,
+        intensity,
     };
+    let half = to(u16::MAX / 2);
+    // one Intensity for Flats and a lamp that has its dimmer at channel 3, over a red cue at 0%
+    let of_group = |fixtures: Vec<Command>, channels| {
+        let numbers: Vec<u16> = (1..).take(fixtures.len()).collect();
+        let group = Target::Members {
+            members: Members::new(
+                &(numbers.iter())
+                    .map(|fixture| Member::Fixture { fixture: *fixture })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap(),
+        };
+        let level = |intensity| Command::SetIntensity {
+            target: group,
+            intensity,
+        };
+        Held {
+            values: (numbers.iter().map(|fixture| red(*fixture)[1]))
+                .chain([level(0), Command::Record, level(u16::MAX)])
+                .collect(),
+            release: Command::ReleaseProperty {
+                target: group,
+                property: Property::Intensity,
+                fade: Real::of(u16::MAX, 2).unwrap(),
+            },
+            fixtures,
+            channels,
+            lit: [255, 0, 0],
+        }
+    };
+    let lamp = |address| cob("3 Channel", "Lamp", address);
+    let lamp_last = of_group(
+        vec![flat("Flat 1", 37), flat("Flat 2", 50), lamp(60)],
+        [37, 50],
+    );
+    let lamp_first = of_group(vec![lamp(37), flat("Flat 2", 50)], [39, 50]);
     // what fades, the events of the fade, and whether the fade of the second fixture goes on
     let of_pars = [
         (vec![], true),
@@ -491,12 +524,15 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
             ("the amber", &ambers, vec![], true),
             ("the amber", &ambers, vec![half], true),
             ("the amber", &ambers, vec![red(2)[1]], false),
+            ("the lamp first", &lamp_first, vec![to(0)], false),
+            ("the lamp last", &lamp_last, vec![], true),
+            ("the lamp last", &lamp_last, vec![to(0)], false),
         ]);
     for (what, held, events, goes_on) in cases {
         let case = format!("{what}: {events:?}");
         let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
-        for command in held.fixtures {
-            assert!(send(&mut sender, command).is_ok(), "{case}");
+        for command in &held.fixtures {
+            assert!(send(&mut sender, *command).is_ok(), "{case}");
         }
         for command in &held.values {
             assert_eq!(send(&mut sender, *command), Ok(None), "{case}");

@@ -1962,21 +1962,75 @@ fn dark_laser(c: &Channel) -> u8 {
         colour(c),
         Some(Function::Cyan | Function::Magenta | Function::Yellow)
     );
+    named_dark(c).unwrap_or(if takes_away { 255 } else { 0 })
+}
+
+/// The start of the first range that says that the laser is dark.
+fn named_dark(c: &Channel) -> Option<u8> {
     let of_the_lamp = |label: &str| words_of(label).iter().any(|word| word == "lamp");
     c.ranges
         .iter()
         .filter(|range| group(c) != Some("Gobo") && !of_the_lamp(&range.label))
-        .find(|range| is_dark(range))
-        .map_or(if takes_away { 255 } else { 0 }, |range| range.min)
+        .find(|range| is_dark(range) || words_of(&range.label) == ["no", "beam"])
+        .map(|range| range.min)
 }
+
+/// The value of the channel `c` that keeps the control of a laser away from its own programs. Such
+/// a channel has the word mode or control in its name and runs an automatic or a sound program at 0. It
+/// counts only when a channel of `lasers` names a dark value: else no value is known to be dark.
+fn controlled(c: &Channel, lasers: &[&Channel]) -> Option<u8> {
+    const PROGRAMS: [&str; 6] = ["auto", "automatic", "sound", "music", "audio", "program"];
+    let runs = |range: &fixture_library::Range| {
+        words_of(&range.label)
+            .iter()
+            .any(|word| PROGRAMS.contains(&word.as_str()))
+    };
+    let selects = words_of(&c.name)
+        .iter()
+        .any(|word| word == "mode" || word == "control")
+        && named_dark(c).is_none()
+        && c.ranges.first().is_some_and(runs);
+    let known = lasers.iter().any(|laser| named_dark(laser).is_some());
+    (selects && known)
+        .then(|| c.ranges.iter().find(|range| !runs(range)))
+        .flatten()
+        .map(|range| range.min)
+}
+
+/// The modes with a channel that selects who has the control of a laser, with this channel and the
+/// value that its file calls DMX, manual or static patterns. At 0 each one runs an automatic or a
+/// sound program. The colour channel of the mode names the dark value.
+const CONTROLLED: [(&str, usize, u8); 7] = [
+    (
+        "Kam-iLink-All-Colour-Models.qxf / Multi-colour - green, blue, cyan (GBC)",
+        1,
+        240,
+    ),
+    (
+        "Kam-iLink-All-Colour-Models.qxf / Multi-colour - red, blue, purple (RBP)",
+        1,
+        240,
+    ),
+    (
+        "Kam-iLink-All-Colour-Models.qxf / Multi-colour - red, green, yellow (RGY)",
+        1,
+        240,
+    ),
+    ("Laserworld-RS400G.qxf / Laserworld RS400G", 1, 192),
+    ("Microh-Firefly-RGY-II.qxf / Generic", 1, 150),
+    ("Stairville-DJ-Lase-150-RGY-MkII.qxf / DMX", 1, 240),
+    ("beamZ-LS-3DRG.qxf / Mode 1", 1, 156),
+];
 
 /// A laser can hurt eyes. So only the operator turns it on, with a value of Channels: at rest,
 /// with each colour and intensity, each channel of a laser is at its dark value. The Grand Master
 /// at 50% leaves the value of the operator, the Grand Master at 0% and Blackout make it dark.
+/// None of them gives the control to an automatic program ([`CONTROLLED`], REPAIR-COLOUR).
 #[test]
 fn only_the_operator_turns_a_laser_on() {
     let mut all = Box::new(Channels::NEW);
     let (mut modes, mut faults) = (0, Vec::new());
+    let mut under_control = Vec::new();
     for (name, kind, mode) in shelf_modes() {
         let lasers: Vec<usize> = (0..mode.channels.len())
             .filter(|&index| of_a_laser(&mode.channels[index], &kind))
@@ -1990,9 +2044,15 @@ fn only_the_operator_turns_a_laser_on() {
         };
         modes += 1;
         let mut desk = Desk::new(&rigged, &mut all);
+        let channels: Vec<&Channel> = lasers.iter().map(|&index| &mode.channels[index]).collect();
         let dark: Vec<(usize, u8)> = lasers
             .iter()
-            .map(|&index| (index, dark_laser(&mode.channels[index])))
+            .map(|&index| {
+                let channel = &mode.channels[index];
+                let control = controlled(channel, &channels);
+                under_control.extend(control.map(|value| (name.clone(), index + 1, value)));
+                (index, control.unwrap_or_else(|| dark_laser(channel)))
+            })
             .collect();
         // a value of the operator that is not the dark one
         let on: Vec<(usize, u8)> = dark
@@ -2048,6 +2108,11 @@ fn only_the_operator_turns_a_laser_on() {
         check("set in Channels, Blackout", &blackout, &dark);
     }
     assert!(modes > 100, "{modes} modes with a laser");
+    under_control.sort();
+    assert_eq!(
+        under_control,
+        CONTROLLED.map(|(name, channel, value)| (name.to_string(), channel, value))
+    );
     assert!(
         faults.is_empty(),
         "{} faults in {modes} modes:\n{}",

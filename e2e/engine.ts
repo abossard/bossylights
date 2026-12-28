@@ -251,15 +251,16 @@ function endedDark(log: string, devices: string[]): boolean {
  * In the folder `sessionLogs` the engine writes the file of each session log (`--session-logs`). `environment` has more variables of the computer for the engine.
  * With the folder `doctor` the engine has Doctor: it reads the checks of the folder `doctorChecks` (`--doctor-checks`), by default those of `doctor/`, as the app gives them, and keeps the results and the limits of the operator in this folder (`--doctor`). With no folder it has no Doctor. With `build` it names this commit as its build (`--build`), as the app gives it.
  * With `largestFile` the disk refuses each write that makes a file of the engine larger than this, in KiB.
+ * With the file `log` the engine writes its log into this file.
  * In the folder `copies` the engine keeps the copies of each show (SHOW-COPIES). With no folder it keeps none.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, controls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks = "doctor", build, largestFile }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; controls?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string; doctor?: string; doctorChecks?: string; build?: string; largestFile?: number } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData, copies, engineRules, controls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks = "doctor", build, largestFile, log }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string; copies?: string; engineRules?: string; controls?: string; sessionLogs?: string; environment?: Record<string, string>; ownFxScripts?: string; doctor?: string; doctorChecks?: string; build?: string; largestFile?: number; log?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
   const limited = largestFile === undefined ? [] : ["sh", "-c", `trap "" XFSZ; ulimit -f ${largestFile}; exec "$0" "$@"`];
   const [command, ...before] = [...limited, program];
   const engine = spawn(command, [...before, ...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, "--fx-scripts", "fx-scripts", ...(ownFxScripts === undefined ? [] : ["--own-fx-scripts", ownFxScripts]), ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...(copies === undefined ? [] : ["--copies", copies]), ...(engineRules === undefined ? [] : ["--engine-rules", engineRules]), ...(controls === undefined ? [] : ["--controls", controls]), ...(sessionLogs === undefined ? [] : ["--session-logs", sessionLogs]), ...(doctor === undefined ? [] : ["--doctor-checks", doctorChecks, "--doctor", doctor]), ...(build === undefined ? [] : ["--build", build]), ...source], {
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", log === undefined ? "inherit" : openSync(log, "a")],
     env: { ...process.env, PATH: `${resolve("e2e/local-only")}${delimiter}${process.env.PATH}`, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
@@ -301,7 +302,7 @@ export const test = base.extend<
     build: string | undefined;
     largestFile: number | undefined;
     engine: string;
-    openShow: (show: string, options?: { fixtures?: string; songData?: string }) => Promise<string>;
+    openShow: (show: string, options?: { fixtures?: string; songData?: string; log?: string }) => Promise<string>;
     reopen: (show: string, controls?: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;

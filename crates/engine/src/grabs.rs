@@ -217,13 +217,17 @@ impl Grabs {
     }
 
     /// A new grab of `held.value` on its lights, the latest: the grabs it takes the lights from no
-    /// longer hold them, and a colour lets go of each control that is a part of it. Its fade
+    /// longer hold them, and a colour lets go of each control that is a part of it, as Release does. Its fade
     /// channels fade in from the output in `fade`. Call [`Grabs::fits`] first.
     pub(crate) fn hold(&mut self, held: Held, fade: Duration, patch: &Patch) -> Vec<Change> {
         let mut changes = Vec::new();
         if held.value.property() == Property::Colour {
             for part in patch.colour_parts().iter().map(Property::Control) {
-                changes.extend(self.drop_holds(Some(part), &held.runs, patch, Duration::ZERO));
+                let dropped = self.drop_holds(Some(part), &held.runs, patch, Duration::ZERO);
+                if !dropped.is_empty() {
+                    changes.extend(dropped);
+                    changes.extend(self.rescale(Some(part), &held.runs, patch));
+                }
             }
         }
         changes.extend(self.take(held, fade, patch));
