@@ -104,6 +104,7 @@ const problems = [
   { name: "a plan that keeps the rules", want: null },
   { name: "the item of the step that runs is in _process/", change: (r) => move(r, "FADE", "_process/write-code"), active: "FADE", want: null },
   { name: "an item in _process/ that is not the item of the step", change: (r) => move(r, "FADE", "_process/write-code"), want: /only the item of the step that runs is in plan\/_process\/\. These items are there too: FADE\./ },
+  { name: "an item in the archive is no item of the plan", change: (r) => file(r, "plan/archive/done/03-0030-FADE/task.md", "x\n"), want: null },
   { name: "a folder that is not a state", change: (r) => file(r, "plan/blocked/03-0030-FADE/task.md", "x\n"), want: /not a state or an item: plan\/blocked/ },
   { name: "a folder in a state that is not an item", change: (r) => file(r, "plan/open/notes/a.md", "x\n"), want: /not a state or an item: plan\/open\/notes/ },
   { name: "an empty folder is no problem: git keeps no empty folder", change: (r) => mkdirSync(join(r, "plan/open/03-0040-EMPTY")), want: null },

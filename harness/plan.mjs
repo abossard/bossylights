@@ -6,6 +6,7 @@
 //     task.md: the text of the item, on one or more lines. The name of the item is only in the name of its folder.
 //   plan/sections/<SS>.md   the heading "## <n>. <name>" and the text of the section
 //   plan/handover/<NNN>.md  one entry of the handover log; the highest number is the newest
+//   plan/archive/           done items and handovers of the past, in done/ and handover/. No program reads them.
 //
 // Only the harness moves a folder, and a move is one rename(2).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -88,9 +89,9 @@ export function headItem(root, id) {
   return { id, parent: top ? parse(top)[4] : null, text: execFileSync("git", ["-C", root, "show", `HEAD:${own}`], { encoding: "utf8" }).trim().replace(/\s*\n\s*/g, " ") };
 }
 
-/** The folders in plan/ that are not a state, a phase, an item, sections or handover. */
+/** The folders in plan/ that are not a state, a phase, an item, sections, handover or the archive. */
 export function strange(root) {
-  const top = dirs(join(root, "plan")).filter((d) => ![...STATES, "_process", "sections", "handover"].includes(d)).map((d) => `plan/${d}`);
+  const top = dirs(join(root, "plan")).filter((d) => ![...STATES, "_process", "sections", "handover", "archive"].includes(d)).map((d) => `plan/${d}`);
   const states = [...STATES, ...dirs(join(root, "plan/_process")).map((p) => `_process/${p}`)];
   // An empty folder is not strange: git keeps no empty folder.
   const inner = states.flatMap((state) => dirs(join(root, "plan", state)).filter((name) => (!FOLDER.test(name) || !existsSync(join(root, "plan", state, name, "task.md"))) && readdirSync(join(root, "plan", state, name)).length > 0).map((name) => `plan/${state}/${name}`));
