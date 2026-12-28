@@ -77,7 +77,12 @@
 2. Cue stacks have the priority level High, Normal or Low.
 3. On the same level, intensity is HTP. All other attributes are LTP.
 
-The view Why shows the cue stack, the cue and the palette that control a channel.
+**Why** (sources of a value)
+
+- All sources of a channel. The source in control is the first in the list.
+- Reason, active time, cue stack, cue and palette for each source
+- Masters with the value before and after
+- Graph of the last 60 seconds
 
 **Masters**
 
@@ -136,6 +141,8 @@ Limits:
 - Commands for many fixtures: Hang, Stand, Grid
 - Room: dimensions, walls, booth, haze
 - Beams that stop at walls and at the booth
+- LED strips and pixel panels with real dimensions: length, width, row spacing, direction
+- Full screen and separate window
 - Distance measurement
 - Estimated values: fixture size and beam angle
 
@@ -204,12 +211,12 @@ The table gives the nearest term. A cell is empty if the official manual did not
 
 ## Status
 
-37 of 43 packages of the plan are complete.
+38 of 43 packages of the plan are complete.
 
-<img src="docs/img/readme/progress.svg" width="100%" alt="37 packages complete, 2 in work, 4 open">
+<img src="docs/img/readme/progress.svg" width="100%" alt="38 packages complete, 1 in part, 4 open">
 
 - **Ready:** the function is built, and an end-to-end test passes. The test operates the UI and compares the DMX values at the output. The devices are simulated.
-- **Last full test:** 27 December 2026. 589 browser tests and 855 Rust tests passed.
+- **Last full test:** 28 December 2026. 606 browser tests and 860 Rust tests passed.
 
 | Area | Functions | State | Test |
 |---|---|---|---|
@@ -224,8 +231,8 @@ The table gives the nearest term. A cell is empty if the official manual did not
 | Visualizer | 2D view, 3D view, room, walls, booth | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Comparison of the picture |
 | Engine and Doctor | Fault list, check of the rig | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Simulated faults. Real lights are not tested. |
 | Faders for each attribute | White, amber, lime, UV, colour temperature, focus, iris, frost, prism | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX, 3 rigs |
-| Why with all sources | All sources and masters of a channel, graph of 60 seconds | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work |  |
-| LED strips | Real dimensions of LED strips and panels, full screen, second window | <img src="docs/img/readme/state-in-work.svg" width="14" alt="">&nbsp;In work |  |
+| Why | All sources and masters of a channel, graph of 60 seconds | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | UI to DMX |
+| LED strips | Real dimensions of LED strips and panels, full screen, separate window | <img src="docs/img/readme/state-ready.svg" width="14" alt="">&nbsp;Ready | Comparison of the picture |
 | Channel fader, DMX monitor | 1 fader for a group of channels, live view of all channels | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
 | Larger rigs | Higher limits for fixtures and cues | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
 | Clear refusals | Reason and next step for each refused command | <img src="docs/img/readme/state-planned.svg" width="14" alt="">&nbsp;Planned |  |
