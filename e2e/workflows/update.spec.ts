@@ -875,7 +875,8 @@ test.describe(() => {
   test("The Update list is open and the operator presses Go: the list names Cue 2, Confirm stores into Cue 2, and Cue 2 gives the new value at the DMX output while Cue 1 keeps its value. The open list also follows one more held value and Release", { tag: ["@STATE-DESIGN"] }, async ({ page, engine: ENGINE, own, network }) => {
     /** The replies that the page does not have yet, while the test holds them back. A picture is no reply. */
     let held: Array<{ reply: string; give: () => void }> | undefined;
-    let refuses = false;
+    let removes = false;
+    let removed: unknown;
     const replies = new EventEmitter();
     await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
       const server = client.connectToServer();
@@ -885,8 +886,15 @@ test.describe(() => {
         held.push({ reply, give });
         replies.emit("reply");
       });
-      // The engine refuses a command for another show. It stands for a Confirm that the engine refuses.
-      client.onMessage((message) => server.send(refuses && String(message).includes('"Confirm"') ? JSON.stringify({ Send: { command: "ReleaseChannels", show_id: 2 ** 32 - 1 } }) : message));
+      // Another client removes Cue stack 2 while the Confirm of the page is on its way: the engine refuses the Confirm at its second cue stack.
+      client.onMessage((message) => {
+        if (!removes || !String(message).includes('"Confirm"')) return server.send(message);
+        removes = false;
+        void send(ENGINE, { RemoveLook: { look: 2 } }).then((reply) => {
+          removed = reply;
+          server.send(message);
+        });
+      });
     });
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     const status = page.getByTestId("status");
@@ -928,14 +936,21 @@ test.describe(() => {
     await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
     await update();
     await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
-    // The engine refuses Confirm: the list stays, with the reason, and no cue changes.
+    // The engine refuses Confirm, because Cue stack 2 is gone: the list stays, with the reason, and no cue changes, also not Cue 2 of Cue stack 1, which comes first.
     const before = (await query(ENGINE)).looks;
-    refuses = true;
+    removes = true;
     await confirm.click();
     await expect(programmer.getByRole("alert")).toHaveCount(1);
+    expect(removed).toBe("Accepted");
     await expect(lines).toHaveCount(2);
+    expect((await query(ENGINE)).looks, "a refused Confirm changes no cue").toEqual(before.filter(({ look }) => look !== 2));
+    // The other client takes the removal back, and the operator starts Cue stack 2 again: the list names its cue.
+    expect(await send(ENGINE, "Undo")).toBe("Accepted");
     expect((await query(ENGINE)).looks).toEqual(before);
-    refuses = false;
+    await useLayout(page, "Show");
+    await toggle(buttonOf(page, "Cue stack 2"), true);
+    await useLayout(page, "Programmer");
+    await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
     // Confirm: Cue 2 has the held value at the output after Release, and Cue 1 keeps its value.
     await confirm.click();
     await expect(list).toHaveCount(0);

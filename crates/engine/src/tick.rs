@@ -1,6 +1,7 @@
 //! The mutable tick state, scheduler, and cutover accounting. Nothing in this module
 //! waits for the front: commands arrive through one-way queues.
 
+use crate::before::TAKE;
 use crate::doctor_light::DoctorHolds;
 use crate::front::{Arrived, Brings, Retired, Sent, Version};
 use crate::fx_lane::{FxFrame, FxLanes, ScriptOf};
@@ -67,7 +68,7 @@ struct Sounded {
     /// The same for the intensity of each light that no dimmer carries, by the index of the light.
     intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
     /// Each cue stack that the take of the open song has on, and each part of the values that it holds
-    /// in the programmer. It never grows past [`SOUNDS`].
+    /// in the programmer. It never grows past [`TAKE`].
     take: Vec<Held>,
 }
 
@@ -80,7 +81,7 @@ impl Sounded {
             fx: [None; Cue::FX],
             plays: Box::new([SourceTag::REST; CHANNELS]),
             intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
-            take: Vec::with_capacity(SOUNDS),
+            take: Vec::with_capacity(TAKE),
         }
     }
 
@@ -109,7 +110,7 @@ impl Sounded {
             (_, Some(_), None) => sounding.plan.look().map(Held::Stack),
             _ => None,
         };
-        if self.take.len() < SOUNDS {
+        if self.take.len() < TAKE {
             self.take.extend(held);
         }
     }
@@ -1933,7 +1934,7 @@ impl Ticker {
         let stacks = self.sounded.take.iter().copied();
         self.shared
             .before_masters
-            .write_take(modifiers.chain(stacks));
+            .write_take(modifiers.chain(stacks), self.state.hands().values_gone());
         self.shared.before_masters.write(
             (
                 self.mixed.get(..count).unwrap_or_default(),

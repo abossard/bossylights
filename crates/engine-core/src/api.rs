@@ -1558,7 +1558,7 @@ impl Press {
 
     /// Returns what the release does, with the setting "Held press" `held`, after a press
     /// that `started` the cue stack or not, and that was `long` or a tap. It changes no
-    /// state.
+    /// state. A stop waits while another hand holds the same play with Flash.
     ///
     /// | Press \ release | after a tap | after a long press |
     /// |---|---|---|

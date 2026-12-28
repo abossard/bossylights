@@ -89,6 +89,14 @@ impl Clock {
         }
     }
 
+    /// The front queued a chunk of commands. A test can run a frame here. Only on a stepped clock.
+    pub(crate) fn queued(&self) {
+        #[cfg(any(feature = "test-support", debug_assertions))]
+        if let Some(steps) = &self.test.stepped {
+            steps.queued();
+        }
+    }
+
     /// A thread is done with a frame or an ask from its queue: written or drawn, or passed
     /// over. Counted only on a stepped clock.
     pub(crate) fn done(&self) {
@@ -256,6 +264,13 @@ mod stepped {
     /// The longest a running tick sleeps before it looks at the mode again.
     const PACE: Duration = Duration::from_millis(1);
 
+    /// What the front runs after each chunk that it queues, set once by a test.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "only the thread of the front reads it, and only a test sets it"
+    )]
+    type AfterChunk = std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>;
+
     /// Each due hand-over and what came of it, in the order the tick saw them.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Event {
@@ -322,6 +337,8 @@ mod stepped {
         done: AtomicU64,
         /// The tick thread ended: no wake comes again.
         ended: AtomicBool,
+        /// What the front runs after each chunk that it queues.
+        after_chunk: AfterChunk,
     }
 
     impl Steps {
@@ -334,6 +351,12 @@ mod stepped {
                 Mode::Hold
             } else {
                 Mode::Run
+            }
+        }
+
+        pub(super) fn queued(&self) {
+            if let Some(run) = self.after_chunk.get() {
+                run();
             }
         }
 
@@ -459,6 +482,7 @@ mod stepped {
             handed: AtomicU64::new(0),
             done: AtomicU64::new(0),
             ended: AtomicBool::new(false),
+            after_chunk: AfterChunk::new(),
         });
         let (events, read) = rtrb::RingBuffer::new(EVENTS);
         let clock = Clock {
@@ -488,6 +512,12 @@ mod stepped {
         pub(crate) fn of(mut self, tick: &Thread) -> Self {
             self.tick = Some(tick.clone());
             self
+        }
+
+        /// The thread of the front runs `run` after each chunk of commands that it queues. Only the
+        /// first `run` counts.
+        pub fn after_each_chunk(&self, run: impl Fn() + Send + Sync + 'static) {
+            let _ = self.steps.after_chunk.set(Box::new(run));
         }
 
         /// Call it after each change that a held tick waits for.

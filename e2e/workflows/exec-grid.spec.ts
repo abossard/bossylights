@@ -3948,6 +3948,130 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   await expectHeld(engine, REST);
 });
 
+/** The operator presses `button` with the pointer of its window and holds it. */
+async function holdOnScreen(button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await boxOf(button);
+  await button.page().mouse.move(x + width / 2, y + height / 2);
+  await button.page().mouse.down();
+}
+
+// REPAIR-PRESSES, Flash stays on: the operator holds Cue stack 1 with Flash on the screen, and the controller shows Page 2 in that time. The release ends what the press began: Cue stack 1, and not the cue stack that is now in this cell.
+// - The window loses its engine: the light goes, because the desk lets go. Then the pad holds Cue stack 1, and the old pointer comes up in the new connection: it does not end the hold of the pad.
+// - Page 2 has Cue stack 2 in the same cell: Cue stack 1 stays on while the pointer is down, and goes off at the release. It goes off also when the window loses the pointer.
+// - Page 2 has nothing in this cell, so the button goes: Cue stack 1 is off after the release, and the desk has no error.
+test("hold a Flash button on the screen while the controller shows another page: the release ends the cue stack of the press, also when its cell has another cue stack or none, and an old press ends no new hold after a lost connection", { tag: ["@APC-MINI"] }, async ({ page, engine, network, midi }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  let loseEngine = () => {};
+  await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+    const server = client.connectToServer();
+    loseEngine = () => {
+      void server.close();
+      void client.close();
+    };
+  });
+  const { mover, pages, red, plain, accepted } = await openForController(page, engine, network);
+  await accepted({ SetButtonPress: { look: red, press: "Flash" } });
+  const controller = await midi.plug();
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+  const first = padAt(1, 1);
+
+  await holdOnScreen(mover);
+  await expectHeld(engine, MOVER_RED);
+  loseEngine();
+  await expect(page.getByTestId("status")).not.toHaveText("connected");
+  await expectHeld(engine, REST);
+  controller.press(first);
+  await expectHeld(engine, MOVER_RED);
+  await page.clock.runFor(RETRY_MS);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await page.mouse.up();
+  await settled(page);
+  await expectHeld(engine, MOVER_RED);
+  controller.release(first);
+  await expectHeld(engine, REST);
+
+  const cases = [
+    { has: "Cue stack 2", cell: [1, 1], letsGo: () => page.mouse.up() },
+    { has: "Cue stack 2", cell: [1, 1], letsGo: () => page.evaluate(() => void window.dispatchEvent(new Event("blur"))) },
+    { has: "nothing", cell: [2, 2], letsGo: () => page.mouse.up() },
+  ] as const;
+  for (const { has, cell, letsGo } of cases) {
+    await accepted({ MoveButton: { look: plain, page: 2, cell: [...cell] } });
+    await holdOnScreen(mover);
+    await expectHeld(engine, MOVER_RED);
+    controller.tap(rightKey(2));
+    await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+    await settled(page);
+    if (has !== "nothing") await expectHeld(engine, MOVER_RED);
+    await letsGo();
+    await settled(page);
+    await expectHeld(engine, REST);
+    expect(errors, `Page 2 has ${has} in the cell of the button`).toEqual([]);
+    await page.mouse.up();
+    controller.tap(rightKey(1));
+    await expectPages(pages, ["Page 1", "Page 2"], "Page 1");
+  }
+});
+
+// REPAIR-PRESSES, First release wins: each control that holds Cue stack 1 with Flash is a hand, on the screen, on the controller and in a second window. The Mover is red until the last hand lets go, in each order of the releases.
+// - A tap on Blackout and the next one show that the engine did the release of the pad before them.
+// - The USB cable goes: the controller lets go only its own hold. It also holds Blackout, which goes at the same moment.
+test("hold a Flash cue stack with the screen and with a pad, or in 2 windows: the light stays on until the last control lets go, also when the first one is the controller that loses its cable", { tag: ["@APC-MINI"] }, async ({ page, engine, network, midi }) => {
+  const { mover, red, accepted } = await openForController(page, engine, network);
+  await accepted({ SetButtonPress: { look: red, press: "Flash" } });
+  const controller = await midi.plug();
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+  const first = padAt(1, 1);
+  const expectHolds = (latched: boolean, holders: number) => afterPicture(engine, ({ state }) => state.blackout_hold).toEqual({ latched, holders });
+  /** The engine did all that the controller sent before. */
+  const heard = async () => {
+    for (const latched of [true, false]) {
+      controller.tap(BLACKOUT_KEY);
+      await expectHolds(latched, 0);
+    }
+  };
+  const [screenDown, screenUp] = [() => holdOnScreen(mover), () => page.mouse.up().then(() => settled(page))];
+  const padDown = () => onController(engine, 1, () => controller.press(first));
+  const padUp = async () => {
+    controller.release(first);
+    await heard();
+  };
+  const unplug = async () => {
+    controller.press(BLACKOUT_KEY);
+    await expectHolds(false, 1);
+    await controller.unplug();
+    await expectHolds(false, 0);
+  };
+  const second = await page.context().newPage();
+  await second.goto(`/?engine=ws://${engine}/api`);
+  await expect(second.getByTestId("status")).toHaveText("connected");
+  const moverInSecond = second.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: named("Cue stack 1") });
+  const [secondDown, secondUp] = [() => holdOnScreen(moverInSecond), () => second.mouse.up().then(() => settled(second))];
+
+  // The 2 presses, and then the 2 releases.
+  const orders = [
+    [screenDown, padDown, padUp, screenUp],
+    [screenDown, padDown, screenUp, padUp],
+    [padDown, screenDown, padUp, screenUp],
+    [screenDown, secondDown, secondUp, screenUp],
+    [screenDown, secondDown, screenUp, secondUp],
+    [screenDown, padDown, unplug, screenUp],
+  ];
+  for (const [down, downToo, up, lastUp] of orders) {
+    await down();
+    await expectHeld(engine, MOVER_RED);
+    await downToo();
+    await Promise.all([settled(page), settled(second)]);
+    await expectHeld(engine, MOVER_RED);
+    await up();
+    await expectHeld(engine, MOVER_RED);
+    await lastUp();
+    await expectHeld(engine, REST);
+  }
+});
+
 /** The colour Blue of a mapping on the controller. */
 const BLUE_OFF = "45 at 50%";
 const BLUE_RUNS = "45 at 100%";

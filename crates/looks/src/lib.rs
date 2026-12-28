@@ -37,12 +37,12 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, ControlSet, Cue, CueFx, CuePhase,
-    ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level, LightRun,
-    LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
-    LookTiming, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange, PageSize,
-    PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod, Rgb,
-    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Command, ControlSet, Cue, CueFx,
+    CuePhase, ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, LOOKS, Level,
+    LightRun, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTimeUnit, LookTiming, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange,
+    PageSize, PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod,
+    Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 use rig::room::Venue;
@@ -1339,6 +1339,46 @@ impl Looks {
         Ok(rows.into())
     }
 
+    /// Whether the cue that `command` names, and the FX of it, is the one that has this place in `was`,
+    /// the looks that the operator saw. It can have other values since. True for a command that names
+    /// no cue.
+    pub fn names_as_in(&self, was: &Self, command: &Command) -> bool {
+        if core::ptr::eq(self, was) {
+            return true;
+        }
+        let (look, cue, fx) = if let Command::RemoveCue { look, cue }
+        | Command::MoveCue { look, cue, .. }
+        | Command::UpdateCue { look, cue, .. }
+        | Command::UpdateCueChannels { look, cue, .. }
+        | Command::SetFadeIn { look, cue, .. }
+        | Command::SetHold { look, cue, .. }
+        | Command::SetNote { look, cue, .. }
+        | Command::AddFx { look, cue, .. } = *command
+        {
+            (look, cue, None)
+        } else if let Command::SetFx { look, cue, at, .. }
+        | Command::RemoveFx { look, cue, at }
+        | Command::MoveFx { look, cue, at, .. } = *command
+        {
+            (look, cue, Some(at))
+        } else {
+            return true;
+        };
+        // a cue stack that is gone is refused with its own reason
+        let (Ok(before), Ok(now)) = (was.cue_stack(look), self.cue_stack(look)) else {
+            return true;
+        };
+        let cues = |rows: &[SavedLook]| rows.iter().map(|row| row.cue).collect::<Vec<_>>();
+        let (before, now) = (cues(before), cues(now));
+        let place = |number: u16| usize::from(number).wrapping_sub(1);
+        let cue = place(cue);
+        let same_fx = |fx| match (before.get(cue), now.get(cue)) {
+            (Some(before), Some(now)) => keeps_place(before.fx(), now.fx(), place(fx)),
+            (None, _) | (_, None) => true,
+        };
+        keeps_place(&before, &now, cue) && fx.is_none_or(same_fx)
+    }
+
     /// The rows of the cue stack `look`.
     fn cue_stack(&self, look: u16) -> Result<&[SavedLook], Refusal> {
         let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
@@ -1979,4 +2019,24 @@ impl Looks {
         }
         Ok(())
     }
+}
+
+/// Whether the thing at the place `at` of `was`, counted from 0, still has this place in `now`. One
+/// thing with other values moved nothing. Between equal neighbours nothing says which one went, so
+/// then the answer is no.
+fn keeps_place<T: PartialEq>(was: &[T], now: &[T], at: usize) -> bool {
+    let equal = |(was, now): &(&T, &T)| was == now;
+    let head = was.iter().zip(now).take_while(equal).count();
+    let rest = |list| <[T]>::iter(list).skip(head).rev();
+    let tail = rest(was).zip(rest(now)).take_while(equal).count();
+    let changed_end = was.len() - tail;
+    if was.len() == now.len() && changed_end <= head + 1 {
+        return true;
+    }
+    if at < head {
+        // a list that only got longer at its end has `head == was.len()`
+        let to_change = was.iter().skip(at).take(head + 1 - at);
+        return head == was.len() || to_change.clone().any(|thing| was.get(at) != Some(thing));
+    }
+    was.len() == now.len() && at >= changed_end
 }

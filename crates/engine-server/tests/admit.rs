@@ -10,7 +10,10 @@
 mod common;
 mod test_waits;
 
-use common::{Heard, Socket, answer, busy, command, connect, open, send, serve};
+use common::{
+    Heard, Socket, answer, busy, command, connect, on_one_base, open, send, serve, serve_virtual,
+    taken,
+};
 use engine::Unsent;
 use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
 use engine_core::{
@@ -20,6 +23,7 @@ use engine_core::{
 use engine_core::{GridCell, PLAYS};
 use fixture_library::Fixture;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -918,4 +922,486 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
             let _ = std::fs::remove_file(&file);
         });
     }
+}
+
+/// A runtime whose tasks take turns on 1 thread, and whose blocking pool has 1 thread: so the edits of
+/// [`on_one_base`] are admitted in their order.
+fn in_order() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// A served desk in virtual time with a strip of `count` pixels at 1:1.
+async fn pixels(count: u16) -> (SocketAddr, Socket) {
+    let (engine, sender, clock) = engine_server::Virtual::start(Universes::ONE).unwrap();
+    let address = serve_virtual(engine, sender, clock, None).await;
+    let mut desk = connect(address).await;
+    let strip = json!({"PatchStrip": {"name": "LED", "pixels": count, "color": "Rgb",
+        "at": {"universe": 1, "address": 1}}});
+    assert_eq!(
+        command(&mut desk, strip).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    (address, desk)
+}
+
+fn colour(light: u16, [red, green, blue]: [u16; 3]) -> Value {
+    json!({"SetColour": {"target": {"Light": {"light": light}},
+        "red": red, "green": green, "blue": blue}})
+}
+
+const BLUE: [u16; 3] = [0, 0, u16::MAX];
+
+async fn picture(desk: &mut Socket) -> Value {
+    send(desk, &json!("Query")).await;
+    answer(desk).await["Picture"].take()
+}
+
+/// The first `N` channels of the last frame.
+async fn sent<const N: usize>(desk: &mut Socket) -> [u8; N] {
+    let picture = picture(desk).await;
+    std::array::from_fn(|at| picture["frame"][0][at].as_u64().unwrap() as u8)
+}
+
+/// Records each of `cues` as a cue of cue stack 1, with its colour on light 1. The programmer holds
+/// white after it.
+async fn recorded(desk: &mut Socket, cues: &[[u8; 3]]) {
+    let max = |bytes: [u8; 3]| bytes.map(|byte| u16::from(byte) * 257);
+    for (at, cue) in cues.iter().enumerate() {
+        assert!(taken(&command(desk, colour(1, max(*cue))).await));
+        let record = match at {
+            0 => json!("Record"),
+            _ => json!({"RecordCue": {"look": 1}}),
+        };
+        let reply = command(desk, record).await;
+        assert!(reply.get("Refused").is_none(), "{reply}");
+    }
+    assert!(taken(&command(desk, colour(1, [u16::MAX; 3])).await));
+}
+
+/// The reply to an edit that is refused for `reason`, or taken.
+fn reply_of(refused: Option<&str>) -> Value {
+    refused.map_or_else(
+        || json!("Accepted"),
+        |reason| json!({"Refused": {"reason": reason}}),
+    )
+}
+
+/// The operator sees a cue at a place and changes it. When another client removes or moves a cue first,
+/// so that another cue is at this place, the change is refused and the other cue stays. An edit that
+/// leaves the cue at its place does not stop the change. Between 2 equal cues nothing says which one
+/// went, so the change is refused. Go gives the cues at the output.
+#[test]
+fn an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place() {
+    let remove = |cue| json!({"RemoveCue": {"look": 1, "cue": cue}});
+    let to = |cue, to| json!({"MoveCue": {"look": 1, "cue": cue, "to": to}});
+    let light = json!({"Light": {"light": 1}});
+    let update = json!({"UpdateCue": {"look": 1, "cue": 1, "property": "Colour",
+        "target": light}});
+    let group = json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
+    let record = json!({"RecordCue": {"look": 1}});
+    let [red, green, blue, white] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3]];
+    let three = [red, green, blue];
+    let twins = [red, red, blue];
+    let stale = Some("Stale");
+    // (the cues, the edit of the other client, the edit that comes second, why it is refused, the cues
+    // after it)
+    let mut cases = vec![
+        (
+            "red is moved, remove red",
+            three,
+            to(1, 3),
+            remove(1),
+            stale,
+            vec![green, blue, red],
+        ),
+        (
+            "a new group, remove red",
+            three,
+            group.clone(),
+            remove(1),
+            None,
+            vec![green, blue],
+        ),
+        (
+            "a new group, Update red",
+            three,
+            group,
+            update.clone(),
+            None,
+            vec![white, green, blue],
+        ),
+        (
+            "blue is gone, remove red",
+            three,
+            remove(3),
+            remove(1),
+            None,
+            vec![green],
+        ),
+        (
+            "a new cue, remove red",
+            three,
+            record,
+            remove(1),
+            None,
+            vec![green, blue, white],
+        ),
+        (
+            "red is white now, remove it",
+            three,
+            update.clone(),
+            remove(1),
+            None,
+            vec![green, blue],
+        ),
+        (
+            "the cue stack is gone, remove red",
+            three,
+            json!({"RemoveLook": {"look": 1}}),
+            remove(1),
+            Some("NoSuchLook"),
+            vec![],
+        ),
+        (
+            "1 of 2 equal cues is gone, remove the first",
+            twins,
+            remove(1),
+            remove(1),
+            stale,
+            vec![red, blue],
+        ),
+        (
+            "1 of 2 equal cues is gone, remove the second",
+            twins,
+            remove(1),
+            remove(2),
+            stale,
+            vec![red, blue],
+        ),
+        (
+            "blue is gone, remove 1 of 2 equal cues",
+            twins,
+            remove(3),
+            remove(1),
+            None,
+            vec![red],
+        ),
+    ];
+    let edits_of_red = [
+        ("red is gone, remove red", remove(1)),
+        ("red is gone, move red", to(1, 2)),
+        ("red is gone, Update red", update),
+        (
+            "red is gone, Fade in of red",
+            json!({"SetFadeIn": {"look": 1, "cue": 1, "seconds": 5}}),
+        ),
+        (
+            "red is gone, Hold of red",
+            json!({"SetHold": {"look": 1, "cue": 1, "seconds": 5}}),
+        ),
+        (
+            "red is gone, note of red",
+            json!({"SetNote": {"look": 1, "cue": 1, "note": "red"}}),
+        ),
+    ];
+    let after = [green, blue];
+    cases.extend(
+        edits_of_red.map(|(case, edit)| (case, three, remove(1), edit, stale, after.into())),
+    );
+    let runtime = in_order();
+    let mut wrong = Vec::new();
+    for (case, before, first, second, refused, cues) in cases {
+        runtime.block_on(async {
+            let (address, mut desk) = pixels(2).await;
+            recorded(&mut desk, &before).await;
+            let timing = json!({"SetTiming": {"look": 1, "timing": "Cue"}});
+            assert_eq!(command(&mut desk, timing).await, "Accepted");
+
+            let pool = busy().await;
+            let [mut one, mut two] = on_one_base(address, case, [first, second]).await;
+            drop(pool);
+            let replies = [answer(&mut one).await, answer(&mut two).await];
+
+            assert!(taken(&command(&mut desk, json!("ReleaseAll")).await));
+            let start = command(&mut desk, json!({"StartLook": {"look": 1}})).await;
+            assert_eq!(
+                start.get("Refused").is_some(),
+                cues.is_empty(),
+                "{case}: {start}"
+            );
+            let count = picture(&mut desk).await["looks"].as_array().unwrap().len();
+            let mut plays = Vec::new();
+            for _ in 0..count {
+                common::advance(address, 100).await;
+                plays.push(sent::<3>(&mut desk).await);
+                let go = json!({"Go": {"look": 1}});
+                assert_eq!(command(&mut desk, go).await, "Accepted");
+            }
+            if replies[0].get("Refused").is_some()
+                || replies[1] != reply_of(refused)
+                || plays != cues
+            {
+                wrong.push(format!(
+                    "{case}: {replies:?}, the cues {plays:?}, not {cues:?}"
+                ));
+            }
+            send(&mut desk, &json!("Stop")).await;
+            answer(&mut desk).await;
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The FX of a cue have places too. A change of an FX is for the FX that the operator saw, in the cue
+/// that the operator saw, or it is refused and changes no other FX.
+#[test]
+fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() {
+    let remove = |at| json!({"RemoveFx": {"look": 1, "cue": 1, "at": at}});
+    let to = |at, to| json!({"MoveFx": {"look": 1, "cue": 1, "at": at, "to": to}});
+    let size = |cue, at, size: u8| json!({"SetFx": {"look": 1, "cue": cue, "at": at, "change": {"Size": size}}});
+    let add = |cue| json!({"AddFx": {"look": 1, "cue": cue, "group": "LEDs"}});
+    let remove_cue = json!({"RemoveCue": {"look": 1, "cue": 1}});
+    let stale = Some("Stale");
+    let three = [10, 20, 30];
+    let twins = [10, 10, 30];
+    let with_green = |sizes: &[u8]| vec![sizes.to_vec(), vec![40]];
+    // (the sizes of the FX of the red cue, the edit of the other client, the edit that comes second, why
+    // it is refused, the sizes of the FX of each cue after it). The FX of the green cue has the size 40.
+    let cases = [
+        (
+            "FX 1 is gone, remove it",
+            three,
+            remove(1),
+            remove(1),
+            stale,
+            with_green(&[20, 30]),
+        ),
+        (
+            "FX 1 is gone, set its size",
+            three,
+            remove(1),
+            size(1, 1, 50),
+            stale,
+            with_green(&[20, 30]),
+        ),
+        (
+            "FX 1 is gone, move it",
+            three,
+            remove(1),
+            to(1, 2),
+            stale,
+            with_green(&[20, 30]),
+        ),
+        (
+            "FX 1 is moved, remove it",
+            three,
+            to(1, 3),
+            remove(1),
+            stale,
+            with_green(&[20, 30, 10]),
+        ),
+        (
+            "FX 1 has another size, remove it",
+            three,
+            size(1, 1, 50),
+            remove(1),
+            None,
+            with_green(&[20, 30]),
+        ),
+        (
+            "FX 3 is gone, set the size of FX 1",
+            three,
+            remove(3),
+            size(1, 1, 50),
+            None,
+            with_green(&[50, 20]),
+        ),
+        (
+            "a new FX, set the size of FX 1",
+            three,
+            add(1),
+            size(1, 1, 50),
+            None,
+            with_green(&[50, 20, 30, 100]),
+        ),
+        (
+            "1 of 2 equal FX is gone, remove the first",
+            twins,
+            remove(1),
+            remove(1),
+            stale,
+            with_green(&[10, 30]),
+        ),
+        (
+            "the cue is gone, remove its FX 1",
+            three,
+            remove_cue.clone(),
+            remove(1),
+            stale,
+            vec![vec![40]],
+        ),
+        (
+            "the cue is gone, set the size of its FX 1",
+            three,
+            remove_cue.clone(),
+            size(1, 1, 50),
+            stale,
+            vec![vec![40]],
+        ),
+        (
+            "the cue is gone, add an FX",
+            three,
+            remove_cue,
+            add(1),
+            stale,
+            vec![vec![40]],
+        ),
+    ];
+    let runtime = in_order();
+    let mut wrong = Vec::new();
+    for (case, before, first, second, refused, after) in cases {
+        runtime.block_on(async {
+            let (address, mut desk) = pixels(2).await;
+            recorded(&mut desk, &[[255, 0, 0], [0, 255, 0]]).await;
+            let group =
+                json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
+            let mut edits = vec![group, add(2), size(2, 1, 40)];
+            for (at, of) in (1..).zip(before) {
+                edits.extend([add(1), size(1, at, of)]);
+            }
+            for edit in edits {
+                assert_eq!(command(&mut desk, edit).await, "Accepted", "{case}");
+            }
+
+            let pool = busy().await;
+            let [mut one, mut two] = on_one_base(address, case, [first, second]).await;
+            drop(pool);
+            let replies = [answer(&mut one).await, answer(&mut two).await];
+
+            let looks = picture(&mut desk).await["looks"].take();
+            let sizes = |look: &Value| {
+                let layers = look["cue"]["fx"].as_array().unwrap().iter();
+                layers
+                    .map(|fx| fx["size"].as_u64().unwrap() as u8)
+                    .collect()
+            };
+            let has: Vec<Vec<u8>> = looks.as_array().unwrap().iter().map(sizes).collect();
+            if replies != [json!("Accepted"), reply_of(refused)] || has != after {
+                wrong.push(format!(
+                    "{case}: {replies:?}, the sizes {has:?}, not {after:?}"
+                ));
+            }
+            send(&mut desk, &json!("Stop")).await;
+            answer(&mut desk).await;
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// @UPDATE-PALETTE: Confirm stores into each palette and each cue of the list, or into none of them.
+/// When another client took 1 of the cue stacks, the cue or the value away, Confirm is refused, and the
+/// light of the palette is as before after Release. When another edit comes first, Confirm stores all
+/// into the new show. 1 Undo takes back all that Confirm stored.
+#[test]
+fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
+    /// The most entries of a cue: 1 light with its own colour is 1 entry.
+    const ENTRIES: u16 = 64;
+    /// When the other client makes its edit.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum At {
+        /// Before Confirm.
+        Before,
+        /// While Confirm is on its way into the show.
+        Between,
+    }
+    let [red, green] = [[u16::MAX, 0, 0], [0, u16::MAX, 0]];
+    let group = json!({"SetGroup": {"name": "LEDs", "members": [{"Fixture": {"fixture": 1}}]}});
+    let gone = json!({"RemoveLook": {"look": 2}});
+    let first_cue = json!({"RemoveCue": {"look": 2, "cue": 1}});
+    let let_go = json!({"ReleaseColour": {"target": {"Light": {"light": 2}}}});
+    // (the edit of the other client, when, why Confirm is refused). With `TooManyEntries` the cue of cue
+    // stack 2 is full, and Confirm stores 1 more light into it.
+    let cases = [
+        (group.clone(), At::Before, None),
+        (group.clone(), At::Between, None),
+        (gone.clone(), At::Before, Some("NoSuchLook")),
+        (gone, At::Between, Some("NoSuchLook")),
+        (first_cue, At::Between, Some("Stale")),
+        (let_go, At::Before, Some("EmptyProgrammer")),
+        (group, At::Before, Some("TooManyEntries")),
+    ];
+    let runtime = in_order();
+    let mut wrong = Vec::new();
+    for (meanwhile, at, refused) in cases {
+        let case = format!("Confirm, {at:?}: {meanwhile}");
+        let full = refused == Some("TooManyEntries");
+        runtime.block_on(async {
+            let (address, mut desk) = pixels(if full { 1 + ENTRIES + 1 } else { 2 }).await;
+            let mut edits = vec![
+                json!({"SetColourPalette": {"name": "Ruby", "red": red[0], "green": 0, "blue": 0}}),
+                json!({"ApplyPalette": {"target": {"Light": {"light": 1}}, "palette": "Ruby", "fade": 0}}),
+                json!("Record"),
+            ];
+            if full {
+                edits.extend((1..=ENTRIES).map(|at| colour(1 + at, [1_000 * at, 0, 0])));
+                edits.extend([json!("Record"), colour(1 + ENTRIES + 1, BLUE)]);
+            } else {
+                edits.extend([colour(2, green), json!("Record")]);
+                edits.extend([colour(2, red), json!({"RecordCue": {"look": 2}})]);
+                edits.push(colour(2, BLUE));
+            }
+            edits.push(colour(1, BLUE));
+            for edit in edits {
+                let reply = command(&mut desk, edit).await;
+                assert!(reply.get("Refused").is_none(), "{case}: {reply}");
+            }
+            send(&mut desk, &json!("UpdateSources")).await;
+            let sources = answer(&mut desk).await["UpdateSources"]["sources"].take();
+            assert_eq!(sources.as_array().unwrap().len(), 2, "{case}: {sources}");
+            let confirm = json!({"Program": {"step": 101, "act": {"Confirm": {
+                "lines": [{"sources": sources, "palette": true}],
+                "cue": full.then(|| json!({"look": 2, "cue": 1}))}}}});
+            let mut before = picture(&mut desk).await;
+            let [other, reply] = if at == At::Before {
+                let other = command(&mut connect(address).await, meanwhile).await;
+                before = picture(&mut desk).await;
+                send(&mut desk, &confirm).await;
+                [other, answer(&mut desk).await]
+            } else {
+                let pool = busy().await;
+                let [mut one, mut two] = on_one_base(address, &case, [meanwhile, confirm]).await;
+                drop(pool);
+                [answer(&mut one).await, answer(&mut two).await]
+            };
+            assert!(other.get("Refused").is_none(), "{case}: {other}");
+            let after = picture(&mut desk).await;
+            // between, the cues also have the edit of the other client
+            let stays = after["palettes"] == before["palettes"]
+                && (at == At::Between || after["looks"] == before["looks"]);
+            let release = json!({"Release": {"target": null, "fade": 0}});
+            assert_eq!(command(&mut desk, release).await, "Accepted", "{case}");
+            let released = sent::<6>(&mut desk).await;
+            let all_or_nothing = match refused {
+                Some(_) => stays && released[..3] == [255, 0, 0] && released[5] == 0,
+                None => released == [0, 0, 255, 0, 0, 255],
+            };
+            let mut answers = reply_of(refused);
+            if full {
+                answers["Refused"]["reason"] = json!({"TooManyEntries": {"most": ENTRIES}});
+            }
+            if reply != answers || !all_or_nothing {
+                wrong.push(format!("{case}: {reply}, after Release {released:?}"));
+            } else if refused.is_none() {
+                assert_eq!(command(&mut desk, json!("Undo")).await, "Accepted");
+                assert_eq!(sent(&mut desk).await, [255, 0, 0, 0, 255, 0], "{case}: 1 Undo");
+            }
+            send(&mut desk, &json!("Stop")).await;
+            answer(&mut desk).await;
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

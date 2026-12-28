@@ -721,6 +721,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
       setMode({ tool: current.tool, look });
     }
   };
+  /** The hold of the button of `look`: its release is for this cue stack, also when the page changed under the finger. */
+  const heldButton = (look: number) => ({ onDown: () => pressButton(look), onUp: () => void playUp(look), onLost: () => void playUp(look) });
   /** The selected cell of the view Phases takes the cue stack `look`, and the cue stack does not start. */
   const give = async (tool: PhaseTool, look: number) => {
     const stacks = props.engine.picture()?.phase_stacks;
@@ -1162,7 +1164,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                   own={colourOf(stack().look)?.colour}
                                   state={stackLevel(props.engine, stack().look) !== undefined ? "on" : "off"}
                                   blink={blinkOf(runs(stack().look), clock()?.beat ?? 0)}
-                                  held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
+                                  held={heldButton(stack().look)}
                                   onPress={() => {}}
                                 />
                               }

@@ -1326,7 +1326,7 @@ const IN_ITS_WINDOW = "The Visualizer is in its own window. Close that window to
 const IN_ANOTHER_WINDOW = "The Visualizer is open in another window.";
 
 // STRIPS, full screen and the own window: the operator puts the Visualizer on a second display.
-// Full screen fills the display with the view and its tools. It ends with a second press, and when the layout has no Visualizer in 3D or the engine is lost: else a black page is over the desk.
+// Full screen fills the display with the view and its tools. It ends with a second press, and when the layout has no Visualizer in 3D, the 3D does not work or the engine is lost: else a black page is over the desk.
 // Own window opens the view in a window of its own, with the same selection and the same show. Only this window draws, and the desk says where the view is. A third window waits, and draws when the second one closes.
 // The view is back on the desk when the window closes, and also when its page ends. The window comes back alone after a reload and after a lost connection.
 // The status of each page has the frame of its picture (`data-frame`), also in the own window, where it can be hidden. No press here changes a channel.
@@ -1408,6 +1408,36 @@ test("press Full screen and Own window: the view fills the display, then only it
   for (const name of ["Full screen", "Own window"]) await expect(roomButtonOf(view, name), `2D has no button ${name}`).toHaveCount(0);
   expect(await send(ENGINE, stage("3D"))).toBe("Accepted");
   await expect(canvas).toBeVisible();
+
+  // The computer takes the 3D away, as after a fault of its graphics: the message shows, and full screen ends on the desk, so a press gets to Blackout. When the 3D comes back, the view and full screen work again.
+  /** The computer takes the 3D of `shown` away. The answer gives it back. */
+  const lose3D = async (shown: Locator) => {
+    const lost = await shown.evaluateHandle((element) => {
+      const drawn = element instanceof HTMLCanvasElement ? element : element.querySelector("canvas")!;
+      const extension = drawn.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+      extension.loseContext();
+      return extension;
+    });
+    return () => lost.evaluate((extension) => extension.restoreContext());
+  };
+  const noPicture = (of: Locator) => of.getByText("3D does not work on this computer. Select 2D.", { exact: true });
+  const blackout = barOf(page).getByRole("button", { name: /^Blackout/ });
+  await fillDisplay();
+  const giveBack = await lose3D(canvas);
+  await expect(noPicture(view)).toBeVisible();
+  await showsDesk("the computer took the 3D away");
+  await same("the lost 3D");
+  await blackout.click();
+  await afterEngine(async () => (await lit())["1/6"] ?? 0, { message: "a press on Blackout after the 3D went" }).toBe(0);
+  await blackout.click();
+  await same("Blackout on and off again");
+  await giveBack();
+  await expect(canvas, "the view is back with the 3D").toBeVisible();
+  await expect(noPicture(view)).toHaveCount(0);
+  await drawnAs(canvas, "the red Mover after the 3D is back", isRed);
+  await fillDisplay();
+  await pressIn(view, "Full screen");
+  await showsDesk("a press after the 3D is back");
   await same("full screen");
 
   // A browser that blocks the window: the desk says what to do and keeps the view.
@@ -1505,6 +1535,12 @@ test("press Full screen and Own window: the view fills the display, then only it
   await own.bringToFront(); // Headless Chromium gives full screen only to the window in front, and a new window is not in front there.
   await pressIn(ownView, "Full screen");
   await expect(own.locator("html:fullscreen"), "the full page of the own window fills the display, with its messages").toHaveCount(1);
+  const giveBackOwn = await lose3D(canvasOf3D(ownView));
+  await expect(noPicture(ownView)).toBeVisible();
+  await expect(own.locator("html:fullscreen"), "full screen stays in the own window while it has no 3D").toHaveCount(1);
+  await giveBackOwn();
+  await expect(canvasOf3D(ownView)).toBeVisible();
+  await expect(own.locator("html:fullscreen"), "full screen stays when the 3D is back").toHaveCount(1);
   await lose(own);
   await expectBack("the own window lost the engine");
   await expect(own.locator("html:fullscreen"), "full screen stays while the window connects again").toHaveCount(1);
@@ -1550,6 +1586,22 @@ test("press Full screen and Own window: the view fills the display, then only it
   await page.clock.runFor(RETRY_MS);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await same("each window");
+
+  // The part that draws the 3D does not load, and full screen is on in that time: the desk shows, with the message.
+  let refuses = () => {};
+  const refused = new Promise<void>((done) => void (refuses = done));
+  await page.route(/stage-3d/, async (route) => {
+    await refused;
+    await route.abort();
+  });
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await useLayout(page, "Stage");
+  await fillDisplay();
+  refuses();
+  await expect(noPicture(view)).toBeVisible();
+  await showsDesk("the 3D part did not load");
+  await same("the 3D part that did not load");
 });
 
 // VISUALIZER-ROOM: the operator hangs the Mover and looks at it from each side. A cue stack holds the Mover in red, with its tilt in the middle of its travel.

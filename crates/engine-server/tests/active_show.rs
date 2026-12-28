@@ -3,13 +3,14 @@
 mod common;
 mod test_waits;
 
-use common::{Socket, answer, command, connect, open, send};
+use common::{Socket, advance, answer, busy, command, connect, on_one_base, open, send, taken};
 use engine::{Engine, Sender};
 use engine_core::Universes;
 use engine_server::{Virtual, serve_on, show};
 use serde_json::{Value, json};
 use std::fs;
-use std::path::Path;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, block_in_place};
 
@@ -28,6 +29,16 @@ async fn serve(
     clock: Option<Virtual>,
     locator: &Path,
 ) -> (Socket, Server) {
+    let (_, desk, server) = served(engine, sender, clock, locator).await;
+    (desk, server)
+}
+
+async fn served(
+    engine: Engine,
+    sender: Sender,
+    clock: Option<Virtual>,
+    locator: &Path,
+) -> (SocketAddr, Socket, Server) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(serve_on(
@@ -38,7 +49,7 @@ async fn serve(
         None,
         Some(show::Source::Locator(locator.to_owned())),
     ));
-    (connect(address).await, server)
+    (address, connect(address).await, server)
 }
 
 async fn picture(desk: &mut Socket) -> Value {
@@ -190,26 +201,32 @@ async fn opening_a_show_replaces_the_song_list_and_closes_the_open_song() {
     stop(desk, server).await;
 }
 
-/// @STATE-DESIGN: The Playhead is the only source of the open song. The tick holds between the press
-/// and its frame, so a picture of this time has the song before it, with the Playhead of this song.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_before_it() {
-    let folder = tempfile::tempdir().unwrap();
-    let file = folder.path().join("Garage.bossylights");
+/// A garage show with 2 songs, whose audio hashes are "ab" and "cd" 32 times, and its locator.
+fn two_songs(folder: &Path) -> PathBuf {
+    let file = folder.join("Garage.bossylights");
     let mut show: Value = serde_json::from_slice(GARAGE).unwrap();
     show["songs"] = ["ab", "cd"]
         .map(|hash| {
             json!({
-                "path": folder.path().join("Friday.mp3"), "hash": hash.repeat(32),
+                "path": folder.join("Friday.mp3"), "hash": hash.repeat(32),
                 "title": hash, "length": 180_000
             })
         })
         .into();
     fs::write(&file, serde_json::to_vec(&show).unwrap()).unwrap();
+    let locator = folder.join("show-location");
+    fs::write(&locator, serde_json::to_vec(&[&file]).unwrap()).unwrap();
+    locator
+}
+
+/// @STATE-DESIGN: The Playhead is the only source of the open song. The tick holds between the press
+/// and its frame, so a picture of this time has the song before it, with the Playhead of this song.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_before_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let locator = two_songs(folder.path());
     let (engine, sender, wakes) =
         Engine::start_stepped(Universes::new(5).unwrap(), open(None)).unwrap();
-    let locator = folder.path().join("show-location");
-    fs::write(&locator, serde_json::to_vec(&[&file]).unwrap()).unwrap();
     let (mut desk, server) = serve(engine, sender, None, &locator).await;
     for request in [
         json!({"OpenSong": {"song": 0}}),
@@ -247,6 +264,90 @@ async fn a_picture_never_has_the_song_that_opens_with_the_playhead_of_the_song_b
         "after the frame of the press"
     );
     stop(desk, server).await;
+}
+
+/// SONG-CUES: Record as cue keeps the song and the Playhead of the press while its edit is prepared.
+/// When another client opens another song, it is refused, no song gets a cue and the light stays. When
+/// another edit comes first, the desk prepares it again, for the same song and the same Playhead.
+#[test]
+fn record_as_cue_keeps_the_song_and_the_playhead_of_the_press() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let group = json!({"SetGroup": {"name": "Pair", "members": [{"Fixture": {"fixture": 1}}]}});
+    // (what another client does while the edit is prepared, whether Record as cue is taken, the cues)
+    let cases = [
+        (
+            "another song",
+            json!({"OpenSong": {"song": 1}}),
+            false,
+            vec![],
+        ),
+        (
+            "another Playhead",
+            json!({"JumpSong": {"at": 20_000}}),
+            true,
+            vec![("ab".repeat(32), 8_000)],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (case, meanwhile, takes, cues) in cases {
+        runtime.block_on(async {
+            let folder = tempfile::tempdir().unwrap();
+            let locator = two_songs(folder.path());
+            let (engine, sender, clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
+            let (address, mut desk, server) = served(engine, sender, Some(clock), &locator).await;
+            for request in [
+                json!({"OpenSong": {"song": 0}}),
+                json!({"JumpSong": {"at": 8_000}}),
+            ] {
+                send(&mut desk, &request).await;
+                assert_eq!(answer(&mut desk).await, "Accepted", "{case}: {request}");
+            }
+            let red = json!({"SetColour": {"target": {"Fixture": {"fixture": 5}},
+                "red": 65535, "green": 0, "blue": 0}});
+            assert!(taken(&command(&mut desk, red).await), "{case}");
+            advance(address, 100).await;
+            let lit = picture(&mut desk).await["frame"].take();
+            assert_ne!(lit[0][80], 0, "{case}: the Strobe is red");
+
+            let pool = busy().await;
+            let edits = [group.clone(), json!("RecordSongCue")];
+            let [mut other, mut presses] = on_one_base(address, case, edits).await;
+            send(&mut desk, &meanwhile).await;
+            assert_eq!(answer(&mut desk).await, "Accepted", "{case}");
+            drop(pool);
+            assert_eq!(answer(&mut other).await, "Accepted", "{case}");
+            let reply = answer(&mut presses).await;
+            advance(address, 100).await;
+
+            let after = picture(&mut desk).await;
+            let songs = after["song_cues"].as_array().unwrap().iter();
+            let has: Vec<_> = songs
+                .flat_map(|of| {
+                    of["cues"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(move |cue| (of, cue))
+                })
+                .map(|(of, cue)| {
+                    let song = of["song"].as_str().unwrap().to_owned();
+                    (song, cue["time"].as_u64().unwrap())
+                })
+                .collect();
+            let stays = after["frame"] == lit;
+            if (reply.get("Refused").is_none(), &has, stays) != (takes, &cues, true) {
+                wrong.push(format!(
+                    "{case}: {reply}, the cues {has:?}, the light stays: {stays}"
+                ));
+            }
+            stop(desk, server).await;
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// @SHOW-OPEN: Startup must not treat a broken link or an oversized show as a new file.

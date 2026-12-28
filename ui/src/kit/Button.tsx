@@ -1,7 +1,7 @@
 import { createUniqueId, For, Show, type JSX } from "solid-js";
 import { lampOf, lineUnder, offSays, ownStyle, type Colour, type OwnColour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { inDesk } from "./desk.ts";
-import { heldPointer, movedPress } from "./holding.ts";
+import { heldPointer, movedPress, type Held } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
 
@@ -40,9 +40,8 @@ interface Shared extends Pressable {
   before?: JSX.Element;
   /**
    * A short press and a hold mean two things (Blackout, Learn): it reports down and up like a pad, and `onPress` is not called.
-   * `onLost`: the system took the touch while it was down (a palm, a scroll): it never came up as a press.
    */
-  held?: { onDown: () => void; onUp: () => void; onLost: () => void };
+  held?: Held;
   /** Something is dragged over it and can be dropped here: it turns paper. */
   over?: boolean;
   /** A mark in its corner: what it stands for has a change that is not stored. The mark has no text, so the name of the button stays. The value is the test id of the mark. */
@@ -111,7 +110,7 @@ export function Button(given: ButtonProps) {
     return props.glyph === undefined ? undefined : props.label;
   };
 
-  const contact = heldPointer(() => props.off !== undefined, () => props.held?.onDown(), () => props.held?.onUp(), () => props.held?.onLost());
+  const contact = heldPointer(() => props.off !== undefined, () => props.held);
   const moved = movedPress(() => props.off === undefined && props.onPress());
   const down = (event: PointerEvent) => {
     if (props.off !== undefined) return;

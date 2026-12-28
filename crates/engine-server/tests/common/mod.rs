@@ -570,6 +570,47 @@ pub async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
         .unwrap();
 }
 
+/// Sends each of `edits` from its own connection, in this order, and gives the connections back once
+/// each edit has the base that it is prepared on. The caller keeps the one thread of the blocking pool
+/// [`busy`], so no edit is admitted before it lets go: then the first one is, and it replaces the base
+/// of the others. An edit is a command or the request `Program`. `name` is unique in the tests of this process.
+pub async fn on_one_base<const N: usize>(
+    address: SocketAddr,
+    name: &str,
+    edits: [Value; N],
+) -> [Socket; N] {
+    // no fixture 999 is patched, so these 2 edits are refused and change nothing
+    let nothing = |group: &str| {
+        let members = [serde_json::json!({"Fixture": {"fixture": 999}})];
+        serde_json::json!({"Send": {"command": {"SetGroup": {"name": group, "members": members}}}})
+    };
+    let [first, last] = ["first", "last"].map(|part| format!("{name} {part}"));
+    let (mut held, release) = held_edit_turn(&first);
+    let mut holder = connect(address).await;
+    send(&mut holder, &nothing(&first)).await;
+    behind(&mut held, 0).await;
+    let mut sockets = Vec::new();
+    for edit in edits {
+        let mut socket = connect(address).await;
+        let request = match edit.get("Program") {
+            Some(_) => edit,
+            None => serde_json::json!({"Send": {"command": edit}}),
+        };
+        send(&mut socket, &request).await;
+        sockets.push(socket);
+        behind(&mut held, sockets.len()).await;
+    }
+    let mut end = connect(address).await;
+    send(&mut end, &nothing(&last)).await;
+    behind(&mut held, N + 1).await;
+    release.send(()).unwrap();
+    // the turns come in order: the last one has its base after each of the edits
+    while !engine_server::handed_to_the_pool(&last) {
+        tokio::task::yield_now().await;
+    }
+    sockets.try_into().ok().unwrap()
+}
+
 /// The most bytes of one message or frame on `/api` (#550).
 pub const MOST_MESSAGE: usize = 1_048_576;
 

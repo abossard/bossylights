@@ -1,9 +1,16 @@
 import { createEffect, onCleanup } from "solid-js";
 import { capture } from "./dragging.ts";
 
-/** One contact owns a held control until its matching up, cancellation, or window loss. */
-export function heldPointer(disabled: () => boolean, down: () => void, up: () => void, lost: () => void) {
-  let contact: number | undefined;
+/** What a held control does. `onLost`: the system took the touch while it was down (a palm, a scroll): it never came up as a press. */
+export interface Held {
+  onDown: () => void;
+  onUp: () => void;
+  onLost: () => void;
+}
+
+/** One contact owns a held control until its matching up, cancellation, or window loss. It ends what it began: it keeps the `held` of its press, also when the control now does another thing. */
+export function heldPointer(disabled: () => boolean, held: () => Held | undefined) {
+  let contact: { pointer: number; held: Held | undefined } | undefined;
 
   const clear = () => {
     contact = undefined;
@@ -11,13 +18,14 @@ export function heldPointer(disabled: () => boolean, down: () => void, up: () =>
     document.removeEventListener("visibilitychange", visibility);
   };
   const cancel = () => {
-    if (contact === undefined) return;
+    const ended = contact;
+    if (ended === undefined) return;
     clear();
-    lost();
+    ended.held?.onLost();
   };
   const visibility = () => { if (document.hidden) cancel(); };
   const cancelPointer = (event: PointerEvent) => {
-    if (event.pointerId === contact) cancel();
+    if (event.pointerId === contact?.pointer) cancel();
   };
   // A disconnected control cannot carry its old pointer into the next connection.
   createEffect(() => { if (disabled()) cancel(); });
@@ -26,16 +34,17 @@ export function heldPointer(disabled: () => boolean, down: () => void, up: () =>
   return {
     onPointerDown: (event: PointerEvent) => {
       if (disabled() || event.button !== 0 || contact !== undefined) return;
-      contact = event.pointerId;
+      contact = { pointer: event.pointerId, held: held() };
       if (event.currentTarget instanceof Element) capture(event.currentTarget, event.pointerId);
       window.addEventListener("blur", cancel);
       document.addEventListener("visibilitychange", visibility);
-      down();
+      contact.held?.onDown();
     },
     onPointerUp: (event: PointerEvent) => {
-      if (event.pointerId !== contact || event.button !== 0) return;
+      const ended = contact;
+      if (event.pointerId !== ended?.pointer || event.button !== 0) return;
       clear();
-      up();
+      ended.held?.onUp();
     },
     onKeyDown: (event: KeyboardEvent) => {
       // Enter produces a native click for every keydown, even while the same key is held.
@@ -46,8 +55,9 @@ export function heldPointer(disabled: () => boolean, down: () => void, up: () =>
     /** Assistive activation or Enter, with no pointer behind the click. */
     activate() {
       if (disabled() || contact !== undefined) return;
-      down();
-      up();
+      const now = held();
+      now?.onDown();
+      now?.onUp();
     },
   };
 }

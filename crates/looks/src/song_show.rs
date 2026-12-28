@@ -956,7 +956,7 @@ impl Part {
         let Values {
             name, split_from, ..
         } = self.values.as_ref()?;
-        hands.let_go(|gone| gone == *name || split_from.contains(&gone))
+        hands.let_go(split_from.iter().chain([name]).copied())
     }
 
     /// How often a frame visits the lights of its plan: once, and once for each cue that it still

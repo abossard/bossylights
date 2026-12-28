@@ -2,14 +2,12 @@
 //! The take is silent on a thing from the press up to its next action on it.
 
 use crate::Property;
-use crate::record::SOUNDS;
 use core::ops::Range;
 use core::time::Duration;
 
-/// The things that a hand has at one time, as many as the front knows of a take: 1 Release can take
-/// each control of each fixture. When the hand takes one more, the take gets back the one that the
-/// hand took first.
-const MOST: usize = SOUNDS;
+/// The cue stacks and the modifiers that a hand has at one time. When the hand takes one more, the
+/// take gets back the one that the hand took first.
+const MOST: usize = 128;
 
 /// A thing that a take can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +44,7 @@ struct Took {
     stop: Option<HandStop>,
 }
 
-/// The hand stopped a cue stack of the take, or let its values go.
+/// The hand stopped a cue stack of the take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandStop {
     pub at: Duration,
@@ -54,23 +52,51 @@ pub struct HandStop {
     pub at_once: bool,
 }
 
+/// The hand let the values `name` go at the song time `at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Gone {
+    name: HoldName,
+    at: Duration,
+}
+
 /// What the hand took from the take since the Playhead runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hands([Option<Took>; MOST]);
+pub struct Hands {
+    /// The cue stacks and the modifiers.
+    things: [Option<Took>; MOST],
+    /// The values that the hand let go. They have places of their own, so a Release of many values
+    /// gives no other thing back to the take. They are in the order of their names, and the free places
+    /// are at the end.
+    values: [Option<Gone>; Self::VALUES],
+}
 
 impl Hands {
-    pub const NONE: Self = Self([None; MOST]);
+    /// The things that 1 press takes at most: each has a place in the command queue.
+    pub const OF_A_PRESS: usize = 256;
+    /// The values that the hand can let go since the Playhead runs. The engine refuses a Release that
+    /// needs more, so the take never gets one back.
+    pub const OF_A_PASS: usize = 1024;
+    /// The engine counts the values after a frame, so the presses of 2 frames can come on top: those
+    /// that the frame takes from the queue, and those that wait in it.
+    const VALUES: usize = Self::OF_A_PASS + 2 * Self::OF_A_PRESS;
+    pub const NONE: Self = Self {
+        things: [None; MOST],
+        values: [None; Self::VALUES],
+    };
 
     /// The hand sets `thing` to `level` at the song time `at`. A cue stack stops at 0, and with
-    /// `None` it stops at once, as values go.
+    /// `None` it stops at once. Values go.
     pub(crate) fn take(&mut self, thing: Held, at: Duration, level: Option<u8>) {
+        if let Held::Values(name) = thing {
+            return self.drop_values(Gone { name, at });
+        }
         let held = |each: &Option<Took>| each.is_some_and(|each| each.thing == thing);
         let first = |each: &Option<Took>| each.map(|each| each.at);
-        let place = (self.0.iter().position(held)).or_else(|| {
-            let oldest = self.0.iter().enumerate();
+        let place = (self.things.iter().position(held)).or_else(|| {
+            let oldest = self.things.iter().enumerate();
             oldest.min_by_key(|(_, each)| first(each)).map(|(at, _)| at)
         });
-        let Some(slot) = place.and_then(|place| self.0.get_mut(place)) else {
+        let Some(slot) = place.and_then(|place| self.things.get_mut(place)) else {
             return;
         };
         let was = slot.filter(|each| each.thing == thing);
@@ -90,6 +116,23 @@ impl Hands {
         });
     }
 
+    fn drop_values(&mut self, gone: Gone) {
+        let place = self.place_of(gone.name);
+        let from_there = self.values.get_mut(place..).unwrap_or_default();
+        if (from_there.first()).is_some_and(|each| each.is_some_and(|each| each.name != gone.name))
+        {
+            from_there.rotate_right(1);
+        }
+        if let Some(slot) = from_there.first_mut() {
+            *slot = Some(gone);
+        }
+    }
+
+    /// The place in `values` of `name`, or the one where it goes.
+    fn place_of(&self, name: HoldName) -> usize {
+        (self.values).partition_point(|each| each.is_some_and(|each| each.name < name))
+    }
+
     /// The level that the hand gave `thing` last, when this was in the song time `during`.
     pub fn level(&self, thing: Held, during: &Range<Duration>) -> Option<u8> {
         let (at, level) = self.of(thing)?.level?;
@@ -102,21 +145,39 @@ impl Hands {
     }
 
     /// The last time at which the hand let values go that have one of `names`.
-    pub fn let_go(&self, names: impl Fn(HoldName) -> bool) -> Option<Duration> {
-        let took = self.0.iter().flatten();
-        let gone = took.filter(|took| matches!(took.thing, Held::Values(name) if names(name)));
-        gone.filter_map(|took| Some(took.stop?.at)).max()
+    pub fn let_go(&self, names: impl Iterator<Item = HoldName>) -> Option<Duration> {
+        let gone = names.filter_map(|name| {
+            let gone = self.values.get(self.place_of(name)).copied().flatten()?;
+            (gone.name == name).then_some(gone.at)
+        });
+        gone.max()
+    }
+
+    /// How many values the hand let go.
+    pub fn values_gone(&self) -> usize {
+        self.values.partition_point(Option::is_some)
     }
 
     fn of(&self, thing: Held) -> Option<&Took> {
-        self.0.iter().flatten().find(|each| each.thing == thing)
+        self.things
+            .iter()
+            .flatten()
+            .find(|each| each.thing == thing)
     }
 
     /// The Playhead is at `place`: after a loop back the take has each thing again that the hand
     /// took later in the song.
     pub(crate) fn at(&mut self, place: Duration) {
-        for slot in &mut self.0 {
+        for slot in &mut self.things {
             *slot = slot.filter(|each| each.at <= place);
+        }
+        let later = |slot: &Option<Gone>| slot.is_some_and(|each| each.at > place);
+        if self.values.iter().any(later) {
+            for slot in &mut self.values {
+                *slot = slot.filter(|each| each.at <= place);
+            }
+            let order = |slot: &Option<Gone>| (slot.is_none(), slot.map(|each| each.name));
+            self.values.sort_unstable_by_key(order);
         }
     }
 }

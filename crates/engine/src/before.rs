@@ -7,19 +7,22 @@
 //! for a press, because the hand then takes the thing from the take.
 
 use crate::shared::Shared;
-use engine_core::record::SOUNDS;
 use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Field, Held, HoldName, Levels, LightNumber, MAX_LIGHTS,
-    Property,
+    MODIFIERS, Property,
 };
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 
 /// Bytes in one word of [`BeforeMasters::channels`].
 const BYTES: usize = 8;
 
 /// Channels in one word of [`BeforeMasters::direct`].
 const BITS: usize = 64;
+
+/// The cue stacks and the values that a take has in one frame at most: each visits a light or more,
+/// and a play books its frame twice ([`looks::play_work`]).
+pub(crate) const TAKE: usize = looks::WORK_LIMIT / 2;
 
 /// The values that the Mixer decided before the modifiers, as the tick writes them.
 pub(crate) struct BeforeMasters {
@@ -34,9 +37,11 @@ pub(crate) struct BeforeMasters {
     /// The intensity of each light that no dimmer carries, by light index: 0 when no source
     /// offered one, else `OFFERED` with the word.
     intensities: Box<[AtomicU32]>,
-    /// What the take has ([`code`]), and 0 in each other place. Each place is right on its own, so
+    /// What the take has ([`code`]) from the first place on, and 0 in each other place. Each place is right on its own, so
     /// it needs no lock.
     take: Box<[AtomicU64]>,
+    /// How many values of the take the hand let go.
+    gone: AtomicUsize,
 }
 
 /// The marks of a modifier slot and of values in [`code`].
@@ -109,21 +114,32 @@ impl BeforeMasters {
             channels: (0..CHANNELS / BYTES).map(|_| AtomicU64::new(0)).collect(),
             direct: (0..CHANNELS / BITS).map(|_| AtomicU64::new(0)).collect(),
             intensities: (0..MAX_LIGHTS).map(|_| AtomicU32::new(0)).collect(),
-            take: (0..SOUNDS).map(|_| AtomicU64::new(0)).collect(),
+            take: (0..MODIFIERS + TAKE).map(|_| AtomicU64::new(0)).collect(),
+            gone: AtomicUsize::new(0),
         }
     }
 
-    /// The tick, after a frame: the take has `things`.
-    pub(crate) fn write_take(&self, things: impl Iterator<Item = Held>) {
+    /// The tick, after a frame: the take has `things`, and the hand let `gone` values of it go.
+    pub(crate) fn write_take(&self, things: impl Iterator<Item = Held>, gone: usize) {
+        self.gone.store(gone, Ordering::Relaxed);
         let codes = things.map(code).chain(std::iter::repeat(0));
         for (slot, code) in self.take.iter().zip(codes) {
+            // the places from here on are free since an earlier frame
+            if code == 0 && slot.load(Ordering::Relaxed) == 0 {
+                break;
+            }
             slot.store(code, Ordering::Relaxed);
         }
     }
 
+    /// The front: how many values of the take the hand had let go after the last frame.
+    pub(crate) fn gone(&self) -> usize {
+        self.gone.load(Ordering::Relaxed)
+    }
+
     /// The front: what the take had in the last frame.
     pub(crate) fn take(&self) -> impl Iterator<Item = Held> + '_ {
-        (self.take.iter()).filter_map(|slot| thing_of(slot.load(Ordering::Relaxed)))
+        (self.take.iter()).map_while(|slot| thing_of(slot.load(Ordering::Relaxed)))
     }
 
     /// The tick, after a frame: `rows`, the bytes of the universes, `direct`, the channels

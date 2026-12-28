@@ -12,7 +12,7 @@ use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
     Kind, LONG_PRESS, Member, MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
     PlayId, Press, Property, Rate, Refusal, RunNumbers, SelectedGrid, Setting, SongScope,
-    StackTiming, Target, Text, TimeUnit, Universes, Value, When,
+    StackTiming, Target, Text, TimeUnit, Transport, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
 use looks::{Deed, Pass, PhaseMap, SongMaps};
@@ -1078,6 +1078,491 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             );
             wakes.run();
         }
+    }
+}
+
+/// REPAIR-PRESSES: Release takes each value that the programmer has from the take, or it changes
+/// nothing: no light of the take stays on after a Release that worked, with any count of values. Each
+/// light has a value of its own in the take, as after a colour for each head of the 4 LED Matrix lines.
+/// The Grand Master that the hand set before stays with the hand. A Release of the lines one after the
+/// other takes all values too, also while Pause holds the Playhead.
+#[test]
+fn release_takes_all_values_of_the_take_or_none() {
+    const SONG: [u8; 32] = [7; 32];
+    /// The pixels of each strip: strip 1 is in universe 1, and strip 2 in universe 2.
+    const PIXELS: u16 = 160;
+    /// Who has the Grand Master: nobody, the take at 204, or the take and then the hand at 102.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Master {
+        Full,
+        OfTake,
+        OfHand,
+    }
+    let blue = |light, blue| {
+        let (target, red, green) = (Target::Light { light }, 0, 0);
+        Command::SetColour {
+            target,
+            red,
+            green,
+            blue,
+        }
+    };
+    let all = [None].as_slice();
+    let lines = [1, 2].map(|fixture| Some(Target::Fixture { fixture }));
+    let at_once = [Master::Full, Master::OfTake, Master::OfHand]
+        .into_iter()
+        .flat_map(|master| {
+            [127, 128, 129, 2 * PIXELS].map(|count| (count, master, all, Transport::Play))
+        });
+    let in_parts = [Transport::Play, Transport::Pause]
+        .map(|playhead| (2 * PIXELS, Master::Full, lines.as_slice(), playhead));
+    let mut wrong = Vec::new();
+    for (count, master, parts, playhead) in at_once.chain(in_parts) {
+        let case = format!(
+            "{count} values, Grand Master {master:?}, {} Release, {playhead:?}",
+            parts.len()
+        );
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::new(2).unwrap(), Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        for universe in [1, 2] {
+            let strip = Command::PatchStrip {
+                name: Text::new(&format!("line {universe}")).unwrap(),
+                pixels: Pixels::try_from(PIXELS).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe,
+                    address: 1,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        // the programmer holds the third light of each line dark, so that a Release has something to
+        // release there
+        for light in [3, PIXELS + 3] {
+            sender.send(blue(light, 0)).unwrap();
+        }
+        let beat = Duration::from_millis(500);
+        let map = PhaseMap {
+            phases: Vec::new(),
+            bars: (0..10).map(|bar| bar * 4 * beat).collect(),
+            beat,
+            saved: Vec::new(),
+        };
+        let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
+        sender.open_song(SONG, maps).unwrap();
+        let mut pass = Pass::starting(Duration::ZERO, []);
+        let of_take = (master != Master::Full).then_some(Deed::Master { level: 204 });
+        let each = (1..=count).map(|light| Deed::Value {
+            target: Target::Light { light },
+            value: Value::Colour(engine_core::Rgb {
+                red: 0,
+                green: 0,
+                blue: u16::MAX,
+            }),
+        });
+        for deed in of_take.into_iter().chain(each) {
+            pass.press(Duration::ZERO, deed, |_| Text::default());
+        }
+        pass.end(20 * beat);
+        let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+        sender.admit(prepared).unwrap();
+
+        let mut time = wakes.wake().unwrap();
+        // blue of each light with a value in the take
+        let mut blues = |wakes: &Wakes| -> Vec<u8> {
+            time += Duration::from_millis(100);
+            engine.latest();
+            wakes.wake_at(time).unwrap();
+            let snapshot = engine.latest();
+            (0..count)
+                .map(|at| snapshot.sent(at / PIXELS + 1, 3 * (at % PIXELS) + 3))
+                .collect()
+        };
+        sender.play_song().unwrap();
+        sender.jump_song(beat).unwrap();
+        blues(&wakes);
+        let mut level = match master {
+            Master::Full => 255,
+            Master::OfTake | Master::OfHand => 204,
+        };
+        if master == Master::OfHand {
+            level = 102;
+            sender.send(Command::SetMaster { level }).unwrap();
+            blues(&wakes);
+        }
+        if playhead == Transport::Pause {
+            sender.pause_song().unwrap();
+            blues(&wakes);
+        }
+        let mut want = vec![level; usize::from(count)];
+        for dark in want.iter_mut().skip(2).step_by(usize::from(PIXELS)) {
+            *dark = 0;
+        }
+        assert_eq!(blues(&wakes), want, "{case}: the light of the take");
+
+        let mut released = Ok(());
+        for (part, target) in (1..).zip(parts) {
+            released = sender.send(Command::Release {
+                target: *target,
+                fade: Real::default(),
+            });
+            // the desk has room for the values of all heads up to the limit of its reports, and 1
+            // more, and for each line on its own
+            if count <= 129 || target.is_some() {
+                assert_eq!(released, Ok(()), "{case}: Release {part}");
+            }
+            if released.is_ok() {
+                let line = usize::from(PIXELS);
+                match target {
+                    None => want.fill(0),
+                    Some(_) => want[(part - 1) * line..part * line].fill(0),
+                }
+            }
+            for frame in 1..=2 {
+                let lit = blues(&wakes);
+                let differs = (1..)
+                    .zip(lit.iter().zip(&want))
+                    .filter(|(_, (is, want))| is != want);
+                let differs: Vec<(u16, u8)> =
+                    differs.map(|(light, (is, _))| (light, *is)).collect();
+                if !differs.is_empty() {
+                    wrong.push(format!(
+                        "{case}, frame {frame} after Release {part} {released:?}: {} wrong, the first (light, blue) {:?}",
+                        differs.len(),
+                        differs[0]
+                    ));
+                }
+            }
+        }
+        if released.is_ok() {
+            sender.send(blue(3, u16::MAX)).unwrap();
+            let is = blues(&wakes)[2];
+            let want = if master == Master::Full { 255 } else { level };
+            if is != want {
+                wrong.push(format!(
+                    "{case}: blue of light 3 under the Grand Master is {is} and not {want}"
+                ));
+            }
+        }
+        wakes.run();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// REPAIR-PRESSES: each control that holds a cue stack down is a hand. With Flash the cue stack is on
+/// until the last hand that holds this play lets it go. A hand from before a stop ends no later start,
+/// also not when it goes away. Hybrid and Toggle belong to the hand that started the cue stack.
+#[test]
+fn a_flash_goes_off_when_the_last_hand_lets_it_go() {
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Down(usize),
+        Up(usize),
+        /// The control goes away, as after the loss of its cable.
+        Gone(usize),
+        Start,
+        Stop,
+        ReleaseAll,
+    }
+    use Step::*;
+    /// (case, press, what the hands do, each a long press after the one before, and red of the light after it)
+    type Case<'a> = (&'a str, Press, &'a [(Step, u8)]);
+    let cases: [Case; 13] = [
+        (
+            "the first hand lets go first",
+            Press::Flash,
+            &[(Down(0), 255), (Down(1), 255), (Up(0), 255), (Up(1), 0)],
+        ),
+        (
+            "the last hand lets go first",
+            Press::Flash,
+            &[(Down(0), 255), (Down(1), 255), (Up(1), 255), (Up(0), 0)],
+        ),
+        (
+            "the first hand goes away",
+            Press::Flash,
+            &[(Down(0), 255), (Down(1), 255), (Gone(0), 255), (Up(1), 0)],
+        ),
+        (
+            "the last hand goes away, and then the first one",
+            Press::Flash,
+            &[(Down(0), 255), (Down(1), 255), (Gone(1), 255), (Gone(0), 0)],
+        ),
+        (
+            "3 hands, and one presses again",
+            Press::Flash,
+            &[
+                (Down(0), 255),
+                (Down(1), 255),
+                (Up(0), 255),
+                (Down(2), 255),
+                (Up(1), 255),
+                (Down(0), 255),
+                (Up(2), 255),
+                (Up(0), 0),
+            ],
+        ),
+        (
+            "the cue stack was on before the presses",
+            Press::Flash,
+            &[
+                (Start, 255),
+                (Down(0), 255),
+                (Down(1), 255),
+                (Up(0), 255),
+                (Up(1), 0),
+            ],
+        ),
+        (
+            "2 presses of one hand are one hold",
+            Press::Flash,
+            &[(Down(0), 255), (Down(0), 255), (Up(0), 0)],
+        ),
+        (
+            "a hand from before a Stop does not hold or end the next press",
+            Press::Flash,
+            &[
+                (Down(0), 255),
+                (Stop, 0),
+                (Down(1), 255),
+                (Up(0), 255),
+                (Down(0), 255),
+                (Up(1), 255),
+                (Up(0), 0),
+            ],
+        ),
+        (
+            "the next press ends while a hand from before the Stop is down",
+            Press::Flash,
+            &[
+                (Down(0), 255),
+                (Stop, 0),
+                (Down(1), 255),
+                (Up(1), 0),
+                (Up(0), 0),
+            ],
+        ),
+        (
+            "2 hands from before Release all do not end a later start",
+            Press::Flash,
+            &[
+                (Down(0), 255),
+                (Down(1), 255),
+                (ReleaseAll, 0),
+                (Start, 255),
+                (Up(0), 255),
+                (Gone(1), 255),
+            ],
+        ),
+        (
+            "Hybrid: a press of another hand stops the cue stack",
+            Press::Hybrid,
+            &[(Down(0), 255), (Down(1), 0), (Up(1), 0), (Up(0), 0)],
+        ),
+        (
+            "Hybrid: a hand from before a Stop does not end the next press",
+            Press::Hybrid,
+            &[
+                (Down(0), 255),
+                (Stop, 0),
+                (Down(1), 255),
+                (Up(0), 255),
+                (Up(1), 0),
+            ],
+        ),
+        (
+            "Toggle: each press starts or stops, and no release does",
+            Press::Toggle,
+            &[
+                (Down(0), 255),
+                (Up(0), 255),
+                (Down(1), 0),
+                (Down(0), 255),
+                (Up(1), 255),
+                (Gone(0), 255),
+            ],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (case, press, steps) in cases {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("button", 1)).unwrap();
+        red_cue(&mut sender, Target::Light { light: 1 }, Some(u16::MAX));
+        sender.send(Command::ReleaseAll).unwrap();
+        let settings = Command::SetButtonPress { look: 1, press };
+        sender.send(settings).unwrap();
+        let mut time = wakes.wake().unwrap();
+        let mut red = |wakes: &Wakes| {
+            time += LONG_PRESS;
+            engine.latest();
+            wakes.wake_at(time).unwrap();
+            engine.latest().sent(1, 1)
+        };
+        assert_eq!(red(&wakes), 0, "{case}: at rest");
+        let hands = [sender.hand(), sender.hand(), sender.hand()];
+        let mut reds = Vec::new();
+        for (step, _) in steps {
+            let (hand, command) = match *step {
+                Down(at) => (hands[at], Command::PressButton { look: 1 }),
+                Up(at) => (hands[at], Command::ReleaseButton { look: 1 }),
+                Gone(at) => {
+                    sender.drop_hand(hands[at]).unwrap();
+                    reds.push(red(&wakes));
+                    continue;
+                }
+                Start => (hands[2], start(1)),
+                Stop => (hands[2], Command::StopStack { look: 1 }),
+                ReleaseAll => (hands[2], Command::ReleaseAll),
+            };
+            sender.begin_as(hand, command, &[]).unwrap();
+            reds.push(red(&wakes));
+        }
+        let want: Vec<u8> = steps.iter().map(|(_, red)| *red).collect();
+        if reds != want {
+            wrong.push(format!("{case}: {steps:?} gave {reds:?}"));
+        }
+        wakes.run();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// SOLO (A 48): a press that starts a cue stack takes the other cue stack of its solo group from the
+/// take of the open song in the frame of the start. A frame runs after each chunk that the front
+/// queues, so a press that comes in 2 chunks has a frame with the light of both. A start on the next
+/// beat takes the cue stack from the take at the press.
+#[test]
+fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
+    const SONG: [u8; 32] = [4; 32];
+    let presses = [
+        start(2),
+        Command::SetFader {
+            look: 2,
+            level: u8::MAX,
+        },
+        Command::PressButton { look: 2 },
+    ];
+    let presses = presses
+        .map(|press| (press, When::Now))
+        .into_iter()
+        .chain([(Command::PressButton { look: 2 }, When::Beat)]);
+    let mut wrong = Vec::new();
+    for (press, when) in presses {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("LED", 2)).unwrap();
+        for look in [1, 2] {
+            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+            sender.send(Command::ReleaseAll).unwrap();
+            let group = Text::new("pair").unwrap();
+            sender.send(Command::SetSoloGroup { look, group }).unwrap();
+        }
+        let button = Command::SetButtonStart {
+            look: 2,
+            start: when,
+        };
+        sender.send(button).unwrap();
+        sender.open_song(SONG, SongMaps::default()).unwrap();
+        let mut pass = Pass::starting(Duration::ZERO, []);
+        let (look, full, holds) = (1, None, None);
+        let on = Deed::On { look, full, holds };
+        pass.press(Duration::ZERO, on, |_| Text::new("stack").unwrap());
+        pass.end(20 * Duration::from_millis(500));
+        let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
+        sender.admit(prepared).unwrap();
+        sender.play_song().unwrap();
+        let mut time = wakes.wake().unwrap();
+        // the red of pixel 1 and of pixel 2 in the next frame
+        let mut frame = || {
+            time += Duration::from_millis(50);
+            engine.latest();
+            wakes.wake_at(time).unwrap();
+            let snapshot = engine.latest();
+            [1, 4].map(|address| snapshot.sent(1, address))
+        };
+        frame();
+        let mut frames = vec![frame()];
+
+        /// Where the press is: it queued a chunk and waits for the frame, or it is done.
+        enum At {
+            Chunk,
+            End,
+        }
+        let (at, reached) = std::sync::mpsc::channel();
+        // a send on it returns when the test takes it
+        let (wait, framed) = std::sync::mpsc::sync_channel(0);
+        let chunk = at.clone();
+        wakes.after_each_chunk(move || {
+            chunk.send(At::Chunk).unwrap();
+            wait.send(()).unwrap();
+        });
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let begun = sender.begin(press, &[]).map(drop);
+                at.send(At::End).unwrap();
+                begun.unwrap();
+            });
+            while let At::Chunk = reached.recv().unwrap() {
+                frames.push(frame());
+                framed.recv().unwrap();
+            }
+        });
+        // 1 beat has 10 frames
+        frames.extend(std::iter::repeat_with(&mut frame).take(11));
+        frames.dedup();
+        let wanted: &[_] = match when {
+            When::Now => &[[255, 0], [0, 255]],
+            // the take lets its cue stack go at the press
+            When::Beat | When::Bar => &[[255, 0], [0, 0], [0, 255]],
+        };
+        if frames != wanted {
+            wrong.push(format!("{press:?}, {when:?}: {frames:?}"));
+        }
+        wakes.run();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// SONG-CUES: Record as cue is for the song that is open at the press, at its Playhead. When another
+/// song opened before the front admits it, it is refused: no song gets the cue, and the light stays.
+#[test]
+fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
+    const SONG: [u8; 32] = [1; 32];
+    const OTHER: [u8; 32] = [2; 32];
+    let at = 16 * Duration::from_millis(500);
+    for opens_other in [false, true] {
+        let (mut desk, mut sender) = mock::single_output(Universes::ONE);
+        sender.send(strip("LED", 2)).unwrap();
+        sender.open_song(SONG, SongMaps::default()).unwrap();
+        sender.jump_song(at).unwrap();
+        let red = Command::SetColour {
+            target: Target::Light { light: 1 },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        sender.send(red).unwrap();
+        assert_eq!(desk.step(&sender).dmx.first(), [255, 0, 0]);
+        let base = sender.base().at_playhead(at);
+        let prepared = base.prepare(Command::RecordSongCue, &[]).unwrap();
+        if opens_other {
+            sender.open_song(OTHER, SongMaps::default()).unwrap();
+        }
+        let recorded = sender.admit(prepared).is_ok();
+        let times = [SONG, OTHER].map(|song| {
+            let cues = sender.looks().song_cues(&song, None);
+            Vec::from_iter(cues.into_iter().map(|(_, cue)| cue.time))
+        });
+        let red = desk.step(&sender).dmx.first::<3>();
+        let cues = if opens_other { vec![] } else { vec![8_000] };
+        assert_eq!(
+            (recorded, times, red),
+            (!opens_other, [cues, vec![]], [255, 0, 0]),
+            "another song opens: {opens_other}"
+        );
     }
 }
 

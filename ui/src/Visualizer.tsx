@@ -124,9 +124,11 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
   const selected = createMemo(() => props.engine.picture()?.programmer.fixtures ?? [], undefined, { equals: (was, now) => was.join() === now.join() });
   /** Edit room ends when the 3D picture goes, also to its own window, or the engine is lost. Another show makes a new view. An act that the hand did not send goes to no other fixture. */
   const edits = createMemo(() => props.shows() && draws() === "3D" && props.engine.ready() && props.turn() === "drawing");
+  /** Whether the computer gives the 3D. */
+  const [works, setWorks] = createSignal(true);
   let view: HTMLElement | undefined;
-  /** The own window takes the full page, so its messages show too, and it stays in full screen while it connects again. On the desk full screen ends with the 3D picture, or else its button is gone. */
-  const screen = createFullScreen(() => (props.own ? document.documentElement : view), () => props.own === true || edits());
+  /** The own window takes the full page, so its messages show too, and it stays in full screen while it connects again. On the desk full screen ends with the 3D picture, also when the computer takes the 3D away: else its button is gone and it covers Blackout. */
+  const screen = createFullScreen(() => (props.own ? document.documentElement : view), () => props.own === true || (edits() && works()));
   const ends = (event: HandEvent) => () => {
     picture3D?.stop();
     move(event);
@@ -416,7 +418,7 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
       <Show when={hand().is !== "watching"}><Button local kind="toggle" label="Measure" state={measured() ? "on" : "off"} onPress={ends("measure")} /></Show>
       <Button local label="Frame" onPress={() => picture3D?.frame()} />
       <For each={["Front", "Side", "Top"] as const}>{(side) => <Button local label={side} onPress={() => picture3D?.from(side)} />}</For>
-      <Button local kind="toggle" label="Full screen" state={screen.full() ? "on" : "off"} onPress={() => void screen.press().then(setReason)} />
+      <Show when={props.own || works()}><Button local kind="toggle" label="Full screen" state={screen.full() ? "on" : "off"} onPress={() => void screen.press().then(setReason)} /></Show>
       <Show when={!props.own}><Button label="Own window" onPress={() => setReason(openOwnWindow())} /></Show>
     </Row>
   );
@@ -446,6 +448,7 @@ export function Visualizer(props: { engine: Engine; shows: Accessor<boolean>; dr
               onDrag={setDragged}
               onDrop={drop}
               bodies={() => props.bodies()}
+              onWorks={setWorks}
             />
           </Show>
           <Stack tall>

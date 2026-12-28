@@ -9,10 +9,10 @@ use crate::lane::Lane;
 use crate::*;
 use engine_core::record::PartKind;
 use engine_core::{
-    BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps, Held,
-    HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind, PatchCommand,
-    PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target,
-    Transport, rows_after_back, rows_after_go,
+    BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow, CueSteps,
+    Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind,
+    PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
+    Target, Transport, rows_after_back, rows_after_go,
 };
 use looks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use rig::{ControlLines, FieldPlan, Part, PatchEffect, Whole};
@@ -539,29 +539,13 @@ enum Change {
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
     /// with the Playhead at `playhead` (SONG-CUES).
     RecordSongCue {
+        song: [u8; 32],
         playhead: Duration,
     },
-    /// The values of `property` that the programmer holds on the lights of `runs`, read when
-    /// the change is admitted, as values of the cue `cue` of the cue stack `look`
-    /// (UPDATE-CUE).
-    UpdateCue {
-        look: u16,
-        cue: u16,
-        property: Property,
-        runs: Vec<LightRun>,
-    },
-    /// The values that the programmer holds on the raw channels of `sets`, read when the
-    /// change is admitted, as channel values of the cue (UPDATE-ADD).
-    UpdateCueChannels {
-        look: u16,
-        cue: u16,
-        sets: Vec<(u16, ChannelSet)>,
-    },
-    /// The positions that the programmer holds on the lights of `runs`, read when the
-    /// change is admitted, as the position palette `name`.
-    PositionPalette {
-        name: Text,
-        runs: Vec<LightRun>,
+    /// The stores of Update or 1 of them, on top of `edit`: all of them, or none.
+    Stores {
+        edit: Box<Edit>,
+        stores: Vec<Store>,
     },
     StartLook {
         look: u16,
@@ -640,6 +624,29 @@ enum Change {
     },
 }
 
+/// What the programmer stores, read when the change is admitted.
+enum Store {
+    /// The values of `property` that the programmer holds on the lights of `runs`, read when
+    /// the change is admitted, as values of the cue `cue` of the cue stack `look`
+    /// (UPDATE-CUE).
+    UpdateCue {
+        look: u16,
+        cue: u16,
+        property: Property,
+        runs: Vec<LightRun>,
+    },
+    /// The values that the programmer holds on the raw channels of `sets`, read when the
+    /// change is admitted, as channel values of the cue (UPDATE-ADD).
+    UpdateCueChannels {
+        look: u16,
+        cue: u16,
+        sets: Vec<(u16, ChannelSet)>,
+    },
+    /// The positions that the programmer holds on the lights of `runs`, read when the
+    /// change is admitted, as the position palette `name`.
+    PositionPalette { name: Text, runs: Vec<LightRun> },
+}
+
 impl Prepared {
     /// The edit is a part of the step `step` of Undo: the edits of one hand with the number of the
     /// last step join it. `None` for a step of its own.
@@ -663,6 +670,8 @@ impl Change {
         if let Self::Undo { change, .. } = self {
             change.looks()
         } else if let Self::Edit(edit) = self {
+            edit.looks.as_ref()
+        } else if let Self::Stores { edit, .. } = self {
             edit.looks.as_ref()
         } else {
             None
@@ -720,6 +729,15 @@ impl Edit {
         Self {
             moved: Some(moved),
             ..Self::from(looks)
+        }
+    }
+}
+
+impl From<Store> for Change {
+    fn from(store: Store) -> Self {
+        Self::Stores {
+            edit: Box::default(),
+            stores: vec![store],
         }
     }
 }
@@ -1142,6 +1160,45 @@ impl Base {
         }
     }
 
+    /// Prepares the stores of Update as one change: the front makes all of `commands`, in their
+    /// order, or none. `NotACommand` for a command that is no store.
+    pub fn prepare_stores(&self, commands: &[Command]) -> Result<Prepared, Refusal> {
+        // each palette of a colour is on the base with the palettes before it
+        let mut after = self.clone();
+        let (mut edit, mut stores) = (Edit::default(), Vec::new());
+        for command in commands {
+            let change = after.prepare(*command, &[])?.change;
+            if let Change::Stores { stores: more, .. } = change {
+                stores.extend(more);
+            } else if let (Command::StoreColourPalette { .. }, Change::Edit(palette)) =
+                (command, change)
+            {
+                if let Some(patch) = &palette.patch {
+                    after.patch = Arc::clone(patch);
+                }
+                if let Some(looks) = &palette.looks {
+                    after.looks = Arc::new(looks.clone());
+                }
+                edit = Edit {
+                    patch: palette.patch,
+                    looks: palette.looks,
+                    ..edit
+                };
+            } else {
+                return Err(Refusal::NotACommand);
+            }
+        }
+        Ok(Prepared {
+            base: self.clone(),
+            project: self.project,
+            change: Change::Stores {
+                edit: Box::new(edit),
+                stores,
+            },
+            step: None,
+        })
+    }
+
     /// The looks after the change that `change` makes of the phases of the open song.
     fn with_phase_change(
         &self,
@@ -1190,6 +1247,7 @@ impl Base {
             Command::Record => Change::Record,
             Command::RecordCue { look } => Change::RecordCue { look },
             Command::RecordSongCue => Change::RecordSongCue {
+                song: self.song.as_ref().ok_or(Refusal::NotACommand)?.hash,
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
             },
             Command::RemoveCue { look, cue } => self.protected(|looks| {
@@ -1205,22 +1263,22 @@ impl Base {
                 cue,
                 target,
                 property,
-            } => Change::UpdateCue {
+            } => Change::from(Store::UpdateCue {
                 look,
                 cue,
                 property,
                 runs: self.patch.runs(target)?,
-            },
+            }),
             Command::UpdateCueChannels {
                 look,
                 cue,
                 fixture,
                 channels,
-            } => Change::UpdateCueChannels {
+            } => Change::from(Store::UpdateCueChannels {
                 look,
                 cue,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
-            },
+            }),
             Command::ReferCue { look, to } => {
                 let looks = self.looks.refer(look, to, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
@@ -1228,14 +1286,14 @@ impl Base {
             }
             Command::SetPositionPalette { name, members } => {
                 let members = members.fitting()?;
-                Change::PositionPalette {
+                Change::from(Store::PositionPalette {
                     name: name.given(Refusal::InvalidName)?,
                     runs: members
                         .as_slice()
                         .iter()
                         .map(|member| self.patch.member(*member))
                         .collect::<Result<Vec<_>, _>>()?,
-                }
+                })
             }
             Command::MoveButton { look, page, cell } => {
                 self.protected(|looks| looks.move_button(look, page, cell))?
@@ -2097,7 +2155,10 @@ impl Sender {
 
     /// The front keeps `what` the press that is admitted now did, after it queued it.
     fn did(&mut self, what: What) {
-        if let What::Did(deed) = what {
+        if let What::Did(deed) = what
+            // a start took its things in its own chunk ([`Self::start_at`])
+            && !matches!(deed, Deed::On { .. })
+        {
             self.take_over(deed);
         }
         self.done.push(Done {
@@ -2159,15 +2220,23 @@ impl Sender {
     /// The hand takes from the take of the open song each thing that `deed` changes. A press for which
     /// the take would show its light on asks [`Self::room_to_take`] first.
     fn take_over(&mut self, deed: Deed) {
-        for (thing, level) in self.taken(deed) {
-            let _ = self.push(EngineCommand::HandTakes { thing, level }, Brings::Nothing);
+        for taken in self.taken(deed) {
+            let (command, brings) = hand_takes(taken);
+            let _ = self.push(command, brings);
         }
     }
 
     /// `QueueFull` unless the queue has `places` for a press and 1 for each thing that its `deed` takes
-    /// from the take. A press asks before it changes anything.
+    /// from the take, and unless the hand has a place for each value that `deed` lets go. A press asks
+    /// before it changes anything.
     fn room_to_take(&self, places: usize, deed: Deed) -> Result<(), Refusal> {
-        self.room(places + self.taken(deed).len(), 0)
+        let taken = self.taken(deed);
+        let is_values = |(thing, _): &&(Held, Option<u8>)| matches!(thing, Held::Values(_));
+        let values = taken.iter().filter(is_values).count();
+        if values > 0 && self.shared.before_masters.gone() + values > Hands::OF_A_PASS {
+            return Err(Refusal::QueueFull);
+        }
+        self.room(places + taken.len(), 0)
     }
 
     /// The modifier slot that `deed` sets, and its level.
@@ -2580,33 +2649,8 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
-            Change::RecordSongCue { playhead } => self.record_song_cue(playhead)?,
-            Change::UpdateCue {
-                look,
-                cue,
-                property,
-                runs,
-            } => {
-                let parts = self.patch.colour_parts();
-                let held = self.grabs.held_property(property, &runs, parts);
-                self.update_cue((look, cue), &self.patch.cue(&held, &[])?)?
-            }
-            Change::UpdateCueChannels { look, cue, sets } => {
-                let named = |at: usize| {
-                    sets.iter().any(|(universe, set)| {
-                        usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
-                    })
-                };
-                let channels = (self.patch)
-                    .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
-                let held = (self.patch.cue(&[], &[])?).with_channels(&channels).ok_or(
-                    Refusal::TooManyEntries {
-                        most: engine_core::Cue::MOST as u16,
-                    },
-                )?;
-                self.update_cue((look, cue), &held)?
-            }
-            Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
+            Change::RecordSongCue { song, playhead } => self.record_song_cue(song, playhead)?,
+            Change::Stores { edit, stores } => self.store_all(*edit, stores)?,
             Change::StartLook {
                 look,
                 priority,
@@ -2909,9 +2953,12 @@ impl Sender {
         }
         let doctor = self.doctor.end();
         commands.extend(doctor.map(|end| (end, Brings::Nothing)));
+        // The hand takes its cue stack and those of its solo group from the take of the open song in
+        // the frame of the start, so no frame has the light of both (A 48, RECORD-LIVE).
         if let Some(look) = source.look() {
             let (full, holds) = (None, None);
-            self.room_to_take(commands.len(), Deed::On { look, full, holds })?;
+            let taken = self.taken(Deed::On { look, full, holds });
+            commands.extend(taken.into_iter().map(hand_takes));
         }
         self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
         if doctor.is_some() {
@@ -3049,7 +3096,18 @@ impl Sender {
         Ok(())
     }
 
-    /// Queues what the release of `pressed` does ([`Press::up`]): at most one command.
+    /// Whether another button that a hand holds down with Flash keeps the play of `pressed` on. A
+    /// press from before a stop has an earlier play, so it keeps none on.
+    fn another_holds(&self, pressed: Pressed) -> bool {
+        self.presses.iter().any(|other| {
+            other.press == Press::Flash
+                && other.play == pressed.play
+                && (other.hand, other.look) != (pressed.hand, pressed.look)
+        })
+    }
+
+    /// Queues what the release of `pressed` does ([`Press::up`]): at most one command. The play stays
+    /// on while another hand holds it with Flash.
     fn button_up(&mut self, pressed: Pressed) -> Result<(), Refusal> {
         let Pressed {
             look,
@@ -3074,6 +3132,7 @@ impl Sender {
                         self.did(What::Did(Deed::Tap { look }));
                     }
                 }
+                ButtonUp::Stop { .. } if self.another_holds(pressed) => {}
                 ButtonUp::Stop { at_once } => {
                     if let Some(look) = self.end(play, at_once)? {
                         self.did(What::Did(Deed::Up { look, at_once }));
@@ -3119,8 +3178,6 @@ impl Sender {
                     None,
                     None,
                 )?;
-                let (full, holds) = (None, None);
-                self.take_over(Deed::On { look, full, holds });
                 Begun::Started { play }
             }
         };
@@ -3711,8 +3768,11 @@ impl Sender {
     /// Record as cue: every value of the programmer becomes a cue of the open song with
     /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
     /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is.
-    fn record_song_cue(&mut self, playhead: Duration) -> Result<Begun, Refusal> {
-        let song = self.current_song().cloned().ok_or(Refusal::NotACommand)?;
+    /// `Stale` when the open song is not `pressed`, the one of the press.
+    fn record_song_cue(&mut self, pressed: [u8; 32], playhead: Duration) -> Result<Begun, Refusal> {
+        let song = (self.current_song().cloned())
+            .filter(|song| song.hash == pressed)
+            .ok_or(Refusal::Stale)?;
         let (cue, released) = self.programmer_cue()?;
         let before = self.looks();
         let data = song.phases(&before);
@@ -3747,20 +3807,59 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Update: the values of `held`, which the programmer holds, become values of the cue
-    /// `cue` of the cue stack `look`, in real units (M5). The programmer keeps its values, so
-    /// the output does not change until it lets them go (UPDATE-CUE).
-    fn update_cue(
-        &mut self,
-        (look, cue): (u16, u16),
-        held: &engine_core::Cue,
-    ) -> Result<Begun, Refusal> {
-        if held.as_slice().is_empty() && held.channels().is_empty() {
-            return Err(Refusal::EmptyProgrammer);
+    /// Makes each of `stores` on top of `edit`, in their order, as one change: all of them, or none.
+    /// The programmer keeps its values, so the output does not change until it lets them go
+    /// (UPDATE-CUE). Each running cue stack that refers to a palette takes its new positions (Q21).
+    fn store_all(&mut self, mut edit: Edit, stores: Vec<Store>) -> Result<Begun, Refusal> {
+        for store in stores {
+            let patch = edit.patch.as_ref().unwrap_or(&self.patch);
+            let looks = edit.looks.as_ref().unwrap_or(&self.looks);
+            // the grabs are on the patch of now, so it gives their values
+            let (cue, held) = match store {
+                Store::UpdateCue {
+                    look,
+                    cue,
+                    property,
+                    runs,
+                } => {
+                    let parts = self.patch.colour_parts();
+                    let held = self.grabs.held_property(property, &runs, parts);
+                    ((look, cue), self.patch.cue(&held, &[])?)
+                }
+                Store::UpdateCueChannels { look, cue, sets } => {
+                    let named = |at: usize| {
+                        sets.iter().any(|(universe, set)| {
+                            usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
+                        })
+                    };
+                    let channels = (self.patch)
+                        .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
+                    let held = (self.patch.cue(&[], &[])?).with_channels(&channels).ok_or(
+                        Refusal::TooManyEntries {
+                            most: engine_core::Cue::MOST as u16,
+                        },
+                    )?;
+                    ((look, cue), held)
+                }
+                Store::PositionPalette { name, runs } => {
+                    let heads = self.grabs.held_positions(&runs);
+                    if heads.is_empty() {
+                        return Err(Refusal::EmptyProgrammer);
+                    }
+                    let patch = patch.with_position_palette(name.as_str(), heads);
+                    edit.looks = Some(looks.rebind(&patch)?);
+                    edit.patch = Some(Arc::new(patch));
+                    continue;
+                }
+            };
+            if held.as_slice().is_empty() && held.channels().is_empty() {
+                return Err(Refusal::EmptyProgrammer);
+            }
+            let looks = looks.update_cue(cue, &held, patch)?;
+            patch.fits_looks(looks.rows())?;
+            edit.looks = Some(looks);
         }
-        let looks = self.looks.update_cue((look, cue), held, &self.patch)?;
-        self.patch.fits_looks(looks.rows())?;
-        self.install(looks.into())
+        self.install(edit)
     }
 
     /// The cue that Record stores, in real units (M5), and the values of the programmer. The Record option says what the cue holds (M7, A 126): each value of
@@ -3873,22 +3972,6 @@ impl Sender {
         }
         let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
         self.commands.desk().raw.leave(channels, fade)
-    }
-
-    /// Store position palette: the position that the programmer holds on each light of
-    /// `runs` becomes the position palette `name` (M8). The programmer keeps its values.
-    /// Each running cue stack that refers to the palette takes the new positions (Q21).
-    fn store_positions(&mut self, name: Text, runs: &[LightRun]) -> Result<Begun, Refusal> {
-        let heads = self.grabs.held_positions(runs);
-        if heads.is_empty() {
-            return Err(Refusal::EmptyProgrammer);
-        }
-        let patch = self.patch.with_position_palette(name.as_str(), heads);
-        let looks = self.looks.rebind(&patch)?;
-        self.install(Edit {
-            patch: Some(Arc::new(patch)),
-            ..Edit::from(looks)
-        })
     }
 
     fn playing_work(&self) -> usize {
@@ -4893,6 +4976,7 @@ impl Sender {
         let grabs = (sets.iter()).map(|of| (EngineCommand::Grabs, Brings::Grabs(Arc::clone(of))));
         commands.extend(grabs);
         room.send(commands, self.clock.now(), self.arrival);
+        self.clock.queued();
         for needs in needs {
             self.record(needs);
         }
@@ -5041,6 +5125,11 @@ impl Sender {
 struct Released {
     runs: Vec<LightRun>,
     raw: Vec<RawChange>,
+}
+
+/// The hand takes `thing` from the take of the open song, with its level.
+fn hand_takes((thing, level): (Held, Option<u8>)) -> (EngineCommand, Brings) {
+    (EngineCommand::HandTakes { thing, level }, Brings::Nothing)
 }
 
 /// `change` as a command that brings nothing.

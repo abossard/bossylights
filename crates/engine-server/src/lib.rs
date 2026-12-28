@@ -3257,18 +3257,12 @@ async fn begin(
     let mut credit = None;
     let begun = if is_edit(command.kind()) {
         let shelf = Arc::clone(&api.shelf.borrow());
-        boxed(|| {
-            edit(
-                api,
-                (command, step),
-                &shelf,
-                &mut credit,
-                hand,
-                show_id,
-                arrived,
-            )
-        })
-        .await
+        let edits = Edits {
+            commands: &[command],
+            step,
+            saw: api.patch.borrow().clone(),
+        };
+        boxed(|| edit(api, edits, &shelf, &mut credit, hand, show_id, arrived)).await
     } else {
         let pressed = boxed(|| press(api, command, hand, show_id, arrived)).await;
         pressed.map_or(Edited::Stopped, |pressed| {
@@ -3361,9 +3355,8 @@ async fn press(
     .await
 }
 
-/// The engine takes `act` of `hand` on the selection of the turn of the act. Its stores are one step
-/// of Undo with the number `step`, and each store is made also when another one is refused. Gives the
-/// first refusal.
+/// The engine takes `act` of `hand` on the selection of the turn of the act. Its stores are one edit
+/// in the step of Undo with the number `step`: all of them, or none when one is refused.
 async fn program(
     api: &Arc<Api>,
     (act, step): (&Act, Option<u32>),
@@ -3387,6 +3380,7 @@ async fn program(
             None => Ok(Reply::Stopping),
         };
     }
+    let saw = api.patch.borrow().clone();
     let stores = {
         let turn = api.turn(Turn::Press).await;
         if turn.publisher.show_id != show_id {
@@ -3402,16 +3396,21 @@ async fn program(
             },
         )?
     };
-    let mut refused = None;
-    for store in stores.commands() {
-        let stored = begin(api, (store, step), hand, show_id, arrived).await;
-        match stored.await {
-            Ok(Reply::Accepted) => {}
-            Ok(other) => return Ok(other),
-            Err(reason) => refused = refused.or(Some(reason)),
-        }
+    let edits = Edits {
+        commands: &stores.commands(),
+        step,
+        saw,
+    };
+    let shelf = Arc::clone(&api.shelf.borrow());
+    // no store opens a device
+    let mut credit = None;
+    let stored = boxed(|| edit(api, edits, &shelf, &mut credit, hand, show_id, arrived)).await;
+    match stored {
+        Edited::Begun(_) => Ok(Reply::Accepted),
+        Edited::Refused(reason) => Err(reason),
+        Edited::Stopped => Ok(Reply::Stopping),
+        Edited::Failed => Ok(failed(api, "an edit")),
     }
-    refused.map_or(Ok(Reply::Accepted), Err)
 }
 
 /// What the programmer took, and the number of the last command that it queued as [`press`] gives
@@ -3490,11 +3489,24 @@ fn failed(api: &Api, work: &str) -> Reply<'static> {
     Reply::Failed
 }
 
-/// Prepares the edit `command` on the blocking pool and admits it, again while another
-/// change replaced its base, [`PREPARES`] times at most. Load counts it from `arrived`.
+/// What [`edit`] changes: one command, or the stores of Update, which are one change.
+struct Edits<'a> {
+    commands: &'a [Command],
+    /// The step of Undo that the change is a part of.
+    step: Option<u32>,
+    /// The show that the operator saw at the press: a retry never changes another cue.
+    saw: show::Kept,
+}
+
+/// Prepares `edits` on the blocking pool and admits them, again while another
+/// change replaced their base, [`PREPARES`] times at most. Load counts it from `arrived`.
 async fn edit(
     api: &Api,
-    (command, step): (Command, Option<u32>),
+    Edits {
+        commands,
+        step,
+        saw,
+    }: Edits<'_>,
     shelf: &Arc<Shelf>,
     opening_credit: &mut Option<OwnedSemaphorePermit>,
     hand: Hand,
@@ -3503,11 +3515,17 @@ async fn edit(
 ) -> Edited {
     let mut begun = Edited::Refused(Refusal::Stale);
     // the song of the Song list that the command names
-    let linked = if let Command::LinkSong { song, .. } = command {
-        api.songs.hash_at(song)
+    let linked = if let [Command::LinkSong { song, .. }] = commands {
+        api.songs.hash_at(*song)
     } else {
         None
     };
+    // the open song and its Playhead at the press: a retry keeps them
+    let state = api.pictures.borrow().snapshot.performance();
+    let at_playhead = matches!(
+        commands,
+        [Command::RecordSongCue | Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
+    );
     // the patch that the edit changed
     let mut before = None;
     let waiting_since = Instant::now();
@@ -3517,7 +3535,9 @@ async fn edit(
         let base = loop {
             let front = api.turn(Turn::Edit).await;
             #[cfg(feature = "test-support")]
-            held_turn(api, &command).await;
+            for command in commands {
+                held_turn(api, command).await;
+            }
             if !api.running() {
                 return Edited::Stopped;
             }
@@ -3525,9 +3545,13 @@ async fn edit(
             if front.publisher.show_id != show_id {
                 return Edited::Refused(Refusal::Stale);
             }
-            if !front.publisher.sender.waits_for_cutover(&command) {
+            // Nor onto the song that opened after the press.
+            if at_playhead && front.publisher.sender.song() != state.playhead().song() {
+                return Edited::Refused(Refusal::Stale);
+            }
+            let waits = |command| front.publisher.sender.waits_for_cutover(command);
+            if !commands.iter().any(waits) {
                 before = Some(front.publisher.sender.patch());
-                let state = api.pictures.borrow().snapshot.performance();
                 let base = front.publisher.sender.base();
                 break base.at_playhead(playhead_of(&state)).linking(linked);
             }
@@ -3541,10 +3565,18 @@ async fn edit(
             }
             tokio::time::sleep(engine_core::BEAT).await;
         };
+        let same = |command| base.looks().names_as_in(saw.looks(), command);
+        if !commands.iter().all(same) {
+            return Edited::Refused(Refusal::Stale);
+        }
         let shelf = Arc::clone(shelf);
         #[cfg(feature = "test-support")]
-        handed(&command);
-        let prepare = move |base: &Base| base.prepare(command, shelf.fixtures());
+        commands.iter().for_each(handed);
+        let commands = commands.to_vec();
+        let prepare = move |base: &Base| match *commands {
+            [command] => base.prepare(command, shelf.fixtures()),
+            ref stores => base.prepare_stores(stores),
+        };
         let by = (hand, step);
         begun = admit(api, base, by, arrived, show_id, opening_credit, prepare).await;
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
@@ -3552,8 +3584,10 @@ async fn edit(
         }
     }
     if let (Edited::Begun(_), Some(before)) = (&begun, before) {
-        api.place.send_if_modified(|place| place.forget(&command));
-        api.program(|programmer, patch| programmer.follow(&command, &before, patch));
+        for command in commands {
+            api.place.send_if_modified(|place| place.forget(command));
+            api.program(|programmer, patch| programmer.follow(command, &before, patch));
+        }
     }
     begun
 }

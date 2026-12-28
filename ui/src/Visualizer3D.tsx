@@ -54,6 +54,8 @@ interface Props {
   lights: Accessor<ReadonlyMap<number, FixtureLight>>;
   shows: Accessor<boolean>;
   drew: (time: number) => void;
+  /** Hears whether the computer gives the 3D, at the start and at each change. */
+  onWorks: (works: boolean) => void;
 }
 
 /**
@@ -73,6 +75,7 @@ export function Visualizer3D(props: Props) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("webgl2", { antialias: true });
   const [works, setWorks] = createSignal(context !== null);
+  createEffect(() => props.onWorks(works()));
   const [stage, setStage] = createSignal<Stage>();
   const [resized, resize] = createSignal(undefined, { equals: false });
   /** The look that the operator made. Before the first gesture there is none, and the picture shows the full room. */
