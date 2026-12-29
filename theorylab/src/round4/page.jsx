@@ -2,10 +2,10 @@
 import { For, Show } from "solid-js";
 import { Edit, First } from "./parts.jsx";
 import { css, inkOn, stripes } from "./model.js";
-import { addPage, CELLS, choose, cover, fixture, goalCue, pageFromRig, plays, pressDown, pressOf, renamePage, s, set, setLevel, show, stackOf } from "./store.js";
+import { addPage, CELLS, choose, cover, fillPage, goalCue, plays, pressDown, pressOf, renamePage, s, set, setLevel, show, stackOf, thing } from "./store.js";
 
 /** The colours of the cue that plays, or of the first cue. */
-export const lookOf = (x) => { const c = x.cues[plays(x.id)?.cue ?? 0]; return stripes(c.values, fixture); };
+export const lookOf = (x) => { const c = x.cues[plays(x.id)?.cue ?? 0]; return stripes(c.values, thing); };
 export const paint = (list) => (list.length > 1 ? `linear-gradient(90deg, ${list.map((c, i) => `${css(c)} ${(i / list.length) * 100}% ${((i + 1) / list.length) * 100}%`).join(", ")})` : list.length ? css(list[0]) : "#6d7f92");
 function Cell(p) {
   const c = () => show.pages[s.page]?.cells[p.n], x = () => c() && stackOf(c().stack), on = () => x() && plays(x().id), fader = () => x() && pressOf(c()) === "Fader", look = () => lookOf(x());
@@ -27,5 +27,5 @@ export function Page() {
     <div class="b-pages"><For each={show.pages}>{(x, i) => <button type="button" aria-pressed={s.page === i()} onClick={() => choose(null, i())}><Edit right value={x.name} label="Name of the page" onText={(t) => renamePage(i(), t)} /></button>}</For><button type="button" aria-label="Add page" onClick={addPage}>+</button><Show when={show.pages.length > 1}><span class="b-none">Keys ← →</span></Show>
       <Show when={s.record}><label class="b-name"><span>Name</span><input value={s.name ?? ""} aria-label="Name of the new button" onFocus={(e) => e.currentTarget.select()} onInput={(e) => set("name", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") set({ record: null, name: null }); }} /></label></Show></div>
     <div class="b-page"><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => <Cell n={n} />}</For>
-      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><Show when={show.fixtures.length} fallback={<First />}><First name="Page from the rig" text="Colours, FX, movement and a flash for this rig" run={() => pageFromRig()} /></Show></Show></div></div>);
+      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><First name="Fill the page" text="Colours, FX, movement and a flash. Or press a place and make a cue stack" run={() => fillPage()} /></Show></div></div>);
 }

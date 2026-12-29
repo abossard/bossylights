@@ -1,20 +1,24 @@
 // Programmer: whom (the cards), what (all channels in groups), what the hand holds, and where it goes (the page). All of it is in view at the same time.
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
-import { Actions, brightOf, Choice, Edit, First, light, lightOf, Panes, Rig, Slide, View } from "./parts.jsx";
-import { boardOf, canFx, colourOf, css, FX, GROUPS, groupOf, hasColour, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf, slotsOf } from "./model.js";
-import { Page } from "./page.jsx";
-import { fxOf, give, giveColour, giveFx, groups, holding, inHand, nameOfHand, paletteUse, pick, release, renameGroup, renamePalette, s, select, selected, set, show, stackOf, step, storeGroup, storePalette, targets, type, update, updateGoal, updateName, usePalette, value, wordsOf } from "./store.js";
+import { Actions, brightOf, Choice, Edit, light, lightOf, Panes, Rig, Slide, View } from "./parts.jsx";
+import { boardOf, canFx, colourOf, css, FX, GROUPS, groupOf, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf, ownerOf, slotsOf, stripes } from "./model.js";
+import { Page, paint } from "./page.jsx";
+import { askGroup, canGive, fxOf, give, giveColour, giveFx, groups, holdersOf, holding, inHand, nameOfHand, paletteUse, pick, pickGroup, release, removeGroup, renameGroup, renamePalette, s, select, set, show, stackOf, step, storeGroup, storePalette, takeAll, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom, wordsOf } from "./store.js";
 
+/** The groups as cards: a press selects. While he stores a group, a press puts the selected fixtures in it. */
+export function Groups(p) {
+  const wait = () => s.store === "group", own = (g) => g.id !== "all";
+  return (<><For each={groups()}>{(g) => <button type="button" class="b-card" data-idea={own(g) && !g.ids.length ? "" : undefined} data-wait={wait() && own(g) ? "" : undefined} disabled={wait() && !own(g)} aria-pressed={!wait() && s.grp.includes(g.id)} data-hand={!p.plain && holding().some((f) => f.id === g.id) ? "" : undefined} onClick={(e) => (wait() ? storeGroup(g.id) : pickGroup(g.id, e))}><i style={{ background: lightOf(g.ids[0] ?? g.id) }} /><b>{own(g) ? <Edit right id={g.id} value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /> : g.name}</b><small>{wait() && own(g) ? `Put ${s.sel.length} here` : g.ids.length || "no fixture yet"}</small></button>}</For>
+    <button type="button" class="b-card b-more" data-wait={wait() ? "" : undefined} onClick={() => { if (!wait()) select([]); storeGroup(); }}><b>+</b><small>{wait() ? `New group of ${s.sel.length}` : "New group"}</small></button></>);
+}
 function Whom() {
-  const on = (g) => g.ids.length && g.ids.every((id) => s.sel.includes(id));
+  const count = () => [s.grp.length && `${s.grp.length} ${s.grp.length > 1 ? "groups" : "group"}`, s.sel.length && `${s.sel.length} of ${show.fixtures.length} fixtures`].filter(Boolean).join(", ");
   return (
-    <View name="Selection" reading={s.sel.length ? `${s.sel.length} of ${show.fixtures.length}` : ""} tools={<div class="b-quick">
-      <button type="button" onClick={() => step(-1)}>Previous</button><button type="button" onClick={() => step(1)}>Next</button><button type="button" disabled={s.sel.length < 2} onClick={() => select(s.sel.filter((_, i) => i % 2 === 0))}>Each second</button><button type="button" onClick={() => select(show.fixtures.filter((f) => !s.sel.includes(f.id)).map((f) => f.id))}>Invert</button></div>}>
-      <Show when={show.fixtures.length} fallback={<First />}>
-        <div class="b-whom"><h4>Groups</h4><div><For each={groups()}>{(g) => <button type="button" class="b-card" aria-pressed={on(g)} onClick={(e) => (e.metaKey || e.shiftKey ? select([...new Set([...s.sel, ...g.ids])]) : select([...g.ids]))}><i style={{ background: lightOf(g.ids[0]) }} /><b>{typeof g.id === "string" && g.id[0] === "g" ? <Edit right value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /> : g.name}</b><small>{g.ids.length}</small></button>}</For></div>
-          <h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i style={{ background: lightOf(f.id) }} /><b>{f.name}</b><small>{brightOf(f.id)}%</small></button>}</For></div></div>
-      </Show>
+    <View name="Selection" reading={count()} tools={<Show when={show.fixtures.length}><div class="b-quick">
+      <button type="button" onClick={() => step(-1)}>Previous</button><button type="button" onClick={() => step(1)}>Next</button><button type="button" disabled={s.sel.length < 2} onClick={() => select(s.sel.filter((_, i) => i % 2 === 0))}>Each second</button><button type="button" onClick={() => select(show.fixtures.filter((f) => !s.sel.includes(f.id)).map((f) => f.id))}>Invert</button></div></Show>}>
+      <div class="b-whom"><h4>Groups</h4><div><Groups /></div>
+        <Show when={show.fixtures.length}><h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i style={{ background: lightOf(f.id) }} /><b>{f.name}</b><small>{brightOf(f.id)}%</small></button>}</For></div></Show></div>
     </View>
   );
 }
@@ -36,14 +40,15 @@ function Board(p) {
 }
 
 function What() {
-  const list = selected, has = createMemo(() => { const l = new Set(list().flatMap(lettersOf)); return Object.keys(LETTERS).filter((x) => l.has(x)); });
+  const list = whom, has = createMemo(() => { const l = new Set(list().flatMap(lettersOf)); return Object.keys(LETTERS).filter((x) => l.has(x)); });
   const kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => LETTERS[l][1] === g)));
   createEffect(() => { if (s.only !== "All" && list().length && !kinds().includes(s.only)) set("only", "All"); });
+  const raw = (l) => { const t = targets(); return t.length === 1 && t[0][0].group ? s.hand[t[0][0].id]?.[l] : undefined; };
   const now = (l) => { const t = targets().find(([f]) => lettersOf(f).includes(l)); return t ? Math.round(value(t[0], t[1], l) ?? 0) : 0; };
   const mixed = (l) => { const t = targets().filter(([f]) => lettersOf(f).includes(l)); if (t.some(([f, h]) => h === null && Object.entries(s.hand).some(([k, v]) => k.startsWith(`${f.id}/`) && l in v))) return true; return t.length > 1 && t.length < 400 && new Set(t.map(([f, h]) => Math.round(value(f, h, l) ?? 0))).size > 1; };
   const held = (l) => targets().some(([f, h]) => inHand(f, h, l));
   const Slots = (p) => { const f = () => list().find((x) => slotsOf(x, p.l)); return <Show when={f()}><div class="b-slots" role="group" aria-label={LETTERS[p.l][0]}><For each={slotsOf(f(), p.l)}>{([name, at, colour]) => <button type="button" aria-pressed={Math.abs(now(p.l) - at) < 0.6} title={name} onClick={() => give(LETTERS[p.l][0], () => ({ [p.l]: at }))}><Show when={colour}><i style={{ background: colour }} /></Show>{name}</button>}</For></div></Show>; };
-  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onPointerDown={() => set("last", p.l)}><Fader label={LETTERS[p.l][0]} most={100} value={now(p.l)} held={held(p.l)} says={mixed(p.l) ? "various" : `${now(p.l)}`} onChange={(v) => { set("last", p.l); give(LETTERS[p.l][0], () => ({ [p.l]: v })); }} /></div>;
+  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onPointerDown={() => set("last", p.l)}><Fader label={LETTERS[p.l][0]} most={100} value={now(p.l)} held={held(p.l)} says={Array.isArray(raw(p.l)) ? raw(p.l).join(" to ") : mixed(p.l) ? "various" : `${now(p.l)}`} onChange={(v) => { set("last", p.l); give(LETTERS[p.l][0], () => ({ [p.l]: v })); }} /></div>;
   // The place on the colour field follows the values, so it is right also after a palette or another selection.
   const [hue, setHue] = createSignal([0, 0]);
   const spot = createMemo(() => { const t = targets().find(([f]) => mixes(f)); if (!t) return [0, 0]; const [r, g, b] = colourOf(t[0], (l) => (l === "d" ? 100 : value(t[0], t[1], l))), top = Math.max(r, g, b), low = Math.min(r, g, b); if (top < 0.02 || top === low) return [hue()[0], 0]; const h = (top === r ? ((g - b) / (top - low) + 6) % 6 : top === g ? (b - r) / (top - low) + 2 : (r - g) / (top - low) + 4) / 6; return [Math.round(h * 100) % 100, Math.round(((top - low) / top) * 100)]; });
@@ -52,7 +57,8 @@ function What() {
   const aim = (a, u) => {
     const from = pad.last ?? (mixed("P") || mixed("T") ? [a, u] : [now("P"), now("T")]); let p = a - from[0], t = u - from[1]; pad.last = [a, u]; if (!p && !t) return;
     if (pad.shift) { pad.axis ??= Math.abs(p) > Math.abs(t) ? "P" : "T"; if (pad.axis === "P") t = 0; else p = 0; }
-    give("Position", (f, i) => { const h = targets()[i][1]; return { P: (value(f, h, "P") ?? 50) + p, T: (value(f, h, "T") ?? 50) + t }; });
+    const go = (f, h, l, by) => { const v = s.hand[f.id]?.[l]; return Array.isArray(v) ? v.map((x) => x + by) : (value(f, h, l) ?? 50) + by; };
+    give("Position", (f, i) => { const h = targets()[i][1]; return { P: go(f, h, "P", p), T: go(f, h, "T", t) }; });
   };
   const Group = (p) => { const letters = () => has().filter((l) => LETTERS[l][1] === p.name); return (
     <section class="b-group" data-kind={p.name}><h3>{p.name}</h3><div class="b-group-body">
@@ -62,12 +68,12 @@ function What() {
   // All groups stay in view: the faders get as low as 1, 2 or 3 lines need.
   let area; const fit = () => { if (!area) return; for (const n of [1, 2, 3]) { area.style.setProperty("--rows", n); if (area.scrollHeight <= area.clientHeight + 2) break; } };
   onMount(() => { const seen = new ResizeObserver(fit); createEffect(() => { has(); s.only; s.px; queueMicrotask(() => { seen.disconnect(); if (area) { seen.observe(area); fit(); } }); }); onCleanup(() => seen.disconnect()); });
-  const board = () => (list().length === 1 && headsOf(list()[0]) > 1 ? list()[0] : null);
+  const board = () => (list().length === 1 && !list()[0].group && headsOf(list()[0]) > 1 ? list()[0] : null);
   return (
-    <View name="Channels" reading={list().length === 1 ? list()[0].name : list().length ? `${list().length} fixtures` : ""} tools={null}>
+    <View name="Channels" reading={list().length ? nameOf(list()) : ""} tools={null}>
       <div class="b-what-wrap">
         <div class="b-filter" role="tablist" aria-label="Filter the channels"><For each={["All", ...(list().length ? kinds() : GROUPS)]}>{(g) => <button type="button" role="tab" aria-selected={s.only === g} disabled={!list().length} data-hand={g !== "All" && has().some((l) => LETTERS[l][1] === g && held(l)) ? "" : undefined} onClick={() => set("only", g)}>{g}</button>}</For></div>
-        <div class="b-editors"><Show when={list().length} fallback={<p class="b-none">Select a group or a fixture. All its channels show here.</p>}>
+        <div class="b-editors"><Show when={list().length} fallback={<p class="b-none">Select a group or a fixture. All its channels show here. A group needs no fixture.</p>}>
           <Show when={board()} keyed>{(f) => <Board f={f} />}</Show>
           <div class="b-groups" ref={area} data-only={s.only === "All" ? undefined : ""}><For each={kinds().filter((k) => s.only === "All" || s.only === k)}>{(k) => <Group name={k} />}</For></div></Show></div>
       </div>
@@ -75,32 +81,32 @@ function What() {
   );
 }
 
-function Hold() {
-  // Fixtures with the same values are 1 row.
-  const rows = createMemo(() => { const by = new Map(); for (const f of holding()) { const mine = Object.fromEntries(Object.entries(s.hand).filter(([k]) => k.split("/")[0] === String(f.id))), px = Object.keys(mine).filter((k) => k.includes("/")).length; const text = [wordsOf(mine), ...Object.entries(mine[f.id] ?? {}).filter(([l]) => LETTERS[l] && groupOf(l) !== "Colour").map(([l, v]) => `${LETTERS[l][0]} ${v}`), px && `${px} ${f.panel ? "pixels" : "heads"}`].filter((t, i) => t && !(i === 0 && t === "Dimmer")).join(", "); by.set(text, [...(by.get(text) ?? []), f]); } return [...by]; });
-  return (
-    <View name="In the hand" reading={s.edit ? `Edit of ${stackOf(s.edit.stack)?.name}, cue ${s.edit.cue + 1}` : holding().length || ""}>
-      <Show when={holding().length} fallback={<p class="b-none">Nothing. Each value that you change is here until you record or release it.</p>}><ul class="b-held"><For each={rows()}>{([text, list]) => <li><button type="button" class="b-held-name" onClick={() => select(list.map((f) => f.id))}><i style={{ background: lightOf(list[0].id) }} /><b>{nameOf(list)}</b><small>{text}</small></button><button type="button" class="b-small" aria-label={`Release ${nameOf(list)}`} onClick={() => release(list.map((f) => f.id))}>Release</button></li>}</For></ul></Show>
-    </View>);
+/** What values do, for each group and fixture. Those with the same values are 1 row. */
+export function Rows(p) {
+  const rows = createMemo(() => { const by = new Map(), all = p.values(); for (const f of holdersOf(all)) { const mine = Object.fromEntries(Object.entries(all).filter(([k]) => ownerOf(k) === f.id)), px = Object.keys(mine).filter((k) => k.includes("/")).length; const text = [wordsOf(mine), ...Object.entries(mine[f.id] ?? {}).filter(([l]) => LETTERS[l] && groupOf(l) !== "Colour").map(([l, v]) => `${LETTERS[l][0]} ${Array.isArray(v) ? v.join(" to ") : v}`), px && `${px} ${f.panel ? "pixels" : "heads"}`].filter((t, i) => t && !(i === 0 && t === "Dimmer")).join(", "); by.set(text, [...(by.get(text) ?? []), f]); } return [...by]; });
+  return <Show when={rows().length} fallback={<p class="b-none">{p.none}</p>}><ul class="b-held"><For each={rows()}>{([text, list]) => <li><button type="button" class="b-held-name" onClick={() => takeAll(list)}><i style={{ background: paint(stripes(Object.fromEntries(Object.entries(p.values()).filter(([k]) => ownerOf(k) === list[0].id)), thing)) }} /><b>{nameOf(list)}</b><small>{text}</small></button><button type="button" class="b-small" aria-label={`${p.verb} ${nameOf(list)}`} onClick={() => p.onDrop(list.map((f) => f.id))}>{p.verb}</button></li>}</For></ul></Show>;
 }
+const Hold = () => <View name="In the hand" reading={s.edit ? `Edit of ${stackOf(s.edit.stack)?.name}, cue ${s.edit.cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="Nothing. Each value that you change is here until you record or release it." /></View>;
+/** 1 palette as a button. */
+export const Pal = (p) => <button type="button" class="b-pal" aria-disabled={p.off} style={{ "--own": p.of.rgb ? css(p.of.rgb) : "var(--edge)" }} data-wait={p.wait ? "" : undefined} onClick={() => !p.off && p.run()}>{p.children ?? p.of.name}</button>;
 function Palettes() {
-  const can = (k) => selected().some((f) => (k === "Colour" ? hasColour(f) : lettersOf(f).some((l) => groupOf(l) === k)));
+  const can = (k) => whom().some((f) => canGive(f, k));
   // The palettes of the filter come first.
   const kinds = () => ["Colour", "Position", "Beam"].sort((a, b) => (b === s.only) - (a === s.only));
   return (<div class="b-pals"><For each={kinds()}>{(k) => <section><header><h4>{k}</h4><button type="button" class="b-small" aria-pressed={s.store === k} disabled={!can(k)} onClick={() => set("store", s.store === k ? null : k)}>Store</button></header>
-    <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <button type="button" class="b-pal" data-wait={s.store === k ? "" : undefined} aria-disabled={!can(k)} style={{ "--own": p.rgb ? css(p.rgb) : "var(--edge)" }} onClick={() => can(k) && (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit right value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></button>}</For>
+    <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit right value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></Pal>}</For>
       <Show when={s.store === k}><button type="button" class="b-pal" data-wait="" style={{ "--own": "transparent" }} onClick={() => storePalette(k)}>New palette</button></Show></div></section>}</For></div>);
 }
 /** FX: values that move with the beat. A press puts one on the selection, and a second press takes it off. */
 function Movement() {
-  const can = (g) => selected().some((f) => canFx(f, g));
+  const can = (g) => whom().some((f) => canFx(f, g));
   return (<div class="b-pals"><For each={Object.keys(FX)}>{(g) => { const fx = () => fxOf(g); return <section><header><h4>{g}</h4></header>
     <div><For each={FX[g]}>{(shape) => <button type="button" class="b-pal b-fx" aria-pressed={fx()?.shape === shape} aria-disabled={!can(g)} onClick={() => can(g) && giveFx(g, fx()?.shape === shape ? null : { shape })}>{shape}</button>}</For></div>
     <Show when={fx()}><div class="b-fx-set"><Choice label="Beats for 1 round" options={[1, 2, 4, 8, 16]} picked={fx().beats} onPick={(beats) => giveFx(g, { beats })} /><Slide label="Size" value={fx().size} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={fx().spread} onChange={(spread) => giveFx(g, { spread })} /></div></Show></section>; }}</For></div>);
 }
 
 export function Programmer() {
-  let box; const n = () => holding().length, none = () => (n() ? undefined : "Nothing in the hand"), some = () => s.sel.length > 0;
+  let box; const n = () => holding().length, none = () => (n() ? undefined : "Nothing in the hand"), some = () => whom().length > 0, own = () => (s.grp.length === 1 && s.grp[0] !== "all" ? s.grp[0] : null);
   const enter = () => <label class="b-type-value"><span>{LETTERS[s.last]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!some()} placeholder={some() ? "50 or 0 to 100" : ""} aria-label="Type a value or a range" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
   const record = (how) => () => set({ record: s.record === how ? null : how, name: s.record === how ? null : s.name ?? nameOfHand() });
   // While Record waits, the page takes the place of the channels, so each button can be read.
@@ -109,12 +115,13 @@ export function Programmer() {
     <Panes name="prog" items={[
       { id: "work", least: 520, view: () => <Panes name="prog-work" dir="rows" items={[{ id: "rig", size: 270, low: 150, least: 70, view: () => <Rig /> }, { id: "low", least: 300, view: () => <Show when={s.record} fallback={<Panes name="prog-low" dir="rows" items={work()} />}><View name={s.record === "replace" ? "Press the button to replace" : "Press the place for Record"}><Page /></View></Show> }]} /> },
       { id: "side", size: innerWidth < 1400 ? 360 : 430, least: 300, view: () => <Panes name="prog-side" dir="rows" items={[{ id: "hold", size: 190, low: 140, least: 90, view: () => <Hold /> }, { id: "pal", least: 160, view: () => <View name={s.side} tools={<Choice bare label="Palettes or FX" options={["Palettes", "FX"]} picked={s.side} onPick={(v) => set("side", v)} />}><Show when={s.side === "FX"} fallback={<Palettes />}><Movement /></Show></View> }]} /> }]} />
-    <Actions what={() => (s.record ? "Press a place on the page" : some() ? nameOf(selected()) : "Programmer")} list={() => [
+    <Actions what={() => (s.record ? "Press a place on the page" : some() ? nameOf(whom()) : "Programmer")} list={() => [
       { name: "Record", key: "R", colour: "manual", main: n() > 0, on: s.record === "add" || undefined, off: none(), run: record("add") },
       { name: "Replace", key: "⇧R", colour: "manual", on: s.record === "replace" || undefined, off: none(), run: record("replace") },
       { name: "Update", key: "U", wide: 1.8, sub: updateName(), off: none() ?? (updateGoal().list.length ? undefined : "No playing cue has these values"), run: update },
       { wide: 2.1, view: enter },
       { name: "Highlight", key: "H", on: some() && s.high, off: some() ? undefined : "Select fixtures", run: () => set("high", !s.high) },
-      { name: "Store group", key: "G", off: s.sel.length > 1 ? undefined : "Select 2 or more fixtures", run: storeGroup }]} />
+      { name: s.sel.length ? "Store group" : "New group", key: "G", on: s.store === "group" || undefined, run: () => (s.store === "group" ? set("store", null) : s.sel.length && show.groups.length ? set("store", "group") : storeGroup()) },
+      { name: "Remove group", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: own() ? undefined : "Select 1 group", ask: own() ? askGroup(own()) : "", run: () => removeGroup(own()) }]} />
   </>);
 }

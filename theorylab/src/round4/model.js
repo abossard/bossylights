@@ -16,18 +16,21 @@ export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map
   modes: modes.map(([mode, letters, heads]) => ({ name: mode, letters, heads: heads ?? null })),
 }))).sort((a, b) => a.maker.localeCompare(b.maker) || a.name.localeCompare(b.name));
 export const TYPE = new Map(TYPES.map((t) => [t.key, t]));
-export const typeName = (f) => (f.panel ? "Pixel panel" : TYPE.get(f.type).name);
-export const kindOf = (f) => (f.panel ? "Panel" : TYPE.get(f.type).kind);
+/** The type of a fixture. One that he made from an output (`made`) has its type with it. */
+export const typeOf = (f) => f.made ?? TYPE.get(f.type);
+export const typeName = (f) => (f.panel ? "Pixel panel" : typeOf(f).name);
+export const kindOf = (f) => (f.group ? "Group" : f.panel ? "Panel" : typeOf(f).kind);
 /** The name with no number at its end: the fixtures with 1 base name are 1 group. */
-export const baseOf = (f) => (f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
+export const baseOf = (f) => (f.group || f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
 /** Numbers in short form: 1 to 3, 5. */
 export const runs = (list) => { const out = []; for (const n of [...list].sort((a, b) => a - b)) { const last = out.at(-1); if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); } return out.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(", "); };
 /** 1 short name for a set of fixtures. */
 export function nameOf(list) {
   const base = new Set(list.map(baseOf)), ends = list.map((f) => Number(f.name.match(/ (\d+)$/)?.[1] ?? 0));
-  return list.length === 1 ? list[0].name : base.size === 1 ? `${[...base][0]} ${ends.every(Boolean) ? runs(ends) : `(${list.length})`}` : `${list.length} fixtures`;
+  if (list.length > 1 && list.length < 4 && list.every((f) => f.group)) return list.map((f) => f.name).join(", ");
+  return list.length === 1 ? list[0].name : base.size === 1 ? `${[...base][0]} ${ends.every(Boolean) ? runs(ends) : `(${list.length})`}` : `${list.length} ${list.some((f) => f.group) ? "groups and fixtures" : "fixtures"}`;
 }
-export const modeOf = (f) => (f.panel ? null : TYPE.get(f.type).modes.find((m) => m.name === f.mode));
+export const modeOf = (f) => (f.panel ? null : typeOf(f).modes.find((m) => m.name === f.mode));
 
 // ---- pixel panels
 export const CORNERS = ["Top left", "Top right", "Bottom left", "Bottom right"];
@@ -103,22 +106,26 @@ export function pack(list, others, from) {
   return done;
 }
 
-// ---- light
-export const lettersOf = (f) => (f.panel ? ["d", ...f.panel.px.toLowerCase()] : [...new Set(modeOf(f).letters)].filter((l) => LETTERS[l]));
-export const headsOf = (f) => (f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
+// ---- light. A group is as a fixture here: it has letters, and 4 heads that stand for its fixtures while it has none
+export const IDEA = [..."dsrgbPTzfXFi"];
+export const STANDS = 4;
+export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : [...new Set(modeOf(f).letters)].filter((l) => LETTERS[l]));
+export const headsOf = (f) => (f.group ? STANDS : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
 export const boardOf = (f) => (f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
 /** The slots of a wheel: [name, percent, colour]. */
-export const slotsOf = (f, l) => (f.panel ? null : TYPE.get(f.type).slots[l]);
+export const slotsOf = (f, l) => (f.panel ? null : (f.group ? f : typeOf(f)).slots[l]);
+/** A value is a number, or for a group a spread over its fixtures: [first, last]. `t` is the place in the group, from 0 to 1. */
+export const at = (v, t = 0.5) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v);
 const near = (list, far) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 export const mixes = (f) => lettersOf(f).some((l) => "rc".includes(l));
 export const hasColour = (f) => mixes(f) || (lettersOf(f).includes("C") && !!slotsOf(f, "C"));
 /** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined, and `own` is the colour of an FX. */
 export function colourOf(f, get, own) {
-  const has = lettersOf(f), v = (l) => (has.includes(l) ? (get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
+  const has = lettersOf(f), v = (l) => (has.includes(l) || f.group ? at(get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
   let c;
   if (own) c = own;
-  else if (has.includes("r")) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
+  else if (has.includes("r") || (f.group && get("r") !== undefined)) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
   else if (has.includes("c")) c = [1 - v("c"), 1 - v("m"), 1 - v("y")];
   else if (has.includes("u")) c = [0.5 * v("u"), 0.15 * v("u"), v("u")];
   else if (wheel) c = hex(near(wheel, ([, at]) => Math.abs(at - v("C") * 100))[2]);
@@ -126,14 +133,17 @@ export function colourOf(f, get, own) {
   const level = has.includes("d") ? v("d") : has.some((l) => "ru".includes(l)) ? 1 : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
   return c.map((x) => Math.min(1, x) * level);
 }
+/** The nearest slot of the colour wheel. */
+const slotFor = (f, rgb) => near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0))[1];
 /** The values that give the colour `rgb` (0 to 1 each) on a fixture. A wheel takes its nearest slot. */
 export function valuesFor(f, [r, g, b]) {
   const has = lettersOf(f), low = Math.min(r, g, b), out = {}, p = (x) => Math.round(x * 100);
+  if (f.group) return { r: p(r), g: p(g), b: p(b) };
   if (has.includes("r")) {
     const white = has.includes("w") && low > 0.25 ? low : 0;
     Object.assign(out, { r: p(r - white), g: p(g - white), b: p(b - white) }); if (has.includes("w")) out.w = p(white);
   } else if (has.includes("c")) Object.assign(out, { c: p(1 - r), m: p(1 - g), y: p(1 - b) });
-  if (!mixes(f) && slotsOf(f, "C")) out.C = near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - [r, g, b][i]) ** 2, 0))[1];
+  if (!mixes(f) && slotsOf(f, "C")) out.C = slotFor(f, [r, g, b]);
   return out;
 }
 
@@ -150,13 +160,34 @@ export function fxNow(fx, beats, [x, y], seed) {
   return 1 - size * (1 - Math.min(1, w));
 }
 
-// ---- values: { "fixture" or "fixture/head": { letter: percent, "!attribute": FX, "@attribute": the palette } }
+// ---- a group and its fixtures
+const FXS = ["!Intensity", "!Colour", "!Position"], COLOURS = [..."rgb"];
+/** What a fixture takes from the light of its group for 1 letter, or undefined. It takes only what it can do: a white lamp stays dark in Red, and a haze machine takes no intensity. */
+export function takes(f, part, l, t) {
+  if (l[0] === "!") return part[l] && canFx(f, l.slice(1)) ? part[l] : undefined;
+  const own = at(part[l], t), mix = COLOURS.some((x) => part[x] !== undefined), rgb = mix && COLOURS.map((x) => at(part[x] ?? 0, t) / 100);
+  if (f.group) return own ?? (l === "C" && mix && slotsOf(f, l) ? slotFor(f, rgb) : undefined);
+  const has = lettersOf(f); if (!has.includes(l)) return undefined;
+  if (l === "d") return kindOf(f) === "Haze" || (mix && !hasColour(f) && Math.max(...rgb) - Math.min(...rgb) > 0.3) ? undefined : own;
+  if (groupOf(l) !== "Colour" || !mix || (own !== undefined && !COLOURS.includes(l))) return own;
+  const got = own !== undefined && [..."waul"].some((x) => part[x] !== undefined) ? own : valuesFor(f, rgb)[l];
+  return got === undefined || has.includes("d") || l === "C" ? got : (got * at(part.d ?? 100, t)) / 100;
+}
+/** The letters and the FX that a fixture takes from the light of its group. */
+export const reach = (f, part) => [...lettersOf(f), ...FXS].filter((l) => takes(f, part, l, 0) !== undefined);
+
+// ---- values: { "fixture", "fixture/head" or "group": { letter: percent, "!attribute": FX, "@attribute": the palette } }
 export const groupOf = (l) => LETTERS[l]?.[1] ?? l.slice(1);
 const copy = (x) => JSON.parse(JSON.stringify(x));
-/** Puts `from` over `into`. A value of a full fixture takes the place of the values of its heads. */
-export function merge(into, from) {
+/** Whom a key of the values is for: the number of a fixture or the id of a group. */
+export const ownerOf = (key) => { const id = key.split("/")[0]; return /^\d+$/.test(id) ? Number(id) : id; };
+/** Puts `from` over `into`. A value of a full fixture takes the place of the values of its heads, and a value of a group that of its fixtures. `inside(group, id)` says who is in it. */
+export function merge(into, from, inside) {
   for (const [key, part] of Object.entries(from)) {
-    into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], heads = head === undefined ? Object.keys(into).filter((k) => k.startsWith(`${id}/`)) : [];
+    into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], group = typeof ownerOf(key) === "string", heads = head === undefined ? Object.keys(into).filter((k) => k !== key && (group ? inside(id, ownerOf(k)) : k.startsWith(`${id}/`))) : [];
+    // A full colour of a group is 1 colour: the letters of the colour before it go.
+    if (group && "r" in part && "g" in part && "b" in part) for (const k of [key, ...heads]) for (const l of Object.keys(into[k])) if (LETTERS[l] && groupOf(l) === "Colour") delete into[k][l];
+    if (group && "C" in part) for (const l of COLOURS) delete own[l];
     for (const g of new Set(Object.keys(part).filter((l) => LETTERS[l]).map(groupOf))) for (const k of [key, ...heads]) { delete into[k][`@${g}`]; if (g === "Colour") delete into[k]["!Colour"]; }
     for (const [l, v] of Object.entries(part)) { own[l] = copy(v); for (const k of heads) delete into[k][l]; }
   }
@@ -170,23 +201,26 @@ export function rescale(values, id, [c0, r0], [c1, r1]) {
   for (let i = 0; i < c1 * r1; i++) { const x = Math.floor((((i % c1) + 0.5) / c1) * c0), y = Math.floor(((Math.floor(i / c1) + 0.5) / r1) * r0), v = old[`${id}/${y * c0 + x}`]; if (v) values[`${id}/${i}`] = { ...v }; }
   return true;
 }
-const colourLike = (l) => l === "!Colour" || "rcC".includes(l);
-/** How much of `values` the newer ones in `above` take away: "", "part" or "all". */
-export function covered(values, above, fixture) {
-  let some = false, all = true;
-  for (const [key, own] of Object.entries(values)) { const [id, head] = key.split("/"), f = fixture(Number(id)); if (!f) continue;
-    for (const l of Object.keys(own)) { if (l[0] === "@") continue;
-      const has = (v, k) => v[k] && (v[k][l] !== undefined || (colourLike(l) && Object.keys(v[k]).some(colourLike)));
-      const hit = above.some((v) => has(v, id) || (head !== undefined ? has(v, key) : has(v, `${id}/0`) && Array.from({ length: headsOf(f) }).every((_, h) => has(v, `${id}/${h}`))));
-      if (hit) some = true; else all = false; } }
+/** How much of `values` the newer ones in `above` take away on these fixtures: "", "part" or "all". `groupsOf(id)`: the groups of a fixture. */
+export function covered(values, above, bodies, groupsOf) {
+  let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@").map(kind);
+  const whole = (v, f) => new Set([...kinds(v[f.id]), ...groupsOf(f.id).flatMap(([g]) => (v[g] ? reach(f, v[g]).map(kind) : []))]);
+  for (const f of bodies) {
+    const mine = whole(values, f), heads = Object.keys(values).filter((k) => k.startsWith(`${f.id}/`)); if (!mine.size && !heads.length) continue;
+    // A colour FX is the full colour, also of the white and the amber LEDs.
+    const over = above.map((v) => { const w = whole(v, f); if ([f.id, ...groupsOf(f.id).map(([g]) => g)].some((k) => v[k]?.["!Colour"])) for (const l of "waul") w.add(l); return [v, w]; }), each = Array.from({ length: headsOf(f) }, (_, h) => `${f.id}/${h}`);
+    const note = (hit) => { if (hit) some = true; else all = false; };
+    for (const l of mine) note(over.some(([v, w]) => w.has(l) || (v[each[0]] && each.every((k) => kinds(v[k]).includes(l)))));
+    for (const k of heads) for (const l of new Set(kinds(values[k]))) note(over.some(([v, w]) => w.has(l) || kinds(v[k]).includes(l)));
+  }
   return some ? (all ? "all" : "part") : "";
 }
 /** The colours of a cue as 8 or fewer stripes: the look of its button. */
 export function stripes(values, fixture) {
-  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(Number(id)); if (!f || !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
+  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); if (!f || !f.group && !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
   if (lit.some(([, v]) => v["!Colour"])) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
   const list = lit.map(rgb).filter(Boolean); if (!list.length) return [];
-  const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return [list[0][2]];
+  const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return list[0][0].group ? list.filter(([f, , c], i) => f.group && list.findIndex((x) => css(x[2]) === css(c)) === i).slice(0, 8).map(([, , c]) => c) : [list[0][2]];
   const [cols] = boardOf(wide[0][0]), n = Math.min(8, cols), sum = Array.from({ length: n }, () => [0, 0, 0, 0]);
   for (const [, h, c] of wide) { const s = sum[Math.floor(((h % cols) / cols) * n)]; c.forEach((x, i) => { s[i] += x; }); s[3]++; }
   return sum.map(([r, g, b, k]) => (k ? [r / k, g / k, b / k] : [0.05, 0.05, 0.05]));
