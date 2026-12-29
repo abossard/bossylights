@@ -822,22 +822,16 @@ impl Patch {
                 for (nth, entry) in (0..).zip(&entries) {
                     names.insert(entry.number, nth_name(name.as_str(), numbered, nth)?);
                 }
-                let patch = self.changed(|entry| {
-                    if let Some(name) = names.remove(&entry.number) {
-                        entry.name = name;
-                    }
-                });
+                let patch = self.changed(names, |entry, name| entry.name = name);
                 Ok((Some(patch), vec![]))
             }
             PatchCommand::SetOption { fixtures, option } => {
-                let mut options = (self.entries(&fixtures)?.into_iter())
+                let options = (self.entries(&fixtures)?.into_iter())
                     .map(|entry| Ok((entry.number, entry.with_option(option)?)))
                     .collect::<Result<BTreeMap<_, _>, Refusal>>()?;
-                let patch = self.changed(|entry| {
-                    if let Some(options) = options.remove(&entry.number) {
-                        entry.options = options;
-                        entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
-                    }
+                let patch = self.changed(options, |entry, options| {
+                    entry.options = options;
+                    entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
                 });
                 Ok((Some(patch), vec![]))
             }
@@ -3452,14 +3446,12 @@ impl Patch {
         .with_ends(ends_of(&self.fixtures))
     }
 
-    /// This patch with `change` made to each fixture.
-    fn changed(&self, mut change: impl FnMut(&mut Entry)) -> Self {
+    /// This patch with `change` made to each fixture that `news` names, with its news.
+    fn changed<T>(&self, mut news: BTreeMap<u16, T>, change: impl Fn(&mut Entry, T)) -> Self {
         let mut fixtures = self.fixtures.clone();
         for entry in &mut fixtures {
-            let mut new = (**entry).clone();
-            change(&mut new);
-            if new != **entry {
-                *entry = Arc::new(new);
+            if let Some(new) = news.remove(&entry.number) {
+                change(Arc::make_mut(entry), new);
             }
         }
         self.with(fixtures)
