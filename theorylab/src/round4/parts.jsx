@@ -5,7 +5,8 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, SPEEDS, thing, wasOf } from "./store.js";
+import { peek } from "./things.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -56,6 +57,8 @@ export const Choice = (p) => (
 export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.value}</b></label>;
 /** Accept and Reject for severe changes. */
 export const Decide = (p) => { const n = () => (p.all && p.of.length > 1 ? " all" : ""); return <span class="b-decide"><button type="button" class="b-small" onClick={() => accept(p.of)}>Accept{n()}</button><button type="button" class="b-small" onClick={() => reject(p.of)}>Reject{n()}</button></span>; };
+/** A small whole number with - and +, from `low` to `high`. */
+export const Steps = (p) => <div class="b-steps" role="group" aria-label={p.label}><span>{p.label}</span><button type="button" aria-label={`${p.label} less`} disabled={p.value <= p.low} onClick={() => p.onChange(p.value - 1)}>−</button><b>{p.value}</b><button type="button" aria-label={`${p.label} more`} disabled={p.value >= p.high} onClick={() => p.onChange(p.value + 1)}>+</button></div>;
 /** The offer in an empty place: 1 press makes what is not there yet. */
 export const First = (p) => <button type="button" class="b-first" onClick={() => p.run()}><b>{p.name}</b><span>{p.text}</span></button>;
 /** The outputs of a universe, only to read. The widgets for the devices set them. */
@@ -122,12 +125,28 @@ export const [beat, setBeat] = createSignal(0);
 let last = performance.now(), count = 0;
 const seedOf = (id) => (typeof id === "number" ? id : [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7)) * 997;
 /** What gives 1 head its light now, from the layers `all`: [the colour of its FX, its values, the part of the intensity FX from 0 to 1]. A newer colour takes the place of a colour FX. The FX of intensity and position work on what is below them. An intensity FX with no light below it gives white light, so its button is never dark. */
-function lookNow(f, h, [cols, rows], all) {
-  const fx = (g) => { const got = fxRuns(f, h, g, all); if (!got) return; const [v, i, most] = got, n = cols * rows; return [fxNow({ ...v, size: (v.size * most) / 100 }, clock.beats, [((h % cols) + 0.5) / cols, (Math.floor(h / cols) + 0.5) / rows], seedOf(f.id) + h, v.one ? v.i : v.i * n + h, v.one ? v.of : v.of * n), i]; };
+function lookNow(f, h, [cols, rows], all, beats = clock.beats) {
+  const fx = (g) => { const got = fxRuns(f, h, g, all); if (!got) return; const [v, i, most] = got, n = cols * rows; return [fxNow({ ...v, size: (v.size * most) / 100 }, beats * (all[i].speed ?? 1), [((h % cols) + 0.5) / cols, (Math.floor(h / cols) + 0.5) / rows], seedOf(f.id) + h, v.one ? v.i : v.i * n + h, v.one ? v.of : v.of * n), i]; };
   const run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all) ?? seek(f, h, "C", all), size = fx("Intensity"), bare = size && !run && !plain && !seek(f, h, "d", all);
   return [bare && mixes(f) ? [1, 1, 1] : run && !(plain && plain[1] < run[1]) ? run[0] : undefined, (l) => (l === "d" && bare ? 100 : level(f, h, l, all)), size ? size[0] : 1];
 }
-const headNow = (f, h, board, all) => { const [own, get, part] = lookNow(f, h, board, all); return lampOf(f, get, own).map((c) => c.map((x) => x * part)); };
+const headNow = (f, h, board, all, beats) => { const [own, get, part] = lookNow(f, h, board, all, beats); return lampOf(f, get, own).map((c) => c.map((x) => x * part)); };
+/** Where the head `h` looks now: [pan, tilt] in percent, with its movement FX. */
+const wayNow = (f, h, n, all, beats = clock.beats) => { const way = fxRuns(f, h, "Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, beats * (all[way[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0]; return ["P", "T"].map((x, i) => level(f, f.group ? h : null, x, all) + d[i]); };
+/** The light of these values alone, for a small picture: 1 entry for each fixture that they control, and for each group that has no fixture yet. A panel has at most 16 x 4 points here. No fade, and nothing of the stage.
+ * { f, cols, rows, rgb: the points, lamp, look, ways: where each head looks, path(beats, h): the same at another time when it moves, fx: its intensity FX } */
+export function lightFor(values, beats) {
+  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.count === count) return old.list; const all = [{ values }], keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || v[k]["!Colour"] || v[k]["!Intensity"]);
+  const list = bodies().filter((f) => keys.has(f.id) || groupsOf(f.id).some(([g]) => keys.has(g))).map((f) => {
+    const [c0, r0] = boardOf(f), n = headsOf(f), cols = Math.min(c0, 16), rows = Math.min(r0, 4), rgb = []; let lamp;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { if (!each && !f.group && rgb.length) { rgb.push(rgb[0]); continue; } const [c, l] = headNow(f, Math.floor(((y + 0.5) / rows) * r0) * c0 + Math.floor(((x + 0.5) / cols) * c0), [c0, r0], all, beats); lamp ??= l; rgb.push(c); }
+    const moves = fxRuns(f, 0, "Position", all), size = fxRuns(f, 0, "Intensity", all);
+    return { f, cols, rows, rgb, lamp, look: beamLook(controlsOf(f).all, (key) => level(f, null, key, all)), ways: Array.from({ length: f.group ? n : 1 }, (_, h) => wayNow(f, h, n, all, beats)), path: moves && ((to, h) => wayNow(f, h, n, all, to)), beats: moves?.[0].beats, fx: size?.[0] };
+  });
+  drawn.set(v, { beats, count, list }); return list;
+}
+/** The light of the last picture of these values: the page, the Library and Running show the same cue at the same time. */
+const drawn = new WeakMap();
 /** The parts of a look that fade. A wheel, a prism and a shutter change at the start of the fade. */
 const FADES = { zoom: 0.5, focus: 0.5, iris: 0, frost: 0 };
 /** The light of Find and Highlight on this fixture: 1, or less while Find flashes, or 0 when they are off. */
@@ -144,16 +163,16 @@ function shine(light, all, now, dt, ease, stage) {
       l.angles = turned(l.angles, goal, dt); l.look = goal;
       const move = (at, i, to) => { at[i] += (to - at[i]) * (quick ? 1 : q); };
       for (let h = 0; h < n; h++) {
-        const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = find ? 1 : open * (stage ? s.master / 100 : 1);
+        const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = find ? 1 : open * (stage ? (s.master / 100) * groupPower(f.id) : 1);
         for (let i = 0; i < 3; i++) { move(l.rgb, h * 3 + i, c[0][i] * power); if (!h) move(l.lamp, i, c[1][i] * power); }
       }
-      l.way.forEach((aim, h) => { const way = fxRuns(f, h, "Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, clock.beats, [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0], speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); ["P", "T"].forEach((x, i) => { aim[i] += (level(f, f.group ? h : null, x, all) + d[i] - aim[i]) * speed; }); });
+      l.way.forEach((aim, h) => { const way = fxRuns(f, h, "Position", all), speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); wayNow(f, h, n, all).forEach((to, i) => { aim[i] += (to - aim[i]) * speed; }); });
     }
 }
 export function runLight(tick) {
   const frame = (now) => {
-    const dt = Math.min(0.1, (now - last) / 1000), look = preview(); last = now; clock.beats += (dt * show.tempo.bpm) / 60; tick(now);
-    shine(light, layers(), now, dt, easing(), true); if (look) shine(shown, look, now, dt, 0, false);
+    const dt = Math.min(0.1, (now - last) / 1000), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? [{ values: seen.values, speed: seen.x ? SPEEDS[seen.x.speed ?? "Normal"] : 1 }] : null); last = now; clock.beats += (dt * show.tempo.bpm) / 60; tick(now);
+    shine(light, layers(), now, dt, easing(), true); if (look && count % 2) shine(shown, look, now, dt * 2, 0, false);
     if (++count % 4 === 0) setBeat(count);
     raf = requestAnimationFrame(frame);
   };
@@ -175,7 +194,7 @@ function outOf(f) {
   const all = controlsOf(f).at, heads = headsOf(f), find = finds(f, performance.now()), dimmer = all.includes("d"), looks = [], seen = {}, way = light.get(f.id)?.way[0] ?? [50, 50];
   const look = (h) => (looks[h] ??= find ? [[1, 1, 1], (l) => (hasOwn(l) ? homeOn(f, l) : l === "d" || (l === "u" && !mixes(f)) ? 100 : 0), find] : lookNow(f, h, boardOf(f), layers()));
   return all.map((x) => {
-    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : s.master / 100), colour = groupOf(x) === "Colour" && x[0] !== "C";
+    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : (s.master / 100) * groupPower(f.id)), colour = groupOf(x) === "Colour" && x[0] !== "C";
     const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? valuesFor(f, own)[x] : undefined) ?? get(x) ?? homeOn(f, x);
     // With no dimmer, the shutter opens the lamp: its choice stays, and it closes with no power.
     return v * (x === "d" || (!dimmer && "so".includes(x)) ? (listOn(f, x) ? Number(power > 0.01) : power) : colour && !dimmer ? ((get("d") ?? 0) / 100) * power : 1);

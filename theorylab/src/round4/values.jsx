@@ -1,10 +1,10 @@
 // The controls for values that more than 1 widget has: the groups, position, palettes, FX and the list of values.
 import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
-import { Choice, Edit, Entry, light, lightOf, paint, shown, Slide } from "./parts.jsx";
-import { canFx, controlsOf, css, FX, fxOn, groupOf, homeOn, isLetter, lettersOf, listOn, nameOf, nameOn, NO_FX, ownerOf, says, STAND_KINDS, stripes } from "./model.js";
+import { Choice, Edit, Entry, light, lightOf, paint, shown } from "./parts.jsx";
+import { controlsOf, css, groupOf, homeOn, isLetter, lettersOf, listOn, nameOf, nameOn, ownerOf, says, STAND_KINDS, stripes } from "./model.js";
 import { choiceOf, find, isChoice, placeIn, rangeAt } from "./ranges.js";
-import { controlOf, fxOf, give, giveFx, groups, holder, holdersOf, holding, inHand, pickGroup, renameGroup, s, select, setStand, storeGroup, takeAll, targets, thing, value, whom, wordsOf } from "./store.js";
+import { controlOf, give, groups, holder, holdersOf, holding, inHand, pickGroup, renameGroup, s, select, setStand, storeGroup, takeAll, targets, thing, value, whom, wordsOf } from "./store.js";
 
 /** The groups as cards: a press selects. While he stores a group, a press puts the selected fixtures in it. */
 export function Groups(p) {
@@ -63,11 +63,3 @@ export function Rows(p) {
 }
 /** 1 palette as a button. */
 export const Pal = (p) => <button type="button" class="b-pal" aria-disabled={p.off} style={{ "--own": p.of.rgb ? css(p.of.rgb) : "var(--edge)" }} data-wait={p.wait ? "" : undefined} onClick={() => p.run()}>{p.children ?? p.of.name}</button>;
-/** FX: values that move with the beat. A press puts one on the selection, and a second press stops it, also when a button gives it. No FX is a value too: a cue with it stops the FX below. */
-export function Movement() {
-  const can = (g) => whom().some((f) => canFx(f, g));
-  return (<div class="b-pals"><For each={Object.keys(FX)}>{(g) => { const fx = () => fxOf(g)[0], runs = () => (fxOn(fx()) ? fx() : null); return <section><header><h4>{g}</h4></header>
-    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-pal b-fx" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} onClick={() => can(g) && giveFx(g, fx()?.shape === shape ? null : { shape })}>{shape}</button>}</For></div>
-    <Show when={runs()}><div class="b-fx-set"><Choice label="Beats for 1 cycle" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} /><Slide label="Size" value={runs().size} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={runs().spread} onChange={(spread) => giveFx(g, { spread })} /></div></Show></section>; }}</For></div>);
-}
-

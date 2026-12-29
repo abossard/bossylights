@@ -3,7 +3,7 @@ import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "
 import { reconcile } from "solid-js/store";
 import { Bars, beat, Choice, Entry, lookOf, paint, Universe, universeCount, View } from "./parts.jsx";
 import { FIXED, runs, span, uni, universes } from "./model.js";
-import { addOutput, addressOk, answers, CELLS, connect, control, CONTROLS, deaf, device, disconnect, doesNow, editOutput, free, inNet, jobOf, jobs as jobsOf, learn, look, message, outputsOf, plays, ready, removeOutput, replaced, s, search, sends, sendTo, set, setTempo, show, SOURCES, spotOf, stackOf } from "./store.js";
+import { addOutput, addressOk, answers, cellOfPad, cellsOn, connect, control, CONTROLS, deaf, device, disconnect, doesNow, editOutput, free, inNet, jobOf, jobs as jobsOf, learn, look, message, outputsOf, plays, ready, removeOutput, replaced, s, search, sends, sendTo, set, setTempo, show, SOURCES, spotOf, stackOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from audio" }];
 /** The output of a universe, to set. */
@@ -51,7 +51,7 @@ const Log = () => <table class="b-table b-log"><thead><tr><th>Control</th><th>Me
 export const Messages = () => <View name="Messages" flush><div class="b-scroll"><Log /></div></View>;
 /** The controller as a picture. Here a press or a drag stands for the hand on the real one: each control sends its message. A right press only selects. */
 function Controller() {
-  const pad = (c) => stackOf(show.pages[s.page].cells[c.n]?.stack), mine = () => controlOf(s.control), job = () => jobOf(mine()), count = () => CONTROLS.filter((c) => s.arrived[c.id]).length, jobs = () => CONTROLS.filter((c) => show.learn[c.id]);
+  const pad = (c) => stackOf(cellOfPad(c)?.stack), mine = () => controlOf(s.control), job = () => jobOf(mine()), count = () => CONTROLS.filter((c) => s.arrived[c.id]).length, jobs = () => CONTROLS.filter((c) => show.learn[c.id]);
   const colour = () => { beat(); return TRY[Math.floor(performance.now() / 1000) % 4]; };
   // A round button has 1 lamp: green at the right, red below. It is on while its job is on.
   const lit = (c) => { if (c.kind === "shift") return; if (c.kind !== "pad") return s.leds || (jobOf(c).job === "Blackout" && s.blackout) || `Layout ${s.layout}` === jobOf(c).job ? (c.kind === "right" ? TRY[1][1] : TRY[0][1]) : undefined; return s.leds ? colour()[1] : pad(c) && paint(lookOf(pad(c))); };
@@ -66,7 +66,7 @@ function Controller() {
       <For each={CONTROLS.filter((c) => c.kind === "fader")}>{(c) => <span class="b-apc-fader" {...marks(c)} style={{ "--at": `${((s.pos[c.id] ?? 0) / 127) * 100}%` }} onPointerDown={slide(c)} />}</For></div>
     <p class="b-sends"><b>Received from {count()} of {CONTROLS.length} controls</b> <button type="button" class="b-small" disabled={!count()} onClick={() => set("arrived", reconcile({}))}>Clear the dots</button>{s.leds ? <> Each pad is <b>{colour()[0].toLowerCase()}</b> now. Each round button has 1 colour. Shift has no LED.</> : ""}</p>
     <Show when={s.control}><div class="b-learn"><label>Function of <b>{mine().name}</b> <select aria-label={`Function of ${mine().name}`} onChange={(e) => { const j = e.currentTarget.value; learn(mine(), j === FIXED ? { job: j, page: s.page, cell: s.cell ?? mine().n } : { job: j }); }}><For each={jobsOf(mine().kind)}>{(j) => <option selected={job().job === j}>{j}</option>}</For></select></label>
-      <Show when={job().job === FIXED}><Entry label="Page and cell" value={spotOf(job())} refuse={(t) => (/^\d+\/\d+$/.test(t) && show.pages[t.split("/")[0] - 1] && t.split("/")[1] >= 1 && t.split("/")[1] <= CELLS ? "" : `For example 1/12. ${show.pages.length} ${show.pages.length > 1 ? "pages" : "page"}, ${CELLS} cells`)} onText={(t) => { const [a, b] = t.split("/").map(Number); learn(mine(), { job: FIXED, page: a - 1, cell: b - 1 }); }} /></Show></div></Show>
+      <Show when={job().job === FIXED}><Entry label="Page and cell" value={spotOf(job())} refuse={(t) => (/^\d+\/\d+$/.test(t) && show.pages[t.split("/")[0] - 1] && t.split("/")[1] >= 1 && t.split("/")[1] <= cellsOn(t.split("/")[0] - 1) ? "" : `For example 1/12. ${show.pages.length} ${show.pages.length > 1 ? "pages" : "page"}, ${cellsOn(s.page)} cells`)} onText={(t) => { const [a, b] = t.split("/").map(Number); learn(mine(), { job: FIXED, page: a - 1, cell: b - 1 }); }} /></Show></div></Show>
     <Show when={jobs().length}><table class="b-table b-log"><thead><tr><th>Your mappings</th><th>Function</th><th /></tr></thead><tbody><For each={jobs()}>{(c) => <Line c={c}><td>{doesNow(c)}</td><td><button type="button" class="b-small" aria-label={`Remove the mapping of ${c.name}`} onClick={(e) => { e.stopPropagation(); learn(c, null); }}>Remove</button></td></Line>}</For></tbody></table></Show>
     <Log /></div>);
 }

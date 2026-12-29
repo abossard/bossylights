@@ -1,0 +1,42 @@
+// The FX as moving pictures, with the selected heads on them. A press puts one on the selection, and a second press stops it, also when a button gives it. No FX is a value too: a cue with it stops the FX below.
+import { createSignal, For, Show } from "solid-js";
+import { light, Choice, Slide } from "./parts.jsx";
+import { Canvas } from "./Picture.jsx";
+import { curve } from "./drawLight.js";
+import { canFx, css, FX, fxNow, fxOn, headsOf, NO_FX } from "./model.js";
+import { clock, fxOf, giveFx, newGesture, set, targets, thing, whom } from "./store.js";
+
+/** The heads of the selection in a picture, at most 16: [the FX place, the FX count, the colour of its light now or null]. With no selection it shows 4 heads. */
+function heads() {
+  const all = targets().flatMap(([f, h]) => (f.group && f.ids.length ? f.ids.map((id) => [thing(id), null]) : [[f, h]])).filter(([f]) => f), each = all.flatMap(([f, h]) => { const n = h === null ? headsOf(f) : 1, of = light.get(f.id)?.rgb; return Array.from({ length: Math.min(n, 16) }, (_, i) => { const k = h ?? Math.floor(((i + 0.5) * n) / Math.min(n, 16)), rgb = of && [of[k * 3], of[k * 3 + 1], of[k * 3 + 2]], top = rgb ? Math.max(...rgb) : 0; return top > 0.05 ? rgb.map((v) => v / top) : null; }); });
+  const list = each.length ? each : [null, null, null, null]; return list.length <= 16 ? list : Array.from({ length: 16 }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / 16)]);
+}
+const PAPER = [0.96, 0.94, 0.9];
+/** Draws 1 FX: a movement as its path, an intensity FX as the level of each head, and a colour FX as the colours over the heads. */
+function draw(c, w, h, attribute, fx, beats, large) {
+  // 1 fixture has its own place in the FX of its group, so it stands there.
+  const list = heads(), n = list.length, [only, more] = targets(), alone = only && !more && !only[0].group && fx.of > 1, place = (i) => (alone ? (fx.i + (i + 0.5) / n) / fx.of : (i + 0.5) / n), x = (i) => w * 0.07 + place(i) * w * 0.86, at = (i, t = beats) => fxNow({ ...fx, i: 0, of: 1, one: false }, t, [place(i), 0.5], i * 31, i, n);
+  c.fillStyle = "#0d0b0a"; c.fillRect(0, 0, w, h);
+  if (attribute === "Position") {
+    const far = Math.min(h * 0.42, w * 0.2), way = (i, t) => { const [a, b] = at(i, t); return [w / 2 + (a / 25) * far * (fx.shape === "Line" ? w / h * 0.6 : 1), h / 2 - (b / 25) * far]; };
+    c.strokeStyle = "rgb(244 239 230 / 0.35)"; c.lineWidth = large ? 2 : 1.5; c.beginPath(); for (let k = 0; k <= 48; k++) { const p = way(0, (k / 48) * fx.beats); if (k) c.lineTo(...p); else c.moveTo(...p); } c.stroke();
+    list.forEach((rgb, i) => { c.fillStyle = css(rgb ?? PAPER); c.globalAlpha = i ? 0.8 : 1; c.beginPath(); c.arc(...way(i, beats), Math.max(2, h * (large ? 0.045 : 0.075)), 0, 7); c.fill(); }); c.globalAlpha = 1; return;
+  }
+  const wide = Math.min(((w * 0.86) / n / (alone ? fx.of : 1)) * 0.72, h * 0.3), high = h * (large ? 0.62 : 0.72), low = h * 0.88;
+  list.forEach((rgb, i) => { const v = at(i), colour = attribute === "Colour" ? v : rgb ?? PAPER; c.fillStyle = "#1c1916"; c.fillRect(x(i) - wide / 2, low - high, wide, high); const tall = attribute === "Colour" ? high : Math.max(0.03, v) * high; c.globalAlpha = attribute === "Colour" ? 1 : 0.35 + 0.65 * v; c.fillStyle = css(colour); c.fillRect(x(i) - wide / 2, low - tall, wide, tall); c.globalAlpha = 1; });
+  if (attribute === "Intensity" && !["Sparkle"].includes(fx.shape)) { c.strokeStyle = "rgb(244 239 230 / 0.55)"; c.lineWidth = large ? 2 : 1.5; curve(c, [w * 0.07, low - high, w * 0.86, high], fx, beats); }
+}
+const START = (g, shape) => ({ shape, beats: g === "Intensity" ? 4 : 8, size: 100, spread: 100, i: 0, of: 1 });
+/** The large picture of the FX that runs. A drag up or down sets its size, and to the left or the right its spread. */
+function Large(p) {
+  const [drag, setDrag] = createSignal(false);
+  const down = (e) => { if (e.button) return; const box = e.currentTarget, from = [e.clientX, e.clientY], { size, spread } = p.fx(), fit = (v) => Math.round(Math.max(0, Math.min(100, v))); newGesture(); setDrag(true); box.setPointerCapture(e.pointerId);
+    const move = (m) => giveFx(p.of, { size: fit(size - ((m.clientY - from[1]) / box.clientHeight) * 100), spread: fit(spread + ((m.clientX - from[0]) / box.clientWidth) * 100) }), up = () => { setDrag(false); box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); }; box.addEventListener("pointermove", move); box.addEventListener("pointerup", up); };
+  return <div class="b-fx-large" data-drag={drag() ? "" : undefined} title="Drag up or down for the size, to the left or the right for the spread"><Canvas moves={() => true} onDown={down} draw={(c, w, h) => draw(c, w, h, p.of, p.fx(), clock.beats, true)} /><span>Drag: ↕ size {Math.round(p.fx().size)}, ↔ spread {Math.round(p.fx().spread)}</span></div>;
+}
+export function Shapes() {
+  const can = (g) => whom().some((f) => canFx(f, g));
+  return (<div class="b-pals b-shapes"><For each={Object.keys(FX)}>{(g) => { const fx = () => fxOf(g)[0], runs = () => (fxOn(fx()) ? fx() : null); return <section><header><h4>{g}</h4></header>
+    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-shape" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} onClick={() => { if (!can(g)) return; giveFx(g, fx()?.shape === shape ? null : { shape }); set("reveal", [`[data-fx="${g}"]`]); }}><Show when={shape !== NO_FX} fallback={<i class="b-picture b-no-fx" />}><Canvas moves={() => true} draw={(c, w, h) => draw(c, w, h, g, runs()?.shape === shape ? runs() : START(g, shape), clock.beats)} /></Show><b>{shape}</b></button>}</For></div>
+    <Show when={runs()}><div class="b-fx-set" data-fx={g}><Large of={g} fx={runs} /><div><Choice label="Beats for 1 cycle" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} /><Slide label="Size" value={Math.round(runs().size)} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={Math.round(runs().spread)} onChange={(spread) => giveFx(g, { spread })} /></div></div></Show></section>; }}</For></div>);
+}

@@ -5,12 +5,16 @@ import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
 import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, UndoRedo } from "./Dock.jsx";
 import { Connections, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
-import { ButtonSettings, Page, playActions, Running } from "./page.jsx";
+import { ButtonSettings } from "./Button.jsx";
+import { Page, playActions } from "./page.jsx";
 import { Details, DmxMap, Library, patchActions } from "./Patch.jsx";
 import { Channels, Fx, Hand, Palettes, Selection, valueActions } from "./Programmer.jsx";
-import { Rig } from "./Rig.jsx";
+import { Preview, Rig } from "./Rig.jsx";
+import { Running } from "./Running.jsx";
 import { Stage, stageActions, StageDetails, StageFixtures } from "./Stage.jsx";
+import { Phases, songActions, SongCues, Songs, Timeline } from "./Song.jsx";
 import { widgetsAre } from "./store.js";
+import { thingActions, Things } from "./Things.jsx";
 
 export const WIDGETS = {
   library: { name: "Fixture library", view: Library, least: [2, 3], actions: patchActions },
@@ -25,11 +29,17 @@ export const WIDGETS = {
   cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], actions: playActions },
   page: { name: "Page", view: Page, least: [4, 4], actions: playActions },
   button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], actions: playActions },
+  things: { name: "Library", view: Things, least: [2, 3], actions: thingActions },
+  preview: { name: "Preview", view: Preview, least: [2, 1.5] },
   running: { name: "Running", view: Running, least: [2, 1], actions: playActions },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], actions: deviceActions },
   connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
+  songs: { name: "Song list", view: Songs, least: [2, 2], actions: songActions },
+  timeline: { name: "Timeline", view: Timeline, least: [5, 1.5], actions: songActions },
+  phases: { name: "Phases", view: Phases, least: [2, 2.5], actions: songActions },
+  songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], actions: songActions },
   changes: { name: "Changes", view: Changes, least: [2.5, 2] },
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 2], actions: stageActions },
   stage: { name: "Stage", view: Stage, least: [3, 2], actions: stageActions, hand: true },

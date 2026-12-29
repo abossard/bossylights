@@ -7,7 +7,8 @@ import { Choices } from "./Choices.jsx";
 import { goboSrc } from "./beam.js";
 import { hasOwn } from "./ranges.js";
 import { askGroup, boardOn, canGive, controlOf, controls, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
-import { Aim, Groups, held, mixed, Movement, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
+import { Shapes } from "./Shapes.jsx";
+import { Aim, Groups, held, mixed, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
 /** The gobo that is in the light of a fixture now, as a picture. */
 const goboOf = (f) => { beat(); return goboSrc(light.get(f.id)?.look?.gobo); };
@@ -79,7 +80,7 @@ export function Palettes() {
     <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <span class="b-pal-box"><Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></Pal><Show when={s.store === k}><button type="button" class="b-x" aria-label={`Remove ${p.name}`} onClick={() => removePalette(p)}>×</button></Show></span>}</For>
       <Show when={s.store === k}><button type="button" class="b-pal" data-wait="" style={{ "--own": "transparent" }} onClick={() => storePalette(k)}>New palette</button></Show></div></section>}</For></div></View>);
 }
-export const Fx = () => <View name="FX" tools={<SelectAll />}><Movement /></View>;
+export const Fx = () => <View name="FX" tools={<SelectAll />}><Shapes /></View>;
 /** The value that he types, for the channel that he used last. */
 function Enter() {
   let box; return <label class="b-type-value"><span>{controlOf(s.last)?.name ?? LETTERS[s.last[0]]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!whom().length} placeholder={whom().length ? ((controlOf(s.last)?.how ?? "slider") === "slider" ? "50 or 0 to 100" : "name or number") : ""} aria-label="Type a value, a range or the name of a choice" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;

@@ -1,20 +1,21 @@
 // The picture of the rig.
-import { onCleanup, onMount } from "solid-js";
+import { createMemo, onCleanup, onMount, Show } from "solid-js";
 import { light, shown, View } from "./parts.jsx";
 import { drawPool, drawShaft } from "./beam.js";
 import { boardOf, headsOf, isDual, kindOf } from "./model.js";
-import { bodies, change, cuesNow, isDeaf, pick, pickGroup, preview, s, select, selected, set, show, stackNow, thing } from "./store.js";
+import { bodies, change, cuesNow, isDeaf, onScreen, pick, pickGroup, preview, s, select, selected, set, show, stackNow, thing } from "./store.js";
+import { peek } from "./things.js";
 
 /** The rig as a picture: heads on the truss with their beams, lamps, bars and panels. A press selects, as everywhere. */
 const stageLight = light;
-export function Rig() {
+function Picture(p) {
   let canvas, point = null; const spots = [], names = [];
   const draw = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; const dpr = Math.min(2, devicePixelRatio);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = w * dpr; canvas.height = h * dpr; }
     const c = canvas.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalCompositeOperation = "source-over";
     c.fillStyle = "#0b0a09"; c.fillRect(0, 0, w, h); const floor = h * 0.86; c.fillStyle = "#151310"; c.fillRect(0, floor, w, h - floor); c.fillStyle = "#24211d"; c.fillRect(w * 0.04, h * 0.1, w * 0.92, 5);
-    spots.length = 0; names.length = 0; const light = preview() ? shown : stageLight, kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
+    spots.length = 0; names.length = 0; const light = p.own || (preview() && !onScreen("preview")) ? shown : stageLight, kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
     const rgb = (l, i, a = 1) => `rgb(${(l.rgb[i * 3] * 255) | 0} ${(l.rgb[i * 3 + 1] * 255) | 0} ${(l.rgb[i * 3 + 2] * 255) | 0} / ${a})`, sum = (l, i) => Math.max(l.rgb[i * 3], l.rgb[i * 3 + 1], l.rgb[i * 3 + 2]);
     // A name shows when it has room: first the one under the mouse, then the selected ones.
     const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixtures yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { // With no room for the name, the number.
@@ -50,11 +51,11 @@ export function Rig() {
     row([...top, ...stands], high, true); row([...low, ...washes], Math.max(h * 0.74, Math.min(h - 30, under + 40)), false);
     haze.forEach((f, n) => { const [x, y] = at(f, 26 + n * 110, floor + (h - floor) / 2 - 5); c.fillStyle = sum(light.get(f.id) ?? { rgb: [0, 0, 0] }, 0) > 0.05 ? "#9aa3a8" : "#2f2b26"; c.fillRect(x, y - 6, 30, 14); ring(f, x, y - 6, 30, 14); label(f, x + 15, y + 20 > h ? y - 10 : y + 20); });
     write(); near(c, w, h, dpr, light, time);
-    if (s.blackout) { c.font = "800 26px 'Big Shoulders Display', sans-serif"; c.textAlign = "center"; c.fillStyle = "#ff4a3d"; c.fillText("Blackout", w / 2, h * 0.62); }
+    if (s.blackout && !p.own) { c.font = "800 26px 'Big Shoulders Display', sans-serif"; c.textAlign = "center"; c.fillStyle = "#ff4a3d"; c.fillText("Blackout", w / 2, h * 0.62); }
   };
   // The beam of a selected fixture as he sees it on a wall, when it has a gobo or a prism and the picture has the room for it.
   const near = (c, w, h, dpr, light, time) => {
-    const f = selected().find((x) => { const l = light.get(x.id)?.look; return l && headsOf(x) === 1 && (l.gobo || l.gobos || l.prism || l.half || l.unknown); }), l = f && light.get(f.id); if (!f || s.blackout) return;
+    const f = selected().find((x) => { const l = light.get(x.id)?.look; return l && headsOf(x) === 1 && (l.gobo || l.gobos || l.prism || l.half || l.unknown); }), l = f && light.get(f.id); if (!f || (s.blackout && !p.own)) return;
     // As large as the free corners permit. When no corner is free, a small one covers the least.
     const corners = (size) => [[w - size - 8, h - size - 6], [8, h - size - 6], [w - size - 8, 6], [8, 6]].map(([x, y]) => [spots.reduce((n, [, a, b, p, q]) => n + Math.max(0, Math.min(x + size, a + p + 6) - Math.max(x, a - 6)) * Math.max(0, Math.min(y + size, b + q + 16) - Math.max(y, b - 16)), 0), x, y]).reduce((a, b) => (b[0] < a[0] ? b : a)), large = [0.94, 0.75, 0.6].map((k) => Math.min(h * k, w * 0.26, 260)).find((size) => size >= 90 && !corners(size)[0]), size = large ?? Math.min(w * 0.24, h * 0.42); if (size < 90) return;
     const [, x, y] = corners(size), lit = Math.max(...l.lamp), wide = Math.min(4, l.look.prism ? 1.9 : 1.15) * Math.max(1, 0.4 + 1.2 * (l.look.zoom ?? 0.5));
@@ -65,14 +66,20 @@ export function Rig() {
   const hitAt = (e) => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return spots.findLast(([, a, t, w, h]) => x > a - 6 && x < a + w + 6 && y > t - 6 && y < t + h + 6); };
   const down = (e) => {
     const hit = hitAt(e); if (!hit) { if (!e.shiftKey && !e.metaKey) select([]); return; }
-    if (thing(hit[0]).group) pickGroup(hit[0], e); else pick(hit[0], e); if (!s.arrange || hit[0] === "all") return;
+    if (thing(hit[0]).group) pickGroup(hit[0], e); else pick(hit[0], e); if (!s.arrange || p.own || hit[0] === "all") return;
     // Arrange: the fixture goes to its real place in the picture.
     const b = canvas.getBoundingClientRect(), f = thing(hit[0]), lamp = !f.panel && !f.wall && kindOf(f) !== "Haze", off = [e.clientX - b.left - hit[1] - (lamp ? hit[3] / 2 : 0), e.clientY - b.top - hit[2] - (lamp ? hit[4] / 1.5 : kindOf(f) === "Haze" ? 6 : 0)]; canvas.setPointerCapture(e.pointerId);
     const move = (m) => change("Arrange the rig", (d) => { [...d.fixtures, ...d.groups].find((x) => x.id === f.id).spot = [(m.clientX - off[0] - b.left) / b.width, (m.clientY - off[1] - b.top) / b.height].map((x) => Math.max(0.02, Math.min(0.96, x))); }), up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
     canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up);
   };
-  return (
-    <View name="Rig" flush reading={preview() ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture in the picture to its position on the stage">Arrange fixtures</button>}>
-      <div class="b-rig"><canvas ref={canvas} data-arrange={s.arrange ? "" : undefined} aria-label="The rig" onPointerDown={down} onPointerMove={(e) => { point = hitAt(e)?.[0] ?? null; }} onPointerLeave={() => { point = null; }} /></div></View>
-  );
+  return <canvas ref={canvas} data-arrange={s.arrange && !p.own ? "" : undefined} aria-label={p.name} onPointerDown={down} onPointerMove={(e) => { point = hitAt(e)?.[0] ?? null; }} onPointerLeave={() => { point = null; }} />;
 }
+export const Rig = () => (
+    <View name="Rig" flush reading={preview() && !onScreen("preview") ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture in the picture to its position on the stage">Arrange fixtures</button>}>
+      <div class="b-rig"><Picture name="The rig" /></div></View>
+);
+/** The light of the button, the cue or the thing that he selected, before the press. It never goes to the output. */
+export const Preview = () => { const now = createMemo(peek); return (
+  <View name="Preview" flush reading={now() ? `${now().name}${now().cue ? `, cue ${now().cue}` : ""}` : ""}>
+    <Show when={now()} fallback={<p class="b-none b-inset">Right-click a button, or select a cue or a thing in the Library, to see its light here. It does not go to the output.</p>}><div class="b-rig b-preview-rig"><Picture own name="Preview" /></div></Show></View>
+); };

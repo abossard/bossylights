@@ -1,10 +1,11 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canFx, channels, choiceFor, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { baseOf, boardOf, canFx, channels, choiceFor, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
 import { choiceOf, find, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
+import * as pages from "./pageGrid.js";
 import { DOCK, LAYOUTS } from "./layouts.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -26,7 +27,7 @@ export const [s, set] = createStore({
   held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false,
   gobos: false, searching: false, near: NETWORK.map((x) => x.address), log: [], pos: {}, arrived: {}, control: null, leds: false, quiet: false,
-  play: {}, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
+  play: {}, waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
 });
 
 // ---- Undo: the show, the hand and what plays. 1 press or 1 drag is 1 step
@@ -72,7 +73,7 @@ export const undo = () => travel(past, next, "Undo");
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
-  batch(() => { change(what, (d) => { Object.assign(d, empty()); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", io: "none", cell: null, menu: null, page: 0, out: null, input: null, usel: [], find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); order++; });
+  batch(() => { change(what, (d) => { Object.assign(d, empty()); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", io: "none", cell: null, menu: null, page: 0, out: null, input: null, usel: [], find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); order++; });
   if (kind === "garage") garage(what);
   settle(); set("say", "Press Undo to go back to the previous show");
 }
@@ -84,6 +85,7 @@ export const layoutNow = () => s.layouts.find((l) => l.name === s.layout) ?? s.l
 /** The layout, or the dock. While he drags, it is the one that he gets when he lets go. */
 export const gridOf = (dock) => (s.trying && !!s.trying.dock === !!dock ? s.trying.layout : dock ? s.dock : layoutNow());
 export const least = (widget, layout) => (table[widget].dock ? table[widget].least : grid.minimum(table[widget].least, layout));
+export const onLayout = (widget) => layoutNow().widgets.some((x) => x.widget === widget);
 export const onScreen = (widget) => layoutNow().widgets.some((x) => x.widget === widget && !x.closed);
 /** The actions of the widget that he used last. */
 export const actionsNow = () => table[s.used]?.actions;
@@ -160,9 +162,9 @@ export function rig() {
   return ["ok", "OK", () => look("connections")];
 }
 export const stackOf = (id) => show.stacks.find((x) => x.id === id);
-/** The selected button, and its cue stack. The place on the page is the one owner. */
+/** The selected button, and its cue stack. A cue stack that is on no page is selected with no button. */
 export const chosen = () => show.pages[s.page]?.cells[s.cell];
-export const stackNow = () => stackOf(chosen()?.stack);
+export const stackNow = () => stackOf(chosen() ? chosen().stack : s.loose);
 export const cellOf = (id) => { for (const p of show.pages) for (const c of Object.values(p.cells)) if (c.stack === id) return c; };
 
 // ---- selection: 1 for the full desk
@@ -399,21 +401,27 @@ export const CONTROLS = [["pad", 64], ["right", 8], ["below", 8], ["shift", 1], 
 export const jobOf = (c) => show.learn[c.id] ?? { job: c.kind === "pad" ? OPEN : c.kind !== "fader" ? "None" : c.n === 8 ? "Grand Master" : "Fader of the current page" };
 export const learn = (c, part) => change(`${c.name}: ${part?.job ?? "default function"}`, (d) => { if (part) d.learn[c.id] = part; else delete d.learn[c.id]; });
 export const spotOf = (j) => `${j.page + 1}/${j.cell + 1}`;
-const padCell = (c, j) => (j.job === FIXED ? show.pages[j.page]?.cells[j.cell] : show.pages[s.page].cells[c.n]);
-const faderCell = (c) => Array.from({ length: CELLS / 8 }, (_, r) => show.pages[s.page].cells[r * 8 + c.n]).find((x) => x && pressOf(x) === "Fader");
+/** The number of the cell of the current page at the place of a pad, or undefined when the page is smaller. The controller has 8 x 8 pads. */
+const padSpot = (c) => { const [columns, rows] = pages.sizeOf(show.pages[s.page]), x = c.n % 8, y = Math.floor(c.n / 8), n = y * columns + x; return x < columns && y < rows ? cellAt(n) ?? n : undefined; };
+export const cellOfPad = (c, j = jobOf(c)) => (j.job === FIXED ? show.pages[j.page]?.cells[cellAt(j.cell, j.page)] : show.pages[s.page].cells[padSpot(c)]);
+const faderCell = (c) => { const p = show.pages[s.page]; return Object.keys(p.cells).map(Number).sort((a, b) => a - b).filter((n) => { const [x, , w] = pages.rectOf(p, n); return c.n >= x && c.n < x + w; }).map((n) => p.cells[n]).find((x) => ["fader", "master"].includes(pages.kindOf(x))); };
+/** What is on a cell of a page, in words. */
+export const nameOfCell = (c) => { const x = stackOf(c.stack)?.name, g = c.of && (c.of === "all" ? "All" : thing(c.of)?.name); return { master: `Group master ${g}`, position: `XY pad ${g}`, tempo: "Tap tempo", go: `Go and Back ${x ?? ""}`, speed: `Speed ${x ?? ""}`, group: `Group ${g}` }[c.control]?.trim() ?? x ?? "Fader"; };
+/** What a fader of the page moves: the level of its cue stack, or its group master. */
+const slideCell = (c, v) => (c.control === "master" ? setMaster(c.of, v) : c.stack && setLevel(c.stack, v));
 /** What a control does now, in words. */
 export function doesNow(c) {
-  const j = jobOf(c); if (j.job === "Fader of the current page") { const x = faderCell(c); return x ? `Level of ${stackOf(x.stack).name}` : `None, no fader in column ${c.n + 1}`; }
+  const j = jobOf(c); if (j.job === "Fader of the current page") { const x = faderCell(c); return x ? (x.control ? nameOfCell(x) : `Level of ${stackOf(x.stack)?.name ?? "no cue stack"}`) : `None, no fader in column ${c.n + 1}`; }
   if (![OPEN, FIXED].includes(j.job)) return j.job;
-  const x = padCell(c, j), where = j.job === FIXED ? `cell ${spotOf(j)}` : `cell ${s.page + 1}/${c.n + 1}`; return x ? `${stackOf(x.stack).name}, ${where}` : `None, ${where} is free`;
+  const x = cellOfPad(c, j), n = padSpot(c); if (j.job === OPEN && n === undefined) return "None, the page is smaller"; const where = j.job === FIXED ? `cell ${spotOf(j)}` : `cell ${s.page + 1}/${n + 1}`; return x ? `${nameOfCell(x)}, ${where}` : `None, ${where} is free`;
 }
 /** A message of the controller comes in: it shows, and it does its work. */
 export function message(c, value) {
   const j = jobOf(c), line = { c, value };
   set({ control: c.id, log: s.log[0]?.c.id === c.id ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.id, value); set("arrived", c.id, true); if (s.quiet) return;
-  if (c.kind === "fader") { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") set("master", v); else if (j.job === "Fader of the current page" && x) setLevel(x.stack, v); return; }
-  if (!value) return; const x = padCell(c, j);
-  if (j.job === OPEN) { if (x || s.record || s.lift !== null) pressDown(c.n); } else if (j.job === FIXED) { if (x) pressButton(x); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
+  if (c.kind === "fader") { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") set("master", v); else if (j.job === "Fader of the current page" && x) slideCell(x, v); return; }
+  if (!value) return; const x = cellOfPad(c, j), n = padSpot(c);
+  if (j.job === OPEN) { if (n !== undefined && (x || s.record || s.lift !== null)) { pressDown(n); if (x?.control === "tempo") tap(); if (x?.control === "group") pickGroup(x.of); if (x?.control === "go" && x.stack) go(x.stack, plays(x.stack) ? plays(x.stack).cue + 1 : 0); } } else if (j.job === FIXED) { if (x?.stack) pressButton(x); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
 }
 
 // ---- tempo: the beat of a tap or of an input
@@ -426,8 +434,12 @@ export function tap() {
   if (taps.length > 2) setShow("tempo", "bpm", Math.round((60000 * (taps.length - 1)) / (now - taps[0])));
 }
 
-// ---- light: the hand first, then the cue stacks, the newest first
-export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => ({ ...p, x: p && stackOf(Number(id)) })).filter((r) => r.x?.cues[r.cue]).sort((a, b) => b.at - a.at).map((r) => ({ ...r, values: r.x.cues[r.cue].values }))));
+// ---- light: the hand first, then the cue stacks: those with a higher priority level first, then the newest
+export const PRIORITY = ["Low", "Normal", "High"], SPEEDS = { Half: 0.5, Normal: 1, Double: 2 }, ORDER = ["Loop", "One time", "Ping-pong", "Random"], START = ["Now", "Beat", "Bar"], HELD = ["At once", "Fade times"], SOLO = ["None", "A", "B", "C", "D"];
+const rank = (x) => PRIORITY.indexOf(x.priority ?? "Normal"), rate = (x) => SPEEDS[x.speed ?? "Normal"];
+/** The part of the intensity that the group masters leave on a fixture or a group, from 0 to 1. */
+export const groupPower = (id) => { const all = unwrap(s.masters); let part = 1; for (const g in all) if (g === id || groupsOf(id).some(([x]) => x === g)) part *= all[g] / 100; return part; };
+export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => ({ ...p, x: p && stackOf(Number(id)) })).filter((r) => r.x?.cues[r.cue]).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
 export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running()]));
 /** The value of a letter and the number of its layer: 0 is the hand. In 1 layer the head wins, then the fixture, then its smallest group. */
 export function seek(f, head, l, all = layers()) {
@@ -548,11 +560,11 @@ const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.sp
 export const goalCue = (x) => running().find((r) => r.x.id === x.id)?.cue ?? x.cues.length - 1;
 /** Record. An empty cell gets a new cue stack. On a used cell, "add" adds a cue that starts as the cue before it, so the light stays as it is, and "replace" makes 1 cue new. */
 export function recordTo(cell) {
-  if (cell === undefined) return set("say", "The page is full");
-  const how = s.record, values = copy(unwrap(s.hand)), name = s.name?.trim() || nameOfHand(), cue = name === nameOfHand() ? handName() : name, old = stackOf(show.pages[s.page].cells[cell]?.stack); let id = old?.id, at = 0;
+  if (cell === undefined) return set("say", "The page is full"); const c = show.pages[s.page].cells[cell]; if (c?.control && !c.stack) return set("say", "This control has no cues. Press a cue stack or a free cell");
+  const how = s.record, values = copy(unwrap(s.hand)), name = s.name?.trim() || nameOfHand(), cue = name === nameOfHand() ? handName() : name, old = cell === null ? stackNow() : stackOf(c?.stack); let id = old?.id, at = 0;
   batch(() => {
     change(old ? `${how === "replace" ? "Replace a cue" : "Add a cue"} ${how === "replace" ? "in" : "to"} ${old.name}` : `Record ${name}`, (d) => {
-      if (!old) { id = d.next++; d.stacks.push({ id, name, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: cue, fade: 0, time: 0, values }] }); d.pages[s.page].cells[cell] = { stack: id }; return; }
+      if (!old) { id = d.next++; d.stacks.push({ id, name, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: cue, fade: 0, time: 0, values }] }); d.pages[s.page].cells[cell] = { ...d.pages[s.page].cells[cell], stack: id }; return; }
       const x = d.stacks.find((y) => y.id === id); at = goalCue(old);
       if (how === "replace") { Object.assign(x.cues[at], { name: cue, values }); if (x.cues.length === 1) x.name = name; }
       else { x.cues.push({ id: d.next++, name: cue, fade: 1, time: 0, values: merge(copy(x.cues[at].values), values, inside) }); at = x.cues.length - 1; }
@@ -628,68 +640,99 @@ export const renameGroup = (id, name) => change("Rename a group", (d) => { const
 // ---- playing
 let fade = 0, until = 0; export const easing = () => (performance.now() < until ? fade : 0);
 const setEase = (seconds) => { fade = seconds; until = performance.now() + seconds * 1000; };
-export const seconds = (x, t) => (x.unit === "Beats" ? (t * 60) / show.tempo.bpm : t);
+export const seconds = (x, t) => (x.unit === "Beats" ? (t * 60) / show.tempo.bpm : t) / rate(x);
 /** What a press on a button does. With no choice of his: Go for a cue stack that waits for Go, else Hybrid. */
 export const PRESS = ["Hybrid", "Toggle", "Flash", "Go", "Fader"];
 export const pressOf = (c) => c.press ?? (stackOf(c.stack)?.cues.length > 1 && stackOf(c.stack).cues.some((q) => !q.time) ? "Go" : "Hybrid");
+/** How long a cue stack takes to go away. */
+export const fadeOut = (x) => x.fadeOut ?? 0.4;
 const solid = (r) => { const c = cellOf(r.x.id); return !r.held && c && pressOf(c) !== "Fader"; };
 /** How much newer buttons cover each cue stack that plays: "", "part" or "all". */
 export const cover = createRoot(() => createMemo(() => new Map(running().map((r, i, all) => [r.x.id, covered(unwrap(r.values), all.slice(0, i).filter((q) => !q.held).map((q) => unwrap(q.values)), [...show.fixtures, ...tree().stands], groupsOf)]))));
 /** A button with no light left on the stage stops. A held button and a fader cover the others only while they are up. */
 function clear() {
-  running().forEach((r, i, all) => { if (solid(r) && covered(unwrap(r.values), all.slice(0, i).filter(solid).map((q) => unwrap(q.values)), bodies(), groupsOf) === "all") set("play", r.x.id, undefined); });
+  running().forEach((r, i, all) => { if (solid(r) && covered(unwrap(r.values), all.slice(0, i).filter((q) => solid(q) && q.at > r.at).map((q) => unwrap(q.values)), bodies(), groupsOf) === "all") set("play", r.x.id, undefined); });
 }
-export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: at, at: order++, since: performance.now(), wait: undefined, held }); }); if (!held) clear(); }
+export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const r of running()) if (r.x.id !== id && r.x.solo === x.solo) set("play", r.x.id, undefined); const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: at, at: order++, since: performance.now(), wait: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
+/** The cue after this one: its number, or null when the cue stack stops. `back`: a Ping-pong is on its way back. */
+const after = ({ x, cue, back }) => { const n = x.cues.length, how = x.order ?? "Loop"; if (how === "One time") return cue + 1 < n ? { cue: cue + 1 } : null; if (how === "Random" && n > 1) return { cue: (cue + 1 + Math.floor(Math.random() * (n - 1))) % n }; if (how === "Ping-pong" && n > 1) { const to = cue + (back ? -1 : 1); return to < 0 || to >= n ? { cue: back ? 1 : n - 2, back: !back } : { cue: to, back: !!back }; } return { cue: (cue + 1) % n }; };
+/** The cue stacks that wait for their beat or their bar start here. */
+export function onBeat() { for (const [id, w] of Object.entries(s.waiting)) if (w && clock.beats >= w.beat) go(Number(id), w.cue, w); }
 /** When the time to the next cue starts: with the cue, or with a new time that he gives while it plays. */
 export const waits = (r) => r.wait ?? r.since;
 /** Goes on by itself, and keeps its place under the newer buttons. */
-export function goOn(r) { const cue = (r.cue + 1) % r.x.cues.length; setEase(seconds(r.x, r.x.cues[cue].fade)); set("play", r.x.id, (p) => ({ ...p, cue, since: performance.now(), wait: undefined })); }
-export const stop = (id) => { order++; setEase(0.4); set("play", id, undefined); };
-export const stopAll = () => { endTests(); order++; setEase(0.4); set("play", reconcile({})); };
+export function goOn(r) { const to = after(r); if (!to) return stop(r.x.id); setEase(seconds(r.x, r.x.cues[to.cue].fade)); set("play", r.x.id, (p) => ({ ...p, ...to, since: performance.now(), wait: undefined })); }
+export const stop = (id) => { const x = stackOf(id); order++; setEase(x ? seconds(x, fadeOut(x)) : 0.4); set("play", id, undefined); set("waiting", id, undefined); };
+export const stopAll = () => { endTests(); order++; setEase(0.4); set("play", reconcile({})); set("waiting", reconcile({})); };
 export const plays = (id) => running().find((r) => r.x.id === id);
-/** Selects the button of a cue stack. */
-export const showStack = (id) => { show.pages.forEach((p, page) => { for (const [cell, c] of Object.entries(p.cells)) if (c.stack === id) set({ page, cell: Number(cell), cueSel: [] }); }); };
-export const choose = (cell, page = s.page) => set({ page, cell, fresh: null, cueSel: [], say: "" });
+/** Selects the button of a cue stack, or the cue stack alone when it is on no page. */
+export const showStack = (id) => { if (!cellOf(id)) return set({ cell: null, loose: id, cueSel: [], fresh: null, picked: null, say: "" }); set("picked", null); show.pages.forEach((p, page) => { for (const [cell, c] of Object.entries(p.cells)) if (c.stack === id) set({ page, cell: Number(cell), cueSel: [] }); }); };
+export const choose = (cell, page = s.page) => set({ page, cell, fresh: null, loose: null, picked: null, cueSel: [], say: "" });
 let press = null;
 /** The hand goes down on a button of the page. */
 export function pressDown(cell) {
   if (s.record) return recordTo(cell);
   if (s.lift !== null) return moveCell(cell);
-  choose(cell); if (!chosen()) return set("fresh", cell); set("inCue", false); pressButton(chosen());
+  choose(cell); if (!chosen()) return set("fresh", cell); set("inCue", false); if (!chosen().control && chosen().stack) pressButton(chosen());
 }
 export function pressButton(c) {
   const how = pressOf(c), r = plays(c.stack);
   if (how === "Fader") return; if (how === "Go") return go(c.stack, r ? r.cue + 1 : 0);
-  // All of its light is on the stage: the press stops it. Else it comes to the front.
-  if (how !== "Flash" && r && !cover().get(c.stack)) return stop(c.stack);
-  press = { id: c.stack, how, at: performance.now() }; go(c.stack, r?.cue ?? 0, { held: true });
+  // All of its light is on the stage, or no press can bring more of it: the press stops it. Else it comes to the front.
+  if (s.waiting[c.stack]) return set("waiting", c.stack, undefined); const front = r && running().find((q) => rank(q.x) === rank(r.x)).x.id === c.stack;
+  if (how !== "Flash" && r && (front || !cover().get(c.stack))) return stop(c.stack);
+  const quick = (c.held ?? HELD[0]) === HELD[0], fade = quick && how === "Flash" ? 0 : undefined; press = { id: c.stack, how, at: performance.now() };
+  if (c.start && c.start !== "Now" && !r) { const n = c.start === "Bar" ? 4 : 1; return set("waiting", c.stack, { cue: 0, held: true, fade, beat: (Math.floor(clock.beats / n) + 1) * n }); }
+  go(c.stack, r?.cue ?? 0, { held: true, fade });
+  // Held press "At once": a long press has the full values with no fade.
+  if (quick && how === "Hybrid") { const mine = press; setTimeout(() => { if (press === mine && s.play[mine.id]) setEase(0); }, LONG); }
 }
+const LONG = 350;
 /** And up again: Flash stops, and Hybrid stops after a long press. */
 export function pressUp() {
-  const p = press; press = null; if (!p || !s.play[p.id]) return;
-  if (p.how === "Flash" || (p.how === "Hybrid" && performance.now() - p.at >= 350)) return stop(p.id);
+  const p = press; press = null; if (!p) return; const long = p.how === "Flash" || (p.how === "Hybrid" && performance.now() - p.at >= LONG);
+  if (s.waiting[p.id]) return set("waiting", p.id, long ? undefined : { ...s.waiting[p.id], held: false }); if (!s.play[p.id]) return;
+  if (long) return stop(p.id);
   set("play", p.id, "held", false); clear();
 }
-export function moveCell(to) { const from = s.lift; set("lift", null); if (from === to) return; change("Move a button", (d) => { const c = d.pages[s.page].cells, a = c[from], b = c[to]; c[to] = a; if (b) c[from] = b; else delete c[from]; }); choose(to); }
+/** The cells of the current page after a function of pageGrid.js, as 1 step. */
+export function lie(what, got, page = s.page) {
+  if (got.why) return set("say", got.why); const n = s.cell;
+  change(what, (d) => { const p = d.pages[page], [was] = pages.sizeOf(p); p.cells = copy(got.cells); if (!got.columns) return; Object.assign(p, { columns: got.columns, rows: got.rows }); for (const j of Object.values(d.learn)) if (j.job === FIXED && j.page === page) j.cell = got.to(j.cell) ?? Math.floor(j.cell / was) * got.columns + (j.cell % was); });
+  if (page === s.page && n !== null) set("cell", got.to(n) ?? null); return true;
+}
+/** A page as plain data, for the functions of pageGrid.js. */
+export const plainPage = (page = s.page) => copy(unwrap(show.pages[page]));
+/** How many cells a page has. */
+export const cellsOn = (page) => pages.sizeOf(show.pages[page]).reduce((a, b) => a * b);
+export const cellAt = (n, page = s.page) => { const p = show.pages[page], hit = p && pages.coverOf(p, n); return hit === undefined ? undefined : hit; };
+export function moveCell(to) { const from = s.lift; set("lift", null); if (from !== to) lie("Move a button", pages.move(plainPage(), from, to)); }
 export const setLevel = (id, v) => { frozen = null; setShow("stacks", (x) => x.id === id, "level", v); if (v && !s.play[id]) go(id, 0); if (!v && s.play[id]) stop(id); };
+export const setMaster = (id, v) => set("masters", id, v);
 export const editCell = (part) => change("Change the button", (d) => Object.assign(d.pages[s.page].cells[s.cell], part));
-export const editStack = (part) => { const id = stackNow().id; change("Change the cue stack", (d) => Object.assign(d.stacks.find((x) => x.id === id), part)); };
-export const clearCell = () => { const x = stackNow(); change(`Remove ${x.name}`, (d) => { delete d.pages[s.page].cells[s.cell]; d.stacks = d.stacks.filter((y) => y.id !== x.id); }); };
+export const renameStack = (id, name) => change("Rename a cue stack", (d) => { d.stacks.find((x) => x.id === id).name = name; });
+export const editStackOf = (id, part) => change("Change the cue stack", (d) => Object.assign(d.stacks.find((x) => x.id === id), part));
+export const editStack = (part) => editStackOf(stackNow().id, part);
+/** Takes the button off the page. Its cue stack stays in the show. */
+export const clearCell = () => { const x = stackNow(), c = chosen(); change("Remove a button", (d) => { delete d.pages[s.page].cells[s.cell]; }); if (x && !c.control) set("say", `${x.name} is still in the Library`); };
+/** Removes a cue stack from the show and from each page. */
+export const removeStack = (id) => { const x = stackOf(id); stop(id); change(`Remove ${x.name}`, (d) => { d.stacks = d.stacks.filter((y) => y.id !== id); for (const p of d.pages) for (const [n, c] of Object.entries(p.cells)) if (c.stack === id) { if (c.control || c.press === "Fader") delete c.stack; else delete p.cells[n]; } }); };
+export const askStack = (id) => { const n = show.pages.reduce((t, p) => t + Object.values(p.cells).filter((c) => c.stack === id).length, 0); return n ? `${stackOf(id).name} is on ${n} ${n > 1 ? "buttons" : "button"} of the pages. Press Remove again` : ""; };
 /** Changes cue `i`, and with it the other selected cues when it is one of them. */
 export const editCues = (i, part) => { const id = stackNow().id, at = s.cueSel.includes(i) ? [...s.cueSel] : [i]; change("Change cues", (d) => { const x = d.stacks.find((y) => y.id === id); for (const n of at) Object.assign(x.cues[n], part); }); if (part.time && at.includes(plays(id)?.cue)) set("play", id, "wait", performance.now()); };
 /** Puts the cues in a new order, and the cue that plays goes on: `list` has the old numbers. */
 function sortCues(what, list) { const id = stackNow().id, r = plays(id); change(what, (d) => { const x = d.stacks.find((y) => y.id === id); x.cues = list.map((i) => x.cues[i]); }); if (r) set("play", id, "cue", list.indexOf(r.cue)); }
 export const dropCues = () => { const at = s.cueSel, list = stackNow().cues.map((_, i) => i).filter((i) => !at.includes(i)); sortCues(at.length > 1 ? "Remove cues" : "Remove a cue", list); set("cueSel", []); };
 export const moveCue = (by) => { const i = s.cueSel[0], list = stackNow().cues.map((_, n) => n); if (i + by < 0 || i + by >= list.length) return; list.splice(i + by, 0, ...list.splice(i, 1)); sortCues("Move a cue", list); set("cueSel", [i + by]); };
-/** The place for a new cue stack: the selected one, else the next free one. */
-export const freeCell = () => { const cells = show.pages[s.page].cells; return s.cell ?? Array.from({ length: CELLS }, (_, i) => i).find((i) => !cells[i]); };
+/** The place for a new cue stack: the selected cell when it is free, else the next free one. */
+export const freeCell = () => { const free = pages.freeOf(show.pages[s.page]); return free.includes(s.cell) ? s.cell : free[0]; };
 /** A new cue at its place, with its name open. In an empty cell it is the first cue of a new cue stack. It starts as the cue before it. */
 export function newCue(name) {
-  const old = stackNow(), cell = freeCell(); if (cell === undefined) return set("say", "The page is full"); const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1), r = old && plays(old.id); let id = old?.id;
+  const old = stackNow(), cell = old ? s.cell : freeCell(); if (cell === undefined) return set("say", "The page is full"); const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1), r = old && plays(old.id); let id = old?.id;
   batch(() => {
     change(old ? "Add a cue" : "New cue stack", (d) => { if (!old) { id = d.next++; d.stacks.push({ id, name: name || `Cue stack ${d.stacks.length + 1}`, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: "Cue 1", fade: 0, time: 0, values: {} }] }); d.pages[s.page].cells[cell] = { stack: id }; } else { const x = d.stacks.find((y) => y.id === id); x.cues.splice(after + 1, 0, { id: d.next++, name: `Cue ${x.cues.length + 1}`, fade: 1, time: 0, values: copy(x.cues[after].values) }); } });
     if (r?.cue > after) set("play", id, "cue", r.cue + 1);
-    choose(cell); set({ cueSel: [old ? after + 1 : 0], naming: old ? `cue ${after + 1}` : name ? null : "stack" });
+    if (!old) choose(cell); set({ cueSel: [old ? after + 1 : 0], naming: old ? `cue ${after + 1}` : name ? null : "stack" });
   });
 }
 /** Takes the light of 1 group or fixture out of the cues that he changes. */
@@ -697,16 +740,16 @@ export const dropLight = (ids) => { const x = stackNow().id, cues = [...cuesNow(
 export const addPage = () => { change("Add page", (d) => { d.pages.push({ name: `Page ${d.pages.length + 1}`, cells: {} }); }); choose(null, show.pages.length - 1); set("naming", `page ${s.page}`); };
 export const renameShow = (name) => change("Rename the show", (d) => { d.name = name; });
 export const renamePage = (i, name) => change("Rename a page", (d) => { d.pages[i].name = name; });
-export const CELLS = 64;
+export const removePage = (i) => { change("Remove a page", (d) => { d.pages.splice(i, 1); }); choose(null, Math.min(s.page, show.pages.length - 1)); };
 /** 1 command fills the page: a row of colours and a row of movement and FX for All, then 1 row for each group with what it can do, and 1 button for each lamp that has no colour. It leaves out each button that the page has. All also takes the fixtures that come later, so it works with an empty rig. */
 export function fillPage(what = "Fill the page") {
-  const lamps = show.fixtures, pals = show.palettes.filter((p) => p.rgb), fx = (shape, beats) => ({ shape, beats, size: 100, spread: 100, i: 0, of: 1, one: false }), flash = (f) => kindOf(f) === "Strobe" && !/uv/i.test(f.type);
+  const lamps = show.fixtures, pals = show.palettes.filter((p) => p.rgb), flash = (f) => kindOf(f) === "Strobe" && !/uv/i.test(f.type);
   const one = (name, values, press) => ({ name, press, cues: [{ name, fade: 0, time: 0, values }] });
   const colour = (g, p) => ({ [g.id]: { ...valuesFor(g, p.rgb), d: 100, "@Colour": p.id } }), can = (g, l) => g.shows.includes(l), paints = (g) => can(g, "r") || can(g, "C"), shutter = (f, on) => (on ? choiceFor(f, "s", "strobe", 0.7) ?? 80 : choiceFor(f, "s", "open") ?? 0);
   const moves = (g, name) => [
-    ...(can(g, "r") ? ["Rainbow", ...(g.wall || (g.ids.length && g.ids.every((id) => fixture(id)?.panel)) ? ["Plasma"] : [])].map((shape) => one(name(shape), { [g.id]: { d: 100, "!Colour": fx(shape, 8) } })) : []),
-    ...(can(g, "P") ? ["Circle", "Line"].map((shape) => one(name(shape), { [g.id]: { P: 50, T: 60, "!Position": fx(shape, 8) } })) : []),
-    ...(paints(g) ? ["Wave", "Chase", "Sparkle"].map((shape) => one(name(shape), { [g.id]: { "!Intensity": fx(shape, 4) } })) : [])];
+    ...(can(g, "r") ? ["Rainbow", ...(g.wall || (g.ids.length && g.ids.every((id) => fixture(id)?.panel)) ? ["Plasma"] : [])].map((shape) => one(name(shape), { [g.id]: fxValues("Colour", shape) })) : []),
+    ...(can(g, "P") ? ["Circle", "Line"].map((shape) => one(name(shape), { [g.id]: fxValues("Position", shape) })) : []),
+    ...(paints(g) ? ["Wave", "Chase", "Sparkle"].map((shape) => one(name(shape), { [g.id]: fxValues("Intensity", shape) })) : [])];
   const all = thing("all"), kinds = new Map(); for (const f of lamps) if (!hasColour(f) && lettersOf(f).some((l) => "dsuo".includes(l))) kinds.set(baseOf(f), [...(kinds.get(baseOf(f)) ?? []), f]);
   const lines = [
     paints(all) ? pals.slice(0, 8).map((p) => ({ ...one(p.name, colour(all, p)), fade: 0.5 })) : [],
@@ -714,14 +757,14 @@ export function fillPage(what = "Fill the page") {
     ...show.groups.map((g) => thing(g.id)).filter(paints).map((g) => [...[0, 4, 6, 8].map((i) => pals[i]).filter(Boolean).map((p) => one(`${p.name} ${g.name}`, colour(g, p))), ...moves(g, (x) => `${x} ${g.name}`)].slice(0, 8)),
     [...kinds].map(([name, those]) => one(name, Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? shutter(f, flash(f)) : choiceFor(f, "s", "open") ?? choiceFor(f, "s", "strobe", 0.7) ?? 100) : 100]))])), those.some(flash) ? "Flash" : undefined)),
   ];
-  const cells = show.pages[s.page].cells, look = (cues) => JSON.stringify(cues.map((c) => c.values)), here = new Set(Object.values(cells).map((c) => look(stackOf(c.stack).cues))), fresh = lines.map((l) => l.filter((x) => !here.has(look(x.cues)))).filter((l) => l.length);
+  const cells = show.pages[s.page].cells, look = (cues) => JSON.stringify(cues.map((c) => c.values)), here = new Set(Object.values(cells).flatMap((c) => (stackOf(c.stack) ? [look(stackOf(c.stack).cues)] : []))), fresh = lines.map((l) => l.filter((x) => !here.has(look(x.cues)))).filter((l) => l.length);
   if (!fresh.length) return set("say", "The page already has all these buttons");
   change(what, (d) => {
-    const page = d.pages[s.page].cells;
+    const page = d.pages[s.page].cells, [columns, rows] = pages.sizeOf(d.pages[s.page]), free = new Set(pages.freeOf(d.pages[s.page]));
     for (const line of fresh) {
       // A row of its own while there is one, else the next free places.
-      const row = Array.from({ length: CELLS / 8 }, (_, r) => r * 8).find((r) => !Array.from({ length: 8 }, (_, i) => page[r + i]).some(Boolean)); let at = line.length > 1 && row !== undefined ? row : 0;
-      for (const { name, press, unit, fade, cues } of line) { while (page[at]) at++; if (at >= CELLS) return; const id = d.next++; d.stacks.push({ id, name, level: 100, unit: unit ?? "Seconds", cues: cues.map((c) => ({ id: d.next++, ...c, ...(fade ? { fade } : {}) })) }); page[at] = { stack: id, ...(press ? { press } : {}) }; }
+      const row = Array.from({ length: rows }, (_, r) => r * columns).find((r) => Array.from({ length: columns }, (_, i) => r + i).every((n) => free.has(n))); let at = line.length > 1 && row !== undefined ? row : 0;
+      for (const { name, press, unit, fade, cues } of line) { while (at < columns * rows && !free.has(at)) at++; if (at >= columns * rows) return; free.delete(at); const id = d.next++; d.stacks.push({ id, name, level: 100, unit: unit ?? "Seconds", cues: cues.map((c) => ({ id: d.next++, ...c, ...(fade ? { fade } : {}) })) }); page[at] = { stack: id, ...(press ? { press } : {}) }; }
     }
   });
 }

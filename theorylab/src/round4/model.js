@@ -128,7 +128,8 @@ export function standOf(g) {
   const kind = g.stand?.kind ?? (/wall|panel|matri|strip|pixel|screen/i.test(g.name) ? "Pixel panel" : /mov|head|spot|beam|scan/i.test(g.name) ? "Moving head" : /wash|par\b|pars\b|front|back/i.test(g.name) ? "Wash" : "Any");
   return { n: 4, cols: 20, rows: 8, ...g.stand, kind };
 }
-export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : (controlsOf(f).letters ??= withDimmer([...new Set(controlsOf(f).at)].filter(isLetter))));
+const pixelLetters = {};
+export const lettersOf = (f) => (f.group ? f.letters : f.panel ? (pixelLetters[f.panel.px] ??= ["d", ...f.panel.px.toLowerCase()]) : (controlsOf(f).letters ??= withDimmer([...new Set(controlsOf(f).at)].filter(isLetter))));
 /** A fixture with colours and no dimmer channel also has a dimmer: the desk dims its colours. */
 const withDimmer = (l) => (!l.includes("d") && l.some((x) => "rcu".includes(x)) ? ["d", ...l] : l);
 export const headsOf = (f) => (f.group ? f.board[0] * f.board[1] : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
@@ -249,6 +250,8 @@ export const FX = { Intensity: ["Chase", "Wave", "Pulse", "Sparkle", "Noise"], C
 /** The FX that stops the FX of the buttons below it. It is a value, so a cue can have it. */
 export const NO_FX = "No FX", fxOn = (fx) => !!fx && fx.shape !== NO_FX;
 export const canFx = (f, g) => (g === "Position" ? lettersOf(f).includes("P") : g === "Colour" ? mixes(f) : lettersOf(f).includes("d") || hasColour(f));
+/** The values that a new FX needs to show on a group: a colour FX has the light on, a movement goes round the middle, and an intensity FX alone gives white. */
+export const fxValues = (g, shape) => { const fx = { shape, beats: g === "Intensity" ? 4 : 8, size: 100, spread: 100, i: 0, of: 1, one: false }; return { ...(g === "Colour" ? { d: 100 } : g === "Position" ? { P: 50, T: 60 } : {}), [`!${g}`]: fx }; };
 const part = (x) => x - Math.floor(x), turn = (x) => Math.sin(x * 2 * Math.PI), chance = (n) => part(Math.sin(n * 127.1 + 3.7) * 43758.5);
 /** An FX now, for the head at `[x, y]` (0 to 1) of its fixture. Intensity gives a factor, Colour an [r, g, b], Position the way of pan and tilt. `lamp` of `count`: its place in all heads of the FX. With few heads, 1 of them always sparkles. */
 export function fxNow(fx, beats, [x, y], seed = 0, lamp = 0, count = 99) {

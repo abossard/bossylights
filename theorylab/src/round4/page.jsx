@@ -1,57 +1,106 @@
-// The page of buttons, as large as the pads of the controller, the settings of the selected button, and what runs. A press on a button plays at once, a right press only selects it.
-import { createSignal, For, onMount, Show } from "solid-js";
-import { Choice, Edit, First, lookOf, paint, Slide, View } from "./parts.jsx";
-import { css, inkOn } from "./model.js";
-import { addPage, CELLS, choose, chosen, clearCell, cover, dropCues, editCell, editCue, editStack, fillPage, go, goalCue, look, moveCue, newCue, plays, PRESS, pressDown, pressOf, renamePage, running, s, set, setLevel, show, showStack, stackNow, stackOf, stop } from "./store.js";
+// The page of buttons and controls. Each button shows its light: a press on it plays at once, a right press only selects it. A cell takes the things of the Library, see things.js.
+import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { XY } from "../../../ui/src/kit/index.ts";
+import { beat, Edit, First, lookOf, paint, Steps, View } from "./parts.jsx";
+import { Picture, Sign } from "./Picture.jsx";
+import { merge } from "./model.js";
+import { coverOf, fitAt, freeOf, kindOf, least, LIMITS, nextFor, rectOf, regrid, resize, sizeOf } from "./pageGrid.js";
+import { addPage, change, choose, chosen, clearCell, clock, cover, dropCues, editCell, editCue, fillPage, go, goalCue, groups, handle, inside, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, plays, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
+import { cuesOf, forWhom, lame, stackFor, target } from "./things.js";
 
 /** The name of a new cue stack, open at the first press on an empty place. So letters that he types are a name and never keys of the desk. */
 function NewName() {
   let box; onMount(() => box.focus());
   return <input ref={box} class="b-new-name" placeholder="Name" aria-label="Name of a new cue stack" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter") { const name = box.value.trim(); box.blur(); newCue(name); } if (e.key === "Escape") choose(null); if (e.key === " " && !box.value) e.preventDefault(); }} />;
 }
+/** How many letters the longer line of the name has when it takes 2 lines. The size of the letters follows it. */
+const longest = (name) => { const words = name.split(" "), lines = words.map((_, i) => Math.max(words.slice(0, i).join(" ").length, words.slice(i).join(" ").length)); return Math.max(4, Math.min(...lines)); };
+const nameOfGroup = (id) => (id === "all" ? "All" : thing(id)?.name ?? "No group");
+
+/** 1 cell. `cell()`: what is on it while he drags a corner, `at()`: its place. */
 function Cell(p) {
-  const c = () => show.pages[s.page]?.cells[p.n], x = () => c() && stackOf(c().stack), on = () => x() && plays(x().id), fader = () => x() && pressOf(c()) === "Fader", look = () => lookOf(x());
-  const says = () => (s.lift === p.n ? "Moving" : s.record ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : fader() ? `${x().level}` : [x().cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
+  const c = () => p.cell(), kind = () => c() && kindOf(c()), x = () => c() && stackOf(c().stack), on = () => x() && plays(x().id), wait = () => x() && s.waiting[x().id], [over, setOver] = createSignal(false);
+  const slides = () => ["fader", "master"].includes(kind()), tall = () => p.at()[3] > p.at()[2], level = () => (kind() === "master" ? s.masters[c().of] ?? 100 : on() ? x().level : 0), title = () => (kind() === "master" || kind() === "group" ? nameOfGroup(c().of) : x()?.name ?? "Fader");
+  const says = () => (s.lift === p.n ? "Moving" : s.record && !(c().control && !c().stack) ? (x() ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : "Record here") : wait() ? `Starts on the ${c().start === "Bar" ? "bar" : "beat"}` : kind() === "master" ? `Master ${level()}` : slides() ? (x() ? `${x().level}` : "Drag a cue stack here") : kind() === "group" ? "Select" : [x()?.cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
   const down = (e) => {
-    if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); pressDown(p.n); if (!fader() || s.record) return;
-    // The full button is the fader: a drag moves the level by its way.
-    const box = e.currentTarget, from = e.clientX, id = x().id, was = plays(id) ? x().level : 0; box.setPointerCapture(e.pointerId);
-    const move = (m) => setLevel(id, Math.round(Math.max(0, Math.min(100, was + ((m.clientX - from) / box.clientWidth) * 100)))), up = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); };
-    box.addEventListener("pointermove", move); box.addEventListener("pointerup", up);
+    if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); const lift = s.lift !== null; pressDown(p.n); if (s.record || lift) return;
+    if (kind() === "tempo") return tap(); if (kind() === "group") return pickGroup(c().of); if (!slides() || (kind() === "fader" && !x())) return;
+    // The full button is the fader: a drag moves the level by its way, up on a high one and to the right on a wide one.
+    const box = e.currentTarget, up = tall(), from = up ? -e.clientY : e.clientX, was = level(), put = kind() === "master" ? ((id) => (v) => setMaster(id, v))(c().of) : ((id) => (v) => setLevel(id, v))(x().id); box.setPointerCapture(e.pointerId);
+    const move = (m) => put(Math.round(Math.max(0, Math.min(100, was + (((up ? -m.clientY : m.clientX) - from) / (up ? box.clientHeight : box.clientWidth)) * 100)))), end = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", end); };
+    box.addEventListener("pointermove", move); box.addEventListener("pointerup", end);
   };
+  const Name = () => <><b>{title()}</b><small data-wait={s.record || s.lift === p.n || wait() ? "" : undefined}>{says()}</small></>;
+  const covers = () => ({ "grid-area": `${p.at()[1] + 1} / ${p.at()[0] + 1} / span ${p.at()[3]} / span ${p.at()[2]}` });
   return (
-    <div class="b-cell" data-cell={p.n} data-set={x() ? "" : undefined} data-on={on() ? (cover().get(x().id) ? "part" : "all") : undefined} data-fader={fader() ? "" : undefined} data-mixed={x() && look().length > 1 ? "" : undefined} data-picked={s.cell === p.n ? "" : undefined} style={x() ? { "--own": paint(look()), "--text": inkOn(look().length ? look() : [[0.43, 0.5, 0.57]]), "--long": longest(x().name), "--level": `${on() ? x().level : 0}%` } : {}} title={x()?.name} onPointerDown={down}>
-      <Show when={x()} fallback={<Show when={s.record} fallback={<Show when={s.fresh === p.n}><NewName /></Show>}><em>Record here</em></Show>}><b>{x().name}</b><small data-wait={s.record || s.lift === p.n ? "" : undefined}>{says()}</small></Show>
+    <div class="b-cell" data-cell={p.n} data-kind={kind()} data-set={c() ? "" : undefined} data-on={on() ? (cover().get(x().id) ? "part" : "all") : undefined} data-tall={slides() && tall() ? "" : undefined} data-picked={s.cell === p.n ? "" : undefined} style={{ ...covers(), ...(c() ? { "--own": c().tint ? paint([c().tint]) : x() ? paint(lookOf(x())) : "var(--edge)", "--long": longest(title()), "--full": Math.max(4, title().length), "--level": `${level()}%` } : {}) }} title={c() ? nameOfCell(c()) : undefined} onPointerDown={down} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+      <Show when={c()} fallback={<Show when={s.record} fallback={<Show when={s.fresh === p.n}><NewName /></Show>}><em>Record here</em></Show>}>
+        <Switch fallback={<><Show when={x() || c().of}><Picture cues={() => x()?.cues ?? cuesOf({ kind: "group", id: c().of, name: "" })} cue={() => on()?.cue} moves={() => !!on() || over()} speed={() => SPEEDS[x()?.speed ?? "Normal"]} low={0.3} /></Show><Show when={slides()}><i class="b-cell-level" /></Show><Show when={kind() !== "button"}><Sign of={kind()} /></Show><div class="b-cell-name"><Name /></div></>}>
+          <Match when={kind() === "tempo"}><div class="b-cell-tempo"><strong>{show.tempo.bpm}</strong><span>{[0, 1, 2, 3].map((n) => <i data-on={(beat(), Math.floor(clock.beats) % 4 === n) ? "" : undefined} />)}</span></div><div class="b-cell-name"><b>Tap</b><small>BPM</small></div></Match>
+          <Match when={kind() === "go"}><div class="b-cell-keys" data-go=""><button type="button" disabled={!x()} onClick={() => go(x().id, (on()?.cue ?? 1) - 1)}>Back</button><button type="button" disabled={!x()} data-main="" onClick={() => go(x().id, on() ? on().cue + 1 : 0)}>Go</button></div><div class="b-cell-name"><b>{x()?.name ?? "Go and Back"}</b><small>{x() ? `${on() ? `Cue ${on().cue + 1}` : "–"} of ${x().cues.length}` : "Drag a cue stack here"}</small></div></Match>
+          <Match when={kind() === "speed"}><div class="b-cell-keys">{Object.keys(SPEEDS).map((v) => <button type="button" disabled={!x()} aria-pressed={!!x() && (x().speed ?? "Normal") === v} onClick={() => editStackOf(x().id, { speed: v })}>{v}</button>)}</div><div class="b-cell-name"><b>{x() ? `Speed of ${x().name}` : "Speed"}</b><Show when={!x()}><small>Drag a cue stack here</small></Show></div></Match>
+          <Match when={kind() === "position"}><div class="b-cell-pad"><Pad of={c().of} /></div><div class="b-cell-name"><b>{nameOfGroup(c().of)}</b><small>Pan and tilt</small></div></Match>
+        </Switch>
+        <Show when={!s.record && s.lift === null}><i class="b-cell-size" title="Drag to change the size" onPointerDown={(e) => p.onSize(e, p.n)} /></Show>
+      </Show>
     </div>);
 }
+/** Pan and tilt of a group. It gives values to the Programmer, so Release takes them back. */
+function Pad(p) { const now = (l) => { const v = s.hand[p.of]?.[l]; return Math.round(typeof v === "number" ? v : 50); }; return <div onPointerDown={(e) => { if (!e.button) { choose(Number(e.currentTarget.closest("[data-cell]").dataset.cell)); e.stopPropagation(); } }}><XY label={`Pan and tilt of ${nameOfGroup(p.of)}`} across={now("P")} up={now("T")} held={s.hand[p.of]?.P !== undefined} onChange={(P, T) => handle("Position", (hand) => merge(hand, { [p.of]: { P, T } }, inside))} /></div>; }
 /** The name of the new button. It takes the letters at once, with the name of the desk selected. */
 function RecordName() {
   let box; onMount(() => { box.focus(); box.select(); });
   return <label class="b-name"><span>Name</span><input ref={box} value={s.name ?? ""} aria-label="Name of the new cue" onFocus={(e) => e.currentTarget.select()} onInput={(e) => set("name", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") set({ record: null, name: null }); }} /></label>;
 }
-/** How many letters 1 line of the name needs, when it can have 2 lines. The size of the letters follows it. */
-const longest = (name) => { const words = name.split(" "), lines = words.map((_, i) => Math.max(words.slice(0, i).join(" ").length, words.slice(i).join(" ").length)); return Math.max(4, Math.min(...lines)); };
+
+// ---- what the page takes from the Library
+const FOR_STACK = ["fader", "go", "speed"], FOR_GROUP = ["master", "position", "group"], CALLS = { fader: "Level", go: "Go and Back", speed: "Speed", master: "Group master", position: "XY pad", group: "Button" };
+/** The cell that a thing makes. A control of a cue stack takes the selected one. */
+const cellFor = ({ kind, id }) => (kind === "group" ? { control: "group", of: id } : kind !== "control" ? {} : { ...(id === "fader" ? { press: "Fader" } : { control: id }), ...(FOR_STACK.includes(id) && stackNow() ? { stack: stackNow().id } : {}), ...(FOR_GROUP.includes(id) ? { of: forWhom().id } : {}) });
+function planOn(thing, spot) {
+  const page = plainPage(), why = lame(thing), of = nameOfCell(cellFor(thing)); if (why) return { why }; if (spot === null) return { why: "The page is full" };
+  const over = coverOf(page, spot), old = over !== undefined && page.cells[over], at = old && rectOf(page, over);
+  if (old && FOR_STACK.includes(kindOf(old)) && !["group", "control"].includes(thing.kind)) return { at, over, says: `${CALLS[kindOf(old)]} of ${thing.name}` };
+  if (old && FOR_GROUP.includes(kindOf(old)) && thing.kind === "group") return { at, over, says: `${CALLS[kindOf(old)]} of ${thing.name}` };
+  if (old) return { at, why: `Cell ${s.page + 1}/${over + 1} is not free: ${nameOfCell(old)}` };
+  const cell = cellFor(thing), size = fitAt(page, spot, cell), [columns] = sizeOf(page), from = [spot % columns, Math.floor(spot / columns)]; if (!size) return { at: [...from, 1, 1], why: `It needs ${least(cell).join(" x ")} free cells` };
+  return { at: [...from, ...size], size, says: thing.kind === "control" || thing.kind === "group" ? of : `Button ${thing.name}` };
+}
+function putOn(thing, spot, { over, size }) {
+  const page = s.page, to = over ?? spot; change(`Add ${thing.name} to the page`, (d) => { const cells = d.pages[page].cells, wide = size && size[0] * size[1] > 1 ? { size } : {}; if (over !== undefined) Object.assign(cells[over], thing.kind === "group" ? { of: thing.id } : { stack: stackFor(d, thing) }); else cells[spot] = { ...cellFor(thing), ...(["group", "control"].includes(thing.kind) ? {} : { stack: stackFor(d, thing) }), ...wide }; });
+  choose(to, page); set("say", `${nameOfCell(chosen())}: cell ${page + 1}/${to + 1}`);
+}
+
 /** While Record waits, the page says what a press does. */
 export function Page() {
-  return (<View name={s.record === "replace" ? "Press the button to replace" : s.record ? "Press a cell to record to" : "Page"}><div class="b-page-wrap">
+  const page = () => show.pages[s.page], size = () => sizeOf(page() ?? {}), [trial, setTrial] = createSignal(null), now = () => trial() ?? page() ?? { cells: {} }; let box;
+  const numbers = createMemo(() => [...Object.keys(now().cells).map(Number), ...freeOf({ ...now(), columns: size()[0], rows: size()[1] })].sort((a, b) => a - b), [], { equals: (a, b) => a.join() === b.join() });
+  const cellAt = (x, y) => { const b = box.getBoundingClientRect(), [columns, rows] = size(); return [Math.max(0, Math.min(columns - 1, Math.floor(((x - b.left) / b.width) * columns))), Math.max(0, Math.min(rows - 1, Math.floor(((y - b.top) / b.height) * rows)))]; };
+  onCleanup(target("page", { spotAt: (_, x, y) => { const [c, r] = cellAt(x, y); return r * size()[0] + c; }, plan: planOn, put: putOn, selected: () => (s.cell !== null && !chosen() && coverOf(page(), s.cell) === undefined ? s.cell : null), next: (thing) => nextFor(plainPage(), cellFor(thing)) ?? null }));
+  // A drag at the corner of a button: the others make room while he drags.
+  const onSize = (e, n) => {
+    if (e.button) return; e.preventDefault(); e.stopPropagation(); if (s.cell !== n) choose(n); const base = plainPage(), [c, r] = rectOf(base, n); let got = null;
+    const move = (m) => { const [x, y] = cellAt(m.clientX, m.clientY), min = least(base.cells[n]), next = resize(base, n, [Math.max(min[0], x - c + 1), Math.max(min[1], y - r + 1)]); if (next.why) return set("say", next.why); got = next; set("say", ""); setTrial({ ...base, cells: next.cells }); };
+    const end = (u) => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("keydown", stop, true); setTrial(null); if (u && got) lie("Change the size of a button", got); }, stop = (k) => { if (k.key === "Escape") { k.stopPropagation(); end(); } };
+    addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("keydown", stop, true);
+  };
+  const grid = (columns, rows) => { const got = regrid(plainPage(), columns, rows); if (lie(`Page of ${columns} x ${rows}`, got) && got.moved) set("say", `${got.moved} ${got.moved > 1 ? "buttons are" : "button is"} in another cell now`); };
+  const plan = () => s.held?.to === "page" && s.held.plan;
+  return (<View name={s.record === "replace" ? "Press the button to replace" : s.record ? "Press a cell to record to" : "Page"} tools={<button type="button" class="b-small" aria-pressed={s.paged} onClick={() => set("paged", !s.paged)}>Page options</button>}><div class="b-page-wrap">
     <div class="b-pages"><For each={show.pages}>{(x, i) => <button type="button" aria-pressed={s.page === i()} onClick={() => choose(null, i())}><Edit id={`page ${i()}`} value={x.name} label="Name of the page" onText={(t) => renamePage(i(), t)} /></button>}</For><button type="button" aria-label="Add page" onClick={addPage}>+</button><Show when={show.pages.length > 1}><span class="b-none">Keys ← →</span></Show>
-      <Show when={s.record}><RecordName /></Show></div>
-    <div class="b-page"><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => <Cell n={n} />}</For>
-      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><First name="Fill the page" text="Adds buttons with colours, FX and movement for All and for each group. Or press a cell and type a name" run={() => fillPage()} /></Show></div></div></View>);
+      <Show when={s.record}><RecordName /></Show>
+      <Show when={s.paged && !s.record}><div class="b-page-set"><Steps label="Columns" value={size()[0]} low={LIMITS[0]} high={LIMITS[1]} onChange={(n) => grid(n, size()[1])} /><Steps label="Rows" value={size()[1]} low={LIMITS[0]} high={LIMITS[1]} onChange={(n) => grid(size()[0], n)} /><button type="button" class="b-small" disabled={show.pages.length < 2} onClick={() => removePage(s.page)}>Remove page</button><Show when={size().join() !== "8,8"}><span class="b-none">The controller has 8 x 8 pads</span></Show></div></Show></div>
+    <div class="b-page" ref={box} data-take="page" style={{ "--columns": size()[0], "--rows": size()[1] }}><For each={numbers()}>{(n) => { let last = [n % size()[0], Math.floor(n / size()[0]), 1, 1]; return <Cell n={n} cell={() => now().cells[n]} at={() => (last = page() ? rectOf({ ...now(), columns: size()[0] }, n) : last)} onSize={onSize} />; }}</For>
+      <Show when={plan()}>{(x) => <div class="b-drop" data-bad={x().why ? "" : undefined} style={{ "grid-area": `${x().at[1] + 1} / ${x().at[0] + 1} / span ${x().at[3]} / span ${x().at[2]}` }} />}</Show>
+      <Show when={!s.record && !s.held && s.cell === null && !Object.keys(page()?.cells ?? {}).length}><First name="Fill the page" text="Adds buttons with colours, FX and movement for All and for each group. Or drag a thing from the Library to a cell" run={() => fillPage()} /></Show></div></div></View>);
 }
-/** How the button of the cue stack works. */
-export function ButtonSettings() {
-  const x = stackNow, [tint, setTint] = createSignal(false);
-  return (<View name="Button settings" reading={x()?.name}><Show when={x()} fallback={<div class="b-stack"><p class="b-none">Select a button of the page to change what a press on it does.</p><button type="button" class="b-small b-offer" onClick={() => newCue()}>New cue stack</button></div>}><div class="b-stack-set"><Choice label="Press" options={PRESS} picked={pressOf(chosen())} onPick={(press) => editCell({ press })} /><Choice label="Time unit" options={["Seconds", "Beats"]} picked={x().unit} onPick={(unit) => editStack({ unit })} /><Slide label="Level" value={x().level} onChange={(v) => setLevel(x().id, v)} /><div class="b-choice b-tints" role="group" aria-label="Button colour"><span>Button colour</span><div><button type="button" aria-pressed={!chosen().tint} onClick={() => { editCell({ tint: undefined }); setTint(false); }}>From the cue</button><button type="button" aria-pressed={!!chosen().tint} aria-expanded={tint()} style={chosen().tint ? { background: css(chosen().tint) } : {}} onClick={() => setTint(!tint())}>Other colour</button><Show when={tint()}><For each={show.palettes.filter((p) => p.rgb).slice(0, 10)}>{(p) => <button type="button" title={p.name} aria-label={p.name} aria-pressed={css(chosen().tint ?? [-1, 0, 0]) === css(p.rgb)} style={{ background: css(p.rgb) }} onClick={() => editCell({ tint: [...p.rgb] })} />}</For></Show></div></div></div></Show></View>);
-}
-export const Running = () => (<View name="Running" reading={running().length || ""}><Show when={running().length} fallback={<p class="b-none">No cue stack is running.</p>}><ul class="b-held"><For each={running().map((r) => r.x)}>{(x) => <li><button type="button" class="b-held-name" onClick={() => showStack(x.id)}><i style={{ background: paint(lookOf(x)) }} /><b>{x.name}</b><small>{x.cues.length > 1 && plays(x.id) ? `Cue ${plays(x.id).cue + 1} of ${x.cues.length}` : ""}</small></button><button type="button" class="b-small" onClick={() => stop(x.id)}>Stop</button></li>}</For></ul></Show></View>);
 
 const none = "Select a button", x = stackNow, r = () => x() && plays(x().id), many = () => x()?.cues.length > 1, cue = () => s.cueSel.length > 0, one = () => (s.cueSel.length === 1 && many() ? undefined : "Select 1 cue");
-const removeOff = () => (!x() ? none : cue() && many() ? (s.cueSel.length === x().cues.length ? "A cue stack must have at least 1 cue" : s.cueSel.includes(r()?.cue) ? "This is the active cue" : undefined) : r() ? "It is running. Stop it first" : undefined);
+const removeOff = () => (cue() && many() ? (s.cueSel.length === x().cues.length ? "A cue stack must have at least 1 cue" : s.cueSel.includes(r()?.cue) ? "This is the active cue" : undefined) : chosen() ? undefined : none);
 // What he plays he sees: the picture goes from the preview of a cue to the stage.
 const play = (cue) => { set("inCue", false); go(x().id, cue); };
 export const playActions = {
-  what: () => (s.lift !== null ? "Press the new cell" : cue() && x() ? `${x().name}, ${s.cueSel.length > 1 ? `${s.cueSel.length} cues` : `cue ${s.cueSel[0] + 1}`}` : x()?.name ?? (s.cell !== null ? `Cell ${s.page + 1}/${s.cell + 1}` : "Page")),
+  what: () => (s.lift !== null ? "Press the new cell" : cue() && x() ? `${x().name}, ${s.cueSel.length > 1 ? `${s.cueSel.length} cues` : `cue ${s.cueSel[0] + 1}`}` : x()?.name ?? (s.cell !== null ? chosen() ? nameOfCell(chosen()) : `Cell ${s.page + 1}/${s.cell + 1}` : "Page")),
   list: () => [
       { name: "Go", key: " ", keyName: "Space", wide: 1.3, main: true, off: x() ? undefined : none, run: () => play(r() ? r().cue + 1 : 0) },
       { name: "Back", key: "Z", wide: 0.8, off: many() ? undefined : "It has only 1 cue", run: () => play((r()?.cue ?? 1) - 1) },
@@ -61,7 +110,7 @@ export const playActions = {
       { name: "Rename", key: "W", wide: 0.9, sub: cue() && x() ? `Cue ${s.cueSel[0] + 1}` : x() ? "" : show.pages[s.page].name, run: () => look(x() ? "cues" : "page", { naming: cue() && x() ? `cue ${s.cueSel[0]}` : x() ? "stack" : `page ${s.page}` }) },
       { name: "Edit cue", key: "E", off: x() ? undefined : none, run: editCue },
       { name: "Move up", wide: 0.8, key: "ArrowUp", keyName: "↑", off: one(), run: () => moveCue(-1) }, { name: "Move down", wide: 1.05, key: "ArrowDown", keyName: "↓", off: one(), run: () => moveCue(1) },
-      { name: "Move", key: "M", wide: 0.8, on: s.lift !== null || undefined, off: x() ? undefined : none, run: () => set("lift", s.lift === null ? s.cell : null) },
-      { name: "Fill the page", key: "⌘F", wide: 1.1, off: Object.keys(show.pages[s.page].cells).length >= CELLS ? "The page is full" : undefined, run: () => fillPage() },
+      { name: "Move", key: "M", wide: 0.8, on: s.lift !== null || undefined, off: chosen() ? undefined : none, run: () => set("lift", s.lift === null ? s.cell : null) },
+      { name: "Fill the page", key: "⌘F", wide: 1.1, off: freeOf(show.pages[s.page]).length ? undefined : "The page is full", run: () => fillPage() },
       { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }],
 };
