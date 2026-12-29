@@ -5,7 +5,7 @@ import { beat, byDrag, View } from "./parts.jsx";
 import { unlit } from "./things.js";
 import { Picture } from "./Picture.jsx";
 import { baseOf, covered, nameOf } from "./model.js";
-import { bodies, cellOf, groupsOf, holdersOf, holding, plays, running, s, seconds, setLevel, showStack, SPEEDS, stackOf, stop, waits, waitUnder } from "./store.js";
+import { bodies, cellOf, giving, groupsOf, holdersOf, holding, plays, running, s, seconds, setLevel, showStack, SPEEDS, stackOf, stop, waits, waitUnder } from "./store.js";
 
 const nameOf2 = (list) => list.map((x) => x.name).join(" and ");
 
@@ -13,7 +13,7 @@ export function Running() {
   // A row stays the same element while its cue changes, so the slider stays in his hand.
   const ids = createMemo(() => [...Object.keys(s.waiting).filter((id) => s.waiting[id] && !plays(Number(id)) && stackOf(Number(id))).map(Number), ...running().map((r) => r.x.id)], [], { equals: (a, b) => a.join() === b.join() });
   /** What the newer ones and the Programmer take from each cue stack: its number -> a sentence. */
-  const taken = createMemo(() => { const all = running(), hand = holding().length ? [{ name: "The Programmer", values: s.hand }] : []; return new Map(all.map((r, i) => { const by = [...hand, ...all.slice(0, i).map((q) => ({ name: q.x.name, values: q.values }))].map((q) => [q.name, covered(unwrap(r.values), [unwrap(q.values)], bodies(), groupsOf)]).filter(([, how]) => how); const names = by.map(([name]) => name); return [r.x.id, by.length ? `${by.some(([, how]) => how === "all") ? "Overridden" : "Partly overridden"} by ${names.slice(0, 2).join(names.length > 2 ? ", " : " and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}` : ""]; })); });
+  const taken = createMemo(() => { const all = running(), hand = holding().length ? [{ name: "The Programmer", values: s.hand }] : []; return new Map(all.map((r, i) => { const by = [...hand, ...all.slice(0, i).filter(giving).map((q) => ({ name: q.x.name, values: q.values }))].map((q) => [q.name, covered(unwrap(r.values), [unwrap(q.values)], bodies(), groupsOf)]).filter(([, how]) => how); const names = by.map(([name]) => name); return [r.x.id, by.length ? `${by.some(([, how]) => how === "all") ? "Overridden" : "Partly overridden"} by ${names.slice(0, 2).join(names.length > 2 ? ", " : " and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}` : ""]; })); });
   /** For whom: up to 3 names, then how many more. */
   const names = (list) => (new Set(list.map(baseOf)).size === 1 || list.length < 4 ? nameOf(list) : `${list.slice(0, 2).map((f) => f.name).join(", ")} and ${list.length - 2} more`);
   const Row = (p) => {

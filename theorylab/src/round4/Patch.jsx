@@ -176,5 +176,5 @@ export const patchActions = {
       { name: "Rename", key: "W", wide: 0.9, off: rig, run: () => look("details", { naming: "fixture" }) },
       { name: "Find", key: "F", wide: 0.8, on: s.find.length > 0, off: s.find.length ? undefined : rig, run: () => set("find", s.find.length ? [] : [...s.sel]) },
       { name: "Programmer", key: "L", wide: 1.1, off: some, run: () => look("channels") },
-      { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.5, sub: who, last: true, colour: "danger", off: rig, ask: askRemove(), run: () => { set("find", []); remove(); } }]; },
+      { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.5, sub: who, last: true, colour: "danger", off: rig, ask: askRemove(), run: () => { remove(); set("find", []); } }]; },
 };

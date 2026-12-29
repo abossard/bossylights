@@ -1,7 +1,7 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
-import { batch, createMemo, createRoot } from "solid-js";
+import { batch, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canDrive, canFx, DRIVES, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { baseOf, boardOf, canDrive, canFx, DRIVES, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, pixelsAt, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
 import { choiceOf, find, goboOf, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, useOf, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
@@ -42,62 +42,79 @@ const heard = {}; export const hear = (what, run) => { (heard[what] ??= []).push
 /** The session log: what he and the desk did, the newest first. */
 const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slice(0, 300));
 
-// ---- Undo: the show, the hand and what plays. 1 press or 1 drag is 1 step
-const past = [], next = []; let gesture = 0, order = 1, frozen = null;
-export const newGesture = () => { gesture++; };
-const keep = (what) => ({ what, gesture, layout: s.layout, show: (frozen ??= whole(unwrap(show))), hand: copy(unwrap(s.hand)), edit: s.edit && { ...s.edit }, play: copy(unwrap(s.play)), fx: copy(unwrap(s.fx)) });
+// ---- Undo: a step has the whole desk as it was before it (`to`): the show, the values, the levels, what plays, what is selected and the layout. Undo gives all of it back. 1 press or 1 drag is 1 step
+const past = [], next = [], flat = JSON.stringify; let gesture = 0, order = 1, frozen = null; const [steps, setSteps] = createSignal(0);
+const VALUES = ["hand", "edit", "fx", "masters", "master"], DESK = ["layouts", "dock"];
+/** What is selected, and where he works. */
+const WORK = ["layout", "used", "sel", "grp", "from", "focus", "px", "last", "type", "mode", "qty", "no", "into", "spot", "page", "cell", "loose", "cueSel", "picked", "picks", "io", "out", "input", "control", "usel", "fxLayer"], pickOf = (keys) => Object.fromEntries(keys.map((k) => [k, unwrap(s)[k]]));
+/** Another file has a selection of its own: `get()` gives it, and `put(it)` shows it again. */
+const outside = []; export const selects = (get, put) => outside.push([get, put]);
+/** What he also changes with no step: what plays, the tempo that he taps, and the faders of the controller. It goes back only while it is as the step left it. */
+const live = () => copy({ play: unwrap(s.play), pos: unwrap(s.pos), tempo: unwrap(show).tempo });
+const now = () => ({ show: (frozen ??= whole(unwrap(show))), ...copy(pickOf([...VALUES, ...DESK, ...WORK])), ...live(), others: copy(outside.map(([get]) => get())) });
+/** Is this the same press on a button? */
+const samePlay = (a, b) => a?.at === b?.at && a?.under === b?.under, plain = ({ base, tempo, ...x }) => flat(x);
+/** Did the step change nothing? Then it is no step. */
+const nothing = ({ to, left }) => (to.show === frozen || (to.show.base === show.base && plain(to.show) === plain(unwrap(show)))) && [...VALUES, ...DESK].every((k) => flat(to[k]) === flat(unwrap(s)[k])) && flat([to.pos, to.show.tempo]) === flat([left.pos, left.tempo]) && [...Object.keys(to.play), ...Object.keys(left.play)].every((id) => samePlay(to.play[id], left.play[id]));
+const count = () => { set({ undo: past.length, redo: next.length }); setSteps((n) => n + 1); };
+/** After the press: what the step left, and if it changed something. At the end of a drag it looks again. */
+function settle(x, end) { if (past.at(-1) !== x || x.ended) return; if (!end) x.left = live(); if (end || !x.sure) { x.ended = end; if (nothing(x)) { past.pop(); next.push(...x.lost); } else if (!x.sure) { x.sure = true; note(x.what); } } count(); }
+export const newGesture = () => { const x = past.at(-1); if (x?.sure && !x.ended) settle(x, true); gesture++; };
 let one = null;
 /** Several changes as 1 step of Undo. */
 export function together(what, run) { one = what; try { batch(run); } finally { one = null; } }
-function remember(name, live) {
-  const what = one ?? name, last = past.at(-1); if (last && last.what === what && last.gesture === gesture && !next.length) return;
-  past.push({ ...keep(what), live }); if (past.length > 100) past.shift(); next.length = 0; set({ undo: past.length, redo: 0, say: "" }); note(what);
-  // Each change before this one that is not severe is accepted now.
-  const { base, ...now } = past.at(-1).show, list = severe(base, now); setShow("base", new Accepted(list.length ? restore(now, base, list, thing).show : now)); frozen = { ...now, base: show.base };
+function remember(name, desk) {
+  const what = one ?? name; let x = past.at(-1);
+  if (x?.what !== what || x.gesture !== gesture || next.length) {
+    x = { what, gesture, desk, to: now(), lost: next.splice(0) }; past.push(x); if (past.length > 100) past.shift(); set("say", ""); count();
+    // Each change before this one that is not severe is accepted now.
+    const { base, ...was } = x.to.show, list = severe(base, was); setShow("base", new Accepted(list.length ? restore(was, base, list, thing).show : was)); x.to.show = frozen = { ...was, base: show.base };
+  }
+  queueMicrotask(() => settle(x));
 }
 export function change(what, run) { remember(what); frozen = null; setShow(produce(run)); }
-export function handle(what, run) { remember(what, true); set(produce((d) => { run(d.hand); })); }
+export function handle(what, run) { remember(what); set(produce((d) => { run(d.hand); })); }
 const fillHand = (values) => set("hand", reconcile(values));
-/** Marks that the last step also started or stopped cue stacks, so Undo takes that back too. */
-const settle = () => { const last = past.at(-1); if (last) last.after = order; };
-/** An old show with what is live now: the tempo and the levels of the faders are no steps, so Undo does not touch them. */
-function withLive(old, what) {
-  if (what !== "Tempo source" && !/^(New|Open)/.test(what)) old.tempo = copy(show.tempo); for (const x of old.stacks) x.level = stackOf(x.id)?.level ?? x.level; return old;
+/** What plays after this step goes back: what the step started stops, what it stopped or covered plays, and what he started or stopped after it stays. A cue plays by its id. */
+function playAfter({ to, left }) {
+  const here = unwrap(s.play), out = {}, is = (id, e) => !!to.show.stacks.find((x) => x.id === Number(id))?.cues.some((c) => c.id === e?.cue);
+  for (const id of new Set([...Object.keys(here), ...Object.keys(to.play)])) {
+    const a = here[id], b = to.play[id]?.song || to.play[id]?.held ? undefined : to.play[id], stays = !!a?.song || !samePlay(a, left.play[id]);
+    const e = stays ? (a && !is(id, a) ? b : a) : a && a.at === b?.at && is(id, a) ? { ...a, under: b.under } : b && { ...b, since: performance.now() }; if (e && is(id, e)) out[id] = { ...e };
+  }
+  for (const e of Object.values(out)) if (e.under && !out[e.under]) delete e.under; return out;
+}
+/** What gives the light, as 1 text: the values that play, the levels, and the fixtures that take them. */
+function lit(d, play, { hand, masters, master }) {
+  const on = Object.entries(play).map(([id, e]) => [e, d.stacks.find((x) => x.id === Number(id))]).filter(([e, x]) => e && x?.level && !e.under).sort(([a, x], [b, y]) => rank(y) - rank(x) || b.at - a.at).map(([e, x]) => [x.cues.find((c) => c.id === e.cue)?.values ?? {}, x.level, x.speed]), who = new Set([hand, ...on.map(([v]) => v)].flatMap((v) => Object.keys(v).map(ownerOf))), groups = d.groups.filter((g) => who.has(g.id)), mute = mutesIn(d);
+  const fixtures = d.fixtures.filter((f) => who.has("all") || who.has(f.id) || groups.some((g) => g.ids.includes(f.id))).map((f) => [f.id, f.type, f.mode, f.panel, mute.has(f.id) && (mute.get(f.id) === true || [...mute.get(f.id)])]);
+  return JSON.stringify([on, hand, Object.entries(masters).filter(([g, v]) => v < 100 && (who.has(g) || fixtures.some(([id]) => g === "all" || d.groups.find((x) => x.id === g)?.ids.includes(id)))), who.size && master, fixtures, groups.map((g) => [g.id, g.ids, g.stand, g.grid])], function (k, v) { return k[0] === "@" || (this.layers && ["shape", "of"].includes(k)) ? undefined : v; });
 }
 function travel(from, to, word) {
-  if (!nameOfStep(from)) return; const last = from.pop(); note(`${word}: ${last.what}`);
-  if (last.desk) { const now = desk(), made = now.layouts.find((l) => !last.desk.layouts.some((x) => x.name === l.name)); to.push({ what: last.what, layout: made?.name ?? last.layout, desk: now }); return batch(() => { setShow("learn", reconcile(last.desk.learn)); frozen = null; set({ layouts: last.desk.layouts, dock: last.desk.dock, undo: past.length, redo: next.length }); goTo(last.layout); set("say", `${word}: ${last.what}`); }); }
-  const here = new Set(show.stacks.map((x) => x.id)), now = { ...keep(last.what), layout: last.layout }, all = last.after === order;
-  now.live = last.live; to.push(now); const old = withLive(whole(last.show), last.what);
-  // What the old show does not have is not selected any more, before its details are drawn.
-  if (s.out && !old.outputs.some((o) => o.id === s.out)) set({ out: null, io: "none" }); if (s.type?.startsWith("own/") && !old.types.some((t) => t.key === s.type)) set({ type: null, focus: "none" });
+  if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), as = (k, own) => (flat(unwrap(s)[k]) === flat(x.left[k]) ? own : unwrap(s)[k]); note(`${word}: ${x.what}`);
   batch(() => {
-    setShow(reconcile(old)); frozen = null;
-    for (const id of new Set([...Object.keys(last.play), ...Object.keys(s.play)])) { const x = stackOf(Number(id)); if (all || !x || !here.has(x.id) || !x.cues[s.play[id]?.cue ?? 0]) set("play", id, x && last.play[id] ? { ...last.play[id], since: performance.now() } : undefined); }
-    fillHand(copy(last.hand)); set("fx", reconcile(last.fx, { key: null })); set({ fxLayer: last.fx.layers.some((x) => x.id === s.fxLayer) ? s.fxLayer : last.fx.layers.at(-1)?.id ?? null, edit: last.edit, undo: past.length, redo: next.length, say: `${word}: ${last.what}`, sel: s.sel.filter(fixture), grp: s.grp.filter(isGroup), page: Math.min(s.page, show.pages.length - 1), cueSel: [], fresh: null, held: null, sheet: null, record: null, px: [] });
-    // Nobody changes a thing that he cannot see: when this layout has no widget for this work, the layout of the change shows.
-    const work = (name) => s.layouts.find((l) => l.name === name)?.widgets.map((x) => table[x.widget].actions).filter(Boolean) ?? []; if (work(last.layout).length && !work(last.layout).some((a) => work(s.layout).includes(a))) goTo(last.layout, { say: s.say });
+    setShow(reconcile({ ...whole(x.to.show), tempo: copy(flat(unwrap(show).tempo) === flat(x.left.tempo) ? x.to.show.tempo : unwrap(show).tempo) })); frozen = null;
+    for (const k of [...VALUES, ...WORK, ...(x.desk ? DESK : [])]) set(k, reconcile(copy(x.to[k] ?? null), { key: null }));
+    set("play", reconcile(play, { key: null })); set("pos", reconcile(copy(as("pos", x.to.pos)), { key: null })); outside.forEach(([, put], i) => put(x.to.others[i]));
+    set({ say: `${word}: ${x.what}`, fresh: null, held: null, sheet: null, record: null, name: null, wire: false, lift: null, high: s.high && flat(here.sel) === flat(x.to.sel), find: s.find.filter(fixture) });
   });
-  now.after = order;
+  to.push({ ...x, gesture: -1, sure: true, ended: true, lost: [], to: here, left: live() }); count();
 }
 /** In Edit layout, Undo and Redo work only for the layouts. */
 const nameOfStep = (steps) => { const x = steps.at(-1); return s.editing && !x?.desk ? undefined : x?.what; };
-export const undoName = () => (s.undo, nameOfStep(past));
-/** Does Undo change the light of the stage now? The button says it before the press. */
-export const undoLive = () => { const x = (s.undo, s.redo, past.at(-1)); return !!undoName() && !x.desk && (!!x.live || x.after === order); };
-export const redoName = () => (s.redo, nameOfStep(next));
+export const undoName = () => (steps(), nameOfStep(past));
+export const redoName = () => (steps(), nameOfStep(next));
 export const undo = () => travel(past, next, "Undo");
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
-  batch(() => { change(what, (d) => { Object.assign(d, empty()); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", io: "none", cell: null, menu: null, page: 0, out: null, input: null, usel: [], find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); order++; tell("new"); });
+  batch(() => { change(what, (d) => { Object.assign(d, { ...empty(), next: d.next }); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", ...showIo("none"), cell: null, menu: null, page: 0, find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); tell("new"); });
   if (kind === "garage") garage(what);
-  settle(); set("say", "Press Undo to go back to the previous show");
+  set("say", "Press Undo to go back to the previous show");
 }
 
 // ---- layouts: widgets on a grid. `table` has for each widget its name, its minimum and its actions
 let table = {}; export const widgetsAre = (all) => { table = all; };
-const desk = () => copy({ layouts: s.layouts, dock: s.dock, learn: show.learn });
 export const layoutNow = () => s.layouts.find((l) => l.name === s.layout) ?? s.layouts[0];
 /** The layout, or the dock. While he drags, it is the one that he gets when he lets go. */
 export const gridOf = (dock) => (s.trying && !!s.trying.dock === !!dock ? s.trying.layout : dock ? s.dock : layoutNow());
@@ -120,7 +137,7 @@ export function openTogether(list) { const open = list.every(onScreen); for (con
 /** Command K: shows the widget of this layout with a search, and gives its name. It is the one in use, else the first one. */
 export function toSearch() { const has = layoutNow().widgets.map((x) => x.widget).filter((w) => table[w].search), w = has.includes(s.used) ? s.used : has[0]; if (!w) return set("say", "This layout has no widget with a search"); look(w); return w; }
 /** 1 step of Undo for the layouts and the dock. */
-export function lay(what, part) { batch(() => { past.push({ what, layout: s.layout, desk: desk() }); if (past.length > 100) past.shift(); next.length = 0; note(what); set({ say: "", ...part, undo: past.length, redo: 0 }); }); }
+export function lay(what, part) { batch(() => { remember(what, true); set({ say: "", ...part }); }); }
 export const refused = ({ why, widget }) => (why ? (why === "full" ? `There is not enough space for ${table[widget].name}` : `${table[widget].name} cannot be smaller`) : "");
 /** Takes the result of a function of the grid, or says why it cannot. `quiet`: a panel that he opens or collapses is no step of Undo. */
 export function shape(what, got, dock, quiet) { if (!got.layout) return set("say", refused(got)); (quiet ? (_, part) => set({ say: "", ...part }) : lay)(what, dock ? { dock: got.layout } : { layouts: s.layouts.map((l) => (l.name === s.layout ? got.layout : l)) }); if (!dock && !onScreen(s.used)) use(grid.largest(grid.opened(layoutNow()).filter((x) => table[x.widget].actions))?.widget); if (got.why) set("say", refused(got)); }
@@ -168,17 +185,21 @@ export const ready = (o) => !inNet(o) || !!o.address;
 const usedBy = (f) => [...new Set(span(f, f.at).map(([a]) => uni(a)))];
 export const lastUniverse = () => Math.max(0, ...show.fixtures.flatMap(usedBy));
 /** The universes that have fixtures and no output that can send them. With no universe on an output, he plans a rig and nothing is wrong. */
-export const deaf = createRoot(() => createMemo(() => !show.outputs.some((o) => o.unis.length) ? [] : [...new Set(show.fixtures.flatMap(usedBy))].filter((u) => !outputsOf(u).some(ready)).sort((a, b) => a - b)));
+const deafIn = (d) => (!d.outputs.some((o) => o.unis.length) ? [] : [...new Set(d.fixtures.flatMap(usedBy))].filter((u) => !d.outputs.some((o) => o.unis.includes(u) && ready(o))).sort((a, b) => a - b));
+export const deaf = createRoot(() => createMemo(() => deafIn(show)));
+/** What stays dark, because it gets no DMX: for each fixture true, or the pixels of a panel. */
+const mutesIn = (d) => { const none = new Set(deafIn(d)); return new Map(none.size ? d.fixtures.filter((f) => usedBy(f).some((u) => none.has(u))).map((f) => [f.id, f.panel ? new Set(pixelsAt(f).filter(([, at]) => none.has(uni(at))).map(([px]) => px)) : true]) : []); };
+export const mutes = createRoot(() => createMemo(() => mutesIn(show)));
 export const isDeaf = (f) => usedBy(f).some((u) => deaf().includes(u));
 /** What is wrong with the rig, the worst first: { lamp, name, why, place: the text of the button, show: it opens the place }. Severe things only: each one keeps fixtures dark or wrong. */
 export function faults() {
   const out = [], lit = show.fixtures.length || running().length, closed = Object.entries(s.masters).filter(([id, v]) => v < 10 && isGroup(id)), used = show.outputs.filter((o) => o.unis.length), dumb = used.filter((o) => !ready(o)), alone = deaf().filter((u) => !dumb.some((o) => o.unis.includes(u))), moved = show.fixtures.filter(wasOf);
   if (s.blackout) out.push({ lamp: "warn", name: "Blackout is on", why: "All light is off. Cue stacks go on in the dark.", place: "End Blackout", show: () => set("blackout", false) });
-  if (lit && s.master < 10) out.push({ lamp: "warn", name: `Grand Master is at ${s.master}`, why: s.master ? "All fixtures are almost dark." : "All fixtures are dark.", place: "Set it to 100", show: () => set("master", 100) });
+  if (lit && s.master < 10) out.push({ lamp: "warn", name: `Grand Master is at ${s.master}`, why: s.master ? "All fixtures are almost dark." : "All fixtures are dark.", place: "Set it to 100", show: () => setGrand(100) });
   for (const [id, v] of lit ? closed : []) out.push({ lamp: "warn", name: `Group master ${id === "all" ? "All" : thing(id).name} is at ${v}`, why: "The fixtures of this group give almost no light.", place: "Set it to 100", show: () => setMaster(id, 100) });
-  for (const o of dumb) out.push({ lamp: "warn", name: `${o.name} needs an address`, why: `Without an IP address, the desk cannot send ${universes(o.unis)}.`, place: "Show the output", show: () => look("connections", { out: o.id, io: "output" }) });
-  if (alone.length) out.push({ lamp: "warn", name: `${universes(alone, "U")}: no output`, why: ((list) => `${nameOf(list)} ${list.length > 1 ? "get" : "gets"} no DMX.`)(show.fixtures.filter((f) => usedBy(f).some((u) => alone.includes(u)))), place: `Show ${universes(alone)}`, show: () => look("connections", { usel: alone, io: "universe" }) });
-  for (const o of used) if (!answers(o)) out.push({ lamp: "sent", name: `${o.name}: no answer`, why: `The desk sends ${o.kind} to ${o.address}, but no device answers there. Check the power, the cable and the address.`, place: "Show the output", show: () => look("connections", { out: o.id, io: "output" }) });
+  for (const o of dumb) out.push({ lamp: "warn", name: `${o.name} needs an address`, why: `Without an IP address, the desk cannot send ${universes(o.unis)}.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
+  if (alone.length) out.push({ lamp: "warn", name: `${universes(alone, "U")}: no output`, why: ((list) => `${nameOf(list)} ${list.length > 1 ? "get" : "gets"} no DMX.`)(show.fixtures.filter((f) => usedBy(f).some((u) => alone.includes(u)))), place: `Show ${universes(alone)}`, show: () => look("connections", showIo("universe", alone)) });
+  for (const o of used) if (!answers(o)) out.push({ lamp: "sent", name: `${o.name}: no answer`, why: `The desk sends ${o.kind} to ${o.address}, but no device answers there. Check the power, the cable and the address.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
   if (moved.length && used.length) out.push({ lamp: "warn", name: `Set the ${moved.every((f) => wasOf(f).at !== f.at) ? "address" : "mode"} on ${moved.length} ${moved.length > 1 ? "fixtures" : "fixture"}`, why: `${nameOf(moved)}: the desk has a new address, type or mode. Set it on the fixture itself. Then accept the change.`, place: moved.length > 1 ? "Show the fixtures" : "Show the fixture", show: () => { look("map"); select(moved.map((f) => f.id)); } });
   return out;
 }
@@ -386,10 +407,12 @@ export function editType(key, part) {
 export const rename = (ids, text) => { const base = text.replace(/\s*\d+$/, ""), first = Number(text.match(/(\d+)$/)?.[1] ?? 1), list = byAddress(ids).map((f) => f.id); change("Rename", (d) => { list.forEach((id, i) => { d.fixtures.find((f) => f.id === id).name = list.length > 1 ? `${base} ${first + i}` : text; }); if (list.length > 1) byName(d, list); }); };
 
 // ---- inputs and outputs
+/** 1 thing is selected in the inputs and outputs: an output, an input, or universes. */
+export const showIo = (io, v) => ({ io, out: io === "output" ? v : null, input: io === "input" ? v : null, usel: io === "universe" ? v : [], wire: false, say: "" });
 /** What the output sends no more when these universes go to it. The DMX USB Pro has 1 universe. */
 export const replaced = (id, unis = s.usel) => { const o = show.outputs.find((x) => x.id === id); return inNet(o) ? [] : o.unis.filter((u) => u !== unis[0]); };
-export function connect(id) {
-  const unis = [...s.usel].sort((a, b) => a - b), gone = replaced(id, unis); set("wire", false); if (!unis.length) return;
+export function connect(id, list = s.usel) {
+  const unis = [...list].sort((a, b) => a - b), gone = replaced(id, unis); set("wire", false); if (!unis.length) return;
   const o = show.outputs.find((x) => x.id === id), rest = inNet(o) ? [] : unis.slice(1);
   change(`Connect ${universes(inNet(o) ? unis : [unis[0]])}`, (d) => { const o = d.outputs.find((x) => x.id === id); o.unis = inNet(o) ? [...new Set([...o.unis, ...unis])].sort((a, b) => a - b) : [unis[0]]; });
   const quiet = [...new Set([...gone, ...unis])].filter((u) => !outputsOf(u).length); if (rest.length) set("say", `${o.name} sends 1 universe. ${universes(rest, "U")} ${rest.length > 1 ? "need" : "needs"} a different output`); else if (quiet.length) set("say", `${universes(quiet, "U")}: no output`);
@@ -398,10 +421,10 @@ export const disconnect = (unis, id) => change(`Disconnect ${universes(unis)}`, 
 /** A new output, or 1 for each of the devices that he adds. */
 export function addOutput(found) {
   const ids = []; change("Add network output", (d) => { for (const { leds, ...x } of found ?? [{}]) { const id = `net${d.next++}`, taken = (n) => d.outputs.some((o) => o.name === n), base = x.name ?? "LED controller"; let n = 1, name = base; while (taken(name)) name = `${base} ${++n}`; ids.push(id); d.outputs.push({ id, kind: "DDP", address: "", unis: [], ...x, name }); } });
-  if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { out: ids[0], io: "output", naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
+  if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { ...showIo("output", ids[0]), say: s.say, naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
 }
 export const editOutput = (id, part) => change("Change output", (d) => Object.assign(d.outputs.find((o) => o.id === id), part));
-export const removeOutput = (id) => { set({ out: null, io: "none" }); change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); };
+export const removeOutput = (id) => batch(() => { change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); set(showIo("none")); });
 export const device = (o) => NETWORK.find((x) => x.address === o.address && x.kind === o.kind);
 export const answers = (o) => !inNet(o) || !!device(o);
 /** The devices that the last search found and that no output uses. */
@@ -467,9 +490,10 @@ export function doesNow(c) {
 }
 /** A message of the controller comes in: it shows, and it does its work. */
 export function message(c, value) {
-  const j = jobOf(c), line = { c, value };
-  set({ control: c.id, log: s.log[0]?.c.id === c.id ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.id, value); set("arrived", c.id, true); if (s.quiet) return;
-  if (c.kind === "fader") { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") set("master", v); else if (x) slideCell(x, v); return; }
+  const j = jobOf(c), line = { c, value }, came = () => { set({ control: c.id, log: s.log[0]?.c.id === c.id ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.id, value); set("arrived", c.id, true); };
+  // The level is a step of Undo, so it comes before all else that changes.
+  if (c.kind === "fader" && !s.quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
+  came(); if (s.quiet) return;
   if (!value) return; const x = cellOfPad(c, j), n = padSpot(c);
   if (j.job === OPEN) { if (n !== undefined && (x || s.record || s.lift !== null)) { pressDown(n); if (x?.control === "tempo") tap(); if (x?.control === "group") pickGroup(x.of); if (x?.control === "go" && x.stack) go(x.stack, plays(x.stack) ? plays(x.stack).cue + 1 : 0); } } else if (j.job === FIXED) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
 }
@@ -479,20 +503,28 @@ export const SOURCES = { vdj: ["VirtualDJ", 128], audio: ["Audio input", 124] };
 /** The 1 clock of the desk, in beats. A song that plays moves it: `from(dt)` then gives the beats, else undefined and the tempo moves it. */
 export const clock = { beats: 0, time: 0, from: null, track: null }; let taps = [];
 export const goBeat = (dt) => { clock.time += dt; clock.beats = clock.from?.(dt) ?? clock.beats + (Math.min(0.1, dt) * show.tempo.bpm) / 60; };
+/** A new tempo from a tap, a song or a deck. It is live, and no step of Undo. */
+export const setBeat = (part) => { frozen = null; setShow("tempo", part); };
 export const setTempo = (source) => change("Tempo source", (d) => { d.tempo = { source, bpm: SOURCES[source]?.[1] ?? d.tempo.bpm }; });
 export function tap() {
-  if (show.tempo.source !== "Tap") return look("device", { io: "input", input: show.tempo.source, say: "This input is the tempo source. Select Off to use Tap" });
-  const now = performance.now(); if (now - (taps.at(-1) ?? 0) > 2000) taps = []; taps = [...taps, now].slice(-8); clock.beats = Math.round(clock.beats); frozen = null;
-  if (taps.length > 2) setShow("tempo", "bpm", Math.round((60000 * (taps.length - 1)) / (now - taps[0])));
+  if (show.tempo.source !== "Tap") return look("device", { ...showIo("input", show.tempo.source), say: "This input is the tempo source. Select Off to use Tap" });
+  const now = performance.now(); if (now - (taps.at(-1) ?? 0) > 2000) taps = []; taps = [...taps, now].slice(-8); clock.beats = Math.round(clock.beats);
+  if (taps.length > 2) setBeat({ bpm: Math.round((60000 * (taps.length - 1)) / (now - taps[0])) });
 }
 
 // ---- light: the hand first, then the cue stacks: those with a higher priority level first, then the newest
 export const PRIORITY = ["Low", "Normal", "High"], SPEEDS = { Half: 0.5, Normal: 1, Double: 2 }, ORDER = ["Loop", "One time", "Ping-pong", "Random"], START = ["Now", "Beat", "Bar"], HELD = ["No fade", "Fade times"], SOLO = ["None", "A", "B", "C", "D"];
 const rank = (x) => PRIORITY.indexOf(x.priority ?? "Normal"), rate = (x) => SPEEDS[x.speed ?? "Normal"];
+/** The place of a cue in its cue stack. A cue that plays, or that he edits, is known by its id, so it is the same cue after others move. */
+const cueAt = (x, id) => x.cues.findIndex((c) => c.id === id);
 /** The part of the intensity that the group masters leave on a fixture or a group, from 0 to 1. */
 export const groupPower = (id) => { const all = unwrap(s.masters); let part = 1; for (const g in all) if (g === id || groupsOf(id).some(([x]) => x === g)) part *= all[g] / 100; return part; };
-export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => ({ ...p, x: p && stackOf(Number(id)) })).filter((r) => r.x?.cues[r.cue] && !r.under).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
-export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running()]));
+export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => { const x = p && stackOf(Number(id)); return { ...p, x, cue: x ? cueAt(x, p.cue) : -1 }; }).filter((r) => r.cue >= 0 && !r.under).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
+/** A cue stack at level 0 gives nothing and takes nothing from the others. */
+export const giving = (r) => r.x.level > 0;
+export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running().filter(giving)]));
+/** Does Undo change the light of the stage now? The button says it before the press. */
+export const undoLive = createRoot(() => createMemo(() => { steps(); running(); const x = past.at(-1), d = unwrap(show); return !!undoName() && !!x.sure && !s.blackout && lit(d, unwrap(s.play), unwrap(s)) !== lit(x.to.show, playAfter(x), x.to); }));
 /** These layers for 1 picture. A fixture whose heads have no values of their own has the same values on each head, so `seek` finds each letter 1 time for it. */
 export function shared(all, list) {
   const single = new Set(all.flatMap(({ values }) => Object.keys(unwrap(values)).filter((k) => k.includes("/")).map(ownerOf))), out = [...all];
@@ -622,7 +654,7 @@ export function giveScript(fx, what = "FX") {
 /** Is an FX with layers in the Programmer for this selection? */
 export const fxLive = () => { const { on, group } = fxWhom(); return (group ? [group.id] : on).some((k) => fxOn(s.hand[k]?.["!Script"])); };
 /** Changes the FX that he builds. While it is on the stage, the Programmer gets the same change. */
-export function changeFx(what, run) { together(what, () => { const live = fxLive(); remember(what, live); set("fx", produce(run)); if (live) giveScript(s.fx, what); }); }
+export function changeFx(what, run) { together(what, () => { const live = fxLive(); remember(what); set("fx", produce(run)); if (live) giveScript(s.fx, what); }); }
 export const layerNow = () => s.fx.layers.find((x) => x.id === s.fxLayer) ?? s.fx.layers.at(-1);
 export const changeLayer = (what, part, id = layerNow()?.id) => id && changeFx(what, (fx) => Object.assign(fx.layers.find((x) => x.id === id), part));
 /** A script or a shape for the selected layer, or with `add` as a new layer on top, or at the place `at`. */
@@ -631,7 +663,7 @@ export function pickPattern(id, add = s.fxAdd, at) {
   const x = newLayer(id, old ? { layer: "Add" } : {}); changeFx("Add a layer", (fx) => { fx.layers.splice(at ?? fx.layers.length, 0, x); if (fx.layers.length === 1) fx.shape = nameLayer(x); }); set({ fxLayer: x.id, fxAdd: false });
 }
 const nameLayer = (x) => newFx(x.script).shape;
-export const setLive = (on) => together(on ? "FX on the stage" : "FX off", () => { remember(on ? "FX on the stage" : "FX off", true); if (on) giveScript(s.fx); else giveScript(null); });
+export const setLive = (on) => together(on ? "FX on the stage" : "FX off", () => { remember(""); if (on) giveScript(s.fx); else giveScript(null); });
 /** The FX of the show, by its number. */
 export const storedFx = (id) => show.fx.find((x) => x.id === id);
 const freeFx = (base) => { let n = 1, name = base; while (show.fx.some((x) => x.name === name)) name = `${base} ${++n}`; return name; };
@@ -642,7 +674,7 @@ export function storeFx(old) {
   const name = old ? old.name : freeFx(s.fx.shape), id = old?.id ?? `f${show.next}`; change(old ? `Replace ${name}` : `Store ${name}`, (d) => { const def = { ...plainFx(s.fx), shape: name, of: id }; if (!old) { d.next++; d.fx.push({ id, name, def }); } else { d.fx.find((x) => x.id === id).def = def; refresh(d, id, def); } });
   const live = fxLive(); set("fx", (x) => ({ ...x, shape: name, of: id })); if (live) giveScript(s.fx); set({ naming: old ? null : `fx ${id}`, say: old ? `${name} has new values, also in each cue that uses it` : `${name} is stored. It is in the Library now` });
 }
-export const openFx = (def, of) => { together("Open an FX", () => { const live = fxLive(); remember("Open an FX", live); const next = copy(unwrap(def)); set("fx", reconcile({ ...next, layers: next.layers.map((x) => ({ ...newLayer(x.script), ...x })), of }, { key: null })); set({ fxLayer: next.layers.at(-1)?.id ?? null, fxAdd: false }); if (live) giveScript(s.fx); }); };
+export const openFx = (def, of) => { together("Open an FX", () => { const live = fxLive(); remember(""); const next = copy(unwrap(def)); set("fx", reconcile({ ...next, layers: next.layers.map((x) => ({ ...newLayer(x.script), ...x })), of }, { key: null })); set({ fxLayer: next.layers.at(-1)?.id ?? null, fxAdd: false }); if (live) giveScript(s.fx); }); };
 export const renameFx = (id, name) => { change("Rename an FX", (d) => { const x = d.fx.find((y) => y.id === id); x.name = x.def.shape = name; refresh(d, id, { shape: name }); }); if (s.fx.of === id) set("fx", "shape", name); set("hand", produce((hand) => { for (const part of Object.values(hand)) if (part["!Script"]?.of === id) part["!Script"].shape = name; })); };
 /** The cues keep the FX that they have. */
 export const removeFx = (id) => { change(`Remove ${storedFx(id).name}`, (d) => { d.fx = d.fx.filter((x) => x.id !== id); }); if (s.fx.of === id) set("fx", "of", undefined); };
@@ -669,7 +701,7 @@ export function wordsOf(values, short) {
   const fx = parts.flatMap((p) => Object.entries(p).filter(([l]) => l[0] === "!")), off = [...new Set(fx.filter(([, v]) => !fxOn(v)).map(([l]) => `${l === "!Script" ? NO_FX : `No ${l.slice(1).toLowerCase()} FX`}`))];
   out.push(...new Set(fx.filter(([, v]) => fxOn(v)).map(([, v]) => v.shape)), ...(off.length > 1 ? [NO_FX] : off));
   for (const g of ["Position", "Beam", "Other"]) if (has(g)) out.push(...(names(g).length ? names(g).slice(0, 1) : short ? [] : picksIn(parts, g).slice(0, 2)), ...(short || names(g).length || picksIn(parts, g).length ? [] : [g]));
-  return out.length ? out.slice(0, 3).join(" ") : parts.some((p) => p.s > 0 || p.s?.is.startsWith("strobe")) ? "Strobe" : "Dimmer";
+  return out.length ? out.slice(0, 3).join(" ") : parts.some((p) => p.s > 0 || p.s?.is?.startsWith("strobe")) ? "Strobe" : "Dimmer";
 }
 const handName = () => {
   const all = holding(), list = all.filter((f) => f.group || !all.some((g) => g.group && g.ids.includes(f.id))); if (!list.length) return ""; const g = list.length === 1 && list[0].group ? list[0] : groups().find((x) => x.ids.length === list.length && list.every((f) => x.ids.includes(f.id))), one = new Set(list.map(baseOf)).size === 1;
@@ -691,13 +723,15 @@ export function recordTo(cell) {
       if (how === "replace") { Object.assign(x.cues[at], { name: cue, values }); if (x.cues.length === 1) x.name = name; }
       else { x.cues.push({ id: d.next++, name: cue, fade: 1, time: 0, values: merge(copy(x.cues[at].values), values, inside) }); at = x.cues.length - 1; }
     });
-    fillHand({}); set({ record: null, name: null, cell, cueSel: [], edit: null }); go(id, at, { fade: 0 }); settle();
+    fillHand({}); set({ record: null, name: null, cell, cueSel: [], edit: null }); go(id, at, { fade: 0 });
     set("say", dark(stackOf(id).cues[at].values) ? `${cue} is dark when it runs alone` : old ? `Recorded cue ${at + 1} of ${stackOf(id).name}` : `Recorded ${name} on ${show.pages[s.page].name}`);
   });
 }
+/** The cue that he edits in the Programmer: { x, cue }, or null. */
+export const editing = () => { const x = s.edit && stackOf(s.edit.stack), cue = x ? cueAt(x, s.edit.cue) : -1; return cue < 0 ? null : { x, cue }; };
 /** Where Update puts the hand: the cue that he edits, else for each value the newest cue that has it. What no cue has stays in the hand. */
 export const updateGoal = createRoot(() => createMemo(() => {
-  if (s.edit && stackOf(s.edit.stack)) return { list: [{ id: s.edit.stack, cue: s.edit.cue, values: s.hand }], rest: {} };
+  if (editing()) return { list: [{ id: s.edit.stack, cue: editing().cue, values: s.hand }], rest: {} };
   const by = new Map(), rest = {};
   for (const [k, own] of Object.entries(s.hand)) { const [id] = k.split("/"), marks = Object.entries(own).filter(([l]) => l[0] === "@");
     for (const [l, v] of Object.entries(own)) { if (l[0] === "@") continue; const f = thing(ownerOf(k)), r = running().find((y) => (y.values[k] ?? y.values[id])?.[l] !== undefined || groupsOf(f?.id).some(([g]) => y.values[g] && takes(f, y.values[g], l) !== undefined)), to = r ? (by.get(r.x.id) ?? by.set(r.x.id, { id: r.x.id, cue: r.cue, values: {} }).get(r.x.id)).values : rest; Object.assign((to[k] ??= {}), { [l]: v }, Object.fromEntries(marks.filter(([m]) => m.slice(1) === groupOf(l)))); } }
@@ -705,7 +739,7 @@ export const updateGoal = createRoot(() => createMemo(() => {
 }));
 export const updateName = () => { const { list } = updateGoal(); return list.length === 1 ? `${stackOf(list[0].id).name}, cue ${list[0].cue + 1}` : list.length ? `${list.length} cues` : ""; };
 export function update() {
-  const name = updateName(), { list, rest } = copy(updateGoal()), whole = !!s.edit; if (!list.length) return;
+  const name = updateName(), { list, rest } = copy(updateGoal()), whole = !!editing(); if (!list.length) return;
   batch(() => {
     change(`Update ${name}`, (d) => { for (const g of list) { const c = d.stacks.find((x) => x.id === g.id).cues[g.cue]; if (whole) c.values = g.values; else merge(c.values, g.values, inside); } });
     fillHand(rest); set({ edit: null, say: Object.keys(rest).length ? `Updated ${name}. ${wordsOf(rest)} is not in an active cue` : `Updated ${name}` });
@@ -716,7 +750,7 @@ export const takeAll = (list) => { const grp = list.filter((f) => f.group); sele
 /** Takes a cue in the hand. Its cue stack holds, and Update puts the hand back in this cue. */
 export function editCue() {
   const x = stackNow(), cue = s.cueSel[0] ?? running().find((r) => r.x.id === x.id)?.cue ?? 0;
-  batch(() => { remember(`Edit ${x.name}, cue ${cue + 1}`); const values = copy(unwrap(x.cues[cue].values)); takeAll(holdersOf(values)); fillHand(values); set({ edit: { stack: x.id, cue } }); look("channels"); });
+  batch(() => { remember(`Edit ${x.name}, cue ${cue + 1}`); const values = copy(unwrap(x.cues[cue].values)); takeAll(holdersOf(values)); fillHand(values); set({ edit: { stack: x.id, cue: x.cues[cue].id } }); look("channels"); });
 }
 const cuesWith = (id) => show.stacks.flatMap((x) => x.cues).filter((c) => Object.values(c.values).some((p) => Object.entries(p).some(([l, v]) => l[0] === "@" && v === id))).length;
 export const paletteUse = (p) => { const n = cuesWith(p.id); return n ? `in ${n} ${n > 1 ? "cues" : "cue"}` : "not used"; };
@@ -769,9 +803,9 @@ export const PRESS = ["Hybrid", "Toggle", "Flash", "Go", "Fader"];
 export const pressOf = (c) => c.press ?? (stackOf(c.stack)?.cues.length > 1 && stackOf(c.stack).cues.some((q) => !q.time) ? "Go" : "Hybrid");
 /** How long a cue stack takes to go away. */
 export const fadeOut = (x) => x.fadeOut ?? 0.4;
-const solid = (r) => { const c = cellOf(r.x.id); return !r.held && c && pressOf(c) !== "Fader"; };
+const solid = (r) => { const c = cellOf(r.x.id); return !r.held && giving(r) && c && pressOf(c) !== "Fader"; };
 /** How much newer buttons cover each cue stack that plays: "", "part" or "all". */
-export const cover = createRoot(() => createMemo(() => new Map(running().map((r, i, all) => [r.x.id, covered(unwrap(r.values), all.slice(0, i).filter((q) => !q.held).map((q) => unwrap(q.values)), [...show.fixtures, ...tree().stands], groupsOf)]))));
+export const cover = createRoot(() => createMemo(() => new Map(running().map((r, i, all) => [r.x.id, covered(unwrap(r.values), all.slice(0, i).filter((q) => !q.held && giving(q)).map((q) => unwrap(q.values)), [...show.fixtures, ...tree().stands], groupsOf)]))));
 /** A button with no light left on the stage waits under the newest one that covers it, `under`: it is off, and it comes back when that one stops. So the stage is not dark after the end of a drop. A held button and a fader cover the others only while they are up. */
 function clear() {
   running().forEach((r, i, all) => { if (solid(r) && covered(unwrap(r.values), all.slice(0, i).filter((q) => solid(q) && q.at > r.at).map((q) => unwrap(q.values)), bodies(), groupsOf) === "all") set("play", r.x.id, "under", all.find((q) => solid(q) && q.at > r.at).x.id); });
@@ -780,7 +814,7 @@ function clear() {
 export const waitUnder = (id) => Object.entries(s.play).filter(([, p]) => p?.under === id).map(([k]) => stackOf(Number(k))).filter(Boolean);
 /** What waited under a cue stack that stops now: it plays again, or it waits under another one that covers it. */
 function comeBack(id, above) { const list = waitUnder(id); for (const x of list) set("play", x.id, (p) => ({ ...p, under: above, since: performance.now(), wait: undefined })); if (list.length) clear(); }
-export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const y of show.stacks) if (y.id !== id && y.solo === x.solo && s.play[y.id]) { const above = s.play[y.id].under; set("play", y.id, undefined); comeBack(y.id, above); } const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: at, at: order++, since: performance.now(), wait: undefined, under: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
+export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const y of show.stacks) if (y.id !== id && y.solo === x.solo && s.play[y.id]) { const above = s.play[y.id].under; set("play", y.id, undefined); comeBack(y.id, above); } const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: x.cues[at].id, at: order++, since: performance.now(), wait: undefined, under: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
 /** The cue after this one: its number, or null when the cue stack stops. `back`: a Ping-pong is on its way back. */
 const after = ({ x, cue, back }) => { const n = x.cues.length, how = x.order ?? "Loop"; if (how === "One time") return cue + 1 < n ? { cue: cue + 1 } : null; if (how === "Random" && n > 1) return { cue: (cue + 1 + Math.floor(Math.random() * (n - 1))) % n }; if (how === "Ping-pong" && n > 1) { const to = cue + (back ? -1 : 1); return to < 0 || to >= n ? { cue: back ? 1 : n - 2, back: !back } : { cue: to, back: !!back }; } return { cue: (cue + 1) % n }; };
 /** The cue stacks that wait for their beat or their bar start here. */
@@ -788,7 +822,7 @@ export function onBeat() { for (const [id, w] of Object.entries(s.waiting)) if (
 /** When the time to the next cue starts: with the cue, or with a new time that he gives while it plays. */
 export const waits = (r) => r.wait ?? r.since;
 /** Goes on by itself, and keeps its place under the newer buttons. */
-export function goOn(r) { const to = after(r); if (!to) return stop(r.x.id); setEase(seconds(r.x, r.x.cues[to.cue].fade)); set("play", r.x.id, (p) => ({ ...p, ...to, since: performance.now(), wait: undefined })); }
+export function goOn(r) { const to = after(r); if (!to) return stop(r.x.id); setEase(seconds(r.x, r.x.cues[to.cue].fade)); set("play", r.x.id, (p) => ({ ...p, ...to, cue: r.x.cues[to.cue].id, since: performance.now(), wait: undefined })); }
 export const stop = (id) => { const x = stackOf(id); if (x && s.play[id]) note(`Stop ${x.name}`); order++; setEase(x ? seconds(x, fadeOut(x)) : 0.4); batch(() => { const above = s.play[id]?.under; set("play", id, undefined); set("waiting", id, undefined); comeBack(id, above); }); };
 export const stopAll = () => { note("Stop all"); tell("rest"); endTests(); order++; setEase(0.4); set("play", reconcile({})); set("waiting", reconcile({})); };
 export const plays = (id) => running().find((r) => r.x.id === id);
@@ -796,11 +830,12 @@ export const plays = (id) => running().find((r) => r.x.id === id);
 export const showStack = (id) => { if (!cellOf(id)) return set({ cell: null, loose: id, cueSel: [], fresh: null, picked: null, say: "" }); set("picked", null); show.pages.forEach((p, page) => { for (const [cell, c] of Object.entries(p.cells)) if (c.stack === id) set({ page, cell: Number(cell), cueSel: [] }); }); };
 export const choose = (cell, page = s.page) => set({ page, cell, played: false, fresh: null, loose: null, picked: null, cueSel: [], say: "" });
 let press = null;
-/** The hand goes down on a button of the page. */
+/** The hand goes down on a button of the page. A flash never takes the selection: not with Flash, and not after a long press on Hybrid. */
 export function pressDown(cell) {
   if (s.record) return recordTo(cell);
   if (s.lift !== null) return moveCell(cell);
-  choose(cell); if (!chosen()) return set("fresh", cell); set("inCue", false); if (!chosen().control && chosen().stack) { set("played", true); pressButton(chosen()); }
+  const c = show.pages[s.page].cells[cell], stack = c?.stack && !c.control, flash = stack && pressOf(c) === "Flash", was = pickOf(["cell", "loose", "picked", "cueSel", "played"]);
+  if (!flash) choose(cell); if (!c) return set("fresh", cell); set("inCue", false); if (stack) { if (!flash) set("played", true); pressButton(c); if (press) press.was = was; }
 }
 export function pressButton(c) {
   const how = pressOf(c), r = plays(c.stack);
@@ -817,7 +852,7 @@ export function pressButton(c) {
 const LONG = 350;
 /** And up again: Flash stops, and Hybrid stops after a long press. */
 export function pressUp() {
-  const p = press; press = null; if (!p) return; const long = p.how === "Flash" || (p.how === "Hybrid" && performance.now() - p.at >= LONG);
+  const p = press; press = null; if (!p) return; const long = p.how === "Flash" || (p.how === "Hybrid" && performance.now() - p.at >= LONG); if (long && p.was && p.how !== "Flash") set(p.was);
   if (s.waiting[p.id]) return set("waiting", p.id, long ? undefined : { ...s.waiting[p.id], held: false }); if (!plays(p.id)) return;
   if (long) return stop(p.id);
   set("play", p.id, "held", false); clear();
@@ -834,8 +869,9 @@ export function lie(what, got, page = s.page) {
 export const plainPage = (page = s.page) => copy(unwrap(show.pages[page]));
 export const cellAt = (n, page = s.page) => { const p = show.pages[page], hit = p && pages.coverOf(p, n); return hit === undefined ? undefined : hit; };
 export function moveCell(to) { const from = s.lift; set("lift", null); if (from !== to) lie("Move a button", pages.move(plainPage(), from, to)); }
-export const setLevel = (id, v) => { frozen = null; setShow("stacks", (x) => x.id === id, "level", v); if (v && !plays(id)) go(id, 0); if (!v && s.play[id]) stop(id); };
-export const setMaster = (id, v) => set("masters", id, v);
+export const setLevel = (id, v) => { change(`Level of ${stackOf(id).name}`, (d) => { d.stacks.find((x) => x.id === id).level = v; }); if (v && !plays(id)) go(id, 0); if (!v && s.play[id]) stop(id); };
+export const setMaster = (id, v) => { remember(`Master of ${id === "all" ? "All" : thing(id)?.name}`); set("masters", id, v); };
+export const setGrand = (v) => { remember("Grand Master"); set("master", v); };
 export const editCell = (part) => change("Change the button", (d) => Object.assign(d.pages[s.page].cells[s.cell], part));
 /** A new name for a cue stack. Its only cue goes with it when it had the same name. */
 export const renameStack = (id, name) => change("Rename a cue stack", (d) => { const x = d.stacks.find((y) => y.id === id), [c, more] = x.cues; if (!more && x.name.startsWith(c.name)) c.name = name; x.name = name; });
@@ -844,22 +880,21 @@ export const editStack = (part) => editStackOf(stackNow().id, part);
 /** Takes the button off the page. Its cue stack stays in the show. */
 export const clearCell = () => { const x = stackNow(), c = chosen(); if (!c) return; change("Remove a button", (d) => { delete d.pages[s.page].cells[s.cell]; }); if (x && !c.control) set("say", `${x.name} is still in the Library`); };
 /** Removes a cue stack from the show and from each page. */
-export const removeStack = (id) => { const x = stackOf(id); stop(id); change(`Remove ${x.name}`, (d) => { d.stacks = d.stacks.filter((y) => y.id !== id); for (const p of d.pages) for (const [n, c] of Object.entries(p.cells)) if (c.stack === id) { if (c.control || c.press === "Fader") delete c.stack; else delete p.cells[n]; } }); };
+export const removeStack = (id) => { const x = stackOf(id); remember(`Remove ${x.name}`); stop(id); change(`Remove ${x.name}`, (d) => { d.stacks = d.stacks.filter((y) => y.id !== id); for (const p of d.pages) for (const [n, c] of Object.entries(p.cells)) if (c.stack === id) { if (c.control || c.press === "Fader") delete c.stack; else delete p.cells[n]; } }); };
 export const askStack = (id) => { const n = show.pages.reduce((t, p) => t + Object.values(p.cells).filter((c) => c.stack === id).length, 0); const used = [n && `on ${n} ${n > 1 ? "buttons" : "button"} of the pages`, useOf(show, id)].filter(Boolean).join(", "); return used ? `${stackOf(id).name} is ${used}. Press Remove again` : ""; };
 /** Changes cue `i`, and with it the other selected cues when it is one of them. */
 export const editCues = (i, part) => { const id = stackNow().id, at = s.cueSel.includes(i) ? [...s.cueSel] : [i]; change("Change cues", (d) => { const x = d.stacks.find((y) => y.id === id); for (const n of at) Object.assign(x.cues[n], part); }); if (part.time && at.includes(plays(id)?.cue)) set("play", id, "wait", performance.now()); };
 /** Puts the cues in a new order, and the cue that plays goes on: `list` has the old numbers. */
-function sortCues(what, list) { const id = stackNow().id, r = plays(id); change(what, (d) => { const x = d.stacks.find((y) => y.id === id); x.cues = list.map((i) => x.cues[i]); }); if (r) set("play", id, "cue", list.indexOf(r.cue)); }
+function sortCues(what, list) { const id = stackNow().id; change(what, (d) => { const x = d.stacks.find((y) => y.id === id); x.cues = list.map((i) => x.cues[i]); }); }
 export const dropCues = () => { const at = s.cueSel, list = stackNow().cues.map((_, i) => i).filter((i) => !at.includes(i)); sortCues(at.length > 1 ? "Remove cues" : "Remove a cue", list); set("cueSel", []); };
 export const moveCue = (by) => { const i = s.cueSel[0], list = stackNow().cues.map((_, n) => n); if (i + by < 0 || i + by >= list.length) return; list.splice(i + by, 0, ...list.splice(i, 1)); sortCues("Move a cue", list); set("cueSel", [i + by]); };
 /** The place for a new cue stack: the selected cell when it is free, else the next free one. */
 export const freeCell = () => { const free = pages.freeOf(show.pages[s.page]); return free.includes(s.cell) ? s.cell : free[0]; };
-/** A new cue at its place, with its name open. In an empty cell it is the first cue of a new cue stack. It starts as the cue before it. */
+/** A new cue at its place, with its name open. In an empty cell it is the first cue of a new cue stack. It starts as the cue before it. With values in the Programmer, it is Record. */
 export function newCue(name) {
-  const old = stackNow(), cell = old ? s.cell : freeCell(); if (cell === undefined) return set("say", "The page is full"); const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1), r = old && plays(old.id); let id = old?.id;
+  const old = stackNow(), cell = old ? s.cell : freeCell(); if (cell === undefined) return set("say", "The page is full"); if (holding().length) { if (name) set("name", name); return recordTo(cell); } const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1); let id = old?.id;
   batch(() => {
     change(old ? "Add a cue" : "New cue stack", (d) => { if (!old) { id = d.next++; d.stacks.push({ id, name: name || `Cue stack ${d.stacks.length + 1}`, level: 100, unit: "Seconds", cues: [{ id: d.next++, name: "Cue 1", fade: 0, time: 0, values: {} }] }); d.pages[s.page].cells[cell] = { stack: id }; } else { const x = d.stacks.find((y) => y.id === id); x.cues.splice(after + 1, 0, { id: d.next++, name: `Cue ${x.cues.length + 1}`, fade: 1, time: 0, values: copy(x.cues[after].values) }); } });
-    if (r?.cue > after) set("play", id, "cue", r.cue + 1);
     if (!old) choose(cell); set({ cueSel: [old ? after + 1 : 0], naming: old ? `cue ${after + 1}` : name ? null : "stack" });
   });
 }
@@ -914,7 +949,7 @@ function garage(what) {
   const find = (maker, name) => TYPES.find((t) => t.maker === maker && t.name.includes(name));
   const rig = [["Varytec", "Hero Spot Wash 140", "Mover"], ["Stairville", "Beam Ball 100", "Ball"], ["Cameo", "Thunderwash 600 UV", "UV wash"], ["Eurolite", "LED IP PIX Strobe Frost", "Strobe"], ["Stairville", "Hz-200", "Haze"]].map(([m, n, name]) => { const t = find(m, n); return { name, type: t.key, mode: t.modes.at(-1).name }; });
   const placed = pack(rig, [], 0), wall = pack([{ name: "LED Matrix", panel: newPanel() }], placed, 512);
-  change(what, (d) => { d.name = "Garage"; for (const f of [...placed, ...wall]) { const id = d.next++; d.fixtures.push({ ...f, id, no: id }); } d.outputs[0].unis = [1]; d.outputs.push({ id: "net", kind: "DDP", name: "LED controller", address: "192.168.1.50", unis: [2, 3, 4] });
+  change(what, (d) => { d.name = "Garage"; for (const f of [...placed, ...wall]) { const id = d.next++; d.fixtures.push({ ...f, id, no: d.fixtures.length + 1 }); } d.outputs[0].unis = [1]; d.outputs.push({ id: "net", kind: "DDP", name: "LED controller", address: "192.168.1.50", unis: [2, 3, 4] });
     // The real garage, from visualizer/scene.json: where each fixture is, in m.
     d.room = { width: 5, depth: 6, height: 2.6, trusses: [{ y: 2.5, z: -1.5 }] }; for (const [name, at, wide] of [["Mover", [-0.94, 2.5, -1.5]], ["Ball", [0.98, 2.5, -1.5]], ["UV wash", [-2.5, 1.96, -1.1]], ["Strobe", [2.5, 1.96, -1.1]], ["Haze", [-1.85, 0, 1.8]], ["LED Matrix", [0, 0, 2.4], [4.6, 0.4]]]) Object.assign(d.fixtures.find((f) => f.name === name), { spot: spotOf(d.room, at), ...(wide ? { wide } : {}) }); });
   fillPage(what); change(what, (d) => { d.songs = exampleOf(d.stacks); });

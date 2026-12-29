@@ -2,10 +2,10 @@
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, controlsOf, css, driven, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
+import { boardOf, channels, controlsOf, css, driven, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, pixelsAt, place, span, stripes, uni, valuesFor } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, mutes, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
 import { movesOf, runOf, stillOf } from "./fxrun.js";
 import { hear, LOOP } from "./music.js";
 import { burden, spend } from "./load.js";
@@ -40,16 +40,16 @@ export function Actions() {
 
 /** The input of a value that he changes in place. Enter and a press beside it keep the text, and Esc gives the old one back. After Enter on a wrong text he stays in the field with the text selected. When he leaves a wrong text, the old one comes back. With `ask`, a text that changes much asks 1 time, and a second Enter does it. In a table, Tab goes to the next field, and in the last one he stays. */
 export function Field(p) {
-  const [bad, setBad] = createSignal(""); let box, off = false, question = null; const open = () => { box.focus(); box.select(); };
+  const [bad, setBad] = createSignal(""); let box, off = false, typed = false, question = null; onCleanup(() => { off = true; }); const open = () => { box.focus(); box.select(); };
   const save = (stay) => {
-    if (off) return false; const t = box.value.trim(), same = t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "This field cannot be empty", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
+    if (off) return false; const t = box.value.trim(), same = !typed || t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "This field cannot be empty", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
     if ((why || ask) && stay) { setBad(why || ask); box.select(); return false; }
-    setBad(""); if (why || ask) { box.value = p.value ?? ""; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) p.onText(t);
+    setBad(""); if (why || ask) { box.value = p.value ?? ""; typed = false; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) { typed = false; p.onText(t); }
     off = !!p.onDone; p.onDone?.(); return true;
   };
   const tab = (e) => { const all = [...box.closest("table").querySelectorAll("[data-tab] :is(.b-edit, input)")], next = all[all.indexOf(box) + (e.shiftKey ? -1 : 1)]; e.preventDefault(); if (!next) box.select(); else if (save(true)) next.click(); };
   onMount(() => { if (p.onDone) open(); }); createEffect(() => { if (p.id && s.naming === p.id && !p.onDone) { set("naming", null); queueMicrotask(open); } });
-  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => { setBad(""); question = null; }} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = p.value; setBad(""); set("trial", null); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
+  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => { typed = true; setBad(""); question = null; }} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = p.value; typed = false; setBad(""); set("trial", null); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
     <Show when={bad()}><em>{bad()}</em></Show></>);
 }
 /** A field with its name, always open. */
@@ -197,13 +197,13 @@ function shine(light, all, now, dt, ease, stage) {
     all = Object.assign(shared(all, list), { where: stage ? "stage" : "shown" }); for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
     for (const f of list) {
       const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), top: 0, lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
-      const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, find = stage && !black && finds(f, now); let same;
+      const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, mute = stage ? mutes().get(f.id) : undefined, find = stage && !black && finds(f, now); let same;
       const goal = find ? {} : beamLook(controlsOf(f).all, driveLevel(f, 0, all)), open = black ? 0 : find ? 1 : flash(goal, now / 1000), quick = goal.strobe || open < 0.02 || find;
       for (const [x, home] of Object.entries(FADES)) if (goal[x] !== undefined || l.look[x] !== undefined) { const to = goal[x] ?? home, from = l.look[x] ?? home; goal[x] = Math.abs(to - from) < 0.004 ? to : from + (to - from) * q; }
       l.angles = turned(l.angles, goal, dt); l.look = goal;
       const move = (at, i, to) => { at[i] += (to - at[i]) * (quick ? 1 : q); };
       for (let h = 0; h < n; h++) {
-        const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = find ? 1 : open * (stage ? (s.master / 100) * groupPower(f.id) : 1);
+        const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = mute === true || mute?.has(h) ? 0 : find ? 1 : open * (stage ? (s.master / 100) * groupPower(f.id) : 1);
         for (let i = 0; i < 3; i++) { move(l.rgb, h * 3 + i, c[0][i] * power); if (!h) move(l.lamp, i, c[1][i] * power); }
       }
       // The meter falls slowly, so a lamp that flashes does not look dark in a list.
@@ -227,7 +227,7 @@ export const brightOf = (id) => { beat(); return Math.round((light.get(id)?.top 
 /** What goes out on the 512 channels of a universe in percent. */
 export function outNow(u) {
   const out = new Float32Array(512); for (const f of show.fixtures) {
-    if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); whiteOut(f, u, out); }
+    if (f.panel) { const l = light.get(f.id); if (l) pixelsAt(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); whiteOut(f, u, out); }
     else if (uni(f.at) === u) outOf(f).forEach((x, i) => { out[(f.at % 512) + i] = x; }); }
   return out;
 }
@@ -243,8 +243,7 @@ function outOf(f) {
   });
 }
 /** The white LEDs of a panel, while an FX uses them. */
-function whiteOut(f, u, out) { if (!f.panel.px.includes("W") || !fxRuns(f, 0, "Script", layers())) return; wireOf(f).forEach(([px, at]) => { if (uni(at) !== u) return; const l = light.get(f.id), rgb = [0, 1, 2].map((i) => l.rgb[px * 3 + i]), x = scriptAt(f, px, layers())?.out; if (!x) return; const top = Math.max(...rgb), full = Math.max(x("r") + x("w"), x("g") + x("w"), x("b") + x("w"), 1); [..."rgbw"].forEach((c, i) => { out[(at % 512) + i] = (x(c) / full) * top * 100; }); }); }
-const wireOf = (f) => { const at = addresses(f.panel, f.at); return wire(f.panel).map(([x, y], n) => [y * f.panel.cols + x, at[n]]); };
+function whiteOut(f, u, out) { if (!f.panel.px.includes("W") || !fxRuns(f, 0, "Script", layers())) return; pixelsAt(f).forEach(([px, at]) => { if (uni(at) !== u) return; const l = light.get(f.id), rgb = [0, 1, 2].map((i) => l.rgb[px * 3 + i]), x = scriptAt(f, px, layers())?.out; if (!x) return; const top = Math.max(...rgb), full = Math.max(x("r") + x("w"), x("g") + x("w"), x("b") + x("w"), 1); [..."rgbw"].forEach((c, i) => { out[(at % 512) + i] = (x(c) / full) * top * 100; }); }); }
 /** The 512 channels of a universe as bars, live. */
 export function Bars(p) {
   let canvas; createEffect(() => { beat(); const u = p.u; if (!canvas?.clientWidth) return; const w = (canvas.width = canvas.clientWidth * 2), h = (canvas.height = canvas.clientHeight * 2), c = canvas.getContext("2d"), d = w / 512; c.fillStyle = "#151310"; c.fillRect(0, 0, w, h); c.fillStyle = "#2b2722"; for (let i = 0; i < 512; i += 32) c.fillRect(i * d, 0, 1, h);

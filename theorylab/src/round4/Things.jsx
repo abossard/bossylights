@@ -1,5 +1,5 @@
 // The Library: all that he can put somewhere. A press selects a thing, or puts it into the free place that he selected. A drag takes it, a double press or Enter puts it into the next free place. What takes it is a target, see things.js.
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Choice, Field, paint, View } from "./parts.jsx";
 import { Picture, Sign } from "./Picture.jsx";
 import { askGroup, askStack, groups, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, storeGroup } from "./store.js";
@@ -50,5 +50,5 @@ export const thingActions = {
     { name: "Add", key: "Enter", keyName: "⏎", wide: 1.4, main: true, off: none ?? (canAdd() ? undefined : "No widget in this layout takes it"), run: () => addThing(false, true) },
     { name: "Place", key: "P", on: s.held?.how === "thing" || undefined, off: none ?? (canAdd() ? undefined : "No widget in this layout takes it"), run: () => (s.held ? set("held", null) : holdThing({ ...x }, false)) },
     { name: "Rename", key: "W", wide: 0.9, off: own() ? undefined : x ? "Its name does not change here" : off, run: () => set("naming", `thing ${x.kind} ${x.id}`) },
-    { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.1, last: true, colour: "danger", off: own() ? undefined : x ? "It is always in the Library" : off, ask: own() ? (x.kind === "stack" ? askStack(x.id) : x.kind === "group" ? askGroup(x.id) : "") : "", run: () => { set("picked", null); REMOVE[x.kind](x.id); } }]; },
+    { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.1, last: true, colour: "danger", off: own() ? undefined : x ? "It is always in the Library" : off, ask: own() ? (x.kind === "stack" ? askStack(x.id) : x.kind === "group" ? askGroup(x.id) : "") : "", run: () => batch(() => { REMOVE[x.kind](x.id); set("picked", null); }) }]; },
 };

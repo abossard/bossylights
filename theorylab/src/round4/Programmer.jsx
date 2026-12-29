@@ -6,7 +6,7 @@ import { boardOf, choicesOf, colourOf, css, FX, GROUPS, headsOf, hsv, LETTERS, l
 import { Choices } from "./Choices.jsx";
 import { goboSrc } from "./beam.js";
 import { hasOwn, isTime } from "./ranges.js";
-import { askGroup, boardOn, canGive, controlOf, controls, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
+import { askGroup, boardOn, canGive, controlOf, controls, editing, giveColour, holding, isDeaf, look, nameOfHand, onScreen, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
 import { Shapes } from "./Shapes.jsx";
 import { Aim, Groups, held, mixed, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
@@ -75,7 +75,7 @@ export function Channels() {
   );
 }
 
-export const Hand = () => <View name="Programmer values" reading={s.edit ? `Editing ${stackOf(s.edit.stack)?.name}, cue ${s.edit.cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="The Programmer is empty. Each value that you set stays here until you record or release it." /></View>;
+export const Hand = () => <View name="Programmer values" reading={editing() ? `Editing ${editing().x.name}, cue ${editing().cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="The Programmer is empty. Each value that you set stays here until you record or release it." /></View>;
 /** 1 attribute at a time, or all of them. In a layout with the room, it starts with Position, because he aims the heads there. */
 const OnePart = (all) => { const [picked, pick] = createSignal(null), now = () => picked() ?? (onScreen("stage") ? "Position" : "All"); return { now, list: () => (now() === "All" ? all : all.filter((k) => k === now())), Choice: () => <Choice short bare label="Attribute" options={["All", ...all]} picked={now()} onPick={pick} /> }; };
 export function Palettes() {

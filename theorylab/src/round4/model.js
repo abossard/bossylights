@@ -75,6 +75,8 @@ export function addresses(p, start) {
   }
   return out;
 }
+/** The pixels of a panel with the address of each one: [the pixel, its address]. */
+export const pixelsAt = (f) => { const at = addresses(f.panel, f.at); return wire(f.panel).map(([x, y], n) => [y * f.panel.cols + x, at[n]]); };
 const join = (starts, size) => {
   const out = [];
   const add = (at, n) => { const last = out.at(-1); if (last && last[0] + last[1] === at && at % 512) last[1] += n; else out.push([at, n]); };

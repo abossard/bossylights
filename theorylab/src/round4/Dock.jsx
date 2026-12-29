@@ -1,7 +1,7 @@
 // The widgets of the dock.
 import { createEffect, For } from "solid-js";
 import { beat, bring, byDrag } from "./parts.jsx";
-import { clock, editLayout, goTo, holding, redo, redoName, release, rig, running, s, set, show, SOURCES, stopAll, tap, undo, undoLive, undoName } from "./store.js";
+import { clock, editLayout, goTo, holding, redo, redoName, release, rig, running, s, set, setGrand, show, SOURCES, stopAll, tap, undo, undoLive, undoName } from "./store.js";
 
 export const Blackout = () => <button type="button" class="b-black" aria-pressed={s.blackout} onClick={() => set("blackout", !s.blackout)}><b>Blackout</b><small>⌘B</small></button>;
 /** Where a button of the dock is, in percent of the width: what it opens stands over it. */
@@ -22,4 +22,4 @@ export const RigState = () => <button type="button" class="b-slot" data-opens=""
 export const StopAll = () => <button type="button" class="b-slot" disabled={!running().length && rig()[0] !== "test"} onClick={stopAll}><small>⌘.</small><b>Stop all</b></button>;
 export const Release = () => <button type="button" class="b-slot b-hold" data-on={holding().length ? "" : undefined} disabled={!holding().length} onClick={() => release()}><small>⌘⌫</small><b>{holding().length ? `Release ${holding().length}` : "Release"}</b></button>;
 /** Only a drag moves it, and a press alone does nothing: a press by mistake must not make the stage dark. With the keyboard, the arrow keys move it. */
-export const GrandMaster = () => <label class="b-grand" title="Drag to the left or the right" data-low={s.master < 10 ? "" : undefined} style={{ "--level": `${s.master}%` }} onPointerDown={(e) => byDrag(e, s.master, (v) => set("master", v))}><small>Grand Master</small><b>{s.master}</b><input type="range" min="0" max="100" aria-label="Grand Master" value={s.master} onInput={(e) => set("master", Number(e.currentTarget.value))} /></label>;
+export const GrandMaster = () => <label class="b-grand" title="Drag to the left or the right" data-low={s.master < 10 ? "" : undefined} style={{ "--level": `${s.master}%` }} onPointerDown={(e) => byDrag(e, s.master, (v) => setGrand(v))}><small>Grand Master</small><b>{s.master}</b><input type="range" min="0" max="100" aria-label="Grand Master" value={s.master} onInput={(e) => setGrand(Number(e.currentTarget.value))} /></label>;

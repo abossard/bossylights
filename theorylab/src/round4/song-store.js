@@ -3,7 +3,7 @@
 // The show keeps `songs`: `all` has the cue stacks of each phase label for all songs, and `by` has for 1 song its own ones (`of`), its corrected phases and its cues.
 import { batch, createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
-import { BARE, cellOf, change, clock, fillPage, go, hear, s, set, setShow, show, SPEEDS, stackOf, stop } from "./store.js";
+import { BARE, cellOf, change, clock, fillPage, go, hear, s, selects, set, setBeat, show, SPEEDS, stackOf, stop } from "./store.js";
 import { cuesOf as lightOfThing, stackFor } from "./things.js";
 import { pickRows } from "./parts.jsx";
 import { isChoice } from "./ranges.js";
@@ -92,7 +92,7 @@ clock.from = (dt) => {
   });
 };
 /** FX and cue stacks in beats follow the song that plays. */
-const follows = () => setShow("tempo", "bpm", Math.round(runs().bpm * (p.deck?.rate ?? 1)));
+const follows = () => setBeat({ bpm: Math.round(runs().bpm * (p.deck?.rate ?? 1)) });
 /** The light goes to the playhead of the open song. */
 const lead = () => { setP("run", { song: p.open, t: p.t }); shine(true); };
 export function play() {
@@ -116,12 +116,15 @@ export function openSong(id) {
 /** PERFORM: the light and the playhead follow the deck of VirtualDJ, which is then the tempo source. */
 export function perform() {
   if (p.live) endLive(); if (p.perform) return endPerform(); const id = p.open; setP({ perform: true, playing: false });
-  setTimeout(() => { if (!p.perform || p.deck) return; batch(() => { source = show.tempo.source; setP("deck", { song: id, t: p.run?.song === id ? p.run.t : p.open === id ? p.t : 0, rate: 1.015 }); setP("run", { song: id, t: p.deck.t }); if (deckHere()) setP("t", p.deck.t); setShow("tempo", "source", "vdj"); follows(); shine(true); }); }, 1500);
+  setTimeout(() => { if (!p.perform || p.deck) return; batch(() => { source = show.tempo.source; setP("deck", { song: id, t: p.run?.song === id ? p.run.t : p.open === id ? p.t : 0, rate: 1.015 }); setP("run", { song: id, t: p.deck.t }); if (deckHere()) setP("t", p.deck.t); setBeat({ source: "vdj" }); follows(); shine(true); }); }, 1500);
 }
-let source = null; const endPerform = () => { if (source !== null) setShow("tempo", "source", source); source = null; setP({ perform: false, deck: null, playing: false }); };
+let source = null; const endPerform = () => { if (source !== null) setBeat({ source }); source = null; setP({ perform: false, deck: null, playing: false }); };
 /** What the deck sends now, for the widgets of the inputs. */
 export const deckNow = () => { const x = deckSong(); return x && { title: x.title, time: clockOf(p.deck.t), bpm: Math.round(x.bpm * p.deck.rate), beat: placeOf(x, p.deck.t).split(".")[1] }; };
 export const deckSong = () => p.deck && songBy(p.deck.song);
+
+// Undo also shows the song and the selection of the step again.
+selects(() => ({ open: p.open, sel: p.sel }), (x) => { if (p.live) return; openSong(x.open); setP("sel", x.sel); });
 
 // ---- what shows of the song
 export const zoom = (by, t = p.t) => setP("view", (v) => zoomed(song(), v, by, t < v[0] || t > v[1] ? (v[0] + v[1]) / 2 : t));
