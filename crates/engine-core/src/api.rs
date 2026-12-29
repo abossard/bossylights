@@ -3,8 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    Command, Control, ControlSet, Controls, FxSettings, Light, LightRun, NameChange, OutputNumber,
-    Position, Property, Rgb, Setting, Text, Wheel, When,
+    ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, Light, LightRun,
+    NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -1370,6 +1370,20 @@ impl<const MOST: usize> Runs<MOST> {
 
     pub fn as_slice(&self) -> &[(u16, u16)] {
         self.0.as_slice()
+    }
+}
+
+impl<const MOST: usize> Runs<MOST> {
+    /// The channels of 1 universe that they name, counted from 1. `None` when one is no address.
+    pub fn addresses(&self) -> Option<ChannelSet> {
+        let mut set = ChannelSet::NONE;
+        for &(first, last) in self.as_slice() {
+            for address in first..=last {
+                let index = usize::from(address).checked_sub(1);
+                set.put(index.filter(|index| *index < ADDRESSES)?, true);
+            }
+        }
+        Some(set)
     }
 }
 

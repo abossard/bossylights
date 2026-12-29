@@ -379,6 +379,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::RecordOption { .. }
         | EngineCommand::Attach { .. }
         | EngineCommand::RemoveOutput { .. }
+        | EngineCommand::Test { .. }
         | EngineCommand::Fields
         | EngineCommand::Doctor(_)
         | EngineCommand::Rules { .. }
@@ -408,6 +409,8 @@ pub(crate) struct Ticker {
     lanes: FxLanes,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
+    /// The channels of the test of each output, for as long as it sends its test.
+    tests: Box<[Levels; MAX_OUTPUTS]>,
     switching: Box<[Option<Switch>; MAX_OUTPUTS]>,
     /// The patch's field table: each light index to its fields, every frame.
     table: FieldPlan,
@@ -677,6 +680,9 @@ impl Ticker {
     }
 
     fn attached(&mut self, output: usize) {
+        if let Some(test) = self.tests.get_mut(output) {
+            *test = Levels::ZERO;
+        }
         if let Some(health) = self.health.get_mut(output) {
             let present =
                 OutputNumber::from_slot(output).is_some_and(|number| self.state.has_output(number));
@@ -912,6 +918,7 @@ impl Ticker {
             retired,
             lanes,
             devices: std::array::from_fn(|_| None),
+            tests: Box::new([Levels::ZERO; MAX_OUTPUTS]),
             switching: Box::new(std::array::from_fn(|_| None)),
             table: FieldPlan::default(),
             plans: std::array::from_fn(|_| None),
@@ -1441,9 +1448,25 @@ impl Ticker {
             self.replan(play.slot(), None);
             return;
         }
+        if let EngineCommand::Test { output, change } = command {
+            if let Some(test) = self.tests.get_mut(output.slot()) {
+                match change {
+                    Some((set, value)) => {
+                        for address in set.addresses() {
+                            if let Some(level) = test.0.get_mut(address) {
+                                *level = value;
+                            }
+                        }
+                    }
+                    None => *test = Levels::ZERO,
+                }
+            }
+            return;
+        }
         if let EngineCommand::ReleaseAll | EngineCommand::Rules { .. } = command {
             self.unboxed();
             if matches!(command, EngineCommand::ReleaseAll) {
+                self.tests.fill(Levels::ZERO);
                 self.leaves.clear();
             }
             // Rules can clear a natural hold before the sender has observed it.
@@ -1767,7 +1790,17 @@ impl Ticker {
             presses: self.carried.presses.total,
             attachment: (slot, generation),
         };
-        let handed = lane.hand(frame, self.table.ends(), output.deadline(), next, prefix);
+        let test = (output.testing)
+            .then(|| self.tests.get(slot).filter(|_| !self.state.blackout))
+            .map(|test| test.unwrap_or(&Levels::ZERO));
+        let handed = lane.hand(
+            frame,
+            self.table.ends(),
+            test,
+            output.deadline(),
+            next,
+            prefix,
+        );
         if handed != lane::Hand::Full {
             if let Some(Some(switch)) = self.switching.get_mut(slot) {
                 switch.handed = switch.handed.wrapping_add(1);

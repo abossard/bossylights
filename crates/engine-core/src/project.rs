@@ -694,6 +694,22 @@ impl Project {
                             Some(ProjectEffect::Send(EngineCommand::RemoveOutput { output })),
                         ));
                     }
+                    Command::TestChannels {
+                        output,
+                        channels,
+                        value,
+                    } => {
+                        if self.settled(output) == Settled::Empty {
+                            return Err(Refusal::NoSuchOutput);
+                        }
+                        let set = channels.addresses().ok_or(Refusal::NoSuchAddress)?;
+                        let change = Some((set, value));
+                        ProjectEffect::Send(EngineCommand::Test { output, change })
+                    }
+                    Command::EndTest { output } => ProjectEffect::Send(EngineCommand::Test {
+                        output,
+                        change: None,
+                    }),
                     Command::SetAcceptableDelay { output, delay_us } => {
                         if self.settled(output) == Settled::Empty {
                             return Err(Refusal::NoSuchOutput);

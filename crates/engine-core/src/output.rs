@@ -221,6 +221,8 @@ pub struct Output {
     rate: Rate,
     status: Status,
     pub counters: Counters,
+    /// It sends its test in place of the light of the show.
+    pub testing: bool,
     /// When its next frame is due, since the engine started.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -244,6 +246,7 @@ impl Output {
                 failed: 0,
                 off_beat: 0,
             },
+            testing: false,
             due: now,
             last: None,
         }

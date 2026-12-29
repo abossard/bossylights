@@ -1458,6 +1458,8 @@ impl Base {
             | Command::AddOutput { .. }
             | Command::RemoveOutput { .. }
             | Command::SetAcceptableDelay { .. }
+            | Command::TestChannels { .. }
+            | Command::EndTest { .. }
             | Command::Patch { .. }
             | Command::PatchMany { .. }
             | Command::PatchStrip { .. }
@@ -4987,6 +4989,7 @@ impl Sender {
             | EngineCommand::Raw(_)
             | EngineCommand::Doctor(_)
             | EngineCommand::ReleaseAll
+            | EngineCommand::Test { .. }
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }
             | EngineCommand::GroupMasters { .. }

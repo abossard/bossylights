@@ -684,7 +684,7 @@ const RATES: Record<Rate, true> = { "30": true, "44": true, "60": true };
 /** The state of an output: its rate and its status. The lines of Outputs read both. */
 const isOutput = (output: unknown): boolean =>
   output === null ||
-  (isObject(output) && typeof output.rate === "string" && Object.hasOwn(RATES, output.rate) &&
+  (isObject(output) && typeof output.testing === "boolean" && typeof output.rate === "string" && Object.hasOwn(RATES, output.rate) &&
     ((typeof output.status === "string" && Object.hasOwn(STATE_WORDS, output.status)) ||
       (singleTag(output.status) && isObject(output.status.Reconnecting) && unsigned(output.status.Reconnecting.failures, Number.MAX_SAFE_INTEGER))));
 

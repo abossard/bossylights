@@ -710,6 +710,18 @@ pub enum Command {
     },
     /// Remove an output. Nothing happens if there is none.
     RemoveOutput { output: OutputNumber },
+    /// Try an output, also one with no universe and no fixture: from now on it sends its test, and
+    /// not the light of the show. The channels `channels` of the test, counted from 1 on the first
+    /// 512 channels of the output, get `value`, and each other channel stays: 0 at first. Blackout
+    /// takes a test to 0, the Grand Master does not change it, and each other output stays the same.
+    TestChannels {
+        output: OutputNumber,
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
+        value: u8,
+    },
+    /// The output sends the light of the show again. `ReleaseAll` ends each test too.
+    EndTest { output: OutputNumber },
     /// How long from a press to the light is acceptable on this output, in µs, as the
     /// user sets it on its card. `None` clears it. 0 is not a number this takes.
     /// Refused (`NoSuchOutput`) while the output shows nothing.
@@ -1619,6 +1631,8 @@ impl Command {
             | Self::StopPlay { .. }
             | Self::StopStack { .. }
             | Self::ReleaseHold { .. }
+            | Self::TestChannels { .. }
+            | Self::EndTest { .. }
             | Self::TapTempo => Kind::Free,
         }
     }
@@ -1689,6 +1703,12 @@ pub enum EngineCommand {
         output: OutputNumber,
         universes: UniverseSet,
         rate: Rate,
+    },
+    /// The channels of the set get the value in the test of `output`, which starts when there is
+    /// none. `None` ends it.
+    Test {
+        output: OutputNumber,
+        change: Option<(ChannelSet, u8)>,
     },
     RemoveOutput {
         output: OutputNumber,
@@ -1925,6 +1945,11 @@ impl State {
                     *slot = None;
                 }
             }
+            EngineCommand::Test { output, change } => {
+                if let Some(Some(output)) = self.outputs.get_mut(output.slot()) {
+                    output.testing = change.is_some();
+                }
+            }
             EngineCommand::SetChannel { .. }
             | EngineCommand::ReleaseChannel { .. }
             | EngineCommand::ReleaseChannels
@@ -1938,6 +1963,9 @@ impl State {
                 hold_raw(universes, holds, RawChange::Clear);
                 grabs.release_all();
                 self.plays.release_where(|_| true);
+                for output in self.outputs.iter_mut().flatten() {
+                    output.testing = false;
+                }
             }
             EngineCommand::Blackout { hold } => {
                 self.blackout = hold.dark();

@@ -153,6 +153,7 @@ impl Act {
         Some(match command {
             EngineCommand::Attach { .. }
             | EngineCommand::RemoveOutput { .. }
+            | EngineCommand::Test { .. }
             | EngineCommand::Tick { .. }
             | EngineCommand::Handed { .. }
             | EngineCommand::Sent { .. }

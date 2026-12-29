@@ -845,7 +845,8 @@ pub enum Reply<'a> {
     /// of universe `first`. Empty until the device takes a frame.
     Sent {
         output: u8,
-        /// Each universe in the bytes, one after the other, and how many of its channels.
+        /// Each universe in the bytes, one after the other, and how many of its channels. In a test
+        /// the first 512 bytes are the channels of the test, whatever the universes are.
         universes: Vec<(u16, usize)>,
         bytes: &'a [u8],
     },

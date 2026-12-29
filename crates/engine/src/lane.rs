@@ -923,6 +923,7 @@ impl Lane {
         &mut self,
         frame: &[Levels],
         ends: &Ends,
+        test: Option<&Levels>,
         due: Duration,
         next: Duration,
         prefix: Prefix,
@@ -930,7 +931,15 @@ impl Lane {
         let Some(mut free) = self.spare.iter_mut().find_map(Option::take) else {
             return Hand::Full;
         };
-        gather(frame, self.universes, ends, &mut free.bytes);
+        match test {
+            Some(test) => {
+                free.bytes.fill(0);
+                for (to, level) in free.bytes.iter_mut().zip(&test.0) {
+                    *to = *level;
+                }
+            }
+            None => gather(frame, self.universes, ends, &mut free.bytes),
+        }
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)
             && held.write(&free.bytes, prefix, next)
