@@ -1,14 +1,15 @@
 // I/O: inputs, universes and outputs beside each other. Lines go from the universes to the outputs.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
-import { Fader } from "../../../ui/src/kit/index.ts";
-import { Actions, Bars, beat, Choice, Entry, Goes, Panes, Universe, universeCount, View } from "./parts.jsx";
-import { css, hsv, LETTERS, runs, span, uni } from "./model.js";
+import { reconcile } from "solid-js/store";
+import { Actions, Bars, beat, Choice, Entry, Field, Goes, Panes, Universe, universeCount, View } from "./parts.jsx";
+import { css, DOES, runs, span, uni } from "./model.js";
 import { lookOf, paint } from "./page.jsx";
-import { addOutput, addressOk, CELLS, clock, connect, control, disconnect, doesNow, editOutput, jobOf, JOBS, learn, makeFixture, message, outputsOf, plays, removeOutput, replaced, s, set, setTempo, setTry, show, SOURCES, spotOf, stackOf, tried, tryOf } from "./store.js";
+import { addOutput, addressOk, answers, CELLS, connect, control, CONTROLS, disconnect, doesNow, editOutput, FIXED, FOUND, holdChannel, inNet, jobOf, JOBS, learn, makeFixture, message, nameChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from the sound" }];
 const controlOf = (id) => { const [kind, n] = id.split(" "); return control(kind, Number(n)); };
-const ready = (o) => o.kind !== "DDP" || o.address;
+/** Green is only for a device that answers. */
+const lampOf = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : o.unis.length || tryOf(o.id).how !== "Off" ? "ok" : "off");
 
 function Graph() {
   let box; const [lines, setLines] = createSignal([]), [pull, setPull] = createSignal(null);
@@ -23,30 +24,38 @@ function Graph() {
   const up = (m) => { const id = s.wire && find(m); if (id) { connect(id); setPull(null); } };
   const down = (m) => { if (s.wire && !m.target.closest("[data-port], [data-out]")) { set("wire", false); setPull(null); } };
   onMount(() => { addEventListener("pointermove", follow); addEventListener("pointerup", up); addEventListener("pointerdown", down); onCleanup(() => { removeEventListener("pointermove", follow); removeEventListener("pointerup", up); removeEventListener("pointerdown", down); }); });
-  const tells = (o) => { const gone = s.wire && replaced(o.id); return gone?.length ? `Takes the place of universe ${runs(gone)}` : s.wire ? "Press here" : tryOf(o.id).how !== "Off" ? `Try of channel ${runs([...new Set([tryOf(o.id).from, tryOf(o.id).to])]).replace(", ", " to ")}` : o.unis.length ? "" : "No universe"; };
+  const tells = (o) => { const gone = s.wire && replaced(o.id); return gone?.length ? `Takes the place of universe ${runs(gone)}` : s.wire ? "Press here" : tryOf(o.id).how !== "Off" ? `Test of channel ${runs([...new Set([tryOf(o.id).from, tryOf(o.id).to])]).replace(", ", " to ")}` : o.unis.length ? "" : "No universe"; };
   return (
     <div class="b-io" ref={box}>
       <View name="Inputs"><div class="b-cards"><For each={INPUTS}>{(i) => <button type="button" class="b-dev" aria-pressed={s.focus === "input" && s.input === i.id} onClick={() => set({ input: i.id, focus: "input" })}><i data-lamp="ok" /><b>{i.name}</b><small>{i.id === "apc" && s.log[0] ? `${s.log[0].c.name}, value ${s.log[0].value}` : show.tempo.source === i.id ? `Gives the tempo: ${show.tempo.bpm}` : i.kind}</small></button>}</For></div></View>
       <View name="Universes" flush><div class="b-scroll b-unis" data-zoom="S" onScroll={ends}><For each={Array.from({ length: universeCount() }, (_, i) => i + 1)}>{(n) => <div class="b-uni-row" onPointerDown={(e) => !e.target.closest("[data-port]") && chooseUni(n, e)}><Universe n={n} zoom="S" links /><button type="button" class="b-port" data-port={n} data-on={show.outputs.some((o) => o.unis.includes(n)) ? "" : undefined} aria-label={`Connect universe ${n}`} onPointerDown={start(n)} /></div>}</For></div></View>
-      <View name="Outputs"><div class="b-cards"><For each={show.outputs}>{(o) => <div class="b-dev b-out" data-out={o.id} data-over={pull()?.over === o.id ? "" : undefined} aria-pressed={s.focus === "output" && s.out === o.id} onClick={() => !s.wire && set({ out: o.id, focus: "output" })}><i data-lamp={!ready(o) ? "warn" : o.unis.length || tryOf(o.id).how !== "Off" ? "ok" : "off"} /><b>{o.name}</b><small>{o.kind === "DDP" ? `DDP · ${o.address || "needs its address"}` : o.address}</small><div class="b-chips"><em>{tells(o)}</em><For each={o.unis}>{(u) => <span>{u}<button type="button" aria-label={`Disconnect universe ${u}`} onClick={(e) => { e.stopPropagation(); disconnect([u], o.id); }}>×</button></span>}</For></div></div>}</For></div></View>
+      <View name="Outputs"><div class="b-cards"><For each={show.outputs}>{(o) => <div class="b-dev b-out" data-out={o.id} data-over={pull()?.over === o.id ? "" : undefined} aria-pressed={s.focus === "output" && s.out === o.id} onClick={() => !s.wire && set({ out: o.id, focus: "output" })}><i data-lamp={lampOf(o)} /><b>{o.name}</b><small>{inNet(o) ? `${o.kind} · ${o.address || "needs its address"}` : o.address}</small><div class="b-chips"><em>{tells(o)}</em><For each={o.unis}>{(u) => <span>{u}<button type="button" aria-label={`Disconnect universe ${u}`} onClick={(e) => { e.stopPropagation(); disconnect([u], o.id); }}>×</button></span>}</For></div></div>}</For></div></View>
       <svg class="b-wires" aria-hidden="true"><For each={lines()}>{(l) => <path d={path(l)} data-sel={l[4] ? "" : undefined} />}</For><Show when={pull()}><For each={pull().from}>{(f) => <path data-pull d={path([...f, ...pull().to])} />}</For></Show></svg>
     </div>
   );
 }
-/** The controller as a picture. Here a press or a drag stands for the hand on the real one: each control sends its message. */
+const TRY = [["Red", "#ff2018"], ["Green", "#18d838"], ["Blue", "#2050ff"], ["White", "#ffffff"]];
+/** The controller as a picture. Here a press or a drag stands for the hand on the real one: each control sends its message. A right press only selects. */
 function Controller() {
-  const pad = (n) => stackOf(show.pages[s.page].cells[n]?.stack), mine = () => controlOf(s.control), job = () => jobOf(mine());
-  const look = (n) => { if (s.leds) { beat(); return hsv(((n % 8) + Math.floor(clock.beats * 2)) % 8 / 8, 1); } };
-  const down = (c) => (e) => { e.preventDefault(); message(c, 127); addEventListener("pointerup", () => message(c, 0), { once: true }); };
-  const slide = (c) => (e) => { const el = e.currentTarget, b = el.getBoundingClientRect(), move = (m) => message(c, Math.round(Math.max(0, Math.min(1, 1 - (m.clientY - b.top) / b.height)) * 127)), up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); }; el.setPointerCapture(e.pointerId); move(e); el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); };
-  const Key = (p) => <button type="button" title={`${p.c.name}: ${doesNow(p.c)}`} data-now={s.control === p.c.id ? "" : undefined} class={p.class} data-on={p.on || undefined} data-set={p.set || undefined} style={{ "--own": p.own }} onPointerDown={down(p.c)} />;
-  return (<div class="b-stack"><h3>APC mini mk2</h3><p>Press a pad or move a fader. The desk shows each message and what it does.</p>
-    <div class="b-apc"><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => <><Key c={control("pad", n)} on={s.leds || (pad(n) && plays(pad(n).id)) ? "" : undefined} set={s.leds || pad(n) ? "" : undefined} own={look(n) ? css(look(n)) : pad(n) ? paint(lookOf(pad(n))) : undefined} /><Show when={n % 8 === 7}><Key class="b-apc-key" c={control("button", (n - 7) / 8)} /></Show></>}</For>
-      <For each={Array.from({ length: 9 }, (_, i) => control("fader", i))}>{(c) => <span class="b-apc-fader" data-now={s.control === c.id ? "" : undefined} style={{ "--at": `${((s.log.find((x) => x.c.id === c.id)?.value ?? 0) / 127) * 100}%` }} title={`${c.name}: ${doesNow(c)}`} onPointerDown={slide(c)} />}</For></div>
-    <Show when={s.control}><div class="b-learn"><label><b>{mine().name}</b> does <select aria-label={`What ${mine().name} does`} onChange={(e) => { const j = e.currentTarget.value; learn(mine(), j === "1 button" ? { job: j, page: s.page, cell: s.cell ?? mine().n } : { job: j }); }}><For each={JOBS[mine().kind]}>{(j) => <option selected={job().job === j}>{j}</option>}</For></select></label>
-      <Show when={job().job === "1 button"}><Entry label="Page and place of the button" value={spotOf(job())} refuse={(t) => (/^\d+\/\d+$/.test(t) && show.pages[t.split("/")[0] - 1] && t.split("/")[1] >= 1 && t.split("/")[1] <= CELLS ? "" : `As 1/12. ${show.pages.length} ${show.pages.length > 1 ? "pages" : "page"}, ${CELLS} places`)} onText={(t) => { const [a, b] = t.split("/").map(Number); learn(mine(), { job: "1 button", page: a - 1, cell: b - 1 }); }} /></Show></div></Show>
-    <table class="b-table b-log"><thead><tr><th>Control</th><th>Message</th><th>Value</th><th>Does</th></tr></thead><tbody><For each={s.log} fallback={<tr><td colspan="4"><em>No message yet</em></td></tr>}>{(x) => <tr><td>{x.c.name}</td><td>{x.c.sends}</td><td class="n">{x.c.kind === "fader" || x.value ? x.value : "127, 0"}</td><td><em data-warn={x.does.startsWith("Nothing") ? "" : undefined}>{x.does}</em></td></tr>}</For></tbody></table>
-    <Choice label="Lights of the controller" options={["The page", "Try all"]} picked={s.leds ? "Try all" : "The page"} onPick={(v) => set("leds", v === "Try all")} /></div>);
+  const pad = (c) => stackOf(show.pages[s.page].cells[c.n]?.stack), mine = () => controlOf(s.control), job = () => jobOf(mine()), count = () => CONTROLS.filter((c) => s.arrived[c.id]).length, jobs = () => CONTROLS.filter((c) => show.learn[c.id]);
+  const colour = () => { beat(); return TRY[Math.floor(performance.now() / 1000) % 4]; };
+  // A round button has 1 lamp: green at the right, red below. It is on while its job is on.
+  const lit = (c) => { if (c.kind === "shift") return; if (c.kind !== "pad") return s.leds || (jobOf(c).job === "Blackout" && s.blackout) || `Layout ${s.layout}` === jobOf(c).job ? (c.kind === "right" ? TRY[1][1] : TRY[0][1]) : undefined; return s.leds ? colour()[1] : pad(c) && paint(lookOf(pad(c))); };
+  const down = (c) => (e) => { e.preventDefault(); if (e.button) return set("control", c.id); message(c, 127); addEventListener("pointerup", () => message(c, 0), { once: true }); };
+  const slide = (c) => (e) => { if (e.button) return set("control", c.id); const el = e.currentTarget, b = el.getBoundingClientRect(), move = (m) => message(c, Math.round(Math.max(0, Math.min(1, 1 - (m.clientY - b.top) / b.height)) * 127)), up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); }; el.setPointerCapture(e.pointerId); move(e); el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); };
+  const marks = (c) => ({ "data-now": s.control === c.id ? "" : undefined, "data-arrived": s.arrived[c.id] ? "" : undefined, "data-job": show.learn[c.id] ? "" : undefined, title: `${c.name}: ${doesNow(c)}` });
+  const Key = (p) => <button type="button" aria-label={p.c.name} {...marks(p.c)} class={p.c.kind === "pad" ? "" : "b-apc-key"} data-on={s.leds || p.c.kind !== "pad" || (pad(p.c) && plays(pad(p.c).id)) ? (lit(p.c) ? "" : undefined) : undefined} data-set={lit(p.c) ? "" : undefined} style={{ "--own": lit(p.c) }} onPointerDown={down(p.c)} />;
+  const Line = (p) => <tr data-sel={s.control === p.c.id ? "" : undefined} onClick={() => set("control", p.c.id)}><td>{p.c.name}</td>{p.children}</tr>;
+  return (<div class="b-stack"><h3>APC mini mk2</h3><p>Press each control. A dot shows that it arrived. A right press or a press on a row selects it and does nothing.</p>
+    <div class="b-pair"><Choice label="A press" options={["Does its job", "Only shows"]} picked={s.quiet ? "Only shows" : "Does its job"} onPick={(v) => set("quiet", v === "Only shows")} /><Choice label="Lights of the controller" options={["The page", "Test"]} picked={s.leds ? "Test" : "The page"} onPick={(v) => set("leds", v === "Test")} /></div>
+    <div class="b-apc"><For each={Array.from({ length: 8 }, (_, r) => r)}>{(r) => <><For each={Array.from({ length: 8 }, (_, i) => control("pad", r * 8 + i))}>{(c) => <Key c={c} />}</For><Key c={control("right", r)} /></>}</For>
+      <For each={CONTROLS.filter((c) => ["below", "shift"].includes(c.kind))}>{(c) => <Key c={c} />}</For>
+      <For each={CONTROLS.filter((c) => c.kind === "fader")}>{(c) => <span class="b-apc-fader" {...marks(c)} style={{ "--at": `${((s.pos[c.id] ?? 0) / 127) * 100}%` }} onPointerDown={slide(c)} />}</For></div>
+    <p class="b-sends"><b>{count()} of {CONTROLS.length} arrived</b> <button type="button" class="b-small" disabled={!count()} onClick={() => set("arrived", reconcile({}))}>Clear the dots</button>{s.leds ? <> Now each pad is <b>{colour()[0].toLowerCase()}</b>. A round button has 1 colour.</> : ""}</p>
+    <Show when={s.control}><div class="b-learn"><label><b>{mine().name}</b> does <select aria-label={`What ${mine().name} does`} onChange={(e) => { const j = e.currentTarget.value; learn(mine(), j === FIXED ? { job: j, page: s.page, cell: s.cell ?? mine().n } : { job: j }); }}><For each={JOBS[mine().kind]}>{(j) => <option selected={job().job === j}>{j}</option>}</For></select></label>
+      <Show when={job().job === FIXED}><Entry label="Page and place" value={spotOf(job())} refuse={(t) => (/^\d+\/\d+$/.test(t) && show.pages[t.split("/")[0] - 1] && t.split("/")[1] >= 1 && t.split("/")[1] <= CELLS ? "" : `As 1/12. ${show.pages.length} ${show.pages.length > 1 ? "pages" : "page"}, ${CELLS} places`)} onText={(t) => { const [a, b] = t.split("/").map(Number); learn(mine(), { job: FIXED, page: a - 1, cell: b - 1 }); }} /></Show></div></Show>
+    <Show when={jobs().length}><table class="b-table b-log"><thead><tr><th>Your jobs</th><th>Does</th><th /></tr></thead><tbody><For each={jobs()}>{(c) => <Line c={c}><td>{doesNow(c)}</td><td><button type="button" class="b-small" aria-label={`Take the job from ${c.name}`} onClick={(e) => { e.stopPropagation(); learn(c, null); }}>Take out</button></td></Line>}</For></tbody></table></Show>
+    <table class="b-table b-log"><thead><tr><th>Messages</th><th>Sends</th><th>Value</th><th>{s.quiet ? "Its job" : "Does"}</th></tr></thead><tbody><For each={s.log} fallback={<tr><td colspan="4"><em>No message yet</em></td></tr>}>{(x) => <Line c={x.c}><td>{x.c.sends}</td><td class="n">{x.c.kind === "fader" || x.value ? x.value : "127, 0"}</td><td><em data-warn={doesNow(x.c).startsWith("Nothing") ? "" : undefined}>{doesNow(x.c)}</em></td></Line>}</For></tbody></table></div>);
 }
 /** An input of the beat: what comes in now, and if the desk takes its tempo. */
 function BeatInput() {
@@ -54,29 +63,37 @@ function BeatInput() {
   return (<div class="b-stack"><h3>{SOURCES[s.input][0]}</h3><table class="b-table"><thead><tr><th>Comes in</th><th>Now</th></tr></thead><tbody><Index each={now()}>{(x) => <tr><td>{x()[0]}</td><td class="n">{x()[1]}</td></tr>}</Index></tbody></table>
     <Choice label="Tempo from this input" options={["On", "Off"]} picked={show.tempo.source === s.input ? "On" : "Off"} onPick={(v) => setTempo(v === "On" ? s.input : "Tap")} /><p>The mockup makes these numbers. {show.tempo.source === s.input ? "FX and cue stacks in beats follow this input." : "On gives this tempo to FX and to cue stacks in beats."}</p></div>);
 }
-/** Try an output with no fixture and no universe: what do its channels do? */
+/** A test of an output with no fixture and no universe: what do its channels do? The values are those of DMX, 0 to 255. */
 function Try(p) {
-  const x = () => tryOf(p.of.id), most = () => (p.of.kind === "DDP" ? 32768 : 512), list = () => Array.from({ length: Math.min(24, x().to - x().from + 1) }, (_, i) => x().from + i);
+  const x = () => tryOf(p.of.id), most = () => (inNet(p.of) ? 32768 : 512), list = () => Array.from({ length: Math.min(64, x().to - x().from + 1) }, (_, i) => x().from + i), value = (ch) => Math.round(tried(p.of.id, ch) ?? 0);
   const read = (t) => { const m = t.match(/^(\d+)(?:\s*(?:to|-)\s*(\d+))?$/); return m && [Number(m[1]), Number(m[2] ?? m[1])]; };
-  return (<section class="b-try"><h4>Try channels, also with no fixture</h4>
+  return (<section class="b-try"><h4>Test channels, also with no fixture</h4>
     <Entry label="Channels" value={`${x().from} to ${x().to}`} refuse={(t) => { const m = read(t); return m && m[0] >= 1 && m[1] >= m[0] && m[1] <= most() ? "" : `As 1 to 16, up to ${most()}`; }} onText={(t) => { const [from, to] = read(t); setTry(p.of.id, { from, to }); }} />
-    <Choice bare label="Try" options={["Off", "All at full", "1 channel", "By hand"]} picked={x().how} says={(o) => (o === "1 channel" ? `Channel ${x().at}` : o)} onPick={(how) => setTry(p.of.id, { how })} />
-    <Show when={x().how !== "Off"}><div class="b-tries"><For each={list()}>{(ch) => <div data-now={x().how === "1 channel" && x().at === ch ? "" : undefined}><Fader label={`${ch}`} most={100} value={tried(p.of.id, ch) ?? 0} says={`${Math.round(tried(p.of.id, ch) ?? 0)}`} onChange={(v) => setTry(p.of.id, { how: "By hand", at: ch, levels: { ...(x().how === "By hand" ? x().levels : {}), [ch]: Math.round(v) } })} />
-      <select aria-label={`What channel ${ch} does`} onChange={(e) => setTry(p.of.id, { names: { ...x().names, [ch]: e.currentTarget.value || undefined } })}><option value="">?</option><For each={Object.entries(LETTERS)}>{([l, [name]]) => <option value={l} selected={x().names[ch] === l}>{name}</option>}</For></select></div>}</For></div>
-      <p class="b-none">Say below each channel what the fixture did. Then Make a fixture puts it in Patch at these channels.</p></Show></section>);
+    <Choice bare label="Test" options={["Off", "1 channel", "By hand", "All at full"]} picked={x().how} says={(o) => (o === "1 channel" ? `Channel ${x().at}` : o)} onPick={(how) => (how === "1 channel" ? stepTry(p.of.id, 0) : setTry(p.of.id, { how }))} />
+    <Show when={x().how !== "Off"}><p class="b-none">{s.blackout ? "Blackout is on: each channel is 0." : "The Grand Master does not change a test. Blackout sets it to 0."}{x().how === "1 channel" ? " A press on a number holds this channel while you step, for example the dimmer." : ""}</p>
+      <div class="b-tries"><For each={list()}>{(ch) => <div data-ch={ch} data-now={x().how === "1 channel" && x().at === ch ? "" : undefined}><button type="button" aria-label={`Hold channel ${ch}`} aria-pressed={x().how === "1 channel" && x().hold.includes(ch)} disabled={x().how !== "1 channel"} onClick={() => holdChannel(p.of.id, ch)}>{ch}</button>
+        <input type="range" min="0" max="255" aria-label={`Channel ${ch}`} value={value(ch)} onInput={(e) => setChannel(p.of.id, ch, Number(e.currentTarget.value))} /><Field label={`Value of channel ${ch}`} value={value(ch)} refuse={(t) => (/^\d+$/.test(t) && Number(t) <= 255 ? "" : "0 to 255")} onText={(t) => setChannel(p.of.id, ch, Number(t))} />
+        <select aria-label={`What channel ${ch} does`} onChange={(e) => nameChannel(p.of.id, ch, e.currentTarget.value)}><option value="">What did it do?</option><For each={DOES}>{([l, name]) => <option value={l} selected={p.of.names?.[ch] === l}>{name}</option>}</For></select></div>}</For></div>
+      <p class="b-none">Make a fixture puts these channels in Patch, with the names.</p></Show></section>);
 }
 function Details() {
-  const o = () => show.outputs.find((x) => x.id === s.out), unis = () => [...s.usel].sort((a, b) => a - b), one = createMemo(() => s.focus === "output" && o()?.id);
+  const unis = () => [...s.usel].sort((a, b) => a - b), one = createMemo(() => s.focus === "output" && show.outputs.find((x) => x.id === s.out)?.id);
   const lamps = (u) => show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === u)).length;
-  const Out = () => <div class="b-stack"><h3>{o().name}</h3><Entry label="Name" value={o().name} onText={(t) => editOutput(o().id, { name: t })} />
-    <Show when={o().kind === "DDP"} fallback={<p>DMX USB Pro {o().address}. It sends 1 universe.</p>}><Entry label="Address on the network" value={o().address} needs="Type an address" refuse={(t) => (addressOk(t) ? "" : "4 numbers from 0 to 255, or a name")} onText={(t) => editOutput(o().id, { address: t })} /></Show>
-    <div><p class="b-sends"><b>{!ready(o()) ? "Nothing goes out before it has its address" : o().unis.length || tryOf(o().id).how !== "Off" ? "60 times each second" : "Nothing goes out yet"}</b>{ready(o()) ? (o().kind === "DDP" ? " A network controller gives no answer." : " The adapter answers.") : ""}</p>
-      <Bars u={o().unis[Math.floor((tryOf(o().id).from - 1) / 512)]} out={o().id} first={Math.floor((tryOf(o().id).from - 1) / 512) * 512 + 1} /></div>
+  // The details keep the last output that was there, so they never read one that is gone.
+  const Out = (p) => { let last; const o = () => (last = show.outputs.find((x) => x.id === p.id) ?? last), row = () => sends(o()).find((r) => tryOf(p.id).from >= r.from && tryOf(p.id).from < r.from + r.n), part = () => Math.floor((tryOf(p.id).from - 1) / 512) * 512 + 1;
+    return <div class="b-stack"><h3>{o().name}</h3><Entry id="output" label="Name" value={o().name} onText={(t) => editOutput(o().id, { name: t })} />
+    <Show when={inNet(o())} fallback={<p>DMX USB Pro {o().address}. It sends 1 universe. It is in the list while it is connected to the computer.</p>}>
+      <Entry id="address" label="Address on the network" value={o().address} needs="192.168.1.50" refuse={(t) => (addressOk(t) ? "" : "4 numbers from 0 to 255, or a name")} onText={(t) => editOutput(o().id, { address: t })} />
+      <div class="b-choice" role="group" aria-label="Found in the network"><span>Found in the network</span><div><For each={FOUND}>{(x) => <button type="button" aria-pressed={o().address === x.address && o().kind === x.kind} onClick={() => editOutput(o().id, { address: x.address, kind: x.kind, ...(/^LED controller/.test(o().name) ? { name: x.name } : {}) })}>{x.name}, {x.kind}, {x.address}</button>}</For></div></div>
+      <Choice label="Type" options={["DDP", "Art-Net"]} picked={o().kind} onPick={(kind) => editOutput(o().id, { kind })} />
+      <Show when={o().kind === "Art-Net"}><Entry label="First universe at the receiver" value={o().first ?? 0} refuse={(t) => (/^\d+$/.test(t) && Number(t) < 32768 ? "" : "0 to 32767")} onText={(t) => editOutput(o().id, { first: Number(t) })} /></Show></Show>
+    <div><p class="b-sends"><b>{!ready(o()) ? "Nothing goes out before it has its address" : o().unis.length || tryOf(o().id).how !== "Off" ? "60 times each second" : "Nothing goes out yet"}</b></p>{ready(o()) ? <p class="b-answer"><b data-lamp={answers(o()) ? "ok" : "sent"}>{answers(o()) ? (inNet(o()) ? `${o().address} answers` : "The adapter answers") : `No answer from ${o().address}`}</b>{answers(o()) ? "" : ` The desk sends ${o().kind}, but it does not know if it arrives. Look at the address, the type and the cable.`}</p> : ""}
+      <Bars u={row()?.u} out={p.id} first={row()?.from ?? part()} /></div>
     <Try of={o()} />
-    <Show when={o().unis.length}><table class="b-table"><thead><tr><th>Universe</th><th>{o().kind === "DDP" ? "Channels at the controller" : "Channels"}</th></tr></thead><tbody><For each={o().unis}>{(u, i) => <tr><td class="n">{u}</td><td>{i() * 512 + 1} to {(i() + 1) * 512}</td></tr>}</For></tbody></table></Show></div>;
+    <Show when={o().unis.length}><table class="b-table"><thead><tr><th>Universe</th><th>{o().kind === "DDP" ? "Channels at the controller" : o().kind === "Art-Net" ? "Universe at the receiver" : "Channels"}</th></tr></thead><tbody><For each={sends(o())}>{(r, i) => <tr><td class="n">{r.u}</td><td>{o().kind === "Art-Net" ? (o().first ?? 0) + i() : `${r.from} to ${r.from + r.n - 1}`}</td></tr>}</For></tbody></table><Show when={o().kind === "DDP" && sends(o()).some((r) => r.n < 512)}><p class="b-none">Empty channels at the end of a universe do not go out, so the pixels follow each other.</p></Show></Show></div>; };
   return (
     <View name="Details">
-      <Show when={one()} keyed>{() => <Out />}</Show>
+      <Show when={one()} keyed>{(id) => <Out id={id} />}</Show>
       <Show when={s.focus === "input" && s.input === "apc"}><Controller /></Show>
       <Show when={s.focus === "input" && s.input !== "apc"}><BeatInput /></Show>
       <Show when={s.focus === "universe" && s.usel.length}><div class="b-stack"><h3>Universe {runs(unis())}</h3><table class="b-table"><thead><tr><th>Universe</th><th>Fixtures</th><th>Goes to</th></tr></thead><tbody><For each={unis()}>{(u) => <tr><td class="n">{u}</td><td class="n">{lamps(u)}</td><td><Goes u={u} /></td></tr>}</For></tbody></table><For each={unis().slice(0, 6)}>{(u) => <div><p class="b-sends"><b>Universe {u} now</b></p><Bars u={u} /></div>}</For></div></Show>
@@ -86,16 +103,17 @@ function Details() {
 }
 export function InOut() {
   const o = () => s.focus === "output" && show.outputs.find((x) => x.id === s.out), unis = () => (s.focus === "universe" ? s.usel : o() ? o().unis : []), sent = () => s.focus === "universe" && s.usel.some((u) => outputsOf(u).length);
-  const flash = () => show.fixtures.filter((f) => span(f, f.at).some(([a]) => unis().includes(uni(a)))).map((f) => f.id), next = (by) => () => setTry(o().id, { how: "1 channel", at: tryOf(o().id).how === "1 channel" ? tryOf(o().id).at + by : tryOf(o().id).from }), out = () => (o() ? undefined : "Select an output");
+  const flash = () => show.fixtures.filter((f) => span(f, f.at).some(([a]) => unis().includes(uni(a)))).map((f) => f.id), next = (by) => () => stepTry(o().id, by), out = () => (o() ? undefined : "Select an output");
   return (<>
     <Panes name="io" items={[{ id: "work", view: () => <Graph /> }, { id: "details", size: innerWidth < 1400 ? 360 : 420, least: 300, view: () => <Details /> }]} />
     <Actions what={() => (s.wire ? "Press an output" : o() ? o().name : s.focus === "universe" && s.usel.length ? `Universe ${runs(s.usel)}` : s.focus === "input" ? INPUTS.find((i) => i.id === s.input).name : "Inputs and outputs")} list={() => [
       { name: "Connect", key: "Enter", keyName: "⏎", main: s.focus === "universe" && !sent(), on: s.wire || undefined, off: s.usel.length ? undefined : "Select a universe", run: () => set({ wire: !s.wire, focus: "universe" }) },
-      { name: "Disconnect", key: "D", off: sent() ? undefined : "Select a universe with an output", run: () => disconnect([...s.usel]) },
+      { name: "Disconnect", key: "D", off: sent() || o()?.unis?.length ? undefined : "Select an output or a universe with a line", run: () => (o() ? disconnect([...o().unis], o().id) : disconnect([...s.usel])) },
       { name: "Find", key: "F", on: s.find.length > 0, off: s.find.length || flash().length ? undefined : "No fixture here", run: () => set("find", s.find.length ? [] : flash()) },
       { name: "Add network output", key: "N", wide: 1.6, run: addOutput },
+      { name: "Rename", key: "W", wide: 0.9, off: out(), run: () => set("naming", "output") },
       { name: "Channel before", key: "ArrowLeft", keyName: "←", wide: 1.1, off: out(), run: next(-1) }, { name: "Channel after", key: "ArrowRight", keyName: "→", wide: 1.1, off: out(), run: next(1) },
-      { name: "Make a fixture", key: "A", wide: 1.2, off: out() ?? (tryOf(o().id).how === "Off" ? "Try its channels first" : undefined), run: () => makeFixture(o().id) },
-      { name: "Remove output", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: out(), run: () => removeOutput(s.out) }]} />
+      { name: "Make a fixture", key: "A", wide: 1.2, off: out() ?? (tryOf(o().id).how === "Off" ? "Test its channels first" : undefined), run: () => makeFixture(o().id) },
+      { name: "Remove output", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: out() ?? (inNet(o()) ? undefined : "It is connected to the computer. Disconnect takes its universe"), run: () => removeOutput(s.out) }]} />
   </>);
 }

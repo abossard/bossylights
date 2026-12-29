@@ -5,7 +5,7 @@ const STARTS = [
   ["Show", "Prepare a show", "Pages, cue stacks, cues with names, light, times and an order. Groups with no fixture take the light, and the picture shows them.", "Fixtures come: each one that he puts in a group has the light of the group in each cue. All takes each fixture."],
   ["Programmer", "Make light", "All and his own groups take intensity, colour, position, beam and FX. Palettes, Record and Update work.", "Fixtures come: each one takes only what it can do. A value for 1 fixture is an exception in its group."],
   ["Patch", "Plan a rig", "Fixtures, addresses, groups, panels, the list. With no output in use, nothing is wrong and nothing warns.", "An output comes: he picks it at the universe, here or in I/O. From then on, a universe with no output warns."],
-  ["I/O", "Check the devices", "Each message of a controller and what it does. Lights of the controller. A job for each control. Channels of an output, 1 after the other.", "A show comes: the pads play the page. The channels that he found are a fixture with 1 press."],
+  ["I/O", "Check the devices", "Each message of a controller and what it does. Lights of the controller. A job for each control. A test of the channels of an output, 1 after the other.", "A show comes: the pads play the page. The channels that he found are a fixture with 1 press."],
 ];
 const ROWS = [
   ["lines", "Give each part the room that it needs", "Lines between the parts that move", [], "Patch", "Patch 1, Programmer 1"],
@@ -17,7 +17,7 @@ const ROWS = [
   ["universes", "See and change the rig", "Universes as a map or a list", ["selection", "library", "panel"], "Patch", "Patch 16, Output 1, 2, Programmer 4"],
   ["held", "Put a fixture where he wants", "A held thing on the mouse: a fixture, a line or a button", ["selection", "universes"], "Patch", "Patch 14, 15, 21"],
   ["outputs", "Send light to the devices", "Lines from universes to outputs", ["universes"], "I/O", "Output 9, 13, 25, Programmer 10, 14"],
-  ["try", "Know what a new fixture does at its address", "Try of the channels of an output", [], "I/O", "No fixed order"],
+  ["try", "Know what a new fixture does at its address", "Test of the channels of an output", [], "I/O", "No fixed order"],
   ["input", "Know what a control sends, and set what it does", "Messages of the input, and 1 job for each control", [], "I/O", "Output 12, 19, 22, 23"],
   ["channels", "Control each channel", "All channels in groups, with a filter", ["selection", "group"], "Programmer", "Programmer 20, 21, 24, 29 to 32"],
   ["pixels", "Work on the pixels of a panel", "Board of pixels", ["selection", "channels"], "Programmer", "Programmer 22, 25"],

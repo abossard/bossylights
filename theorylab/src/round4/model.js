@@ -8,6 +8,8 @@ export const LETTERS = {
   z: ["Zoom", "Beam"], f: ["Focus", "Beam"], G: ["Gobo", "Beam"], X: ["Prism", "Beam"], F: ["Frost", "Beam"], i: ["Iris", "Beam"],
   e: ["Program", "Other"], h: ["Mic", "Other"], n: ["Fan", "Other"], o: ["Haze", "Other"], k: ["Control", "Other"],
 };
+/** What he can say that a channel does: also the fine channels and one that does nothing. */
+export const DOES = [["-", "Not used"], ...Object.entries(LETTERS).flatMap(([l, [name]]) => [[l, name], ...(l === "P" ? [["p", "Pan fine"]] : l === "T" ? [["q", "Tilt fine"]] : [])])];
 export const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
 const KIND = { "Color Changer": "Wash", Flower: "Effect", "LED Bar (Beams)": "Bar", "LED Bar (Pixels)": "Bar", Smoke: "Haze", Hazer: "Haze", Scanner: "Moving head", "Moving Head": "Moving head", Fan: "Effect" };
 export const KINDS = ["Moving head", "Wash", "Bar", "Strobe", "Effect", "Laser", "Haze", "Dimmer", "Other"];
@@ -16,8 +18,13 @@ export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map
   modes: modes.map(([mode, letters, heads]) => ({ name: mode, letters, heads: heads ?? null })),
 }))).sort((a, b) => a.maker.localeCompare(b.maker) || a.name.localeCompare(b.name));
 export const TYPE = new Map(TYPES.map((t) => [t.key, t]));
-/** The type of a fixture. One that he made from an output (`made`) has its type with it. */
-export const typeOf = (f) => f.made ?? TYPE.get(f.type);
+let own = () => [];
+/** Where the types that he made are: the show has them. */
+export const ownTypes = (get) => { own = get; };
+export const typeBy = (key) => TYPE.get(key) ?? own().find((t) => t.key === key);
+export const typeOf = (f) => typeBy(f.type);
+/** What a type with these channels is, for the filter of the library. */
+export const kindFor = (letters) => (/[PT]/.test(letters) ? "Moving head" : /[rcC]/.test(letters) ? "Wash" : letters.includes("o") ? "Haze" : letters.includes("d") ? "Dimmer" : "Other");
 export const typeName = (f) => (f.panel ? "Pixel panel" : typeOf(f).name);
 export const kindOf = (f) => (f.group ? "Group" : f.panel ? "Panel" : typeOf(f).kind);
 /** The name with no number at its end: the fixtures with 1 base name are 1 group. */
@@ -106,14 +113,21 @@ export function pack(list, others, from) {
   return done;
 }
 
-// ---- light. A group is as a fixture here: it has letters, and 4 heads that stand for its fixtures while it has none
+// ---- light. A group is as a fixture here: it has letters, and heads that stand for its fixtures while it has none
 export const IDEA = [..."dsrgbPTzfXFi"];
-export const STANDS = 4;
+const STANDS = { Wash: "dsrgb", "Moving head": "dsrgbPTzfXFi", "Pixel panel": "drgb" };
+export const STAND_KINDS = ["Any", ...Object.keys(STANDS)];
+export const standLetters = (stand) => [...(STANDS[stand.kind] ?? IDEA)];
+/** What a group with no fixture stands for: what he chose, else what its name says. */
+export function standOf(g) {
+  const kind = g.stand?.kind ?? (/wall|panel|matri|strip|pixel|screen/i.test(g.name) ? "Pixel panel" : /mov|head|spot|beam|scan/i.test(g.name) ? "Moving head" : /wash|par\b|pars\b|front|back/i.test(g.name) ? "Wash" : "Any");
+  return { n: 4, cols: 20, rows: 8, ...g.stand, kind };
+}
 export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : withDimmer([...new Set(modeOf(f).letters)].filter((l) => LETTERS[l])));
 /** A fixture with colours and no dimmer channel also has a dimmer: the desk dims its colours. */
 const withDimmer = (l) => (!l.includes("d") && l.some((x) => "rcu".includes(x)) ? ["d", ...l] : l);
-export const headsOf = (f) => (f.group ? STANDS : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
-export const boardOf = (f) => (f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
+export const headsOf = (f) => (f.group ? f.board[0] * f.board[1] : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
+export const boardOf = (f) => (f.group ? f.board : f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
 /** The slots of a wheel: [name, percent, colour]. */
 export const slotsOf = (f, l) => (f.panel ? null : (f.group ? f : typeOf(f)).slots[l]);
 /** A value is a number, or for a group a spread over its fixtures: [first, last]. `t` is the place in the group, from 0 to 1. */
@@ -121,7 +135,7 @@ export const at = (v, t = 0.5) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * t :
 const near = (list, far) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 export const mixes = (f) => lettersOf(f).some((l) => "rc".includes(l));
-export const hasColour = (f) => mixes(f) || (lettersOf(f).includes("C") && !!slotsOf(f, "C"));
+export const hasColour = (f) => mixes(f) || lettersOf(f).includes("C");
 /** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined, and `own` is the colour of an FX. */
 export function colourOf(f, get, own) {
   const has = lettersOf(f), v = (l) => (has.includes(l) ? at(get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
@@ -135,8 +149,16 @@ export function colourOf(f, get, own) {
   const level = has.includes("d") ? v("d") : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
   return c.map((x) => Math.min(1, x) * level);
 }
-/** The nearest slot of the colour wheel. */
-const slotFor = (f, rgb) => near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0))[1];
+/** The nearest slot of the colour wheel. A wheel with colours that nobody knows stays open: white light, and never black. */
+const slotFor = (f, rgb) => !slotsOf(f, "C") ? 0 : near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0))[1];
+/** What the fixtures of `f` cannot show from the light of their group, in words. */
+export function lacks(f, part) {
+  const [r, g, b] = COLOURS.map((l) => at(part[l] ?? 0)), out = [];
+  if (Math.max(r, g, b) - Math.min(r, g, b) > 30 && !mixes(f)) { if (!hasColour(f)) out.push("no colour, it stays dark"); else if (!slotsOf(f, "C")) out.push("the library does not know the colours of its wheel, it stays white"); }
+  if (part["!Colour"] && !mixes(f)) out.push(`no ${part["!Colour"].shape}`);
+  if ((part["!Position"] || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no movement");
+  return out;
+}
 /** The values that give the colour `rgb` (0 to 1 each) on a fixture. A wheel takes its nearest slot. */
 export function valuesFor(f, [r, g, b]) {
   const has = lettersOf(f), low = Math.min(r, g, b), out = {}, p = (x) => Math.round(x * 100);
@@ -145,7 +167,7 @@ export function valuesFor(f, [r, g, b]) {
     const white = has.includes("w") && low > 0.25 ? low : 0;
     Object.assign(out, { r: p(r - white), g: p(g - white), b: p(b - white) }); if (has.includes("w")) out.w = p(white);
   } else if (has.includes("c")) Object.assign(out, { c: p(1 - r), m: p(1 - g), y: p(1 - b) });
-  if (!mixes(f) && slotsOf(f, "C")) out.C = slotFor(f, [r, g, b]);
+  if (!mixes(f) && has.includes("C")) out.C = slotFor(f, [r, g, b]);
   return out;
 }
 
@@ -153,12 +175,12 @@ export function valuesFor(f, [r, g, b]) {
 export const FX = { Intensity: ["Chase", "Wave", "Pulse", "Sparkle", "Noise"], Colour: ["Rainbow", "Plasma"], Position: ["Circle", "Eight", "Line"] };
 export const canFx = (f, g) => (g === "Position" ? lettersOf(f).includes("P") : g === "Colour" ? mixes(f) : lettersOf(f).includes("d") || hasColour(f));
 const part = (x) => x - Math.floor(x), turn = (x) => Math.sin(x * 2 * Math.PI), chance = (n) => part(Math.sin(n * 127.1 + 3.7) * 43758.5);
-/** An FX now, for the head at `[x, y]` (0 to 1) of its fixture. Intensity gives a factor, Colour an [r, g, b], Position the way of pan and tilt. */
-export function fxNow(fx, beats, [x, y], seed) {
+/** An FX now, for the head at `[x, y]` (0 to 1) of its fixture. Intensity gives a factor, Colour an [r, g, b], Position the way of pan and tilt. `lamp` of `count`: its place in all heads of the FX. With few heads, 1 of them always sparkles. */
+export function fxNow(fx, beats, [x, y], seed = 0, lamp = 0, count = 99) {
   const at = fx.one ? fx.i / fx.of : (fx.i + x) / fx.of, t = beats / fx.beats, go = part(t - at * (fx.spread / 100)), size = fx.size / 100, plasma = 0.5 + 0.25 * (turn(at * 1.7 + t) + turn(y * 0.8 - t * 0.7 + at));
   if (fx.shape === "Rainbow" || fx.shape === "Plasma") return hsv(part(fx.shape === "Rainbow" ? go : plasma + t * 0.2), size);
   if (FX.Position.includes(fx.shape)) return [(fx.shape === "Eight" ? turn(go * 2) * 0.6 : turn(go)) * 25 * size, fx.shape === "Line" ? 0 : turn(go + 0.25) * 25 * size];
-  const w = { Chase: go < 0.25 ? 1 : 0, Wave: 0.5 + 0.5 * turn(go), Pulse: (1 - go) ** 2, Sparkle: chance(seed + Math.floor(t * 8) * 31) > 0.8 ? 1 : 0, Noise: plasma ** 2 * 1.4 }[fx.shape];
+  const w = { Chase: go < 0.25 ? 1 : 0, Wave: 0.5 + 0.5 * turn(go), Pulse: (1 - go) ** 2, Sparkle: chance(seed + Math.floor(t * 8) * 31) > 0.8 || (count <= 16 && lamp === Math.floor(chance(Math.floor(t * 8) * 17.3 + 5) * count)) ? 1 : 0, Noise: plasma ** 2 * 1.4 }[fx.shape];
   return 1 - size * (1 - Math.min(1, w));
 }
 
