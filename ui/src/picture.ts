@@ -1196,6 +1196,10 @@ export function sentChannels(outputs: Array<ProjectOutput | null>, universes: nu
   return Array.from({ length: universes }, (_, u) => Math.max(0, ...outputs.map((output) => (output ? sentIn(output, u + 1) : 0))));
 }
 
+/** Whether an output is in use and the outputs do not send each channel of the fixture. `sent` is the result of `sentChannels`. With no output in use the operator plans a rig, and nothing is missing. */
+export const isUnsent = ({ runs }: Patched, sent: readonly number[]): boolean =>
+  sent.some((count) => count > 0) && runs.some(({ start, count }) => sent.some((of, u) => Math.max(start, u * 512 + of) < Math.min(start + count, (u + 1) * 512)));
+
 function sentIn(output: ProjectOutput, universe: number): number {
   const universes = universesOf(output);
   const at = universes.indexOf(universe);
