@@ -18,6 +18,8 @@ function StandsFor(p) {
   return <div class="b-stands"><Choice label="Planned fixtures" options={STAND_KINDS} says={(k) => (k === "Any" ? "Any fixture" : k)} picked={p.of.kind} onPick={(kind) => put({ kind })} />
     <Show when={p.of.kind === "Pixel panel"} fallback={<Size label="Quantity" of="n" most={64} />}><Size label="Columns" of="cols" most={128} /><Size label="Rows" of="rows" most={64} /></Show></div>;
 }
+/** The offer while nothing is selected, so a widget for values also works with no other widget. */
+export const SelectAll = () => <Show when={!whom().length}><button type="button" class="b-small" onClick={() => pickGroup("all")}>Select All</button></Show>;
 // The values of the selection as the controls show them.
 export const raw = (l) => { const t = targets(); return t.length === 1 && t[0][0].group && t[0][1] === null ? holder()[t[0][0].id]?.[l] : undefined; };
 export const those = (l) => targets().filter(([f]) => lettersOf(f).includes(l)).map(([f, h]) => value(f, h, l) ?? 0);

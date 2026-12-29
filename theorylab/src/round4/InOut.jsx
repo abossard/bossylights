@@ -103,7 +103,7 @@ export function Device() {
       <Show when={s.io === "input" && s.input === "apc"}><Controller /></Show>
       <Show when={s.io === "input" && s.input !== "apc"}><BeatInput /></Show>
       <Show when={s.io === "universe" && s.usel.length}><div class="b-stack"><h3>{universes(unis(), "U")}</h3><table class="b-table"><thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead><tbody><For each={unis()}>{(u) => <tr><td class="n">{u}</td><td class="n">{lamps(u)}</td><td><Goes u={u} /></td></tr>}</For></tbody></table><For each={unis().slice(0, 6)}>{(u) => <div><p class="b-sends"><b>Live values of universe {u}</b></p><Bars u={u} /></div>}</For></div></Show>
-      <Show when={!["output", "input", "universe"].includes(s.io)}><p class="b-none">Select an input to see its messages, an output to test its channels, or a universe to see its values.</p></Show>
+      <Show when={!["output", "input", "universe"].includes(s.io)}><div class="b-stack"><p class="b-none">Select an input to see its messages, an output to test its channels, or a universe to see its values.</p><div class="b-cards-line"><For each={INPUTS}>{(i) => <button type="button" class="b-small" onClick={() => set({ input: i.id, io: "input" })}>{i.name}</button>}</For><For each={show.outputs}>{(x) => <button type="button" class="b-small" onClick={() => set({ out: x.id, io: "output" })}>{x.name}</button>}</For></div></div></Show>
     </View>
   );
 }

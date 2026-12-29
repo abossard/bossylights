@@ -1,7 +1,7 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { at, baseOf, boardOf, canFx, channels, kindFor, kindOf, IDEA, lacks, ownerOf, ownTypes, reach, slotsOf, standLetters, standOf, takes, colourName, colourOf, covered, fxOn, groupOf, hasColour, isNew, headsOf, hsv, lettersOf, LETTERS, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, refusal, rescale, runs, span, stripes, typeBy, typeName, TYPES, uni, universes, valuesFor } from "./model.js";
+import { baseOf, boardOf, canFx, channels, kindFor, kindOf, IDEA, lacks, ownerOf, ownTypes, reach, slotsOf, standLetters, standOf, takes, colourName, colourOf, covered, fxOn, groupOf, hasColour, isNew, headsOf, hsv, lettersOf, LETTERS, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, refusal, rescale, span, stripes, typeBy, typeName, TYPES, uni, universes, valuesFor } from "./model.js";
 import * as grid from "./grid.js";
 import { DOCK, LAYOUTS } from "./layouts.js";
 

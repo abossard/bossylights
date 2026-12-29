@@ -9,19 +9,19 @@ import { builtIn, editLayout, firstBorder, gridOf, layoutFault, layoutNow, least
 import { WIDGETS } from "./widgets.jsx";
 
 const area = ([c, r, w, h]) => ({ "grid-area": `${r + 1} / ${c + 1} / span ${h} / span ${w}` });
-/** Follows the mouse on a grid. `move(cell)` gives [the result of a function of the grid, the cells that he asks for], and at the end the result is 1 step with the name `what`. */
+/** Follows the mouse on a grid. `move(layout, cell, first cell)` gives [the result of a function of the grid, the cells that he asks for], and at the end the result is 1 step with the name `what`. */
 function drag(e, dock, what, move) {
   if (e.button) return; e.preventDefault(); e.stopPropagation();
-  const base = gridOf(dock), box = document.querySelector(dock ? ".b-dock" : ".b-bench").getBoundingClientRect(), from = [e.clientX, e.clientY], line = (m) => [((m.clientX - box.left) / box.width) * base.columns, ((m.clientY - box.top) / box.height) * base.rows]; let got = null;
-  const go = (m) => { if (!got && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 5) return; const [next, at] = move(base, line(m)); got = next; set({ menu: null, trying: { dock, layout: got.layout ?? base, why: refused(got), at } }); };
+  const base = gridOf(dock), box = document.querySelector(dock ? ".b-dock" : ".b-bench").getBoundingClientRect(), from = [e.clientX, e.clientY], line = (m) => [((m.clientX - box.left) / box.width) * base.columns, ((m.clientY - box.top) / box.height) * base.rows], start = line(e); let got = null;
+  const go = (m) => { if (!got && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 5) return; const [next, at] = move(base, line(m), start); got = next; set({ menu: null, trying: { dock, layout: got.layout ?? base, why: refused(got), at } }); };
   const end = (u) => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("keydown", stop, true); set("trying", null); if (u && got) JSON.stringify(got.layout) === JSON.stringify(base) ? set("say", refused(got)) : shape(what, got, dock); }, stop = (k) => { if (k.key === "Escape") { k.stopPropagation(); end(); } };
   addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("keydown", stop, true);
 }
 /** Moves a widget, or brings a new one from the list. The others make room while he drags. */
 const carry = (widget) => (e) => {
-  const { name, dock } = WIDGETS[widget]; let grab;
-  drag(e, dock, `${grid.find(gridOf(dock), widget) ? "Move" : "Add"} ${name}`, (base, now) => {
-    const old = grid.find(base, widget)?.at, min = least(widget, base), size = old ? old.slice(2) : [Math.min(base.columns, min[0] * 2), Math.min(base.rows, min[1] * 2)]; grab ??= old ? now.map((x, i) => Math.floor(x) - old[i]) : size.map((x) => x >> 1);
+  const { name, dock } = WIDGETS[widget];
+  drag(e, dock, `${grid.find(gridOf(dock), widget) ? "Move" : "Add"} ${name}`, (base, now, start) => {
+    const old = grid.find(base, widget)?.at, min = least(widget, base), size = old ? old.slice(2) : [Math.min(base.columns, min[0] * 2), Math.min(base.rows, min[1] * 2)], grab = old ? start.map((x, i) => Math.floor(x) - old[i]) : size.map((x) => x >> 1);
     const at = [...now.map((x, i) => Math.max(0, Math.min([base.columns, base.rows][i] - size[i], Math.floor(x) - grab[i]))), ...size]; return [grid.place(base, widget, at, least), at];
   });
 };
@@ -37,8 +37,8 @@ const pull = (b) => (e) => drag(e, false, "Change the size of widgets", (base, n
 function Widget(p) {
   const row = WIDGETS[p.of]; let last; const at = () => (last = grid.find(gridOf(p.dock), p.of)?.at ?? last), side = () => !p.dock && !s.editing && grid.sideOf(gridOf(), at());
   return (<div class="b-widget" data-widget={p.of} data-side={side()} style={area(at())}>
-    <div class="b-inside" inert={s.editing}><Dynamic component={row.view} /></div>
-    <Show when={side()}><button type="button" class="b-fold" aria-label={`Collapse ${row.name}`} title={`Collapse ${row.name}`} onClick={() => shape(`Collapse ${row.name}`, { layout: grid.collapse(layoutNow(), p.of) })}>{side() === "left" ? "‹" : "›"}</button></Show>
+    <div class="b-inside" inert={s.editing}><Dynamic component={row.view} />
+      <Show when={side()}><button type="button" class="b-fold" aria-label={`Collapse ${row.name}`} title={`Collapse ${row.name}`} onClick={() => shape(`Collapse ${row.name}`, { layout: grid.collapse(layoutNow(), p.of) })}>{side() === "left" ? "‹" : "›"}</button></Show></div>
     <Show when={s.editing}><div class="b-cover" onPointerDown={carry(p.of)}><b>{row.name}</b><Show when={!row.stays}><button type="button" class="b-remove" aria-label={`Remove ${row.name}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => shape(`Remove ${row.name}`, { layout: grid.remove(gridOf(p.dock), p.of) }, p.dock)}>×</button></Show><i class="b-size" title="Drag to change the size" onPointerDown={resize(p.of)} /></div></Show>
   </div>);
 }

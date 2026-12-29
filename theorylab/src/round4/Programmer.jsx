@@ -4,7 +4,7 @@ import { Fader, XY } from "../../../ui/src/kit/index.ts";
 import { brightOf, Edit, light, lightOf, View } from "./parts.jsx";
 import { boardOf, colourOf, css, GROUPS, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf, slotsOf } from "./model.js";
 import { askGroup, boardOn, canGive, give, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, renamePalette, s, select, selectNumbers, set, show, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
-import { Aim, Groups, held, mixed, Movement, now, Pal, raw, Rows } from "./values.jsx";
+import { Aim, Groups, held, mixed, Movement, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
 export function Selection() {
   const count = () => [s.grp.length && `${s.grp.length} ${s.grp.length > 1 ? "groups" : "group"}`, s.sel.length && `${s.sel.length} of ${show.fixtures.length} fixtures`].filter(Boolean).join(", ");
@@ -55,7 +55,7 @@ export function Channels() {
   let area; const fit = () => { if (!area) return; for (const n of [1, 2, 3]) { area.style.setProperty("--rows", n); if (area.scrollHeight <= area.clientHeight + 2) break; } };
   onMount(() => { const seen = new ResizeObserver(fit); createEffect(() => { has(); s.only; s.px; queueMicrotask(() => { seen.disconnect(); if (area) { seen.observe(area); fit(); } }); }); onCleanup(() => seen.disconnect()); });
   return (
-    <View name="Channels" reading={list().length ? nameOf(list()) : ""} tools={null}>
+    <View name="Channels" reading={list().length ? nameOf(list()) : ""} tools={<SelectAll />}>
       <div class="b-what-wrap">
         <div class="b-filter" role="tablist" aria-label="Filter the channels"><For each={["All", ...(list().length ? kinds() : GROUPS)]}>{(g) => <button type="button" role="tab" aria-selected={s.only === g} disabled={!list().length} data-hand={g !== "All" && has().some((l) => LETTERS[l][1] === g && held(l)) ? "" : undefined} onClick={() => set("only", g)}>{g}</button>}</For></div>
         <div class="b-editors"><Show when={list().length} fallback={<p class="b-none">Select a group or a fixture to see its channels. You can also set values for a group with no fixtures.</p>}>
@@ -69,11 +69,11 @@ export function Channels() {
 export const Hand = () => <View name="Programmer values" reading={s.edit ? `Editing ${stackOf(s.edit.stack)?.name}, cue ${s.edit.cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="The Programmer is empty. Each value that you set stays here until you record or release it." /></View>;
 export function Palettes() {
   const can = (k) => whom().some((f) => canGive(f, k));
-  return (<View name="Palettes"><div class="b-pals"><For each={["Colour", "Position", "Beam"]}>{(k) => <section data-now={k === s.only ? "" : undefined}><header><h4>{k}</h4><button type="button" class="b-small" aria-pressed={s.store === k} disabled={!can(k)} onClick={() => set("store", s.store === k ? null : k)}>Store</button></header>
+  return (<View name="Palettes" tools={<SelectAll />}><div class="b-pals"><For each={["Colour", "Position", "Beam"]}>{(k) => <section data-now={k === s.only ? "" : undefined}><header><h4>{k}</h4><button type="button" class="b-small" aria-pressed={s.store === k} disabled={!can(k)} onClick={() => set("store", s.store === k ? null : k)}>Store</button></header>
     <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></Pal>}</For>
       <Show when={s.store === k}><button type="button" class="b-pal" data-wait="" style={{ "--own": "transparent" }} onClick={() => storePalette(k)}>New palette</button></Show></div></section>}</For></div></View>);
 }
-export const Fx = () => <View name="FX"><Movement /></View>;
+export const Fx = () => <View name="FX" tools={<SelectAll />}><Movement /></View>;
 /** The value that he types, for the channel that he used last. */
 function Enter() {
   let box; return <label class="b-type-value"><span>{LETTERS[s.last]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!whom().length} placeholder={whom().length ? "50 or 0 to 100" : ""} aria-label="Type a value or a range" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
