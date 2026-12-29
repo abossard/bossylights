@@ -4,6 +4,7 @@
 const keep = (x, low, high) => Math.max(low, Math.min(high, x));
 const cross = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 const large = (a, b) => b.at[2] * b.at[3] - a.at[2] * a.at[3];
+const whole = ({ columns, rows }) => [0, 0, columns, rows];
 export const opened = (layout) => layout.widgets.filter((x) => !x.closed);
 export const find = (layout, widget) => layout.widgets.find((x) => x.widget === widget);
 export const largest = (list) => [...list].sort(large)[0];
@@ -14,26 +15,31 @@ const put = (layout, moves) => moves.reduce((l, [widget, at]) => (find(l, widget
 export const minimum = ([w, h], { columns, rows }) => [keep(Math.ceil((w * columns) / 12), 1, columns), keep(Math.ceil((h * rows) / 8), 1, rows)];
 export const fits = (layout, at, widget) => at[0] >= 0 && at[1] >= 0 && at[0] + at[2] <= layout.columns && at[1] + at[3] <= layout.rows && !opened(layout).some((x) => x.widget !== widget && cross(x.at, at));
 
-/** The free place for `old`: first the one with the most of its cells, then the nearest one. The edges of a free place are edges of other widgets. */
-function room({ columns, rows }, taken, old, [w, h]) {
-  const edges = (i, end) => [...new Set([0, end, ...taken.flatMap((t) => [t[i], t[i] + t[i + 2]])])].sort((a, b) => a - b), xs = edges(0, columns), ys = edges(1, rows); let best, most = -Infinity;
+/** The free place for `old`: first the one with the most of its cells, then the nearest one. The edges of a free place are edges of other widgets. `area`: where it looks. */
+function room(area, taken, old, [w, h]) {
+  const edges = (i) => { const low = area[i], high = low + area[i + 2]; return [...new Set([low, high, ...taken.flatMap((t) => [t[i], t[i] + t[i + 2]])])].filter((x) => x >= low && x <= high).sort((a, b) => a - b); }, xs = edges(0), ys = edges(1); let best, most = -Infinity;
   for (const l of xs) for (const r of xs) if (r - l >= w) for (const t of ys) for (const b of ys) if (b - t >= h && !taken.some((x) => cross(x, [l, t, r - l, b - t]))) {
     const wide = Math.min(Math.max(w, old[2]), r - l), high = Math.min(Math.max(h, old[3]), b - t), at = [keep(old[0], l, r - wide), keep(old[1], t, b - high), wide, high], score = wide * high * 1000 - Math.abs(at[0] - old[0]) - Math.abs(at[1] - old[1]);
     if (score > most) [best, most] = [at, score];
   }
   return best;
 }
-/** Puts a widget, also a new one, at a place. Those below it go to the nearest free place, and get smaller down to their minimum when they must. */
-export function place(layout, widget, at, least) {
+/** Puts a widget, also a new one, at a place. Those below it go to the nearest free place, and get smaller down to their minimum when they must. With `stay`, they first try the rest of their own cells. */
+export function place(layout, widget, at, least, stay) {
   const need = least(widget, layout); if (at[2] < need[0] || at[3] < need[1]) return { why: "small", widget, need };
-  const w = Math.min(at[2], layout.columns), h = Math.min(at[3], layout.rows), to = [keep(at[0], 0, layout.columns - w), keep(at[1], 0, layout.rows - h), w, h], others = opened(layout).filter((x) => x.widget !== widget), taken = [to, ...others.filter((x) => !cross(x.at, to)).map((x) => x.at)], moves = [[widget, to]];
-  for (const x of others.filter((x) => cross(x.at, to)).sort(large)) { const min = least(x.widget, layout), free = room(layout, taken, x.at, min); if (!free) return { why: "full", widget: x.widget, need: min }; taken.push(free); moves.push([x.widget, free]); }
-  return { layout: put(layout, moves) };
+  const w = Math.min(at[2], layout.columns), h = Math.min(at[3], layout.rows), to = [keep(at[0], 0, layout.columns - w), keep(at[1], 0, layout.rows - h), w, h], others = opened(layout).filter((x) => x.widget !== widget), below = others.filter((x) => cross(x.at, to)).sort(large);
+  // The largest one goes first. When that leaves no space for a small one, the smallest one goes first.
+  const lay = (list) => { const taken = [to, ...others.filter((x) => !below.includes(x)).map((x) => x.at)], moves = [[widget, to]];
+    for (const x of list) { const min = least(x.widget, layout), free = (stay && room(x.at, taken, x.at, min)) || room(whole(layout), taken, x.at, min); if (!free) return { why: "full", widget: x.widget, need: min }; taken.push(free); moves.push([x.widget, free]); }
+    return { layout: put(layout, moves) };
+  };
+  const got = lay(below); return got.layout ? got : lay([...below].reverse());
 }
-/** A new widget takes the largest free place, else a half of the largest widget that can give it. */
+/** A new widget takes the largest free place, else a half of the widget that is the most above its minimum. */
 export function add(layout, widget, least) {
-  const need = least(widget, layout), free = room(layout, opened(layout).map((x) => x.at), [0, 0, layout.columns, layout.rows], need); if (free) return place(layout, widget, free, least);
-  for (const { at: [c, r, w, h] } of opened(layout).sort(large)) { const x = Math.max(need[0], w >> 1), y = Math.max(need[1], h >> 1); for (const at of [[c + w - x, r, x, h], [c, r + h - y, w, y]]) { const got = at[0] >= c && at[1] >= r && place(layout, widget, at, least); if (got.layout) return got; } }
+  const need = least(widget, layout), free = room(whole(layout), opened(layout).map((x) => x.at), whole(layout), need); if (free) return place(layout, widget, free, least);
+  const spare = ({ widget: x, at }) => (at[2] * at[3]) / least(x, layout).reduce((a, b) => a * b);
+  for (const { at: [c, r, w, h] } of opened(layout).sort((a, b) => spare(b) - spare(a))) { const x = Math.max(need[0], w >> 1), y = Math.max(need[1], h >> 1); for (const at of [[c + w - x, r, x, h], [c, r + h - y, w, y]]) { const got = at[0] >= c && at[1] >= r && place(layout, widget, at, least); if (got.layout) return got; } }
   return { why: "full", widget, need };
 }
 /** The widgets on 1 side of a free place take its cells, when together they cover this full side. */
@@ -52,7 +58,7 @@ export const sideOf = ({ columns }, [c, , w]) => (w * 2 > columns ? undefined : 
 export const collapse = (layout, widget) => fill(change(layout, widget, { closed: true }), find(layout, widget).at);
 /** It goes back to its place. A widget at the side that has no space left collapses in its place. */
 export function expand(layout, widget, least) {
-  const { at } = find(layout, widget), need = least(widget, layout), to = [at[0], at[1], Math.max(at[2], need[0]), Math.max(at[3], need[1])], now = change(layout, widget, { closed: undefined }), got = place(now, widget, to, least), other = got.why === "full" && find(layout, got.widget);
+  const { at } = find(layout, widget), need = least(widget, layout), to = [at[0], at[1], Math.max(at[2], need[0]), Math.max(at[3], need[1])], now = change(layout, widget, { closed: undefined }), got = place(now, widget, to, least, true), other = got.why === "full" && find(layout, got.widget);
   return other && sideOf(layout, other.at) ? expand(change(layout, other.widget, { closed: true }), widget, least) : got;
 }
 
