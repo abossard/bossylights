@@ -41,7 +41,7 @@ export function ShowPage() {
       { name: x() ? "New cue" : "New cue stack", key: "N", wide: 1.3, run: () => newCue() },
       { name: "Rename", key: "W", wide: 0.9, sub: cue() && x() ? `Cue ${s.cueSel[0] + 1}` : x() ? "" : show.pages[s.page].name, run: () => set("naming", cue() && x() ? `cue ${s.cueSel[0]}` : x() ? "stack" : `page ${s.page}`) },
       { name: "Edit cue", key: "E", off: x() ? undefined : none, run: editCue },
-      { name: "Earlier", wide: 0.8, key: "ArrowUp", keyName: "↑", off: one(), run: () => moveCue(-1) }, { name: "Later", wide: 0.95, key: "ArrowDown", keyName: "↓", off: one(), run: () => moveCue(1) },
+      { name: "Move up", wide: 0.8, key: "ArrowUp", keyName: "↑", off: one(), run: () => moveCue(-1) }, { name: "Move down", wide: 1.05, key: "ArrowDown", keyName: "↓", off: one(), run: () => moveCue(1) },
       { name: "Move", key: "M", wide: 0.8, on: s.lift !== null || undefined, off: x() ? undefined : none, run: () => set("lift", s.lift === null ? s.cell : null) },
       { name: "Fill the page", key: "⌘F", wide: 1.1, off: Object.keys(show.pages[s.page].cells).length >= CELLS ? "The page is full" : undefined, run: () => fillPage() },
       { name: cue() && many() ? "Remove cue" : "Remove", wide: 1.1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: removeOff(), run: () => (cue() && many() ? dropCues() : clearCell()) }]} />
