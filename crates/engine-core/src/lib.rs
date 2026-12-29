@@ -745,9 +745,9 @@ pub enum Command {
     },
     /// Add `quantity` fixtures one after the other, the first at `at`, as `Patch` adds one:
     /// all or none. One fixture has the name `name`. More have the names "`name` 1",
-    /// "`name` 2" and so on, after the highest one in use. Each one after the first starts
-    /// on the next channel, or at address 1 of the next universe when the rest of this one
-    /// does not hold it. The reply carries the number of the first.
+    /// "`name` 2" and so on, after the highest one in use. Each one after the first goes to the
+    /// next free place, past the fixtures that are there. The reply carries the number of the
+    /// first.
     PatchMany {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -808,7 +808,8 @@ pub enum Command {
         mode: Text,
     },
     /// Give pixel panels another size, other pixels or another wiring, as `ChangeType` gives a
-    /// type. Each pixel keeps its light by its place on the panel. Refused with `NoSuchFixture`
+    /// type. Each pixel keeps its light by its place on the panel. The programmer keeps its values
+    /// too while the panel has as many columns and rows as before. Refused with `NoSuchFixture`
     /// for a fixture that is no pixel panel.
     ChangePanel {
         #[cfg_attr(feature = "ts", ts(type = "number[]"))]

@@ -2378,7 +2378,8 @@ impl Patch {
     }
 
     /// Each fixture of this patch, with the same fixture in `next`: `None` when `next` does not
-    /// hold it, or holds another type or mode in its place.
+    /// hold it, or holds another type or mode in its place. A pixel panel of the same size with
+    /// other pixels is the same fixture.
     fn fixtures_in<'a>(
         &'a self,
         next: &'a Self,
@@ -2391,30 +2392,41 @@ impl Patch {
 
     /// What follows when `next` takes the place of this patch, by a command or by Undo: its field
     /// table, and for each fixture what becomes of its grabs. They go when `next` does not keep
-    /// the fixture, and take their words again when it has other options.
+    /// the fixture, and take their words again when it has other options or other pixels. A grab
+    /// of a property that the other pixels do not have goes.
     pub fn effects_to(&self, next: &Self) -> Vec<PatchEffect> {
         let table = (next.table != self.table).then(|| PatchEffect::Fields(next.prepare()));
-        let grabs = self.fixtures_in(next).filter_map(|(entry, kept)| {
-            let lights = self.run(entry)?;
-            match kept {
-                None => Some(PatchEffect::Gone { lights }),
-                Some(kept) => {
-                    let same = kept.options == entry.options && kept.mode == entry.mode;
-                    (!same).then_some(PatchEffect::Rebind { lights })
-                }
+        let grabs = self.fixtures_in(next).flat_map(|(entry, kept)| {
+            let Some(lights) = self.run(entry) else {
+                return Vec::new();
+            };
+            let Some(kept) = kept else {
+                return vec![PatchEffect::Gone { lights }];
+            };
+            if kept.options == entry.options && kept.mode == entry.mode {
+                return Vec::new();
             }
+            let mut lost = shown_by(&entry.fields);
+            lost.retain(|property| !shown_by(&kept.fields).contains(property));
+            let lost = lost.into_iter().map(|property| PatchEffect::Release {
+                property,
+                runs: vec![lights],
+                fade: Duration::ZERO,
+            });
+            lost.chain([PatchEffect::Rebind { lights }]).collect()
         });
         table.into_iter().chain(grabs).collect()
     }
 
     /// Each channel of a fixture that has another place when `next` takes the place of this patch,
-    /// with the new one. `None` for a channel of a fixture that `next` does not keep, because a
-    /// channel number then means another channel.
+    /// with the new one. `None` for a channel of a fixture that `next` does not keep or that has
+    /// another number of channels there, because a channel number then means another channel.
     pub fn channels_to<'a>(
         &'a self,
         next: &'a Self,
     ) -> impl Iterator<Item = (u32, Option<u32>)> + 'a {
         (self.fixtures_in(next))
+            .map(|(entry, kept)| (entry, kept.filter(|kept| kept.count() == entry.count())))
             .filter(|(entry, kept)| kept.is_none_or(|kept| kept.taken != entry.taken))
             .flat_map(|(entry, kept)| {
                 let channels = entry.taken.channels().enumerate();
@@ -3610,7 +3622,7 @@ impl Entry {
     }
 
     /// Whether `other` has the same type and the same lights. Its name, its address, its options
-    /// and the wiring of a pixel panel can be other.
+    /// and the pixels and the wiring of a pixel panel can be other.
     fn same_lights(&self, other: &Self) -> bool {
         let panel = |entry: &Self| {
             let panel = entry.kind().panel()?;
@@ -3618,9 +3630,7 @@ impl Entry {
         };
         self.number == other.number
             && self.first == other.first
-            && self.maker == other.maker
-            && self.model == other.model
-            && (self.mode == other.mode
+            && (self.maker == other.maker && self.model == other.model && self.mode == other.mode
                 || panel(self).is_some_and(|size| panel(other) == Some(size)))
     }
 
