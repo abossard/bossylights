@@ -9,6 +9,7 @@ import { ButtonSettings, Page, playActions, Running } from "./page.jsx";
 import { Details, DmxMap, Library, patchActions } from "./Patch.jsx";
 import { Channels, Fx, Hand, Palettes, Selection, valueActions } from "./Programmer.jsx";
 import { Rig } from "./Rig.jsx";
+import { Stage, stageActions, StageDetails, StageFixtures } from "./Stage.jsx";
 import { widgetsAre } from "./store.js";
 
 export const WIDGETS = {
@@ -30,6 +31,9 @@ export const WIDGETS = {
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
   changes: { name: "Changes", view: Changes, least: [2.5, 2] },
+  stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 2], actions: stageActions },
+  stage: { name: "Stage", view: Stage, least: [3, 2], actions: stageActions, hand: true },
+  stageDetails: { name: "Stage details", view: StageDetails, least: [2, 2], actions: stageActions },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },
