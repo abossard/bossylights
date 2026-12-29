@@ -241,17 +241,24 @@ test("The operator tries a new controller, a DDP device and a lamp with nothing 
   await expectMessages(() => controller.move(9, 64), [{ message: [0xb0, 0x38, 64], control: "Fader 9", commands: [] }], "a fader with no function");
   await expectMessages(() => controller.send(0xb0, 0x02, 64), [{ message: [0xb0, 0x02, 64], control: null, commands: [] }], "a message that no control of the profile sends");
 
+  /** The operator presses a key, and the engine has the message of its press and of its release. */
+  const tapHeard = async (key: number) => {
+    const heard = messages.length + 2;
+    const arrived = new Promise<void>((done) => live.addEventListener("message", () => messages.length >= heard && done()));
+    controller.tap(key);
+    await arrived;
+  };
   // Learn with an empty show: Blackout and the layout Patch. Each key works at once.
   const learn = toolsOf(page).getByRole("button", { name: "Learn", exact: true });
   const blackout = barOf(page).getByRole("button", { name: /^Blackout/ });
   const patchLayout = barOf(page).getByRole("button", { name: "Patch", exact: true });
   const status = page.getByRole("region", { name: "Learn", exact: true }).getByRole("status");
   await toggle(learn, true);
-  for (const [button, key] of [[blackout, lowerKey(1)], [patchLayout, lowerKey(2)]] as const) {
+  for (const [button, key, name] of [[blackout, lowerKey(1), "Blackout"], [patchLayout, lowerKey(2), "Patch"]] as const) {
     const learned = (await query(engine)).mappings.length;
     await button.click();
-    await expect(status).toContainText("on the MIDI controller for");
-    controller.tap(key);
+    await expect(status).toContainText(new RegExp(`on the MIDI controller for .*${name}`));
+    await tapHeard(key);
     await afterRequests(async () => (await query(engine)).mappings.length, "the key has its function").toBe(learned + 1);
   }
   await toggle(learn, false);
@@ -260,7 +267,7 @@ test("The operator tries a new controller, a DDP device and a lamp with nothing 
   // The function Cell, for the empty cell 2 1. Learn in the UI has no empty cell yet.
   const desk = await connect(engine);
   expect(await desk.request({ Learn: { action: { Cell: { page: 1, cell: [2, 1] } } } })).toBe("Accepted");
-  controller.tap(lowerKey(3));
+  await tapHeard(lowerKey(3));
   await afterRequests(async () => (await query(engine)).mappings.map(({ action }) => action), "the key has the empty cell").toContainEqual({ Cell: { page: 1, cell: [2, 1] } });
   desk.close();
 
