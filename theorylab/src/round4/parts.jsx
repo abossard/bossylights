@@ -6,7 +6,7 @@ import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf,
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
 import { accept, actionsNow, answers, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
-import { spend } from "./load.js";
+import { burden, spend } from "./load.js";
 import { peek, previewLayers } from "./things.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
@@ -15,6 +15,11 @@ export const View = (p) => { const reading = children(() => p.reading); return (
     <div class="b-body" data-flush={p.flush ? "" : undefined}>{p.children}</div>
   </section>
 ); };
+
+/** Scrolls only this box until the element is in view. scrollIntoView also moves each box around it, for example the list of all widgets. */
+export function bring(box, el) { if (!box || !el) return; const a = box.getBoundingClientRect(), b = el.getBoundingClientRect(), way = (from, to, low, high) => (low < from ? low - from : high > to ? Math.min(high - to, low - from) : 0); box.scrollTop += way(a.top, a.bottom, b.top, b.bottom); box.scrollLeft += way(a.left, a.right, b.left, b.right); }
+/** A name that gets shorter in front of its number: Intimidator Sp… 7. So he knows which one it is. */
+export const Name = (p) => { const cut = () => p.of.match(/^(.*\S)(\s+\d+)$/) ?? [p.of, p.of, ""]; return <span class="b-name-cut" title={p.of}><span>{cut()[1]}</span><span>{cut()[2]}</span></span>; };
 
 // ---- actions: those of the widget that he used last. Each action has its place, also while it is off. Remove is alone at the right end
 export const actions = () => actionsNow()?.list().filter(Boolean) ?? [];
@@ -52,12 +57,18 @@ export function Edit(p) {
   const [open, setOpen] = createSignal(false); createEffect(() => { if (p.id && s.naming === p.id) { set("naming", null); setOpen(true); } }); const go = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); };
   return <Show when={open()} fallback={<span class="b-edit" title={p.press ? "Press to change it" : "Double-click, or press Rename, to change it"} data-press={p.press ? "" : undefined} onClick={(e) => p.press && go(e)} onDblClick={go}>{p.says ?? p.value}</span>}><Field {...p} onDone={() => setOpen(false)} /></Show>;
 }
+/** The rows that are selected after a press on `x`, in each table of cues: with Shift from the first selected one to here, with Command one more or one less. */
+export const pickRows = (list, sel, x, e) => { if (e.shiftKey && sel.length) { const [a, b] = [list.indexOf(sel[0]), list.indexOf(x)]; return a <= b ? list.slice(a, b + 1) : list.slice(b, a + 1).reverse(); } return e.metaKey || e.ctrlKey ? (sel.includes(x) ? sel.filter((y) => y !== x) : [...sel, x]) : [x]; };
 export const Choice = (p) => (
-  <div class="b-choice" role="group" aria-label={p.label}><Show when={!p.bare}><span>{p.label}</span></Show><div><For each={p.options}>{(o) => <button type="button" aria-pressed={p.picked === o} disabled={p.off?.(o)} onClick={() => p.onPick(o)}>{p.says?.(o) ?? o}</button>}</For></div></div>
+  <div class="b-choice" role="group" aria-label={p.label} data-short={p.short ? "" : undefined}><Show when={!p.bare}><span>{p.label}</span></Show><div><For each={p.options}>{(o) => <button type="button" aria-pressed={p.picked === o} disabled={p.off?.(o)} onClick={() => p.onPick(o)}>{p.says?.(o) ?? o}</button>}</For></div>
+    {/* `short`: in a narrow widget it is 1 line, the name and the value of now. A press shows all values. */}
+    <Show when={p.short}><select aria-label={`${p.label}, short`} onChange={(e) => p.onPick(p.options.find((o) => `${o}` === e.currentTarget.value))}><For each={p.options}>{(o) => <option value={o} selected={p.picked === o}>{p.says?.(o) ?? o}</option>}</For></select></Show></div>
 );
 /** A choice from a long list: [[id, name]]. */
 export const Pick = (p) => <label class="b-for"><span>{p.label}</span><select aria-label={p.name ?? p.label} onChange={(e) => p.onPick(e.currentTarget.value)}><For each={p.of}>{([id, name]) => <option value={id} selected={p.picked === id}>{name}</option>}</For></select></label>;
-export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.value}</b></label>;
+export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.says ?? p.value}</b></label>;
+/** A drag that changes a value from 0 to 100 by its way, so a press alone changes nothing. `long`: the way for 100, in widths of the element. */
+export function byDrag(e, value, onChange, long = 1) { if (e.button) return; const box = e.currentTarget, from = e.clientX, far = Math.max(1, box.clientWidth * long), move = (m) => onChange(Math.round(Math.max(0, Math.min(100, value + ((m.clientX - from) / far) * 100)))), end = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", end); }; box.setPointerCapture(e.pointerId); box.addEventListener("pointermove", move); box.addEventListener("pointerup", end); }
 /** Accept and Reject for severe changes. */
 export const Decide = (p) => { const n = () => (p.all && p.of.length > 1 ? " all" : ""); return <span class="b-decide"><button type="button" class="b-small" onClick={() => accept(p.of)}>Accept{n()}</button><button type="button" class="b-small" onClick={() => reject(p.of)}>Reject{n()}</button></span>; };
 /** A small whole number with - and +, from `low` to `high`. */
@@ -69,6 +80,12 @@ export const lampOfOutput = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : 
 /** The outputs of a universe, only to read. The widgets for the devices set them. */
 export const Sent = (p) => { const to = () => outputsOf(p.u).map((o) => o.name).join(", "); return <small class="b-sent" title={to()} data-off={to() ? undefined : deaf().includes(p.u) ? "warn" : ""}>{to() || "no output"}</small>; };
 
+/** 1 line for the load: enough power or not, with a bar. */
+export function LoadLine() {
+  const part = createMemo(() => (beat() % 32 ? undefined : Math.min(1, burden())), undefined, { equals: (a, b) => b === undefined }), slow = () => (part() ?? 0) > 0.75;
+  return <p class="b-power" data-slow={slow() ? "" : undefined} style={{ "--part": `${Math.max(2, (part() ?? 0) * 100)}%` }}><b>{part() === undefined ? "Measuring the load" : slow() ? "This computer is too slow" : "This computer has enough power"}</b><i /><small>{part() === undefined ? "" : `${Math.round(part() * 100)} % in use, measured in this mockup`}</small></p>;
+}
+
 // ---- the universes: 1 view for Patch and I/O
 const COLS = { S: 512, M: 64, L: 32 };
 const pieces = (at, n, cols) => { const out = []; let a = at % 512, left = n; while (left > 0 && a < 512) { const col = a % cols, w = Math.min(left, cols - col); out.push([Math.floor(a / cols), col, w]); a += w; left -= w; } return out; };
@@ -77,8 +94,8 @@ export const tint = (f) => TINT[kindOf(f)] ?? "#77716a";
 export function Universe(p) {
   let map; const [wide, setWide] = createSignal(0); onMount(() => { const seen = new ResizeObserver(() => setWide(map.clientWidth)); seen.observe(map); onCleanup(() => seen.disconnect()); });
   const cols = () => COLS[p.zoom], rows = () => 512 / cols();
-  // The name when it fits, else the number of the fixture.
-  const text = (f, w) => { const room = (w / cols()) * wide() - 12; return f.name.length * 7 < room || p.zoom !== "S" ? f.name : `${f.no}`.length * 7 + 2 < room ? f.no : ""; };
+  // The name when 3 letters of it have room.
+  const text = (f, w) => ((w / cols()) * wide() - 12 > 18 ? f.name : ""), longest = (parts) => parts.reduce((best, [, , w], i) => (w > parts[best][2] ? i : best), 0);
   const mine = createMemo(() => show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === p.n).map(([a, n], k) => ({ f, first: k === 0, parts: pieces(a, n, cols()) }))));
   const ghost = createMemo(() => (s.held?.list ?? s.trial ?? (p.links ? [] : plan().map((f) => ({ f, at: f.at })))).flatMap(({ f, at }) => span(f, at).filter(([a]) => uni(a) === p.n).flatMap(([a, n]) => pieces(a, n, cols()))));
   const used = createMemo(() => show.fixtures.reduce((t, f) => t + span(f, f.at).filter(([a]) => uni(a) === p.n).reduce((x, [, n]) => x + n, 0), 0));
@@ -106,7 +123,7 @@ export function Universe(p) {
       <div ref={map} class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
         <For each={mine()}>{(m) => <For each={m.parts}>{([r, c, w], k) => (
           <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={wasOf(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${moved(m.f)}`}>
-            <Show when={k() === 0 && text(m.f, w)}>{(t) => <span>{t()}</span>}</Show>
+            <Show when={k() === longest(m.parts) && text(m.f, w)}>{(t) => <span><Name of={t()} /></span>}</Show>
           </div>)}</For>}</For>
         <Show when={s.spot != null && uni(s.spot) === p.n && !s.held && !plan().length && !p.links}>{(() => { const [r, c] = pieces(s.spot, 1, cols())[0]; return <i class="b-spot" style={box(r, c, 1)} />; })()}</Show>
         <For each={ghost()}>{([r, c, w]) => <div class="b-ghost" data-plan={s.held ? undefined : ""} data-bad={s.held?.why ? "" : undefined} style={box(r, c, w)} />}</For>
@@ -161,7 +178,7 @@ function shine(light, all, now, dt, ease, stage) {
     const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = rawBodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
     all = shared(all, list); for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
     for (const f of list) {
-      const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
+      const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), top: 0, lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
       const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, find = stage && !black && finds(f, now); let same;
       const goal = find ? {} : beamLook(controlsOf(f).all, (key) => level(f, null, key, all)), open = black ? 0 : find ? 1 : flash(goal, now / 1000), quick = goal.strobe || open < 0.02 || find;
       for (const [x, home] of Object.entries(FADES)) if (goal[x] !== undefined || l.look[x] !== undefined) { const to = goal[x] ?? home, from = l.look[x] ?? home; goal[x] = Math.abs(to - from) < 0.004 ? to : from + (to - from) * q; }
@@ -171,6 +188,8 @@ function shine(light, all, now, dt, ease, stage) {
         const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = find ? 1 : open * (stage ? (s.master / 100) * groupPower(f.id) : 1);
         for (let i = 0; i < 3; i++) { move(l.rgb, h * 3 + i, c[0][i] * power); if (!h) move(l.lamp, i, c[1][i] * power); }
       }
+      // The meter falls slowly, so a lamp that flashes does not look dark in a list.
+      l.top = Math.max(...l.rgb, l.top - dt * 2);
       l.way.forEach((aim, h) => { const way = fxRuns(f, h, "Position", all), speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); wayNow(f, h, n, all).forEach((to, i) => { aim[i] += (to - aim[i]) * speed; }); });
     }
 }
@@ -185,7 +204,7 @@ export function runLight(tick) {
 }
 export const lightOf = (id, of = light) => { beat(); const l = of.get(id); if (!l) return "#0a0908"; let r = 0, g = 0, b = 0; const n = l.rgb.length / 3; for (let i = 0; i < n; i++) { r += l.rgb[i * 3]; g += l.rgb[i * 3 + 1]; b += l.rgb[i * 3 + 2]; } return css([r / n, g / n, b / n]); };
 /** How bright a fixture is now in percent, also one with no dimmer. */
-export const brightOf = (id) => { beat(); return Math.round(Math.max(0, ...(light.get(id)?.rgb ?? [])) * 100); };
+export const brightOf = (id) => { beat(); return Math.round((light.get(id)?.top ?? 0) * 100); };
 
 /** What goes out on the 512 channels of a universe in percent. */
 export function outNow(u) {

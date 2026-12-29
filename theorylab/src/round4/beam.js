@@ -4,8 +4,10 @@ let pictures = null, loading = null;
 const raw = new Map(), masks = new Map(), tints = new Map();
 /** The gobo pictures of QLC+ (Apache License 2.0, see make_gobos.py), 1 time. Until then a gobo is an open beam. */
 export const loadGobos = () => (loading ??= import("./gobos.json", { with: { type: "json" } }).then((m) => { pictures = m.default; }));
+/** A gobo with no picture in the fixture file, "?3": its number in a broken ring. So it is not an open beam, and nobody takes it for the real picture. */
+const signs = new Map(), signOf = (number) => { if (!signs.has(number)) signs.set(number, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><rect width="64" height="64"/><circle cx="32" cy="32" r="28" fill="none" stroke="#fff" stroke-width="4.5" stroke-dasharray="11.6 6"/><text x="32" y="${number.length > 1 ? 42 : 44}" font-family="Arial, sans-serif" font-weight="800" font-size="${number.length > 1 ? 28 : 34}" text-anchor="middle" fill="#fff">${number || "?"}</text></svg>`)}`); return signs.get(number); };
 /** The address of a picture for an <img>, light on black, or undefined. */
-export const goboSrc = (name) => (pictures?.[name] ? `data:image/webp;base64,${pictures[name]}` : undefined);
+export const goboSrc = (name) => (name?.[0] === "?" ? signOf(name.slice(1)) : pictures?.[name] ? `data:image/webp;base64,${pictures[name]}` : undefined);
 const SOURCE = 128, board = (size) => Object.assign(document.createElement("canvas"), { width: size, height: size });
 /** The points of a picture: 3 numbers each, 0 to 1. Null while it is not here yet. */
 function pointsOf(name) {
@@ -89,7 +91,8 @@ export function drawPool(c, x, y, radius, look, { flat = 1, angles, time = 0, sc
     if (two) { const t = -side * 2 * Math.PI, dx = Math.cos(t) * size / 2 / m.wide, dy = Math.sin(t) * size / 2 / m.wide, line = g.createLinearGradient(size / 2 - dx, size / 2 - dy, size / 2 + dx, size / 2 + dy), at = 1 - n.part; line.addColorStop(clamp(at - 0.05), css(one)); line.addColorStop(clamp(at + 0.05), css(two)); g.fillStyle = line; } else g.fillStyle = css(one);
     g.fillRect(0, 0, size, size); return canvas;
   }, 420);
-  c.save(); c.translate(x, y); c.scale(1, flat); c.globalCompositeOperation = "lighter"; c.globalAlpha = clamp(n.level * power(look) * (n.facets.length > 1 ? Math.max(0.42, 1.7 / n.facets.length) : 1));
+  // The brightest light wins in each point, so orange on orange stays orange. The sum of them would be yellow.
+  c.save(); c.translate(x, y); c.scale(1, flat); c.globalCompositeOperation = "lighten"; c.globalAlpha = clamp(n.level * power(look) * (n.facets.length > 1 ? Math.max(0.42, 1.7 / n.facets.length) : 1));
   const w = r * m.wide; for (const [dx, dy] of n.facets) { c.save(); c.translate(dx * r, dy * r); c.rotate(n.turn); c.drawImage(picture, -w, -w, w * 2, w * 2); c.restore(); }
   c.restore();
 }

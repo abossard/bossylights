@@ -85,6 +85,11 @@ export function drawNames(c, w, list) {
   const long = list.reduce((n, l) => n + c.measureText(l.text).width, 0) > w * 1.2; list.sort((a, b) => b.rank - a.rank);
   for (const l of list) for (const text of long && l.rank < 2 && l.short ? [l.short] : [l.text, l.short]) { if (!text) continue; const half = c.measureText(text).width / 2 + 5, x = clamp(l.x, half, w - half); if (l.rank < 2 && done.some(([a, b, n]) => Math.abs(a - x) < n + half && Math.abs(b - l.y) < 14)) continue; done.push([x, l.y, half]); if (l.rank === 2) { c.fillStyle = "#0b0a09"; c.fillRect(x - half, l.y - 12, half * 2, 16); } c.strokeStyle = "#0b0a09cc"; c.lineWidth = 3; c.lineJoin = "round"; c.strokeText(text, x, l.y); c.fillStyle = l.rank ? "#f4efe6" : "#c4baab"; c.fillText(text, x, l.y); break; }
 }
+/** A person who stands under the point, so he sees how deep in the room it is. */
+export function drawPerson(c, cam, [x, y, z]) {
+  const foot = cam.see([x, 0, z]), k = foot[3], tall = (v) => cam.see([x, v * y, z]); c.save(); c.fillStyle = "#5a5246"; c.strokeStyle = "#8d8475"; c.lineWidth = 1; c.beginPath(); c.ellipse(foot[0], foot[1], k * 0.26, k * 0.08, 0, 0, 7); c.stroke();
+  const [head, neck, hip] = [1, 0.86, 0.5].map(tall); c.beginPath(); c.moveTo(neck[0] - k * 0.2, neck[1]); c.lineTo(neck[0] + k * 0.2, neck[1]); c.lineTo(hip[0] + k * 0.13, hip[1]); c.lineTo(foot[0] + k * 0.12, foot[1]); c.lineTo(foot[0] - k * 0.12, foot[1]); c.lineTo(hip[0] - k * 0.13, hip[1]); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(head[0], head[1], k * 0.11, 0, 7); c.fill(); c.stroke(); c.restore();
+}
 /** Where the heads look: a ring on the side, and with 2 points the line between them. */
 export function drawAim(c, cam, points, fade) {
   c.save(); c.globalAlpha = fade; c.shadowColor = "#000"; c.shadowBlur = 5; c.strokeStyle = "#f4efe6"; c.lineWidth = 2; const at = points.map(cam.see); if (at[1]) { c.setLineDash([6, 5]); path(c, at); c.stroke(); c.setLineDash([]); }

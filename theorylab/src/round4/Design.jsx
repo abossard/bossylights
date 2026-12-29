@@ -1,6 +1,6 @@
 // The axiomatic design behind the bench. First the layouts that each work with nothing else, then each need with its 1 part of the desk and the parts that it uses.
-import { createSignal, For, Show } from "solid-js";
-import { goTo, s } from "./store.js";
+import { For } from "solid-js";
+import { goTo, s, set } from "./store.js";
 const STARTS = [
   ["Show", "Prepare a show", "You can build pages, cue stacks and cues, with names, values, times and an order. A group with no fixtures keeps its values, and the pictures show them.", "When you add a fixture to a group, the fixture uses the values of the group in each cue. The group All includes each fixture."],
   ["Programmer", "Set values", "You can set the intensity, colour, position, beam and FX of All and of your groups. Palettes, Record and Update work.", "When you add a fixture to a group, it uses only the values that it has channels for. A value for 1 fixture has priority over the value of its group."],
@@ -45,10 +45,9 @@ const ROWS = [
   ["undo", "Take back each change", "Undo and Redo for the show, the Programmer and the cue stacks that run", [], "Programmer", "It should be available for all changes"],
 ];
 export function Design() {
-  const [on, setOn] = createSignal(false), go = (layout) => { goTo(layout); setOn(false); };
-  return (<div class="b-notes b-design"><button type="button" aria-expanded={on()} onClick={() => setOn(!on())}>Axiomatic design</button>
-    <Show when={on()}><div class="b-over"><h3>Each of the {STARTS.length} layouts works without the others</h3>
+  const go = goTo;
+  return (<div class="b-notes b-design"><div class="b-over"><header><button type="button" class="b-small" onClick={() => set("menu", null)}>Close</button></header><h3>Each of the {STARTS.length} layouts works without the others</h3>
       <div class="b-starts"><For each={STARTS}>{([layout, need, alone, later]) => <button type="button" onClick={() => go(layout)}><b>{need}: {layout}</b><p>{alone}</p><p><small>Later: {later}</small></p></button>}</For></div>
       <h3>1 part of the desk for each need</h3><p>A white square shows the part that meets the need. A grey square shows a part that it uses. All grey squares are to the left of the white square, so a change to a part does not affect the parts before it. Press a row to open its layout.</p>
-      <table class="b-matrix"><thead><tr><th>Need of the operator</th><th>Part of the desk</th><For each={ROWS}>{(_, i) => <th class="n">{i() + 1}</th>}</For><th>From comments</th></tr></thead><tbody><For each={ROWS}>{([key, need, part, uses, layout, from], r) => <tr data-here={s.layout === layout ? "" : undefined} onClick={() => go(layout)}><td>{need}</td><td>{r() + 1}. {part}</td><For each={ROWS}>{([other]) => <td class="n"><i data-x={other === key ? "own" : uses.includes(other) ? "uses" : undefined} /></td>}</For><td>{from}</td></tr>}</For></tbody></table></div></Show></div>);
+      <table class="b-matrix"><thead><tr><th>Need of the operator</th><th>Part of the desk</th><For each={ROWS}>{(_, i) => <th class="n">{i() + 1}</th>}</For><th>From comments</th></tr></thead><tbody><For each={ROWS}>{([key, need, part, uses, layout, from], r) => <tr data-here={s.layout === layout ? "" : undefined} onClick={() => go(layout)}><td>{need}</td><td>{r() + 1}. {part}</td><For each={ROWS}>{([other]) => <td class="n"><i data-x={other === key ? "own" : uses.includes(other) ? "uses" : undefined} /></td>}</For><td>{from}</td></tr>}</For></tbody></table></div></div>);
 }

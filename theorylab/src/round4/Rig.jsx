@@ -11,13 +11,13 @@ import { aimOf, endOf, faceFor, flatOf, onOf, panelSize, pivot, pointOf, sides }
 /** The rig as a picture: heads on the truss with their beams, lamps, bars and panels. A press selects, as everywhere. */
 const stageLight = light;
 function Picture(p) {
-  let canvas, point = null; const spots = [], names = [];
+  let canvas, point = null, wide = 0; const spots = [], names = [];
   const draw = () => {
-    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; const dpr = Math.min(2, devicePixelRatio);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    const full = canvas.clientWidth, h = canvas.clientHeight, light = p.own || (preview() && !onScreen("preview")) ? shown : stageLight, one = closeOf(light, full, h), w = (wide = full - (one ? one.size + 12 : 0)); if (!full || !h) return; const dpr = Math.min(2, devicePixelRatio);
+    if (canvas.width !== Math.round(full * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(full * dpr); canvas.height = Math.round(h * dpr); }
     const c = canvas.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalCompositeOperation = "source-over";
-    c.fillStyle = "#0b0a09"; c.fillRect(0, 0, w, h); const floor = h * 0.86; c.fillStyle = "#151310"; c.fillRect(0, floor, w, h - floor); c.fillStyle = "#24211d"; c.fillRect(w * 0.04, h * 0.1, w * 0.92, 5);
-    spots.length = 0; names.length = 0; const light = p.own || (preview() && !onScreen("preview")) ? shown : stageLight, kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
+    c.fillStyle = "#0b0a09"; c.fillRect(0, 0, full, h); const floor = h * 0.86; c.fillStyle = "#151310"; c.fillRect(0, floor, w, h - floor); c.fillStyle = "#24211d"; c.fillRect(w * 0.04, h * 0.1, w * 0.92, 5);
+    spots.length = 0; names.length = 0; const kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
     const rgb = (l, i, a = 1) => `rgb(${(l.rgb[i * 3] * 255) | 0} ${(l.rgb[i * 3 + 1] * 255) | 0} ${(l.rgb[i * 3 + 2] * 255) | 0} / ${a})`, sum = (l, i) => Math.max(l.rgb[i * 3], l.rgb[i * 3 + 1], l.rgb[i * 3 + 2]);
     // A name shows when it has room: first the one under the mouse, then the selected ones.
     const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixtures yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { // With no room for the name, the number.
@@ -57,17 +57,16 @@ function Picture(p) {
     }); };
     row([...top, ...stands], high); row([...low, ...washes], Math.max(h * 0.74, Math.min(h - 30, under + 40)));
     haze.forEach((f, n) => { const [x, y] = at(f, 26 + n * 110, floor + (h - floor) / 2 - 5); c.fillStyle = sum(light.get(f.id) ?? { rgb: [0, 0, 0] }, 0) > 0.05 ? "#9aa3a8" : "#2f2b26"; c.fillRect(x, y - 6, 30, 14); ring(f, x, y - 6, 30, 14); label(f, x + 15, y + 20 > h ? y - 10 : y + 20); });
-    write(); near(c, w, h, dpr, light, time);
+    write(); if (one) near(c, full, h, dpr, one, time);
     if (s.blackout && !p.own) { c.font = "800 26px 'Big Shoulders Display', sans-serif"; c.textAlign = "center"; c.fillStyle = "#ff4a3d"; c.fillText("Blackout", w / 2, h * 0.62); }
   };
-  // The beam of a selected fixture as he sees it on a wall, when it has a gobo or a prism and the picture has the room for it.
-  const near = (c, w, h, dpr, light, time) => {
-    const f = selected().find((x) => { const l = light.get(x.id)?.look; return l && headsOf(x) === 1 && (l.gobo || l.gobos || l.prism || l.half || l.unknown); }), l = f && light.get(f.id); if (!f || (s.blackout && !p.own)) return;
-    // As large as the free corners permit. When no corner is free, a small one covers the least.
-    const corners = (size) => [[w - size - 8, h - size - 6], [8, h - size - 6], [w - size - 8, 6], [8, 6]].map(([x, y]) => [spots.reduce((n, [, a, b, p, q]) => n + Math.max(0, Math.min(x + size, a + p + 6) - Math.max(x, a - 6)) * Math.max(0, Math.min(y + size, b + q + 16) - Math.max(y, b - 16)), 0), x, y]).reduce((a, b) => (b[0] < a[0] ? b : a)), large = [0.94, 0.75, 0.6].map((k) => Math.min(h * k, w * 0.26, 260)).find((size) => size >= 90 && !corners(size)[0]), size = large ?? Math.min(w * 0.24, h * 0.42); if (size < 90) return;
-    const [, x, y] = corners(size), lit = Math.max(...l.lamp), wide = Math.min(4, l.look.prism ? 1.9 : 1.15) * Math.max(1, 0.4 + 1.2 * (l.look.zoom ?? 0.5));
-    c.fillStyle = "#1b1916"; c.fillRect(x, y, size, size); c.save(); c.beginPath(); c.rect(x, y, size, size); c.clip(); if (lit > 0.01) drawPool(c, x + size / 2, y + size / 2 + 6, (size * 0.42) / wide, { ...l.look, strobe: undefined, closed: undefined, level: Math.min(1, lit * 1.15), rgb: l.lamp.map((v) => v / lit) }, { angles: l.angles, time, scale: dpr }); c.restore();
-    c.strokeStyle = "#6b6255"; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "left"; c.fillStyle = "#f4efe6"; let text = `Beam of ${f.name}${lit > 0.01 ? (l.look.unknown ? `, ${l.look.unknown} has no picture` : "") : ", the dimmer is at 0"}`; if (c.measureText(text).width > size - 14) { while (text && c.measureText(`${text}…`).width > size - 14) text = text.slice(0, -1); text += "…"; } c.fillText(text, x + 7, y + 16);
+  // The beam of a selected fixture as he sees it on a wall, when it has light with a gobo or a prism. It stands beside the picture, so it covers nothing, and only a wide picture has the room for it.
+  const closeOf = (light, full, h) => { const size = Math.min(h - 12, full * 0.26, 260), f = size >= 90 && full > h * 2.6 && full > size * 4.5 && !(s.blackout && !p.own) && selected().find((x) => { const l = light.get(x.id), look = l?.look; return look && headsOf(x) === 1 && Math.max(...l.lamp) > 0.01 && (look.gobo || look.gobos || look.prism || look.half || look.unknown); }); return f ? { f, l: light.get(f.id), size } : null; };
+  const near = (c, full, h, dpr, { f, l, size }, time) => {
+    const x = full - size - 6, y = (h - size) / 2, lit = Math.max(...l.lamp), far = Math.min(4, l.look.prism ? 1.9 : 1.15) * Math.max(1, 0.4 + 1.2 * (l.look.zoom ?? 0.5));
+    c.globalCompositeOperation = "source-over"; c.fillStyle = "#1b1916"; c.fillRect(x, y, size, size); c.save(); c.beginPath(); c.rect(x, y, size, size); c.clip(); drawPool(c, x + size / 2, y + size / 2 + 8, (size * 0.42) / far, { ...l.look, strobe: undefined, closed: undefined, level: Math.min(1, lit * 1.15), rgb: l.lamp.map((v) => v / lit) }, { angles: l.angles, time, scale: dpr }); c.restore();
+    c.strokeStyle = "#6b6255"; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "left"; const write = (text, dy, ink) => { let t = text; if (c.measureText(t).width > size - 14) { while (t && c.measureText(`${t}…`).width > size - 14) t = t.slice(0, -1); t += "…"; } c.fillStyle = ink; c.fillText(t, x + 7, y + dy); };
+    write(f.name, 16, "#f4efe6"); if (l.look.unknown) write(`${l.look.unknown}, no picture`, size - 8, "#a89f91");
   };
   onMount(() => { let raf = requestAnimationFrame(function loop() { spend(p.own ? "Preview" : "Rig", draw); raf = requestAnimationFrame(loop); }); onCleanup(() => cancelAnimationFrame(raf)); });
   const hitAt = (e) => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return spots.findLast(([, a, t, w, h]) => x > a - 6 && x < a + w + 6 && y > t - 6 && y < t + h + 6); };
@@ -76,7 +75,7 @@ function Picture(p) {
     if (thing(hit[0]).group) pickGroup(hit[0], e); else pick(hit[0], e); if (!s.arrange || p.own || hit[0] === "all") return;
     // Arrange: the fixture goes to its real place in the picture.
     const b = canvas.getBoundingClientRect(), f = thing(hit[0]), lamp = !f.panel && !f.wall && kindOf(f) !== "Haze", panel = f.panel || f.wall, down = (on) => (on === "floor" ? 1 : on.startsWith("truss") ? 0 : 0.5), off = [e.clientX - b.left - hit[1] - (lamp || panel ? hit[3] / 2 : 0), e.clientY - b.top - hit[2] - (lamp ? hit[4] / 1.5 : panel ? hit[4] * (f.spot ? down(onOf(show.room, pointOf(show.room, f.spot))) : 0.5) : 6)]; canvas.setPointerCapture(e.pointerId);
-    const move = (m) => change("Arrange the rig", (d) => { [...d.fixtures, ...d.groups].find((x) => x.id === f.id).spot = [...[(m.clientX - off[0] - b.left) / b.width, (m.clientY - off[1] - b.top) / b.height].map((x) => Math.max(0.02, Math.min(0.96, x))), ...(f.spot?.slice(2) ?? [])]; }), up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
+    const move = (m) => change("Arrange the rig", (d) => { [...d.fixtures, ...d.groups].find((x) => x.id === f.id).spot = [...[(m.clientX - off[0] - b.left) / wide, (m.clientY - off[1] - b.top) / b.height].map((x) => Math.max(0.02, Math.min(0.96, x))), ...(f.spot?.slice(2) ?? [])]; }), up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
     canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up);
   };
   return <canvas ref={canvas} data-arrange={s.arrange && !p.own ? "" : undefined} aria-label={p.name} onPointerDown={down} onPointerMove={(e) => { point = hitAt(e)?.[0] ?? null; }} onPointerLeave={() => { point = null; }} />;

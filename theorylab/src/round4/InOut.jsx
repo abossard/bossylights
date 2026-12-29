@@ -3,16 +3,20 @@ import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "
 import "./devices.css";
 import { reconcile } from "solid-js/store";
 import { Bars, beat, Choice, Entry, lampOfOutput, lookOf, paint, Pick, Universe, universeCount, View } from "./parts.jsx";
+import { Picture } from "./Picture.jsx";
 import { heldOver, lame, stackFor, target } from "./things.js";
+import { deckNow } from "./song-store.js";
 import { FIXED, runs, span, uni, universes } from "./model.js";
-import { addOutput, addressOk, answers, cellOfPad, cellsOn, change, connect, control, CONTROLS, deaf, device, disconnect, doesNow, editOutput, free, GROUP, groups, inNet, jobOf, jobs as jobsOf, learn, look, message, nameOnControl, onScreen, outputsOf, plays, rateOf, ready, removeOutput, replaced, s, search, sends, sendTo, set, setTempo, show, SOURCES, cellText, STACK, stackNow, stackOf } from "./store.js";
+import { addOutput, addressOk, answers, cellOfPad, change, connect, control, CONTROLS, deaf, device, disconnect, doesNow, editOutput, free, GROUP, groups, inNet, jobOf, jobs as jobsOf, learn, look, message, nameOnControl, NOTHING, onScreen, openTogether, outputsOf, plays, rateOf, ready, removeOutput, replaced, s, search, sends, readCell, sendTo, set, setTempo, show, SOURCES, cellText, STACK, stackNow, stackOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from audio" }];
+/** Shows an input. The universes are not selected then, so Connect has nothing to work on. */
+const showInput = (input) => set({ input, io: "input", usel: [], wire: false });
 /** The output of a universe, to set. */
 const Goes = (p) => <select class="b-goes" aria-label={`Output of universe ${p.u}`} data-off={outputsOf(p.u).length ? undefined : deaf().includes(p.u) ? "warn" : ""} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => sendTo(p.u, e.currentTarget.value)}><option value="" selected={!outputsOf(p.u).length}>no output</option><For each={show.outputs}>{(o) => <option value={o.id} selected={outputsOf(p.u)[0]?.id === o.id}>{o.name}</option>}</For></select>;
 const controlOf = (id) => { const [kind, n] = id.split(" "); return control(kind, Number(n)); };
 
-export const Inputs = () => <View name="Inputs"><div class="b-cards"><For each={INPUTS}>{(i) => <button type="button" class="b-dev" aria-pressed={s.io === "input" && s.input === i.id} onClick={() => set({ input: i.id, io: "input" })}><i data-lamp="ok" /><b>{i.name}</b><small>{i.id === "apc" && s.log[0] ? `${s.log[0].c.name}, value ${s.log[0].value}` : show.tempo.source === i.id ? `Tempo source, ${show.tempo.bpm} BPM` : i.kind}</small></button>}</For></div></View>;
+export const Inputs = () => <View name="Inputs"><div class="b-cards"><For each={INPUTS}>{(i) => <button type="button" class="b-dev" aria-pressed={s.io === "input" && s.input === i.id} onClick={() => showInput(i.id)}><i data-lamp="ok" /><b>{i.name}</b><small>{i.id === "apc" && s.log[0] ? `${s.log[0].c.name}, value ${s.log[0].value}` : show.tempo.source === i.id ? `Tempo source, ${show.tempo.bpm} BPM` : i.kind}</small></button>}</For></div></View>;
 const about = (x) => [x.kind, x.address, x.leds && `${x.leds} LEDs`].filter(Boolean).join(" · ");
 /** The devices on the network that no output uses. He adds 1 of them, or several at once. */
 function Found() {
@@ -47,8 +51,10 @@ export function Connections() {
 const TRY = [["Red", "#ff2018"], ["Green", "#18d838"], ["Blue", "#2050ff"], ["White", "#ffffff"]];
 const Line = (p) => <tr data-sel={s.control === p.c.id ? "" : undefined} onClick={() => set("control", p.c.id)}><td>{p.c.name}</td>{p.children}</tr>;
 /** The last messages of the controls, the newest first. */
-const Log = () => <table class="b-table b-log"><thead><tr><th>Control</th><th>Message</th><th>Value</th><th>{s.quiet ? "Function (off)" : "Function"}</th></tr></thead><tbody><For each={s.log} fallback={<tr><td colspan="4"><em>No message yet</em></td></tr>}>{(x) => <Line c={x.c}><td>{x.c.sends}</td><td class="n">{x.c.kind === "fader" || x.value ? x.value : "127, 0"}</td><td><em data-warn={doesNow(x.c).startsWith("None") ? "" : undefined}>{doesNow(x.c)}</em></td></Line>}</For></tbody></table>;
+const Log = () => <table class="b-table b-log"><thead><tr><th>Control</th><th>Message</th><th>Value</th><th>{s.quiet ? "Function (off)" : "Function"}</th></tr></thead><tbody><For each={s.log} fallback={<tr><td colspan="4"><em>No message yet</em></td></tr>}>{(x) => <Line c={x.c}><td>{x.c.sends}</td><td class="n">{x.c.kind === "fader" || x.value ? x.value : "127, 0"}</td><td><em data-warn={doesNow(x.c).startsWith(NOTHING) ? "" : undefined}>{doesNow(x.c)}</em></td></Line>}</For></tbody></table>;
 export const Messages = () => <View name="Messages" flush><div class="b-scroll"><Log /></div></View>;
+/** The drawing of the controller and the Library beside each other: he drags from one to the other. */
+const MAP = ["things", "controller"], mapping = () => MAP.every(onScreen), map = () => { const open = mapping(); openTogether(MAP); showInput(APC); if (!open) set("say", "Drag a thing from the Library to a pad, a button or a fader"); };
 const APC = "apc", chosenControl = () => s.io === "input" && s.input === APC && s.control && controlOf(s.control);
 /** The function that a thing of the Library gives to a control: a part of the show, or { why }. */
 function jobFor(thing, c) {
@@ -57,18 +63,18 @@ function jobFor(thing, c) {
 }
 /** The controller as it is on the table, with what each control does. A press or a drag stands for the hand on the real one: each control sends its message. A right press only selects. A thing from the Library gives a control its function. */
 function Drawing() {
-  let box; const pad = (c) => stackOf(cellOfPad(c)?.stack), here = () => set({ io: "input", input: APC });
+  let box; const pad = (c) => stackOf(cellOfPad(c)?.stack), here = () => showInput(APC);
   const colour = () => { beat(); return TRY[Math.floor(performance.now() / 1000) % 4]; };
   // A round button has 1 lamp: green at the right, red below. It is on while its job is on.
   const lit = (c) => { if (c.kind === "shift") return; if (s.leds) return c.kind === "pad" ? colour()[1] : c.kind === "right" ? TRY[1][1] : TRY[0][1]; if (c.kind === "pad") return pad(c) && paint(lookOf(pad(c))); return (jobOf(c).job === "Blackout" && s.blackout) || `Layout ${s.layout}` === jobOf(c).job || (pad(c) && plays(pad(c).id)) ? (c.kind === "right" ? TRY[1][1] : TRY[0][1]) : undefined; };
   const down = (c) => (e) => { e.preventDefault(); here(); if (e.button) return set("control", c.id); message(c, 127); addEventListener("pointerup", () => message(c, 0), { once: true }); };
   const slide = (c) => (e) => { here(); if (e.button) return set("control", c.id); const el = e.currentTarget, b = el.getBoundingClientRect(), move = (m) => message(c, Math.round(Math.max(0, Math.min(1, 1 - (m.clientY - b.top) / b.height)) * 127)), up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); }; el.setPointerCapture(e.pointerId); move(e); el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); };
   const over = (c) => (heldOver("controller")?.spot === c.id ? (heldOver("controller").plan.why ? "bad" : "") : undefined), marks = (c) => ({ "data-control": c.id, "data-now": s.control === c.id ? "" : undefined, "data-arrived": s.arrived[c.id] ? "" : undefined, "data-job": show.learn[c.id] ? "" : undefined, "data-over": over(c), title: `${c.name}: ${doesNow(c)}` });
-  const Key = (p) => <button type="button" aria-label={p.c.name} {...marks(p.c)} class={p.c.kind === "pad" ? "" : "b-apc-key"} data-on={s.leds || p.c.kind !== "pad" || (pad(p.c) && plays(pad(p.c).id)) ? (lit(p.c) ? "" : undefined) : undefined} data-set={lit(p.c) ? "" : undefined} style={{ "--own": lit(p.c) }} onPointerDown={down(p.c)}><Show when={p.c.kind === "shift" ? "Shift" : nameOnControl(p.c)}>{(t) => <b>{t()}</b>}</Show></button>;
-  const nothing = (c) => doesNow(c).startsWith("None"), plan = (thing, id) => { if (!id) return { why: "No control is free" }; const c = controlOf(id), job = jobFor(thing, c), old = nameOnControl(c); return job.why ? job : { job, says: `${c.name}${old ? `, replaces ${old}` : ""}` }; };
-  onCleanup(target("controller", { takes: ["stack", "palette", "fx", "group", "function"], hint: "Drag it to a pad, a button or a fader", plan, spotAt: (_, x, y) => document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-control]")).find((e) => e && box.contains(e))?.dataset.control ?? null,
+  const Key = (p) => <button type="button" aria-label={p.c.name} {...marks(p.c)} class={p.c.kind === "pad" ? "" : "b-apc-key"} data-on={s.leds || p.c.kind !== "pad" || (pad(p.c) && plays(pad(p.c).id)) ? (lit(p.c) ? "" : undefined) : undefined} data-set={lit(p.c) ? "" : undefined} style={{ "--own": lit(p.c) }} onPointerDown={down(p.c)}><Show when={!s.leds && p.c.kind === "pad" && pad(p.c) && !lookOf(pad(p.c)).length}><Picture cues={() => pad(p.c)?.cues ?? []} moves={() => !!plays(pad(p.c)?.id)} low={0.3} /></Show><Show when={p.c.kind === "shift" ? "Shift" : nameOnControl(p.c)}>{(t) => <b>{t()}</b>}</Show></button>;
+  const nothing = (c) => doesNow(c).startsWith(NOTHING), plan = (thing, id) => { if (!id) return { why: "No control is free" }; const c = controlOf(id), job = jobFor(thing, c), old = nameOnControl(c); return job.why ? job : { job, says: `${c.name}${old ? `, replaces ${old}` : ""}` }; };
+  onCleanup(target("controller", { takes: ["stack", "palette", "gobo", "fx", "group", "function"], hint: "Drag it to a pad, a button or a fader", plan, spotAt: (_, x, y) => document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-control]")).find((e) => e && box.contains(e))?.dataset.control ?? null,
     put: (thing, id, { job }) => { change(`${controlOf(id).name}: ${thing.name}`, (d) => { d.learn[id] = { ...job, ...(job.job === STACK ? { stack: stackFor(d, thing) } : {}) }; }); here(); set({ control: id, say: `${controlOf(id).name}: ${doesNow(controlOf(id))}` }); },
-    selected: () => (s.control && nothing(controlOf(s.control)) ? s.control : null), next: (thing) => CONTROLS.find((c) => c.kind !== "shift" && nothing(c) && !jobFor(thing, c).why)?.id ?? null }));
+    selected: () => (s.control && nothing(controlOf(s.control)) ? s.control : null), next: (thing) => CONTROLS.find((c) => c.kind !== "shift" && nothing(c) && !jobFor(thing, c).why)?.id ?? null, then: (thing, id) => { const from = CONTROLS.findIndex((c) => c.id === id), all = [...CONTROLS.slice(from), ...CONTROLS.slice(0, from)]; return all.find((c) => c.kind !== "shift" && nothing(c) && !jobFor(thing, c).why)?.id ?? null; } }));
   return (<div class="b-apc" ref={box} data-take="controller"><For each={Array.from({ length: 8 }, (_, r) => r)}>{(r) => <><For each={Array.from({ length: 8 }, (_, i) => control("pad", r * 8 + i))}>{(c) => <Key c={c} />}</For><Key c={control("right", r)} /></>}</For>
     <For each={CONTROLS.filter((c) => ["below", "shift"].includes(c.kind))}>{(c) => <Key c={c} />}</For>
     <For each={CONTROLS.filter((c) => c.kind === "fader")}>{(c) => <span class="b-apc-fader" {...marks(c)} style={{ "--at": `${jobOf(c).job === "Grand Master" ? s.master : ((s.pos[c.id] ?? 0) / 127) * 100}%` }} onPointerDown={slide(c)}><b>{nameOnControl(c)}</b></span>}</For></div>);
@@ -79,22 +85,24 @@ function ControllerDetails() {
   const mine = () => controlOf(s.control), job = () => jobOf(mine()), count = () => CONTROLS.filter((c) => s.arrived[c.id]).length, jobs = () => CONTROLS.filter((c) => show.learn[c.id]);
   const start = (j) => (j === FIXED ? { job: j, page: s.page, cell: s.cell ?? mine().n } : j === STACK ? { job: j, stack: stackNow()?.id ?? show.stacks[0]?.id } : j === GROUP ? { job: j, of: "all" } : { job: j });
   return (<div class="b-stack"><h3>APC mini mk2</h3>
-    <Show when={s.control} fallback={<p>Press each control. A dot shows that the desk received its message. To set the function of a control, drag a thing from the Library to it, or right-click it.</p>}><div class="b-learn"><h4>{mine().name}</h4><Pick label="Function" name={`Function of ${mine().name}`} of={jobsOf(mine().kind).map((j) => [j, j])} picked={job().job} onPick={(j) => learn(mine(), start(j))} />
+    <Show when={s.control} fallback={<p>Press each control. A dot shows that the desk received its message. To set the function of a control, open the drawing with Map controls.</p>}><div class="b-learn"><h4>{mine().name}</h4><Pick label="Function" name={`Function of ${mine().name}`} of={jobsOf(mine().kind).map((j) => [j, j])} picked={job().job} onPick={(j) => learn(mine(), start(j))} />
       <Show when={job().job === STACK}><Pick label="Cue stack" of={show.stacks.map((x) => [x.id, x.name])} picked={job().stack} onPick={(id) => learn(mine(), { job: STACK, stack: Number(id) })} /></Show>
       <Show when={job().job === GROUP}><Pick label="Group" of={groups().map((g) => [g.id, g.name])} picked={job().of} onPick={(of) => learn(mine(), { job: GROUP, of })} /></Show>
-      <Show when={job().job === FIXED}><Entry label="Page and cell" value={cellText(job())} refuse={(t) => (/^\d+\/\d+$/.test(t) && show.pages[t.split("/")[0] - 1] && t.split("/")[1] >= 1 && t.split("/")[1] <= cellsOn(t.split("/")[0] - 1) ? "" : `For example 1/12. ${show.pages.length} ${show.pages.length > 1 ? "pages" : "page"}, ${cellsOn(s.page)} cells`)} onText={(t) => { const [a, b] = t.split("/").map(Number); learn(mine(), { job: FIXED, page: a - 1, cell: b - 1 }); }} /></Show>
-      <p class="b-none">{doesNow(mine())}. It sends {mine().sends}.</p></div></Show>
-    <Show when={!onScreen("controller")}><Drawing /></Show>
+      <Show when={job().job === FIXED}><Entry label="Page, row, button" value={cellText(job())} refuse={(t) => (readCell(t) ? "" : "For example 1, 2, 4 for page 1, row 2, button 4")} onText={(t) => learn(mine(), { job: FIXED, ...readCell(t) })} /></Show>
+      <p class="b-none">Now: {doesNow(mine())}. It sends {mine().sends}.</p></div></Show>
+    <button type="button" class="b-small b-offer" aria-pressed={mapping()} onClick={map}>Map controls</button>
     <div class="b-pair"><Choice label="Functions" options={["On", "Off"]} picked={s.quiet ? "Off" : "On"} onPick={(v) => set("quiet", v === "Off")} /><Choice label="Controller LEDs" options={["Page", "Test"]} picked={s.leds ? "Test" : "Page"} onPick={(v) => set("leds", v === "Test")} /></div>
-    <p class="b-sends"><b>Received from {count()} of {CONTROLS.length} controls</b> <button type="button" class="b-small" disabled={!count()} onClick={() => set("arrived", reconcile({}))}>Clear the dots</button>{s.leds ? <> Each pad is <b>{(beat(), TRY[Math.floor(performance.now() / 1000) % 4][0].toLowerCase())}</b> now. Each round button has 1 colour. Shift has no LED.</> : ""}</p>
+    <p class="b-sends"><b>Received from {count()} of {CONTROLS.length} controls</b> <button type="button" class="b-small" disabled={!count()} onClick={() => set("arrived", reconcile({}))}>Start again</button>{s.leds ? <> Each pad is <b>{(beat(), TRY[Math.floor(performance.now() / 1000) % 4][0].toLowerCase())}</b> now. Each round button has 1 colour. Shift has no LED.</> : ""}</p>
     <Show when={jobs().length}><table class="b-table b-log"><thead><tr><th>Your mappings</th><th>Function</th><th /></tr></thead><tbody><For each={jobs()}>{(c) => <Line c={c}><td>{doesNow(c)}</td><td><button type="button" class="b-small" title="Remove the mapping" aria-label={`Remove the mapping of ${c.name}`} onClick={(e) => { e.stopPropagation(); learn(c, null); }}>×</button></td></Line>}</For></tbody></table></Show>
     <Log /></div>);
 }
+/** The programs and players that can send the song on a deck. The desk has only the first one. */
+const DECKS = ["VirtualDJ", "Rekordbox", "Players on the network"];
 /** An input of the beat: what comes in now, and if the desk takes its tempo. */
 function BeatInput() {
-  const now = () => { beat(); const [, bpm] = SOURCES[s.input], b = Math.floor(performance.now() / 60000 * bpm); return [["Tempo", `${bpm}`], ["Beat", `${(b % 4) + 1} of 4`], s.input === "vdj" ? ["Song time", `${Math.floor(performance.now() / 60000)}:${String(Math.floor(performance.now() / 1000) % 60).padStart(2, "0")}`] : ["Sound level", `${Math.round(40 + 50 * (1 - (performance.now() / 60000 * bpm) % 1))}`]]; };
+  const now = () => { beat(); if (s.input === "vdj") { const d = deckNow(); return d ? [["Song on deck 1", d.title], ["Song time", d.time], ["Tempo", `${d.bpm}`], ["Beat", `${d.beat} of 4`]] : [["Deck 1", "no song plays"]]; } const [, bpm] = SOURCES[s.input], b = Math.floor(performance.now() / 60000 * bpm); return [["Tempo", `${bpm}`], ["Beat", `${(b % 4) + 1} of 4`], ["Sound level", `${Math.round(40 + 50 * (1 - (performance.now() / 60000 * bpm) % 1))}`]]; };
   return (<div class="b-stack"><h3>{SOURCES[s.input][0]}</h3><table class="b-table"><thead><tr><th>Received</th><th>Now</th></tr></thead><tbody><Index each={now()}>{(x) => <tr><td>{x()[0]}</td><td class="n">{x()[1]}</td></tr>}</Index></tbody></table>
-    <Choice label="Use as tempo source" options={["On", "Off"]} picked={show.tempo.source === s.input ? "On" : "Off"} onPick={(v) => setTempo(v === "On" ? s.input : "Tap")} /><p>These numbers are simulated. {show.tempo.source === s.input ? "FX and cue stacks with the time unit Beats follow this input." : "Select On: FX and cue stacks with the time unit Beats then follow this input."}</p></div>);
+    <Show when={s.input === "vdj"}><Choice label="Deck program" options={DECKS} picked={DECKS[0]} off={(x) => x !== DECKS[0]} onPick={() => {}} /><p class="b-none">The show of the song can follow only VirtualDJ now. {deckNow() ? "PERFORM is on." : "To start it, press PERFORM in the Timeline."}</p></Show><Choice label="Use as tempo source" options={["On", "Off"]} picked={show.tempo.source === s.input ? "On" : "Off"} onPick={(v) => setTempo(v === "On" ? s.input : "Tap")} /><p>These numbers are simulated. {show.tempo.source === s.input ? "FX and cue stacks with the time unit Beats follow this input." : "Select On: FX and cue stacks with the time unit Beats then follow this input."}</p></div>);
 }
 export function Device() {
   const unis = () => [...s.usel].sort((a, b) => a - b), one = createMemo(() => s.io === "output" && show.outputs.find((x) => x.id === s.out)?.id);
@@ -117,7 +125,7 @@ export function Device() {
       <Show when={s.io === "input" && s.input === "apc"}><ControllerDetails /></Show>
       <Show when={s.io === "input" && s.input !== "apc"}><BeatInput /></Show>
       <Show when={s.io === "universe" && s.usel.length}><div class="b-stack"><h3>{universes(unis(), "U")}</h3><table class="b-table"><thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead><tbody><For each={unis()}>{(u) => <tr><td class="n">{u}</td><td class="n">{lamps(u)}</td><td><Goes u={u} /></td></tr>}</For></tbody></table><For each={unis().slice(0, 6)}>{(u) => <div><p class="b-sends"><b>Live values of universe {u}</b></p><Bars u={u} /></div>}</For></div></Show>
-      <Show when={!["output", "input", "universe"].includes(s.io)}><div class="b-stack"><p class="b-none">Select an input to set it up, an output to see its state, or a universe to see its values.</p><div class="b-cards-line"><For each={INPUTS}>{(i) => <button type="button" class="b-small" onClick={() => set({ input: i.id, io: "input" })}>{i.name}</button>}</For><For each={show.outputs}>{(x) => <button type="button" class="b-small" onClick={() => set({ out: x.id, io: "output" })}>{x.name}</button>}</For></div></div></Show>
+      <Show when={!["output", "input", "universe"].includes(s.io)}><div class="b-stack"><p class="b-none">Select an input to set it up, an output to see its state, or a universe to see its values.</p><div class="b-cards-line"><For each={INPUTS}>{(i) => <button type="button" class="b-small" onClick={() => showInput(i.id)}>{i.name}</button>}</For><For each={show.outputs}>{(x) => <button type="button" class="b-small" onClick={() => set({ out: x.id, io: "output" })}>{x.name}</button>}</For></div></div></Show>
     </View>
   );
 }
@@ -128,8 +136,9 @@ export const deviceActions = {
   list: () => [
       { name: "Connect", key: "Enter", keyName: "⏎", main: s.io === "universe" && !sent(), on: s.wire || undefined, off: s.usel.length ? undefined : "Select a universe", run: () => set({ wire: !s.wire, io: "universe" }) },
       { name: "Disconnect", key: "D", off: sent() || o()?.unis?.length ? undefined : "Select a connected output or universe", run: () => (o() ? disconnect([...o().unis], o().id) : disconnect([...s.usel])) },
+      { name: "Map controls", key: "M", wide: 1.3, on: mapping() || undefined, off: s.io === "input" && s.input === APC ? undefined : "Select the controller", run: map },
       { name: "Find", key: "F", on: s.find.length > 0, off: s.find.length || flash().length ? undefined : "No fixtures here", run: () => set("find", s.find.length ? [] : flash()) },
       { name: "Add network output", key: "N", wide: 1.6, run: () => addOutput() },
       { name: "Rename", key: "W", wide: 0.9, off: out(), run: () => look("device", { naming: "output" }) },
-      chosenControl() && show.learn[s.control] ? { name: "Remove mapping", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", run: () => learn(chosenControl(), null) } : { name: "Remove output", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: out() ?? (inNet(o()) ? undefined : "You cannot remove a connected USB output"), run: () => removeOutput(s.out) }],
+      chosenControl() && show.learn[s.control] ? { name: "Remove", sub: "mapping", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", run: () => learn(chosenControl(), null) } : { name: "Remove output", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: out() ?? (inNet(o()) ? undefined : "You cannot remove a connected USB output"), run: () => removeOutput(s.out) }],
 };

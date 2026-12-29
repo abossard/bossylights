@@ -3,7 +3,7 @@ import { createSignal, For, Show } from "solid-js";
 import { light, Choice, Slide } from "./parts.jsx";
 import { Canvas } from "./Picture.jsx";
 import { curve } from "./drawLight.js";
-import { canFx, css, FX, fxNow, fxOn, headsOf, NO_FX } from "./model.js";
+import { canFx, css, FX, fxNow, fxOn, fxStart, headsOf, NO_FX } from "./model.js";
 import { clock, fxOf, giveFx, newGesture, set, targets, thing, whom } from "./store.js";
 
 /** The heads of the selection in a picture, at most 16: [the FX place, the FX count, the colour of its light now or null]. With no selection it shows 4 heads. */
@@ -26,7 +26,6 @@ function draw(c, w, h, attribute, fx, beats, large) {
   list.forEach((rgb, i) => { const v = at(i), colour = attribute === "Colour" ? v : rgb ?? PAPER; c.fillStyle = "#1c1916"; c.fillRect(x(i) - wide / 2, low - high, wide, high); const tall = attribute === "Colour" ? high : Math.max(0.03, v) * high; c.globalAlpha = attribute === "Colour" ? 1 : 0.35 + 0.65 * v; c.fillStyle = css(colour); c.fillRect(x(i) - wide / 2, low - tall, wide, tall); c.globalAlpha = 1; });
   if (attribute === "Intensity" && !["Sparkle"].includes(fx.shape)) { c.strokeStyle = "rgb(244 239 230 / 0.55)"; c.lineWidth = large ? 2 : 1.5; curve(c, [w * 0.07, low - high, w * 0.86, high], fx, beats); }
 }
-const START = (g, shape) => ({ shape, beats: g === "Intensity" ? 4 : 8, size: 100, spread: 100, i: 0, of: 1 });
 /** The large picture of the FX that runs. A drag up or down sets its size, and to the left or the right its spread. */
 function Large(p) {
   const [drag, setDrag] = createSignal(false);
@@ -34,9 +33,10 @@ function Large(p) {
     const move = (m) => giveFx(p.of, { size: fit(size - ((m.clientY - from[1]) / box.clientHeight) * 100), spread: fit(spread + ((m.clientX - from[0]) / box.clientWidth) * 100) }), up = () => { setDrag(false); box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); }; box.addEventListener("pointermove", move); box.addEventListener("pointerup", up); };
   return <div class="b-fx-large" data-drag={drag() ? "" : undefined} title="Drag up or down for the size, to the left or the right for the spread"><Canvas moves={() => true} onDown={down} draw={(c, w, h) => draw(c, w, h, p.of, p.fx(), clock.beats, true)} /><span>Drag: ↕ size {Math.round(p.fx().size)}, ↔ spread {Math.round(p.fx().spread)}</span></div>;
 }
-export function Shapes() {
+/** `only`: 1 attribute, or "All". */
+export function Shapes(p) {
   const can = (g) => whom().some((f) => canFx(f, g));
-  return (<div class="b-pals b-shapes"><For each={Object.keys(FX)}>{(g) => { const fx = () => fxOf(g)[0], runs = () => (fxOn(fx()) ? fx() : null); return <section><header><h4>{g}</h4></header>
-    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-shape" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} onClick={() => { if (!can(g)) return; giveFx(g, fx()?.shape === shape ? null : { shape }); set("reveal", [`[data-fx="${g}"]`]); }}><Show when={shape !== NO_FX} fallback={<i class="b-picture b-no-fx" />}><Canvas moves={() => true} draw={(c, w, h) => draw(c, w, h, g, runs()?.shape === shape ? runs() : START(g, shape), clock.beats)} /></Show><b>{shape}</b></button>}</For></div>
-    <Show when={runs()}><div class="b-fx-set" data-fx={g}><Large of={g} fx={runs} /><div><Choice label="Beats for 1 cycle" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} /><Slide label="Size" value={Math.round(runs().size)} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={Math.round(runs().spread)} onChange={(spread) => giveFx(g, { spread })} /></div></div></Show></section>; }}</For></div>);
+  return (<div class="b-pals b-shapes"><For each={Object.keys(FX).filter((g) => (p.only ?? "All") === "All" || g === p.only)}>{(g) => { const fx = () => fxOf(g)[0], runs = () => (fxOn(fx()) ? fx() : null); return <section><header><h4>{g}</h4></header>
+    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-shape" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} onClick={() => { if (!can(g)) return; giveFx(g, fx()?.shape === shape ? null : { shape }); set("reveal", [`[data-fx="${g}"]`]); }}><Show when={shape !== NO_FX} fallback={<i class="b-picture b-no-fx" />}><Canvas moves={() => true} draw={(c, w, h) => draw(c, w, h, g, runs()?.shape === shape ? runs() : fxStart(g, shape), clock.beats)} /></Show><b>{shape}</b></button>}</For></div>
+    <Show when={runs()}><div class="b-fx-set" data-fx={g}><Large of={g} fx={runs} /><div><Show when={runs().shape === "Strobe"} fallback={<Choice label="Beats for 1 cycle" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} />}><Choice label="Flashes in 1 beat" options={[1, 2, 4, 8]} picked={1 / runs().beats} onPick={(n) => giveFx(g, { beats: 1 / n })} /></Show><Slide label="Size" value={Math.round(runs().size)} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={Math.round(runs().spread)} onChange={(spread) => giveFx(g, { spread })} /></div></div></Show></section>; }}</For></div>);
 }

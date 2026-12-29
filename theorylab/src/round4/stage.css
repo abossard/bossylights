@@ -17,6 +17,7 @@
 .b-place h3 { margin: 0; font: 800 1.5rem/1.1 var(--font-display); overflow-wrap: anywhere; }
 .b-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0.625rem; }
 .b-onwall { width: 100%; aspect-ratio: 16 / 10; display: block; border: 1px solid var(--edge); }
+.b-place-head { display: flex; align-items: start; justify-content: space-between; gap: 0.5rem; } .b-placed small[data-warn] { color: var(--warn); font-weight: 700; } .b-placed small[data-warn]::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--warn); margin-right: 0.25rem; } .b-room canvas[data-truss] { cursor: move; } .b-places > .b-search { width: 100%; box-sizing: border-box; } .b-place .b-cards-line .b-small { flex: 1 1 auto; } .b-marks [data-pal] { display: grid; }
 .b-truss { border-top: 1px solid var(--line); padding-top: 0.5rem; }
 .b-truss header { display: flex; align-items: center; justify-content: space-between; }
 .b-way { margin: 0; color: var(--mute); } .b-way b { color: var(--paper); font: 800 1.25rem var(--font-display); margin-right: 0.75rem; }

@@ -7,7 +7,7 @@ const top3 = (c) => Math.max(...c), mean = (list) => [0, 1, 2].map((i) => list.r
 /** At most `most` of a list, with the same steps between them. */
 const some = (list, most) => (list.length <= most ? list : Array.from({ length: most }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / most)]));
 /** Draws `items` into the box [x, y, w, h]. `low`: the part of the height below the picture that the name covers. */
-export function drawLight(c, [x0, y0, w, h], items, { beats = 0, time = 0, scale = 1, low = 0 } = {}) {
+export function drawLight(c, [x0, y0, w, h], items, { beats = 0, time = 0, scale = 1, low = 0, still = false } = {}) {
   c.save(); c.beginPath(); c.rect(x0, y0, w, h); c.clip(); c.translate(x0, y0); c.globalCompositeOperation = "source-over"; c.fillStyle = DARK; c.fillRect(0, 0, w, h);
   const room = h * (1 - low), most = Math.max(1, Math.min(6, Math.floor(w / 18))), walls = some(items.filter((x) => x.cols > 1 && x.rows > 1 || kindOf(x.f) === "Panel"), 3), haze = items.filter((x) => kindOf(x.f) === "Haze"), all = items.filter((x) => !walls.includes(x) && !haze.includes(x)).flatMap((x) => (x.f.group ? some(x.rgb.map((rgb, n) => ({ ...x, points: [rgb], lamp: x.f.controls ? rgb : x.lamp, way: x.ways[n] ?? x.ways[0], h: n })), 4) : [{ ...x, points: x.rgb, way: x.ways[0], h: 0 }]));
   // A cue with only a movement or a gobo has no light of its own. Its picture shows it in a quiet white.
@@ -23,12 +23,14 @@ export function drawLight(c, [x0, y0, w, h], items, { beats = 0, time = 0, scale
     const at = [w * 0.07 + step * (n + 0.5), room * 0.06], to = aim(x, n, x.path || x.way[0] !== 50 || x.way[1] !== 50 ? x.way : [50, 50]);
     if (x.path) { c.strokeStyle = "rgb(244 239 230 / 0.38)"; c.lineWidth = Math.max(1, h * 0.014); c.beginPath(); for (let k = 0; k <= 32; k++) { const p = aim(x, n, x.path(beats + (k / 32) * x.beats, x.h)); if (k) c.lineTo(...p); else c.moveTo(...p); } c.stroke(); }
     const rgb = quiet ? QUIET : x.points.length > 1 ? mean(x.points) : x.lamp ?? x.points[0], lit = top3(rgb), size = Math.max(1.5, Math.min(h * 0.045, step * 0.12));
-    if (lit > 0.02) { const look = { ...x.look, strobe: x.look.strobe, level: Math.min(1, lit * (x.points.length > 1 ? 1.4 : 1)), rgb: rgb.map((v) => v / lit) }, o = { flat, angles: turned({}, look, time), time, scale, haze: moves ? 0.28 : 0.45, lens: Math.max(1, radius * 0.16) }; drawShaft(c, at, to, radius, look, o); drawPool(c, ...to, radius, look, o); }
+    if (lit > 0.02) { const look = { ...x.look, strobe: still ? undefined : x.look.strobe, level: Math.min(1, lit * (x.points.length > 1 ? 1.4 : 1)), rgb: rgb.map((v) => v / lit) }, o = { flat, angles: turned({}, look, time), time, scale, haze: moves ? 0.28 : 0.45, lens: Math.max(1, radius * 0.16) }; drawShaft(c, at, to, radius, look, o); drawPool(c, ...to, radius, look, o); }
     if (x.points.length > 1) { const all = some(x.points, 8), d = Math.min((step * 0.8) / all.length, h * 0.09); all.forEach((p, i) => { c.fillStyle = top3(p) < 0.02 ? "#2b2722" : css(p); c.fillRect(at[0] + (i - all.length / 2) * d, at[1] - d * 0.4, d * 0.8, d * 0.8); }); }
     else { c.fillStyle = lit > 0.02 ? css(quiet ? QUIET : x.points[0]) : "#3a352f"; c.beginPath(); c.arc(at[0], at[1], size, 0, 7); c.fill(); }
   });
   // On few lamps an intensity FX looks like a dimmer, so the curve of its shape is there too.
-  const fx = [...lamps, ...walls].find((x) => x.fx)?.fx, few = !walls.length && lamps.length < 4; if (fx && (few || fx.shape !== "Sparkle")) { c.strokeStyle = `rgb(244 239 230 / ${few ? 0.7 : 0.55})`; c.lineWidth = Math.max(1.5, h * 0.022); curve(c, [w * 0.07, room * 0.2, w * 0.86, room * 0.5], fx, beats); }
+  const fx = [...lamps, ...walls].find((x) => x.fx)?.fx, few = !walls.length && lamps.length < 4; if (fx && fx.shape !== "Strobe" && (few || fx.shape !== "Sparkle")) { c.strokeStyle = `rgb(244 239 230 / ${few ? 0.7 : 0.55})`; c.lineWidth = Math.max(1.5, h * 0.022); curve(c, [w * 0.07, room * 0.2, w * 0.86, room * 0.5], fx, beats); }
+  // A strobe has a flash as its sign, because its picture stands still with the light on.
+  if (fx?.shape === "Strobe" || all.some((x) => x.look.strobe)) { const k = Math.min(room * 0.5, w * 0.3), x = w - k * 0.62, y = room * 0.06; c.beginPath(); [[0.34, 0], [0.02, 0.56], [0.22, 0.56], [0.1, 1], [0.5, 0.38], [0.28, 0.38], [0.46, 0]].forEach(([a, b], i) => (i ? c.lineTo(x + a * k, y + b * k) : c.moveTo(x + a * k, y + b * k))); c.closePath(); c.lineWidth = 3; c.lineJoin = "round"; c.strokeStyle = DARK; c.stroke(); c.fillStyle = "#f4efe6"; c.fill(); }
   c.restore();
 }
 /** The curve of an intensity FX over its heads, from the first at the left to the last at the right. */

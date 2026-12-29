@@ -12,9 +12,9 @@ const area = ([c, r, w, h]) => ({ "grid-area": `${r + 1} / ${c + 1} / span ${h} 
 /** Follows the mouse on a grid. `move(layout, cell, first cell)` gives [the result of a function of the grid, the cells that he asks for], and at the end the result is 1 step with the name `what`. */
 function drag(e, dock, what, move) {
   if (e.button) return; e.preventDefault(); e.stopPropagation();
-  const base = gridOf(dock), box = document.querySelector(dock ? ".b-dock" : ".b-bench").getBoundingClientRect(), from = [e.clientX, e.clientY], line = (m) => [((m.clientX - box.left) / box.width) * base.columns, ((m.clientY - box.top) / box.height) * base.rows], start = line(e); let got = null;
+  const base = gridOf(dock), box = document.querySelector(dock ? ".b-dock" : ".b-bench").getBoundingClientRect(), from = [e.clientX, e.clientY], line = (m) => [((m.clientX - box.left) / box.width) * base.columns, ((m.clientY - box.top) / box.height) * base.rows], start = line(e), list = s.menu === "widgets"; let got = null;
   const go = (m) => { if (!got && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 5) return; const [next, at] = move(base, line(m), start); got = next; set({ menu: null, trying: { dock, layout: got.layout ?? base, why: refused(got), at } }); };
-  const end = (u) => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("keydown", stop, true); set("trying", null); if (u && got) JSON.stringify(got.layout) === JSON.stringify(base) ? set("say", refused(got)) : shape(what, got, dock); }, stop = (k) => { if (k.key === "Escape") { k.stopPropagation(); end(); } };
+  const end = (u) => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("keydown", stop, true); set({ trying: null, ...(list ? { menu: "widgets" } : {}) }); if (u && got) JSON.stringify(got.layout) === JSON.stringify(base) ? set("say", refused(got)) : shape(what, got, dock); }, stop = (k) => { if (k.key === "Escape") { k.stopPropagation(); end(); } };
   addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("keydown", stop, true);
 }
 /** Moves a widget, or brings a new one from the list. The others make room while he drags. */
@@ -38,12 +38,12 @@ function Widget(p) {
   const row = WIDGETS[p.of]; let last; const at = () => (last = grid.find(gridOf(p.dock), p.of)?.at ?? last), side = () => !p.dock && !s.editing && (grid.sideOf(gridOf(), at()) ?? row.side);
   return (<div class="b-widget" data-widget={p.of} data-side={side()} style={area(at())}>
     <div class="b-inside" inert={s.editing}><Dynamic component={row.view} />
-      <Show when={side()}><button type="button" class="b-fold" aria-label={`Collapse ${row.name}`} title={`Collapse ${row.name}`} onClick={() => shape(`Collapse ${row.name}`, { layout: grid.collapse(layoutNow(), p.of) })}>{side() === "left" ? "‹" : "›"}</button></Show></div>
+      <Show when={side()}><button type="button" class="b-fold" aria-label={`Collapse ${row.name}`} title={`Collapse ${row.name}`} onClick={() => shape("", { layout: grid.collapse(layoutNow(), p.of) }, false, true)}>{side() === "left" ? "‹" : "›"}</button></Show></div>
     <Show when={s.editing}><div class="b-cover" onPointerDown={carry(p.of)}><b>{row.name}</b><Show when={!row.stays}><button type="button" class="b-remove" aria-label={`Remove ${row.name}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => shape(`Remove ${row.name}`, { layout: grid.remove(gridOf(p.dock), p.of) }, p.dock)}>×</button></Show><i class="b-size" title="Drag to change the size" onPointerDown={resize(p.of)} /></div></Show>
   </div>);
 }
 /** The collapsed widgets of 1 side. A press expands one. */
-const Strip = (p) => { const list = () => layoutNow().widgets.filter((x) => x.closed && (x.at[0] ? "right" : "left") === p.side); return <Show when={list().length}><div class="b-strip"><For each={list()}>{({ widget }) => <button type="button" aria-label={`Expand ${WIDGETS[widget].name}`} onClick={() => shape(`Expand ${WIDGETS[widget].name}`, grid.expand(layoutNow(), widget, least))}><i>{p.side === "left" ? "›" : "‹"}</i><b>{WIDGETS[widget].name}</b></button>}</For></div></Show>; };
+const Strip = (p) => { const list = () => layoutNow().widgets.filter((x) => x.closed && (x.at[0] ? "right" : "left") === p.side); return <Show when={list().length}><div class="b-strip"><For each={list()}>{({ widget }) => <button type="button" aria-label={`Expand ${WIDGETS[widget].name}`} onClick={() => shape("", grid.expand(layoutNow(), widget, least), false, true)}><i>{p.side === "left" ? "›" : "‹"}</i><b>{WIDGETS[widget].name}</b></button>}</For></div></Show>; };
 
 export function Grid(p) {
   const here = () => gridOf(p.dock), ids = createMemo(() => grid.opened(here()).map((x) => x.widget), [], { equals: (a, b) => a.join() === b.join() }), lines = createMemo(() => (p.dock || s.editing ? [] : grid.borders(here())));
@@ -73,8 +73,8 @@ export function EditBar() {
 }
 /** Each widget with a small live picture. A press adds it, and a drag also gives it its place. */
 function WidgetList() {
-  const Item = (p) => { const { name, view, dock } = WIDGETS[p.of], here = () => grid.find(gridOf(dock), p.of); return <button type="button" disabled={!!here()} onPointerDown={carry(p.of)} onClick={() => { set("menu", null); shape(`Add ${name}`, grid.add(gridOf(dock), p.of, least), dock); }}><div class="b-preview" inert><div class="b-inside"><Dynamic component={view} /></div></div><b>{name}</b><small>{here() ? (dock ? "In the dock" : "In this layout") : `${least(p.of, gridOf(dock)).join(" x ")} cells or more`}</small></button>; };
-  return <div class="b-over b-widget-list"><For each={[false, true]}>{(dock) => <><h3>{dock ? "Widgets for the dock" : "Widgets for this layout"}</h3><div data-dock={dock ? "" : undefined}><For each={Object.keys(WIDGETS).filter((w) => !!WIDGETS[w].dock === dock)}>{(w) => <Item of={w} />}</For></div></>}</For></div>;
+  const Item = (p) => { const { name, view, dock } = WIDGETS[p.of], here = () => grid.find(gridOf(dock), p.of); return <button type="button" disabled={!!here()} onPointerDown={carry(p.of)} onClick={() => { shape(`Add ${name}`, grid.add(gridOf(dock), p.of, least), dock); if (!s.say) set("say", `Added ${name}`); }}><div class="b-preview" inert><div class="b-inside"><Dynamic component={view} /></div></div><b>{name}</b><small>{here() ? (dock ? "In the dock" : "In this layout") : "Press or drag to add"}</small></button>; };
+  return <div class="b-over b-widget-list"><header><b role="status">{s.say || "Press a widget to add it. Drag it to give it a place."}</b><button type="button" onClick={() => set("menu", null)}>Close</button></header><For each={[false, true]}>{(dock) => <><h3>{dock ? "Widgets for the dock" : "Widgets for this layout"}</h3><div data-dock={dock ? "" : undefined}><For each={Object.keys(WIDGETS).filter((w) => !!WIDGETS[w].dock === dock)}>{(w) => <Item of={w} />}</For></div></>}</For></div>;
 }
 /** New, rename, remove and reset. */
 export function LayoutMenu() {

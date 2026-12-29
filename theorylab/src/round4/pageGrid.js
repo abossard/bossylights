@@ -40,8 +40,8 @@ export function fitAt(page, n, cell) {
   const layout = layoutOf(page), [columns] = sizeOf(page), [w, h] = usual(cell), min = least(cell), at = (x, y) => [n % columns, Math.floor(n / columns), x, y];
   for (let y = h; y >= min[1]; y--) for (let x = w; x >= min[0]; x--) if (grid.fits(layout, at(x, y))) return [x, y]; return null;
 }
-/** The first cell where `cell` fits, in its usual size when there is such a place. */
-export function nextFor(page, cell) { const free = freeOf(page), full = usual(cell).join(); return free.find((n) => fitAt(page, n, cell)?.join() === full) ?? free.find((n) => fitAt(page, n, cell)); }
+/** The first cell where `cell` fits, in its usual size when there is such a place. `from`: the search starts there. */
+export function nextFor(page, cell, from = 0) { const all = freeOf(page), free = [...all.filter((n) => n >= from), ...all.filter((n) => n < from)], full = usual(cell).join(); return free.find((n) => fitAt(page, n, cell)?.join() === full) ?? free.find((n) => fitAt(page, n, cell)); }
 /** Another number of columns and rows. Each button keeps its cell, and those outside go to the nearest free cells. `moved`: how many. */
 export function regrid(page, columns, rows) {
   const all = layoutOf(page, columns, rows).widgets, inside = ({ at: [c, r, w, h] }) => c + w <= columns && r + h <= rows; let layout = { columns, rows, widgets: all.filter(inside) }; const out = all.filter((x) => !inside(x)).sort((a, b) => b.at[2] * b.at[3] - a.at[2] * a.at[3]);

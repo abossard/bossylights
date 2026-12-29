@@ -9,13 +9,28 @@ export const loadRanges = () => (loading ??= import("./ranges.json", { with: { t
   data = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }));
 
+/** Names of the fixture file in the words of an operator: Off, Time, and Gobo 3 index in place of Angle (3). A time moves no wheel and no prism, so it is only an amount. */
+function plainWords(list) {
+  const prisms = list.some((r) => r.kind === "turn" && r.prism), twice = (word) => list.some((r) => r.name === `${word} (2)`); let slot = "";
+  for (const r of list) {
+    const [, word, n] = r.name.match(/^(.*?)(?: \((\d+)\))?$/); if (["gobo", "prism"].includes(r.kind)) slot = r.name;
+    if (/^function is off/i.test(word)) Object.assign(r, { name: "Off", kind: "none" }); else if (/^time of /i.test(word)) Object.assign(r, { name: "Time", kind: "level", amount: true });
+    else if (word === "Angle" && (slot || prisms)) r.name = slot ? `${slot} index` : `Prism ${n ?? (twice(word) ? 1 : "")} index`.replace("  ", " ");
+    else if (r.kind === "turn" && /^Prism (counter-)?clockwise$/.test(word) && (n || twice(word))) r.name = word.replace("Prism", `Prism ${n ?? 1}`);
+  }
+}
+/** Is this the channel for the time or the speed of another one, and not for the light? */
+export const isTime = (name) => /\btime\b|^auto ?focus/i.test(name ?? "");
+/** The picture of a gobo: its name in gobos.json, else the sign for "no picture" with the number of the gobo. */
+export const goboOf = (r) => r.gobo ?? `?${r.name.match(/\d+/)?.[0] ?? ""}`;
+
 const unpack = (i) => { // a list as it is in the file: [width, item, number of the name], or [-n, ...] for n ranges that count up
   const x = data.lists[i], out = []; let at = 0;
   for (let p = 0; p < x.length;) {
     const n = x[p] < 0 ? -x[p++] : 1, width = x[p++], [name, kind, m = {}] = data.items[x[p++]], first = name.includes("#") ? x[p++] : 0;
     for (let k = 0; k < n; k++, at += width) out.push({ name: name.replace("#", first + k), kind, from: at, to: at + width - 1, amount: "u" in m, up: m.u ?? 1, ...(m.c && { colours: m.c }), ...("g" in m && { gobo: data.gobos[m.g] }), ...("g2" in m && { gobo2: data.gobos[m.g2] }), ...(m.half && { half: true }), ...(m.k && { shake: true }), ...("t" in m && { turn: m.t }), ...(m.p && { prism: true }), ...(m.f && { facets: m.f }), ...(m.d && { degrees: m.d }), ...(m.h && { hz: m.h }), ...(m.w && { wave: m.w }) });
   }
-  const wheel = out.filter((r) => r.kind === "gobo" || r.kind === "colour").length > 1; if (wheel) for (const r of out) if (r.kind === "turn") r.wheel = true;
+  plainWords(out); const wheel = out.filter((r) => r.kind === "gobo" || r.kind === "colour").length > 1; if (wheel) for (const r of out) if (r.kind === "turn") r.wheel = true;
   return out;
 };
 const listOf = (i) => { if (!unpacked.has(i)) unpacked.set(i, unpack(i)); return unpacked.get(i); };
@@ -25,7 +40,7 @@ const listOf = (i) => { if (!unpacked.has(i)) unpacked.set(i, unpack(i)); return
 const OWN = "CGXeksvzfFihnot", ready = new Map();
 export const hasOwn = (l) => OWN.includes(l[0]) && /^.\d*$/.test(l);
 /** A name of the file as a name on the screen: 1 capital at the start, and each short form as it is. */
-const title = (name) => { const t = name.replace(/stroboscope/gi, "strobe").replace(/\b[A-Z][a-z]+/g, (w) => w.toLowerCase()); return t.slice(0, 1).toUpperCase() + t.slice(1); };
+const title = (name) => { const t = name.replace(/stroboscope/gi, "strobe").replace(/\b(rotating )?gobo (indexing (and|&|\/) rotation|rotation (and|&|\/) indexing)\b/i, "gobo rotation").replace(/\bprism (indexing (and|&|\/) rotation|rotation (and|&|\/) indexing)\b/i, "prism rotation").replace(/\b[A-Z][a-z]+/g, (w) => w.toLowerCase()); return t.slice(0, 1).toUpperCase() + t.slice(1); };
 /** The controls of a mode: { all: [{ key, name, list }], at: the key of each channel }. The best channel of a letter has the key G, and the next ones have G2 and G3. The heads of 1 fixture share a control. `mode` is the place of the mode in the library. A type that is not in the library has no names and no ranges. */
 export function controlsIn(type, mode, letters, heads = 1) {
   const id = `${type}|${mode}|${letters}|${heads}`; if (ready.has(id)) return ready.get(id);
@@ -128,9 +143,9 @@ const grow = (low, high) => (place) => low * (high / low) ** place, TURN = grow(
 export function beamLook(all, value) {
   const look = {}, at = (l) => all.flatMap(({ key, list }) => { if (key[0] !== l || !list) return []; const v = value(key); if (v === undefined) return []; const r = rangeAt(list, v); return [{ list, r, place: placeIn(r, v) }]; }), plainOf = (l) => { const c = all.find((x) => x.key === l && !x.list); return c && value(l); };
   for (const { list, r, place } of at("G")) {
-    if (r.kind === "gobo") Object.assign(look, r.gobo && { gobo: r.gobo }, r.half && { half: true, gobo2: r.gobo2 ?? null, gobo: r.gobo ?? null }, r.shake && { shake: SHAKE(r.amount ? place : 0.5) }, !r.gobo && !r.half && { unknown: r.name });
+    if (r.kind === "gobo") Object.assign(look, { gobo: goboOf(r) }, r.half && { half: true, gobo2: r.gobo2 ?? null, gobo: r.gobo ?? null }, r.shake && { shake: SHAKE(r.amount ? place : 0.5) }, !r.gobo && !r.half && { unknown: r.name });
     else if (["turn", "rainbow"].includes(r.kind) && r.turn !== 0) {
-      const slots = list.filter((x) => (x.kind === "gobo" && x.gobo && !x.shake && !x.half) || x.kind === "open").map((x) => x.gobo ?? null), way = r.turn ?? 1;
+      const slots = list.filter((x) => (x.kind === "gobo" && !x.shake && !x.half) || x.kind === "open").map((x) => (x.kind === "open" ? null : goboOf(x))), way = r.turn ?? 1;
       if (slots.length > 2) Object.assign(look, { gobos: [...new Set(slots)], gobosTurn: way * WHEEL(r.amount ? place : 0.5) }); else look.goboTurn = way * TURN(r.amount ? place : 0.5);
     } else if (r.kind === "angle") look.goboAngle = degrees(r, place) / 360;
   }

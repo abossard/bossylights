@@ -10,7 +10,7 @@ import { clock, s, show } from "./store.js";
 const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos])));
 // 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time: 1 or more in each frame, and no more than 4 ms.
 const live = new Set(), once = new Set(); let raf = 0, count = 0;
-const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Small pictures", () => { if (count % 2) for (const draw of live) draw(now); const from = performance.now(); for (const draw of once) { once.delete(draw); draw(now); if (performance.now() - from > 4) break; } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
+const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Pictures on buttons", () => { if (count % 2) for (const draw of live) draw(now); const from = performance.now(); for (const draw of once) { once.delete(draw); draw(now); if (performance.now() - from > 4) break; } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
 const wake = () => { raf ||= requestAnimationFrame(loop); };
 /** A canvas that draws itself: `draw(context, width, height, moves, scale)`, again when `key()` changes, and all the time while `moves()`. */
 export function Canvas(p) {
@@ -21,15 +21,15 @@ export function Canvas(p) {
   onCleanup(() => { live.delete(draw); once.delete(draw); });
   return <canvas ref={box} class={`b-picture ${p.class ?? ""}`} aria-hidden="true" onPointerDown={(e) => p.onDown?.(e)} />;
 }
-/** Where an FX stands in a still picture, in beats: here a Chase has its light near the middle. */
-const STILL = 2.4;
+/** Where an FX stands in a still picture, in beats: here a Chase has its light near the middle, and a Strobe is on. */
+const STILL = 2;
 /** The light of a cue stack or of 1 cue. `cues()`: the cues, `cue()`: the one that plays, else none, `moves()`, `speed()`. With several cues, a still picture shows up to 4 of them side by side, and under the mouse they come one after the other. `low`: the part at the bottom that the name covers, less on a high picture. */
 export function Picture(p) {
   const [late, setLate] = createSignal(0), text = createMemo(() => JSON.stringify([p.cues().map((c) => c.values), p.cue?.(), p.speed?.()]));
   // A gobo is a picture that loads. When it is here, the still picture is drawn again.
   createEffect(on([text, () => s.gobos], () => { const names = [...new Set(text().match(/"is":"[^"|]+/g) ?? [])].map((x) => x.slice(6)).filter(goboSrc); if (names.length) ready(names).then(() => setLate((n) => n + 1)); }));
   const draw = (c, w, h, moves, scale) => {
-    const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
+    const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
     const now = p.cue?.() ?? (moves && cues.length > 1 ? Math.floor(beats / 2) % cues.length : undefined), list = now !== undefined ? [cues[now] ?? cues[0]] : cues.slice(0, 4), wide = w / list.length;
     list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
   };

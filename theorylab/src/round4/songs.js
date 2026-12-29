@@ -42,11 +42,13 @@ export function follow(song, cues, was, now, borders) {
     return same(c.to, was) && now - c.at >= least ? { ...c, to: now } : c;
   });
 }
-/** The place of a new cue for a hand at `t`: from the nearest bar to the end of the phase there. Or why it cannot be there. */
-export function placeCue(song, phases, cues, stack, t) {
-  let at = snap(song, t); if (at > song.length - barLong(song)) at = snap(song, song.length - barLong(song) * 1.5); const to = phaseAt(phases, at).to;
-  return cues.some((c) => c.stack === stack && c.at < to - 0.02 && at < c.to - 0.02) ? { at, to, why: "already plays here" } : { at, to };
+/** The place of a new cue for a hand at `t`: from the nearest bar to the end of the phase there, or `most` bars. Or why it cannot be there. */
+export function placeCue(song, phases, cues, stack, t, most = Infinity) {
+  let at = snap(song, t); if (at > song.length - barLong(song)) at = snap(song, song.length - barLong(song) * 1.5); const to = Math.min(phaseAt(phases, at).to, at + most * barLong(song));
+  return cues.some((c) => c.stack === stack && !c.off && c.at < to - 0.02 && at < c.to - 0.02) ? { at, to, why: "already plays here" } : { at, to };
 }
+/** The start of a phase that is no more than `far` seconds from `t`, or undefined. A hand near it means it. */
+export const startNear = (phases, t, far) => phases.map((x) => x.from).filter((x) => Math.abs(x - t) <= far).sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0];
 /** A cue at another place, inside the song, and not shorter than 1 beat. `part`: the full cue, or its start or its end. */
 export function movedCue(song, cue, part, by, beats = 4) {
   const least = song.period; if (part === "start") return { at: clamp(snap(song, cue.at + by, beats), 0, cue.to - least) }; if (part === "end") return { to: clamp(snap(song, cue.to + by, beats), cue.at + least, song.length) };
@@ -56,11 +58,11 @@ export function movedCue(song, cue, part, by, beats = 4) {
 export function lines(cues) { const ends = [], list = [...cues].sort((a, b) => a.at - b.at || a.id - b.id).map((c) => { let n = ends.findIndex((end) => end <= c.at + 0.02); if (n < 0) n = ends.length; ends[n] = c.to; return [c, n]; }); return { list, count: Math.max(1, ends.length) }; }
 
 // ---- what plays
-/** The cue stacks at `t`, the highest first: the cues, then those of the phase, then those of the whole song. `of` gives the cue stacks of a label. */
+/** The cue stacks at `t`, the highest first: the cues, then those of the phase, then those of the whole song. `of` gives the cue stacks of a label. A cue with `off` stops what gave this light before it. */
 export function playsAt(phases, of, cues, t) {
   const p = phaseAt(phases, t), row = (label, from, i) => [...of(label)].reverse().map((stack) => ({ key: `${label} ${i} ${stack}`, stack, from, fade: null }));
-  const all = [...cues.filter((c) => c.at <= t + 0.005 && t < c.to - 0.005).sort((a, b) => b.at - a.at || b.id - a.id).map((c) => ({ key: `cue ${c.id}`, stack: c.stack, from: c.at, fade: c.fade })), ...(p ? row(p.label, p.from, p.i) : []), ...row(WHOLE, 0, 0)];
-  return all.filter((x, i) => all.findIndex((y) => y.stack === x.stack) === i);
+  const now = cues.filter((c) => c.at <= t + 0.005 && t < c.to - 0.005), offs = now.filter((c) => c.off), all = [...cues.filter((c) => !c.off && c.at <= t + 0.005 && t < c.to - 0.005).sort((a, b) => b.at - a.at || b.id - a.id).map((c) => ({ key: `cue ${c.id}`, stack: c.stack, from: c.at, fade: c.fade })), ...(p ? row(p.label, p.from, p.i) : []), ...row(WHOLE, 0, 0)];
+  return all.filter((x, i) => all.findIndex((y) => y.stack === x.stack) === i && !offs.some((o) => o.stack === x.stack && x.from < o.at + 0.005));
 }
 /** Which cue of a cue stack plays this long after its start, and how long already, or null when it ended. `long` gives the seconds of a wait time. */
 export function stepAt(stack, since, long) {
@@ -81,7 +83,14 @@ export function loud(song, from, to) {
   const sign = song.energy[Math.floor(barOf(song, from) + 0.001) - 1]; return sign === undefined || sign === "." ? null : SIGNS.indexOf(sign) / 63;
 }
 /** The songs that have each word of the text in the title, the artist, the version or a label. */
-export const found = (text) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return SONGS.filter((x) => words.every((w) => `${x.title} ${x.artist} ${x.version} ${Math.round(x.bpm)}`.toLowerCase().includes(w))); };
+export const found = (text, list) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return list.filter((x) => words.every((w) => `${x.title} ${x.artist} ${x.version} ${Math.round(x.bpm)}`.toLowerCase().includes(w))); };
+
+/** A song from the name of its file, "Artist - Title.mp3". The mockup reads only the name, so the tempo, the phases and the energy are simulated. */
+export function songOf(file) {
+  const [, a, b] = file.replace(/\.\w+$/, "").replace(/_/g, " ").match(/^(?:\d+[\s.-]+)?(?:(.+?)\s+-\s+)?(.+)$/) ?? [, "", file], seed = [...file].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7), bpm = 120 + (seed % 10), period = 60 / bpm, first = 0.2, form = [["Intro", 16 + 16 * (seed % 2), "k"], ["Buildup", 8, "r"], ["Drop", 32, "9"], ["Breakdown", 16 + 8 * (seed % 3), "e"], ["Buildup", 8, "s"], ["Drop", 32, "+"], ["Outro", 16, "j"]];
+  let bar = 0; const phases = [], energy = form.map(([label, bars, sign]) => { phases.push([bar ? first + bar * period * 4 : 0, label]); bar += bars; return Array.from({ length: bars }, (_, i) => SIGNS[Math.max(4, Math.min(63, SIGNS.indexOf(sign) + (label === "Buildup" ? i * 2 : ((seed >> (i % 7)) % 5) - 2)))]).join(""); }).join("");
+  return { id: `file/${file}`, title: b.trim(), artist: a?.trim() || "Unknown artist", version: "", bpm, period, first, length: first + bar * period * 4, phases, energy, simulated: true };
+}
 
 // ---- the light that a song has before he changes it
 const IDEAS = { Intro: ["Blue", "Wave"], Buildup: ["Violet", "Chase"], Drop: ["Colour chase", "Circle", "Haze"], Breakdown: ["Cyan", "Line"], Outro: ["Blue", "Sparkle"] };

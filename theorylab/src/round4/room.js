@@ -44,8 +44,15 @@ export function line(room, on, point, n, taken, offsets) {
   const ends = off.map((o) => dot(o, across)), low = -long / 2 - Math.min(...ends), top = long / 2 - Math.max(...ends), want = clamp(dot(point, across), Math.min(low, top), Math.max(low, top));
   const at = (to) => off.map((o) => stick(room, on, plus(plus(point, across, to - dot(point, across)), o))), clash = (list) => list.some((p) => taken.some((q) => Math.hypot(...minus(p, q)) < 0.24));
   for (let d = 0; d < 3; d += 0.05) for (const to of [want + d, want - d]) if (to >= low - 0.001 && to <= top + 0.001) { const list = at(to); if (!clash(list)) return list; }
+  // No room for all of them side by side: each one takes a free place between the others, the nearest ones first.
+  const middle = dot(point, across), near = (step) => Array.from({ length: Math.floor((long * 0.98) / step) + 1 }, (_, i) => -long * 0.49 + i * step).map((x) => stick(room, on, plus(point, across, x - middle))).filter((p) => !clash([p])).sort((a, b) => Math.abs(dot(a, across) - middle) - Math.abs(dot(b, across) - middle)).slice(0, n);
+  for (const step of [0.5, 0.4, 0.32, 0.25]) { const list = near(step); if (list.length === n) return list.sort((a, b) => dot(a, across) - dot(b, across)); }
   return at(want);
 }
+/** How many of these points are on a fixture that is already there. */
+export const overlaps = (list, taken) => list.filter((p) => taken.some((q) => Math.hypot(...minus(p, q)) < 0.24)).length;
+/** A panel of this width, moved so far that its sides stay inside the room. */
+export const inRoom = (room, on, p, wide) => { const { across } = frameOf(on), half = Math.max(0, (across[0] ? room.width : room.depth) / 2 - wide / 2), x = dot(p, across); return plus(p, across, clamp(x, -half, half) - x); };
 /** The first place for each fixture, when he does not say where: lamps that move, FX and strobes on the trusses, a wall of pixels on the back wall, a long strip and the haze at the front, and the others on the floor at the back. */
 export function arrange(room, list, taken) {
   const all = [...taken], out = new Map(), w = room.width / 2, d = room.depth / 2, put = (f, p) => { out.set(f.id, p); all.push(p); };

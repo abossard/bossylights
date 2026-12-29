@@ -1,12 +1,15 @@
 // The widgets of the patch: the fixture library, the DMX map or the list, and the details of the fixtures.
-import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
-import { addressAt, Choice, Decide, Edit, Entry, Field, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
+import { addressAt, bring, Choice, Decide, Edit, Entry, Field, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
 import { addresses, baseOf, channels, controlsOf, CORNERS, DOES, groupOf, GROUPS, isLetter, KINDS, nameOf, nameOn, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
-import { addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pending, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup, wasOf } from "./store.js";
+import { addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, fixture, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pending, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup, wasOf } from "./store.js";
 import { FIELDS, readSheet } from "./plan.js";
 
 const COLUMNS = [["no", "No.", "3.4rem"], ["name", "Name", "22%"], ["at", "Address", "5.5rem"], ["type", "Type"], ["mode", "Mode", "15%"], ["size", "Ch", "3.2rem"], ["groups", "Groups", "15%"], ["out", "Output", "7rem"]];
 export function DmxMap() {
+  // The selected fixtures are always in view: after another address, and when another widget selects them.
+  let box; const where = createMemo(() => s.sel.map((id) => `${id}:${fixture(id)?.at}`).join());
+  createEffect(on(() => [where(), s.map, s.zoom], () => { if (s.sel.length && !s.held) requestAnimationFrame(() => { const all = s.sel.map((id) => box?.querySelector(`[data-row="${id}"]`)).filter(Boolean), a = box?.getBoundingClientRect(), seen = (e) => { const b = e.getBoundingClientRect(); return b.top >= a.top - 2 && b.bottom <= a.bottom + 2; }; if (all.length && !all.some(seen)) bring(box, all[0]); }); }));
   const head = (id, name) => <th aria-sort={s.sort === id ? (s.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => set(s.sort === id ? { down: !s.down } : { sort: id, down: false })}>{name}</button></th>;
   const mine = (f) => (s.sel.includes(f.id) ? [...s.sel] : [f.id]), moved = () => show.fixtures.filter(wasOf).length, all = () => show.fixtures.length;
   const onHead = (n) => (e) => { if (e.button) return; if (s.focus === "type") set("spot", freeAt(n)); else select(show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === n)).map((f) => f.id)); };
@@ -18,7 +21,7 @@ export function DmxMap() {
       <Show when={s.map === "Map"}><Choice bare label="Size" options={["S", "M", "L"]} picked={s.zoom} onPick={(z) => set("zoom", z)} /></Show>
       <Choice bare label="View" options={["Map", "List"]} picked={s.map} onPick={(m) => { set({ map: m, spot: null }); showSelected(); }} /></>}>
       <Show when={s.map === "Map"} fallback={
-        <div class="b-scroll b-list-box" onPointerDown={(e) => !e.target.closest("tr") && select([])}><table class="b-table b-list"><colgroup><For each={COLUMNS}>{([, , wide]) => <col style={{ width: wide }} />}</For></colgroup><thead><tr><For each={COLUMNS}>{([id, name]) => head(id, name)}</For></tr></thead>
+        <div class="b-scroll b-list-box" ref={box} onPointerDown={(e) => !e.target.closest("tr") && select([])}><table class="b-table b-list"><colgroup><For each={COLUMNS}>{([, , wide]) => <col style={{ width: wide }} />}</For></colgroup><thead><tr><For each={COLUMNS}>{([id, name]) => head(id, name)}</For></tr></thead>
           <tbody><For each={rows()}>{(f) => (
             <tr data-row={f.id} data-sel={s.sel.includes(f.id) ? "" : undefined} onPointerDown={(e) => e.target.tagName !== "INPUT" && !e.button && pick(f.id, e, rows().map((x) => x.id))}>
               <td class="n"><Edit value={f.no} label="Number" refuse={(t) => numberFault([f.id], t)} onText={(t) => setNumbers([f.id], t)} /></td>
@@ -26,7 +29,7 @@ export function DmxMap() {
               <td class="n" data-was={wasOf(f) ? "" : undefined}><Edit value={place(f.at)} label="Address" refuse={(t) => addressFault([f.id], t)} onText={(t) => setAddress([f.id], t)} /><Show when={wasOf(f)?.at !== f.at && wasOf(f)}>{(old) => <small>was {place(old().at)}</small>}</Show></td>
               <td title={typeName(f)}>{typeName(f)}</td><td title={modeName(f)}><Show when={typeOf(f)?.modes.length > 1} fallback={modeName(f)}><select class="b-mode" aria-label={`Mode of ${f.name}`} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => { const m = e.currentTarget.value; remake("Change the mode", mine(f).filter((id) => show.fixtures.find((x) => x.id === id).type === f.type), (x) => { x.mode = m; }); }}><For each={typeOf(f).modes}>{(m) => <option value={m.name} selected={m.name === f.mode}>{m.name}</option>}</For></select></Show></td><td class="n">{channels(f)}</td><td title={groupNames(f)}>{groupNames(f)}</td><td><Sent u={uni(f.at)} /></td>
             </tr>)}</For></tbody></table></div>}>
-        <div class="b-scroll b-unis" data-zoom={s.zoom} onPointerMove={(e) => set("hover", addressAt(e.clientX, e.clientY))} onPointerLeave={() => set("hover", null)}><For each={Array.from({ length: universeCount() }, (_, i) => i + 1)}>{(n) => <Universe n={n} zoom={s.zoom} onHead={onHead(n)} />}</For></div>
+        <div class="b-scroll b-unis" ref={box} data-zoom={s.zoom} onPointerMove={(e) => set("hover", addressAt(e.clientX, e.clientY))} onPointerLeave={() => set("hover", null)}><For each={Array.from({ length: universeCount() }, (_, i) => i + 1)}>{(n) => <Universe n={n} zoom={s.zoom} onHead={onHead(n)} />}</For></div>
       </Show>
     </View>
   );

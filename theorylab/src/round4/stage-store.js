@@ -1,14 +1,17 @@
 // What the widgets of the stage share: the view, what he drags, and each change of a place or of the aim. The rules are in room.js.
 import { createMemo, createRoot, createSignal } from "solid-js";
-import { boardOf, headsOf, kindOf, lettersOf, nameOf } from "./model.js";
-import { arrange, dot, faceFor, frameOf, line, minus, onOf, panelSize, pivot, plus, pointOf, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
+import { produce } from "solid-js/store";
+import { boardOf, headsOf, kindOf, lettersOf, nameOf, repaint } from "./model.js";
+import { arrange, dot, faceFor, frameOf, inRoom, line, overlaps, minus, onOf, panelSize, pivot, plus, pointOf, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
 import { heldOver } from "./things.js";
-import { bodies, change, give, s, set, show, thing, whom } from "./store.js";
+import { bodies, change, give, s, set, show, storePalette, thing, whom } from "./store.js";
 
 export const room = () => show.room;
 export const [view, setView] = createSignal("Front");
 /** What a press in the room does with the selected heads: all look at 1 point, or they look at a line. */
 export const [how, setHow] = createSignal("Point");
+/** How high over the floor the heads look when he presses the floor, in m: 0, or the face of a person. */
+export const [high, setHigh] = createSignal(0), FACE = 1.6;
 /** Where the heads look since the last press: 1 or 2 points in the room, with the time of the press. */
 export const [aimed, setAimed] = createSignal(null);
 
@@ -32,7 +35,16 @@ export const pivots = ({ f, at, on }) => { const n = f.group && !f.wall ? headsO
 
 // ---- places
 const taken = (ids) => placed().filter((x) => !ids.includes(x.f.id) && !x.f.panel && x.f.id !== "all").map((x) => x.at);
-const store = (what, points, also) => change(what, (d) => { const r = d.room; also?.(d); for (const x of [...d.fixtures, ...d.groups]) if (points.has(x.id)) x.spot = spotOf(r, points.get(x.id)); });
+const store = (what, points) => { change(what, (d) => { const r = d.room; for (const x of [...d.fixtures, ...d.groups]) if (points.has(x.id)) { const p = points.get(x.id), f = thing(x.id); x.spot = spotOf(r, f.panel || f.wall ? inRoom(r, onOf(r, p), p, sizeOf(f)[0]) : p); } }); lookAgain(what); };
+/** A palette that he stored after Point keeps the point in the room. When the room or a fixture moves, its heads get the pan and tilt for this point again, also in the cues. It is a part of the same step of Undo. */
+function lookAgain(what) {
+  const list = show.palettes.filter((q) => q.kind === "Position" && q.look); if (!list.length) return;
+  const next = list.map((q) => { const all = placed().filter((x) => q.each[x.f.id] && moves(x.f)), way = ways(all.map((x) => ({ x, from: pivots(x)[0], key: x.f.id })), ...q.look).more; return [q.id, { ...q.each, ...Object.fromEntries(Object.entries(way).map(([id, v]) => [id, { ...q.each[id], ...v }])) }]; }).filter(([id, each]) => JSON.stringify(each) !== JSON.stringify(show.palettes.find((q) => q.id === id).each));
+  if (next.length) change(what, (d) => { for (const [id, each] of next) { const q = d.palettes.find((y) => y.id === id); q.each = each; for (const x of d.stacks) for (const c of x.cues) repaint(c.values, { ...q, each }, thing); } });
+  if (next.length) set(produce((d) => { for (const [id, each] of next) repaint(d.hand, { ...show.palettes.find((q) => q.id === id), each }, thing); }));
+}
+/** The point that a position palette keeps, or null when the heads do not look at 1 point now. */
+export const storeAim = () => { const a = aimed(); storePalette("Position", undefined, a && a.of === JSON.stringify(heads().map((f) => [f.id, ...["P", "T"].map((l) => s.hand[f.id]?.[l])])) ? JSON.parse(JSON.stringify(a.points)) : null); };
 const names = (ids) => nameOf(ids.map(thing));
 /** Where these things go when he lets go over `target`: in their old order when they come from 1 carrier, else side by side. */
 export function landing(ids, target) {
@@ -47,11 +59,14 @@ export const moveTo = (ids, on) => { const at = ids.map(placeOf).filter(Boolean)
 /** 1 number of the place in m, for all of them: 0 across, 1 up, 2 deep, as the room has it. */
 export const setPoint = (ids, i, v) => store("Change the place", new Map(ids.map(placeOf).filter(Boolean).map((x) => { const p = [...x.at]; p[i] = v; return [x.f.id, p]; })));
 /** The same distance between them, from the first to the last. */
-export function spaceEvenly(ids) { const list = ids.map(placeOf).filter(Boolean), { across } = frameOf(list[0].on), by = [...list].sort((a, b) => dot(a.at, across) - dot(b.at, across)), a = dot(by[0].at, across), b = dot(by.at(-1).at, across); store("Space evenly", new Map(by.map((x, i) => [x.f.id, plus(x.at, across, a + ((b - a) * i) / (by.length - 1) - dot(x.at, across))]))); }
+export function spaceEvenly(ids, full) {
+  const r = room(), on0 = placeOf(ids[0]).on; if (full) ids = placed().filter((x) => x.on === on0 && x.f.id !== "all" && !x.f.panel && !x.f.wall).map((x) => x.f.id); const list = ids.map(placeOf).filter(Boolean), { across } = frameOf(list[0].on), by = [...list].sort((a, b) => dot(a.at, across) - dot(b.at, across)), long = (across[0] ? r.width : r.depth) * 0.42, a = full ? -long : dot(by[0].at, across), b = full ? long : dot(by.at(-1).at, across), points = new Map(by.map((x, i) => [x.f.id, plus(x.at, across, a + ((b - a) * i) / (by.length - 1) - dot(x.at, across))]));
+  if (by.every((x) => Math.hypot(...minus(points.get(x.f.id), x.at)) < 0.01)) return set("say", "They already have the same distance"); store("Space evenly", points);
+}
 export const setFace = (ids, part) => change("Change the direction", (d) => { for (const f of d.fixtures) if (ids.includes(f.id)) { f.face = [...(f.face ?? faceFor(placeOf(f.id)?.on ?? "floor"))]; f.face[part[0]] = part[1]; } });
 export const setPanel = (id, i, v) => change("Change the size", (d) => { const x = [...d.fixtures, ...d.groups].find((y) => y.id === id); x.wide = [...sizeOf(thing(id))]; x.wide[i] = v; });
 /** The room. What hangs on a truss goes with it. */
-export function changeRoom(part) { const on = placed().filter((x) => x.f.id !== "all").map((x) => [x.f.id, x.on, x.at]); change("Change the room", (d) => { const r = { ...JSON.parse(JSON.stringify(d.room)), ...part }; for (const t of r.trusses) { t.y = Math.min(t.y, r.height); t.z = Math.max(-r.depth / 2, Math.min(r.depth / 2, t.z)); } d.room = r; for (const x of [...d.fixtures, ...d.groups]) { const old = on.find(([id]) => id === x.id); if (old) x.spot = spotOf(r, old[1] === "floor" ? [side(old[2][0], r.width), old[2][1], side(old[2][2], r.depth)] : stick(r, old[1], old[2])); } }); }
+export function changeRoom(part) { const on = placed().filter((x) => x.f.id !== "all").map((x) => [x.f.id, x.on, x.at]); change("Change the room", (d) => { const r = { ...JSON.parse(JSON.stringify(d.room)), ...part }; for (const t of r.trusses) { t.y = Math.min(t.y, r.height); t.z = Math.max(-r.depth / 2, Math.min(r.depth / 2, t.z)); } d.room = r; for (const x of [...d.fixtures, ...d.groups]) { const old = on.find(([id]) => id === x.id); if (old) x.spot = spotOf(r, old[1] === "floor" ? [side(old[2][0], r.width), old[2][1], side(old[2][2], r.depth)] : stick(r, old[1], old[2])); } }); lookAgain("Change the room"); }
 const side = (x, long) => Math.max(-long / 2, Math.min(long / 2, x));
 export const addTruss = () => { const r = room(), last = r.trusses.at(-1); changeRoom({ trusses: [...r.trusses, { y: last?.y ?? r.height * 0.85, z: last ? Math.min(r.depth / 2 - 0.3, last.z + 1.5) : 0 }] }); };
 export function removeTruss(i) {
@@ -61,14 +76,18 @@ export function removeTruss(i) {
 
 // ---- the aim: pan and tilt that he does not type
 export const heads = () => chosenThings().filter((f) => moves(f) && placeOf(f.id));
+/** Pan and tilt for heads that look at `a`, or at places between `a` and `b`: { more: values for each key, far: how many cannot reach it }. */
+function ways(all, a, b) {
+  const way = b && minus(b, a), flat = way && (Math.abs(way[0]) >= Math.abs(way[2]) || Math.abs(way[1]) > Math.abs(way[2])), order = way ? [...all].sort((p, q) => (flat ? p.from[0] - q.from[0] : p.from[2] - q.from[2]) || p.from[0] - q.from[0]) : all, flip = way && (flat ? way[0] : way[2]) < 0;
+  const more = {}; let far = 0; order.forEach(({ x, from, key }, i) => { const t = order.length > 1 ? i / (order.length - 1) : 0.5, { way: [P, T], reached } = wayTo(x.on, from, b ? between(a, b, flip ? 1 - t : t) : a), one = (v) => Math.round(v * 10) / 10; if (!reached) far++; more[key] = { P: one(P), T: one(T) }; }); return { more, far };
+}
 /** The selected heads look at `a`. With `b`, they look at places between `a` and `b`, from the left head to the right one, so their beams do not cross. */
 export function aim(a, b) {
   const all = heads().map((f) => placeOf(f.id)).flatMap((x) => pivots(x).map((from, i) => ({ x, from, key: x.f.group ? `${x.f.id}/${i}` : x.f.id }))); if (!all.length) return;
-  const way = b && minus(b, a), order = way ? [...all].sort((p, q) => (Math.abs(way[0]) >= Math.abs(way[2]) || Math.abs(way[1]) > Math.abs(way[2]) ? p.from[0] - q.from[0] : p.from[2] - q.from[2]) || p.from[0] - q.from[0]) : all, flip = way && (Math.abs(way[0]) >= Math.abs(way[2]) || Math.abs(way[1]) > Math.abs(way[2]) ? way[0] : way[2]) < 0;
-  const more = {}; let far = 0; order.forEach(({ x, from, key }, i) => { const t = order.length > 1 ? i / (order.length - 1) : 0.5, { way: [P, T], reached } = wayTo(x.on, from, b ? between(a, b, flip ? 1 - t : t) : a), one = (v) => Math.round(v * 10) / 10; if (!reached) far++; more[key] = { P: one(P), T: one(T) }; });
+  const { more, far } = ways(all, a, b);
   const mean = (f) => { const list = (f.group ? (f.ids.length ? f.ids : headKeys(f, more)) : [f.id]).map((id) => more[id]).filter(Boolean); return list.length ? { P: list.reduce((n, v) => n + v.P, 0) / list.length, T: list.reduce((n, v) => n + v.T, 0) / list.length } : null; };
   give("Position", mean, Object.fromEntries(Object.entries(more).filter(([k]) => k.includes("/") || s.grp.length)));
-  setAimed({ points: b ? [a, b] : [a], since: performance.now() }); set("say", far ? `${far} of ${all.length} cannot reach this point` : "");
+  setAimed({ points: b ? [a, b] : [a], person: a[1] > 0.02 && a[1] === high() && heads().map((f) => f.id).join(), since: performance.now(), of: JSON.stringify(heads().map((f) => [f.id, ...["P", "T"].map((l) => s.hand[f.id]?.[l])])) }); set("say", far ? `${far} of ${all.length} cannot reach this point` : "");
 }
 const headKeys = (f, more) => Object.keys(more).filter((k) => k.startsWith(`${f.id}/`));
 /** Straight away from what carries them. */
@@ -80,5 +99,5 @@ export const chosenThing = () => { const ids = chosenThings().map((f) => f.id); 
 const idsOf = (x) => (x.kind === "fixture" ? x.ids : x.id === "all" ? bodies().filter((f) => f.id !== "all").map((f) => f.id) : thing(x.id).ids.length ? thing(x.id).ids : [x.id]);
 /** What hangs on the pointer over the room: { ids, target: { on, point }, points: Map }, or null. */
 export const carried = () => { const h = heldOver("stage"); return h?.plan?.points ? { ids: h.plan.ids, target: h.spot, points: h.plan.points } : null; };
-export const planStage = (x, target) => { const ids = idsOf(x); return ids.length ? { ids, points: landing(ids, target), says: nameOfSurface(room(), target.on) } : { why: "There are no fixtures yet" }; };
-export function putStage(x, target, { ids, points }) { store(`Place ${names(ids)}`, points); set("say", `${names(ids)}: ${nameOfSurface(room(), target.on)}`); }
+export const planStage = (x, target) => { const ids = idsOf(x); if (!ids.length) return { why: "There are no fixtures yet" }; const points = landing(ids, target), over = ids.length === 1 && thing(ids[0]).panel ? 0 : overlaps([...points.values()], taken(ids)); return { ids, points, says: `${nameOfSurface(room(), target.on)}${over ? `, but ${over} of them overlap other fixtures` : ""}` }; };
+export function putStage(x, target, { ids, points, says }) { store(`Place ${names(ids)}`, points); set("say", `${names(ids)}: ${says}`); }
