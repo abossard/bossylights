@@ -5,7 +5,7 @@ import { beat, Edit, First, lookOf, paint, Steps, View } from "./parts.jsx";
 import { Picture, Sign } from "./Picture.jsx";
 import { merge } from "./model.js";
 import { coverOf, fitAt, freeOf, kindOf, least, LIMITS, move, nextFor, rectOf, regrid, resize, sizeOf } from "./pageGrid.js";
-import { addPage, cellName, change, choose, chosen, clearCell, clock, cover, dropCues, editCell, editCue, fillPage, go, goalCue, groups, handle, inside, keeper, letGo, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, plays, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
+import { addPage, cellName, change, choose, chosen, clearCell, clock, cover, dropCues, editCue, fillPage, go, goalCue, handle, inside, keeper, letGo, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, plays, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
 import { cuesOf, dragThing, forWhom, goesOn, lame, stackFor, target, unlit } from "./things.js";
 
 /** The name of a new cue stack, open at the first press on an empty place. So letters that he types are a name and never keys of the desk. */

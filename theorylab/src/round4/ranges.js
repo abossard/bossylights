@@ -11,13 +11,15 @@ export const loadRanges = () => (loading ??= import("./ranges.json", { with: { t
 
 /** Names of the fixture file in the words of an operator: Off, Time, and Gobo 3 index in place of Angle (3). A time moves no wheel and no prism, so it is only an amount. */
 function plainWords(list) {
-  const prisms = list.some((r) => r.kind === "turn" && r.prism), twice = (word) => list.some((r) => r.name === `${word} (2)`); let slot = "";
-  for (const r of list) {
-    const [, word, n] = r.name.match(/^(.*?)(?: \((\d+)\))?$/); if (["gobo", "prism"].includes(r.kind)) slot = r.name;
+  const prisms = list.some((r) => r.kind === "turn" && r.prism), twice = (word) => list.some((r) => r.name === `${word} (2)`), slots = [];
+  list.forEach((r, i) => {
+    const [, word, n] = r.name.match(/^(.*?)(?: \((\d+)\))?$/); if (["gobo", "prism"].includes(r.kind) && !r.shake) slots.push(r.name);
     if (/^function is off/i.test(word)) Object.assign(r, { name: "Off", kind: "none" }); else if (/^time of /i.test(word)) Object.assign(r, { name: "Time", kind: "level", amount: true });
-    else if (word === "Angle" && (slot || prisms)) r.name = slot ? `${slot} index` : `Prism ${n ?? (twice(word) ? 1 : "")} index`.replace("  ", " ");
+    // 1 angle after a gobo is for this gobo. A row of them after all gobos has 1 for each, in the same order.
+    else if (word === "Angle" && slots.length) { let a = i, b = i; const angle = (x) => x?.kind === "angle"; while (angle(list[a - 1])) a--; while (angle(list[b + 1])) b++; r.name = `${slots[Math.max(0, slots.length - (b - a + 1)) + i - a] ?? slots.at(-1)} index`; }
+    else if (word === "Angle" && prisms) r.name = `Prism ${n ?? (twice(word) ? 1 : "")} index`.replace("  ", " ");
     else if (r.kind === "turn" && /^Prism (counter-)?clockwise$/.test(word) && (n || twice(word))) r.name = word.replace("Prism", `Prism ${n ?? 1}`);
-  }
+  });
 }
 /** Is this the channel for the time or the speed of another one, and not for the light? */
 export const isTime = (name) => /\btime\b|^auto ?focus/i.test(name ?? "");

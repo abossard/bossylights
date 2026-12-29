@@ -350,8 +350,6 @@ export function stripes(values, fixture) {
   for (const [, h, c] of wide) { const s = sum[Math.floor(((h % cols) / cols) * n)]; c.forEach((x, i) => { s[i] += x; }); s[3]++; }
   return sum.map(([r, g, b, k]) => (k ? [r / k, g / k, b / k] : rest));
 }
-/** Black or white text, the one that he can read on this colour. */
-export const inkOn = (list) => { const t = list.reduce((sum, [r, g, b]) => sum + 0.3 * r + 0.59 * g + 0.11 * b, 0) / Math.max(1, list.length); return t > 0.42 ? "var(--ink)" : "#fff"; };
 export const hsv = (h, s, v = 1) => { const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
 export const css = ([r, g, b]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
 export function colourName([r, g, b]) {

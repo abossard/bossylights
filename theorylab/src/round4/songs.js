@@ -87,7 +87,7 @@ export const found = (text, list) => { const words = text.toLowerCase().split(/\
 
 /** A song from the name of its file, "Artist - Title.mp3". The mockup reads only the name, so the tempo, the phases and the energy are simulated. */
 export function songOf(file) {
-  const [, a, b] = file.replace(/\.\w+$/, "").replace(/_/g, " ").match(/^(?:\d+[\s.-]+)?(?:(.+?)\s+-\s+)?(.+)$/) ?? [, "", file], seed = [...file].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7), bpm = 120 + (seed % 10), period = 60 / bpm, first = 0.2, form = [["Intro", 16 + 16 * (seed % 2), "k"], ["Buildup", 8, "r"], ["Drop", 32, "9"], ["Breakdown", 16 + 8 * (seed % 3), "e"], ["Buildup", 8, "s"], ["Drop", 32, "+"], ["Outro", 16, "j"]];
+  const [, a, b] = file.replace(/\.\w+$/, "").replace(/_/g, " ").match(/^(?:\d+[\s.-]+)?(?:(.+?)\s+-\s+)?(.+)$/) ?? [, "", file], seed = [...file].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7), bpm = 120 + (seed % 10), period = 60 / bpm, first = 0, form = [["Intro", 16 + 16 * (seed % 2), "k"], ["Buildup", 8, "r"], ["Drop", 32, "9"], ["Breakdown", 16 + 8 * (seed % 3), "e"], ["Buildup", 8, "s"], ["Drop", 32, "+"], ["Outro", 16, "j"]];
   let bar = 0; const phases = [], energy = form.map(([label, bars, sign]) => { phases.push([bar ? first + bar * period * 4 : 0, label]); bar += bars; return Array.from({ length: bars }, (_, i) => SIGNS[Math.max(4, Math.min(63, SIGNS.indexOf(sign) + (label === "Buildup" ? i * 2 : ((seed >> (i % 7)) % 5) - 2)))]).join(""); }).join("");
   return { id: `file/${file}`, title: b.trim(), artist: a?.trim() || "Unknown artist", version: "", bpm, period, first, length: first + bar * period * 4, phases, energy, simulated: true };
 }

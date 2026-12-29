@@ -1,7 +1,7 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canFx, channels, choiceFor, COLOURS_OF, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { baseOf, boardOf, canFx, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
 import { choiceOf, find, goboOf, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, useOf, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
@@ -713,7 +713,7 @@ function clear() {
 export const waitUnder = (id) => Object.entries(s.play).filter(([, p]) => p?.under === id).map(([k]) => stackOf(Number(k))).filter(Boolean);
 /** What waited under a cue stack that stops now: it plays again, or it waits under another one that covers it. */
 function comeBack(id, above) { const list = waitUnder(id); for (const x of list) set("play", x.id, (p) => ({ ...p, under: above, since: performance.now(), wait: undefined })); if (list.length) clear(); }
-export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const r of running()) if (r.x.id !== id && r.x.solo === x.solo) set("play", r.x.id, undefined); const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: at, at: order++, since: performance.now(), wait: undefined, under: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
+export function go(id, cue, { fade: f, held = false } = {}) { const x = stackOf(id); if (!x) return; if (x.solo) for (const y of show.stacks) if (y.id !== id && y.solo === x.solo && s.play[y.id]) { const above = s.play[y.id].under; set("play", y.id, undefined); comeBack(y.id, above); } const at = ((cue % x.cues.length) + x.cues.length) % x.cues.length; note(x.cues.length > 1 ? `Go ${x.name}, cue ${at + 1}` : `Start ${x.name}`); setEase(f ?? seconds(x, x.cues[at].fade)); batch(() => { set("play", id, { cue: at, at: order++, since: performance.now(), wait: undefined, under: undefined, held }); set("waiting", id, undefined); }); if (!held) clear(); }
 /** The cue after this one: its number, or null when the cue stack stops. `back`: a Ping-pong is on its way back. */
 const after = ({ x, cue, back }) => { const n = x.cues.length, how = x.order ?? "Loop"; if (how === "One time") return cue + 1 < n ? { cue: cue + 1 } : null; if (how === "Random" && n > 1) return { cue: (cue + 1 + Math.floor(Math.random() * (n - 1))) % n }; if (how === "Ping-pong" && n > 1) { const to = cue + (back ? -1 : 1); return to < 0 || to >= n ? { cue: back ? 1 : n - 2, back: !back } : { cue: to, back: !!back }; } return { cue: (cue + 1) % n }; };
 /** The cue stacks that wait for their beat or their bar start here. */
@@ -765,8 +765,6 @@ export function lie(what, got, page = s.page) {
 }
 /** A page as plain data, for the functions of pageGrid.js. */
 export const plainPage = (page = s.page) => copy(unwrap(show.pages[page]));
-/** How many cells a page has. */
-export const cellsOn = (page) => pages.sizeOf(show.pages[page]).reduce((a, b) => a * b);
 export const cellAt = (n, page = s.page) => { const p = show.pages[page], hit = p && pages.coverOf(p, n); return hit === undefined ? undefined : hit; };
 export function moveCell(to) { const from = s.lift; set("lift", null); if (from !== to) lie("Move a button", pages.move(plainPage(), from, to)); }
 export const setLevel = (id, v) => { frozen = null; setShow("stacks", (x) => x.id === id, "level", v); if (v && !plays(id)) go(id, 0); if (!v && s.play[id]) stop(id); };
