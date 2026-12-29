@@ -562,7 +562,7 @@ export function storePalette(kind, old) {
   set({ store: null, naming: old ? null : id, say: old ? `${name} is new, ${paletteUse(old)}` : `${name} is stored` });
 }
 export const renamePalette = (id, name) => change("Rename a palette", (d) => { d.palettes.find((p) => p.id === id).name = name; });
-/** A new group, or the selected fixtures go in `old`. A group with no fixture is an idea: it takes light, and gives it to the fixtures that come. */
+/** A new group, or the selected fixtures go in `old`. A group with no fixture is an idea: it keeps values, and gives them to the fixtures that come. */
 export function storeGroup(old) {
   const ids = [...s.sel]; let id = old; const fits = () => { const bad = worst(ids.map(fixture)); if (bad) set("say", bad); };
   change(old ? `Put ${nameOf(selected())} in ${thing(old).name}` : "New group", (d) => { if (old) { const g = d.groups.find((x) => x.id === old); g.ids = [...new Set([...g.ids, ...ids])]; delete g.made; } else { id = `g${d.next++}`; d.groups.push({ id, name: `Group ${d.groups.length + 1}`, ids }); } });
@@ -646,7 +646,7 @@ export function newCue(name) {
   });
 }
 /** Takes the light of 1 group or fixture out of the cues that he changes. */
-export const dropLight = (ids) => { const x = stackNow().id, cues = [...cuesNow()]; change("Take light out of a cue", (d) => { const y = d.stacks.find((z) => z.id === x); for (const n of cues) for (const k of Object.keys(y.cues[n].values)) if (ids.includes(ownerOf(k))) delete y.cues[n].values[k]; }); };
+export const dropLight = (ids) => { const x = stackNow().id, cues = [...cuesNow()]; change("Remove values from a cue", (d) => { const y = d.stacks.find((z) => z.id === x); for (const n of cues) for (const k of Object.keys(y.cues[n].values)) if (ids.includes(ownerOf(k))) delete y.cues[n].values[k]; }); };
 export const addPage = () => { change("Add page", (d) => { d.pages.push({ name: `Page ${d.pages.length + 1}`, cells: {} }); }); choose(null, show.pages.length - 1); set("naming", `page ${s.page}`); };
 export const renameShow = (name) => change("Rename the show", (d) => { d.name = name; });
 export const renamePage = (i, name) => change("Rename a page", (d) => { d.pages[i].name = name; });

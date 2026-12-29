@@ -2,8 +2,8 @@
 import { createSignal, For, Show } from "solid-js";
 import { s, set } from "./store.js";
 const STARTS = [
-  ["Show", "Prepare a show", "Pages, cue stacks, cues with names, light, times and an order. Groups with no fixture take the light, and the picture shows them.", "Fixtures come: each one that he puts in a group has the light of the group in each cue. All takes each fixture."],
-  ["Programmer", "Make light", "All and his own groups take intensity, colour, position, beam and FX. Palettes, Record and Update work.", "Fixtures come: each one takes only what it can do. A value for 1 fixture is an exception in its group."],
+  ["Show", "Prepare a show", "Pages, cue stacks, cues with names, light, times and an order. Groups with no fixture keep their values, and the picture shows them.", "Fixtures come: each one that he puts in a group uses the values of the group in each cue. All takes each fixture."],
+  ["Programmer", "Set values", "All and his own groups take intensity, colour, position, beam and FX. Palettes, Record and Update work.", "Fixtures come: each one takes only what it can do. A value for 1 fixture is an exception in its group."],
   ["Patch", "Plan a rig", "Fixtures, addresses, groups, panels, the list. With no output in use, nothing is wrong and nothing warns.", "An output comes: he picks it at the universe, here or in I/O. From then on, a universe with no output warns."],
   ["I/O", "Check the devices", "Each message of a controller and what it does. Lights of the controller. A job for each control. A test of the channels of an output, 1 after the other.", "A show comes: the pads play the page. The channels that he found are a fixture with 1 press."],
 ];
@@ -11,7 +11,7 @@ const ROWS = [
   ["lines", "Give each part the room that it needs", "Lines between the parts that move", [], "Patch", "Patch 1, Programmer 1"],
   ["fixed", "A press works on what he pressed", "Details and actions with a fixed place", [], "Patch", "Patch 4, Output 6, 17"],
   ["selection", "Know what he works on", "1 selection for the full desk", [], "Programmer", "Patch 12, 20"],
-  ["group", "Prepare light for fixtures that are not there yet", "Group: it takes light with or with no fixture", ["selection"], "Programmer", "No fixed order"],
+  ["group", "Prepare light for fixtures that are not there yet", "Group: you can set its values with or with no fixture", ["selection"], "Programmer", "No fixed order"],
   ["library", "Find a fixture type", "Library of makers and kinds, always open", [], "Patch", "Patch 7, 9, 10, Programmer 26"],
   ["panel", "Describe an LED panel", "Panel fields with the picture of the wire", [], "Patch", "Patch 22, Programmer 5, 7, 11 to 13"],
   ["universes", "See and change the rig", "Universes as a map or a list", ["selection", "library", "panel"], "Patch", "Patch 16, Output 1, 2, Programmer 4"],
@@ -28,7 +28,7 @@ const ROWS = [
   ["bar", "Go to a different layout", "Bar with the full bottom", [], "Show", "Bottombar 2, 4"],
   ["own", "Make his own layouts", "Overlay at +", ["lines", "bar"], "Show", "Bottombar 5, 8"],
   ["tempo", "Follow the music", "Tempo in the bar, by Tap or from an input", ["input"], "Show", "Output 12, 3 operators"],
-  ["fx", "Make the light move", "FX: a value of the hand that moves with the beat", ["channels", "tempo"], "Programmer", "3 operators"],
+  ["fx", "Move the values with the beat", "FX: a value of the hand that moves with the beat", ["channels", "tempo"], "Programmer", "3 operators"],
   ["undo", "Take back each step", "Undo and Redo for the show, the hand and what plays", [], "Programmer", "3 operators"],
 ];
 export function Design() {
