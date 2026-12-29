@@ -1,6 +1,6 @@
 // The widgets of the patch: the fixture library, the DMX map or the list, and the details of the fixtures.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
-import { addressAt, Choice, Edit, Entry, Field, Goes, tint, Universe, universeCount, View } from "./parts.jsx";
+import { addressAt, Choice, Edit, Entry, Field, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
 import { addresses, baseOf, channels, CORNERS, DOES, GROUPS, isNew, KINDS, LETTERS, nameOf, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
 import { accept, addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup } from "./store.js";
 import { FIELDS, readSheet } from "./plan.js";
@@ -9,7 +9,7 @@ const COLUMNS = [["no", "No.", "3.4rem"], ["name", "Name", "22%"], ["at", "Addre
 export function DmxMap() {
   const head = (id, name) => <th aria-sort={s.sort === id ? (s.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => set(s.sort === id ? { down: !s.down } : { sort: id, down: false })}>{name}</button></th>;
   const mine = (f) => (s.sel.includes(f.id) ? [...s.sel] : [f.id]), moved = () => show.fixtures.filter(isNew).length, all = () => show.fixtures.length;
-  const onHead = (n) => (e) => { if (e.button || e.target.closest("select")) return; if (s.focus === "type") set("spot", freeAt(n)); else select(show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === n)).map((f) => f.id)); };
+  const onHead = (n) => (e) => { if (e.button) return; if (s.focus === "type") set("spot", freeAt(n)); else select(show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === n)).map((f) => f.id)); };
   const says = () => (s.hover != null && s.map === "Map" ? place(s.hover) : `${s.filter ? `${rows().length} of ${all()}` : all()} ${all() === 1 ? "fixture" : "fixtures"}`);
   return (
     <View name="DMX map" flush reading={says()} tools={<>
@@ -24,7 +24,7 @@ export function DmxMap() {
               <td class="n"><Edit value={f.no} label="Number" refuse={(t) => numberFault([f.id], t)} onText={(t) => setNumbers([f.id], t)} /></td>
               <td title={f.name}><i style={{ background: tint(f) }} /><Edit value={f.name} label="Name" onText={(t) => rename(mine(f), t)} /></td>
               <td class="n" data-was={isNew(f) ? "" : undefined} title={f.was != null ? `Was ${place(f.was)}` : undefined}><Edit value={place(f.at)} label="Address" refuse={(t) => addressFault([f.id], t)} onText={(t) => setAddress([f.id], t)} /><Show when={f.was != null}><small>was {place(f.was)}</small></Show></td>
-              <td title={typeName(f)}>{typeName(f)}</td><td title={modeName(f)}><Show when={typeOf(f)?.modes.length > 1} fallback={modeName(f)}><select class="b-mode" aria-label={`Mode of ${f.name}`} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => { const m = e.currentTarget.value; remake("Change the mode", mine(f).filter((id) => show.fixtures.find((x) => x.id === id).type === f.type), (x) => { x.mode = m; }); }}><For each={typeOf(f).modes}>{(m) => <option value={m.name} selected={m.name === f.mode}>{m.name}</option>}</For></select></Show></td><td class="n">{channels(f)}</td><td title={groupNames(f)}>{groupNames(f)}</td><td><Goes u={uni(f.at)} /></td>
+              <td title={typeName(f)}>{typeName(f)}</td><td title={modeName(f)}><Show when={typeOf(f)?.modes.length > 1} fallback={modeName(f)}><select class="b-mode" aria-label={`Mode of ${f.name}`} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => { const m = e.currentTarget.value; remake("Change the mode", mine(f).filter((id) => show.fixtures.find((x) => x.id === id).type === f.type), (x) => { x.mode = m; }); }}><For each={typeOf(f).modes}>{(m) => <option value={m.name} selected={m.name === f.mode}>{m.name}</option>}</For></select></Show></td><td class="n">{channels(f)}</td><td title={groupNames(f)}>{groupNames(f)}</td><td><Sent u={uni(f.at)} /></td>
             </tr>)}</For></tbody></table></div>}>
         <div class="b-scroll b-unis" data-zoom={s.zoom} onPointerMove={(e) => set("hover", addressAt(e.clientX, e.clientY))} onPointerLeave={() => set("hover", null)}><For each={Array.from({ length: universeCount() }, (_, i) => i + 1)}>{(n) => <Universe n={n} zoom={s.zoom} onHead={onHead(n)} />}</For></div>
       </Show>

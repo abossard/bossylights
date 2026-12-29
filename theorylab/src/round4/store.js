@@ -360,7 +360,7 @@ export const answers = (o) => !inNet(o) || FOUND.some((x) => x.address === o.add
 export function sends(o) { let from = 1; return o.unis.map((u) => { const used = Math.max(0, ...show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === u).map(([a, n]) => (a % 512) + n))), n = o.kind === "DDP" ? used || 512 : 512, row = { u, n, from }; from += n; return row; }); }
 export const addressOk = (t) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? t.split(".").every((x) => Number(x) < 256) : /^[a-z][\w-]*(\.[\w-]+)*$/i.test(t));
 
-/** From Patch: this universe goes to this output, or to none. */
+/** This universe goes to this output, or to none. */
 export function sendTo(u, id) { set("usel", [u]); if (id) connect(id); else if (outputsOf(u).length) disconnect([u]); }
 
 // ---- try an output: channels with no fixture and no universe. It is of the moment and not of the show

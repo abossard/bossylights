@@ -3,7 +3,7 @@ import { children, createEffect, createMemo, createSignal, For, Index, onCleanup
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
 import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, isNew, kindOf, lettersOf, mixes, modeOf, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
-import { actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, s, seek, select, sendTo, set, show, thing, tried, tryOf } from "./store.js";
+import { actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, s, seek, select, set, show, thing, tried, tryOf } from "./store.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -54,8 +54,8 @@ export const Choice = (p) => (
 export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.value}</b></label>;
 /** The offer in an empty place: 1 press makes what is not there yet. */
 export const First = (p) => <button type="button" class="b-first" onClick={() => p.run()}><b>{p.name}</b><span>{p.text}</span></button>;
-/** Where a universe goes, in each view that shows a universe. */
-export const Goes = (p) => <select class="b-goes" aria-label={`Output of universe ${p.u}`} data-off={outputsOf(p.u).length ? undefined : deaf().includes(p.u) ? "warn" : ""} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => sendTo(p.u, e.currentTarget.value)}><option value="" selected={!outputsOf(p.u).length}>no output</option><For each={show.outputs}>{(o) => <option value={o.id} selected={outputsOf(p.u)[0]?.id === o.id}>{o.name}</option>}</For></select>;
+/** The outputs of a universe, only to read. The widgets for the devices set them. */
+export const Sent = (p) => { const to = () => outputsOf(p.u).map((o) => o.name).join(", "); return <small class="b-sent" title={to()} data-off={to() ? undefined : deaf().includes(p.u) ? "warn" : ""}>{to() || "no output"}</small>; };
 
 // ---- the universes: 1 view for Patch and I/O
 const COLS = { S: 512, M: 64, L: 32 };
@@ -88,7 +88,7 @@ export function Universe(p) {
   };
   return (
     <div class="b-uni" data-zoom={p.zoom} data-picked={s.usel.includes(p.n) && p.links ? "" : undefined}>
-      <header onPointerDown={p.onHead}><b>{p.n}</b><span>{used() ? `${used()} of 512` : "free"}</span><Show when={p.zoom !== "S"}><Goes u={p.n} /></Show></header>
+      <header onPointerDown={p.onHead}><b>{p.n}</b><span>{used() ? `${used()} of 512` : "free"}</span><Show when={p.zoom !== "S"}><Sent u={p.n} /></Show></header>
       <Show when={p.zoom !== "S"}><div class="b-rows" aria-hidden="true"><For each={Array.from({ length: rows() }, (_, r) => r * cols() + 1)}>{(n) => <span>{n}</span>}</For></div></Show>
       <div ref={map} class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
         <For each={mine()}>{(m) => <For each={m.parts}>{([r, c, w], k) => (

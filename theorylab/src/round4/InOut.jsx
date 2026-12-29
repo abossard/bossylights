@@ -1,11 +1,13 @@
 // The widgets for the devices: inputs, universes and outputs with lines between them, the details of 1 device, and the messages of the controller.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { reconcile } from "solid-js/store";
-import { Bars, beat, Choice, Entry, Field, Goes, lookOf, paint, Slide, Universe, universeCount, View } from "./parts.jsx";
+import { Bars, beat, Choice, Entry, Field, lookOf, paint, Slide, Universe, universeCount, View } from "./parts.jsx";
 import { DOES, span, uni, universes } from "./model.js";
-import { addOutput, addressOk, answers, CELLS, colourNow, connect, control, CONTROLS, disconnect, doesNow, editOutput, FIXED, FOUND, holdChannel, inNet, jobOf, jobs as jobsOf, learn, look, makeFixture, message, nameChannel, noteChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
+import { addOutput, addressOk, answers, CELLS, colourNow, connect, control, CONTROLS, deaf, disconnect, doesNow, editOutput, FIXED, FOUND, holdChannel, inNet, jobOf, jobs as jobsOf, learn, look, makeFixture, message, nameChannel, noteChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, sendTo, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from audio" }];
+/** The output of a universe, to set. */
+const Goes = (p) => <select class="b-goes" aria-label={`Output of universe ${p.u}`} data-off={outputsOf(p.u).length ? undefined : deaf().includes(p.u) ? "warn" : ""} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => sendTo(p.u, e.currentTarget.value)}><option value="" selected={!outputsOf(p.u).length}>no output</option><For each={show.outputs}>{(o) => <option value={o.id} selected={outputsOf(p.u)[0]?.id === o.id}>{o.name}</option>}</For></select>;
 const controlOf = (id) => { const [kind, n] = id.split(" "); return control(kind, Number(n)); };
 /** Green is only for a device that answers. */
 const lampOf = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : o.unis.length || tryOf(o.id).how !== "Off" ? "ok" : "off");
