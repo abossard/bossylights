@@ -897,12 +897,17 @@ pub enum Command {
         fade: Real,
     },
     /// Make a position palette, or replace the one of this name. It holds the pan and tilt
-    /// that the programmer holds on each light of `members`: one position for each head (M8).
+    /// that the programmer holds on each light of `members`: one position for each head (M8). With
+    /// `group`, a group with no fixture, it has the position that the programmer holds for the
+    /// group, for each head that the palette does not have.
     SetPositionPalette {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
         members: MemberList,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional, type = "string"))]
+        group: Option<Text>,
     },
     /// Each light that `target` names and the position palette `palette` holds takes its
     /// own position from the palette. A light that the palette does not hold does not change.

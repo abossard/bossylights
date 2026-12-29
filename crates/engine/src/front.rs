@@ -562,7 +562,11 @@ enum Store {
     },
     /// The positions that the programmer holds on the lights of `runs`, read when the
     /// change is admitted, as the position palette `name`.
-    PositionPalette { name: Text, runs: Vec<LightRun> },
+    PositionPalette {
+        name: Text,
+        runs: Vec<LightRun>,
+        group: Option<Text>,
+    },
 }
 
 impl Prepared {
@@ -1129,7 +1133,11 @@ impl Base {
                 self.patch.fits_cues(show.rows())?;
                 Edit::moving(show, CueMove::in_place(stack)).into()
             }
-            Command::SetPositionPalette { name, members } => {
+            Command::SetPositionPalette {
+                name,
+                members,
+                group,
+            } => {
                 let members = members.fitting()?;
                 Change::from(Store::PositionPalette {
                     name: name.given(Refusal::InvalidName)?,
@@ -1138,6 +1146,7 @@ impl Base {
                         .iter()
                         .map(|member| self.patch.member(*member))
                         .collect::<Result<Vec<_>, _>>()?,
+                    group,
                 })
             }
             Command::MoveButton { stack, page, cell } => {
@@ -3871,12 +3880,15 @@ impl Sender {
                         })?;
                     ((stack, cue), held)
                 }
-                Store::PositionPalette { name, runs } => {
+                Store::PositionPalette { name, runs, group } => {
                     let heads = self.grabs.held_positions(&runs);
-                    if heads.is_empty() {
+                    let held = self.grabs.held_groups().into_iter();
+                    let mut held = held.filter(|(of, _)| Some(*of) == group);
+                    let other = held.find_map(|(_, held)| held.position);
+                    if heads.is_empty() && other.is_none() {
                         return Err(Refusal::EmptyProgrammer);
                     }
-                    let patch = patch.with_position_palette(name.as_str(), heads);
+                    let patch = patch.with_position_palette(name.as_str(), heads, other);
                     edit.show = Some(show.rebind(&patch)?);
                     edit.patch = Some(Arc::new(patch));
                     continue;

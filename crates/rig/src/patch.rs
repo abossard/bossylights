@@ -72,12 +72,12 @@ use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ChannelRun, ChannelRuns, ChannelSet, ColourPalette, Configured, Control,
-    ControlSet, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, Ends,
-    EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Flags, Follows, FxGives, FxKind,
-    FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Levels,
-    Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange, Pair,
-    PaletteKind, Panel, PatchCommand, Patched, Position, PositionPalette, Property, Refusal, Rgb,
-    SavedCue, Setting, Target, Text, UniverseSet, Universes, Value, Wiring,
+    ControlSet, ControlValue, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry,
+    CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Flags, Follows,
+    FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home,
+    Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
+    NameChange, Pair, PaletteKind, Panel, PatchCommand, Patched, Position, PositionPalette,
+    Property, Refusal, Rgb, SavedCue, Setting, Target, Text, UniverseSet, Universes, Value, Wiring,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -341,7 +341,13 @@ impl GroupValue {
 struct NamedPositions {
     name: String,
     heads: Vec<(LightNumber, Position)>,
+    /// The position of each other head, for the travel [`GroupValue::TRAVEL`].
+    other: Option<Position>,
 }
+
+/// A position palette as a show file keeps it: its name, the position of each light that it holds,
+/// the light by its number from 1, and the one of each other head.
+pub type PositionHeads<'a> = (&'a str, Vec<(u16, Position)>, Option<Position>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Group {
@@ -995,29 +1001,29 @@ impl Patch {
                 palette,
                 fade,
             } => {
-                let (number, heads) = self
-                    .position_palettes
-                    .iter()
-                    .zip(1..=u16::MAX)
-                    .find(|(p, _)| p.name == palette.as_str())
-                    .map(|(p, number)| (number, &p.heads))
+                let (number, palette) = (1..=u16::MAX)
+                    .zip(&self.position_palettes)
+                    .find(|(_, p)| p.name == palette.as_str())
                     .ok_or(Refusal::NoSuchPalette)?;
                 let runs = self.runs(target)?;
+                let from = (Some(number), fade);
                 let group = target.group();
-                let named = |light: LightNumber| {
-                    runs.iter().any(|run| {
-                        (run.first().index()..run.first().index() + run.count())
-                            .contains(&light.index())
-                    })
-                };
-                let grabs = heads
-                    .iter()
-                    .filter(|(light, _)| named(*light))
-                    .map(|(light, at)| {
-                        let run =
-                            LightRun::new(*light, 1, self.lights).ok_or(Refusal::NoSuchLight)?;
-                        self.grab(group, vec![run], Value::Position(*at), (Some(number), fade))
-                    })
+                if let Some(at) = palette.other
+                    && !self.shows(&runs, Property::Position)
+                {
+                    return Ok((
+                        None,
+                        vec![self.grab(group, runs, Value::Position(at), from)?],
+                    ));
+                }
+                let lights = numbers(&runs).filter_map(|light| {
+                    let index = u16::try_from(light.checked_sub(1)?).ok()?;
+                    let light = LightNumber::new(index, self.lights)?;
+                    let at = self.palette_position(number, light).ok()??;
+                    Some((LightRun::new(light, 1, self.lights)?, at))
+                });
+                let grabs = lights
+                    .map(|(run, at)| self.grab(group, vec![run], Value::Position(at), from))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((None, grabs))
             }
@@ -1740,6 +1746,10 @@ impl Patch {
         match of.value.property() {
             Property::Colour if of.palette.is_some() => CueValues {
                 colour_palette: of.palette,
+                ..CueValues::default()
+            },
+            Property::Position if of.palette.is_some() => CueValues {
+                position_palette: of.palette,
                 ..CueValues::default()
             },
             Property::Control(_) if of.palette.is_some() && is_part => CueValues::default(),
@@ -2731,6 +2741,21 @@ impl Patch {
         Some(u32::try_from(lowest + 1).ok()?..=u32::try_from(highest + 1).ok()?)
     }
 
+    /// The value that the palette `number` of the kind of `property` gives a group with no light, or a
+    /// light that the palette does not name.
+    pub fn palette_value(&self, property: Property, number: u16) -> Option<Value> {
+        if property == Property::Position {
+            let at = usize::from(number).checked_sub(1)?;
+            return (self.position_palettes.get(at)?.other).map(Value::Position);
+        }
+        let (colour, parts) = self.colour_palette(number)?;
+        if let Property::Control(control) = property {
+            let setting = parts.get(control)?;
+            return Some(Value::Control(ControlValue { control, setting }));
+        }
+        Some(Value::Colour(colour))
+    }
+
     /// How many channels of each universe go into a stream that goes on after it.
     pub fn ends(&self) -> &Ends {
         self.table.ends()
@@ -3192,20 +3217,28 @@ impl Patch {
             .checked_sub(1)
             .and_then(|at| self.position_palettes.get(at))
             .ok_or(Refusal::NoSuchPalette)?;
-        Ok(palette
-            .heads
-            .iter()
-            .find(|(head, _)| *head == light)
-            .map(|(_, at)| *at))
+        let own = palette.heads.iter().find(|(head, _)| *head == light);
+        let travel = self.travel(light);
+        let other = (palette.other)
+            .filter(|_| travel != (0, 0))
+            .map(|at| turned(at, GroupValue::TRAVEL, travel));
+        Ok(own.map(|(_, at)| *at).or(other))
     }
 
-    /// This patch with the position palette `name`: the position of each light of `heads`.
+    /// This patch with the position palette `name`: the position of each light of `heads`, and
+    /// `other` for each other head.
     /// It replaces the position palette of that name, and keeps its number.
     #[must_use]
-    pub fn with_position_palette(&self, name: &str, heads: Vec<(LightNumber, Position)>) -> Self {
+    pub fn with_position_palette(
+        &self,
+        name: &str,
+        heads: Vec<(LightNumber, Position)>,
+        other: Option<Position>,
+    ) -> Self {
         let palette = NamedPositions {
             name: name.to_string(),
             heads,
+            other,
         };
         let mut patch = self.clone();
         match patch
@@ -3219,9 +3252,8 @@ impl Patch {
         patch
     }
 
-    /// Every position palette, in the order they were made, as a show file keeps it: its
-    /// name and the position of each light that it holds, the light by its number from 1.
-    pub fn position_heads(&self) -> Vec<(&str, Vec<(u16, Position)>)> {
+    /// Every position palette, in the order they were made, as a show file keeps it.
+    pub fn position_heads(&self) -> Vec<PositionHeads<'_>> {
         self.position_palettes
             .iter()
             .map(|p| {
@@ -3230,17 +3262,19 @@ impl Patch {
                     .iter()
                     .map(|(light, at)| (light.index() + 1, *at))
                     .collect();
-                (p.name.as_str(), heads)
+                (p.name.as_str(), heads, p.other)
             })
             .collect()
     }
 
     /// This patch with the position palette `name` of a show file: the position of each
-    /// light of `heads`, the light by its number from 1. Refused when a light is not patched.
+    /// light of `heads`, the light by its number from 1, and `other` for each other head. Refused
+    /// when a light is not patched.
     pub fn restored_position_palette(
         &self,
         name: &str,
         heads: &[(u16, Position)],
+        other: Option<Position>,
     ) -> Result<Self, Refusal> {
         let heads = heads
             .iter()
@@ -3249,7 +3283,7 @@ impl Patch {
                 Ok((run.first(), *at))
             })
             .collect::<Result<Vec<_>, Refusal>>()?;
-        Ok(self.with_position_palette(name, heads))
+        Ok(self.with_position_palette(name, heads, other))
     }
 
     /// Every position palette, in the order they were made, as the picture shows it.

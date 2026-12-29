@@ -463,8 +463,15 @@ impl Grabs {
             news.set.iter().any(same)
         };
         self.groups.retain_mut(|of| {
-            let after = |at| now.palette_after(before, PaletteKind::Colour, at);
-            of.palette = of.palette.and_then(after);
+            let property = of.value.property();
+            let kind = if property == Property::Position {
+                PaletteKind::Position
+            } else {
+                PaletteKind::Colour
+            };
+            of.palette = (of.palette).and_then(|at| now.palette_after(before, kind, at));
+            let value = of.palette.and_then(|at| now.palette_value(property, at));
+            of.value = value.unwrap_or(of.value);
             let group = now.group_after(before, of.group);
             of.group = group.unwrap_or(of.group);
             group.is_some() && !given(of)

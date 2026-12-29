@@ -544,10 +544,16 @@ impl Programmer {
                     parts,
                 }
             }
-            Act::StorePositions { name } => Command::SetPositionPalette {
-                name,
-                members: member_list(&self.selection.fixtures)?,
-            },
+            Act::StorePositions { name } => {
+                let group = self.open_group();
+                let none = Members::new(&[]).map(MemberList::Fits);
+                let members = none.filter(|_| group.is_some());
+                Command::SetPositionPalette {
+                    name,
+                    members: members.map_or_else(|| member_list(&self.selection.fixtures), Ok)?,
+                    group,
+                }
+            }
             Act::Place(PlaceAct::AsGroup(apart)) => Command::PlaceAsGroup {
                 group: self.selection.group.ok_or(Refusal::NoGroupSelected)?,
                 apart,

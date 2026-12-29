@@ -754,7 +754,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
     let positions = patch.position_heads().into_iter();
     parts.rows(
         "position_palettes",
-        positions.map(|(name, heads)| PositionPalette {
+        positions.map(|(name, heads, other)| PositionPalette {
             name,
             heads: heads
                 .into_iter()
@@ -764,6 +764,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
                     tilt: at.tilt,
                 })
                 .collect(),
+            other,
         }),
     )?;
     Some(parts)
@@ -1017,7 +1018,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             })
             .collect();
         patch = patch
-            .restored_position_palette(palette.name.as_str(), &heads)
+            .restored_position_palette(palette.name.as_str(), &heads, palette.other)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
     let show = Show::restore(
@@ -1680,6 +1681,9 @@ struct ColourPalette<'a> {
 struct PositionPalette<'a> {
     name: &'a str,
     heads: Vec<Head>,
+    /// The position of each other head.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    other: Option<Position>,
 }
 
 /// The position of one light of a position palette, the light by its number from 1.
@@ -2009,6 +2013,8 @@ struct ColourPaletteIn {
 struct PositionPaletteIn {
     name: Text,
     heads: Vec<Head>,
+    #[serde(default)]
+    other: Option<Position>,
 }
 
 #[derive(Deserialize)]

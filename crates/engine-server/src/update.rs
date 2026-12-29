@@ -184,7 +184,11 @@ pub(super) fn stores<Place: Ord>(
                     .map(|light| Member::Light { light })
                     .collect();
                 let members = Members::new(&members).map_or(MemberList::TooMany, MemberList::Fits);
-                return Some(Command::SetPositionPalette { name, members });
+                return Some(Command::SetPositionPalette {
+                    name,
+                    members,
+                    group: None,
+                });
             }
             lights.sort_by_key(|light| order(*light));
             let lights: Vec<_> = lights.into_iter().filter_map(&held).collect();
