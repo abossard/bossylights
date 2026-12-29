@@ -508,6 +508,7 @@ const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.sp
 export const goalCue = (x) => running().find((r) => r.x.id === x.id)?.cue ?? x.cues.length - 1;
 /** Record. An empty cell gets a new cue stack. On a used cell, "add" adds a cue that starts as the cue before it, so the light stays as it is, and "replace" makes 1 cue new. */
 export function recordTo(cell) {
+  if (cell === undefined) return set("say", "The page is full");
   const how = s.record, values = copy(unwrap(s.hand)), name = s.name?.trim() || nameOfHand(), cue = name === nameOfHand() ? handName() : name, old = stackOf(show.pages[s.page].cells[cell]?.stack); let id = old?.id, at = 0;
   batch(() => {
     change(old ? `${how === "replace" ? "Replace a cue" : "Add a cue"} in ${old.name}` : `Record ${name}`, (d) => {
@@ -636,9 +637,11 @@ export const editCues = (i, part) => { const id = stackNow().id, at = s.cueSel.i
 function sortCues(what, list) { const id = stackNow().id, r = plays(id); change(what, (d) => { const x = d.stacks.find((y) => y.id === id); x.cues = list.map((i) => x.cues[i]); }); if (r) set("play", id, "cue", list.indexOf(r.cue)); }
 export const dropCues = () => { const at = s.cueSel, list = stackNow().cues.map((_, i) => i).filter((i) => !at.includes(i)); sortCues(at.length > 1 ? "Remove cues" : "Remove a cue", list); set("cueSel", []); };
 export const moveCue = (by) => { const i = s.cueSel[0], list = stackNow().cues.map((_, n) => n); if (i + by < 0 || i + by >= list.length) return; list.splice(i + by, 0, ...list.splice(i, 1)); sortCues("Move a cue", list); set("cueSel", [i + by]); };
+/** The place for a new cue stack: the selected one, else the next free one. */
+export const freeCell = () => { const cells = show.pages[s.page].cells; return s.cell ?? Array.from({ length: CELLS }, (_, i) => i).find((i) => !cells[i]); };
 /** A new cue at its place, with its name open. In an empty cell it is the first cue of a new cue stack. It starts as the cue before it. */
 export function newCue(name) {
-  const old = stackNow(), cells = show.pages[s.page].cells, cell = s.cell ?? Array.from({ length: CELLS }, (_, i) => i).find((i) => !cells[i]); if (cell === undefined) return set("say", "The page is full"); const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1), r = old && plays(old.id); let id = old?.id;
+  const old = stackNow(), cell = freeCell(); if (cell === undefined) return set("say", "The page is full"); const after = old && (s.cueSel.length ? Math.max(...s.cueSel) : old.cues.length - 1), r = old && plays(old.id); let id = old?.id;
   batch(() => {
     change(old ? "Add a cue" : "New cue stack", (d) => { if (!old) { id = d.next++; d.stacks.push({ id, name: name || `Cue stack ${d.stacks.length + 1}`, level: 100, unit: "Seconds", cues: [{ name: "Cue 1", fade: 0, time: 0, values: {} }] }); d.pages[s.page].cells[cell] = { stack: id }; } else { const x = d.stacks.find((y) => y.id === id); x.cues.splice(after + 1, 0, { name: `Cue ${x.cues.length + 1}`, fade: 1, time: 0, values: copy(x.cues[after].values) }); } });
     if (r?.cue > after) set("play", id, "cue", r.cue + 1);

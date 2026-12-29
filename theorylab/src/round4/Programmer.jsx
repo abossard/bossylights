@@ -4,7 +4,8 @@ import { Fader, XY } from "../../../ui/src/kit/index.ts";
 import { Actions, brightOf, Choice, Edit, Entry, light, lightOf, Panes, Rig, shown, Slide, View } from "./parts.jsx";
 import { boardOf, canFx, colourOf, css, FX, GROUPS, groupOf, headsOf, fxOn, hsv, LETTERS, lettersOf, mixes, nameOf, NO_FX, ownerOf, slotsOf, STAND_KINDS, stripes } from "./model.js";
 import { Page, paint } from "./page.jsx";
-import { askGroup, boardOn, canGive, fxOf, give, giveColour, giveFx, groups, holder, holdersOf, holding, inHand, nameOfHand, paletteUse, pick, pickGroup, release, removeGroup, renameGroup, renamePalette, s, select, selectNumbers, set, setStand, show, stackOf, step, storeGroup, storePalette, takeAll, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom, wordsOf } from "./store.js";
+import { Cues, place } from "./Cues.jsx";
+import { askGroup, boardOn, canGive, choose, dropCues, editCue, freeCell, moveCue, newCue, plays, recordTo, stackNow, fxOf, give, giveColour, giveFx, groups, holder, holdersOf, holding, inHand, nameOfHand, paletteUse, pick, pickGroup, release, removeGroup, renameGroup, renamePalette, s, select, selectNumbers, set, setStand, show, stackOf, step, storeGroup, storePalette, takeAll, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom, wordsOf } from "./store.js";
 
 /** The groups as cards: a press selects. While he stores a group, a press puts the selected fixtures in it. */
 export function Groups(p) {
@@ -124,6 +125,14 @@ export function Movement() {
     <Show when={runs()}><div class="b-fx-set"><Choice label="Beats for 1 round" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} /><Slide label="Size" value={runs().size} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={runs().spread} onChange={(spread) => giveFx(g, { spread })} /></div></Show></section>; }}</For></div>);
 }
 
+/** Builds a cue stack from the values that he set: Record adds the next cue, and the table has the name, the fade and the order. */
+function Build() {
+  const x = stackNow, at = () => s.cueSel.length === 1 && x()?.cues.length > 1 ? s.cueSel[0] : null, plain = (name, sign, off, run) => <button type="button" class="b-small" aria-label={name} title={name} disabled={off} onClick={run}>{sign}</button>;
+  return (<Cues start={holding().length ? { name: "Record a new cue stack", run: () => recordTo(freeCell()) } : { name: "New cue stack", run: () => newCue() }} tools={<Show when={show.stacks.length}><div class="b-quick"><select aria-label="Select a cue stack" onChange={(e) => (e.currentTarget.value ? place(Number(e.currentTarget.value)) : choose(null))}><option value="" selected={!x()}>New cue stack</option><For each={show.stacks}>{(y) => <option value={y.id} selected={x()?.id === y.id}>{y.name}</option>}</For></select></div></Show>}>
+    <div class="b-next-line"><button type="button" class="b-next-cue" disabled={!holding().length} onClick={() => recordTo(s.cell)}>{holding().length ? `Record as cue ${x().cues.length + 1}` : "Set values for the next cue"}</button>
+      {plain("Edit the values of the cue", "Edit", !x(), editCue)}{plain("Cue up", "↑", at() === null || at() === 0, () => moveCue(-1))}{plain("Cue down", "↓", at() === null || at() === x().cues.length - 1, () => moveCue(1))}{plain("Remove cue", "Remove", at() === null || plays(x()?.id)?.cue === at(), dropCues)}</div></Cues>);
+}
+
 export function Programmer() {
   let box; const n = () => holding().length, none = () => (n() ? undefined : "Nothing in the hand"), some = () => whom().length > 0, own = () => (s.grp.length === 1 && s.grp[0] !== "all" ? s.grp[0] : null);
   const enter = () => <label class="b-type-value"><span>{LETTERS[s.last]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!some()} placeholder={some() ? "50 or 0 to 100" : ""} aria-label="Type a value or a range" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
@@ -133,7 +142,7 @@ export function Programmer() {
   return (<>
     <Panes name="prog" items={[
       { id: "work", least: 520, view: () => <Panes name="prog-work" dir="rows" items={[{ id: "rig", size: 270, low: 150, least: 70, view: () => <Rig /> }, { id: "low", least: 330, view: () => <Show when={s.record} fallback={<Panes name="prog-low" dir="rows" items={work()} />}><View name={s.record === "replace" ? "Press the button to replace" : "Press the place for Record"}><Page /></View></Show> }]} /> },
-      { id: "side", size: innerWidth < 1400 ? 360 : 430, least: 300, view: () => <Panes name="prog-side" dir="rows" items={[{ id: "hold", size: 190, low: 140, least: 90, view: () => <Hold /> }, { id: "pal", least: 160, view: () => <View name={s.side} tools={<Choice bare label="Palettes or FX" options={["Palettes", "FX"]} picked={s.side} onPick={(v) => set("side", v)} />}><Show when={s.side === "FX"} fallback={<Palettes />}><Movement /></Show></View> }]} /> }]} />
+      { id: "side", size: innerWidth < 1400 ? 360 : 430, least: 300, view: () => <Panes name="prog-side" dir="rows" items={[{ id: "hold", size: 150, low: 104, least: 70, view: () => <Hold /> }, { id: "cues", size: 310, low: 214, least: 120, view: () => <Build /> }, { id: "pal", least: 160, view: () => <View name={s.side} tools={<Choice bare label="Palettes or FX" options={["Palettes", "FX"]} picked={s.side} onPick={(v) => set("side", v)} />}><Show when={s.side === "FX"} fallback={<Palettes />}><Movement /></Show></View> }]} /> }]} />
     <Actions what={() => (s.record ? "Press a place" : some() ? nameOf(whom()) : "Programmer")} list={() => [
       { name: "Record", key: "R", colour: "manual", main: n() > 0, on: s.record === "add" || undefined, off: none(), run: record("add") },
       { name: "Replace", key: "⇧R", colour: "manual", on: s.record === "replace" || undefined, off: none(), run: record("replace") },
