@@ -402,44 +402,49 @@ impl Project {
                     }),
                     Command::PatchPanel {
                         name,
-                        columns,
-                        rows,
-                        color,
+                        panel,
                         at,
                         quantity,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
                         name: name.given(Refusal::InvalidName)?,
-                        columns,
-                        rows,
-                        color,
+                        panel,
                         at,
                         quantity,
                     }),
-                    Command::Move { fixture, at } => {
-                        ProjectEffect::Patch(PatchCommand::Move { fixture, at })
-                    }
+                    Command::Move {
+                        fixtures,
+                        at,
+                        in_line,
+                    } => ProjectEffect::Patch(PatchCommand::Move {
+                        fixtures,
+                        at,
+                        in_line,
+                    }),
                     Command::ChangeType {
-                        fixture,
+                        fixtures,
                         maker,
                         model,
                         mode,
                     } => ProjectEffect::Patch(PatchCommand::ChangeType {
-                        fixture,
+                        fixtures,
                         maker,
                         model,
                         mode,
                     }),
-                    Command::Unpatch { fixture } => {
-                        ProjectEffect::Patch(PatchCommand::Unpatch { fixture })
+                    Command::ChangePanel { fixtures, panel } => {
+                        ProjectEffect::Patch(PatchCommand::ChangePanel { fixtures, panel })
                     }
-                    Command::Rename { fixture, name } => {
+                    Command::Unpatch { fixtures } => {
+                        ProjectEffect::Patch(PatchCommand::Unpatch { fixtures })
+                    }
+                    Command::Rename { fixtures, name } => {
                         ProjectEffect::Patch(PatchCommand::Rename {
-                            fixture,
+                            fixtures,
                             name: name.given(Refusal::InvalidName)?,
                         })
                     }
-                    Command::SetOption { fixture, option } => {
-                        ProjectEffect::Patch(PatchCommand::SetOption { fixture, option })
+                    Command::SetOption { fixtures, option } => {
+                        ProjectEffect::Patch(PatchCommand::SetOption { fixtures, option })
                     }
                     Command::SetIntensity { target, intensity } => {
                         ProjectEffect::Patch(PatchCommand::Grab {

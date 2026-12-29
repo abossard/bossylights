@@ -76,6 +76,7 @@ mod ranges;
 
 use crate::capabilities::Wheels;
 use crate::heads;
+use crate::taken::Taken;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec;
@@ -230,17 +231,17 @@ pub struct PastTheEnd {
 
 /// The channels of `mode` from `first`, checked against the `space` channels of the engine.
 pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd> {
-    let count = mode.channels.len();
-    let past = PastTheEnd { channels: count };
-    let end = u32::try_from(count)
-        .ok()
-        .and_then(|count| first.checked_add(count))
-        .ok_or(past)?;
-    if end > space {
-        return Err(past);
+    let channels = mode.channels.len();
+    let taken = Taken::run(first, channels);
+    match taken.end() <= space {
+        true => Ok(lower_on(mode, &taken)),
+        false => Err(PastTheEnd { channels }),
     }
-    // below `end`, so it fits
-    let at = |index: usize| first.saturating_add(u32::try_from(index).unwrap_or(u32::MAX));
+}
+
+/// The channels of `mode` on the channels `taken`.
+pub(crate) fn lower_on(mode: &Mode, taken: &Taken) -> Lowered {
+    let at = |index: usize| taken.at(index).unwrap_or(u32::MAX);
     let carried = carries(&mode.channels, mode.heads());
     let heads = heads(mode);
     let mut groups: BTreeMap<Option<usize>, Vec<(usize, &Channel)>> = BTreeMap::new();
@@ -354,7 +355,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
         by_head.extend(choices);
     }
 
-    let mut channels = Vec::with_capacity(count);
+    let mut channels = Vec::with_capacity(mode.channels.len());
     for (index, channel) in mode.channels.iter().enumerate() {
         let laser = channel.drives_a_laser();
         let config = match joined
@@ -414,7 +415,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
         }
     }
     compounds.extend(by_head);
-    Ok(Lowered {
+    Lowered {
         channels,
         pairs: fine_of
             .iter()
@@ -424,7 +425,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
             })
             .collect(),
         compounds,
-    })
+    }
 }
 
 /// The rest byte of each channel of a head that is not the brightness of its light. `beside`

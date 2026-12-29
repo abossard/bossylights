@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Reply } from "./engine-api";
+import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Reply, Wiring } from "./engine-api";
 import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
 import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
@@ -20,6 +20,8 @@ const addressFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(te
 const PIXEL_PANEL = "Pixel panel";
 
 /** The name and the number of channels of each kind of pixel. */
+/** The wiring of a new pixel panel: row by row from the top left. */
+const WIRING: Wiring = { corner: "TopLeft", wire: "Zigzag", along: "Rows", split: "Fill" };
 const PIXEL: Record<Color, { name: string; channels: number }> = { Rgb: { name: "RGB", channels: 3 }, Rgbw: { name: "RGBW", channels: 4 } };
 
 /** The choice Pixels: the kinds in the order of `order`. */
@@ -43,12 +45,11 @@ const IN_ROW = Array.from({ length: COLUMNS }, (_, column) => column);
 /** A channel of a fixture: its name, its number in the mode from 1, and its value at rest. */
 type Rest = { name: string; channel: number; rest: number };
 
-/** Each channel of a fixture, in mode order, from the cells of its Controls reply. A run of cells repeats its channels each stride. The lowest channel is the first of the mode. */
+/** Each channel of a fixture, in mode order, from the cells of its Controls reply. A run of cells repeats its channels each stride. The channels are in the order of their addresses. */
 const restsOf = (reply: Reply | undefined): Rest[] => {
   if (typeof reply !== "object" || !("Controls" in reply)) return [];
   const all = reply.Controls.cells.flatMap((cell: Cell) => Array.from({ length: cell.count }, (_, at) => cell.channels.map((rule) => ({ name: rule.name, at: flat(rule.channel) + at * cell.stride, rest: rule.rest }))).flat());
-  const first = Math.min(...all.map(({ at }) => at));
-  return all.map(({ name, at, rest }) => ({ name, channel: at - first + 1, rest })).sort((a, b) => a.channel - b.channel);
+  return all.sort((a, b) => a.at - b.at).map(({ name, rest }, at) => ({ name, channel: at + 1, rest }));
 };
 
 /** The value at rest of `channel`: its home value, else the value at rest of the fixture type. */
@@ -177,7 +178,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
   });
   /** Changes the fixture to the mode `mode`. */
   const change = ({ maker, model, mode }: FixtureType & { mode: string }) =>
-    void send({ ChangeType: { fixture: props.fixture.fixture, maker, model, mode } });
+    void send({ ChangeType: { fixtures: [props.fixture.fixture], maker, model, mode } });
   const setMode = (mode: string) => {
     const { maker, model } = props.fixture;
     if (mode !== props.fixture.mode) change({ maker, model, mode });
@@ -192,11 +193,11 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     return [...new Set(now.Controls.takes.filter((taken) => !kept.has(keyOf(taken))).map(attributeOf))];
   };
   const travel = () => travelOf(reply());
-  const set = (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => void send({ SetOption: { fixture: props.fixture.fixture, option } });
+  const set = (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => void send({ SetOption: { fixtures: [props.fixture.fixture], option } });
   return (
     <Stack label={`Options of ${props.fixture.name}`} title={`${props.fixture.name}, ${props.fixture.universe}/${props.fixture.address}`} opens>
       <Row>
-        <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
+        <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" onText={(name) => void send({ Rename: { fixtures: [props.fixture.fixture], name } })} />
         <Picker kind="cards" label="Mode" options={choices()} picked={props.fixture.mode} {...offWith(modes()?.length === 0 ? "This fixture type is not in the library" : undefined)} onPick={setMode} />
       </Row>
       <Confirm label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type)} />
@@ -318,7 +319,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
   };
   const addPanel = async () => {
     if (!columns() || !rows()) return setReason("Type the columns and the rows");
-    await patchAt(Number(columns()) * Number(rows()) * PIXEL[colour()].channels, (at, many) => ({ PatchPanel: { name: name() || PIXEL_PANEL, columns: Number(columns()), rows: Number(rows()), color: colour(), at, quantity: many } }));
+    await patchAt(Number(columns()) * Number(rows()) * PIXEL[colour()].channels, (at, many) => ({ PatchPanel: { name: name() || PIXEL_PANEL, panel: { columns: Number(columns()), rows: Number(rows()), color: colour(), wiring: WIRING }, at, quantity: many } }));
   };
   const move = async () => {
     const fixture = selected();
@@ -326,7 +327,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     if (!universe()) return setReason("Type the universe");
     if (!address()) return setReason("Type the address");
     setReason("");
-    const reply = await props.engine.command({ Move: { fixture: fixture.fixture, at: { universe: Number(universe()), address: Number(address()) } } });
+    const reply = await props.engine.command({ Move: { fixtures: [fixture.fixture], at: { universe: Number(universe()), address: Number(address()) } } });
     setReason(commandError(reply, "patch", { picture: props.engine.picture() }) ?? "");
   };
   const usesOfSelected = () => {
@@ -337,7 +338,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
   const remove = async () => {
     const fixture = selected();
     if (!fixture) return setReason("Select a fixture on the universe grid");
-    const why = commandError(await props.engine.command({ Unpatch: { fixture: fixture.fixture } }), "patch", { picture: props.engine.picture() });
+    const why = commandError(await props.engine.command({ Unpatch: { fixtures: [fixture.fixture] } }), "patch", { picture: props.engine.picture() });
     setReason(why ?? "");
     if (why) return;
     setChosen(undefined);

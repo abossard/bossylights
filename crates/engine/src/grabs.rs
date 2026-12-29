@@ -1116,17 +1116,36 @@ impl RawHolds {
         channels: impl IntoIterator<Item = usize>,
         fade: Duration,
     ) -> Vec<RawChange> {
-        let mut sets: BTreeMap<u16, ChannelSet> = BTreeMap::new();
-        for at in (channels.into_iter()).filter(|at| self.value(*at).is_some()) {
-            let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
-            (sets.entry(universe).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
-        }
-        (sets.into_iter())
-            .map(|(universe, set)| RawChange::Leave {
-                universe,
-                set,
-                fade,
-            })
-            .collect()
+        leaves_of(
+            channels.into_iter().filter(|at| self.value(*at).is_some()),
+            fade,
+        )
     }
+
+    /// The holds after fixtures moved, all at once: each channel of `channels` ends its hold, also
+    /// one that is in its Fade, and its value goes to the new channel, when there is one.
+    pub(crate) fn moved(&self, channels: &[(u32, Option<u32>)]) -> Vec<RawChange> {
+        let from = channels.iter().map(|(from, _)| *from as usize);
+        let to = (channels.iter())
+            .filter_map(|(from, to)| Some(((*to)? as usize, self.value(*from as usize)?)));
+        let mut changes = leaves_of(from, Duration::ZERO);
+        changes.extend(holds_of(to));
+        changes
+    }
+}
+
+/// The end of the hold of each of `channels`: one change for each universe that has one.
+fn leaves_of(channels: impl IntoIterator<Item = usize>, fade: Duration) -> Vec<RawChange> {
+    let mut sets: BTreeMap<u16, ChannelSet> = BTreeMap::new();
+    for at in channels {
+        let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
+        (sets.entry(universe).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+    }
+    (sets.into_iter())
+        .map(|(universe, set)| RawChange::Leave {
+            universe,
+            set,
+            fade,
+        })
+        .collect()
 }

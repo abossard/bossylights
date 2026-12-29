@@ -4,12 +4,12 @@
 //!
 //! | Command | Does | Refused when |
 //! |---|---|---|
-//! | patch | adds a fixture: the lowest free number, the first free lights from the lowest | no such fixture, no such mode, past the end of the universe, on another fixture's channels, no lights left |
-//! | patch many | adds a quantity of fixtures one after the other, as patch adds each, all or none. One that the rest of its universe does not hold starts at address 1 of the next one. More than one have the names "name 1", "name 2" and so on, after the highest one in use | as patch, a name too long for the show file |
+//! | patch | adds a fixture: the lowest free number, the first free lights from the lowest | no such fixture, no such mode, no room at the address ([`crate::taken`]), on another fixture's channels, no lights left |
+//! | patch many | adds a quantity of fixtures, all or none: the first as patch does, each next one at the next free place. More than one have the names "name 1", "name 2" and so on, after the highest one in use | as patch, a name too long for the show file |
 //! | patch strip | adds a generic strip of N pixels, RGB or RGBW, as patch does | as patch, but never no such fixture or mode |
-//! | patch panel | adds a quantity of generic pixel panels of columns by rows pixels, RGB or RGBW, as patch many does, and for each a group with its name, or with the first free name of "name 2", "name 3" and so on: a grid of columns by rows, one pixel on each cell, row by row | as patch strip, more pixels than [`Grid::MOST`] |
-//! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
-//! | change type | another mode of its type, or another type of the library, at the same address: it keeps its number, name, groups and options, a home value goes to the channel of the same name, a pan or tilt limit stays inside the travel, its lights are the first free ones, and what a cue or a position palette holds for it goes to them by attribute ([`Patch::cue_from`]) | not patched, as patch |
+//! | patch panel | adds a quantity of generic pixel panels, as patch many does, and for each a group with its name, or with the first free name of "name 2", "name 3" and so on | as patch strip |
+//! | move | a new address for the first fixture. The others keep their distance to it, or go in line to the next free places. The same lights: their held values stay | not patched, past the end, on another fixture's channels |
+//! | change type, change panel | another mode of its type, another type of the library, or another size or wiring of a pixel panel: a fixture keeps its number, name, groups and options, a home value goes to the channel of the same name, a pan or tilt limit stays inside the travel, and what a cue or a position palette holds for it goes to its lights by attribute, for a pixel panel by the place of the pixel ([`Patch::cue_from`]). It keeps its address, or goes to the next free place when the room there is too small | not patched, no such fixture, no such mode, no room, no lights left |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups and its position palettes: an empty palette stays, because a cue refers to a palette by its number | not patched |
 //! | rename | | not patched |
 //! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
@@ -53,10 +53,11 @@ use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
 use crate::stage::{self, Lamps};
 use crate::table::{Targets, coarse};
+use crate::taken::{self, Kind, Shape, Taken};
 use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, ControlLines, FieldPlan, LightFields, Unfit, Words, compile_with, flat, has_own,
-    lights_of, panel, strip, supports, unflat,
+    lights_of, supports,
 };
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -70,13 +71,13 @@ use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
-    ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Control, ControlSet,
-    Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, EngineCommand, Field,
-    FixtureOptions, Flags, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid,
-    GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights,
-    Limited, Limits, Member, Members, NameChange, Pair, PaletteKind, PatchCommand, Patched,
-    Position, PositionPalette, Property, RawChange, Refusal, Rgb, SavedCue, Setting, Target, Text,
-    UniverseSet, Universes, Value,
+    ChannelNumbers, ChannelRun, ChannelRuns, ChannelSet, ColourPalette, Configured, Control,
+    ControlSet, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, Ends,
+    EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Flags, Follows, FxGives, FxKind,
+    FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home, Homes, Levels,
+    Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members, NameChange, Pair,
+    PaletteKind, Panel, PatchCommand, Patched, Position, PositionPalette, Property, Refusal, Rgb,
+    SavedCue, Setting, Target, Text, UniverseSet, Universes, Value, Wiring,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -400,23 +401,6 @@ impl Group {
         }
     }
 
-    /// The group of a pixel panel of `columns` by `rows` pixels from light `first` on:
-    /// one pixel on each cell, row by row (A 16). Refused as [`Self::arranged`] refuses.
-    fn panel(name: String, first: u16, columns: u16, rows: u16) -> Result<Self, Refusal> {
-        let cells: Vec<GridCell> = (1..=rows)
-            .flat_map(|row| (1..=columns).map(move |column| GridCell(column, row)))
-            .collect();
-        let members = (first..)
-            .zip(&cells)
-            .map(|(light, _)| Member::Light { light })
-            .collect();
-        Self::list(name, members).arranged(Grid {
-            columns,
-            rows,
-            cells: &cells,
-        })
-    }
-
     fn grid(&self) -> Grid<'_> {
         Grid {
             columns: self.columns,
@@ -477,9 +461,11 @@ struct Entry {
     maker: String,
     model: String,
     mode: Mode,
+    /// The wiring of a pixel panel.
+    wiring: Wiring,
     /// The file's text of its definition, once the patch is kept in a show file.
     text: Option<Arc<str>>,
-    at: ChannelNumbers,
+    taken: Taken,
     first: LightNumber,
     lights: u16,
     writers: Vec<Writer>,
@@ -525,6 +511,8 @@ pub struct Placed {
     pub model: String,
     pub mode: Mode,
     pub at: ChannelNumbers,
+    /// The wiring of a pixel panel.
+    pub wiring: Wiring,
     /// Its first light, counted from 1, as the picture shows it.
     pub first: u16,
     pub options: FixtureOptions,
@@ -740,123 +728,92 @@ impl Patch {
             } => {
                 // a strip longer than the lights left is refused before it is built
                 self.free_lights(&self.fixtures, usize::from(pixels.count()))?;
-                let (model, mode) = strip(pixels, color);
-                let kind = ("Generic", model, &mode);
+                let (model, mode) = taken::strip(pixels, color);
+                let kind = Kind::generic(model, &mode);
                 let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN)?;
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchPanel {
                 name,
-                columns,
-                rows,
-                color,
+                panel,
                 at,
                 quantity,
             } => {
-                // a panel with more pixels than the lights left is refused before it is built
-                let pixels = usize::from(columns.count()) * usize::from(rows.count());
-                self.free_lights(&self.fixtures, pixels)?;
-                let (model, mode) = panel(columns, rows, color);
-                let kind = ("Generic", model, &mode);
+                let (model, mode) = self.panel(&panel)?;
+                let kind = Kind {
+                    wiring: panel.wiring,
+                    ..Kind::generic(model, &mode)
+                };
                 let (mut patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
-                for number in &numbers {
-                    let entry = patch.entry(*number)?;
-                    let group = Group::panel(
-                        patch.free_group_name(&entry.name),
-                        entry.first.index() + 1,
-                        columns.count(),
-                        rows.count(),
-                    )?;
-                    patch.groups.push(group);
+                for &fixture in &numbers {
+                    let name = patch.free_group_name(&patch.entry(fixture)?.name);
+                    let members = vec![Member::Fixture { fixture }];
+                    patch.groups.push(Group::list(name, members));
                 }
                 Ok(patch.patched(&numbers))
             }
-            PatchCommand::Move { fixture, at } => {
-                let entry = self.entry(fixture)?;
-                let rigged = compile_with(
-                    &self.controls,
-                    &entry.mode,
-                    at,
-                    entry.first,
-                    (self.universes, self.lights),
-                )
-                .map_err(refusal)?;
-                self.free_channels(fixture, at, entry.mode.channels.len())?;
-                let patch = self.changed(fixture, |entry| {
-                    entry.at = at;
-                    entry.writers = rigged.writers;
-                    entry.configured = rigged.configured;
-                    entry.followers = rigged.followers;
-                    entry.fields = dimmed(rigged.fields, &entry.options);
-                });
-                Ok((Some(patch), vec![]))
-            }
+            PatchCommand::Move {
+                fixtures,
+                at,
+                in_line,
+            } => Ok((Some(self.moved(&fixtures, at, in_line)?), vec![])),
             PatchCommand::ChangeType {
-                fixture,
+                fixtures,
                 maker,
                 model,
                 mode,
             } => {
-                let was = self.entry(fixture)?;
                 let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
-                let now = self.retyped(was, kind)?;
-                let mut patch = self.clone();
-                patch.follow(&Parts::of(was), &Parts::of(&now));
-                let patch = patch.changed(fixture, |entry| *entry = now);
-                Ok((Some(patch), vec![]))
+                Ok((Some(self.retyped(&fixtures, kind)?), vec![]))
             }
-            PatchCommand::Unpatch { fixture } => {
-                let entry = self.entry(fixture)?;
-                let fixtures = self
-                    .fixtures
-                    .iter()
-                    .filter(|e| e.number != fixture)
-                    .cloned()
-                    .collect();
-                let gone = |member: &Member| entry.holds(*member);
-                let mut patch = self.with(fixtures);
+            PatchCommand::ChangePanel { fixtures, panel } => {
+                let entries = self.entries(&fixtures)?;
+                if entries.iter().any(|entry| entry.kind().panel().is_none()) {
+                    return Err(Refusal::NoSuchFixture);
+                }
+                let (model, mode) = self.panel(&panel)?;
+                let kind = Kind {
+                    wiring: panel.wiring,
+                    ..Kind::generic(model, &mode)
+                };
+                Ok((Some(self.retyped(&fixtures, kind)?), vec![]))
+            }
+            PatchCommand::Unpatch { fixtures } => {
+                let gone = self.entries(&fixtures)?;
+                let stays = |entry: &&Arc<Entry>| gone.iter().all(|e| e.number != entry.number);
+                let mut patch = self.with(self.fixtures.iter().filter(stays).cloned().collect());
                 for group in &mut patch.groups {
-                    group.leave(gone);
+                    group.leave(|member| gone.iter().any(|entry| entry.holds(*member)));
                 }
                 for palette in &mut patch.position_palettes {
-                    palette
-                        .heads
-                        .retain(|(light, _)| !entry.has(light.index() + 1));
+                    (palette.heads)
+                        .retain(|(light, _)| !gone.iter().any(|e| e.has(light.index() + 1)));
                 }
                 Ok((Some(patch), vec![]))
             }
-            PatchCommand::Rename { fixture, name } => {
-                self.entry(fixture)?;
-                let patch = self.changed(fixture, |entry| entry.name = name.as_str().to_string());
+            PatchCommand::Rename { fixtures, name } => {
+                let entries = self.entries(&fixtures)?;
+                let numbered = (entries.len() > 1).then(|| self.next_name(name.as_str(), &entries));
+                let mut names = BTreeMap::new();
+                for (nth, entry) in (0..).zip(&entries) {
+                    names.insert(entry.number, nth_name(name.as_str(), numbered, nth)?);
+                }
+                let patch = self.changed(|entry| {
+                    if let Some(name) = names.remove(&entry.number) {
+                        entry.name = name;
+                    }
+                });
                 Ok((Some(patch), vec![]))
             }
-            PatchCommand::SetOption { fixture, option } => {
-                let entry = self.entry(fixture)?;
-                let mode = &entry.mode;
-                let travel = mode.degrees.map_or((0, 0), |d| (d.pan, d.tilt));
-                let options = (entry.options.with(option, travel)).ok_or(Refusal::NoSuchChannel)?;
-                let channels = mode.channels.len();
-                let homes = options.home;
-                if (homes.as_slice().iter())
-                    .any(|h| h.channel == 0 || usize::from(h.channel) > channels)
-                {
-                    return Err(Refusal::NoSuchChannel);
-                }
-                let fits = |limits: Option<Limits>, travel: Option<u16>| {
-                    limits.is_none_or(|l| travel.is_some_and(|t| l.min <= l.max && l.max <= t))
-                };
-                let degrees = mode.degrees;
-                if !fits(options.pan, degrees.map(|d| d.pan))
-                    || !fits(options.tilt, degrees.map(|d| d.tilt))
-                {
-                    return Err(Refusal::OutsideTravel);
-                }
-                if options.maximum_intensity > 100 {
-                    return Err(Refusal::AboveFull);
-                }
-                let patch = self.changed(fixture, |entry| {
-                    entry.options = options;
-                    entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
+            PatchCommand::SetOption { fixtures, option } => {
+                let mut options = (self.entries(&fixtures)?.into_iter())
+                    .map(|entry| Ok((entry.number, entry.with_option(option)?)))
+                    .collect::<Result<BTreeMap<_, _>, Refusal>>()?;
+                let patch = self.changed(|entry| {
+                    if let Some(options) = options.remove(&entry.number) {
+                        entry.options = options;
+                        entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
+                    }
                 });
                 Ok((Some(patch), vec![]))
             }
@@ -1104,7 +1061,7 @@ impl Patch {
         for p in placed {
             let number = p.fixture.get();
             let entry = self
-                .placed(&fixtures, p, None)
+                .placed(&fixtures, p)
                 .map_err(|refusal| (number, Unplaced::Refused(refusal)))?;
             if fixtures
                 .iter()
@@ -1127,14 +1084,7 @@ impl Patch {
     /// each channel is and how its controls group (`Controls`, #396). Off the tick.
     pub fn lowered(&self, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
         let entry = self.entry(fixture)?;
-        let space = usize::from(self.universes.count()) * ADDRESSES;
-        let mut lowered = u32::try_from(flat(entry.at))
-            .ok()
-            .zip(u32::try_from(space).ok())
-            .and_then(|(first, space)| channels::lower(&entry.mode, first, space).ok())
-            .ok_or(Refusal::PastTheEnd {
-                channels: u16::try_from(entry.mode.channels.len()).unwrap_or(u16::MAX),
-            })?;
+        let mut lowered = channels::lower_on(&entry.mode, &entry.taken);
         for config in &mut lowered.channels {
             config.rest = entry.rest(config.at, config.rest);
         }
@@ -1178,64 +1128,110 @@ impl Patch {
         properties
     }
 
-    /// This patch with `quantity` fixtures of `mode` added, and their numbers: the first at
-    /// `at`, each other one after the one before it ([`following`]), under the lowest free
+    /// This patch with `quantity` fixtures of `kind` added, and their numbers: the first at
+    /// `at`, each other one at the next free place after the one before it, under the lowest free
     /// number and on the first free lights. All or none: the first that does not fit
     /// refuses them all.
     fn add(
         &self,
         name: &str,
-        (maker, model, mode): (&str, &str, &Mode),
+        kind: Kind<'_>,
         at: ChannelNumbers,
         quantity: NonZeroU16,
     ) -> Result<(Self, Vec<u16>), Refusal> {
-        let channels = mode.channels.len();
-        let text = self
-            .limit
-            .and_then(|limit| (limit.encode)(maker, model, mode));
-        let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name));
+        at.check(self.universes)?;
+        let shape = kind.shape();
+        let text = self.text_of(kind);
+        let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name, &[]));
         let mut fixtures = self.fixtures.clone();
         let mut numbers = Vec::new();
-        let mut free = Some(at);
+        let mut next = None;
         for nth in 0..u32::from(quantity.get()) {
-            let name = numbered.map_or_else(
-                || name.to_string(),
-                |next| format!("{name} {}", next.saturating_add(nth)),
-            );
-            if name.len() > Text::MOST {
-                return Err(Refusal::NotACommand);
-            }
-            let at = free.ok_or(refusal(Unfit::PastTheEnd { channels }))?;
-            let number = free_number(&fixtures).ok_or(Refusal::NoLightsLeft)?;
-            let new = Placed {
-                fixture: number,
-                name,
-                maker: maker.to_string(),
-                model: model.to_string(),
-                mode: mode.clone(),
-                at,
-                first: self.free_lights(&fixtures, lights_of(mode))?.index() + 1,
-                options: FixtureOptions::default(),
+            let name = nth_name(name, numbered, nth)?;
+            let others = fixtures.iter().map(|entry| &**entry);
+            let taken = match next {
+                None => self.place(others, shape, flat(at))?,
+                Some(next) => self.free_place(others, shape, next)?,
             };
-            let entry = self.placed(&fixtures, new, text.clone())?;
-            let place = fixtures.partition_point(|e| e.number < entry.number);
-            fixtures.insert(place, Arc::new(entry));
-            numbers.push(number.get());
-            free = following(at, channels);
+            next = Some(taken.end());
+            let new = kind.placed(
+                free_number(&fixtures).ok_or(Refusal::NoLightsLeft)?,
+                name,
+                taken.address(),
+                self.free_lights(&fixtures, lights_of(kind.mode))?,
+                FixtureOptions::default(),
+            );
+            numbers.push(new.fixture.get());
+            let entry = Arc::new(self.build(new, taken, text.clone())?);
+            put(&mut fixtures, entry);
         }
         Ok((self.with(fixtures), numbers))
     }
 
-    /// The fixture `new` with the file's text `text` of its definition, to stand beside
-    /// `fixtures`. Refused when it does not fit at its address or on its lights, and when
-    /// another one of `fixtures` has one of its channels.
-    fn placed(
+    /// The file's text of the definition of `kind`, when the patch is kept in a show file.
+    fn text_of(&self, kind: Kind<'_>) -> Option<Arc<str>> {
+        self.limit
+            .and_then(|limit| (limit.encode)(kind.maker, kind.model, kind.mode))
+    }
+
+    /// The type and the mode of a pixel panel. Refused when the engine has too few lights for it,
+    /// before the panel is built.
+    fn panel(&self, panel: &Panel) -> Result<(&'static str, Mode), Refusal> {
+        let pixels = u32::from(panel.columns.count()) * u32::from(panel.rows.count());
+        if pixels > u32::from(self.lights.count()) {
+            return Err(Refusal::NoLightsLeft);
+        }
+        Ok(taken::panel(panel))
+    }
+
+    /// How many channels the engine has.
+    fn space(&self) -> usize {
+        usize::from(self.universes.count()) * ADDRESSES
+    }
+
+    /// The channels of a fixture of `shape` at the channel `start`, as the hand selected it.
+    /// Refused when it does not fit there, and when one of `others` has one of its channels.
+    fn place<'a>(
         &self,
-        fixtures: &[Arc<Entry>],
-        new: Placed,
-        text: Option<Arc<str>>,
-    ) -> Result<Entry, Refusal> {
-        let number = new.fixture.get();
+        mut others: impl Iterator<Item = &'a Entry>,
+        shape: Shape,
+        start: usize,
+    ) -> Result<Taken, Refusal> {
+        if !shape.fits(start, self.space()) {
+            return Err(shape.past_the_end());
+        }
+        let taken = shape.from(start);
+        match others.find(|entry| entry.taken.meets(&taken).is_some()) {
+            Some(entry) => Err(Refusal::Overlaps {
+                fixture: entry.number,
+            }),
+            None => Ok(taken),
+        }
+    }
+
+    /// The first place from the channel `start` on where a fixture of `shape` has room beside
+    /// `others`.
+    fn free_place<'a>(
+        &self,
+        others: impl Iterator<Item = &'a Entry> + Clone,
+        shape: Shape,
+        start: u32,
+    ) -> Result<Taken, Refusal> {
+        let mut start = start as usize;
+        while shape.fits(start, self.space()) || !shape.suits(start) {
+            let taken = shape.from(start);
+            let used = (others.clone()).filter_map(|entry| entry.taken.meets(&taken));
+            start = match used.min() {
+                _ if !shape.suits(start) => (start / ADDRESSES + 1) * ADDRESSES,
+                Some(end) => end as usize,
+                None => return Ok(taken),
+            };
+        }
+        Err(shape.past_the_end())
+    }
+
+    /// The fixture `new` on the channels `taken`, with the file's text `text` of its definition.
+    fn build(&self, new: Placed, taken: Taken, text: Option<Arc<str>>) -> Result<Entry, Refusal> {
         let first = new
             .first
             .checked_sub(1)
@@ -1244,22 +1240,20 @@ impl Patch {
         let rigged = compile_with(
             &self.controls,
             &new.mode,
-            new.at,
+            &taken,
             first,
             (self.universes, self.lights),
         )
         .map_err(refusal)?;
-        if let Some(fixture) = on(fixtures, number, new.at, new.mode.channels.len()) {
-            return Err(Refusal::Overlaps { fixture });
-        }
         Ok(Entry {
-            number,
+            number: new.fixture.get(),
             name: new.name,
             maker: new.maker,
             model: new.model,
             mode: new.mode,
+            wiring: new.wiring,
             text,
-            at: new.at,
+            taken,
             first,
             lights: rigged.lights,
             options: new.options,
@@ -1271,33 +1265,98 @@ impl Patch {
         })
     }
 
-    /// The fixture `was` in `mode` at its address, with its number, its name and its options:
-    /// on the first free lights without it. Refused as [`Self::add`] refuses.
-    fn retyped(
+    /// The fixtures `numbers` in the order of the hand. Refused when one is not patched.
+    fn entries(&self, numbers: &Fixtures) -> Result<Vec<&Entry>, Refusal> {
+        numbers
+            .numbers()?
+            .map(|number| self.entry(number))
+            .collect()
+    }
+
+    /// This patch after `make` made each of the fixtures `numbers` anew, in the order of their
+    /// addresses. It gets the fixture, the first channel after the one before it, the fixtures
+    /// that have their place now, and each fixture for its lights.
+    fn remade(
         &self,
-        was: &Entry,
-        (maker, model, mode): (&str, &str, &Mode),
-    ) -> Result<Entry, Refusal> {
-        let others: Vec<_> = self
-            .fixtures
-            .iter()
-            .filter(|e| e.number != was.number)
-            .cloned()
-            .collect();
-        let new = Placed {
-            fixture: NonZeroU16::new(was.number).ok_or(Refusal::NotPatched)?,
-            name: was.name.clone(),
-            maker: maker.to_string(),
-            model: model.to_string(),
-            mode: mode.clone(),
-            at: was.at,
-            first: self.free_lights(&others, lights_of(mode))?.index() + 1,
-            options: was.options_on(mode),
-        };
-        let text = self
-            .limit
-            .and_then(|limit| (limit.encode)(maker, model, mode));
-        self.placed(&others, new, text)
+        numbers: &Fixtures,
+        mut make: impl FnMut(&Entry, Option<u32>, &[&Entry], &[Arc<Entry>]) -> Result<Entry, Refusal>,
+    ) -> Result<Self, Refusal> {
+        let mut entries = self.entries(numbers)?;
+        entries.sort_by_key(|entry| entry.taken.start());
+        let mut fixtures = self.fixtures.clone();
+        let mut left: BTreeSet<u16> = entries.iter().map(|entry| entry.number).collect();
+        let mut next = None;
+        for was in entries {
+            let others: Vec<&Entry> = (fixtures.iter().map(|entry| &**entry))
+                .filter(|entry| !left.contains(&entry.number))
+                .collect();
+            let now = make(was, next, &others, &fixtures)?;
+            next = Some(now.taken.end());
+            left.remove(&now.number);
+            put(&mut fixtures, Arc::new(now));
+        }
+        Ok(self.with(fixtures))
+    }
+
+    /// This patch with the first of the fixtures `numbers` at `at`. The others keep their distance
+    /// to it, or go one after the other with `in_line`.
+    fn moved(
+        &self,
+        numbers: &Fixtures,
+        at: ChannelNumbers,
+        in_line: bool,
+    ) -> Result<Self, Refusal> {
+        let to = flat(at);
+        let mut by = None;
+        at.check(self.universes)?;
+        self.remade(numbers, |was, next, others, _| {
+            let shape = was.kind().shape();
+            let others = others.iter().copied();
+            let from = was.taken.start() as usize;
+            let first = *by.get_or_insert(from);
+            let taken = match next.filter(|_| in_line) {
+                Some(next) => self.free_place(others, shape, next)?,
+                None => self.place(others, shape, to + from - first)?,
+            };
+            self.build(was.placed(), taken, was.text.clone())
+        })
+    }
+
+    /// This patch with the fixtures `numbers` in another type, another mode or another wiring. Each
+    /// has its number, its name and its options. It keeps its lights when it has as many as before,
+    /// else it gets the first free ones. It keeps its address too when there is room, else it goes
+    /// to the next free place.
+    fn retyped(&self, numbers: &Fixtures, kind: Kind<'_>) -> Result<Self, Refusal> {
+        let shape = kind.shape();
+        let text = self.text_of(kind);
+        let mut made = Vec::new();
+        let patch = self.remade(numbers, |was, next, others, all| {
+            let start = was.taken.start().max(next.unwrap_or_default());
+            let taken = self.free_place(others.iter().copied(), shape, start)?;
+            let needs = lights_of(kind.mode);
+            let others = || all.iter().filter(|e| e.number != was.number).cloned();
+            let first = if needs == usize::from(was.lights) {
+                was.first
+            } else {
+                self.free_lights(&others().collect::<Vec<_>>(), needs)?
+            };
+            let number = NonZeroU16::new(was.number).ok_or(Refusal::NotPatched)?;
+            let new = kind.placed(
+                number,
+                was.name.clone(),
+                taken.address(),
+                first,
+                was.options_on(kind.mode),
+            );
+            made.push(was.number);
+            self.build(new, taken, text.clone())
+        })?;
+        let mut followed = patch.clone();
+        for number in made {
+            let (was, now) = (self.entry(number)?, patch.entry(number)?);
+            followed.follow(&Parts::of(was), &Parts::of(now));
+        }
+        Ok(followed.with(patch.fixtures))
     }
 
     /// The groups and the position palettes follow the fixture from the lights of `was` to
@@ -1355,25 +1414,39 @@ impl Patch {
         }
     }
 
+    /// The fixture `new` of a show file, to stand beside `fixtures`. It can be where the hand
+    /// cannot put it: an older desk let a fixture go on in the next universe.
+    fn placed(&self, fixtures: &[Arc<Entry>], new: Placed) -> Result<Entry, Refusal> {
+        new.at.check(self.universes)?;
+        let shape = new.kind().shape().crossing();
+        let others = fixtures.iter().map(|entry| &**entry);
+        let others = others.filter(|entry| entry.number != new.fixture.get());
+        let taken = self.place(others, shape, flat(new.at))?;
+        self.build(new, taken, None)
+    }
+
     /// `cue`, a cue on the patch `before`, after a change of the type or the mode of the
-    /// fixture `fixture` there made this patch: the values that it gives the fixture go to its
+    /// fixtures `numbers` there made this patch: the values that it gives them go to their
     /// lights here, each attribute as [`Parts::values`] says. A group entry stays, and a head
     /// entry holds each value that the group entries do not give. `None` when it then has more
     /// than [`Cue::MOST`] entries.
-    pub fn cue_from(&self, before: &Self, fixture: u16, cue: &Cue) -> Option<Cue> {
-        let was = Parts::of(before.entry(fixture).ok()?);
-        let now = Parts::of(self.entry(fixture).ok()?);
+    pub fn cue_from(&self, before: &Self, numbers: &Fixtures, cue: &Cue) -> Option<Cue> {
         let cued = before.cue_values(cue).ok()?;
-        let others = cue.without(before.run(was.entry)?)?;
+        let mut others = *cue;
         let mut lights: BTreeMap<u16, CueValues> = BTreeMap::new();
-        for property in Property::ALL {
-            let of = |light: u16| {
-                let values = cued.get(&light)?.only(property);
-                (values != CueValues::default()).then_some(values)
-            };
-            for (light, value) in was.values(&now, property, of) {
-                let values = lights.entry(light).or_default();
-                *values = values.with_held(&value, self.controls.parts());
+        for entry in before.entries(numbers).ok()? {
+            others = others.without(before.run(entry)?)?;
+            let was = Parts::of(entry);
+            let now = Parts::of(self.entry(entry.number).ok()?);
+            for property in Property::ALL {
+                let of = |light: u16| {
+                    let values = cued.get(&light)?.only(property);
+                    (values != CueValues::default()).then_some(values)
+                };
+                for (light, value) in was.values(&now, property, of) {
+                    let values = lights.entry(light).or_default();
+                    *values = values.with_held(&value, self.controls.parts());
+                }
             }
         }
         self.with_values(&others, lights)
@@ -1501,10 +1574,12 @@ impl Patch {
         (Some(self), reply.into_iter().collect())
     }
 
-    /// The number after the highest "`name` n" of the fixtures, 1 when none has such a name.
-    fn next_name(&self, name: &str) -> u32 {
+    /// The number after the highest "`name` n" of the fixtures without `but`, 1 when none has
+    /// such a name.
+    fn next_name(&self, name: &str, but: &[&Entry]) -> u32 {
         self.fixtures
             .iter()
+            .filter(|e| but.iter().all(|other| other.number != e.number))
             .filter_map(|e| {
                 let number = e.name.strip_prefix(name)?.strip_prefix(' ')?;
                 number.parse::<u32>().ok()
@@ -2175,26 +2250,13 @@ impl Patch {
         for entry in self.targeted(target)? {
             let all = [(1, entry.count())];
             for &(first, last) in channels.map_or(&all[..], ChannelRuns::as_slice) {
-                for at in entry.places(first, last)? {
+                for at in entry.places(first, last)?.map(|at| at as usize) {
                     let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
                     (sets.entry(universe).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
                 }
             }
         }
         Ok(sets.into_iter().collect())
-    }
-
-    /// The end of the raw holds of the fixture `fixture`, at once.
-    fn raw_leave(&self, fixture: u16) -> Vec<RawChange> {
-        (self.channel_sets(Target::Fixture { fixture }, None))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(universe, set)| RawChange::Leave {
-                universe,
-                set,
-                fade: Duration::ZERO,
-            })
-            .collect()
     }
 
     /// Each fixture of this patch, with the same fixture in `next`: `None` when `next` does not
@@ -2219,25 +2281,27 @@ impl Patch {
             match kept {
                 None => Some(PatchEffect::Gone { lights }),
                 Some(kept) => {
-                    (kept.options != entry.options).then_some(PatchEffect::Rebind { lights })
+                    let same = kept.options == entry.options && kept.mode == entry.mode;
+                    (!same).then_some(PatchEffect::Rebind { lights })
                 }
             }
         });
         table.into_iter().chain(grabs).collect()
     }
 
-    /// What becomes of the raw holds of each fixture when `next` takes the place of this patch:
-    /// they go with it when it moves, and they go away when `next` does not keep it, because a
+    /// Each channel of a fixture that has another place when `next` takes the place of this patch,
+    /// with the new one. `None` for a channel of a fixture that `next` does not keep, because a
     /// channel number then means another channel.
-    pub fn raw_to(&self, next: &Self) -> Vec<PatchEffect> {
-        self.fixtures_in(next)
-            .flat_map(|(entry, kept)| match kept {
-                None => self.raw_leave(entry.number),
-                Some(kept) if kept.at != entry.at => entry.raw_move(kept.at).into_iter().collect(),
-                Some(_) => vec![],
+    pub fn channels_to<'a>(
+        &'a self,
+        next: &'a Self,
+    ) -> impl Iterator<Item = (u32, Option<u32>)> + 'a {
+        (self.fixtures_in(next))
+            .filter(|(entry, kept)| kept.is_none_or(|kept| kept.taken != entry.taken))
+            .flat_map(|(entry, kept)| {
+                let channels = entry.taken.channels().enumerate();
+                channels.map(move |(index, at)| (at, kept.and_then(|kept| kept.taken.at(index))))
             })
-            .map(|change| PatchEffect::Send(EngineCommand::Raw(change)))
-            .collect()
     }
 
     /// Whether each fixture has the same lights at the same address here and in `other`, and each
@@ -2250,14 +2314,17 @@ impl Patch {
                 .is_none_or(|other| group.same_grid(other))
         };
         self.fixtures.len() == other.fixtures.len()
-            && (self.fixtures.iter().zip(&other.fixtures))
-                .all(|(entry, other)| entry.same_lights(other) && entry.at == other.at)
+            && (self.fixtures.iter().zip(&other.fixtures)).all(|(entry, other)| {
+                entry.same_lights(other) && entry.taken == other.taken && entry.mode == other.mode
+            })
             && self.groups.iter().all(same_group)
     }
 
     /// Each channel of a fixture, counted from 0 over the whole space.
     pub fn channels(&self) -> impl Iterator<Item = usize> + '_ {
-        (self.fixtures.iter()).flat_map(|entry| (flat(entry.at)..).take(usize::from(entry.count())))
+        (self.fixtures.iter())
+            .flat_map(|entry| entry.taken.channels())
+            .map(|at| at as usize)
     }
 
     fn group_names(&self) -> Vec<&str> {
@@ -2336,8 +2403,10 @@ impl Patch {
     ) -> Vec<((u16, u16, u16), T)> {
         let mut runs: Vec<((u16, u16, u16), T)> = Vec::new();
         for entry in &self.fixtures {
-            for (channel, at) in (1..=entry.count()).zip(flat(entry.at)..) {
-                let Some(value) = of(at) else { continue };
+            for (channel, at) in (1..=entry.count()).zip(entry.taken.channels()) {
+                let Some(value) = of(at as usize) else {
+                    continue;
+                };
                 match runs.last_mut() {
                     Some(((fixture, first, count), last))
                         if *fixture == entry.number
@@ -2413,7 +2482,7 @@ impl Patch {
                 .and_then(|end| end.checked_sub(1))
                 .ok_or(Refusal::NoSuchChannel)?;
             for at in self.entry(held.fixture)?.places(held.channel, last)? {
-                bound.insert(u32::try_from(at).unwrap_or(u32::MAX), held.value);
+                bound.insert(at, held.value);
             }
         }
         Ok(bound.into_iter().collect())
@@ -2428,21 +2497,24 @@ impl Patch {
     pub fn fixtures(&self) -> Vec<Patched<'_>> {
         self.fixtures
             .iter()
-            .map(|e| Patched {
+            .map(|e| (e, e.taken.address()))
+            .map(|(e, at)| Patched {
                 fixture: e.number,
                 name: &e.name,
                 maker: &e.maker,
                 model: &e.model,
                 mode: &e.mode.name,
-                universe: e.at.universe,
-                address: e.at.address,
-                channels: u16::try_from(e.mode.channels.len()).unwrap_or(u16::MAX),
+                universe: at.universe,
+                address: at.address,
+                channels: e.count(),
+                runs: e.taken.runs(),
                 first: e.first.index().saturating_add(1),
                 lights: e.lights,
                 layout: e.mode.layout.map(|l| engine_core::Layout {
                     width: l.width,
                     height: l.height,
                 }),
+                panel: e.kind().panel(),
                 options: e.options,
             })
             .collect()
@@ -2456,7 +2528,7 @@ impl Patch {
 
     /// The light of each fixture in the bytes of `frame`, universe by universe.
     pub fn lights(&self, frame: &[Levels]) -> Vec<stage::Light> {
-        let light = |e: &Arc<Entry>| e.lamps.light(e.number, flat(e.at), frame);
+        let light = |e: &Arc<Entry>| e.lamps.light(e.number, &e.taken, frame);
         self.fixtures.iter().map(light).collect()
     }
 
@@ -2537,11 +2609,7 @@ impl Patch {
     /// The lowest and the highest channel any fixture is patched on in the stream of
     /// `universes`, counted from 1 in that stream. `None`: no fixture has a channel there.
     pub fn patched_in(&self, universes: UniverseSet) -> Option<RangeInclusive<u32>> {
-        let channels = self.fixtures.iter().flat_map(|e| {
-            let first = flat(e.at);
-            first..first + e.mode.channels.len()
-        });
-        let places = channels.filter_map(|at| universes.place_of(at));
+        let places = (self.channels()).filter_map(|at| universes.place_of(self.ends(), at));
         let (lowest, highest) = places.fold(None, |ends, at| {
             let (lowest, highest) = ends.unwrap_or((at, at));
             Some((at.min(lowest), at.max(highest)))
@@ -2549,23 +2617,32 @@ impl Patch {
         Some(u32::try_from(lowest + 1).ok()?..=u32::try_from(highest + 1).ok()?)
     }
 
-    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on:
+    /// How many channels of each universe go into a stream that goes on after it.
+    pub fn ends(&self) -> &Ends {
+        self.table.ends()
+    }
+
+    /// Where the next fixture of `channels` channels goes after `quantity` of them from `at` on:
     /// the first place from there that has room. `None` when the universes have none.
     pub fn next_place(
         &self,
-        after: ChannelNumbers,
+        at: ChannelNumbers,
         channels: usize,
         quantity: NonZeroU16,
     ) -> Option<ChannelNumbers> {
-        let mut at = (0..quantity.get()).try_fold(after, |at, _| following(at, channels))?;
-        while flat(at) + channels <= usize::from(self.universes.count()) * ADDRESSES {
-            let used = (self.fixtures.iter()).find(|e| overlaps(e, at, channels));
-            let Some(used) = used else {
-                return Some(at);
-            };
-            at = fitting(flat(used.at) + used.mode.channels.len(), channels)?;
-        }
-        None
+        let shape = Shape::plain(channels);
+        let after = |start: u32, _| {
+            let next = start as usize + channels;
+            u32::try_from(if shape.suits(next) {
+                next
+            } else {
+                (next / ADDRESSES + 1) * ADDRESSES
+            })
+            .ok()
+        };
+        let start = (0..quantity.get()).try_fold(u32::try_from(flat(at)).ok()?, after)?;
+        let others = self.fixtures.iter().map(|entry| &**entry);
+        Some(self.free_place(others, shape, start).ok()?.address())
     }
 
     /// The properties that a value can set on the fixture `fixture`, in the order of
@@ -2947,7 +3024,7 @@ impl Patch {
         let places = (self.entry(fixture)).and_then(|entry| entry.places(channel, channel));
         places
             .ok()
-            .and_then(|mut places| u32::try_from(places.next()?).ok())
+            .and_then(|mut places| places.next())
             .and_then(|at| self.given(cue, at))
             .is_some_and(|given| given != Given::Channel)
     }
@@ -3224,13 +3301,18 @@ impl Patch {
             fixtures.iter().flat_map(|e| e.limited()).collect(),
         )
         .with_group_masters((self.group_masters.iter()).filter_map(|group| Text::new(group)))
+        .with_ends(ends_of(&self.fixtures))
     }
 
-    /// This patch with `change` made to fixture `number`.
-    fn changed(&self, number: u16, change: impl FnOnce(&mut Entry)) -> Self {
+    /// This patch with `change` made to each fixture.
+    fn changed(&self, mut change: impl FnMut(&mut Entry)) -> Self {
         let mut fixtures = self.fixtures.clone();
-        if let Some(entry) = fixtures.iter_mut().find(|e| e.number == number) {
-            change(Arc::make_mut(entry));
+        for entry in &mut fixtures {
+            let mut new = (**entry).clone();
+            change(&mut new);
+            if new != **entry {
+                *entry = Arc::new(new);
+            }
         }
         self.with(fixtures)
     }
@@ -3262,18 +3344,6 @@ impl Patch {
                 .and_then(|number| LightRun::new(number, 1, self.lights))
                 .ok_or(Refusal::NoSuchLight),
         }
-    }
-
-    /// Refused when a fixture other than `number` has one of the `channels` channels from
-    /// `at`, which must be checked.
-    fn free_channels(
-        &self,
-        number: u16,
-        at: ChannelNumbers,
-        channels: usize,
-    ) -> Result<(), Refusal> {
-        on(&self.fixtures, number, at, channels)
-            .map_or(Ok(()), |fixture| Err(Refusal::Overlaps { fixture }))
     }
 
     /// The first of `needs` lights in a row that none of `fixtures` has, from the lowest.
@@ -3329,8 +3399,8 @@ impl Patch {
                 u16::from_be_bytes([dark(pair.coarse), dark(pair.fine)]),
             ),
         };
-        let channel =
-            (self.fixtures.iter()).find_map(|entry| entry.mode.channels.get(entry.index(at)?));
+        let channel = (self.fixtures.iter())
+            .find_map(|entry| entry.mode.channels.get(entry.taken.index(at)?));
         ChannelUse {
             name: channel.map(|channel| channel.name.as_str()),
             control: match self.shown_on(at) {
@@ -3383,23 +3453,35 @@ pub struct ChannelUse<'a> {
 }
 
 impl Entry {
-    /// Whether `other` has the same type, mode and lights. Its name, its address and its options
-    /// can be other.
+    fn kind(&self) -> Kind<'_> {
+        Kind {
+            maker: &self.maker,
+            model: &self.model,
+            mode: &self.mode,
+            wiring: self.wiring,
+        }
+    }
+
+    /// The fixture as a show file keeps it.
+    fn placed(&self) -> Placed {
+        let number = NonZeroU16::new(self.number).unwrap_or(NonZeroU16::MIN);
+        let at = self.taken.address();
+        (self.kind()).placed(number, self.name.clone(), at, self.first, self.options)
+    }
+
+    /// Whether `other` has the same type and the same lights. Its name, its address, its options
+    /// and the wiring of a pixel panel can be other.
     fn same_lights(&self, other: &Self) -> bool {
+        let panel = |entry: &Self| {
+            let panel = entry.kind().panel()?;
+            Some((panel.columns, panel.rows))
+        };
         self.number == other.number
             && self.first == other.first
             && self.maker == other.maker
             && self.model == other.model
-            && self.mode == other.mode
-    }
-
-    /// Its raw holds go to its channels at `to`.
-    fn raw_move(&self, to: ChannelNumbers) -> Option<RawChange> {
-        Some(RawChange::Move {
-            from: u32::try_from(flat(self.at)).ok()?,
-            to: u32::try_from(flat(to)).ok()?,
-            count: self.count(),
-        })
+            && (self.mode == other.mode
+                || panel(self).is_some_and(|size| panel(other) == Some(size)))
     }
 
     /// The number of its channels.
@@ -3409,12 +3491,37 @@ impl Entry {
 
     /// Where its channels `first` to `last`, counted from 1, are, counted from 0 over the whole
     /// space. `NoSuchChannel` when it has not all of them.
-    fn places(&self, first: u16, last: u16) -> Result<Range<usize>, Refusal> {
+    fn places(&self, first: u16, last: u16) -> Result<impl Iterator<Item = u32>, Refusal> {
         if first == 0 || first > last || last > self.count() {
             return Err(Refusal::NoSuchChannel);
         }
-        let start = flat(self.at) + usize::from(first - 1);
-        Ok(start..start + usize::from(last - first) + 1)
+        let of = usize::from(first - 1)..usize::from(last);
+        Ok(of.filter_map(|index| self.taken.at(index)))
+    }
+
+    /// Its options with `option`. Refused when the option does not fit the fixture.
+    fn with_option(&self, option: FixtureOption) -> Result<FixtureOptions, Refusal> {
+        let mode = &self.mode;
+        let travel = mode.degrees.map_or((0, 0), |d| (d.pan, d.tilt));
+        let options = (self.options.with(option, travel)).ok_or(Refusal::NoSuchChannel)?;
+        let channels = mode.channels.len();
+        let homes = options.home;
+        if (homes.as_slice().iter()).any(|h| h.channel == 0 || usize::from(h.channel) > channels) {
+            return Err(Refusal::NoSuchChannel);
+        }
+        let fits = |limits: Option<Limits>, travel: Option<u16>| {
+            limits.is_none_or(|l| travel.is_some_and(|t| l.min <= l.max && l.max <= t))
+        };
+        let degrees = mode.degrees;
+        if !fits(options.pan, degrees.map(|d| d.pan))
+            || !fits(options.tilt, degrees.map(|d| d.tilt))
+        {
+            return Err(Refusal::OutsideTravel);
+        }
+        if options.maximum_intensity > 100 {
+            return Err(Refusal::AboveFull);
+        }
+        Ok(options)
     }
 
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
@@ -3469,7 +3576,8 @@ impl Entry {
     /// The value at rest of its channel `at` (counted from 0 over the whole space): its
     /// home value, else `rest`, as its file says.
     fn rest(&self, at: u32, rest: u8) -> u8 {
-        self.index(at)
+        self.taken
+            .index(at)
             .and_then(|index| u16::try_from(index + 1).ok())
             .and_then(|channel| self.options.home.of(channel))
             .unwrap_or(rest)
@@ -3477,14 +3585,10 @@ impl Entry {
 
     /// Whether its channel `at` (counted from 0 over the whole space) can turn a laser on.
     fn drives_a_laser(&self, at: u32) -> bool {
-        self.index(at)
+        self.taken
+            .index(at)
             .and_then(|index| self.mode.channels.get(index))
             .is_some_and(Channel::drives_a_laser)
-    }
-
-    /// The place in its mode, from 0, of its channel `at` (counted from 0 over the whole space).
-    fn index(&self, at: u32) -> Option<usize> {
-        usize::try_from(at).ok()?.checked_sub(flat(self.at))
     }
 
     /// Its options in the mode `mode`: a home value goes to the channel with the name of its
@@ -3577,10 +3681,27 @@ impl<'a> Parts<'a> {
     fn same(&self, light: u16, other: &Self) -> Option<u16> {
         let from = (self.lights().contains(&light)).then(|| light - self.lights().start)?;
         let at = match from.checked_sub(self.own) {
-            Some(head) => other.own + head,
+            Some(head) => other.own + self.head_of(head, other)?,
             None => other.own.checked_sub(1)?,
         };
         other.lights().nth(usize::from(at))
+    }
+
+    /// The columns and the rows of a pixel panel.
+    fn panel_size(&self) -> Option<(u16, u16)> {
+        let panel = self.entry.kind().panel()?;
+        Some((panel.columns.count(), panel.rows.count()))
+    }
+
+    /// The head of `other` that is the same part as the head `head` here: the pixel at the same
+    /// place of a pixel panel with another size, else the head with the same number.
+    fn head_of(&self, head: u16, other: &Self) -> Option<u16> {
+        let sizes = self.panel_size().zip(other.panel_size());
+        let Some(((was, _), (columns, rows))) = sizes else {
+            return Some(head);
+        };
+        let (x, y) = (head % was, head / was);
+        (x < columns && y < rows).then(|| y * columns + x)
     }
 
     /// What each light of `now`, the lights of the fixture after a change of its type or its
@@ -3593,7 +3714,9 @@ impl<'a> Parts<'a> {
         property: Property,
         held: impl Fn(u16) -> Option<T>,
     ) -> Vec<(u16, T)> {
-        let first = self.lights().find_map(&held);
+        // each pixel of a panel is a part of its own
+        let panels = self.panel_size().is_some() && now.panel_size().is_some();
+        let first = self.lights().find_map(&held).filter(|_| !panels);
         let shown = |light: u16| {
             let at = usize::from(light - self.lights().start);
             (self.entry.fields.get(at)).is_some_and(|fields| fields.shows(property))
@@ -3635,7 +3758,7 @@ fn turned(at: Position, from: (u16, u16), to: (u16, u16)) -> Position {
 fn mode_of<'a>(
     library: &'a [Fixture],
     (maker, model, mode): (&str, &str, &str),
-) -> Result<(&'a str, &'a str, &'a Mode), Refusal> {
+) -> Result<Kind<'a>, Refusal> {
     let fixture = library
         .iter()
         .find(|f| f.maker == maker && f.model == model)
@@ -3645,7 +3768,12 @@ fn mode_of<'a>(
         .iter()
         .find(|m| m.name == mode)
         .ok_or(Refusal::NoSuchMode)?;
-    Ok((&fixture.maker, &fixture.model, mode))
+    Ok(Kind {
+        maker: &fixture.maker,
+        model: &fixture.model,
+        mode,
+        wiring: Wiring::default(),
+    })
 }
 
 /// The head entries of a cue that gives each light its values, by light counted from 1 in
@@ -3685,34 +3813,45 @@ fn free_number(fixtures: &[Arc<Entry>]) -> Option<NonZeroU16> {
     Some(number)
 }
 
-/// Where the fixture after one of `channels` channels at `at` goes: on the next channel, or
-/// at address 1 of the next universe when the rest of this one does not hold it and a whole
-/// universe does.
-fn following(at: ChannelNumbers, channels: usize) -> Option<ChannelNumbers> {
-    fitting(flat(at) + channels, channels)
+/// The ends of the universes that a fixture leaves free because it goes on in the next one: a
+/// universe goes out up to the last channel that a fixture uses.
+fn ends_of(fixtures: &[Arc<Entry>]) -> Ends {
+    let end = |run: &ChannelRun| (run.start + run.count) as usize;
+    let all = || fixtures.iter().flat_map(|entry| entry.taken.runs());
+    let goes_on = fixtures.iter().flat_map(|entry| {
+        let runs = entry.taken.runs();
+        runs.iter()
+            .zip(runs.iter().skip(1))
+            .map(|(run, _)| end(run))
+    });
+    (goes_on.filter(|at| at % ADDRESSES != 0)).fold(Ends::default(), |ends, at| {
+        let universe = at / ADDRESSES;
+        let used = all().filter(|run| run.start as usize / ADDRESSES <= universe);
+        let last = used.map(end).filter(|end| end / ADDRESSES >= universe);
+        let last = last.map(|end| end.min((universe + 1) * ADDRESSES)).max();
+        let count = last.unwrap_or(at) - universe * ADDRESSES;
+        ends.with(universe, u16::try_from(count).unwrap_or_default())
+    })
 }
 
-/// The place `next`, or address 1 of the universe after it, as [`following`] says.
-fn fitting(next: usize, channels: usize) -> Option<ChannelNumbers> {
-    let rest = ADDRESSES - next % ADDRESSES;
-    let holds = channels <= rest || channels > ADDRESSES;
-    unflat(if holds { next } else { next + rest })
+/// `entry` in its place in `fixtures`, by its number.
+fn put(fixtures: &mut Vec<Arc<Entry>>, entry: Arc<Entry>) {
+    match fixtures.binary_search_by_key(&entry.number, |each| each.number) {
+        Ok(at) => fixtures.splice(at..=at, [entry]).for_each(drop),
+        Err(at) => fixtures.insert(at, entry),
+    }
 }
 
-/// The lowest number of `fixtures` other than `number` that has one of the `channels`
-/// channels from `at` (checked), counted over every universe in a row.
-fn on(fixtures: &[Arc<Entry>], number: u16, at: ChannelNumbers, channels: usize) -> Option<u16> {
-    fixtures
-        .iter()
-        .filter(|e| e.number != number)
-        .find(|e| overlaps(e, at, channels))
-        .map(|e| e.number)
-}
-
-/// Whether `entry` has one of the `channels` channels from `at` on.
-fn overlaps(entry: &Entry, at: ChannelNumbers, channels: usize) -> bool {
-    let first = flat(entry.at);
-    first < flat(at) + channels && flat(at) < first + entry.mode.channels.len()
+/// The name of the fixture `nth`, from 0, of those that get `name` together. With `first`, each has
+/// a number after it, from `first` on.
+fn nth_name(name: &str, first: Option<u32>, nth: u32) -> Result<String, Refusal> {
+    let name = first.map_or_else(
+        || name.to_string(),
+        |first| format!("{name} {}", first.saturating_add(nth)),
+    );
+    (name.len() <= Text::MOST)
+        .then_some(name)
+        .ok_or(Refusal::NotACommand)
 }
 
 /// The properties that a value can set on the lights with `fields`, in the order of
@@ -3724,15 +3863,12 @@ fn shown_by(fields: &[LightFields]) -> Vec<Property> {
 
 /// The properties that a value can set on a fixture in the mode `mode`, with the controls `lines`.
 pub fn properties_in(mode: &Mode, lines: &ControlLines) -> Vec<Property> {
-    let first = ChannelNumbers {
-        universe: 1,
-        address: 1,
-    };
+    let taken = Taken::run(0, mode.channels.len());
     let rigged = LightNumber::new(0, Lights::MOST).and_then(|light| {
         compile_with(
             lines,
             mode,
-            first,
+            &taken,
             light,
             (Universes::DEFAULT, Lights::MOST),
         )
@@ -3847,6 +3983,15 @@ impl NewTravel {
 }
 
 impl Placed {
+    fn kind(&self) -> Kind<'_> {
+        Kind {
+            maker: &self.maker,
+            model: &self.model,
+            mode: &self.mode,
+            wiring: self.wiring,
+        }
+    }
+
     /// The fixture with the data that `library` has for its mode, when that has as many channels
     /// and the same lights, else as it is saved (OLD-PATCH). Its options stay, with each limit
     /// inside the travel of today. A home value stays on the number of its channel, because a name
@@ -3859,7 +4004,7 @@ impl Placed {
             self.mode.name.as_str(),
         );
         let lights = |mode: &Mode| (lights_of(mode), has_own(mode));
-        let today = mode_of(library, named).ok().map(|(_, _, mode)| mode);
+        let today = mode_of(library, named).ok().map(|kind| kind.mode);
         let Some(today) = today.filter(|today| {
             **today != self.mode
                 && today.channels.len() == self.mode.channels.len()

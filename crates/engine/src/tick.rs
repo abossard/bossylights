@@ -1767,7 +1767,7 @@ impl Ticker {
             presses: self.carried.presses.total,
             attachment: (slot, generation),
         };
-        let handed = lane.hand(frame, output.deadline(), next, prefix);
+        let handed = lane.hand(frame, self.table.ends(), output.deadline(), next, prefix);
         if handed != lane::Hand::Full {
             if let Some(Some(switch)) = self.switching.get_mut(slot) {
                 switch.handed = switch.handed.wrapping_add(1);
@@ -1868,11 +1868,6 @@ impl Ticker {
             RawChange::Hold { universe, set, .. } | RawChange::Leave { universe, set, .. } => {
                 for field in set.channels(universe).filter_map(field) {
                     self.raw_leaves.cancel(field, field);
-                }
-            }
-            RawChange::Move { from, to, count } => {
-                for at in (0..u32::from(count)).flat_map(|by| [from + by, to + by]) {
-                    self.raw_leaves.cancel(Field::Byte(at), Field::Byte(at));
                 }
             }
             RawChange::Clear => self.raw_leaves.clear(),

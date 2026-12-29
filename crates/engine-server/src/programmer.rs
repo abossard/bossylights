@@ -15,7 +15,7 @@ use crate::update;
 use engine::Sender;
 use engine_core::room::PlaceAct;
 use engine_core::{
-    ADDRESSES, ChannelNumbers, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
+    ADDRESSES, ChannelRun, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
     HeldLight, Levels, Light, Member, MemberList, Members, PaletteKind, Patched, Position,
     Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
 };
@@ -961,11 +961,8 @@ fn channels_of(fixture: u16, patch: &Patch) -> u16 {
 
 /// The place of the channel `channel` of `fixture`, from 1, counted from 0 over all universes.
 fn place_of(channel: u16, fixture: &Patched) -> usize {
-    let first = rig::flat(ChannelNumbers {
-        universe: fixture.universe,
-        address: fixture.address,
-    });
-    first + usize::from(channel.saturating_sub(1))
+    let at = ChannelRun::at(fixture.runs, usize::from(channel.saturating_sub(1)));
+    at.map_or(usize::MAX, |at| at as usize)
 }
 
 /// The value at the output of the channel `channel` of `fixture`, from 1. The Grand Master and the

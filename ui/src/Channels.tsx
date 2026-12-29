@@ -3,7 +3,7 @@ import { createMemo, createUniqueId, For, Index, Show, type Accessor } from "sol
 import type { Act, Engine } from "./engine";
 import type { Band, ChannelRule, Patched } from "./engine-api";
 import { byteAt, intensityOf, percentIn, type SpeedChannel } from "./fixture-controls";
-import { flat, holdsChannel } from "./picture";
+import { channelAt, holdsChannel } from "./picture";
 import { inputTarget, type ConnectedControl } from "./PlaybackControls";
 import { Button, Fader, Field, Note, offWith, Row, Stack, type Off } from "./kit/index";
 import { hasRing, program, type ProgrammerState } from "./selection";
@@ -67,7 +67,7 @@ export function createChannelValues(props: ConnectedControl & { programmer: Prog
   const { engine, programmer, fixture, refused } = props;
   /** After a move, the faders show the value that they sent until the first picture after the reply, so a fast next move starts from it. */
   const moved = inputTarget<{ channels: ReadonlySet<number>; value: number } | undefined>(props);
-  const at = (channel: number) => (fixture() === undefined ? -1 : flat(fixture()!) + channel - 1);
+  const at = (channel: number) => (fixture() === undefined ? -1 : channelAt(fixture()!, channel));
   const holds = (channel: number) => holdsChannel(engine.picture()?.held_channels ?? [], at(channel));
   /** The same for the percent of a fader over a band: only the engine knows the value that it gives. */
   const turned = inputTarget<{ channel: number; band: Band; percent: number } | undefined>(props);

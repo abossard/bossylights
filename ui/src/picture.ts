@@ -783,10 +783,19 @@ const isOptions = (options: unknown): boolean =>
   Array.isArray(options.home) && options.home.every((home) => isObject(home) && unsigned(home.channel, WORD) && isByte(home.value)) &&
   isLimits(options.pan) && isLimits(options.tilt) && isOneOf(VALUES.DimmerCurve, options.dimmer_curve) && unsigned(options.maximum_intensity, 100);
 
+/** Channels one after the other over all universes. */
+const isChannelRun = (run: unknown): boolean => isObject(run) && unsigned(run.start, Number.MAX_SAFE_INTEGER) && unsigned(run.count, Number.MAX_SAFE_INTEGER);
+
+/** The size, the pixels and the wiring of a pixel panel, and `null` for each other fixture. */
+const isPanel = (panel: unknown): boolean =>
+  panel === null ||
+  (isObject(panel) && number16(panel.columns) && number16(panel.rows) && isOneOf(VALUES.PixelOrder, panel.color) && isObject(panel.wiring) && isOneOf(VALUES.Corner, panel.wiring.corner) &&
+    isOneOf(VALUES.Wire, panel.wiring.wire) && isOneOf(VALUES.Along, panel.wiring.along) && isOneOf(VALUES.Split, panel.wiring.split));
+
 /** The Patch, the Programmer and Why read each fixture: its numbers, its names, its address in a universe of 512 channels, its lights and its options. */
 const isPatched = (fixture: unknown): boolean =>
   isObject(fixture) && number16(fixture.fixture) && isText(fixture.name) && isText(fixture.maker) && isText(fixture.model) && isText(fixture.mode) &&
-  number16(fixture.universe) && number16(fixture.address) && fixture.address <= 512 && number16(fixture.channels) && unsigned(fixture.first, WORD) && unsigned(fixture.lights, WORD) &&
+  number16(fixture.universe) && number16(fixture.address) && fixture.address <= 512 && number16(fixture.channels) && Array.isArray(fixture.runs) && fixture.runs.every(isChannelRun) && isPanel(fixture.panel) && unsigned(fixture.first, WORD) && unsigned(fixture.lights, WORD) &&
   (fixture.layout === null || (isObject(fixture.layout) && unsigned(fixture.layout.width, WORD) && unsigned(fixture.layout.height, WORD))) && isOptions(fixture.options);
 
 const isPatch = (patch: unknown): boolean => Array.isArray(patch) && patch.every(isPatched);
@@ -1134,7 +1143,17 @@ export const CHANNELS = 512;
 export const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
 
 /** The fixture that uses the channel `at`, counted from 0 over all universes. A free channel has none. */
-export const fixtureAt = (patch: readonly Patched[], at: number): Patched | undefined => patch.find((fixture) => flat(fixture) <= at && at < flat(fixture) + fixture.channels);
+export const fixtureAt = (patch: readonly Patched[], at: number): Patched | undefined => patch.find(({ runs }) => runs.some(({ start, count }) => start <= at && at < start + count));
+
+/** The place of the channel `channel` of `fixture`, from 1, counted from 0 over all universes. -1 when it has no such channel. */
+export function channelAt({ runs }: Patched, channel: number): number {
+  let before = channel - 1;
+  for (const { start, count } of runs) {
+    if (before < count) return start + before;
+    before -= count;
+  }
+  return -1;
+}
 
 /** Whether the programmer holds a value: of a light, or a channel. */
 export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0);
@@ -1147,10 +1166,11 @@ export function litChannels(frame: Levels[]): ChannelLevel[] {
   return frame.flatMap((levels, u) => levels.flatMap((value, a) => (value === 0 ? [] : [{ universe: u + 1, address: a + 1, value }])));
 }
 
-/** Lists each channel that an output sent and that is not at 0. Its bytes are those of `universes`, 512 to a universe. */
-export function sentLevels(universes: number[], bytes: number[]): ChannelLevel[] {
-  const frame = universes.map((_, at) => bytes.slice(at * 512, (at + 1) * 512));
-  return litChannels(frame).map((channel) => ({ ...channel, universe: universes[channel.universe - 1]! }));
+/** Lists each channel that an output sent and that is not at 0. Its bytes are those of `universes`: each one with how many of its channels it has there. */
+export function sentLevels(universes: [number, number][], bytes: number[]): ChannelLevel[] {
+  let from = 0;
+  const frame = universes.map(([, count]) => bytes.slice(from, (from += count)));
+  return litChannels(frame).map((channel) => ({ ...channel, universe: universes[channel.universe - 1]![0] }));
 }
 
 /**
@@ -1163,7 +1183,7 @@ export function shownFrame(picture: number, cells: ReadonlyArray<number | undefi
 }
 
 /** What the debug mode of an output shows: "1/1 255 · 1/3 40". */
-export function sentText(universes: number[], bytes: number[]): string {
+export function sentText(universes: [number, number][], bytes: number[]): string {
   if (bytes.length === 0) return "No values sent yet";
   return sentLevels(universes, bytes).map(({ universe, address, value }) => `${universe}/${address} ${value}`).join(" · ") || "Every channel at 0";
 }

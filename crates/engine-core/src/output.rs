@@ -15,17 +15,39 @@ use crate::{ADDRESSES, Levels, MAX_UNIVERSES, Outcome, Rate, Refusal, Status, Un
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
-/// Joins the channels of `universes` into a lane's frame, a universe at a time.
-pub fn gather(frame: &[Levels], universes: UniverseSet, out: &mut [u8]) {
-    let row = |universe: u16| frame.get(usize::from(universe).checked_sub(1)?);
-    for (to, row) in out
-        .chunks_mut(ADDRESSES)
-        .zip(universes.iter().filter_map(row))
-    {
-        if let Some(from) = row.0.get(..to.len()) {
-            to.copy_from_slice(from);
-        }
+/// How many channels of each universe go out when the stream of an output goes on after it. A pixel
+/// panel that keeps its pixels together leaves the end of a universe free, and the pixels of a
+/// stream follow each other with no gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ends([u16; MAX_UNIVERSES as usize]);
+
+impl Default for Ends {
+    fn default() -> Self {
+        Self([ADDRESSES as u16; MAX_UNIVERSES as usize])
     }
+}
+
+impl Ends {
+    /// These ends, with `channels` channels of the universe at the place `universe`, from 0.
+    pub fn with(mut self, universe: usize, channels: u16) -> Self {
+        if let Some(end) = self.0.get_mut(universe) {
+            *end = channels;
+        }
+        self
+    }
+}
+
+/// Joins the channels of `universes` into a lane's frame, a universe at a time. The rest is 0.
+pub fn gather(frame: &[Levels], universes: UniverseSet, ends: &Ends, mut out: &mut [u8]) {
+    for (universe, count) in universes.rows(ends) {
+        let row = usize::from(universe).checked_sub(1);
+        let from = row.and_then(|row| frame.get(row)?.0.get(..count.min(out.len())));
+        let from = from.unwrap_or_default();
+        let (to, rest) = out.split_at_mut(from.len());
+        to.copy_from_slice(from);
+        out = rest;
+    }
+    out.fill(0);
 }
 
 /// An interval further than this from the output's period is off its beat.
@@ -81,12 +103,28 @@ impl UniverseSet {
         other.0 & !self.0 == 0
     }
 
+    /// Each universe in the order of the stream, with how many of its channels go out: all of the
+    /// last one.
+    pub fn rows(self, ends: &Ends) -> impl Iterator<Item = (u16, usize)> + '_ {
+        let last = self.iter().next_back();
+        self.iter().map(move |universe| {
+            let end = usize::from(universe).checked_sub(1);
+            let end = end.and_then(|at| ends.0.get(at)).copied();
+            let end = end.filter(|_| Some(universe) != last);
+            (universe, end.map_or(ADDRESSES, usize::from))
+        })
+    }
+
     /// Where the channel `at`, counted from 0 over every universe, is in the stream, from 0.
-    pub fn place_of(self, at: usize) -> Option<usize> {
-        let universe = u16::try_from(at / ADDRESSES + 1).ok()?;
-        let before = self.iter().take_while(|number| *number < universe).count();
-        self.has(universe)
-            .then_some(before * ADDRESSES + at % ADDRESSES)
+    pub fn place_of(self, ends: &Ends, at: usize) -> Option<usize> {
+        let mut before = 0;
+        for (universe, count) in self.rows(ends) {
+            if usize::from(universe) == at / ADDRESSES + 1 {
+                return (at % ADDRESSES < count).then_some(before + at % ADDRESSES);
+            }
+            before += count;
+        }
+        None
     }
 }
 

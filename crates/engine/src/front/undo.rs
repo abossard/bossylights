@@ -167,7 +167,6 @@ impl Base {
         let (mut effects, mut invalid) = (Vec::new(), Vec::new());
         if let Some(patch) = &patch {
             effects = self.patch.effects_to(patch);
-            effects.extend(self.patch.raw_to(patch));
             invalid = self.invalid_on(patch)?;
         }
         effects.extend(

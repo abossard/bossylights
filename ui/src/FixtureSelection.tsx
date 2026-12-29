@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Patched } from "./engine-api";
 import type { FixtureLight } from "./lights";
-import { flat, holdsChannel } from "./picture";
+import { holdsChannel } from "./picture";
 import { cssOf } from "./Programmer";
 import { fixturesOf, paletteOff, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";
 import { Field, Note, PaletteButton, Row, SelectionButton, Stack, View } from "./kit/index";
@@ -29,7 +29,7 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
   const held = createMemo(() => {
     const numbers = new Set(lights().map(({ light }) => light));
     const lit = ({ first, lights: count }: Patched) => Array.from({ length: count }, (_, at) => first + at).some((light) => numbers.has(light));
-    return new Set(patch().filter((each) => lit(each) || holdsChannel(channels(), flat(each), each.channels)).map(({ fixture }) => fixture));
+    return new Set(patch().filter((each) => lit(each) || each.runs.some(({ start, count }) => holdsChannel(channels(), start, count))).map(({ fixture }) => fixture));
   });
   const press = async (palette: PaletteOf) => setReason(await pressPalette(props.engine, props.programmer, palette));
   const nothing = () => typed() !== "" && groups().length + fixtures().length + colours().length + positions().length === 0;

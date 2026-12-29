@@ -109,7 +109,7 @@ fn place_of(picture: &Picture, at: u32) -> Option<(Named, usize)> {
         let ProjectOutput::Kind { universes, .. } = picture.project.output(output.number)? else {
             return None;
         };
-        Some((output, universes.place_of(at)?))
+        Some((output, universes.place_of(picture.patch.ends(), at)?))
     })
 }
 

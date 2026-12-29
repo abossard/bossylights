@@ -723,7 +723,7 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
     };
     let mut dark = vec![0; limits.length(universes)].into_boxed_slice();
     for channel in patch.prepare().configured() {
-        if let Some(at) = universes.place_of(channel.at as usize)
+        if let Some(at) = universes.place_of(patch.ends(), channel.at as usize)
             && let Some(byte) = dark.get_mut(at)
         {
             *byte = channel.rest_in_blackout();
@@ -783,7 +783,7 @@ impl Base {
             Some(ProjectEffect::BlackoutLost) => Change::BlackoutLost,
             Some(ProjectEffect::Show(command)) => self.stack(command)?,
             Some(ProjectEffect::Undo) => return self.undo(),
-            Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
+            Some(ProjectEffect::Patch(PatchCommand::Release {
                 target,
                 property,
                 fade,
@@ -819,44 +819,45 @@ impl Base {
                 if protected {
                     self.unlocked()?;
                 }
-                let (patch, mut effects) =
+                let (patch, effects) =
                     self.patch
                         .update_with_cues(command, library, self.show.rows())?;
                 // A change is refused that would leave a saved cue stack naming nothing. Remove fixture
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
                 // values of the fixture to its new lights (A 227).
-                let gone = effects.iter().find_map(|effect| {
+                let gone = effects.iter().filter_map(|effect| {
                     if let PatchEffect::Gone { lights } = effect {
                         Some(*lights)
                     } else {
                         None
                     }
                 });
+                let gone: Vec<LightRun> = gone.collect();
                 let show = patch
                     .as_ref()
-                    .map(|new| match (gone, command) {
-                        (_, engine_core::PatchCommand::ChangeType { fixture, .. }) => {
-                            let show = self.show.retyped(fixture, &self.patch, new)?;
+                    .map(|new| match (command, names) {
+                        (
+                            PatchCommand::ChangeType { fixtures, .. }
+                            | PatchCommand::ChangePanel { fixtures, .. },
+                            _,
+                        ) => {
+                            let show = self.show.retyped(&fixtures, &self.patch, new)?;
                             new.fits_cues(show.rows())?;
                             Ok(show)
                         }
-                        (Some(lights), _) => self.show.without_lights(lights, new),
-                        (None, _) => match names {
-                            Some(change) => {
-                                let show = self.show.after(change, &self.patch, new)?;
-                                new.fits_cues(show.rows())?;
-                                Ok(show)
-                            }
-                            None => self.show.rebind(new),
-                        },
+                        (_, Some(change)) => {
+                            let show = self.show.after(change, &self.patch, new)?;
+                            new.fits_cues(show.rows())?;
+                            Ok(show)
+                        }
+                        _ if gone.is_empty() => self.show.rebind(new),
+                        _ => self.show.without_lights(&gone, new),
                     })
                     .transpose()?;
                 let invalid = patch
                     .as_ref()
                     .map_or(Ok(Vec::new()), |new| self.invalid_on(new))?;
-                // also when no channel is held: a raw channel that is in its Fade ends it
-                effects.extend(patch.iter().flat_map(|new| self.patch.raw_to(new)));
                 Change::from(Edit {
                     patch: patch.map(Arc::new),
                     show,
@@ -1451,6 +1452,7 @@ impl Base {
             | Command::PatchPanel { .. }
             | Command::Move { .. }
             | Command::ChangeType { .. }
+            | Command::ChangePanel { .. }
             | Command::Unpatch { .. }
             | Command::Rename { .. }
             | Command::SetOption { .. }
@@ -2668,6 +2670,13 @@ impl Sender {
             .find_map(|live| live.source.stack())
         {
             return Err(Refusal::StackInUse { stack });
+        }
+        // The held channels go with their fixtures.
+        if let Some(new) = &patch {
+            let channels: Vec<_> = self.patch.channels_to(new).collect();
+            let raw = self.commands.desk().raw.moved(&channels);
+            let raw = raw.into_iter().map(EngineCommand::Raw);
+            effects.extend(raw.map(PatchEffect::Send));
         }
         // The live levels move with their slots, in the chunk of the new table.
         let before = self.commands.desk().group_masters;
@@ -5066,7 +5075,7 @@ impl Released {
     fn channels(&self) -> impl Iterator<Item = usize> + '_ {
         let sets = self.raw.iter().filter_map(|change| match change {
             RawChange::Leave { universe, set, .. } => Some((usize::from(*universe), set)),
-            RawChange::Hold { .. } | RawChange::Move { .. } | RawChange::Clear => None,
+            RawChange::Hold { .. } | RawChange::Clear => None,
         });
         sets.flat_map(|(universe, set)| {
             (set.addresses()).map(move |address| universe * ADDRESSES + address)

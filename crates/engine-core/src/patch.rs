@@ -7,6 +7,7 @@
 //!                                                                    EngineCommand
 //! ```
 
+use crate::api::Items;
 use crate::{ChannelNumbers, Color, Controls, Property, Refusal, Rgb, Text, Value};
 use core::fmt;
 use core::num::NonZeroU16;
@@ -199,31 +200,34 @@ pub enum PatchCommand {
     },
     PatchPanel {
         name: Text,
-        columns: Pixels,
-        rows: Pixels,
-        color: Color,
+        panel: Panel,
         at: ChannelNumbers,
         quantity: NonZeroU16,
     },
     Move {
-        fixture: u16,
+        fixtures: Fixtures,
         at: ChannelNumbers,
+        in_line: bool,
     },
     ChangeType {
-        fixture: u16,
+        fixtures: Fixtures,
         maker: Text,
         model: Text,
         mode: Text,
     },
+    ChangePanel {
+        fixtures: Fixtures,
+        panel: Panel,
+    },
     Unpatch {
-        fixture: u16,
+        fixtures: Fixtures,
     },
     Rename {
-        fixture: u16,
+        fixtures: Fixtures,
         name: Text,
     },
     SetOption {
-        fixture: u16,
+        fixtures: Fixtures,
         option: FixtureOption,
     },
     /// A new direct grab of `value` on the lights `target` names.
@@ -559,11 +563,8 @@ pub struct Home {
 
 /// The home values of a fixture, in place: at most [`Homes::MOST`]. A client sends them
 /// as a list; a longer one is not a command. For a channel set twice, the last counts.
-#[derive(Clone, Copy)]
-pub struct Homes {
-    len: u16,
-    homes: [Home; Homes::MOST],
-}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Homes(Items<Home, { Homes::MOST }>);
 
 impl Homes {
     /// The most home values of one fixture: one for each channel of a universe. As for
@@ -572,25 +573,20 @@ impl Homes {
 
     /// `None` when there are more than [`Homes::MOST`].
     pub fn new(homes: &[Home]) -> Option<Self> {
-        let mut all = [Home::default(); Self::MOST];
-        all.get_mut(..homes.len())?.copy_from_slice(homes);
-        Some(Self {
-            len: u16::try_from(homes.len()).ok()?,
-            homes: all,
-        })
+        Items::new(homes).map(Self)
     }
 
     pub fn as_slice(&self) -> &[Home] {
-        self.homes.get(..usize::from(self.len)).unwrap_or_default()
+        self.0.as_slice()
     }
 
     /// The home values with `home` in place of the one of its channel. `None` when it has no room.
     fn with(mut self, home: Home) -> Option<Self> {
-        let len = usize::from(self.len);
-        let of_channel = |held: &Home| held.channel == home.channel;
-        let at = self.as_slice().iter().rposition(of_channel).unwrap_or(len);
-        *self.homes.get_mut(at)? = home;
-        self.len = u16::try_from(len.max(at + 1)).ok()?;
+        let mut held = self.0.as_mut_slice().iter_mut().rev();
+        match held.find(|held| held.channel == home.channel) {
+            Some(held) => *held = home,
+            None => self.0.push(home)?,
+        }
         Some(self)
     }
 
@@ -604,59 +600,137 @@ impl Homes {
     }
 }
 
-impl Default for Homes {
-    fn default() -> Self {
-        Self {
-            len: 0,
-            homes: [Home::default(); Self::MOST],
-        }
-    }
-}
-
-impl PartialEq for Homes {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
-    }
-}
-
-impl Eq for Homes {}
-
-impl fmt::Debug for Homes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.as_slice(), f)
-    }
-}
-
-impl Serialize for Homes {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.as_slice().serialize(serializer)
-    }
-}
-
 impl<'de> Deserialize<'de> for Homes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_seq(HomeList)
+        Items::deserialize(deserializer)?.whole().map(Self)
     }
 }
 
-/// Reads a list of at most [`Homes::MOST`] home values.
-struct HomeList;
+/// The numbers of the fixtures that a change of the patch is for, in the order of the hand. A
+/// longer list than [`Members::MOST`] is refused, as one of members.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fixtures(Items<u16, { Members::MOST }>);
 
-impl<'de> Visitor<'de> for HomeList {
-    type Value = Homes;
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "a list of at most {} home values", Homes::MOST)
+impl Fixtures {
+    /// `None` when there are more than [`Members::MOST`].
+    pub fn new(fixtures: &[u16]) -> Option<Self> {
+        Items::new(fixtures).map(Self)
     }
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Homes, A::Error> {
-        let mut homes = Homes::default();
-        while let Some(home) = seq.next_element::<Home>()? {
-            let Some(slot) = homes.homes.get_mut(usize::from(homes.len)) else {
-                return Err(A::Error::invalid_length(Homes::MOST + 1, &self));
-            };
-            *slot = home;
-            homes.len += 1;
+
+    /// The numbers, each once.
+    pub fn numbers(&self) -> Result<impl Iterator<Item = u16> + Clone + '_, Refusal> {
+        if self.0.too_many() {
+            return Err(Refusal::TooManyMembers {
+                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+            });
         }
-        Ok(homes)
+        let all = self.0.as_slice();
+        let first =
+            |at: usize, number: &u16| all.iter().position(|each| each == number) == Some(at);
+        Ok((all.iter().enumerate())
+            .filter_map(move |(at, number)| first(at, number).then_some(*number)))
+    }
+}
+
+/// The channels of a pixel in the order of the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PixelOrder {
+    Rgb,
+    Grb,
+    Bgr,
+    Rgbw,
+    Grbw,
+}
+
+/// The corner of a panel, from the front, where its first pixel is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Corner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// How a panel goes on after the last pixel of a line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Wire {
+    /// Each line starts on the same side.
+    #[default]
+    Zigzag,
+    /// Each second line goes back.
+    Snake,
+}
+
+/// What a line of pixels is on the wire of a panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Along {
+    #[default]
+    Rows,
+    Columns,
+}
+
+/// What stays together in 1 universe. The channels that are left at the end of a universe are
+/// free.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Split {
+    /// Nothing: each universe is full.
+    #[default]
+    Fill,
+    /// Each pixel.
+    FullPixels,
+    /// Each line of pixels, when a universe holds it, else each pixel.
+    FullRows,
+}
+
+/// How the pixels of a panel follow each other on its wire. The default is what each panel had
+/// before a panel had a choice: row by row from the top left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Wiring {
+    pub corner: Corner,
+    pub wire: Wire,
+    pub along: Along,
+    pub split: Split,
+}
+
+/// A pixel panel: its size, its pixels and its wiring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Panel {
+    pub columns: Pixels,
+    pub rows: Pixels,
+    pub color: PixelOrder,
+    #[serde(default)]
+    pub wiring: Wiring,
+}
+
+/// A run of channels over the full space, counted from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChannelRun {
+    pub start: u32,
+    pub count: u32,
+}
+
+impl ChannelRun {
+    /// The channel at the place `index`, from 0, of `runs`.
+    pub fn at(runs: &[Self], index: usize) -> Option<u32> {
+        let mut index = u32::try_from(index).ok()?;
+        for run in runs {
+            if index < run.count {
+                return Some(run.start + index);
+            }
+            index -= run.count;
+        }
+        None
     }
 }
 
@@ -673,14 +747,18 @@ pub struct Patched<'a> {
     /// Its first channel.
     pub universe: u16,
     pub address: u16,
-    /// How many channels it takes from its address on.
     pub channels: u16,
+    /// The runs of its channels over the full space, counted from 0: the first one of each, and
+    /// how many. A pixel panel can leave the end of a universe free.
+    pub runs: &'a [ChannelRun],
     /// Its lights, numbered from `first` (counted from 1).
     pub first: u16,
     pub lights: u16,
     /// The grid of its heads, `None` for a fixture without heads or a definition that
     /// gives none that fits. Its heads are its last lights, row by row.
     pub layout: Option<Layout>,
+    /// What a pixel panel is. `None` for each other fixture.
+    pub panel: Option<Panel>,
     pub options: FixtureOptions,
 }
 

@@ -33,6 +33,7 @@ pub struct Output {
     pub rate: Rate,
 }
 
+/// A run of the channels of a fixture. One that leaves channels free between them has 1 for each run.
 pub struct Fixture {
     pub number: u16,
     /// Its channels, counted from 0 at address 1 of universe 1.
@@ -135,6 +136,7 @@ impl Graph {
             lines.extend(lights.map(|to| (part, light(to))));
         }
         lines.sort_unstable();
+        lines.dedup();
         let fixtures = show.fixtures.iter();
         let mut lights: Vec<_> = fixtures.map(|f| (f.channels.clone(), light(f))).collect();
         lights.sort_unstable_by_key(|(channels, _)| channels.start);

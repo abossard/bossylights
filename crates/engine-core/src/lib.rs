@@ -98,11 +98,12 @@ pub use model_song_show::{
     TakeEdit,
 };
 pub use model_text::Text;
-pub use output::{Counters, OFF_BEAT, Output, UniverseSet, gather};
+pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
-    ColourPalette, DimmerCurve, FixtureOption, FixtureOptions, Grid, GridCell, GroupMaster,
-    Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members, NameChange, PaletteKind,
-    PatchCommand, Patched, Pixels, PositionPalette, Target,
+    Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
+    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
+    NameChange, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
+    Split, Target, Wire, Wiring,
 };
 pub use playback::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, CUES, ChasePlace, CueRow, GoCue, LEVELS, Launches,
@@ -757,28 +758,36 @@ pub enum Command {
         color: Color,
         at: ChannelNumbers,
     },
-    /// Add `quantity` generic pixel panels of `columns` by `rows` pixels, the first at `at`,
-    /// as `PatchMany` adds fixtures: one light per pixel, each red, green, blue (and white
-    /// for `Rgbw`), row by row, no definition file. Each has a group of its pixels on a grid of `columns` by `rows`, with the name
-    /// of the panel, or that name and " 2" and so on when a group has it.
+    /// Add `quantity` generic pixel panels, the first at `at`, as `PatchMany` adds fixtures: one
+    /// light per pixel, row by row from the top left, wherever the wire starts. Each has a group
+    /// with the name of the panel, or that name and " 2" and so on when a group has it.
     PatchPanel {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
-        columns: Pixels,
-        rows: Pixels,
-        color: Color,
+        panel: Panel,
         at: ChannelNumbers,
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         quantity: NonZeroU16,
     },
-    /// Give a fixture a new address. Its lights keep their numbers and held values.
-    Move { fixture: u16, at: ChannelNumbers },
-    /// Give a fixture another mode of its type, or another type of the library. It keeps its
-    /// number, name, address, groups, options and cues: the values of a cue go to the
-    /// channels of the new mode by attribute. The programmer lets go of its lights. Refused
-    /// as `Patch` is.
+    /// Give fixtures a new address. The first one, by its address of now, goes to `at`, and the
+    /// others keep their distance to it. Refused with `Overlaps` when another fixture is there.
+    /// With `in_line` they go one after the other, each to the next place that is free. Their
+    /// lights keep their numbers and held values.
+    Move {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+        at: ChannelNumbers,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+        in_line: bool,
+    },
+    /// Give fixtures another mode of their type, or another type of the library. Each keeps its
+    /// number, name, groups, options and cues: the values of a cue go to the channels of the new
+    /// mode by attribute. Each keeps its address too when there is room, else it goes to the
+    /// next free place. The programmer lets go of their lights.
     ChangeType {
-        fixture: u16,
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         maker: Text,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -786,16 +795,31 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         mode: Text,
     },
-    /// Remove a fixture. Its lights' held values go.
-    Unpatch { fixture: u16 },
+    /// Give pixel panels another size, other pixels or another wiring, as `ChangeType` gives a
+    /// type. Each pixel keeps its light by its place on the panel. Refused with `NoSuchFixture`
+    /// for a fixture that is no pixel panel.
+    ChangePanel {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+        panel: Panel,
+    },
+    /// Remove fixtures. The held values of their lights go.
+    Unpatch {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+    },
+    /// Give fixtures the name `name`. More than one get a number after it, as with `PatchMany`,
+    /// in the order of the list.
     Rename {
-        fixture: u16,
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
-    /// Change one option of a fixture. The others stay.
+    /// Change one option of fixtures. The others stay.
     SetOption {
-        fixture: u16,
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
         #[cfg_attr(feature = "ts", ts(inline))]
         option: FixtureOption,
     },
@@ -1465,6 +1489,7 @@ impl Command {
             | Self::PatchPanel { .. }
             | Self::Move { .. }
             | Self::ChangeType { .. }
+            | Self::ChangePanel { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
             | Self::SetOption { .. }

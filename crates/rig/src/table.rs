@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::iter::once;
 use engine_core::{
-    Configured, Control, Dimmed, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited, Pair,
-    PatchedChannels, Text,
+    Configured, Control, Dimmed, Ends, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited,
+    Pair, PatchedChannels, Text,
 };
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
@@ -46,6 +46,7 @@ pub struct FieldPlan {
     by_channel: Box<[(u32, Owner)]>,
     /// The group of each group master, by its slot.
     group_masters: Box<[Option<Text>; GROUP_MASTERS]>,
+    ends: Box<Ends>,
 }
 
 impl fmt::Debug for FieldPlan {
@@ -277,6 +278,17 @@ impl FieldPlan {
     }
 
     /// This table with the group masters of the groups `groups`, in the order of their slots.
+    /// This plan for a patch that leaves the ends of universes free as `ends` says.
+    pub(crate) fn with_ends(self, ends: Ends) -> Self {
+        let ends = Box::new(ends);
+        Self { ends, ..self }
+    }
+
+    /// How many channels of each universe go into a stream that goes on after it.
+    pub fn ends(&self) -> &Ends {
+        &self.ends
+    }
+
     pub(crate) fn with_group_masters(mut self, groups: impl Iterator<Item = Text>) -> Self {
         for (slot, group) in self.group_masters.iter_mut().zip(groups) {
             *slot = Some(group);

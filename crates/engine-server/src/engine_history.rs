@@ -4,9 +4,7 @@
 
 use cue_stacks::Show;
 use engine_core::record::{Part, Record, What};
-use engine_core::{
-    ADDRESSES, ControlSet, CueFx, Member, Project, SavedCue, StackTimeUnit, TimeUnit,
-};
+use engine_core::{ControlSet, CueFx, Member, Project, SavedCue, StackTimeUnit, TimeUnit};
 use projection::{
     Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Worked,
 };
@@ -116,13 +114,11 @@ impl Shown {
                     .collect(),
                 fixtures: fixtures
                     .iter()
-                    .map(|fixture| {
-                        let universe = u32::from(fixture.universe.saturating_sub(1));
-                        let first = universe * ADDRESSES as u32 + u32::from(fixture.address) - 1;
-                        Fixture {
+                    .flat_map(|fixture| {
+                        fixture.runs.iter().map(|run| Fixture {
                             number: fixture.fixture,
-                            channels: first..first + u32::from(fixture.channels),
-                        }
+                            channels: run.start..run.start + run.count,
+                        })
                     })
                     .collect(),
                 properties: self.show.patch.properties(),

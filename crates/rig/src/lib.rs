@@ -60,6 +60,7 @@ mod patch;
 pub mod room;
 pub mod stage;
 mod table;
+mod taken;
 pub mod writer;
 
 pub use capabilities::{gobos, supports};
@@ -73,18 +74,17 @@ pub use patch::{
 pub use table::{FieldPlan, Targets, Words};
 
 use capabilities::Wheels;
+use taken::{Shape, Taken};
 
 use alloc::collections::BTreeMap;
-use alloc::format;
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use channels::Carry;
 use engine_core::{
-    ADDRESSES, Channel, ChannelNumbers, Color, Configured, Field, Flags, Follows, LightNumber,
-    Lights, Pair, Pixels, Refusal, Universes,
+    ADDRESSES, Channel, ChannelNumbers, Configured, Field, Flags, Follows, LightNumber, Lights,
+    Pair, Refusal, Universes,
 };
-use fixture_library::{Byte, Function, Layout, Mode};
+use fixture_library::{Byte, Function, Mode};
 pub use writer::Part;
 use writer::{Less, Place, Scale, Sense, Take, Travel, Writer};
 
@@ -128,33 +128,27 @@ pub fn compile(
     universes: Universes,
     lights: Lights,
 ) -> Result<Rigged, Unfit> {
-    compile_with(
-        &ControlLines::shipped(),
-        mode,
-        at,
-        first,
-        (universes, lights),
-    )
+    at.check(universes).map_err(Unfit::Refused)?;
+    let taken = Shape::plain(mode.channels.len()).from(flat(at));
+    let lines = ControlLines::shipped();
+    compile_with(&lines, mode, &taken, first, (universes, lights))
 }
 
 /// [`compile`] with the controls `lines` of the configuration.
 pub(crate) fn compile_with(
     lines: &ControlLines,
     mode: &Mode,
-    at: ChannelNumbers,
+    taken: &Taken,
     first: LightNumber,
     (universes, lights): (Universes, Lights),
 ) -> Result<Rigged, Unfit> {
-    let places = places(mode.channels.len(), at, universes)?;
-    let first_channel = flat(at);
-    let space = usize::from(universes.count()) * ADDRESSES;
-    let lowered = u32::try_from(first_channel)
-        .ok()
-        .zip(u32::try_from(space).ok())
-        .and_then(|(first, space)| channels::lower(mode, first, space).ok())
+    let place = |at: u32| unflat(usize::try_from(at).ok()?)?.check(universes).ok();
+    let places = (taken.channels().map(place).collect::<Option<Vec<_>>>())
+        .filter(|places| places.len() == mode.channels.len())
         .ok_or(Unfit::PastTheEnd {
             channels: mode.channels.len(),
         })?;
+    let lowered = channels::lower_on(mode, taken);
     let needs = lights_of(mode);
     let numbers = (0..needs)
         .map(|offset| {
@@ -182,7 +176,7 @@ pub(crate) fn compile_with(
         }
     }
     let field = |index: usize| {
-        let at = u32::try_from(first_channel + index).unwrap_or(u32::MAX);
+        let at = taken.at(index).unwrap_or(u32::MAX);
         lowered
             .pairs
             .iter()
@@ -194,7 +188,7 @@ pub(crate) fn compile_with(
     // the channels of a field, from 1 in the fixture, with their values at rest
     let homes = |at: Field| {
         let home = |at: u32| {
-            let index = usize::try_from(at).ok()?.checked_sub(first_channel)?;
+            let index = taken.index(at)?;
             Some((u16::try_from(index + 1).ok()?, rest(index)))
         };
         match at {
@@ -249,13 +243,8 @@ pub(crate) fn compile_with(
     }
     // a channel no light writes shows its rest: a wheel's bypass is its rest too
     writers.retain(|(_, writer)| !matches!(writer, Writer::Fixed { .. }));
-    let index_of = |channel: u32| {
-        usize::try_from(channel)
-            .ok()
-            .and_then(|channel| channel.checked_sub(first_channel))
-    };
     for pair in &lowered.pairs {
-        let (Some(coarse), Some(fine)) = (index_of(pair.coarse), index_of(pair.fine)) else {
+        let (Some(coarse), Some(fine)) = (taken.index(pair.coarse), taken.index(pair.fine)) else {
             continue;
         };
         let Some(&place) = places.get(fine) else {
@@ -268,7 +257,7 @@ pub(crate) fn compile_with(
         .filter_map(|(at, take)| {
             let (Field::Byte(at) | Field::Word(Pair { coarse: at, .. })) = at;
             let named = lines.function_of(take.control);
-            Some((index_of(at)?, (take.band()?, named)))
+            Some((taken.index(at)?, (take.band()?, named)))
         })
         .collect();
     // in channel order, a wheel's slots right after it (the sort is stable)
@@ -279,7 +268,7 @@ pub(crate) fn compile_with(
         configured: configured(&lowered, &fields),
         followers: followers(&lowered),
         fields,
-        lamps: stage::Lamps::of(mode, &lowered, first_channel, &bands),
+        lamps: stage::Lamps::of(mode, &lowered, taken, &bands),
     })
 }
 
@@ -388,73 +377,6 @@ fn heads(mode: &Mode) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// A generic strip of `pixels` pixels without a definition file: its model's name, and a
-/// mode of one head per pixel in one row.
-fn strip(pixels: Pixels, color: Color) -> (&'static str, Mode) {
-    let model = match color {
-        Color::Rgb => "RGB strip",
-        Color::Rgbw => "RGBW strip",
-    };
-    let name = format!("{} pixels", pixels.count());
-    (model, pixel_grid(name, pixels.count(), 1, color))
-}
-
-/// A generic pixel panel of `columns` by `rows` pixels without a definition file: its
-/// model's name, and a mode of one head per pixel, row by row.
-fn panel(columns: Pixels, rows: Pixels, color: Color) -> (&'static str, Mode) {
-    let model = match color {
-        Color::Rgb => "Pixel panel",
-        Color::Rgbw => "RGBW pixel panel",
-    };
-    let name = format!("{} columns, {} rows", columns.count(), rows.count());
-    let mode = pixel_grid(name, columns.count(), rows.count(), color);
-    (model, mode)
-}
-
-/// A mode `name` of `width` by `height` heads, row by row: each head has one channel for
-/// red, green and blue, and one for white with `Rgbw`.
-fn pixel_grid(name: String, width: u16, height: u16, color: Color) -> Mode {
-    let functions: &[Function] = match color {
-        Color::Rgb => &[Function::Red, Function::Green, Function::Blue],
-        Color::Rgbw => &[
-            Function::Red,
-            Function::Green,
-            Function::Blue,
-            Function::White,
-        ],
-    };
-    let channel = |function: &Function| {
-        let mut channel = fixture_library::Channel {
-            name: format!("{function:?}"),
-            declared: Default::default(),
-            byte: Byte::Coarse,
-            default: None,
-            direction: None,
-            ranges: vec![],
-        };
-        channel.declared.colour = Some(function.clone());
-        channel
-    };
-    let size = functions.len();
-    let pixels = usize::from(width) * usize::from(height);
-    Mode {
-        name,
-        channels: (0..pixels)
-            .flat_map(|_| functions.iter().map(channel))
-            .collect(),
-        beams: vec![],
-        pixels: (0..pixels)
-            .map(|pixel| {
-                (pixel * size..(pixel + 1) * size)
-                    .filter_map(|c| u16::try_from(c).ok())
-                    .collect()
-            })
-            .collect(),
-        layout: Some(Layout { width, height }),
-        degrees: None,
-    }
-}
-
 /// Adds `fine`, its rest `rest`, to a writer that takes a light into one byte.
 /// False for any other.
 fn join(writer: Option<&mut Writer>, fine: Channel, rest: u8) -> bool {
@@ -475,24 +397,6 @@ fn join(writer: Option<&mut Writer>, fine: Channel, rest: u8) -> bool {
         )
         | None => false,
     }
-}
-
-/// The channel of each of the `count` channels from `at`. Past address 512 a fixture runs
-/// on at address 1 of the next universe, as an output streams a run of universes.
-fn places(count: usize, at: ChannelNumbers, universes: Universes) -> Result<Vec<Channel>, Unfit> {
-    at.check(universes).map_err(Unfit::Refused)?;
-    let start = flat(at);
-    if start + count > usize::from(universes.count()) * ADDRESSES {
-        return Err(Unfit::PastTheEnd { channels: count });
-    }
-    (start..start + count)
-        .map(|channel| {
-            unflat(channel)
-                .ok_or(Unfit::PastTheEnd { channels: count })?
-                .check(universes)
-                .map_err(Unfit::Refused)
-        })
-        .collect()
 }
 
 /// A channel counted from 0 over every universe in a row: `at` must be checked.

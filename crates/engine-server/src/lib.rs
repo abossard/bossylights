@@ -2865,7 +2865,7 @@ async fn answer(
         }
         Later::Sent { output } => {
             let now = api.newest().await;
-            sent(&api.sends, &now.project, output)
+            sent(&api.sends, &now, output)
         }
         Later::FxPicture(item) => {
             let now = api.newest().await;
@@ -2975,8 +2975,8 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the
 /// first of its universes. A test device that the engine did not open has none.
-fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String> {
-    let Some(ProjectOutput::Kind { kind, universes }) = project.output(output) else {
+fn sent(sends: &Sends, now: &Picture, output: OutputNumber) -> Option<String> {
+    let Some(ProjectOutput::Kind { kind, universes }) = now.project.output(output) else {
         return json(&Reply::Refused {
             reason: Refusal::NoSuchOutput,
         });
@@ -2984,7 +2984,7 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
     let bytes = sends.last(kind).unwrap_or_default();
     json(&Reply::Sent {
         output: u8::try_from(output.slot() + 1).unwrap_or(u8::MAX),
-        universes,
+        universes: universes.rows(now.patch.ends()).collect(),
         bytes: &bytes,
     })
 }

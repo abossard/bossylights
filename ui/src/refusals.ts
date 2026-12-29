@@ -124,7 +124,7 @@ export const AT = {
   },
   patch: {
     NoLightsLeft: "The desk has too few free heads. Use a mode with fewer heads, or fewer fixtures.",
-    PastTheEnd: otherAddress,
+    PastTheEnd: "The fixture does not fit in the rest of the universe. Select another address.",
     NoSuchUniverse: otherAddress,
     Unsupported: "The desk cannot set the colour of this mode. Select another mode.",
     TooManyEntries: CUE_FULL,

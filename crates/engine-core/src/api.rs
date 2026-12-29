@@ -1362,36 +1362,32 @@ impl<const MOST: usize> Runs<MOST> {
 
 impl<'de, const MOST: usize> Deserialize<'de> for Runs<MOST> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let runs = Items::deserialize(d)?;
-        if runs.too_many() {
-            return Err(serde::de::Error::custom("too many runs"));
-        }
-        Ok(Self(runs))
+        Items::deserialize(d)?.whole().map(Self)
     }
 }
 
 /// A bounded list of at most `MOST` items. A longer list read from text keeps its
 /// count, so that the check refuses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Items<T, const MOST: usize> {
+pub(crate) struct Items<T, const MOST: usize> {
     len: u16,
     items: [T; MOST],
 }
 
 impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
-    fn new(items: &[T]) -> Option<Self> {
+    pub(crate) fn new(items: &[T]) -> Option<Self> {
         let mut storage = Self::default();
         storage.items.get_mut(..items.len())?.copy_from_slice(items);
         storage.len = u16::try_from(items.len()).ok()?;
         Some(storage)
     }
 
-    fn as_slice(&self) -> &[T] {
+    pub(crate) fn as_slice(&self) -> &[T] {
         self.items.get(..usize::from(self.len)).unwrap_or_default()
     }
 
     /// Adds `item` after the last item: `None` when the list is full.
-    fn push(&mut self, item: T) -> Option<()> {
+    pub(crate) fn push(&mut self, item: T) -> Option<()> {
         *self.items.get_mut(usize::from(self.len))? = item;
         self.len = self.len.checked_add(1)?;
         Some(())
@@ -1403,7 +1399,19 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
         self.items.get_mut(last)
     }
 
-    fn too_many(&self) -> bool {
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        (self.items.get_mut(..usize::from(self.len))).unwrap_or_default()
+    }
+
+    /// This list, when it is not longer than `MOST`.
+    pub(crate) fn whole<E: serde::de::Error>(self) -> Result<Self, E> {
+        match self.too_many() {
+            true => Err(E::custom("the list is too long")),
+            false => Ok(self),
+        }
+    }
+
+    pub(crate) fn too_many(&self) -> bool {
         usize::from(self.len) > MOST
     }
 

@@ -1596,9 +1596,6 @@ pub enum RawChange {
         set: ChannelSet,
         fade: Duration,
     },
-    /// A fixture moved: the holds of the `count` channels from `from` go to the channels from
-    /// `to`, both counted over the whole space.
-    Move { from: u32, to: u32, count: u16 },
     /// No channel is held.
     Clear,
 }
@@ -1639,19 +1636,6 @@ pub fn hold_raw(levels: &mut [Levels], holds: &mut [ChannelSet], change: RawChan
             value,
         } => each(universe, set, Some(value)),
         RawChange::Leave { universe, set, .. } => each(universe, set, None),
-        RawChange::Move { from, to, count } => {
-            // each channel is read before it is written, also when the old and the new channels
-            // overlap
-            let (from, to, last) = (from as usize, to as usize, usize::from(count));
-            for step in 0..last {
-                let by = if to > from { last - 1 - step } else { step };
-                let at = from + by;
-                let held = (holds.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES));
-                let value = byte(levels, at).map(|level| *level).filter(|_| held);
-                put_raw(levels, holds, at, None);
-                put_raw(levels, holds, to + by, value);
-            }
-        }
         RawChange::Clear => {
             levels.fill(Levels::ZERO);
             holds.fill(ChannelSet::NONE);

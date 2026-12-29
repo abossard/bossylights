@@ -38,10 +38,10 @@ use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CUES, CellControl, ChaseOrder, Command, ControlSet, Cue,
-    CueFx, CuePhase, ExecuteControl, ExecutePage, FxChange, GridCell, HeldPress, HoldName, Level,
-    LightRun, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange, PageSize,
-    PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod, Rgb,
-    SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority,
+    CueFx, CuePhase, ExecuteControl, ExecutePage, Fixtures, FxChange, GridCell, HeldPress,
+    HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange,
+    PageSize, PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod,
+    Rgb, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority,
     StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
     TimeUnit, When,
 };
@@ -1772,25 +1772,32 @@ impl Show {
     /// then needs more entries than a cue has; a failed rebind names the definition that
     /// would no longer play. The channel values and the place of a fixture that `patch` does not
     /// have go too.
-    pub fn without_lights(&self, gone: LightRun, patch: &Patch) -> Result<Self, Refusal> {
+    pub fn without_lights(&self, gone: &[LightRun], patch: &Patch) -> Result<Self, Refusal> {
         let next =
             self.pruned(patch, |cue| {
-                Some(cue.without(gone)?.without_channels(|fixture| {
+                let cue = gone.iter().try_fold(*cue, |cue, gone| cue.without(*gone))?;
+                Some(cue.without_channels(|fixture| {
                     (patch.member(Member::Fixture { fixture })).is_err()
                 }))
             })?;
         Ok(next.with_venue(self.venue.kept_on(patch)))
     }
 
-    /// The whole graph after a change of the type or the mode of the fixture `fixture`,
-    /// compiled against `patch`, the patch after `before`: each cue keeps the values of the
-    /// fixture, by attribute ([`Patch::cue_from`]), and loses its channel values: a channel
+    /// The whole graph after a change of the type or the mode of `fixtures`,
+    /// compiled against `patch`, the patch after `before`: each cue keeps the values of these
+    /// fixtures, by attribute ([`Patch::cue_from`]), and loses their channel values: a channel
     /// number means another channel then. `TooManyEntries` and a failed rebind as
     /// [`Self::without_lights`].
-    pub fn retyped(&self, fixture: u16, before: &Patch, patch: &Patch) -> Result<Self, Refusal> {
+    pub fn retyped(
+        &self,
+        fixtures: &Fixtures,
+        before: &Patch,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let changed: BTreeSet<u16> = fixtures.numbers()?.collect();
         self.pruned(patch, |cue| {
-            let cue = patch.cue_from(before, fixture, cue)?;
-            Some(cue.without_channels(|of| of == fixture))
+            let cue = patch.cue_from(before, fixtures, cue)?;
+            Some(cue.without_channels(|fixture| changed.contains(&fixture)))
         })
     }
 

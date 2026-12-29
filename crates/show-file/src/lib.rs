@@ -180,7 +180,7 @@ use engine_core::{
     PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, SavedCue, SavedTiming, SelectedGrid,
     SongScope, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
     StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, UniverseSet,
-    Unopened,
+    Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -723,6 +723,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
                 address: fixture.address,
             },
             first: fixture.first,
+            wiring: fixture.panel.map(|panel| panel.wiring).unwrap_or_default(),
             options: fixture.options,
         })?);
     }
@@ -928,6 +929,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 model: definition.model.as_str().to_string(),
                 mode: definition.mode.clone(),
                 at: row.at,
+                wiring: row.wiring,
                 first: row.first,
                 options: row.options,
             };
@@ -1637,6 +1639,9 @@ struct Row<'a> {
     mode: &'a str,
     at: At,
     first: u16,
+    /// The wiring of a pixel panel.
+    #[serde(skip_serializing_if = "is_default")]
+    wiring: Wiring,
     #[serde(skip_serializing_if = "is_default")]
     options: FixtureOptions,
 }
@@ -1967,6 +1972,8 @@ struct RowIn {
     mode: String,
     at: ChannelNumbers,
     first: u16,
+    #[serde(default)]
+    wiring: Wiring,
     #[serde(default)]
     options: FixtureOptions,
 }

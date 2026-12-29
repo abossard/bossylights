@@ -125,6 +125,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
+| Fill each universe | The choice of Split where a pixel panel uses each channel of a universe before it goes on in the next one. A pixel can then be in 2 universes. | none |
 | Finding | In the view Engine, a fault or a part that is not as usual, for example "DMX USB Pro: not connected". A press on it shows what came first and what came from it. Red reaches a light, orange reaches the show, and white reaches only the desk. A finding stays for 10 minutes after its end. | none |
 | First value | In the result of a check, the allowed number of the desk that you did not change. | none |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
@@ -146,6 +147,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Front | The button of the Visualizer in 3D that shows the full room from the front. Side shows it from the right, and Top from above. | none |
 | Frost, Frost 2 | The control in Beam that makes the edge of the beam soft. 0% is no frost. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
+| Full pixels | The choice of Split where each pixel of a pixel panel is in 1 universe. | none |
+| Full rows | The choice of Split where each row of pixels on the wire is in 1 universe, when a universe has room for it. | none |
 | Full screen | The button of the Visualizer in 3D that fills the display with the view. A second press or Escape ends it. | none |
 | FX | An item of a cue that moves each head of a group on a Shape, gives each light of the group a colour, or draws a picture on the group with a Script, at the level of its Size. The button FX of a cue in the Cue stack options says how many FX the cue has, and shows them at the end of the options. There Add FX adds an FX, and Remove FX takes one from the cue. The FX of a cue are layers: FX 1 is the lowest, and each FX is over the FX before it. An FX goes with its cue through the fades and the levels. In the view Engine, each FX that runs is a part with its time. 8 FX run at the same time, and a press that needs one more shows a fault. A cue holds at most 8. | EFX, RGB Matrix |
 | FX preview | The picture on the group of an FX with a Script now, one pixel for each light: all layers of the cue together. A light that shows none of the layers has the picture of the Script alone. It shows the full level, before the fades and the intensity of the cue. The Size of the FX that gives the intensity does not change it. For lights with a white, a second picture with the name White shows the white alone. It shows only while the FX runs. Below it is the line Load of the FX, and a fault says why the script draws no new picture, or which setting it does not take. | RGB Matrix preview |
@@ -272,7 +275,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pin | The button of the tool line of the Timeline for a selected cue, key K. A cue with Pin on keeps its time when its phase moves. The facts of such a cue show Pin On. | none |
 | Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
-| Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
+| Pixels | The choice for the channels of one pixel: RGB or RGBW, for a pixel panel also in another order, for example GRB. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
 | Place | Where a fixture is in the room of the Visualizer: X to the right of the middle of the room, Y up from the floor and Z to the front, in m. You can type m, cm or mm. The fixture keeps it when it gets a new address. | none |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. While PERFORM is off, the window where you press Play also plays the sound of the song at the Playhead, until the Playhead holds. | Play |
 | Play again | The button in the line under the bar after the engine ended by a fault, or after macOS ended the app. It has the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
@@ -350,6 +353,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |
 | Size | The fader of an FX: the level of its light or of its picture, or how far a movement FX goes, 100% at the top. With the Layer Mask, Add or Subtract, it is how much the picture changes the layers below. The fader of the cue stack and the fades act on it too. | none |
+| Snake | The wire of a pixel panel where each second row goes back. | none |
 | Snap | The button of the tool line of the Timeline, key S. The first selected action goes to its nearest beat, and the other selected actions go the same way. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows, or a recording. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
@@ -359,11 +363,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Sources | In Why, the list of each source that gives the channel a value now, with the source in control first and the home value last. A part of the show of a song has its Level, its cue stack and its cue, and on a deck first the deck and Show with the level. A cue that has the value from a palette has Palette and its name after the cue. An FX has its number and its Shape, and a Script also its Layer. | none |
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. When it changes while the cue stack runs, the cue goes on from its place. A movement FX has the fader Speed, 0% to 200%: at 100% it needs 4 beats to go one time through its Shape, and at 0% it stays at its place. An FX with a Script has this fader too: at 100% the script goes 1 step in each beat. | none |
 | Speed cell | The control in a cell of Execute that sets the Speed of one cue stack, for example "Speed of Cue stack 1". It has the name of the cue stack and the buttons Half, Normal and Double, and the lit button is the Speed. A cue stack has one Speed cell. | none |
+| Split | What stays together when a pixel panel goes on in the next universe: Full rows, Full pixels or Fill each universe. The channels that are left at the end of a universe are free. | none |
 | Spread | The setting of a movement FX: how far its heads are apart on the Shape, in percent of one time through it. At 0% all heads move as one. The heads follow each other in the order of the cells of the group, row by row, and an empty cell is no head. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Square | In Doctor, the picture that you make as bright as the LED strips with the slider beside it. | none |
 | Stand | The button of Edit room that puts the selected fixtures upright on the floor. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |
+| Start corner | The corner of a pixel panel, from the front, where its first pixel is. | none |
 | Start on audio beats | The switch after the Beat offset in the controls of the tempo. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. The beats of Audio drive FX in both states. It is off at first. The Show file keeps it. | none |
 | Starts right | The switch of Edit room for an LED strip or a panel: the first segment is at the right end of its row. | none |
 | Stem | One of the 5 parts of the sound of a song: Kick, Bass, Instruments, Vocal and Hihat. Each has its colour, and the legend of the row Waveform names them. The waveform shows in each bar how much of the sound each stem has. | none |
@@ -409,9 +415,10 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Whole song | The first row of the Timeline: the whole open song, with a frame at the part that the other rows show. A press moves this part there. The button Whole song, or the key F, shows the whole song on the other rows, and a second press shows the part from before. Whole song is also the row of the view Phases for the cue stacks of This song that play in each phase of the open song. A song with no phases plays them for the whole song. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. Below them it has the Sources of the channel, with the name of the channel, and the name of its fader when it is another one, and the Masters that the channel follows, each with the value before and after it, and a graph of the last 60 s. For a channel that can turn a laser on, Blackout has the words Blackout turns off each laser. | none |
 | Width | The setting of a movement FX: how wide its Shape is, in degrees of pan. In Edit room, how wide a wall, a booth or one row of an LED strip or a panel is, in m. | Width |
+| Wire | How the pixels of a pixel panel follow each other: Snake or Zigzag, along the rows or along the columns, from the start corner. A change of the wire moves no light: each pixel keeps the light of its place. | none |
 | Worst | In the Load line: the longest time of one run of a part, in whole ns. Below an FX preview it is in µs, and from 1 ms in ms. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
-| Zigzag | The switch of Edit room for Grid: each second row goes back, as the wire does. For an LED strip or a panel, the heads of each second row go back. | none |
+| Zigzag | The wire of a pixel panel where each row starts on the same side. In Edit room it is a switch for the shape of an LED strip and for Grid: each second row goes back there. | none |
 | Zoom | The width of the beam of a fixture, from 0 to 100%. | Zoom |
 
 ## Words that must not be in the UI

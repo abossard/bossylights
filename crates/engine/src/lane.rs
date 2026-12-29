@@ -49,7 +49,7 @@ use crate::output_wait::{Point, Receipts};
 use crate::recovery::{self, Event as RecoveryEvent, Recovery, State as RecoveryState, Watch};
 use crate::wake::Clock;
 use crate::{Device, Levels, Outcome};
-use engine_core::{UniverseSet, gather};
+use engine_core::{Ends, UniverseSet, gather};
 use outputs::Limits;
 use std::io;
 use std::iter;
@@ -922,6 +922,7 @@ impl Lane {
     pub(crate) fn hand(
         &mut self,
         frame: &[Levels],
+        ends: &Ends,
         due: Duration,
         next: Duration,
         prefix: Prefix,
@@ -929,7 +930,7 @@ impl Lane {
         let Some(mut free) = self.spare.iter_mut().find_map(Option::take) else {
             return Hand::Full;
         };
-        gather(frame, self.universes, &mut free.bytes);
+        gather(frame, self.universes, ends, &mut free.bytes);
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)
             && held.write(&free.bytes, prefix, next)

@@ -19,6 +19,7 @@
 use crate::capabilities::{gobos, is_open_gobo};
 use crate::channels::{self, Lowered, Sense, Travel, axis};
 use crate::heads;
+use crate::taken::Taken;
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -292,10 +293,10 @@ struct Reach {
 }
 
 impl Lamps {
-    /// The light of `mode`, whose channels are `lowered` from the channel `first`. A control moves
+    /// The light of `mode`, whose channels are `lowered` on the channels `taken`. A control moves
     /// the channel at a place over its band of `bands`.
-    pub(crate) fn of(mode: &Mode, lowered: &Lowered, first: usize, bands: &Bands) -> Self {
-        let index = |at: u32| usize::try_from(at).ok()?.checked_sub(first);
+    pub(crate) fn of(mode: &Mode, lowered: &Lowered, taken: &Taken, bands: &Bands) -> Self {
+        let index = |at: u32| taken.index(at);
         let reach = |at: usize, travel: Travel| Reach {
             at,
             fine: lowered
@@ -404,11 +405,10 @@ impl Lamps {
         }
     }
 
-    /// The light of `fixture`, whose first channel is `first`, counted from 0 over the space, in
-    /// the bytes of `frame`.
-    pub(crate) fn light(&self, fixture: u16, first: usize, frame: &[Levels]) -> Light {
-        let byte = |at: usize| {
-            let at = first + at;
+    /// The light of `fixture`, on the channels `taken`, in the bytes of `frame`.
+    pub(crate) fn light(&self, fixture: u16, taken: &Taken, frame: &[Levels]) -> Light {
+        let byte = |index: usize| {
+            let at = taken.at(index).map_or(usize::MAX, |at| at as usize);
             frame
                 .get(at / ADDRESSES)
                 .and_then(|levels| levels.0.get(at % ADDRESSES))
