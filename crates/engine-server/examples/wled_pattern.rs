@@ -9,7 +9,7 @@
 
 use engine::Engine;
 use engine_core::{
-    ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Universes,
+    ChannelNumbers, Color, Command, OutputKind, OutputNumber, UniverseSet, Universes,
 };
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
@@ -50,7 +50,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             address,
             color: Color::Rgbw,
         },
-        universes: RunNumbers { first: 1, count: 3 },
+        universes: UniverseSet::run(1, 3),
         rate: None,
     };
     sender.send(add).map_err(|r| format!("refused: {r:?}"))?;

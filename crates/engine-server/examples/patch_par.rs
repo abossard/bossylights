@@ -14,7 +14,7 @@
 
 use engine::{Begun, Engine, Sender};
 use engine_core::{
-    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Target, Text,
+    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, Target, Text, UniverseSet,
     Universes,
 };
 use fixture_library::Fixture;
@@ -71,7 +71,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let add = Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate: None,
     };
     send(&mut sender, add, &library)?;
@@ -109,7 +109,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
         println!("\x07fixture {fixture} at 1.{address}: {name} now");
         thread::sleep(Duration::from_secs(3));
     }
-    send(&mut sender, Command::Unpatch { fixture }, &library)?;
+    send(
+        &mut sender,
+        Command::Unpatch {
+            fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+        },
+        &library,
+    )?;
     println!("\x07unpatched: dark now");
     thread::sleep(Duration::from_secs(2));
     if let Some(output) =

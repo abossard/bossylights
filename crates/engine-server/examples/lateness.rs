@@ -15,7 +15,7 @@ use engine::{Begun, Engine, Sender};
 use engine_core::Pixels;
 use engine_core::{
     ChannelNumbers, Color, Command, MAX_OUTPUTS, MAX_UNIVERSES, OutputKind, OutputNumber, Rate,
-    Refusal, RunNumbers, Target, Text, Universes,
+    Refusal, Target, Text, UniverseSet, Universes,
 };
 use fixture_library::Fixture;
 use std::net::{SocketAddr, UdpSocket};
@@ -126,10 +126,7 @@ fn run(setup: &Setup) -> Result<String, String> {
                     address,
                     color: Color::Rgbw,
                 },
-                universes: RunNumbers {
-                    first: 1,
-                    count: setup.universes,
-                },
+                universes: UniverseSet::run(1, setup.universes),
                 rate: Some(rate),
             };
             sender

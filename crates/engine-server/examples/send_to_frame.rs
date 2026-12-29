@@ -12,7 +12,7 @@ use burst::Performed;
 use cpu::{cpu_groups, engine_thread};
 use engine::{Engine, Timing, Timings};
 use engine_core::{
-    ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Universes,
+    ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, Rate, UniverseSet, Universes,
 };
 use outputs::Device;
 use rig::Workload;
@@ -74,7 +74,7 @@ fn baseline(duration: Duration) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let output = OutputNumber::try_from(1);
-    let run = RunNumbers { first: 1, count: 1 }.check(Universes::ONE);
+    let run = UniverseSet::run(1, 1).check(Universes::ONE);
     let attached = output.ok().zip(run.ok()).is_some_and(|(output, run)| {
         sender
             .attach(output, Box::new(Nowhere), run, Rate::FortyFour)
@@ -394,10 +394,7 @@ fn measure(
                     address,
                     color: Color::Rgb,
                 },
-                universes: RunNumbers {
-                    first: 1,
-                    count: universes.count(),
-                },
+                universes: UniverseSet::run(1, universes.count()),
                 rate: Some(rate(slot)),
             })
             .map_err(|r| format!("attach {}: {r:?}", slot + 1))?;

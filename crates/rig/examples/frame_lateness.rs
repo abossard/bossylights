@@ -15,7 +15,7 @@ use engine_core::{
     GrabEntry, Grabs, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, MAX_UNIVERSES,
     Priority, Rgb, State, Universes, frame, next_frame, sleep_before, update,
 };
-use rig::{FieldPlan, Patch, Placed, Whole, Words};
+use rig::{FieldPlan, Patch, Placed, Words};
 use std::hint;
 use std::num::NonZeroU16;
 use std::path::Path;
@@ -100,13 +100,14 @@ fn patch(pars: u16) -> Result<(FieldPlan, Vec<Words>), String> {
                     universe: 1 + n / 170,
                     address: 1 + n % 170 * 3,
                 },
+                wiring: Default::default(),
                 first: n.checked_add(1)?,
                 options: FixtureOptions::default(),
             })
         })
         .collect::<Option<Vec<_>>>()
         .ok_or("fixture number")?;
-    let patch = Patch::new(universes, lights, Whole(|_| NonZeroU16::MIN))
+    let patch = Patch::new(universes, lights)
         .restore(placed)
         .map_err(|e| format!("{e:?}"))?;
     let every = LightNumber::new(0, lights)

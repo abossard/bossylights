@@ -16,8 +16,8 @@
 
 use engine::Engine;
 use engine_core::{
-    ChannelNumbers, Command, Counters, Outcome, Output, OutputKind, OutputNumber, Rate, RunNumbers,
-    State, Status, Universes,
+    ChannelNumbers, Command, Counters, Outcome, Output, OutputKind, OutputNumber, Rate, State,
+    Status, UniverseSet, Universes,
 };
 use outputs::Device;
 #[path = "../src/report_line.rs"]
@@ -91,7 +91,7 @@ fn run(port: &str, check: &str) -> Result<bool, String> {
     let adapter = outputs::dmx_usb_pro::adapter_of(port)
         .map_err(|e| format!("not a DMX USB Pro port: {e}"))?;
     let (mut engine, mut sender) = Engine::start(Universes::ONE).map_err(|e| e.to_string())?;
-    let run = RunNumbers { first: 1, count: 1 }
+    let run = UniverseSet::run(1, 1)
         .check(Universes::ONE)
         .map_err(|r| format!("{r:?}"))?;
     // What `SetOutput` does, by hand, to keep a hold on why the port was lost and how
