@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{at, fixture, light, lights, mode};
+use common::{at, fixture, light, lights, mode, these};
 use engine_core::Field;
 use engine_core::{
     ChannelNumbers, FixtureOptions, Light, LightNumber, Lights, PatchCommand, Position, Rgb, Text,
@@ -285,7 +285,7 @@ fn the_patch_gives_each_light_its_fields() {
         1,
     );
     let moved = PatchCommand::Move {
-        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+        fixtures: these(&[1]),
         at: ChannelNumbers {
             universe: 2,
             address: 1,
@@ -293,7 +293,7 @@ fn the_patch_gives_each_light_its_fields() {
         in_line: false,
     };
     let gone = PatchCommand::Unpatch {
-        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+        fixtures: these(&[1]),
     };
     let by = |commands: Vec<PatchCommand>| {
         commands.into_iter().fold(empty.clone(), |patch, command| {

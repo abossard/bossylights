@@ -3,14 +3,19 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 
 use engine_core::{
-    Channel, ChannelNumbers, Field, FixtureOptions, Levels, Light, LightNumber, Lights, MAX_LIGHTS,
-    Universes,
+    Channel, ChannelNumbers, Field, FixtureOptions, Fixtures, Levels, Light, LightNumber, Lights,
+    MAX_LIGHTS, Universes,
 };
 use fixture_library::{Fixture, Mode, parse};
 use rig::writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
 use rig::{Patch, Placed, Rigged};
 use std::num::NonZeroU16;
 use std::path::PathBuf;
+
+/// The fixtures of a command that changes many.
+pub fn these(fixtures: &[u16]) -> Fixtures {
+    Fixtures::new(fixtures).unwrap()
+}
 
 /// The folders of real QLC+ definitions: the fixture library's and the rig's own.
 pub fn folders() -> [PathBuf; 2] {

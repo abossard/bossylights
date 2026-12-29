@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::fixture;
+use common::{fixture, these};
 use engine_core::{
     ChannelNumbers, LightRun, Lights, Member, Members, PatchCommand, Property, Refusal, Rgb,
     Target, Text, Universes, Value,
@@ -195,7 +195,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
             },
             Ok(&["fields", "gone 0+1"]),
             &["front: F3 F2", "back: L6 L5"],
@@ -203,7 +203,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[4]).unwrap(),
+                fixtures: these(&[4]),
             },
             Ok(&["fields", "gone 3+9"]),
             &["front: F3 F1 F2", "back: F1"],
@@ -211,7 +211,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[set("bar", &[l(5)])]),
             PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[4]).unwrap(),
+                fixtures: these(&[4]),
             },
             Ok(&["fields", "gone 3+9"]),
             &["bar:"],
@@ -220,7 +220,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
                 at: ChannelNumbers {
                     universe: 1,
                     address: 100,
@@ -233,7 +233,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Rename {
-                fixtures: engine_core::Fixtures::new(&[3]).unwrap(),
+                fixtures: these(&[3]),
                 name: text("PAR 9"),
             },
             Ok(&[]),
@@ -304,7 +304,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             with(&[
                 set("one", &[f(2)]),
                 PatchCommand::Unpatch {
-                    fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                    fixtures: these(&[2]),
                 },
             ]),
             red("one"),

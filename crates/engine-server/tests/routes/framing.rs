@@ -68,7 +68,7 @@ fn a_panel_with_full_pixels_forms_one_packet_without_padding() {
 }
 
 #[test]
-fn an_rgb_frame_of_universes_with_a_gap_keeps_its_sequence_across_the_packet_boundary() {
+fn a_routed_rgb_frame_keeps_its_sequence_across_the_packet_boundary() {
     let (_engine, mut sender, mut wakes) = start(Box::new(outputs::open));
     let (socket, kind) = ddp(Color::Rgb);
     sender.send(universes(kind, [1, 3, 4])).unwrap();

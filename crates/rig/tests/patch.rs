@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::fixture;
+use common::{fixture, these};
 use engine_core::{
     ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, Target, Text, Universes, Value,
 };
@@ -141,7 +141,13 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         Done,
         &'static [&'static str],
     );
-    let cases: [Case; 30] = [
+    let line = [par("A", 1, 1), par("B", 1, 4), par("C", 1, 10)];
+    const LINE: &[&str] = &[
+        "1 A: Generic RGB, RGB at 1.1 (3) lights 1+1",
+        "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
+        "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+    ];
+    let cases: [Case; 37] = [
         (
             many,
             vec![],
@@ -232,7 +238,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3, par("PAR 4", 1, 40)],
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                fixtures: these(&[2]),
                 at: at(2, 100),
                 in_line: false,
             },
@@ -246,7 +252,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
                 at: at(2, 511),
                 in_line: false,
             },
@@ -257,19 +263,110 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                fixtures: these(&[2]),
                 at: at(1, 1),
                 in_line: false,
             },
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
+        // many fixtures in 1 command: all or none. The first one by its address goes to the new
+        // address and the others keep their distance, also over the old place of one of them
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Move {
+                fixtures: these(&[2, 1]),
+                at: at(1, 4),
+                in_line: false,
+            },
+            Ok(&["fields"]),
+            &[
+                "1 A: Generic RGB, RGB at 1.4 (3) lights 1+1",
+                "2 B: Generic RGB, RGB at 1.7 (3) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+            ],
+        ),
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Move {
+                fixtures: these(&[1, 2]),
+                at: at(1, 6),
+                in_line: false,
+            },
+            Err(Refusal::Overlaps { fixture: 3 }),
+            LINE,
+        ),
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Move {
+                fixtures: these(&[1, 2]),
+                at: at(1, 508),
+                in_line: false,
+            },
+            Err(Refusal::PastTheEnd { channels: 3 }),
+            LINE,
+        ),
+        // in line: each one goes to the next free place, and jumps over a fixture that stays
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Move {
+                fixtures: these(&[1, 2]),
+                at: at(1, 6),
+                in_line: true,
+            },
+            Ok(&["fields"]),
+            &[
+                "1 A: Generic RGB, RGB at 1.6 (3) lights 1+1",
+                "2 B: Generic RGB, RGB at 1.13 (3) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+            ],
+        ),
+        // a type that does not fit at the address goes to the next free place. The held values go
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::ChangeType {
+                fixtures: these(&[1, 2]),
+                maker: text("Generic"),
+                model: text("Generic RGBW"),
+                mode: text("RGBW"),
+            },
+            Ok(&["fields", "gone 0+1", "gone 1+1"]),
+            &[
+                "1 A: Generic RGBW, RGBW at 1.1 (4) lights 1+1",
+                "2 B: Generic RGBW, RGBW at 1.5 (4) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+            ],
+        ),
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Rename {
+                fixtures: these(&[1, 9]),
+                name: text("X"),
+            },
+            Err(Refusal::NotPatched),
+            LINE,
+        ),
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Unpatch {
+                fixtures: these(&[1, 3]),
+            },
+            Ok(&["fields", "gone 0+1", "gone 2+1"]),
+            &["2 B: Generic RGB, RGB at 1.4 (3) lights 2+1"],
+        ),
         // unpatch: its writers and its held values go, the others keep their lights
         (
             many,
             vec![par_3, bar],
             PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
             },
             Ok(&["fields", "gone 0+1"]),
             &["2 Bar: X-240Bar RGB, 26 Channel at 2.1 (26) lights 2+9"],
@@ -278,7 +375,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                fixtures: these(&[2]),
             },
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
@@ -290,7 +387,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
                 par_3,
                 bar,
                 PatchCommand::Unpatch {
-                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                    fixtures: these(&[1]),
                 },
             ],
             par("PAR 5", 1, 1),
@@ -304,7 +401,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Rename {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
                 name: text("Front left"),
             },
             Ok(&[]),
@@ -314,7 +411,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![],
             PatchCommand::Rename {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: these(&[1]),
                 name: text("X"),
             },
             Err(Refusal::NotPatched),
@@ -477,7 +574,7 @@ fn patches_never_overlap() {
     let par_3 = par("PAR 3", 1, 37);
     let overlaps = Err(Refusal::Overlaps { fixture: 1 });
     let move_ = |fixture, universe, address| PatchCommand::Move {
-        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+        fixtures: these(&[fixture]),
         at: at(universe, address),
         in_line: false,
     };
@@ -640,7 +737,7 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
         assert_eq!(config.follows, follows, "channel {at}");
     }
     let moved = PatchCommand::Move {
-        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+        fixtures: these(&[1]),
         at: at(1, 201),
         in_line: false,
     };
