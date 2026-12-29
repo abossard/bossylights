@@ -4,6 +4,8 @@ description: Join finished packages in the merge checkout, find the faults that 
 ---
 # Merge packages
 
+New work goes on `main` in the main checkout, with no branch to join (owner, 2026-12-29). Use this skill only for a branch that is already there.
+
 ## Join (merge agent)
 1. `harness/batch/merge-package.sh BRANCH BASE` of the main checkout puts a branch into the merge checkout with its own base, and leaves conflict marks. Keep what both sides want. For lists of imports take the names of both sides, and let `cargo fmt` sort them.
 2. Never edit `harness/locks.json` or `ui/src/engine-api.ts` by hand. Run `UPDATE_TS=1 cargo test --manifest-path crates/wire/Cargo.toml`, and then `relock.mjs`.
@@ -32,6 +34,5 @@ A line stays only with its evidence. The lead adds a line when an agent proved i
 
 - Set `WLED_SIMULATOR` for the full check, or the tests with the LED controller skip a part with no message. (FX-LAYERS, 2026-12-25)
 - `npm ci` in a worktree moves the link of the push check. Use `npm ci --ignore-scripts`. (APP-WINDOW, 2026-12-25)
-- A new checkout needs `git worktree add ../bossylights-roads/road-to-N road-to-N`, `npm ci --ignore-scripts`, and the songs of `crates/engine-server/tests/audio_hash.rs` in `.music`. (repairs of the Codex review, 2026-12-28)
 - `chain.py` needs a base with the same tree as `main`. After a push, merge `main` into the merge checkout first, and take this merge commit as the next base. (WHY-SOURCES and STRIPS, 2026-12-28)
 - Join a finished package at once with `noCheck: true`, and run the full check only with the last one: 2 full checks for 5 packages. (2026-12-27)
