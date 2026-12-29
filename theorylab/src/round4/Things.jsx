@@ -3,7 +3,7 @@ import { batch, createEffect, createMemo, createSignal, For, Show } from "solid-
 import { Choice, Field, item, paint, View } from "./parts.jsx";
 import { frame } from "./keys.js";
 import { Picture, Sign } from "./Picture.jsx";
-import { askGroup, askStack, groups, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, stackOf, storeGroup } from "./store.js";
+import { askGroup, askStack, go, groups, keeper, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, stackNow, stackOf, storeGroup } from "./store.js";
 import { addThing, canAdd, cuesOf, dragThing, found, heldSays, holdThing, KINDS, kindsNow, lame, mouse, partOf, pickMany, pickThing, same, heldWith } from "./things.js";
 import { goboSrc } from "./beam.js";
 
@@ -45,7 +45,9 @@ const off = "Select a thing in the Library", own = () => s.picked && (s.picked.k
 const REMOVE = { fx: (id) => removeFx(id.slice(7)), stack: removeStack, palette: (id) => removePalette(show.palettes.find((p) => p.id === id)), group: removeGroup };
 export const thingActions = {
   what: () => (s.picked && s.picks.length > 1 ? `${s.picks.length} things` : s.picked?.name ?? "Library"),
-  list: () => { const x = s.picked, none = !x ? off : lame(x) || undefined; return [
+  // Go is for the cue stack that he selected here, else for that of the page.
+  list: () => { const x = s.picked, none = !x ? off : lame(x) || undefined, y = x?.kind === "stack" ? stackOf(x.id) : stackNow(); return [
+    { name: "Go", ...(keeper() ? { key: "G" } : { key: " ", keyName: "Space" }), sub: y?.name, wide: 1.3, off: y ? undefined : "Select a cue stack", run: () => go(y.id, plays(y.id) ? plays(y.id).cue + 1 : 0) },
     { name: "Add", key: "Enter", keyName: "⏎", wide: 1.4, main: true, off: none ?? (canAdd() ? undefined : "No widget in this layout takes it"), run: () => addThing(false, true) },
     { name: "Place", key: "P", on: s.held?.how === "thing" || undefined, off: none ?? (canAdd() ? undefined : "No widget in this layout takes it"), run: () => (s.held ? set("held", null) : holdThing({ ...x }, false)) },
     { name: "Rename", key: "W", wide: 0.9, off: own() ? undefined : x ? "Its name does not change here" : off, run: () => set("naming", `thing ${x.kind} ${x.id}`) },

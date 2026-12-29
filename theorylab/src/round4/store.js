@@ -49,7 +49,7 @@ const VALUES = ["hand", "edit", "fx", "masters", "master"], DESK = ["layouts", "
 const WORK = ["layout", "used", "sel", "grp", "from", "focus", "px", "last", "type", "mode", "qty", "no", "into", "spot", "page", "cell", "loose", "cueSel", "picked", "picks", "io", "out", "input", "control", "usel", "fxLayer"], pickOf = (keys) => Object.fromEntries(keys.map((k) => [k, unwrap(s)[k]]));
 /** Another file has a selection of its own: `get()` gives it, and `put(it)` shows it again. */
 const outside = []; export const selects = (get, put) => outside.push([get, put]);
-/** What he also changes with no step: what plays, the tempo that he taps, and the faders of the controller. It goes back only while it is as the step left it. */
+/** What he also changes with no step: what plays, the tempo that he taps, and the faders of the controller. It goes back only while it is as the step left it. Redo goes to the layout in which the step ended. */
 const live = () => copy({ play: unwrap(s.play), pos: unwrap(s.pos), tempo: unwrap(show).tempo });
 const now = () => ({ show: (frozen ??= whole(unwrap(show))), ...copy(pickOf([...VALUES, ...DESK, ...WORK])), ...live(), others: copy(outside.map(([get]) => get())) });
 /** Is this the same press on a button? */
@@ -58,7 +58,7 @@ const samePlay = (a, b) => a?.at === b?.at && a?.under === b?.under, plain = ({ 
 const nothing = ({ to, left }) => (to.show === frozen || (to.show.base === show.base && plain(to.show) === plain(unwrap(show)))) && [...VALUES, ...DESK].every((k) => flat(to[k]) === flat(unwrap(s)[k])) && flat([to.pos, to.show.tempo]) === flat([left.pos, left.tempo]) && [...Object.keys(to.play), ...Object.keys(left.play)].every((id) => samePlay(to.play[id], left.play[id]));
 const count = () => { set({ undo: past.length, redo: next.length }); setSteps((n) => n + 1); };
 /** After the press: what the step left, and if it changed something. At the end of a drag it looks again. */
-function settle(x, end) { if (past.at(-1) !== x || x.ended) return; if (!end) x.left = live(); if (end || !x.sure) { x.ended = end; if (nothing(x)) { past.pop(); next.push(...x.lost); } else if (!x.sure) { x.sure = true; note(x.what); } } count(); }
+function settle(x, end) { if (past.at(-1) !== x || x.ended) return; if (!end) x.left = { ...live(), ...pickOf(["layout", "used"]) }; if (end || !x.sure) { x.ended = end; if (nothing(x)) { past.pop(); next.push(...x.lost); } else if (!x.sure) { x.sure = true; note(x.what); } } count(); }
 export const newGesture = () => { const x = past.at(-1); if (x?.sure && !x.ended) settle(x, true); gesture++; };
 let one = null;
 /** Several changes as 1 step of Undo. */
@@ -91,14 +91,14 @@ function lit(d, play, { hand, masters, master }) {
   return JSON.stringify([on, hand, Object.entries(masters).filter(([g, v]) => v < 100 && (who.has(g) || fixtures.some(([id]) => g === "all" || d.groups.find((x) => x.id === g)?.ids.includes(id)))), who.size && master, fixtures, groups.map((g) => [g.id, g.ids, g.stand, g.grid])], function (k, v) { return k[0] === "@" || (this.layers && ["shape", "of"].includes(k)) ? undefined : v; });
 }
 function travel(from, to, word) {
-  if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), as = (k, own) => (flat(unwrap(s)[k]) === flat(x.left[k]) ? own : unwrap(s)[k]); note(`${word}: ${x.what}`);
+  if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), same = (a, b) => flat(a) === flat(b); note(`${word}: ${x.what}`);
   batch(() => {
-    setShow(reconcile({ ...whole(x.to.show), tempo: copy(flat(unwrap(show).tempo) === flat(x.left.tempo) ? x.to.show.tempo : unwrap(show).tempo) })); frozen = null;
+    setShow(reconcile({ ...whole(x.to.show), tempo: copy(same(here.tempo, x.left.tempo) ? x.to.show.tempo : here.tempo) })); frozen = null;
     set(produce((d) => { for (const k of [...VALUES, ...WORK, ...(x.desk ? DESK : [])]) d[k] = copy(x.to[k] ?? null); }));
-    set("play", reconcile(play, { key: null })); set("pos", reconcile(copy(as("pos", x.to.pos)), { key: null })); outside.forEach(([, put], i) => put(x.to.others[i]));
-    set({ say: `${word}: ${x.what}`, fresh: null, held: null, sheet: null, record: null, name: null, wire: false, lift: null, high: s.high && flat(here.sel) === flat(x.to.sel), find: s.find.filter(fixture) });
+    set("play", reconcile(play, { key: null })); set("pos", reconcile(copy(same(here.pos, x.left.pos) ? x.to.pos : here.pos), { key: null })); outside.forEach(([, put], i) => put(x.to.others[i]));
+    set({ say: `${word}: ${x.what}`, fresh: null, held: null, sheet: null, record: null, name: null, wire: false, lift: null, high: s.high && same(here.sel, x.to.sel), find: s.find.filter(fixture) });
   });
-  to.push({ ...x, gesture: -1, sure: true, ended: true, lost: [], to: here, left: live() }); count();
+  to.push({ ...x, gesture: -1, sure: true, ended: true, lost: [], to: { ...here, layout: x.left.layout, used: x.left.used }, left: { ...live(), ...pickOf(["layout", "used"]) } }); count();
 }
 /** In Edit layout, Undo and Redo work only for the layouts. */
 const nameOfStep = (steps) => { const x = steps.at(-1); return s.editing && !x?.desk ? undefined : x?.what; };
